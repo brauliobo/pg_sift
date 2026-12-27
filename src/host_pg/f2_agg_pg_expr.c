@@ -3,7 +3,7 @@
  * for `r3_f2as_ffi` (AST, Expr, Tuplesort, Slot, Qual, Datum, StoreSchema, ProjAM).
  */
 /* check-memory: allow-allocs follows statement quals/preds/dims */
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "access/visibilitymap.h"
@@ -37,10 +37,9 @@
 #include "agg/ffi.h"
 #include "agg/vexpr/vexpr.h"
 #include "col/am/ffi.h"
-#include "col/f2/agg/proj/ffi.h"
+#include "col/f2/agg/ffi.h"
 #include "col/f2/derived/ffi.h"
 #include "col/f2/ffi.h"
-#include "col/f2/proj/proj.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/vacuum/ffi.h"
@@ -49,9 +48,37 @@
 #include "core/f2/ffi.h"
 #include "core/ffi.h"
 #include "core/limits.h"
-#include "core/page_io.h"
-#include "core/quarantine/ffi.h"
+#include "core/page.h"
+#include "core/maint/maint.h"
 #include "core/store/ops.h"
+
+static inline const char *
+sift_vstr_bytes(const SiftStrView *v)
+{
+	return v->len <= 12 ? (const char *) v + 4 : v->u.ptr;
+}
+
+static inline bool
+sift_int_pair(Oid coltype, Oid argtype)
+{
+	return (coltype == INT2OID || coltype == INT4OID || coltype == INT8OID) && (argtype == INT2OID || argtype == INT4OID || argtype == INT8OID);
+}
+
+static inline bool
+sift_proj_sort_row_dead(const SiftPendDelIndex *dv_dead, const SiftPendDelIndex *pend, uint64 tid)
+{
+	return (dv_dead != NULL && sift_pdel_idx_has(dv_dead, tid)) || (pend != NULL && sift_pdel_idx_has(pend, tid));
+}
+
+static inline void
+sift_f2_scan_emit_tid(IndexScanDesc scan, F2Scan *s, uint64 t)
+{
+	sift_f2_tid_set(&scan->xs_heaptid, t >> 1);
+	scan->xs_recheck = (t & 1) != 0;
+	if (scan->xs_want_itup)
+		scan->xs_hitup = sift_f2_returned_tuple(scan, s);
+}
+
 
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 

@@ -8,13 +8,13 @@
 #include <time.h>
 
 #include "col/codec/codec.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 
 typedef SiftRng CcgRng;
 #define ccg_next sift_rng_next
-#include "col/codec/gen.h"
+#include "test/unit/col/codec/gen.h"
 
 extern void kt_cpu_init(void);
 

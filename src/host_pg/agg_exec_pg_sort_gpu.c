@@ -25,10 +25,9 @@
 #include "utils/varlena.h"
 #include "agg/ffi.h"
 #include "agg/exec/int.h"
-#include "agg/filter/ffi.h"
+#include "agg/ext.h"
 #include "agg/fuse/ffi.h"
 #include "agg/gpu/scan.h"
-#include "agg/order/ffi.h"
 #include "agg/plan/ffi.h"
 #include "agg/qual/ffi.h"
 #include "agg/two/ffi.h"
@@ -37,6 +36,13 @@
 #include "core/ffi.h"
 #include "core/shm/budget.h"
 #include "host_pg/ffi_pg.h"
+
+static inline int
+sift_two_arm_id_attno(const TwoState *st, int a)
+{
+	return a >= 0 && a < list_length(st->arm_id_attnos) ? list_nth_int(st->arm_id_attnos, a) : 0;
+}
+
 #undef SIFT_OUT2
 #undef SIFT_OUT4
 #define SIFT_OUT2(o, a, b) ((o)[0] = (a), (void)((o)[1] = (b)))

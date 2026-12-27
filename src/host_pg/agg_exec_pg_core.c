@@ -39,14 +39,13 @@
 #include "agg/gen/gen.h"
 #include "agg/group/ffi.h"
 #include "agg/join/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/plan/ffi.h"
 #include "agg/qual/ffi.h"
 #include "agg/scope/ffi.h"
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
 #ifdef SIFT_VULKAN
-#include "agg/vk/spv.h"
+#include "agg/vk/vk.h"
 #endif
 #include "agg/win/ffi.h"
 #include "col/am/ffi.h"
@@ -55,7 +54,17 @@
 #include "col/hll.h"
 #include "core/maint/pacer.h"
 #include "core/shm/ffi.h"
-#include "host_pg/plan_bridge.h"
+#include "host_pg/agg_exec_pg_group.h"
+
+static inline void
+sift_rec_table_init(SiftSaltedHT *ht, uint32 slots, const SiftRadixShape *shape)
+{
+	SIFT_INVARIANT(shape->ext_dist_off == SIFT_HT_NO_EXT || (!shape->inline_ext && shape->flush == NULL),
+				   "a group table keeps its count(DISTINCT) sets in an inline state or flushes them as the caller's records");
+	sift_ht_init_ex(ht, slots, shape->wide_key, shape->ext_stride, shape->ext_dist_off);
+	ht->inline_ext = shape->inline_ext;
+}
+
 typedef struct FirstWrapState
 {
 	CustomScanState css;

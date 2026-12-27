@@ -597,8 +597,8 @@ sq_error_set(int code, const char *fmt,...)
 	errfinish(__FILE__, __LINE__, __func__);
 }
 
+#include "core/cachebudget.h"
 /* the memory trackers (core/memtrack.h): this host has no settings to divide, a tracker only names its context and keeps the slice it was given */
-#include "core/memtrack.h"
 
 Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
@@ -652,7 +652,6 @@ seg_dict_ref_load(SiftColSegment *seg, int col, uint64 at, uint64 len, MemoryCon
 }
 
 /* the cache budget (core/cachebudget.h): every cache is a child of one context, whose tree may hold sift_backend_cache_kb; the entry used the longest ago goes first */
-#include "core/cachebudget.h"
 
 int			sift_backend_cache_kb = 16 * 1024;
 

@@ -1,4 +1,4 @@
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "access/attmap.h"
 #include "utils/tuplesort.h"
 #include "executor/nodeSubplan.h"
@@ -19,7 +19,6 @@
 #include "col/f2/preagg/storage.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/agg/scan_int.h"
-#include "col/f2/agg/scope/run.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/agg/unnest/ffi.h"
@@ -31,7 +30,39 @@
 #include "core/ffi.h"
 #include "table/f2/ffi.h"
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline int64
+sift_agg_json_int(Oid typid, Datum value)
+{
+	switch (typid)
+	{
+		case INT2OID:
+			return DatumGetInt16(value);
+		case INT4OID:
+			return DatumGetInt32(value);
+		case INT8OID:
+			return DatumGetInt64(value);
+		default:
+			return DatumGetBool(value);
+	}
+}
+
+static inline double
+sift_agg_json_float(Oid typid, Datum value)
+{
+	return typid == FLOAT4OID ? sift_f4_datum_wide(value) : DatumGetFloat8(value);
+}
+
+static inline void
+sift_batch_iter_init(SiftBatchIter *it, const SiftBatchSel *bs)
+{
+	it->bs = bs;
+	it->i = 0;
+	it->word = 0;
+	it->bits = (bs->has_sel || bs->all_active) ? 0 : bs->mask[0];
+}
+
 
 extern SiftStatus sift_rs_scope_run(ScopeState *, EState *, SiftErrBuf *);
 extern void sift_rs_scope_begin(CustomScanState *, EState *, int);

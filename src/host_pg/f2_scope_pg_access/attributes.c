@@ -34,7 +34,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/journal.h"
 #include "col/f2/vacuum/ffi.h"
-#include "col/granule/part/int.h"
+#include "col/granule/filter.h"
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
 #include "core/f2/manifest/ffi.h"
@@ -43,12 +43,19 @@
 #include "core/maint/pacer.h"
 #include "core/par/ffi.h"
 #include "core/scan_types.h"
-#include "core/quarantine/ffi.h"
 #include "core/shm/ffi.h"
 #include "core/shm/port.h"
-#include "core/spool.h"
+#include "core/sift.h"
 #include "host_pg/ffi_pg.h"
 #include "table/ffi.h"
+
+static inline void
+sift_scope_spill_init(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name)
+{
+	sift_scope_spill_init_blk(s, file, mcxt, name, sift_limit(scope_spill_blk, SIFT_SCOPE_SPILL_BLK),
+							  SIFT_SCOPE_SPILL_SLOTS_DEFAULT);
+}
+
 #define PG_LEAF(signature, ...) \
     extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
 

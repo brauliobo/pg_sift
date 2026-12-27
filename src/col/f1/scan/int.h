@@ -1,19 +1,11 @@
-/*
- * col/f1/scan/int.h - shared between the files of the column source (col/f1/scan/scan.c, col/f1/scan/unit.c, col/f1/scan/filter.c, col/f1/scan/read.c).
- */
 #ifndef SIFT_COL_SCAN_INT_H
 #define SIFT_COL_SCAN_INT_H
-
 #include "col/f1/ffi.h"
-#include "col/f1/gorder/gorder.h"
 #include "col/f1/seg/seg.h"
-#include "core/ring.h"
+#include "core/sift.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/visibility/visibility.h"
-#include "core/damage.h"
-
 #define corrupt(...) SIFT_DAMAGE_INDEX(NULL, errmsg("sift_col unit is corrupted"), errdetail(__VA_ARGS__))
-
 /* What sift_col_gorder_exact knows of a unit: state 0 not asked, 1 usable, 2 not; the pages of its superblock that are all-visible and the addresses of its dead rows, ascending */
 typedef struct GExact
 {
@@ -22,7 +14,6 @@ typedef struct GExact
 	SiftKey    *dead;
 	uint64		av[SIFT_PAGEMASK_WORDS];
 } GExact;
-
 typedef struct ColCursor
 {
 	SiftColSegment *seg;
@@ -67,7 +58,6 @@ typedef struct ColCursor
 	uint64	   *pkept;
 	uint64	   *ppend;
 } ColCursor;
-
 typedef struct ColMem
 {
 	SiftColBatch *b;
@@ -76,8 +66,6 @@ typedef struct ColMem
 	TransactionId xstamp;		/* a lane batch: the xid before which every transaction that inserted a row of it committed (SIFT_SEG_XSTAMP), none when not known */
 	bool		roots;			/* its documents were shredded with a string root flagged (SIFT_SEG_ROOTS of its lane; a batch made here always is) */
 } ColMem;
-
-/* The element structure of one group leaf in the current unit */
 typedef struct ColGroup
 {
 	bool		ready;
@@ -92,12 +80,6 @@ typedef struct ColGroup
 	uint32	   *selpos;			/* the elements of the cached selection's rows */
 	uint32	   *seloff;			/* per selected row, its first element in selpos (+ the end) */
 } ColGroup;
-
-/*
- * The positions of the last selection a unit was read through: the leaves read through one selection (the usual scan step) share its
- * row positions and, per group, the element positions and offsets of those rows. Keyed by the selection's bits, so a different
- * selection (even at the same address) replaces it; owned by the unit and gone with it.
- */
 typedef struct ColSelCache
 {
 	uint32		gen;			/* bumped for each new selection */
@@ -106,8 +88,6 @@ typedef struct ColSelCache
 	uint64	   *bits;			/* copy of the selection */
 	uint32	   *idx;			/* its row positions */
 } ColSelCache;
-
-/* An inline STR chunk of the unit as the codes of a dictionary of its own (the form every reader and test works on), built on first use */
 typedef struct ColInline
 {
 	SiftCDict  *dict;
@@ -115,7 +95,6 @@ typedef struct ColInline
 	uint64		id;
 	uint64	   *have;			/* the positions that have a code, NULL: all of them */
 } ColInline;
-
 typedef struct ColUnit
 {
 	SiftColSource *src;
@@ -161,8 +140,6 @@ typedef struct ColUnit
 		uint64		at;
 	}			run;
 } ColUnit;
-
-/* The test of a predicate on a dictionary leaf of a stored segment, made once for every unit that shares the dictionary (seg_test) */
 typedef struct ColTest
 {
 	const SiftColSegment *seg;
@@ -170,9 +147,7 @@ typedef struct ColTest
 	SiftColValue *vals;
 	SiftCTest	t;
 } ColTest;
-
 #define COL_TEST_CACHE	16
-
 struct SiftColSource
 {
 	Relation	heap;
@@ -189,12 +164,6 @@ struct SiftColSource
 	Buffer		dirbuf;			/* the directory page, pinned while the source is open: segments_current reads its version without a buffer access */
 	SiftVis		vis;
 	SiftColVisibility visibility;
-	/*
-	 * Reads that do without the heap: hflog is the tombstone log of an index with track_changes, read at open before any liveness, and hfgen
-	 * its generation then (a log replaced since says nothing of the entries VACUUM cleared). hf: 0 not decided, 1 the log can be taken for complete for this snapshot,
-	 * -1 it cannot. A stored segment that says its inserters committed before the xmin of the snapshot (SIFT_SEG_XSTAMP) has its pages taken for all-visible unless a
-	 * tombstone deletes a row of the page for the snapshot; the others are checked against the heap as ever.
-	 */
 	struct SiftTombLog *hflog;
 	SiftTombMemo hfmemo;		/* verdicts of the log's transactions for snap */
 	uint64		hfgen;
@@ -269,11 +238,7 @@ struct SiftColSource
 	SiftDirSnapshot *dir;		/* the directory the source reads: its own copy in mcxt (a table source: the copy of its caller) */
 	int			gper;			/* the sources of one value: the stored segments, then the segments without the block when they are one source, then the write buffers when they hold rows (value v of source i is i / gper) */
 	struct ColGOrdMem *gmem[SIFT_GORD_PIN_MAX];	/* the rows of the write buffers sorted for the global order, one for each value of the group (sift_col_gorder_open), in mcxt */
-	/* col_source zeroes the fields before tests only (a partitioned table's scan opens thousands of sources): a reader looks at the first ntests tests */
 	ColTest		tests[COL_TEST_CACHE];	/* in mcxt: a begin does not drop them, a segment stays open as long as the source */
 };
-
-/* col/f1/delta.c */
 extern bool unit_pages_allvisible(ColUnit *cu);
-
 #endif

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compiles the compute shaders of src/agg/vk/shaders/ with glslc (--target-env=vulkan1.2 -O), shrinks them with spirv-opt (-O --strip-debug)
-# and writes them as C arrays to src/agg/vk/spv.h, the file the VULKAN=1 build includes: a build needs no shader compiler. Run it, and commit
+# and writes them as C arrays to src/agg/vk/vk.h, the file the VULKAN=1 build includes: a build needs no shader compiler. Run it, and commit
 # the result, after editing a shader:  make gpu-shaders
 #   scripts/gen/aggvk-spv.sh            write the header
 #   scripts/gen/aggvk-spv.sh --check    fail when the header is not what the shaders give with this glslc and spirv-opt
@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 SHDIR=src/agg/vk/shaders
-OUT=src/agg/vk/spv.h
+OUT=src/agg/vk/vk.h
 NAMES="lz4 decode ungrouped dense hash ht_compact ht_topk topn fast_ungrouped fast_dense fast_hash"
 for t in glslc spirv-opt; do
 	command -v "$t" >/dev/null || { echo "gen-aggvk-spv: $t is not installed" >&2; exit 2; }

@@ -46,7 +46,7 @@
 	  "declared Top-N frontier window", "page sibling descriptors at the declared boundary", "-", 1) \
 	X(bm25_merge_inputs, "MAX_MERGE_FANIN", "bm25/runs.h", MAX_MERGE_FANIN, "segments", \
 	  "inputs to one BM25 merge", "select a smaller group", "-", 1) \
-	X(merge_fanin, "MERGE_MAX_FANIN", "col/f1/maint/int.h", 64, "segments", \
+	X(merge_fanin, "MERGE_MAX_FANIN", "col/f1/store_ops.h", 64, "segments", \
 	  "segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB)", "the step merges the cheapest window of them; a forced merge goes on in passes", "maintenance_work_mem", 1) \
 	X(skip_pending, "GORD_PEND_MAX", "rust/crates/sift-pg-f1/src/amscan/ord_merge_cut_group.rs", 1048576, "entries", \
 	  "the entries an OFFSET over a global order leaves to the heap to confirm, and the entries of one group of an order read group after group that it checks at once (12 bytes each); a longer one is walked", \
@@ -60,15 +60,15 @@
 	X(gord_pos_gap, "SIFT_CGORD_POS_MAX_GAP", "rust/crates/sift-pg-table/src/col/gorder_chunks.rs", 1024, "entries", \
 	  "the mean distance between the positions of a group in a chunk of a grouped order array that the writer keeps positional (as many entries as two chunks of the plain order): farther apart, each entry a scan reads is in a chunk of the plain order of its own", \
 	  "the chunk keeps the keys and addresses of its entries (the rows are the same)", "-", 1) \
-	X(gord_mem_rows, "SIFT_CGORD_MEM_MAX", "col/f1/gorder/gorder.h", SIFT_CGORD_MEM_MAX, "rows", \
+	X(gord_mem_rows, "SIFT_CGORD_MEM_MAX", "col/f1/seg/seg.h", SIFT_CGORD_MEM_MAX, "rows", \
 	  "rows a top-N, range or count by an order array sorts in memory for one source: the write buffers' and those of the segments the overlays left without the array (a text key under a locale: at least 16,384 or 8 for each row wanted)", \
 	  "the scan reads the units, and the planner prices no walk of the array (the rows are the same)", "-", 1) \
-	X(gord_free_rows, "SIFT_CGORD_FREE_MAX", "col/f1/gorder/gorder.h", SIFT_CGORD_FREE_MAX, "rows", \
+	X(gord_free_rows, "SIFT_CGORD_FREE_MAX", "col/f1/seg/seg.h", SIFT_CGORD_FREE_MAX, "rows", \
 	  "rows of the segments that keep no order array of a leaf (the overlays written lean) that a top-N, range or count by the array of the leaf decodes and sorts in memory once for the backend (the first scan; the next find the order kept)", \
 	  "the scan reads the units, and the planner prices no walk of the array (the rows are the same)", "-", 1) \
 	X(layout_leaves, "SIFT_COLSRC_MAX_LEAVES", "col/f1/ffi.h", SIFT_COLSRC_MAX_LEAVES, "leaves", \
 	  "leaves of the layout of one scan", "normal plan", "-", 1) \
-	X(merge_disk_peak, "-", "col/f1/maint/int.h", 2, "times the live index", \
+	X(merge_disk_peak, "-", "col/f1/store_ops.h", 2, "times the live index", \
 	  "disk the index needs while a merge or a rewrite runs: the output is written before the inputs are freed (measured 2.02, 1.86 and 2.07 times the live index), and the next VACUUM gives the end of the file back", "the step fails with PostgreSQL's disk-full error before it replaces a segment", "-", 0) \
 	X(col_leaves, "SIFT_COL_MAX_COLS", "col/col.h", SIFT_COL_MAX_COLS, "leaves", \
 	  "leaf slots of a sift_col index of format major 1 and columns of a sift_table of format major 1 (127 are usable)", "CREATE INDEX, CREATE TABLE or ALTER TABLE rejected", "-", 1) \
@@ -203,13 +203,13 @@
 	X(key_store_codes, "SIFT_KEYSTORE_MAX_CODES", "col/ffi.h", SIFT_KEYSTORE_MAX_CODES, "codes", \
 	  "keys of a scope key store (the distinct text, varchar or uuid values of a scope key column)", \
 	  "ERROR 54000 before the strings are appended", "-", 1) \
-	X(dict_block_bytes, "SIFT_DICT_BLOCK_MAX_BYTES", "bm25/dict/dict.h", SIFT_DICT_BLOCK_MAX_BYTES, "bytes", \
+	X(dict_block_bytes, "SIFT_DICT_BLOCK_MAX_BYTES", "bm25/segment/segment.h", SIFT_DICT_BLOCK_MAX_BYTES, "bytes", \
 	  "one block of 32 terms of the dictionary of a BM25 segment, header included (a block takes about 22 kB at most: terms of 255 bytes with their inline postings and positions)", \
 	  "ERROR 54000 at build or merge", "-", 1) \
 	X(scope_batch_entries, "SIFT_SCOPE_BATCH_MAX_ENTRIES", "col/scope/ffi.h", SIFT_SCOPE_BATCH_MAX_ENTRIES, "entries", \
 	  "entries (a row of the batch and a scope key) that the rows of one batch expand to when a scope index is built, promoted or refilled: each row has an entry for every key of its member, 12 bytes each", \
 	  "ERROR 54000 naming max_multiplicity", "-", 1) \
-	X(quarantine_entries, "QUAR_ENTRIES", "core/quarantine/ffi.h", 1024, "index files", \
+	X(quarantine_entries, "QUAR_ENTRIES", "core/maint/maint.h", 1024, "index files", \
 	  "index files the registry of the server holds out of service (sift.quarantine); the metapage of an index holds it out as well once a worker has flagged it (persisted)", \
 	  "the entry of the oldest index that is persisted is taken, else the oldest: an index whose entry was taken without a flag is in service again until its damage is read again", "-", 1) \
 	X(shared_tables, "-", "host_pg/core_entry_pg.c", 1024, "tables", \
@@ -260,7 +260,7 @@
 	X(star_join_parts, "STAR_MAX_PARTS", "agg/star/ffi.h", 65536, "parts", \
 	  "parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts", \
 	  "ERROR 54000 naming work_mem and hash_mem_multiplier", "work_mem, hash_mem_multiplier", 1) \
-	X(proj_cols, "SIFT_PROJ_MAX_COLS", "col/f2/proj/proj.h", SIFT_PROJ_MAX_COLS, "columns", \
+	X(proj_cols, "SIFT_PROJ_MAX_COLS", "col/f2/derived/ffi.h", SIFT_PROJ_MAX_COLS, "columns", \
 	  "key and INCLUDE columns of one sift_proj projection", \
 	  "CREATE INDEX ... USING sift_proj refuses the definition (too many columns)", "-", 1) \
 	X(kll_cols, "SIFT_F2_KLL_MAX_COLS", "col/f2/f2.h", SIFT_F2_KLL_MAX_COLS, "columns", \
@@ -352,7 +352,7 @@
 	X(vexpr_args, "SIFT_VEXPR_MAX_ARGS", "agg/vexpr/vexpr.h", 255, "arguments", \
 	  "arguments of a call, and arms of a CASE, in a compiled expression", \
 	  "the expression is not compiled: normal plan", "-", 1) \
-	X(pivot_filters, "SIFT_PIVOT_MAX_FILTERS", "agg/filter/ffi.h", SIFT_PIVOT_MAX_FILTERS, "filters", \
+	X(pivot_filters, "SIFT_PIVOT_MAX_FILTERS", "agg/ext.h", SIFT_PIVOT_MAX_FILTERS, "filters", \
 	  "distinct FILTER clauses of the aggregates of one scan, evaluated once per batch", \
 	  "normal plan", "-", 1) \
 	X(maint_workers, "SIFT_MAINT_MAX_WORKERS", "core/maint/sched.h", SIFT_MAINT_MAX_WORKERS, "workers", \
@@ -406,7 +406,7 @@
 	  "64-block masks of concurrent validation in one window", "the leader pages the remaining masks through a temporary file", "-", 1) \
 	X(validation_tid_kb, "-", "host_pg/f2_store_pg_delta_scan.c", 32, "kB", \
 	  "resident prefix of the slab address map in concurrent validation", "more addresses use one page of a temporary file", "-", 1) \
-	X(f2_granule_rows, "SIFT_GRANULE_ROWS", "core/granule_rows.h", 8192, "rows", \
+	X(f2_granule_rows, "SIFT_GRANULE_ROWS", "core/sift.h", 8192, "rows", \
 	  "rows in a Format 2 granule", "the writer starts another granule", "-", 1) \
 	X(l0_slab_flush_rows, "SIFT_L0_SLAB_FLUSH_ROWS", "col/f2/l0/ffi.h", 4096, "rows", \
 	  "rows that seal a write slab", "the slab is flushed to a sorted part", "-", 1) \
@@ -471,9 +471,9 @@
 	  "DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL]", "normal plan", "-", 1) \
 	X(scope_max, "SIFT_SCOPE_MAX", "col/col.h", SIFT_SCOPE_MAX, "scopes", \
 	  "scopes declared on one sift_col index", "CREATE INDEX or ALTER INDEX rejected", "scope option", 1) \
-	X(key_order_cols, "SIFT_KEY_ORDER_MAX", "core/range.h", SIFT_KEY_ORDER_MAX, "columns", \
+	X(key_order_cols, "SIFT_KEY_ORDER_MAX", "core/sift.h", SIFT_KEY_ORDER_MAX, "columns", \
 	  "columns of the key_order option of a sift_col index or projection", "CREATE INDEX, ALTER INDEX or projection rejected", "key_order option", 1) \
-	X(kll_k_max, "SIFT_KLL_K_MAX", "col/kll.h", SIFT_KLL_K_MAX, "parameter k", \
+	X(kll_k_max, "SIFT_KLL_K_MAX", "col/col.h", SIFT_KLL_K_MAX, "parameter k", \
 	  "largest k parameter of a KLL quantile sketch in sketches option", "CREATE INDEX or ALTER INDEX rejected", "sketches option", 1) \
 	X(compact_adopt_max, "SIFT_COMPACT_ADOPT_MAX", "col/f2/compact/compact.h", SIFT_COMPACT_ADOPT_MAX, "deletes", \
 	  "concurrent deletes adopted into a Format Major 2 compaction output", "compaction retries with current inputs", "-", 1) \

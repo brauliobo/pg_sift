@@ -1,6 +1,5 @@
 #ifndef SIFT_F2_SCOPE_CHUNK_TREE_H
 #define SIFT_F2_SCOPE_CHUNK_TREE_H
-
 #include "postgres.h"
 #include "utils/memutils.h"
 #include "col/f2/scope/ffi.h"
@@ -16,17 +15,14 @@
 #include "storage/buffile.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/compact/transform_log.h"
-
 #define SIFT_SCOPE_SUB_LRU_SLOTS	24
 #define SIFT_SCOPE_IDX_WIN_SLOTS	8
 #define SIFT_SCOPE_IDX_WIN_LEN		64
-
 #define SIFT_SCOPE_EXTENT_BIT		(UINT64CONST(1) << 63)
-
 typedef struct ScopeChunkExtent
 {
 	uint64		chunk_gen;
@@ -34,19 +30,16 @@ typedef struct ScopeChunkExtent
 	BlockNumber header_blk;
 	uint32		extent_count;
 } ScopeChunkExtent;
-
 typedef struct ScopeChunkDirEntry
 {
 	ScopeChunkExtent hot;
 	ScopeChunkExtent cold;
 } ScopeChunkDirEntry;
-
 StaticAssertDecl(sizeof(ScopeChunkExtent) == 24, "ScopeChunkExtent size");
 StaticAssertDecl(offsetof(ScopeChunkExtent, chunk_gen) == 0, "ScopeChunkExtent.chunk_gen at offset 0");
 StaticAssertDecl(offsetof(ScopeChunkExtent, header_blk) == 16, "ScopeChunkExtent.header_blk at offset 16");
 StaticAssertDecl(sizeof(ScopeChunkDirEntry) == 48, "ScopeChunkDirEntry size");
 StaticAssertDecl(offsetof(ScopeChunkDirEntry, cold) == 24, "ScopeChunkDirEntry.cold at offset 24");
-
 typedef struct ScopeHotSubKey
 {
 	RelFileLocator locator;
@@ -54,15 +47,12 @@ typedef struct ScopeHotSubKey
 	uint32		stream_id;
 	uint32		sub_idx;
 } ScopeHotSubKey;
-
-/* The index entry of one SIFT_SCOPE_CHUNK_BYTES sub-chunk of a packed range: where its bytes are in the blob, their length, the checksum of the raw bytes */
 typedef struct ScopeSubChunk
 {
 	uint64		off;
 	uint32		len;			/* high bit SIFT_SCOPE_SUB_PLANES if transposed */
 	uint32		crc;
 } ScopeSubChunk;
-
 typedef struct ScopeOptSubEntry
 {
 	uint64		raw_off;
@@ -72,13 +62,11 @@ typedef struct ScopeOptSubEntry
 	uint32		crc;
 	uint32		pad;
 } ScopeOptSubEntry;
-
 StaticAssertDecl(sizeof(ScopeSubChunk) == 16, "ScopeSubChunk size");
 StaticAssertDecl(offsetof(ScopeSubChunk, crc) == 12, "ScopeSubChunk.crc at offset 12");
 StaticAssertDecl(sizeof(ScopeOptSubEntry) == 32, "ScopeOptSubEntry size");
 StaticAssertDecl(offsetof(ScopeOptSubEntry, blob_off) == 8, "ScopeOptSubEntry.blob_off at offset 8");
 StaticAssertDecl(offsetof(ScopeOptSubEntry, crc) == 24, "ScopeOptSubEntry.crc at offset 24");
-
 typedef struct ScopeKeyRangeChunk
 {
 	int64		key_lo;
@@ -98,11 +86,9 @@ typedef struct ScopeKeyRangeChunk
 	uint32		cold_raw_len;
 	uint32		cold_crc;
 } ScopeKeyRangeChunk;
-
 StaticAssertDecl(sizeof(ScopeKeyRangeChunk) == 80, "ScopeKeyRangeChunk size");
 StaticAssertDecl(offsetof(ScopeKeyRangeChunk, hot_off) == 16, "ScopeKeyRangeChunk.hot_off at offset 16");
 StaticAssertDecl(offsetof(ScopeKeyRangeChunk, cold_off) == 24, "ScopeKeyRangeChunk.cold_off at offset 24");
-
 typedef struct ScopeChunkTreeHdr
 {
 	uint32		magic;
@@ -117,12 +103,10 @@ typedef struct ScopeChunkTreeHdr
 	uint64		chunks_off;
 	uint64		reserved[2];
 } ScopeChunkTreeHdr;
-
 StaticAssertDecl(sizeof(ScopeChunkTreeHdr) == 64, "ScopeChunkTreeHdr size");
 StaticAssertDecl(offsetof(ScopeChunkTreeHdr, magic) == 0, "ScopeChunkTreeHdr.magic at offset 0");
 StaticAssertDecl(offsetof(ScopeChunkTreeHdr, version) == 4, "ScopeChunkTreeHdr.version at offset 4");
 StaticAssertDecl(offsetof(ScopeChunkTreeHdr, chunks_off) == 40, "ScopeChunkTreeHdr.chunks_off at offset 40");
-
 typedef struct ScopePackedRange
 {
 	uint64		raw_off;
@@ -130,7 +114,6 @@ typedef struct ScopePackedRange
 	uint64		blob_off;
 	uint64		blob_len;
 } ScopePackedRange;
-
 typedef struct ScopeEmSpan
 {
 	uint64		raw_off;
@@ -141,17 +124,13 @@ typedef struct ScopeEmSpan
 	uint32		encoded_len;
 	uint32		entries;
 } ScopeEmSpan;
-
 typedef struct ScopeChunkReader ScopeChunkReader;
-
-/* Plane transposition helper shared with pack.c */
 typedef struct ScopePlaneSpan
 {
 	uint32		off;
 	uint32		nrec;
 	uint32		width;
 } ScopePlaneSpan;
-
 typedef struct ScopeSubLruSlot
 {
 	uint32		stream_id;
@@ -160,7 +139,6 @@ typedef struct ScopeSubLruSlot
 	uint64		used;
 	char	   *bytes;
 } ScopeSubLruSlot;
-
 typedef struct ScopeSubIdxWin
 {
 	uint32		stream_id;
@@ -170,17 +148,14 @@ typedef struct ScopeSubIdxWin
 	uint64		used;
 	ScopeSubChunk entries[SIFT_SCOPE_IDX_WIN_LEN];
 } ScopeSubIdxWin;
-
 typedef struct ScopeExtentReader
 {
 	MemoryContext cx;
 	SiftPart   *part;
 	uint32		slot;
 } ScopeExtentReader;
-
 #define SIFT_SCOPE_OPT_INLINE_ENTS 128
 #define SIFT_SCOPE_OPT_LRU_SLOTS 4
-
 typedef struct ScopeOptSubSlot
 {
 	bool		valid;
@@ -190,7 +165,6 @@ typedef struct ScopeOptSubSlot
 	uint64		used;
 	char	   *sub_bytes;
 } ScopeOptSubSlot;
-
 typedef struct ScopeOptCache
 {
 	bool		checked;
@@ -203,7 +177,6 @@ typedef struct ScopeOptCache
 	ScopeOptSubEntry entries[SIFT_SCOPE_OPT_INLINE_ENTS];
 	ScopeOptSubSlot lru[SIFT_SCOPE_OPT_LRU_SLOTS];
 } ScopeOptCache;
-
 struct ScopeChunkReader
 {
 	Relation	rel;
@@ -248,7 +221,6 @@ struct ScopeChunkReader
 	uint64		route_start;
 	uint64		tail_start;
 	uint64		rawlen;
-	/* Fallback hot_hdr copy when hot_cache declines, plus bounded per-reader 64 KiB LRU and index windows */
 	char	   *hot_hdr_raw;
 	bool		verify;			/* sift.check: every byte is read from the pages and checked, none from the cache of the server */
 	bool		no_put;			/* maintenance refresh: read from cache on hit, do not insert and evict query-warmed entries */
@@ -260,21 +232,12 @@ struct ScopeChunkReader
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 	ScopeOptCache opt_cache[5];
 };
-
 extern void sift_scope_cow_key(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key);
-
-static inline uint32
-sift_scope_extent_slot(uint64 off)
-{
-	return (uint32) ((off & ~SIFT_SCOPE_EXTENT_BIT) >> 32);
-}
-
 #ifndef PGSHIM_H
 extern uint32 sift_scope_root_read(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 								  ScopeChunkExtent **out, uint32 *count);
 extern SiftPart *sift_scope_extent_open(Relation rel, const ScopeChunkExtent *ext);
 #endif
-
 #ifdef SIFT_TESTING
 typedef struct SiftScopeChunkStats
 {
@@ -308,28 +271,8 @@ typedef struct SiftScopeChunkStats
 	int64		packed_temp_bytes;
 	int64		cow_bytes_written;
 } SiftScopeChunkStats;
-
 extern SiftScopeChunkStats sift_f2_scope_chunk_stats;
 #endif
-
-static inline ScopeHotSubKey
-sift_scope_sub_key(const ScopeChunkReader *r, uint64 off, uint64 len, uint32 stream, uint32 sub)
-{
-	ScopeHotSubKey key = {.locator = r->locator,.chunk_gen = r->part->hdr.part_gen,.stream_id = stream,.sub_idx = sub};
-
-	if ((off & SIFT_SCOPE_EXTENT_BIT) && sift_scope_extent_slot(off) < r->nextents)
-	{
-		const ScopeChunkExtent *ext = &r->extents[sift_scope_extent_slot(off)];
-
-		key.chunk_gen = ext->chunk_gen;
-		key.stream_id = 0;
-	}
-	else if (r->cow != NULL)
-		sift_scope_cow_key(r->cow, off, len, &key);
-	return key;
-}
-
-/* In-memory plan entry for one chunk in a hot or cold stream */
 typedef struct ScopeStreamChunkPlan
 {
 	uint64		off;
@@ -343,8 +286,6 @@ typedef struct ScopeStreamChunkPlan
 	uint32		job_idx;
 	uint32		crc;
 } ScopeStreamChunkPlan;
-
-/* Key-range stream partitioner (chunk_part.c) */
 typedef struct ScopeKeyLayout
 {
 	const SiftScopeSection *obj;
@@ -355,7 +296,6 @@ typedef struct ScopeKeyLayout
 	uint32		l1_nnodes;
 	bool		l1_off64;
 } ScopeKeyLayout;
-
 typedef struct ScopeStreamSeg
 {
 	uint64		off;
@@ -365,7 +305,6 @@ typedef struct ScopeStreamSeg
 	bool		has_keys;
 	uint16		reused;			/* old stream slot plus one */
 } ScopeStreamSeg;
-
 typedef struct SiftScopeImpactPlan
 {
 	bool		valid;
@@ -382,9 +321,7 @@ typedef struct SiftScopeImpactPlan
 	uint32		dirty_chunks;
 	uint32		total_chunks;
 } SiftScopeImpactPlan;
-
 struct SiftDerivedBuild;
-
 typedef struct ScopeCowSpan
 {
 	uint64		off;
@@ -399,7 +336,6 @@ typedef struct ScopeCowSpan
 	uint32		part_slot;
 	uint32		part_len;
 } ScopeCowSpan;
-
 typedef struct ScopeCowDir
 {
 	uint64		len;
@@ -407,13 +343,10 @@ typedef struct ScopeCowDir
 	uint32		version;
 	ScopeCowSpan spans[FLEXIBLE_ARRAY_MEMBER];
 } ScopeCowDir;
-
 extern void sift_scope_cow_dead_bytes(Relation rel, const SiftPartDesc *root, uint64 *dead_bytes, uint64 *total_bytes);
 extern uint64 sift_scope_cow_size(uint32 n);
-
 #define SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	64
 #define SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	8
-
 typedef struct SiftScopePlanSynopsisHdr
 {
 	uint32		magic;
@@ -453,9 +386,7 @@ typedef struct SiftScopePlanSynopsisHdr
 	uint32		pad1;
 	double		base_bin_cut[SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS][2];
 } SiftScopePlanSynopsisHdr;
-
 StaticAssertDecl(offsetof(SiftScopePlanSynopsisHdr, derived_link_gen) == 16, "scope synopsis CRC starts at derived_link_gen");
-
 typedef struct SiftScopePlanSynopsisKey
 {
 	int64		scope_key;
@@ -463,27 +394,22 @@ typedef struct SiftScopePlanSynopsisKey
 	uint32		granule_count;
 	uint32		member_count;
 } SiftScopePlanSynopsisKey;
-
 StaticAssertDecl(sizeof(SiftScopePlanSynopsisKey) == 24, "SiftScopePlanSynopsisKey must be 24 bytes");
-
 typedef struct SiftScopePlanSynopsis
 {
 	SiftScopePlanSynopsisHdr hdr;
 	SiftScopePlanSynopsisKey top_keys[SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS];
 } SiftScopePlanSynopsis;
-
 StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftOwnerRoot) + sizeof(SiftMetaInlineHeader) +
 				 SIFT_META_INLINE_MAX_PARTS * sizeof(SiftPartitionEntry) +
 				 sizeof(SiftScopePlanSynopsis) <= SIFT_PAGE_PAYLOAD,
 				 "scope plan synopsis must fit on block 0");
-
 typedef struct SiftScopeInputPart
 {
 	SiftPartDesc d;
 	uint64		part_id;
 	uint32		base;
 } SiftScopeInputPart;
-
 typedef struct SiftScopeInput
 {
 	FileSet		files;
@@ -500,7 +426,6 @@ typedef struct SiftScopeInput
 	bool		multi_part_ids;
 	const struct SiftScopeInput *frontier;	/* a staged build summarizes this prefix of frontier and takes its shape from all of it */
 } SiftScopeInput;
-
 typedef struct SiftScopeLeafStats
 {
 	SiftF2LeafShape shape;
@@ -515,7 +440,6 @@ typedef struct SiftScopeLeafStats
 	bool		present;
 	bool		absent;
 } SiftScopeLeafStats;
-
 typedef struct SiftScopeCursor
 {
 	SiftScopeInput *input;
@@ -546,20 +470,15 @@ typedef struct SiftScopeCursor
 	uint32		index;
 	uint32		next;
 } SiftScopeCursor;
-
 #ifdef SIFT_TESTING
 static inline void
 sift_f2s_note_window(SiftScopeCursor *scan)
 {
 	const Size	used = MemoryContextMemAllocated(scan->cx, true);
-
 	scan->peak = Max(scan->peak, used);
 }
 #endif
-
 struct SiftScopeDimPlan;
-
-/* The parts of the manifest against those a summary names: the named ones that are gone, the ones added since, and their rows */
 typedef struct SiftF2PartDiff
 {
 	uint64	   *retired;
@@ -581,29 +500,21 @@ typedef struct SiftF2PartDiff
 	bool		partial;
 	bool		no_v3_skip;
 } SiftF2PartDiff;
-
 struct SiftDerivedLedger;
 struct SiftUncommittedGuard;
 extern bool sift_scope_relocate_tail(Relation index, const struct SiftDerivedLedger *previous,
 									 struct SiftUncommittedGuard *guard, uint64 skip_gen_from);
-
 struct SiftScopeDimPlan;
-
-/* build_fused_par.c: Phase 3 parallel scope merge barrier inside parallel ranged index builds */
 struct SiftF2BuildRange;
 struct SiftF2BuildRangeOut;
-
 #define SIFT_LINEAGE_MAGIC			0x534C4E47U	/* "SLNG" */
 #define SIFT_LINEAGE_VERSION		1
-
 #define SIFT_LINEAGE_F_PURE			(UINT32_C(1) << 0)	/* granule-preserving, 0 folded deletes/deltas */
 #define SIFT_LINEAGE_F_GRANULE_MAP	(UINT32_C(1) << 1)	/* gran_map[] maps every old granule 1-to-1 */
 #define SIFT_LINEAGE_F_FOLDED_DEL	(UINT32_C(1) << 2)	/* dead/aborted rows dropped during compaction */
 #define SIFT_LINEAGE_F_FOLDED_DELTA	(UINT32_C(1) << 3)	/* column-delta updates folded during compaction */
-
 #define SIFT_LINEAGE_ROW_DEL		(UINT16_C(1) << 0)
 #define SIFT_LINEAGE_ROW_DELTA		(UINT16_C(1) << 1)
-
 typedef struct SiftLineageLogHdr
 {
 	uint32		magic;
@@ -611,7 +522,6 @@ typedef struct SiftLineageLogHdr
 	uint16		nevents;
 	uint64		next_seq;
 } SiftLineageLogHdr;
-
 typedef struct SiftLineagePartRef
 {
 	uint64		part_gen;
@@ -620,7 +530,6 @@ typedef struct SiftLineagePartRef
 	uint64		nrows;
 	uint64		ndead;
 } SiftLineagePartRef;
-
 typedef struct SiftLineageGranMap
 {
 	uint64		old_gen;
@@ -630,7 +539,6 @@ typedef struct SiftLineageGranMap
 	uint32		new_granule;
 	uint32		flags;
 } SiftLineageGranMap;
-
 typedef struct SiftLineageFoldedRow
 {
 	uint64		old_gen;
@@ -639,7 +547,6 @@ typedef struct SiftLineageFoldedRow
 	uint16		old_row;
 	uint16		flags;
 } SiftLineageFoldedRow;
-
 typedef struct SiftLineageEventHdr
 {
 	uint64		seq;
@@ -653,7 +560,6 @@ typedef struct SiftLineageEventHdr
 	uint16		nfolded_upd;
 	uint16		pad;
 } SiftLineageEventHdr;
-
 typedef struct SiftLineageEvent
 {
 	SiftLineageEventHdr hdr;
@@ -665,7 +571,6 @@ typedef struct SiftLineageEvent
 	SiftLineageGranMap *gran_map;
 	SiftLineageFoldedRow *folded;
 } SiftLineageEvent;
-
 typedef struct SiftLineageLog
 {
 	SiftLineageLogHdr hdr;
@@ -673,7 +578,6 @@ typedef struct SiftLineageLog
 	SiftLineageEvent *events;
 	char	   *raw;
 } SiftLineageLog;
-
 typedef struct SiftLineageFoldBuf
 {
 	MemoryContext cx;
@@ -684,7 +588,5 @@ typedef struct SiftLineageFoldBuf
 	uint32		nupd;
 	bool		overflow;
 } SiftLineageFoldBuf;
-
 extern bool sift_f2s_lineage_parse_bytes(char *raw, uint64 len, SiftLineageLog *log);
-
 #endif	/* SIFT_F2_SCOPE_CHUNK_TREE_H */

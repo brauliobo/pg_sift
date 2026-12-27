@@ -14,8 +14,8 @@
 #include "core/f1/store/store.h"
 #include "core/f2/meta.h"
 #include "core/limits.h"
-#include "core/memtrack.h"
-#include "core/page_io.h"
+#include "core/cachebudget.h"
+#include "core/page.h"
 #include "core/shm/budget.h"
 #include "core/xlog.h"
 

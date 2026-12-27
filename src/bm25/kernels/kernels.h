@@ -1,28 +1,9 @@
 #ifndef SIFT_KERNELS_H
 #define SIFT_KERNELS_H
-
 #include "core/sift.h"
 #include "core/cpu.h"
-#include "core/alloc_simd.h"
-
 #define SIFT_KERN_SLOTS		(SIFT_OFFMASK_WORDS * 64)
 #define SIFT_KERN_PAD		64
-
-/* *buf grown (in cx, doubling) to n bytes and the SIFT_KERN_PAD zero bytes a SIMD level may read or tf_decode write past them */
-static inline uint8 *
-sift_simd_window(MemoryContext cx, uint8 **buf, Size *cap, Size n)
-{
-	if (n + SIFT_KERN_PAD > *cap)
-	{
-		const Size	grown = Max(2 * *cap, n + SIFT_KERN_PAD);
-
-		sift_regrow_safe(cx, *buf, *cap, grown, 1);
-	}
-	memset(*buf + n, 0, SIFT_KERN_PAD);
-	return *buf;
-}
-
-/* Per-query length normalization constants; scalar, computed once */
 typedef struct SiftBm25
 {
 	float4		k1;
@@ -31,20 +12,12 @@ typedef struct SiftBm25
 	float4		c0;				/* k1 * (1 - b) */
 	float4		c1;				/* (k1 * b) / avgdl */
 } SiftBm25;
-
-/* Position in a term's tf stream; tf_decode and sift_kern_tf_encode advance it */
 typedef struct SiftTfPos
 {
 	uint32		rank;			/* next posting = next L1 bit */
 	uint32		nib;			/* next nibble */
 	uint32		esc;			/* next escape byte */
 } SiftTfPos;
-
-/*
- * The codes of an INCLUDE column (bm25/segment/segment.h) a doc may hold to pass a test: from lo1 to hi1 or from lo2 to hi2 (an empty range is
- * unk + 1 to unk + 1), or unk (an unknown value passes), or those with table[code] set (table has unk + 1 entries and SIFT_KERN_PAD bytes after
- * them; every bound is at most unk + 1).
- */
 typedef struct SiftAttrCodes
 {
 	uint64		lo1;
@@ -54,125 +27,47 @@ typedef struct SiftAttrCodes
 	uint64		unk;
 	const uint8 *table;
 } SiftAttrCodes;
-
 typedef struct SiftKernels
 {
-	/*
-	 * Rank -> offset space: out = mask & pdep(rankbits, base) over nwords words;
-	 * rankbits (a word array, read from bit pos) holds one bit per set bit of
-	 * base, in order. out may be mask or base. Returns popcount(out).
-	 */
 	int			(*expand) (uint64 *out, const uint64 *mask, const uint64 *base, const uint64 *rankbits,
 						   uint32 pos, int nwords);
-
-	/*
-	 * Decodes count postings of a term's tf stream into
-	 * tf[0..count): posting r has L1 bit r (tf > 1); L1 members take the
-	 * next nibble n (low nibble first): tf = n + 2 if n < 15, else the next
-	 * escape byte e gives tf = min(e + 17, 255). Advances pos.
-	 */
 	void		(*tf_decode) (uint8 *tf, const uint8 *l1, const uint8 *nib, const uint8 *esc,
 							  SiftTfPos *pos, uint32 count);
-
-	/* knorm[o] = K(dl[p][o]) for slots in mask; dl[p] is page p's offset-indexed row */
 	void		(*knorm) (float4 *knorm, const uint16 *const *dl, const uint64 *mask, int npages,
 						  const SiftBm25 *bm);
-
-	/*
-	 * scores[o] += w * x(tf, knorm[o]) for slots in mask, where tf is taken
-	 * in rank order from tf[] (rank = position of o within mask, counted
-	 * across the pages). Returns popcount(mask), the tf entries consumed.
-	 */
 	int			(*bm25_accum) (float4 *scores, const uint64 *mask, int npages, const uint8 *tf,
 							   const float4 *knorm, float4 w);
-
-	/*
-	 * bm25_accum restricted to the slots of cand: tf is still taken in rank
-	 * order over mask, only the slots in mask & cand are updated. Returns
-	 * popcount(mask).
-	 */
 	int			(*bm25_sel) (float4 *scores, const uint64 *mask, const uint64 *cand, int npages,
 							 const uint8 *tf, const float4 *knorm, float4 w);
-
-	/*
-	 * cand &= (scores[o] > thr) for the slots in cand; returns the number of
-	 * slots left in cand.
-	 */
 	int			(*prune_gt) (uint64 *cand, const float4 *scores, int npages, float4 thr);
-
-	/* scores[o] = scores[o] > other[o] ? scores[o] : other[o] for slots in mask (dismax) */
 	void		(*max_merge) (float4 *scores, const float4 *other, const uint64 *mask, int npages);
-
-	/* ub[i] += w * (float) bounds[i] for i < n (product rounded, then sum) */
 	void		(*ub_accum) (float4 *ub, const uint8 *bounds, float4 w, int n);
-
-	/*
-	 * Compresses the slots in mask with scores[slot] > theta, in slot order,
-	 * into slot/vals. Slot numbers are page * SIFT_KERN_SLOTS + off - 1.
-	 * Returns the number written; slot/vals need npages * SIFT_KERN_SLOTS
-	 * entries (entries past the result are clobbered).
-	 */
 	int			(*select_gt) (uint16 *slot, float4 *vals, const float4 *scores,
 							  const uint64 *mask, int npages, float4 theta);
-
-	/*
-	 * Visibility map bytes for one SB (64 bytes, 2 bits per heap page,
-	 * VISIBILITYMAP_ALL_VISIBLE = low bit) to a 256-bit all-visible page mask.
-	 */
 	void		(*vm_allvisible) (uint64 *pagemask, const uint8 *vmbytes);
-
-	/*
-	 * mask &= the slots 0 .. nslots - 1 of a page whose code passes c; slot s has its code in bits s * width .. of row (little endian,
-	 * 1 <= width <= 56), the mask bits from nslots stay. row has SIFT_KERN_PAD bytes after its last. A code over unk reads table[unk], so
-	 * no lane, the ones past nslots included, reads past the table.
-	 */
 	void		(*attr_mask) (uint64 *mask, const uint8 *row, int width, int nslots, const SiftAttrCodes *c);
 } SiftKernels;
-
-/* Active table; never NULL after _PG_init */
 extern PGDLLIMPORT const SiftKernels *sift_kern;
-
-/* Per-level tables, for equivalence tests; NULL when the CPU lacks the level */
 extern const SiftKernels *sift_kernels_for(SiftSimdLevel level);
-
-/* Registers the dispatch rebind; called from _PG_init */
 extern void sift_kernels_init(void);
-
-/* Requires k1 >= 0, 0 <= b <= 1, avgdl > 0 */
 extern void sift_kern_bm25_init(SiftBm25 *bm, float4 k1, float4 b, float4 avgdl);
-
-/* idf = (float) ln(1 + (N - df + 0.5) / (df + 0.5)) in double; w = (boost * idf) * (k1 + 1) */
 extern float4 sift_kern_idf(double ndocs, double df);
 extern float4 sift_kern_term_weight(float4 boost, float4 idf, float4 k1);
-
 extern uint8 sift_kern_bound_u8(const SiftBm25 *ref, uint32 tf, uint32 dl);
 extern float4 sift_kern_ub_weight(float4 w, double avgdl_now, double avgdl_ref, int nterms);
-
-/*
- * Writes count tf values (1..255) at pos into a term's tf stream; l1 and
- * nib must be zeroed beforehand. Advances pos.
- */
 extern void sift_kern_tf_encode(uint8 *l1, uint8 *nib, uint8 *esc, SiftTfPos *pos,
 								const uint8 *tf, uint32 count);
-
-/*
- * Top-k by score descending, ties by ascending key: a min-heap whose root is
- * the worst kept hit. Caller-owned storage of cap hits: a caller with a huge k grows it as hits arrive,
- * before a push that finds n == cap < k.
- */
 typedef struct SiftHit
 {
 	SiftKey		key;
 	float4		score;
 } SiftHit;
-
 typedef struct SiftLazyHit
 {
 	SiftKey		key;
 	float4		score;
 	int32		seg;
 } SiftLazyHit;
-
 typedef struct SiftTopK
 {
 	SiftHit    *hit;
@@ -187,57 +82,26 @@ typedef struct SiftTopK
 	int64		lazycap;
 	float4		floor;			/* the K-th score is at least this: the K-th score of a search that read fewer terms (-infinity: none known) */
 } SiftTopK;
-
 static inline bool
 sift_hit_better(float4 s, SiftKey key, const SiftHit *h)
 {
 	return s > h->score || (s == h->score && key < h->key);
 }
-
 extern void sift_kern_topk_init(SiftTopK *t, SiftHit *buf, int64 cap, int64 k);
-
-/*
- * select_gt threshold: exactly the scores >= the worst kept hit pass (equal
- * scores may still win on key); -Inf until the heap is full.
- */
 extern float4 sift_kern_topk_theta(const SiftTopK *t);
-
 static inline bool
 sift_kern_topk_admits(const SiftTopK *t, float4 s, SiftKey key)
 {
 	return t->n < t->k || sift_hit_better(s, key, &t->hit[0]);
 }
-
-/* Inserts a hit; it must be admitted, and n < cap or n == k */
 extern void sift_kern_topk_push(SiftTopK *t, float4 s, SiftKey key);
-
-/* Sorts the kept hits best first, in place (the heap is consumed); returns n */
 extern int64 sift_kern_topk_sort(SiftTopK *t);
-
 extern const SiftKernels sift_kernels_scalar;
 extern const SiftKernels sift_kernels_avx2;
 extern const SiftKernels sift_kernels_avx2_nopdep;	/* microcoded PDEP/PEXT */
 extern const SiftKernels sift_kernels_avx512;
 extern const SiftKernels sift_kernels_neon;
-
-/* The scalar kernels the NEON table keeps for the slots it has no kernel for (expand and vm_allvisible are above) */
 extern void sift_kern_ub_accum(float4 *ub, const uint8 *bounds, float4 w, int n);
-
 #define BELOW(m, j)	__builtin_popcount((m) & ((1 << (j)) - 1))
-
 #define SIFT_KERN_WORDS(npages)	((npages) * SIFT_OFFMASK_WORDS)
-
-/* tf of an escape byte, saturating so corrupt bytes never yield tf 0 */
-
-static inline uint64
-sift_kern_ld64(const void *p)
-{
-	uint64		x;
-
-	memcpy(&x, p, sizeof(x));
-	return x;
-}
-
-/* 64 bits of a bit stream starting at bit pos; reads 9 bytes */
-
 #endif	/* SIFT_KERNELS_H */

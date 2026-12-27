@@ -28,8 +28,24 @@
 #include "agg/two/ffi.h"
 #include "agg/unnest/cells_two.h"
 #include "agg/unnest/ffi.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "host_pg/ffi_pg.h"
+
+static inline void
+sift_agg_release_src_cx(SiftAggSource **src, MemoryContext *cx)
+{
+	if (*src != NULL)
+	{
+		(*src)->close(*src);
+		*src = NULL;
+	}
+	if (*cx != NULL)
+	{
+		MemoryContextDelete(*cx);
+		*cx = NULL;
+	}
+}
+
 
 typedef struct SipEmitReq
 {

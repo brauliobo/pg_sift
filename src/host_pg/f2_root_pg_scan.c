@@ -1,7 +1,7 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_root_pg_storage.h"
+#include "host_pg/f2_root_pg.h"
 #include "col/f2/gbuf/gbuf.h"
-#include "core/steps.h"
+#include "core/sift.h"
 
 extern uint64 sift_f2s3_loc_oldest_rs(void *ctx);
 extern bool sift_f2s3_loc_evict_one_rs(void *ctx);

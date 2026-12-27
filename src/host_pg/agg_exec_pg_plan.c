@@ -11,7 +11,7 @@
 #include "agg/plan/ffi.h"
 #include "agg/ffi.h"
 #include "agg/cost/ffi.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "core/compat.h"
 #include "nodes/nodeFuncs.h"
 #include "host_pg/ffi_pg.h"

@@ -1,6 +1,5 @@
 #ifndef SIFT_AGG_PLAN_FFI_H
 #define SIFT_AGG_PLAN_FFI_H
-
 #include "postgres.h"
 #include "nodes/parsenodes.h"
 #include "nodes/plannodes.h"
@@ -15,7 +14,6 @@
 #include "agg/vec.h"
 #include "agg/join/ffi.h"
 #include "agg/win/datebin.h"
-#include "agg/filter/ffi.h"
 #include "agg/engine.h"
 #include "agg/ext.h"
 #include "core/limits.h"
@@ -27,16 +25,11 @@
 #include "agg/planning.h"
 #include "col/ffi.h"
 #include "core/store/ops.h"
-
 typedef struct SiftJoinOrigins SiftJoinOrigins;
-
 extern SiftJoinOrigins *sift_cte_mark_join_origins(Query *query);
 extern void sift_cte_restore_join_origins(PlannedStmt *stmt, const SiftJoinOrigins *origins);
-
 struct HTAB;
-
 #define SIFT_CTE_READ_MAX_STEPS	4096
-
 typedef enum SiftCteReaders
 {
 	SIFT_CTE_READERS_TAKE,
@@ -44,75 +37,36 @@ typedef enum SiftCteReaders
 	SIFT_CTE_READERS_UNION,
 	SIFT_CTE_READERS_DIMENSION
 } SiftCteReaders;
-
-/* top is the statement, owner holds cte, and max_copies caps the expanded reader count (0 omits the cap). On success copies_out receives the expanded count when capped.
- * True when the body raises nowhere but in its output columns (covered by readers) or WHERE (covered by an unconditional reader). */
 extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte,
 										 struct HTAB *folded_cache, SiftCteReaders proof, int max_copies,
 										 int *copies_out, const List *safe_queries, bool force_where_raises,
 										 bool *serial_append_needed, bool *full_join_order_needed,
 										 List **mat_barriers_out, List **fence_rtes_out,
 										 List **deferred_fence_rtes_out);
-
-/* in place, at every level: collapse contiguous runs of homogeneous same-key constant OR equalities into = ANY(...) (agg/plan/prednorm.c) */
 extern void sift_agg_normalize_or_membership(Query *q);
-
-/* in place, at every level of a SELECT: the LEFT JOIN LATERAL (.. LIMIT 1) that nothing reads is its left side */
 extern void sift_agg_drop_unused_laterals(Query *q);
-
-/* in place, at every level: GROUP BY GROUPING SETS of one non-empty set that no GROUPING() reads is that GROUP BY (agg/plan/gsets.c) */
 extern void sift_agg_plain_grouping_sets(Query *q);
-/* in place, across CTEs and subqueries: prune grouping sets whose omitted grouping key is strictly demanded non-NULL by every consumer (agg/plan/gsets.c) */
 extern bool sift_agg_prune_grouping_sets(Query *q);
-
-/* flat_rewrite.c, for agg/plan/invert.c: a query of one table whose rows only its WHERE and GROUP BY pick, whose WHERE cannot raise */
 extern bool sift_agg_one_table(const Query *s);
-
 #define SIFT_LATERAL_UNION_MAX_ARMS		64
 #define SIFT_LATERAL_UNION_MAX_DISTINCT	512
-
-/* walk n via expression_tree_mutator / fn while maintaining short-circuiting depth *in_short (skipping lateral_union arm-dispatch CASE) */
 extern Node *sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const PlannerInfo *root, int *in_short);
-
 struct AggPlan;
 struct SiftAggAggPrice;
-
-/* What a planner does with a plan bound to one source of a fact: seeds the join of the statement in it and compiles the statement; for a partitioned fact it does so for a source of every partition */
 typedef bool (*SiftAggCompileFn) (struct AggPlan *p, const void *stmt);
-/* Adds the path of a plan that compiled: for a partitioned fact the one plan of all its partitions */
 typedef void (*SiftAggAddFn) (struct AggPlan *p, const void *stmt);
-
 extern bool sift_agg_compile_fact_source(struct AggPlan *p, GroupPathExtraData *extra, Relation rel);
 extern AttrNumber sift_agg_top_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno);
-
-/* The paths of the fact of a join: for each source of a plain table, the one plan over the partitions of a partitioned table */
 extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAggCompileFn compile, SiftAggAddFn add, const void *stmt);
-
-/* the price of the scan of the index of the plan, bound once its pruning and route are fixed, which every arm of the candidate reads; NULL for a table or partitions */
 extern const struct SiftAggAggPrice *sift_agg_plan_bound_scan(struct AggPlan *p);
-/* the share of the granules a scan reads: those the key the parts are sorted by first keeps of a join of join_rows rows (spec.key_share), and those the scope route keeps */
 extern double sift_agg_plan_read_share(const struct AggPlan *p, double join_rows);
 extern void sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
-
 struct AggPlan;
-
 extern Expr *sift_agg_guarded_qual(PlannerInfo *root, const RelOptInfo *rel, const RestrictInfo *ri);
-
-/* JSON vars & tests */
 extern Expr *sift_agg_plan_json_vars(struct AggPlan *p, const Expr *e, bool values);
-/* agg/jsonb_order.c */
 extern bool sift_agg_json_cast_order_ok(struct AggPlan *p);
-
 extern struct HTAB *sift_cte_folded_cache(void);
 extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q, bool quiet_args);
-
-/*
- * When a multi-arm aggregate over a materialized key CTE was collapsed to a one-pass
- * Sift Aggregate alternative that lost to the original probe plan on estimated cost,
- * build and plan a Query that evaluates the key CTE once and routes at runtime based on
- * actual key cardinality vs expected probe cost. Returns NULL if adaptive routing does
- * not apply or does not retain a Sift Aggregate scan.
- */
 extern PlannedStmt *sift_agg_try_adaptive_key_plan(SIFT_PLANNER_PARAMS,
 												   const Query *alt_snap,
 												   MemoryContext cx,
@@ -120,41 +74,25 @@ extern PlannedStmt *sift_agg_try_adaptive_key_plan(SIFT_PLANNER_PARAMS,
 												   const PlannedStmt *plain,
 												   const PlannedStmt *rewritten,
 												   bool (*runs_agg) (const PlannedStmt *));
-
 typedef struct SiftFilterReg SiftFilterReg;
-
 extern SiftFilterReg *sift_freg_create(MemoryContext cx);
-/* The number of the clause whose canonical bytes are given (the same bytes: the same number), -1 when it would be the 65th distinct clause */
 extern int	sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len);
-
 extern char *sift_agg_index_advice(Relation base, const SiftAggSpec *spec);
-
 struct SiftAggAggPrice;
-
 extern double sift_agg_preagg_base_scan_rows(PlannerInfo *root, RelOptInfo *rel, Oid baserel,
 											 const SiftAggSpec *spec, const struct SiftAggAggPrice *scan);
 extern double sift_agg_preagg_choose(PlannerInfo *root, RelOptInfo *rel, Oid baserel,
 									 SiftAggSpec *spec, double groups, double rows, Cost normal, Cost emit);
-
 struct SiftAggRelSource;
-
-/* the rows of the one table of the statement, all of them in the order of its ORDER BY, from the columns of its store: the input of a node above that reads every row (Sift Distinct On); NULL when the store cannot give them */
 extern Path *sift_agg_rows_store_path(PlannerInfo *root, RelOptInfo *rel);
 extern void sift_agg_rows_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const struct SiftAggRelSource *s, const SiftAggSpec *spec, Cost *open, Cost *total);
 extern double sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan, bool *walks);
-
 struct AggPlan;
-
 extern bool sift_agg_unnest_column(struct AggPlan *p, const Expr *e, SiftAggCol *out);
-/* the quals of a relation (RestrictInfo) as the executor of the statement runs them */
 extern List *sift_agg_quals_in_order(PlannerInfo *root, List *infos);
 extern bool sift_agg_unnest_test_ri(const struct AggPlan *p, const RestrictInfo *ri);
-
 struct AggPlan;
-
-/* The base relations of a join relation: its relids without the joins of the query */
 extern Relids sift_agg_plan_base_relids(PlannerInfo *root, RelOptInfo *rel);
-
 typedef struct SiftAggCompileSnap
 {
 	int			nderive;
@@ -177,105 +115,69 @@ typedef struct SiftAggCompileSnap
 	bool		jexpr_unordered;
 	bool		heap_rows;
 } SiftAggCompileSnap;
-
 extern SiftAggCompileSnap sift_agg_compile_snap(const struct AggPlan *p);
-/* the class equates expressions of the query: a sort key (GROUP BY, ORDER BY) is a class of its one expression, which joins nothing */
 extern bool sift_agg_ec_equates(const EquivalenceClass *ec);
 extern bool sift_agg_std_ec_ops(const EquivalenceClass *ec);
-/* The pieces of the planner of a star join that the planner of the other joins (agg/join/ffi.h) reuses */
 extern bool sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid);
 extern bool sift_agg_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims);
 extern bool sift_agg_join_for_clauses(PlannerInfo *root, Relids base, bool (*fn) (RestrictInfo *ri, void *arg), void *arg);
 extern const OpExpr *sift_agg_join_key_op(const RestrictInfo *ri, bool *null_safe);
-
 typedef struct SiftAggResolver
 {
-	/* e is a column of the index the scan reads: its SiftAggCol (the planner's column_of) */
 	bool		(*column) (void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out);
 	void	   *ctx;
 	bool		arith_ok;		/* the scan computes SVD_ARITH (the batches of an unnest do) */
 	Index		elem_relid;		/* the relation of the elements of an unnest, whose columns an expression may read beside the table's (0: none) */
 } SiftAggResolver;
-
 #define SIFT_ARITH_MAX_TOKENS	32
 #define SIFT_ARITH_MAX_STACK	8
-
 extern const Expr *sift_agg_date_trunc_source(const Expr *expr, int64 *stride_us);
-
 #define SIFT_LOCK_MAX_K	4096
 /* the K of GROUP BY .. LIMIT K with no ORDER BY, HAVING or DISTINCT (0: the query is not one, or K is over SIFT_LOCK_MAX_K) */
 extern uint32 sift_agg_limit_of(Query *q);
-
-/* The derivations, the derived key and argument columns and the affine range of a spec as ints after those of sift_agg_spec_pack, and back from position at */
 extern List *sift_agg_derive_pack(List *ints, const SiftAggSpec *s);
 extern void sift_agg_derive_unpack(SiftAggSpec *s, const List *ints, int at);
-
 static inline RangeTblRef *
 sift_agg_rtr(Index rtindex)
 {
 	RangeTblRef *ref = makeNode(RangeTblRef);
-
 	ref->rtindex = rtindex;
 	return ref;
 }
-
 static inline TargetEntry *
 sift_agg_tlist_add(List **tlist, Expr *expr, char *name, bool resjunk)
 {
 	TargetEntry *te = makeTargetEntry(expr, list_length(*tlist) + 1, name, resjunk);
-
 	*tlist = lappend(*tlist, te);
 	return te;
 }
-
-static inline List *
-sift_agg_arg_list(Expr *expr)
-{
-	return list_make1(makeTargetEntry(expr, 1, NULL, false));
-}
-
 static inline CustomPath *
 sift_agg_copy_custom_path(const CustomPath *cp)
 {
 	CustomPath *copy = makeNode(CustomPath);
-
 	*copy = *cp;
 	return copy;
 }
-
-/* The plain level-0 Var inside any RelabelType or empty-nulling PlaceHolderVar wrapper; NULL if not one */
 extern const Var *sift_agg_plain_var(const Node *n);
-/* CASE WHEN cond THEN e END (NULL else) */
 extern Node *sift_agg_case_when(Node *cond, Node *e);
-
-/* SELECT Query with QSRC_ORIGINAL, canSetTag = true, and MakeFromExpr(from, quals) */
 extern Query *sift_agg_make_query(List *rtable, List *perminfos, List *from, Node *quals, List *tlist);
-/* Single-RTE SELECT Query (rtindex = 1) */
 extern Query *sift_agg_single_rel_query(RangeTblEntry *rte, List *perminfos, Node *quals, List *tlist);
-
-/* SortGroupClause for tle using type cache (returns NULL when lt/eq operators are absent) */
 extern SortGroupClause *sift_agg_sort_clause(Query *q, TargetEntry *tle);
-/* SortGroupClause for tle using get_sort_group_operators and assignSortGroupRef against tlist */
 extern SortGroupClause *sift_agg_add_sort_clause(TargetEntry *tle, List *tlist, bool need_lt);
-
 extern bool sift_agg_collect_queries_walker(Node *n, List **out);
-
 #define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))
 #define SIFT_OUT2(o, a, b) do { (o)[0] = (a); (o)[1] = (b); } while (0)
 #define SIFT_OUT4(o, a, b, c, d) do { (o)[0] = (a); (o)[1] = (b); (o)[2] = (c); (o)[3] = (d); } while (0)
-
 typedef struct CteKey
 {
 	const Query *owner;
 	const CommonTableExpr *cte;
 } CteKey;
-
 typedef struct CteName
 {
 	const Query *owner;
 	char		name[NAMEDATALEN];
 } CteName;
-
 typedef struct CteRead
 {
 	CteKey		key;
@@ -290,19 +192,16 @@ typedef struct CteRead
 	bool		raises;
 	List	   *deps;
 } CteRead;
-
 typedef struct CteCopies
 {
 	CteRead	   *read;
 	int			copies;
 } CteCopies;
-
 typedef struct RelRead
 {
 	Oid			oid;
 	bool		scannable;
 } RelRead;
-
 typedef struct ScanMemo
 {
 	HTAB	   *ctes;
@@ -310,7 +209,6 @@ typedef struct ScanMemo
 	HTAB	   *names;
 	List	   *with_queries;
 } ScanMemo;
-
 typedef struct CteWalk
 {
 	Query	   *top;
@@ -334,7 +232,6 @@ typedef struct CteWalk
 	const SiftJoinOrigins *join_origins;
 	List	   *union_raising_rels;
 } CteWalk;
-
 typedef struct ScanWalk
 {
 	ScanMemo   *memo;
@@ -350,28 +247,20 @@ typedef struct ScanWalk
 	const List *hoist_quals;
 	bool		skip_copies;
 } ScanWalk;
-
 typedef struct ScanDiscovery
 {
 	ScanMemo   *memo;
 	bool		scannable;
 	bool		has_cte;
 } ScanDiscovery;
-
 extern HTAB *sift_cte_scan_memo_table(const char *name, Size key, Size entry);
 extern bool sift_cte_discover_scans(Node *n, ScanDiscovery *d);
 extern bool sift_cte_reads_scannable_walker(Node *n, ScanWalk *w);
 extern bool sift_cte_lateral_share_eligible(const CommonTableExpr *cte, const Query *owner, const Query *top,
 											const CteRead *read);
-
-/* Keep multi-table non-scope dimension CTEs materialized across lateral/unnest consumers. */
 extern bool sift_cte_keep_shared_non_scope_dim(const CommonTableExpr *cte, const CteRead *read, const CteWalk *w);
-
 extern bool sift_cte_probe_once_open(void);
 extern void sift_cte_probe_once_end(bool opened_before);
-
-/* The leaves an unnest reads the arrays of a relation by: those of a sift_col index, or of the store of a sift_table whose format reads its elements (SiftJsonbOps.table_elems); schema NULL: none.
- * Attribute att (of the index or the table) is held by the leaves that name it among the nleaves[att] from first[att] (SiftStoreSchema); json[att]: it is a jsonb document */
 typedef struct SiftAggLeaves
 {
 	const SiftColSchema *schema;
@@ -379,7 +268,6 @@ typedef struct SiftAggLeaves
 	const int  *nleaves;
 	const bool *json;
 } SiftAggLeaves;
-
 typedef struct AggPlan
 {
 	PlannerInfo *root;
@@ -454,32 +342,16 @@ typedef struct AggPlan
 	Cost		dead_dim_total;
 	const struct SiftAggAggPrice *scan;	/* the price of the scan of its index, bound once its pruning and route are fixed (sift_agg_plan_bound_scan); NULL until then */
 } AggPlan;
-
-/* An index of format major 2 with no expression; usable also has no predicate (a partial index serves a statement that implies it, which only plan.c judges) */
 extern bool sift_agg_index_owned(const IndexOptInfo *ix);
-
-/* Compiles the keys, aggregates and quals of the statement against p->index; false when the index does not hold what they read */
 extern bool sift_agg_compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
-
 extern bool sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 extern List *sift_agg_group_exprs_of(PlannerInfo *root);
-
 extern void sift_agg_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
-
-/* The plan of a sift_table or of an open index */
 extern bool sift_agg_plan_table(AggPlan *p, Oid relid);
 extern void sift_agg_plan_index(AggPlan *p, Relation irel);
-
 extern SiftAggRel sift_agg_plan_rel(const AggPlan *p);
-
 extern bool sift_agg_resolve_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out);
-
-/*
- * Place an injective date-shift GROUP BY key after the day reduction when safe.
- * Returns true if compiled via underlying DATE base (and optional VALUES shift Var).
- */
 extern bool sift_agg_place_date_shift_key(AggPlan *p, Expr *out, const List *group_exprs,
 										  bool (*has_var)(const AggPlan *, const Expr *),
 										  void (*add_var)(AggPlan *, Expr *));
-
 #endif	/* SIFT_AGG_PLAN_FFI_H */

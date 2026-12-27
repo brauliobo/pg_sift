@@ -6,13 +6,14 @@ typedef int sift_col_misc_pg_test_empty_tu;
 #else
 #include "access/visibilitymap.h"
 #include "agg/engine.h"
-#include "col/f1/maint/int.h"
+#include "col/f1/store_ops.h"
 #undef corrupt
 #include "col/f1/seg/int.h"
 #include "core/f1/store/test_int.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "storage/lock.h"
+#include "table/ffi.h"
 #include "table/f1/ffi.h"
 #include "utils/ruleutils.h"
 #include "utils/uuid.h"

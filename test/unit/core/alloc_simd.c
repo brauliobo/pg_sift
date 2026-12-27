@@ -34,7 +34,7 @@ oom_repalloc_huge(void *p, Size n)
 #define MemoryContextAllocHuge(c, n)			oom_alloc_huge(c, n)
 #define repalloc_huge(p, n)						oom_repalloc_huge(p, n)
 
-#include "core/alloc_simd.h"
+#include "core/sift.h"
 #include "core/host.h"
 
 #include "bm25/analyze/analyze.h"

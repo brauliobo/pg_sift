@@ -1,5 +1,5 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_root_pg_storage.h"
+#include "host_pg/f2_root_pg.h"
 
 SiftStatus
 f2e_stream_begin(MemoryContext caller, MemoryContext *stream, MemoryContext *part, bool *recovery,

@@ -1,32 +1,20 @@
 #ifndef SIFT_EVAL_INT_H
 #define SIFT_EVAL_INT_H
-
 #include "bm25/segment/segment.h"
-#include "core/filter.h"
 #include "core/tidbridge.h"
-#include "bm25/parallel.h"
 #include "bm25/query/query.h"
 #include "core/visibility/visibility.h"
 #include "bm25/kernels/kernels.h"
 #include "core/host.h"
-
 typedef struct SiftHitSpill SiftHitSpill;
-
-/* Ordered inputs spool directly. Unordered inputs use tuplesort. NULL where the host has neither. */
 extern SiftHitSpill *sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered);
 extern void sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score);
-/* After the last put and before the first next */
 extern void sift_hitspill_finish(SiftHitSpill *s);
-/* The next hit, best first; false at the end */
 extern bool sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score);
 extern bool sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score);
 extern void sift_hitspill_end(SiftHitSpill *s);
-#include "bm25/wbuf.h"
 #include "core/cmp.h"
-
 typedef struct SiftDirSnapshot SiftDirSnapshot;
-
-/* Opened index: directory snapshot, analyzer, options, lazily opened segments */
 typedef struct SiftIndexState
 {
 	Relation	index;
@@ -36,35 +24,14 @@ typedef struct SiftIndexState
 	MemoryContext mcxt;
 	void	   *priv;			/* eval-private: opened segments */
 } SiftIndexState;
-
-/*
- * Reads the directory (the caller's snapshot keeps the segments alive, store
- * P4). ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE when the analyzer options
- * changed since the build.
- */
 extern SiftIndexState *sift_state_open(Relation index, MemoryContext mcxt);
-/* The same for queries that are analyzed already (a term of its own): no analyzer is made, and a query text cannot be analyzed with it */
 extern void sift_state_close(SiftIndexState *st);	/* releases buffers only */
-
-/* The same on a directory snapshot read elsewhere: the participants of a parallel scan share one */
 extern SiftIndexState *sift_state_open_dir(Relation index, MemoryContext mcxt, const SiftDirSnapshot *dir);
-
-/* Parse + analyze q with the index analyzer; allocates in CurrentMemoryContext */
 extern SiftQuery *sift_state_query(SiftIndexState *st, const char *q, int len);
-
 #define SIFT_BIND_SCORE		0x01	/* weigh the leaves for the ranker (idf from all segments) */
 #define SIFT_PLAN_MAX_EXPANSIONS 32768
-
 typedef struct SiftPlan SiftPlan;
-
-/*
- * ANDs all queries (several @@> quals on one index) and resolves terms per
- * segment. The queries must outlive the plan. Wildcard, prefix, regex and
- * fuzzy leaves expand to the union of the segments' dictionary terms; above
- * sift.max_expansions a leaf is wide (one term, see bm25/segment/segment.h).
- */
 extern SiftPlan *sift_plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags);
-
 /*
  * Restricts the ranked search to the tuples the filter keeps, a superset of those that pass the
  * caller's own quals: superblocks, blocks and documents it drops are never bounded, scored or
@@ -72,23 +39,11 @@ extern SiftPlan *sift_plan_bind(SiftIndexState *st, SiftQuery **queries, int nqu
  * ignore it.
  */
 extern void sift_plan_set_filter(SiftPlan *plan, const SiftFilter *filter);
-
-/* The version of the directory the plan read (sift_vis_begin) */
 extern uint32 sift_plan_dir_version(const SiftPlan *plan);
-
-/*
- * Parallel scoring. Scores depend on the directory and on the write
- * buffers, which move under concurrent writers, so one participant binds,
- * exports what the others cannot recompute (the directory snapshot, the
- * write buffers' statistics and matches) and everyone, the exporter
- * included, binds from that. The export is palloc'd in the current context.
- */
 extern void *sift_plan_export(const SiftPlan *plan, Size *len);
 extern const SiftDirSnapshot *sift_shared_dir(const void *shared);
 extern SiftPlan *sift_plan_bind_shared(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags,
 									   const void *shared);
-
-/* Statistics after bind and iteration, for EXPLAIN */
 typedef struct SiftPlanStats
 {
 	double		ndocs;
@@ -103,23 +58,16 @@ typedef struct SiftPlanStats
 	int64		searches;		/* searches of the ranker (a drained one repeats them with more hits) */
 	float4		theta;
 } SiftPlanStats;
-
-/* Phrase recheck of a heap-order candidate's text; needed when the plan has a phrase */
 extern bool sift_plan_recheck(SiftPlan *plan, text *doc);
 extern bool sift_plan_recheck_needed(const SiftPlan *plan);
-
-#include "bm25/eval/match.h"
-
 /*
  * A parallel scan visits the superblock ranges [lo, hi) that next hands out,
  * ascending, instead of all of them (next returns false when none is left).
  */
 typedef bool (*SiftNextRangeFn) (void *arg, uint32 *lo, uint32 *hi);
-
 extern SiftMatchIter *sift_iter_begin(SiftPlan *plan);
 extern bool sift_iter_next(SiftMatchIter *it, SiftPageMatch *out);
 extern void sift_iter_end(SiftMatchIter *it);
-
 /*
  * Ranked top-k with verified threshold (plan bound with SIFT_BIND_SCORE).
  * verify is called for every candidate that would enter the top-k, without
@@ -133,48 +81,20 @@ extern void sift_iter_end(SiftMatchIter *it);
  * past k by searching again with a larger k; scores stay those of the bind.
  */
 typedef bool (*SiftVerifyFn) (void *arg, ItemPointer tid, bool want_doc, text **doc);
-
 typedef struct SiftRanker SiftRanker;
-
 #ifdef SIFT_TESTING
-/* the walk of a ranker forced (SiftRankMode), -1: chosen by the query: the three agree on every result */
 extern PGDLLIMPORT int sift_test_rank_mode;
 extern PGDLLIMPORT bool sift_test_block_tf_check;
-
 #endif
-
 extern SiftRanker *sift_rank_begin(SiftPlan *plan, int64 k, SiftVerifyFn verify, void *arg);
 extern bool sift_rank_next(SiftRanker *r, ItemPointer tid, float4 *score);
-/* The tuple at tid is dead to every snapshot, not only to the one of the statement: the ranker leaves its doc out of the next searches (bm25/deadkeys.h) */
 extern void sift_rank_dead_tid(SiftRanker *r, ItemPointer tid);
 extern void sift_rank_end(SiftRanker *r);
-
-/*
- * Makes the ranker one of the participants of a parallel search (call before
- * the first sift_rank_next; k must be known). Its first search scores the
- * units it claims with the shared threshold; the participant that finishes
- * last returns the merged result, identical to the serial one, and the others
- * return nothing. Asking for more than k rows makes the emitter search serially
- * again, as a serial ranker does.
- */
 extern void sift_rank_parallel(SiftRanker *r, SiftPar *par);
-
-/*
- * count(*) of visible matches: VM all-visible pages are counted from bitmaps,
- * others through sift_vis_filter_page; with a phrase every candidate goes
- * through verify (visibility and text) and the recheck.
- */
 extern int64 sift_eval_count(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg);
-
 /* The same over the superblock ranges next hands out (next may be NULL: all) */
 extern int64 sift_eval_count_ranges(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 									SiftNextRangeFn next, void *next_arg);
-
-/*
- * Grouped count(*) over int-like INCLUDE columns (bm25/count.c):
- * keys[g * nkeys + k] holds the int64 value of group g's k-th key (0 when NULL),
- * nulls[g] has bit k set when key k is NULL, counts[g] is the visible row count.
- */
 typedef struct SiftGroupCounts
 {
 	int			nkeys;
@@ -186,20 +106,10 @@ typedef struct SiftGroupCounts
 	int64	   *counts;
 	uint32	   *slots;			/* 1-based index into keys/nulls/counts, 0 = empty */
 } SiftGroupCounts;
-
-/*
- * The visible matches page by page in heap order, what sift_eval_count counts: fn gets the offsets
- * (bit off-1) that survive visibility and the phrase recheck of every page with any. Returns the
- * total.
- */
 typedef void (*SiftPageFn) (void *arg, BlockNumber blk, const uint64 *offmask);
-
 extern int64 sift_eval_pages(SiftPlan *plan, SiftVis *vis, SiftVerifyFn verify, void *arg,
 							 SiftPageFn fn, void *fnarg);
-
-/* The postings a bound plan reads, as sift_eval_estimate_src's: for a caller that has bound it already */
 extern double sift_plan_est_postings(const SiftPlan *plan);
-
 typedef struct LeafTerm
 {
 	char	   *term;
@@ -209,8 +119,6 @@ typedef struct LeafTerm
 	const uint8 *blob;			/* a wide prefix's term: its blob in memory (NULL: inline); else read from the segment */
 	float4		w;				/* scoring leaves: (boost * idf) * (k1 + 1), idf of the df over all segments */
 } LeafTerm;
-
-/* A query leaf and its dictionary terms in every segment */
 typedef struct EvalLeaf
 {
 	const SiftQNode *node;
@@ -241,8 +149,6 @@ typedef struct EvalLeaf
 	LeafTerm  **uniq;
 	HTAB	   *mtab;			/* scoring: df of the leaf's terms in the write buffer docs (WbufTermEnt) */
 } EvalLeaf;
-
-/* What a scoring plan keeps of a write buffer doc to score it once the weights are known: its lengths and the best tf of each scoring leaf it has */
 typedef struct WbufTfs
 {
 	uint16		dl;
@@ -252,8 +158,6 @@ typedef struct WbufTfs
 	const int32 *leaf;
 	const uint8 *tf;
 } WbufTfs;
-
-/* A live matching doc of a write buffer */
 typedef struct WbufHit
 {
 	SiftKey		key;
@@ -261,7 +165,6 @@ typedef struct WbufHit
 	bool		needs_heap;		/* true when a phrase was not decided by inline wbuf positions */
 	WbufTfs    *tfs;
 } WbufHit;
-
 typedef enum EvalKind
 {
 	EN_NOTHING,
@@ -271,7 +174,6 @@ typedef enum EvalKind
 	EN_NOT,						/* the live documents the child does not match; a child of an EN_AND with a positive child is only subtracted */
 	EN_ALL						/* every live document */
 } EvalKind;
-
 typedef struct EvalNode
 {
 	EvalKind	kind;
@@ -280,13 +182,6 @@ typedef struct EvalNode
 	struct EvalNode **child;
 	int			phrase;			/* the phrase (PhraseCheck) this subtree is the relaxation of, -1: none */
 } EvalNode;
-
-/*
- * A phrase the index decides from the positions of its terms where its segments have them: leaf[i] is
- * the leaf of the i-th term, order the terms by ascending df (the rarest term narrows the candidates
- * first). A required phrase (on a path of ANDs from the root) refines the final matches; an optional
- * one (under an OR) is a cursor of its own that yields the docs which hold it.
- */
 typedef struct PhraseCheck
 {
 	int			nterms;
@@ -297,7 +192,6 @@ typedef struct PhraseCheck
 	bool		exclude;
 	EvalNode   *node;
 } PhraseCheck;
-
 struct SiftPlan
 {
 	SiftIndexState *st;
@@ -344,11 +238,6 @@ struct SiftPlan
 	const SiftAttrTest *attrs;	/* ranked search: tests of INCLUDE columns the docs of a block pass before they are scored */
 	int			nattrs;
 	SiftBm25	bm;
-	/*
-	 * A leaf of a field is scored with the length of the field in the doc and the average of that length over the docs that keep it (the live docs of the
-	 * segments of format SIFT_SEGFMT_FIELDDL and of the write buffers): the sums here, and bmf the parameters made of them. The segments of older formats
-	 * do not keep it: their docs score the whole text's length.
-	 */
 	int			nfields;
 	uint32		fmask;			/* the fields (bit f - 1) a scoring leaf searches */
 	bool		fscored;		/* some doc has the lengths of its fields */
@@ -359,11 +248,6 @@ struct SiftPlan
 	SiftBm25	bmf[SIFT_MAX_FIELDS];
 	SiftPlanStats stats;
 };
-
-/*
- * Decides the required phrases of a doc from the positions of their terms. The caller points the
- * context at the terms' groups of the doc's SB (posctx_group) and names the doc (phrases_hold).
- */
 typedef struct PosCtx
 {
 	const SiftPlan *plan;
@@ -381,17 +265,11 @@ typedef struct PosCtx
 	uint32	   *start;			/* scratch: the phrase starts that fit the terms so far */
 	uint32		startcap;
 } PosCtx;
-
-/*
- * What the iterator keeps of a segment's tree: the leaves' cursors, from which the phrase walkers
- * read the groups of the matches, and the context that decides phrases
- */
 typedef struct IterCurs
 {
 	SiftPostingCursor ***leafpc;	/* [leaf] -> the cursors of the leaf's terms in this segment */
 	PosCtx	   *pos;
 } IterCurs;
-
 struct SiftMatchIter
 {
 	bool		zero;
@@ -418,12 +296,6 @@ struct SiftMatchIter
 	uint64		apages[SIFT_PAGEMASK_WORDS];
 	uint64	  (*aom)[SIFT_OFFMASK_WORDS];
 };
-
-/*
- * The cursors of one segment's tree. The ranker repositions them (posting
- * cursors rewind, operator cursors reset) and scores from the posting
- * cursors of the leaves; the iterator needs neither (cs NULL).
- */
 typedef struct SegCurs
 {
 	List	   *posting;			/* SiftPostingCursor * */
@@ -431,26 +303,19 @@ typedef struct SegCurs
 	SiftPostingCursor ***leafpc;	/* [leaf] -> the cursors of the leaf's terms in this segment */
 	sift_cur  **leafor;				/* [leaf] -> its OR, for the multi-term scoring leaves the ranker narrows per unit */
 } SegCurs;
-
 #define BLK_SLOTS	(SIFT_BLK_PAGES * SIFT_KERN_SLOTS)
-
 typedef uint64 BlockMask[SIFT_BLK_PAGES][SIFT_OFFMASK_WORDS];
-
 typedef struct GidUB
 {
 	uint32		gid;
 	float4		ub[SIFT_BLKS_PER_SB];
 } GidUB;
-
-/* Bounds of a leaf's postings per SB, ascending gid; pos walks them while the units are built */
 typedef struct LeafUB
 {
 	int			n;
 	int			pos;
 	GidUB	   *list;
 } LeafUB;
-
-/* One dictionary term of a leaf in a segment and its group in the unit's SB */
 typedef struct RkTerm
 {
 	SiftPostingCursor *pc;			/* the tree's cursor: bounds, clone source */
@@ -482,7 +347,6 @@ typedef struct RkTerm
 	bool		all_tf1;			/* tf is 1 in the whole group: no tf stream, the scorers take NULL */
 	uint32		base[SIFT_BLKS_PER_SB + 1];	/* tf rank of each block's first posting */
 } RkTerm;
-
 typedef struct RankSeg
 {
 	int			s;
@@ -507,7 +371,6 @@ typedef struct RankSeg
 	int		   *ordpos;				/* [leaf] scratch of kids_skip: its place in the leaves by bound, -1 for none */
 	struct UnitStream *stream;		/* the walk over the segment's units a streamed search makes (rank_stream.c) */
 } RankSeg;
-
 typedef struct Unit
 {
 	int			seg;
@@ -516,7 +379,6 @@ typedef struct Unit
 	int			nblk;
 	float4		ub[SIFT_BLKS_PER_SB];
 } Unit;
-
 typedef struct RankWork
 {
 	float4		scores[BLK_SLOTS] pg_attribute_aligned(SIFT_SIMD_ALIGN);
@@ -542,7 +404,6 @@ typedef struct RankWork
 	int64		attab_base;
 	uint64		attab_unk;
 } RankWork;
-
 struct SiftRanker
 {
 	SiftPlan   *plan;
@@ -591,5 +452,4 @@ struct SiftRanker
 	int			verify_seg;
 	bool		posok;				/* the phrase walkers sit on the current unit's groups */
 };
-
 #endif	/* SIFT_EVAL_INT_H */

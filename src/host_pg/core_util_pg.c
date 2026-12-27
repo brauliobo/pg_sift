@@ -18,10 +18,9 @@
 #include "host_pg/ffi_pg.h"
 #endif
 
-#include "core/damage.h"
 #include "core/f1/page.h"
 #include "core/par/portable.h"
-#include "core/spool.h"
+#include "core/sift.h"
 
 StaticAssertDecl(offsetof(SiftSpoolArena, free) == offsetof(SiftSpoolArena, next) + sizeof(Size),
 				 "SiftSpoolArena.free follows next");

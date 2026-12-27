@@ -1,17 +1,15 @@
 #ifndef SIFT_TRANSFORM_LOG_H
 #define SIFT_TRANSFORM_LOG_H
-
 #include "core/host.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/part/format.h"
 #include "core/f2/manifest/manifest.h"
-#include "core/extent.h"
-#include "col/f2/key/marks.h"
+#include "core/sift.h"
+#include "col/f2/portable.h"
 #include "col/f2/lookup/ffi.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/tid/hash.h"
-#include "col/granule/part/int.h"
-
+#include "col/granule/filter.h"
 typedef struct SiftTransformRoot
 {
 	uint32		magic;
@@ -24,9 +22,7 @@ typedef struct SiftTransformRoot
 	uint32		by_sequence_blk;
 	uint64		directory_gen;
 } SiftTransformRoot;
-
 StaticAssertDecl(sizeof(SiftTransformRoot) == 48, "SiftTransformRoot must be 48 bytes");
-
 typedef struct SiftTransformEvent
 {
 	uint32		magic;
@@ -47,9 +43,7 @@ typedef struct SiftTransformEvent
 	uint32		ncorrections;
 	uint32		ncol_digests;	/* v1: 0; v2: trailing SiftTransformColDigest count (8-byte aligned after codes[]) */
 } SiftTransformEvent;
-
 StaticAssertDecl(sizeof(SiftTransformEvent) == 80, "SiftTransformEvent must be 80 bytes");
-
 typedef struct SiftTransformPart
 {
 	uint64		gen;
@@ -60,9 +54,7 @@ typedef struct SiftTransformPart
 	uint32		ngranules;
 	uint32		flags;
 } SiftTransformPart;
-
 StaticAssertDecl(sizeof(SiftTransformPart) == 48, "SiftTransformPart must be 48 bytes");
-
 typedef struct SiftTransformRun
 {
 	uint32		src_idx;
@@ -72,9 +64,7 @@ typedef struct SiftTransformRun
 	uint32		count;
 	uint32		flags;
 } SiftTransformRun;
-
 StaticAssertDecl(sizeof(SiftTransformRun) == 24, "SiftTransformRun must be 24 bytes");
-
 typedef struct SiftTransformDict
 {
 	uint32		src_idx;
@@ -85,9 +75,7 @@ typedef struct SiftTransformDict
 	uint32		code_off;
 	uint32		reserved;
 } SiftTransformDict;
-
 StaticAssertDecl(sizeof(SiftTransformDict) == 24, "SiftTransformDict must be 24 bytes");
-
 typedef struct SiftTransformState
 {
 	uint32		src_idx;
@@ -99,10 +87,7 @@ typedef struct SiftTransformState
 	uint32		ndead;
 	uint32		flags;
 } SiftTransformState;
-
 StaticAssertDecl(sizeof(SiftTransformState) == 48, "SiftTransformState must be 48 bytes");
-
-/* Per-column 128-bit content or folded-delta digest stored in SEC_TRANSFORM_EVENT v2 tail */
 typedef struct SiftTransformColDigest
 {
 	int16		attnum;
@@ -110,9 +95,7 @@ typedef struct SiftTransformColDigest
 	uint64		hash_lo;
 	uint64		hash_hi;
 } SiftTransformColDigest;
-
 StaticAssertDecl(sizeof(SiftTransformColDigest) == 24, "SiftTransformColDigest must be 24 bytes");
-
 typedef struct SiftTransformCorrection
 {
 	uint64		consumer_identity;
@@ -125,13 +108,8 @@ typedef struct SiftTransformCorrection
 	uint32		payload_off;
 	uint32		payload_len;
 } SiftTransformCorrection;
-
 StaticAssertDecl(sizeof(SiftTransformCorrection) == 40, "SiftTransformCorrection must be 40 bytes");
-
-/* Each correction payload starts at this alignment so its readers view the fixed-size records in place */
 #define SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN 8
-
-/* Compact payload for folded row deletions / delta updates inside SEC_TRANSFORM_CORRECTIONS */
 typedef struct SiftTransformFoldPayload
 {
 	uint64		tid;
@@ -139,11 +117,9 @@ typedef struct SiftTransformFoldPayload
 	uint16		row_flags;
 	uint32		reserved;
 } SiftTransformFoldPayload;
-
 StaticAssertDecl(sizeof(SiftTransformFoldPayload) == 16, "SiftTransformFoldPayload must be 16 bytes");
 StaticAssertDecl(sizeof(SiftTransformFoldPayload) % SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN == 0,
 				 "folded row payloads keep the next correction payload aligned");
-
 typedef struct SiftTransformCorrHdr
 {
 	uint32		magic;
@@ -152,21 +128,16 @@ typedef struct SiftTransformCorrHdr
 	uint32		ncorrections;
 	uint32		payload_bytes;
 } SiftTransformCorrHdr;
-
 StaticAssertDecl(sizeof(SiftTransformCorrHdr) == 16, "SiftTransformCorrHdr must be 16 bytes");
 StaticAssertDecl((sizeof(SiftTransformCorrHdr) | sizeof(SiftTransformCorrection)) % SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN == 0,
 				 "the correction payloads of a section start aligned");
-
-/* Directory index stored inside the root part after SiftTransformRoot */
 typedef struct SiftTransformDirHdr
 {
 	uint32		ndir;
 	uint32		nout_idx;
 	uint64		retired_seq;
 } SiftTransformDirHdr;
-
 StaticAssertDecl(sizeof(SiftTransformDirHdr) == 16, "SiftTransformDirHdr must be 16 bytes");
-
 typedef struct SiftTransformDirEntry
 {
 	uint64		seq;
@@ -175,18 +146,14 @@ typedef struct SiftTransformDirEntry
 	uint32		flags;
 	uint64		manifest_after;
 } SiftTransformDirEntry;
-
 StaticAssertDecl(sizeof(SiftTransformDirEntry) == 32, "SiftTransformDirEntry must be 32 bytes");
-
 typedef struct SiftTransformOutEntry
 {
 	uint64		out_gen;
 	uint32		dir_idx;
 	uint32		dst_idx;
 } SiftTransformOutEntry;
-
 StaticAssertDecl(sizeof(SiftTransformOutEntry) == 16, "SiftTransformOutEntry must be 16 bytes");
-
 typedef struct SiftTransformRootView
 {
 	SiftTransformRoot root;
@@ -196,8 +163,6 @@ typedef struct SiftTransformRootView
 	void	   *backing;
 	void	   *cache_pin;
 } SiftTransformRootView;
-
-/* Mutable draft built during compaction before manifest commit */
 typedef struct SiftTransformDraft
 {
 	bool		populated;
@@ -227,7 +192,6 @@ typedef struct SiftTransformDraft
 	uint8	   *corr_payload;
 	uint32		corr_payload_bytes;
 } SiftTransformDraft;
-
 struct SiftCompactLineageView;
 struct SiftDerivedLedger;
 struct SiftHybridCtx;
@@ -235,13 +199,10 @@ struct SiftHybridOutGran;
 struct SiftLineageFoldBuf;
 struct SiftLineageLog;
 struct SiftU64Set;
-
 struct SiftColMetaPageData;
 extern bool sift_transform_find_lineage_ref(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out);
-
 extern bool sift_transform_read_root(Relation rel, SiftTransformRootView *out);
 extern void sift_transform_root_free(SiftTransformRootView *v);
-
 extern bool sift_transform_move_event(Relation rel, uint32 slot, uint64 gen, BlockNumber header,
 									  BlockNumber cut, const SiftExtent *to, int nto);
 typedef struct SiftTransformPreaggCorrs
@@ -253,10 +214,8 @@ typedef struct SiftTransformPreaggCorrs
 	uint8	   *payload;
 	uint32		payload_bytes;
 } SiftTransformPreaggCorrs;
-
 struct SiftPartCodecs;
 struct SiftTransformColDigest;
-
 typedef struct SiftHybridIn
 {
 	SiftPartDesc d;
@@ -292,7 +251,6 @@ typedef struct SiftHybridIn
 	uint64		tstride_len;
 	bool		force_rewrite;
 } SiftHybridIn;
-
 typedef struct SiftHybridDictPlan
 {
 	SiftDictEnc **dicts;		/* ncols: NULL if column has no part STR dict */
@@ -308,7 +266,6 @@ typedef struct SiftHybridDictPlan
 	int			nparts;
 	int			ncols;
 } SiftHybridDictPlan;
-
 typedef struct SiftHybridOutGran
 {
 	bool		is_pass;
@@ -344,7 +301,6 @@ typedef struct SiftHybridOutGran
 	const void *derived_sec;
 	uint64		derived_len;
 } SiftHybridOutGran;
-
 typedef struct SiftHybridCtx
 {
 	Relation	rel;
@@ -377,8 +333,6 @@ typedef struct SiftHybridCtx
 	struct SiftTransformDraft *draft;
 	struct SiftCorrRowBuf *corr_buf;
 } SiftHybridCtx;
-
-/* A granule of an input of a hybrid compaction: rewritten (decoded and encoded again) or passed through as it is (hybrid_class.c) */
 typedef struct SiftHybClassItem
 {
 	uint16		p;
@@ -394,7 +348,5 @@ typedef struct SiftHybClassItem
 	uint8		lo[SIFT_KEY_BYTES_MAX];
 	uint8		hi[SIFT_KEY_BYTES_MAX];
 } SiftHybClassItem;
-
 extern void sift_hyb_class_close(SiftHybClassItem *items, uint32 n, uint8 kb);
-
 #endif	/* SIFT_TRANSFORM_LOG_H */

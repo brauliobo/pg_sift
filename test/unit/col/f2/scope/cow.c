@@ -9,6 +9,50 @@
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/ffi.h"
 
+static inline uint32
+sift_scope_extent_slot(uint64 off)
+{
+	return (uint32) ((off & ~SIFT_SCOPE_EXTENT_BIT) >> 32);
+}
+
+
+static inline ScopeHotSubKey
+sift_scope_sub_key(const ScopeChunkReader *r, uint64 off, uint64 len, uint32 stream, uint32 sub)
+{
+	ScopeHotSubKey key = {.locator = r->locator,.chunk_gen = r->part->hdr.part_gen,.stream_id = stream,.sub_idx = sub};
+
+	if ((off & SIFT_SCOPE_EXTENT_BIT) && sift_scope_extent_slot(off) < r->nextents)
+	{
+		const ScopeChunkExtent *ext = &r->extents[sift_scope_extent_slot(off)];
+
+		key.chunk_gen = ext->chunk_gen;
+		key.stream_id = 0;
+	}
+	else if (r->cow != NULL)
+		sift_scope_cow_key(r->cow, off, len, &key);
+	return key;
+}
+
+static inline SiftScopeDue
+sift_scope_refresh_tier(uint32 retired, uint32 bridged, uint32 pair_edits,
+						uint64 added, uint64 kept, uint64 overlay_rows)
+{
+	if (retired > bridged || pair_edits > SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS ||
+		(added > 0 && added >= (overlay_rows * 4 + 4) / 5))
+		return SIFT_SCOPE_URGENT;
+	if (pair_edits >= SIFT_SCOPE_DUE_PAIR_EDITS || retired > 1 ||
+		(added > 0 && added >= Min(SIFT_SCOPE_DUE_MAX_ROWS, (kept + added + 49) / 50)))
+		return SIFT_SCOPE_DUE;
+	return SIFT_SCOPE_FRESH;
+}
+
+static inline bool
+sift_scope_rebuild_cost(uint64 dirty_granules, uint64 live_granules, uint32 dirty_chunks, uint32 chunks)
+{
+	return chunks > 0 && 4 * dirty_granules > 3 * live_granules && 4 * dirty_chunks >= 3 * chunks;
+}
+
+
 int
 main(void)
 {

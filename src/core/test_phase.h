@@ -1,13 +1,10 @@
 #ifndef SIFT_CORE_TEST_PHASE_H
 #define SIFT_CORE_TEST_PHASE_H
-
 #include "core/host.h"
-
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_phase_gate;
 extern void sift_test_phase_wait(int phase);
 extern void sift_test_phase_wait_id(int phase);
-
 /*
  * The one registry of the phase gates: with sift.test_phase_gate = G, phase P waits on the advisory lock G + P in testing builds.
  * Every ID is unique (scripts/check/gate-phases.sh); two sites that share one gate on purpose name one entry through an alias. The tests hold a gate by the
@@ -106,12 +103,9 @@ extern void sift_test_phase_wait_id(int phase);
 	X(SIFT_F2_GATE_DEL_PREP, 116)	/* a lock-free bulk delete finished DV prep and has not taken the partition lock to validate and publish */ \
 	X(SIFT_F2_GATE_MANIFEST_BUILT, 144)	/* a manifest change took its generations and has not taken the publish lock */ \
 	X(SIFT_F2_GATE_MANIFEST_CHECK_OWNERS, 145)	/* manifest check read its snapshot and is about to verify packed owners */
-
-/* a test holds one gate for a build of either format */
 #define SIFT_PHASE_ALIASES(X) \
 	X(SIFT_F2_GATE_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_SCAN) \
 	X(SIFT_F2_GATE_BUILD_WRITE, SIFT_TEST_PHASE_COL_BUILD_WRITE)
-
 #define SIFT_PHASE_ENUM(name, id) name = id,
 typedef enum SiftTestPhase
 {
@@ -122,15 +116,12 @@ typedef enum SiftTestPhase
 #else
 #define sift_test_phase_wait_id(phase) ((void) 0)
 #endif
-
 #ifdef SIFT_TESTING
 extern void sift_test_bm25_spool_wait(void);
-
 #define SIFT_SPILL_GATE(phase) sift_test_phase_wait(phase)
 #define SIFT_BM25_SPOOL_GATE() sift_test_bm25_spool_wait()
 #else
 #define SIFT_SPILL_GATE(phase) ((void) 0)
 #define SIFT_BM25_SPOOL_GATE() ((void) 0)
 #endif
-
 #endif

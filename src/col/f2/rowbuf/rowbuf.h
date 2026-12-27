@@ -1,23 +1,13 @@
-/*
- * col/rowbuf.h - rows in memory, columnar: what a transaction stages for one partition, what a slab or a set of parts is read back into, and what a part is written from.
- *
- * The arrays are parallel; strings are owned by the buffer (copied in the memory context it was made in). sift_rowbuf_sort puts the rows in the order of a part: the sort columns
- * in turn (each ascending with its nulls last unless the spec says SIFT_KEY_DESC or SIFT_KEY_NULLS_FIRST), then the _tid.
- */
 #ifndef SIFT_ROWBUF_H
 #define SIFT_ROWBUF_H
-
 #include "core/host.h"
-
 #include "col/f2/meta.h"
 #include "col/granule/granule.h"
 #include "core/limits.h"
-#include "core/range.h"
-
+#include "core/sift.h"
 #ifndef SIFT_COLTAG_WIDE_BLOB
 #define SIFT_COLTAG_WIDE_BLOB		0xFE
 #endif
-
 typedef struct SiftCell
 {
 	bool		isnull;
@@ -29,8 +19,6 @@ typedef struct SiftCell
 	const char *xp;				/* the value of a null cell with a tag, as the column keeps it in its exception (NULL: none kept) */
 	uint32		xplen;
 } SiftCell;
-
-/* The columns of the rows of a partition: their kinds, the sort columns, and the columns of the pre-aggregate a compacted part is written with (preagg: off by default) */
 typedef struct SiftPartSpec
 {
 	int			ncols;
@@ -48,10 +36,6 @@ typedef struct SiftPartSpec
 	int			time_col;		/* 1 + the integer column of the time stride index, 0: none */
 	int			time_cols[SIFT_MANIFEST_TIME_COLS];	/* 1 + the integer column of each time bound of the manifest (the date and timestamp columns, the key's first), 0: none */
 	int			compress_alg;	/* the wrap of the chunks of a part, 0: none */
-	/*
-	 * Arrays of objects: parent[c] is the column of the lengths of the arrays whose elements column c holds, -1 for a column of the rows (NULL: there are none). A row has as many
-	 * values of c as the length it gives, so the rows are added with the elements of their arrays and a column of elements has a value for each element, not for each row.
-	 */
 	const int16 *parent;
 	const struct SiftF2KllCols *kll;	/* the columns whose quantile sketches a part of level 1 and up keeps (SEC_KLL), NULL: none */
 	const uint8 *skip_decl;		/* per-column SIFT_SKIP_DECL_* bitmask declared via skip_index DDL, NULL: auto only */
@@ -62,7 +46,6 @@ typedef struct SiftPartSpec
 	uint32		defaults_stamp;
 	uint64		gen;			/* the build of the spec in this backend (sift_part_spec_stamp): specs of one nonzero gen are the same; 0: unstamped */
 } SiftPartSpec;
-
 typedef struct SiftRowBuf
 {
 	int			ncols;
@@ -96,23 +79,17 @@ typedef struct SiftRowBuf
 	MemoryContext cx;
 	SiftStrArena strs;			/* the strings of the rows: chunks of cx, not an allocation for each */
 } SiftRowBuf;
-
-/* Column c holds the elements of the arrays of another column / the lengths of arrays */
 static inline bool
 sift_rowbuf_is_child(const SiftRowBuf *rb, int c)
 {
 	return rb->parent != NULL && rb->parent[c] >= 0;
 }
-
 static inline bool
 sift_rowbuf_is_group(const SiftRowBuf *rb, int c)
 {
 	return rb->estart != NULL && rb->estart[c] != NULL;
 }
-
 typedef void (*SiftRowBufTopTagVisit) (const SiftRowBuf *rb, int col, int row, void *arg);
-
-/* Calls visit for every cell in top-level columns (never element child columns) whose tag equals tag in rows [r0, r1). */
 static inline void
 sift_rowbuf_visit_top_tag(const SiftRowBuf *rb, uint8 tag, int r0, int r1, SiftRowBufTopTagVisit visit, void *arg)
 {
@@ -129,10 +106,7 @@ sift_rowbuf_visit_top_tag(const SiftRowBuf *rb, uint8 tag, int r0, int r1, SiftR
 				visit(rb, c, r, arg);
 	}
 }
-
 typedef void (*SiftRowBufWideVisit) (const SiftRowBuf *rb, int col, int row, const char *bytes, uint32 len, void *arg);
-
-/* Calls visit for every un-disarmed wide blob cell in top-level columns in rows [r0, r1). */
 static inline void
 sift_rowbuf_visit_wide(const SiftRowBuf *rb, int r0, int r1, SiftRowBufWideVisit visit, void *arg)
 {
@@ -149,62 +123,36 @@ sift_rowbuf_visit_wide(const SiftRowBuf *rb, int r0, int r1, SiftRowBufWideVisit
 				visit(rb, c, r, rb->xpay[c][r], rb->xplen[c][r], arg);
 	}
 }
-
 extern SiftRowBuf *sift_rowbuf_new(const SiftPartSpec *spec);
-
-/* Adds a row: its cells and, for each column of elements, the cells of its elements (elem[c] has as many as the length in the cell of the column of its lengths; NULL when the spec has no such column) */
 extern void sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem);
-
-/*
- * A part written under another tuple descriptor than the table has now (ALTER TABLE ADD or DROP COLUMN): current column c is chunk phys[c] of the part, or, with phys[c] < 0, a column the
- * part was written before: every row gets the cell missing[c] (all null, or the fast default). The chunks of dropped columns are named by no column and are not read. A numeric column that
- * ALTER TABLE .. TYPE made unconstrained or wider than a scaled integer keeps the parts written before it: with num64_scale[c] >= 0 chunk phys[c] holds scaled integers of that scale (NaN as
- * exceptions) and the current column keeps numeric values; num64_scale is NULL when no column is so.
- */
 typedef struct SiftColRemap
 {
 	int			ncols;
 	const int16 *phys;
 	const SiftCell *missing;
 	const int16 *num64_scale;
-	/* the part lacks leaves of the store that no row of it can give (the paths a table declared after the part was written): a part written from it names those leaves of its own as no column's (compact.c) */
 	bool		incomplete;
 } SiftColRemap;
-
-/* Row r as a cell of column c */
 extern SiftCell sift_rowbuf_cell(const SiftRowBuf *rb, int c, int r);
-
 extern bool sift_rowbuf_sort(SiftRowBuf *rb, const SiftPartSpec *spec);
-
-/*
- * The trial of the order of a stream of granules of one part: the first two granules, then one in 128, measure it, and the granules between take the order the last trial kept, unmeasured
- */
 typedef struct SiftClusterGate
 {
 	uint32		probes;
 	uint32		since;
 	bool		moved;
 } SiftClusterGate;
-
-/* The rows as the view a part is written from (the arrays are the buffer's) */
 extern SiftRows sift_rowbuf_rows(SiftRowBuf *rb, SiftColIn *cols, const SiftPartSpec *spec);
-
-/* The rows and elements one allocation of each array holds: the key of a row (40 bytes) and a value or address of an element (8) are the widest */
 #define ROWBUF_MAX_ROWS		(MaxAllocSize / SIFT_BOUND_BYTES)
 #define ROWBUF_MAX_ELEMS	(MaxAllocSize / 8)
-
 static inline int
 sift_rowbuf_row_cap(void)
 {
 	return (int) sift_limit(rowbuf_rows, ROWBUF_MAX_ROWS);
 }
-
 static inline uint32
 sift_rowbuf_elem_cap(void)
 {
 	return (uint32) sift_limit(rowbuf_elems, ROWBUF_MAX_ELEMS);
 }
-
 extern void sift_rowbuf_free(SiftRowBuf *rb);
-
 #endif							/* SIFT_ROWBUF_H */

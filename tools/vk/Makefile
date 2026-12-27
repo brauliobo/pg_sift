@@ -3,7 +3,7 @@
 #   nice make -j4 test            build and run tests/vk_agg_test on the host's GPU        (make test GPU=1 picks a device, see tests/main.c)
 #   nice make -j4 bench           build tests/vk_agg_bench
 #   make SANITIZE=1 test          ASan + UBSan build into build/san
-#   make gpu-shaders              regenerate src/agg/vk/spv.h;  make check   the generated headers are current
+#   make gpu-shaders              regenerate src/agg/vk/vk.h;  make check   the generated headers are current
 #   make test-cost                the cost model of sift.gpu = auto against the measurements it is fitted to (no device)
 CC       ?= gcc
 HERE     := $(CURDIR)
@@ -23,7 +23,7 @@ LDLIBS    = -ldl -lm -lpthread
 
 VKSRC     = $(wildcard $(ROOT)/src/agg/vk/*.c)
 VKOBJ     = $(patsubst $(ROOT)/src/%.c,$(OUT)/%.o,$(VKSRC))
-VKHDR     = $(wildcard $(ROOT)/src/agg/vk/*.h) $(ROOT)/src/agg/vk/vk.h $(ROOT)/src/agg/vk/spv.h $(wildcard $(ROOT)/src/agg/vk/shaders/spv_*.inc)
+VKHDR     = $(wildcard $(ROOT)/src/agg/vk/*.h) $(ROOT)/src/agg/vk/vk.h $(ROOT)/src/agg/vk/vk.h $(wildcard $(ROOT)/src/agg/vk/shaders/spv_*.inc)
 
 all: $(OUT)/vk_agg_test $(OUT)/vk_agg_bench $(OUT)/vk_agg_cost
 

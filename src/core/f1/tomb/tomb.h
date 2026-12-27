@@ -1,26 +1,22 @@
 #ifndef SIFT_CORE_TOMB_H
 #define SIFT_CORE_TOMB_H
-
 #include "core/host.h"
 #include "port/pg_crc32c.h"
 #include "utils/snapshot.h"
 #include "core/f1/lane.h"
-#include "core/ring.h"
+#include "core/sift.h"
 #include "core/ffi.h"
 #include "core/f1/store/store.h"
-
 #define SIFT_TOMB_LOCK_BLKNO	4	/* LockPage target: appenders share, the tombstone rewrite of VACUUM excludes them. Not SIFT_WORKER_LOCK_BLKNO: a worker holds that one for a whole pass, and every delete would wait for it */
 StaticAssertDecl(SIFT_TOMB_LOCK_BLKNO != SIFT_WORKER_LOCK_BLKNO && SIFT_TOMB_LOCK_BLKNO != SIFT_ACTIVE_LOCK_BLKNO &&
 				 SIFT_TOMB_LOCK_BLKNO != SIFT_MAINT_LOCK_BLKNO && SIFT_TOMB_LOCK_BLKNO != SIFT_DIRECTORY_BLKNO,
 				 "the lock targets of a relation are distinct");
-
 typedef struct SiftTombChan
 {
 	uint32		flags;
 	TransactionId base_xid;
 	uint32		witness[2];
 } SiftTombChan;
-
 /*
  * The key journal of a connected parent index (col/f1/conn/conn.h): lineage is the id of the journal (zero: the index keeps none), trim the first transaction horizon the journal
  * vouches for (InvalidTransactionId: all of them, from the lock under which it was made). Records of kind SIFT_TOMB_KEYCHG are the journal; a header written before it
@@ -32,8 +28,6 @@ typedef struct SiftTombKeys
 	TransactionId trim;
 	uint32		flags;
 } SiftTombKeys;
-
-/* Tombstone segment header page: SiftWbufHeaderData then this; data pages: SiftTombPage then SiftTomb[] */
 typedef struct SiftTombHdr
 {
 	uint32		magic;
@@ -42,14 +36,12 @@ typedef struct SiftTombHdr
 	SiftTombChan chan;
 	SiftTombKeys keys;
 } SiftTombHdr;
-
 typedef struct SiftTombPage
 {
 	BlockNumber next;
 	uint16		nent;
 	uint16		flags;
 } SiftTombPage;
-
 #define SIFT_TOMB_HDR(page) \
 	((SiftTombHdr *) (SiftPageGetData(page) + MAXALIGN(sizeof(SiftWbufHeaderData))))
 #define SIFT_TOMB_PAGE_INIT		MAXALIGN(sizeof(SiftTombPage))
@@ -63,14 +55,10 @@ typedef enum SiftTombKind
 	SIFT_TOMB_DVEC,				/* head of a deletion record (core/f1/tomb/tomb.h): rows of one unit that xid ended; key is SIFT_DV_KEY, not a heap address */
 	SIFT_TOMB_DVEC_BODY			/* a slot of a deletion record after its head: 16 bytes of the record in place of xid, cid and succ */
 } SiftTombKind;
-
 #define SIFT_TOMB_IS_JOURNAL(kind)	((kind) == SIFT_TOMB_KEYCHG || (kind) == SIFT_TOMB_KEYADD)
-
 /* The key of every KEYCHG record: above the largest heap address (block * 65536 + offset), so the range lookups of the tombstones never reach it and the records sort together at the end */
 #define SIFT_TOMB_KEYS_KEY		(UINT64CONST(1) << 48)
-
 #define SIFT_TOMB_TAG_MAX		0x3FFF
-
 typedef struct SiftTomb
 {
 	uint64		key;			/* SiftKey of the row version */
@@ -81,16 +69,12 @@ typedef struct SiftTomb
 	uint16		flags;
 	uint32		seq;			/* position in the log (not stored: set when loaded) */
 } SiftTomb;
-
 #define SIFT_TOMB_CAP	((SIFT_PAGE_PAYLOAD - SIFT_TOMB_PAGE_INIT) / sizeof(SiftTomb))
-
 StaticAssertDecl(sizeof(SiftTomb) == 32, "tombstone entries are 32 bytes");
 StaticAssertDecl(offsetof(SiftTomb, key) == 0, "SiftTomb.key at offset 0");
 StaticAssertDecl(offsetof(SiftTomb, xid) == 8, "SiftTomb.xid at offset 8");
 StaticAssertDecl(offsetof(SiftTomb, succ) == 16, "SiftTomb.succ at offset 16");
 StaticAssertDecl(offsetof(SiftTomb, kind) == 24, "SiftTomb.kind at offset 24");
-
-/* What a backend keeps of a relation's log; dir is the directory copy the owner of the relation keeps (the log reads and refreshes it) */
 typedef struct SiftTombLog
 {
 	MemoryContext cxt;
@@ -98,7 +82,6 @@ typedef struct SiftTombLog
 	bool		spill;			/* the entries past sift.backend_cache_kb go to sorted runs on temp files */
 	uint64		append_gen;
 	BlockNumber append_tail;
-	/* tombstones, sorted by (key, seq) */
 	uint64		gen;
 	BlockNumber hdr;
 	BlockNumber head;
@@ -136,13 +119,11 @@ typedef struct SiftTombLog
 	uint32		capfound;
 	MemoryContextCallback cleanup;	/* closes the temp files of the runs when the context of the log is deleted */
 } SiftTombLog;
-
 #define SIFT_PJDIR_MAGIC		0x504A4431U	/* "PJD1" */
 #define SIFT_PJDIR_VERSION		1
 #define SIFT_PJDIR_V2_MAGIC		0x504A4432U	/* "PJD2" */
 #define SIFT_PJDIR_V2_VERSION	2
 #define SIFT_PJ_TAG_WORDS		4
-
 typedef struct PairJournalPageSummaryV1
 {
 	BlockNumber block;
@@ -154,7 +135,6 @@ typedef struct PairJournalPageSummaryV1
 	uint32		flags;
 	uint64		tag_bits[SIFT_PJ_TAG_WORDS];
 } PairJournalPageSummaryV1;
-
 typedef struct SiftPairJrnlDirPage
 {
 	SiftLanePageHead head;
@@ -162,112 +142,70 @@ typedef struct SiftPairJrnlDirPage
 	uint16		version;
 	uint16		reserved;
 } SiftPairJrnlDirPage;
-
 typedef struct SiftPairJrnlDirPageV2
 {
 	SiftPairJrnlDirPage v1;
 	uint32		crc32c;			/* CRC32C over the nrecs PairJournalPageSummaryV1 entries */
 	uint32		reserved2;
 } SiftPairJrnlDirPageV2;
-
 #define SIFT_PJDIR_INIT			MAXALIGN(sizeof(SiftPairJrnlDirPage))
 #define SIFT_PJDIR_PAGE(page)	((SiftPairJrnlDirPage *) SiftPageGetData(page))
 #define SIFT_PJDIR_ENTS(page)	((PairJournalPageSummaryV1 *) (SiftPageGetData(page) + SIFT_PJDIR_INIT))
 #define SIFT_PJDIR_CAP			((SIFT_PAGE_PAYLOAD - SIFT_PJDIR_INIT) / sizeof(PairJournalPageSummaryV1))
-
 #define SIFT_PJDIR_V2_INIT		MAXALIGN(sizeof(SiftPairJrnlDirPageV2))
 #define SIFT_PJDIR_V2_PAGE(page) ((SiftPairJrnlDirPageV2 *) SiftPageGetData(page))
 #define SIFT_PJDIR_V2_ENTS(page) ((PairJournalPageSummaryV1 *) (SiftPageGetData(page) + SIFT_PJDIR_V2_INIT))
 #define SIFT_PJDIR_V2_CAP		((SIFT_PAGE_PAYLOAD - SIFT_PJDIR_V2_INIT) / sizeof(PairJournalPageSummaryV1))
-
 StaticAssertDecl(sizeof(PairJournalPageSummaryV1) == 56, "PairJournalPageSummaryV1 is 56 bytes");
 StaticAssertDecl(offsetof(PairJournalPageSummaryV1, min_xid) == 8, "PairJournalPageSummaryV1.min_xid at offset 8");
 StaticAssertDecl(offsetof(PairJournalPageSummaryV1, tag_bits) == 24, "PairJournalPageSummaryV1.tag_bits at offset 24");
 StaticAssertDecl(sizeof(SiftPairJrnlDirPage) == 16, "SiftPairJrnlDirPage is 16 bytes");
 StaticAssertDecl(sizeof(SiftPairJrnlDirPageV2) == 24, "SiftPairJrnlDirPageV2 is 24 bytes");
-
 static inline bool
 sift_pjdir_is_v2(const Page page)
 {
 	const SiftPairJrnlDirPage *dp = SIFT_PJDIR_PAGE(page);
-
 	return dp->magic == SIFT_PJDIR_V2_MAGIC && dp->version == SIFT_PJDIR_V2_VERSION;
 }
-
-static inline uint32
-sift_pjdir_init_bytes(bool v2)
-{
-	return v2 ? SIFT_PJDIR_V2_INIT : SIFT_PJDIR_INIT;
-}
-
-static inline uint32
-sift_pjdir_cap(bool v2)
-{
-	return v2 ? SIFT_PJDIR_V2_CAP : SIFT_PJDIR_CAP;
-}
-
-static inline PairJournalPageSummaryV1 *
-sift_pjdir_ents(Page page)
-{
-	return sift_pjdir_is_v2(page) ? SIFT_PJDIR_V2_ENTS(page) : SIFT_PJDIR_ENTS(page);
-}
-
 static inline uint32
 sift_pjdir_crc_compute(const PairJournalPageSummaryV1 *ents, uint16 nrecs)
 {
 	pg_crc32c	crc;
-
 	INIT_CRC32C(crc);
 	if (nrecs > 0)
 		COMP_CRC32C(crc, ents, (Size) nrecs * sizeof(PairJournalPageSummaryV1));
 	FIN_CRC32C(crc);
 	return crc;
 }
-
 static inline void
 sift_pjdir_seal(Page page)
 {
 	if (sift_pjdir_is_v2(page))
 	{
 		SiftPairJrnlDirPageV2 *dp2 = SIFT_PJDIR_V2_PAGE(page);
-
 		dp2->crc32c = sift_pjdir_crc_compute(SIFT_PJDIR_V2_ENTS(page), dp2->v1.head.nrecs);
 		dp2->reserved2 = 0;
 	}
 }
-
 static inline bool
 sift_pjdir_crc_ok(const Page page)
 {
 	const SiftPairJrnlDirPageV2 *dp2 = SIFT_PJDIR_V2_PAGE(page);
-
 	return dp2->reserved2 == 0 &&
 		dp2->crc32c == sift_pjdir_crc_compute(SIFT_PJDIR_V2_ENTS(page), dp2->v1.head.nrecs);
 }
-
 StaticAssertDecl(offsetof(SiftPairJrnlDirPage, magic) == 8, "SiftPairJrnlDirPage.magic at offset 8");
 StaticAssertDecl(offsetof(SiftPairJrnlDirPage, version) == 12, "SiftPairJrnlDirPage.version at offset 12");
-
-/* The log of a relation that has none yet: cxt holds what it caches, dir is the owner's directory copy */
 extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **dir);
-/* The directory entry of the log segment in a directory copy (NULL when the relation has none) */
 extern const SiftSegEntry *sift_tomb_find_seg(const SiftDirSnapshot *dir);
-/* A new empty log segment of the kind and segment format the relation keeps it as (a table: WBUF_OPEN, an index: SIFT_SEG_TOMB): its directory entry, to be added by the caller's directory change */
 extern SiftSegEntry sift_tomb_new_segment(Relation rel, SiftSegKind kind, uint8 format);
-/* Forgets what was read (the cache of the log follows the log of the directory now) */
 extern void sift_tomb_forget(SiftTombLog *t);
 extern void sift_tomb_sync(Relation rel, SiftTombLog *t);
-/* ... the generation, completeness and key journal records of the header only: no entry is read, so the memory of the log stays what it was (for what asks what the log vouches for, not what it holds) */
 extern void sift_tomb_sync_header(Relation rel, SiftTombLog *t);
-/* ... for what consumes the log (VACUUM, its worker): bound by no limit */
 extern void sift_tomb_sync_all(Relation rel, SiftTombLog *t);
-/* The entries appended to the log so far, from its header page alone: no page of the log is read and no entry sorted */
 extern uint64 sift_tomb_entries(Relation rel, const SiftDirSnapshot *dir);
-/* Writes the completeness record of the header */
 extern void sift_tomb_set_chan(Relation rel, SiftTombLog *t, const SiftTombChan *c);
-/* Writes the key journal record of the header (the log must be rewritten first when keys_cover is false) */
 extern void sift_tomb_set_keys(Relation rel, SiftTombLog *t, const SiftTombKeys *k);
-/* Raises the segment format of the log in the directory (an older release refuses a format it does not know) */
 extern void sift_tomb_set_format(Relation rel, uint8 format);
 typedef struct SiftTombAppend
 {
@@ -275,12 +213,10 @@ typedef struct SiftTombAppend
 	Buffer		tail;
 	int			count;
 } SiftTombAppend;
-
 extern SiftTombAppend sift_tomb_prepare_update(Relation rel, SiftTombLog *t, const SiftTomb *ent);
 extern void sift_tomb_edit(const SiftTombAppend *append, const SiftTomb *ents, SiftPageEdit *ed);
 extern void sift_tomb_release_update(Relation rel, const SiftTombAppend *append);
 extern void sift_tomb_append(Relation rel, SiftTombLog *t, uint64 key, TransactionId xid, CommandId cid, SiftTombKind kind, uint16 flags, uint64 succ);
-/* The same for n entries: written by the page, in one pass over the segment */
 extern void sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *ents, int n);
 /*
  * Rewrites the tombstone segment without the entries keep() refuses, under the lock that keeps appenders out, and switches the
@@ -288,17 +224,8 @@ extern void sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *
  */
 typedef bool (*SiftTombKeep) (SiftTomb *e, void *arg);	/* may rewrite the entry it keeps */
 extern uint64 sift_tomb_rewrite(Relation rel, SiftTombLog *t, SiftTombKeep keep, void *arg);
-/*
- * ... for a log that may hold deletion records (core/f1/tomb/tomb.h): keep_dv decides a whole record, given its slots (n of them, the head first, which it may rewrite), and a record is kept or
- * dropped whole; keep decides every other entry. A log read by a library that does not know the records has none, and keep_dv NULL keeps them.
- */
 typedef bool (*SiftTombKeepDv) (SiftTomb *slots, uint32 n, void *arg);
 extern uint64 sift_tomb_rewrite_dv(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv keep_dv, void *arg);
-
-/*
- * Every entry of the log, in (key, seq) order, the ones past the memory of the log read back from its runs: begin merges what the log keeps in memory into one array,
- * next gives the entry (the one of the array in place, a copy of one of a run), NULL at the end. The log is not changed between begin and end.
- */
 typedef struct SiftTombWalk
 {
 	SiftTombLog *t;
@@ -311,7 +238,6 @@ typedef struct SiftTombWalk
 extern void sift_tomb_walk_begin(SiftTombWalk *w, SiftTombLog *t);
 extern SiftTomb *sift_tomb_walk_next(SiftTombWalk *w);
 extern void sift_tomb_walk_end(SiftTombWalk *w);
-/* The next entry, or the next deletion record whole: a record's slots are copied to buf (SIFT_TOMB_CAP of them) and *n says how many, else *n is 1 and the entry is the walk's */
 extern SiftTomb *sift_tomb_walk_next_rec(SiftTombWalk *w, SiftTomb *buf, uint32 *n);
 /*
  * Every entry of the log in no order, as arrays: the main and the recent array of the log, then the blocks of each run. Each call gives the next array and its length, NULL at the end,
@@ -328,7 +254,6 @@ typedef struct SiftTombEach
 extern void sift_tomb_each_begin(SiftTombEach *e, const SiftTombLog *t, MemoryContext cxt);
 extern const SiftTomb *sift_tomb_each_next(SiftTombEach *e, uint32 *n);
 extern void sift_tomb_each_end(SiftTombEach *e);
-
 /*
  * The entries of one key, one at a time, in no order across the sources (each run oldest first, then the arrays): nothing is copied, so the memory of the walk is one block
  * of a run in cxt whatever the number of entries. The entry is valid until the next call; the log is not changed between begin and end.
@@ -345,11 +270,7 @@ typedef struct SiftTombKeyWalk
 extern void sift_tomb_key_begin(SiftTombKeyWalk *w, const SiftTombLog *t, uint64 key, MemoryContext cxt);
 extern const SiftTomb *sift_tomb_key_next(SiftTombKeyWalk *w);
 extern void sift_tomb_key_end(SiftTombKeyWalk *w);
-
-/* Is the version a member of a chain (the next of a HOT update: no index has an entry for it); *pred: the version the update was of */
 extern bool sift_tomb_hot_pred(const SiftTombLog *t, uint64 key, uint64 *pred);
-
-/* The n tags as the indexes of the table name their rows, the root of the HOT chain a row is a version of (in out): tag itself without a log of chains */
 static inline const uint64 *
 sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)
 {
@@ -360,12 +281,6 @@ sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)
 			;
 	return out;
 }
-
-/*
- * What became of a transaction, as far as the commit log still says. The log is truncated up to the oldest xid every table is frozen up to, and an index (unlike a heap)
- * may hold an xid past that: a tombstone, the transaction that made the log complete. UNKNOWN is such an xid, one the server could not have given out yet (a
- * wrapped one), and an invalid one: the commit log is not asked, and the caller reads the heap or does without the answer. Frozen and bootstrap xids are COMMITTED.
- */
 typedef enum SiftXidState
 {
 	SIFT_XID_UNKNOWN,
@@ -374,7 +289,6 @@ typedef enum SiftXidState
 	SIFT_XID_ABORTED
 } SiftXidState;
 extern SiftXidState sift_xid_state(TransactionId xid);
-
 /* Does the tombstone e (not a LOCK) delete its row for an MVCC snapshot: UNKNOWN when its transaction is beyond the commit log (nothing is claimed) */
 typedef enum SiftTombVerdict
 {
@@ -383,8 +297,6 @@ typedef enum SiftTombVerdict
 	SIFT_TOMB_UNKNOWN
 } SiftTombVerdict;
 extern SiftTombVerdict sift_tomb_verdict(Snapshot snapshot, const SiftTomb *e);
-
-/* The verdicts of a few transactions for one MVCC snapshot, which a walk over many pages reuses: the tombstones of a page come from few transactions, and the clog is read for each otherwise */
 #define SIFT_TOMB_MEMO 4
 typedef struct SiftTombMemo
 {
@@ -392,21 +304,14 @@ typedef struct SiftTombMemo
 	uint8		verdict[SIFT_TOMB_MEMO];		/* SiftTombVerdict */
 	SiftRing	ring;
 } SiftTombMemo;
-
 #ifdef SIFT_TESTING
-/* Test only: transactions older than this (not 0) are taken for older than the commit log keeps */
 extern PGDLLIMPORT int sift_test_clog_horizon;
 /* Test only: the lookups of a block alone in the log (pos NULL) by this backend: a walk over the pages of a search makes none */
 extern PGDLLIMPORT uint64 sift_tomb_hot_probes;
 #endif
-
-/* The bytes a record carries (the slots of a page less the head and the descriptor, 16 bytes each) */
 #define SIFT_DV_DATA_MAX		((SIFT_TOMB_CAP - 2) * SIFT_DV_SLOT_BYTES)
 #define SIFT_DV_SLOT_BYTES		16
-
-/* Head flags */
 #define SIFT_DV_BITMAP			0x0001	/* the bytes are a bitmap of span rows from row_lo, else count 16-bit positions after row_lo */
-
 typedef struct SiftDvDesc
 {
 	uint32		part;
@@ -414,9 +319,7 @@ typedef struct SiftDvDesc
 	uint32		count;			/* rows it names */
 	uint32		span;			/* rows from row_lo to its last row, inclusive */
 } SiftDvDesc;
-
 StaticAssertDecl(sizeof(SiftDvDesc) == SIFT_DV_SLOT_BYTES, "the descriptor fills one slot");
-
 typedef struct SiftDvRec
 {
 	uint64		gen;
@@ -426,11 +329,6 @@ typedef struct SiftDvRec
 	bool		bitmap;
 	uint8		data[SIFT_DV_DATA_MAX];
 } SiftDvRec;
-
-/* The slots of the record whose head is at e[0]; 0 when the slots do not describe one */
 extern uint32 sift_dv_slots_of(const SiftTomb *e, uint32 avail);
-
-/* Reads the record at e (slots_of(e) slots) */
 extern void sift_dv_decode(const SiftTomb *e, uint32 nslots, SiftDvRec *r);
-
 #endif	/* SIFT_CORE_TOMB_H */

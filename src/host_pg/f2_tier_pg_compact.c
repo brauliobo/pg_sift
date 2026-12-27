@@ -33,7 +33,7 @@
 #include "core/scan_types.h"
 #include "core/shm/ffi.h"
 #include "core/sql/inspect_ops.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "host_pg/ffi_pg.h"
 #include "table/ffi.h"
 

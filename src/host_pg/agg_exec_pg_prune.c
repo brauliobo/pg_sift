@@ -28,7 +28,7 @@
 #include "agg/two/ffi.h"
 #include "agg/unnest/cells_two.h"
 #include "agg/unnest/ffi.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "host_pg/ffi_pg.h"
 
 typedef struct PruneLevel

@@ -42,18 +42,18 @@
 #include "core/runtime.h"
 #include "core/compat.h"
 #include "core/ffi.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "core/store/ops.h"
 #include "core/test_phase.h"
 #include "host_pg/ffi_pg.h"
 
-#include "agg_bridge_fixture.h"
+#include "host_pg/agg_exec_pg_group.h"
 
 #define TEST_BATCH 700
 #define TEST_CHUNK 256
 
 extern int64 sift_rs_test_f64_order(double value);
-#include "agg/filter/ffi.h"
+#include "agg/ext.h"
 
 static int64
 numeric_scaled(Datum d, int scale)

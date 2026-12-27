@@ -6,8 +6,8 @@
  */
 #include "core/host.h"
 
-#include "core/filter.h"
-#include "core/testrng.h"
+#include "core/sift.h"
+#include "test/common/testrng.h"
 #include "core/tidbridge.h"
 
 enum

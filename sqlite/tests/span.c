@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 #include "core/span.h"
-#include "core/varint.h"
+#include "core/sift.h"
 
 static jmp_buf	fail_jmp;
 static int		expecting;

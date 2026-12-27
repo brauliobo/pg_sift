@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "utils/sortsupport.h"
 #include "utils/typcache.h"
 #include <math.h>
@@ -28,8 +28,17 @@
 #include "col/ffi.h"
 #include "core/ffi.h"
 #include "core/shm/budget.h"
-#include "host_pg/plan_bridge.h"
-#include "host_pg/typed_leaves.h"
+#include "host_pg/agg_exec_pg_group.h"
+#include "host_pg/ffi_pg.h"
+
+static inline bool
+sift_calendar_stride_ok(int64 stride)
+{
+	return stride == SIFT_DATEBIN_DAY || stride == SIFT_DATEBIN_WEEK ||
+		stride == SIFT_DATEBIN_MONTH || stride == SIFT_DATEBIN_QUARTER ||
+		stride == SIFT_DATEBIN_YEAR;
+}
+
 
 SiftStatus sift_pg_plan_memory_context_alloc(void *p_0, void *p_1, int64 *i_1, uint64 u_0, uint64 *u_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(

@@ -37,12 +37,22 @@
 #include "core/maint/ffi.h"
 #include "core/maint/int.h"
 #include "core/pg.h"
-#include "core/quarantine/ffi.h"
+#include "core/maint/maint.h"
 #include "core/sql/inspect_ops.h"
 #include "core/test_phase.h"
 #include "core/visibility/visibility.h"
 #include "host_pg/ffi_pg.h"
-#include "host_pg/typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline int
+sift_maint_worker_by_pid(const SiftMaintShmem *m, int pid)
+{
+	for (int w = 0; w < SIFT_MAINT_MAX_WORKERS; w++)
+		if (m->worker[w].state == 2 && m->worker[w].pid == pid)
+			return w;
+	return -1;
+}
+
 typedef struct CWalSenderSample {
 	int32		pid;
 	bool		is_physical, is_catchup_or_streaming;

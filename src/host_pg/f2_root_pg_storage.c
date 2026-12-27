@@ -1,5 +1,15 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_root_pg_storage.h"
+#include "host_pg/f2_root_pg.h"
+
+static inline void
+sift_aux_skip_caps(uint64 budget, uint64 off_max, uint64 *auto_cap, uint64 *exp_cap)
+{
+	uint64		agg_cap = Min(off_max, SIFT_AUX_SKIP_AGG_CAP);
+
+	*auto_cap = Min(budget, agg_cap);
+	*exp_cap = Max(Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), agg_cap), *auto_cap);
+}
+
 
 typedef struct RsHandleWrap
 {

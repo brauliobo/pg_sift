@@ -16,7 +16,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/pred/ffi.h"
+#include "col/f2/ffi.h"
 
 static inline SiftScanCost
 sift_scan_cost(const SiftScanCostIn *in)

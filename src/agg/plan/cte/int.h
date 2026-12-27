@@ -1,12 +1,5 @@
-/*
- * agg/plan/cte/ - a CTE that several readers share, or that the statement writes MATERIALIZED, planned inline when that puts the readers in the aggregate scan: PostgreSQL keeps such a
- * CTE as one shared copy (a CTE Scan), which no scan of the index reads. The statement is planned both ways and the inline plan stays when it runs the scan and costs less. An IN
- * sub-select of the inlined body that aggregates and reads nothing of the query around it would run once per copy: it becomes a MATERIALIZED CTE of the same WITH, computed once;
- * one that restates the condition the CTE it reads keeps its rows by drops it.
- */
 #ifndef SIFT_AGG_PLAN_CTE_INT_H
 #define SIFT_AGG_PLAN_CTE_INT_H
-
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -18,26 +11,23 @@
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
 #include "utils/rls.h"
-
 #include "core/ffi.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "agg/ffi.h"
 #include "agg/cost/ffi.h"
+#include "agg/ext.h"
 #include "agg/hybrid/hybrid.h"
 #include "agg/planning.h"
 #include "agg/plan/ffi.h"
 #include "nodes/plannodes.h"
 #include "agg/join/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/engine.h"
 #include "agg/scope/ffi.h"
 #include "col/ffi.h"
 #include "core/compat.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "core/sql/inspect_ops.h"
-
 extern planner_hook_type cte_prev_planner_hook;
-
 extern bool cte_runs_agg_scan(const PlannedStmt *stmt);
 extern PlannedStmt *cte_plan_query(SIFT_PLANNER_PARAMS);
 extern PlannedStmt *cte_plan_plain_in(SIFT_PLANNER_PARAMS, MemoryContext caller, MemoryContext *plain_cx, CteWalk *w, Query *postgres, bool scope_inline, bool isolate);
@@ -49,5 +39,4 @@ extern PlannedStmt *cte_plan_lateral_share_alternative(SIFT_PLANNER_PARAMS, Quer
 													   MemoryContext caller, PlannedStmt *best,
 													   MemoryContext best_cx, const PlannedStmt *plain);
 extern PlannedStmt *cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryContext caller);
-
 #endif

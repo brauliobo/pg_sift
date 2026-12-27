@@ -40,15 +40,22 @@
 #include "core/f2/fsm/ffi.h"
 #include "core/f2/ffi.h"
 #include "core/f2/manifest/ffi.h"
-#include "core/memtrack.h"
-#include "core/page_io.h"
+#include "core/cachebudget.h"
+#include "core/page.h"
 #include "core/scan_types.h"
 #include "core/sift.h"
-#include "core/spool.h"
 #include "core/sql/inspect_ops.h"
 #include "core/test_phase.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/ffi.h"
+
+static inline void
+put_ratio(StatusRow *row, int col, int64 num, int64 den)
+{
+	if (den > 0)
+		put(row, col, sift_api_ratio((uint64) Max(num, 0), (uint64) den));
+}
+
 #ifdef SIFT_TESTING
 #include "col/f2/journal.h"
 #endif

@@ -8,12 +8,11 @@
 #include "agg/kern/kern.h"
 #include "col/codec/codec.h"
 #include "col/hll.h"
-#include "col/kll.h"
+#include "col/col.h"
 #include "bm25/bitmap/bitmap.h"
-#include "bm25/bitmap/kern.h"
+#include "bm25/bitmap/bitmap.h"
 #include "col/granule/cfilt/kern.h"
-#include "col/granule/cfilt/ffi.h"
-#include "col/like/simd.h"
+#include "col/granule/filter.h"
 #include "core/cpu.h"
 #include "core/f2/ffi.h"
 #include "core/host.h"
@@ -241,7 +240,7 @@
 
 #endif
 #include "core/par/portable.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

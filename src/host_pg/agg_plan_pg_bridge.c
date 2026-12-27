@@ -30,7 +30,32 @@
 #include "core/runtime.h"
 #include "core/ffi.h"
 #include "host_pg/agg_plan_pg.h"
-#include "host_pg/plan_bridge.h"
+#include "host_pg/agg_exec_pg_group.h"
+
+static inline bool
+agg_node_colls_det(const Node *n)
+{
+	if (!IsA(n, List) && !IsA(n, CaseWhen) && !IsA(n, TargetEntry) && !agg_coll_det(exprCollation(n)))
+		return false;
+	switch (nodeTag(n))
+	{
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr:
+			return agg_coll_det(((const OpExpr *) n)->inputcollid);
+		case T_FuncExpr:
+			return agg_coll_det(((const FuncExpr *) n)->inputcollid);
+		case T_ScalarArrayOpExpr:
+			return agg_coll_det(((const ScalarArrayOpExpr *) n)->inputcollid);
+		case T_CaseExpr:
+			return agg_coll_det(((const CaseExpr *) n)->casecollid);
+		default:
+			return true;
+	}
+}
+
+
+
 
 #define AP_C(T, x) ((const T *) (x))
 #define AP_M(T, x) ((T *) (x))

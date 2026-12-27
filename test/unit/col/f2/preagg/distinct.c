@@ -8,7 +8,7 @@
 #include "postgres.h"
 
 #include "col/f2/preagg/ffi.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

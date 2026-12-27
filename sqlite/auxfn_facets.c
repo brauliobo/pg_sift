@@ -5,7 +5,7 @@
  */
 #include "vtab.h"
 #include "core/cmp.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 
 SQLITE_EXTENSION_INIT3
 

@@ -31,7 +31,13 @@
 #include "core/shm/ffi.h"
 #include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
-#include "table/f2/col_delta/ffi.h"
+
+static inline BlockNumber
+sift_main_nblocks(Relation rel)
+{
+	return smgrnblocks(RelationGetSmgr(rel), MAIN_FORKNUM);
+}
+
 
 #ifdef SIFT_TESTING
 extern bool sift_test_io_read_stream;

@@ -1,6 +1,5 @@
 #ifndef SIFT_AGG_TWO_FFI_H
 #define SIFT_AGG_TWO_FFI_H
-
 #include "postgres.h"
 #include "executor/tuptable.h"
 #include "nodes/execnodes.h"
@@ -12,15 +11,11 @@
 #include "utils/tuplesort.h"
 #include "agg/ext.h"
 #include "agg/planning.h"
-
 typedef struct TwoHash TwoHash;
 typedef void (*SiftTwoPairFn) (void *arg, TupleTableSlot *cell, TupleTableSlot *spine);
-
 extern void sift_two_hash_join_spilled(TwoHash *h, TupleDesc cell_desc, SiftTwoPairFn emit, void *arg);
-/* the rows the cell equals and the other conditions of the join hold for, one at a time into the spine's slot (NULL after the last) */
 extern void sift_two_hash_probe(TwoHash *h, TupleTableSlot *cell);
 extern TupleTableSlot *sift_two_hash_next(TwoHash *h);
-
 typedef enum TwoDimKind
 {
 	TWO_DIM_INNER = 0,
@@ -29,20 +24,13 @@ typedef enum TwoDimKind
 	TWO_DIM_SEMI = 3,
 	TWO_DIM_ANTI = 4
 } TwoDimKind;
-
-/* the outer statement over the arms at UPPERREL_GROUP_AGG: the path of the node, or the refusal of the arm "two_level" */
 extern void sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-
 extern PGDLLIMPORT const CustomScanMethods sift_agg_two_plan_methods;
 extern List *sift_agg_two_input_states(const CustomScanState *node);
-
 struct SiftTwoExtPlan;
-
 struct TwoHash;
-
 typedef struct TwoFold TwoFold;
 typedef struct TwoDirectInput TwoDirectInput;
-
 extern TwoDirectInput *sift_two_fold_direct_inputs(List *inputs, int natts);
 struct SiftTwoCoverage;
 extern bool sift_two_stream_can_add(List *arms, List *id_attnos, PlanState *cand, int cand_id, MemoryContext cx);
@@ -52,14 +40,10 @@ extern TwoFold *sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List 
                                    ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, struct TwoHash *shared_hash,
                                    TwoFold *existing_fold, const struct SiftTwoCoverage *cov, int *streamed);
 extern bool sift_two_fold_arm_projection_raises(PlanState *arm);
-
 extern SiftAggSpec *sift_two_fold_outer_spec(const SiftAggSpec *spec, const struct SiftTwoExtPlan *plan, bool left_spine, MemoryContext cx);
-
-/* the fold of the spec's inputs into groups that leave as tuples of desc, in memory under cx; econtext (the caller's, made once for the node) evaluates the inputs */
 extern TwoFold *sift_two_fold_new(const SiftAggSpec *spec, List *inputs, ExprContext *econtext, MemoryContext cx, TupleDesc desc);
 extern SiftAggGroup *sift_two_fold_group(TwoFold *f);
 extern void sift_two_fold_add_dist_pieces(TwoFold *f, uint64 rewrite_ids);
-
 typedef struct TwoState
 {
 	CustomScanState css;
@@ -106,18 +90,11 @@ typedef struct TwoState
 	bool		ran;
 	const char *fallback_reason;
 } TwoState;
-
 struct SiftTwoExtPlan;
-static inline int
-sift_two_arm_id_attno(const TwoState *st, int a)
-{
-	return a >= 0 && a < list_length(st->arm_id_attnos) ? list_nth_int(st->arm_id_attnos, a) : 0;
-}
 extern void sift_two_bind_plan_hash(const TwoState *st, int a, TwoHash *hash, struct SiftTwoExtPlan *plan);
 struct SiftAggState;
 extern bool sift_two_arm_star_open(struct SiftAggState *ist, const struct SiftTwoExtPlan *plan);
 extern TwoFold *sift_two_open_fold(TwoState *st);
-
 typedef struct TwoArm
 {
 	RelOptInfo *rel;			/* the sub-select of the arm in the outer statement */
@@ -126,8 +103,6 @@ typedef struct TwoArm
 	List	   *id;				/* the group expression of the arm that is the unique row id */
 	Path	   *path;			/* the subquery scan of the arm over its Sift Aggregate path, whose tuple is a cell */
 } TwoArm;
-
-/* One outer dimension relation (or combined preserved spine) joined to the arms */
 typedef struct TwoDim
 {
 	RelOptInfo *rel;			/* base rel or JoinRel of this outer dimension */
@@ -141,7 +116,6 @@ typedef struct TwoDim
 	List	   *null_safe;		/* IS NOT DISTINCT FROM: a NULL equals a NULL */
 	List	   *match_quals;	/* the other conditions of this join: a cell and a dim row match when they hold */
 } TwoDim;
-
 typedef struct TwoPlan
 {
 	PlannerInfo *root;
@@ -167,5 +141,4 @@ typedef struct TwoPlan
 	char	   *why;			/* the first reason the statement is no two-level aggregate */
 	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;
-
 #endif	/* SIFT_AGG_TWO_FFI_H */

@@ -3,6 +3,13 @@
 #include "core/bounds.h"
 #include "test/common/check.h"
 
+static inline SiftBoundValue
+sift_bound_align(SiftBoundValue input, SiftBoundValue alignment)
+{
+	return sift_bound_mul(sift_bound_ceil_div(input, alignment), alignment);
+}
+
+
 static void
 expect(SiftBoundValue result, uint64 value)
 {

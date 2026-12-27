@@ -1,14 +1,11 @@
 #ifndef SIFT_CORE_F2_FSM_FFI_H
 #define SIFT_CORE_F2_FSM_FFI_H
-
 #include "core/f2/fsm/fsm.h"
 #include "core/host.h"
-#include "core/page_io.h"
-#include "core/spool.h"
+#include "core/page.h"
+#include "core/sift.h"
 #include "core/f2/manifest/manifest.h"
-
 extern void sift_fsm_struct_reuse_log(Relation rel, const SiftFsmExtent *ext, uint32 n);
-
 typedef struct SiftQueueDirectory
 {
 	FullTransactionId min_safexid;
@@ -20,11 +17,8 @@ typedef struct SiftQueueDirectory
 	BlockNumber repair_tree;
 	uint32		repair_path;
 } SiftQueueDirectory;
-
 StaticAssertDecl(sizeof(SiftQueueDirectory) <= 3 * sizeof(SiftFsmExtent), "queue directory fits its trailer");
-
 #define FSMM(page)	((SiftFsmMetaPageData *) SiftPageGetData(page))
-
 /* One call of the allocator: block 0 held by the caller, exclusively unless shared says otherwise */
 typedef struct FsmCtx
 {
@@ -43,8 +37,6 @@ typedef struct FsmCtx
 	FullTransactionId standby_lag;	/* the standby-safe horizon taken with it while a physical standby streams (invalid: none streams) */
 	bool		vacuum_reading;	/* a VACUUM read lock-free when horizon was taken */
 } FsmCtx;
-
-/* A sealed list page of size_class whose entries fit it; a page of free extents that is linked holds at least one */
 extern Buffer sift_fsm_share_root(Relation rel);
 extern FsmCtx sift_fsm_ctx_open(Relation rel);
 extern void sift_fsm_ctx_horizon(FsmCtx *c);
@@ -52,19 +44,13 @@ extern void sift_fsm_ctx_close(FsmCtx *c);
 extern void sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff);
 /* The PG_CATCH of a record x under the ctx (x where a longjmp keeps it): its pages but block 0 go, holdoff the count before the first of them was locked */
 extern void sift_fsm_reclaim_batch(FsmCtx *c);
-
 #define SIFT_UNCOMMITTED_EXT_INLINE		8
 #define SIFT_UNCOMMITTED_PART_INLINE	4
-
 typedef struct SiftUncommittedPart
 {
 	SiftPartDesc desc;
 	uint32		part_id;
 } SiftUncommittedPart;
-
-/*
- * Tracks uncommitted extents and parts written before a manifest commit, releasing them quietly if the path aborts before disarming (e.g. commit failure, race, or cancel).
- */
 typedef struct SiftUncommittedGuard
 {
 	Relation	rel;
@@ -80,7 +66,6 @@ typedef struct SiftUncommittedGuard
 	bool		armed;
 	bool		may_orphan;
 } SiftUncommittedGuard;
-
 extern void sift_uncommitted_guard_init(SiftUncommittedGuard *g, Relation rel);
 extern BlockNumber sift_uncommitted_guard_alloc_meta(SiftUncommittedGuard *g, Relation rel);
 extern void sift_uncommitted_guard_track_extents(SiftUncommittedGuard *g, const SiftExtent *ext, int n);
@@ -90,5 +75,4 @@ extern void sift_uncommitted_guard_disarm(SiftUncommittedGuard *g);
 extern void sift_uncommitted_guard_abort_quiet(SiftUncommittedGuard *g);
 extern void sift_uncommitted_guard_rethrow(SiftUncommittedGuard *g, bool committed);
 extern void sift_uncommitted_guard_finish(SiftUncommittedGuard *g, bool committed);
-
 #endif

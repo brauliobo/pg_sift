@@ -19,17 +19,17 @@
 #include "col/f2/f2.h"
 #include "col/f2/part/ffi.h"
 #include "core/runtime.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "utils/hsearch.h"
-#include "col/f2/uniq/ffi.h"
+#include "col/f2/ffi.h"
 #include "col/f2/vacuum/ffi.h"
 #include "core/scan_types.h"
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
-#include "core/page_io.h"
+#include "core/page.h"
 #include "core/shm/ffi.h"
 #include "host_pg/ffi_pg.h"
-#include "table/f2/col_delta/ffi.h"
+#include "table/f2/ffi.h"
 
 typedef struct FilterKey
 {

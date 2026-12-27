@@ -19,18 +19,12 @@
 #ifdef PG_VERSION_NUM
 #include "utils/wait_event.h"
 #endif
-#include "bm25/dict/dict.h"
 #include "bm25/eval/int.h"
-#include "bm25/merge/merge.h"
-#include "bm25/parallel.h"
 #include "bm25/segment/segment.h"
 #include "bm25/runs.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
-#include "core/damage.h"
 #include "core/f1/store/store.h"
-#include "core/memtrack.h"
-#include "core/spool.h"
 #include "core/tidbridge.h"
 #ifdef SIFT_HAVE_LZ4
 #include <lz4.h>

@@ -18,13 +18,23 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/cube/stream.h"
+#include "col/f2/cube/int.h"
 #include "col/f2/lookup/deps.h"
 #include "col/f2/meta.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/journal.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "storage/fd.h"
+
+static inline uint64
+sift_kj_make_spec(AttrNumber lk_attr, AttrNumber key0, AttrNumber key1)
+{
+	return (SIFT_KJ_SPEC_ENC_TAG << 48) |
+		((uint64) (uint16) lk_attr << 32) |
+		((uint64) (uint16) key0 << 16) |
+		(uint64) (uint16) key1;
+}
+
 
 #define SIFT_LOOKUP_DEPS_VERSION	UINT16_C(1)
 #define SIFT_LDEP_CODEC_BLOOM_ONLY	UINT16_C(3)

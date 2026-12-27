@@ -20,7 +20,6 @@
 #include "agg/exec/int.h"
 #include "agg/gen/gen.h"
 #include "agg/group/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/par/par.h"
 #include "agg/plan/ffi.h"
 #include "agg/two/ffi.h"
@@ -29,6 +28,35 @@
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "host_pg/agg_exec_pg_group.h"
+
+static inline uint64
+agg_set_bytes(const AggSet *set)
+{
+	return set->tlht != NULL ? sift_tlht_bytes(set->tlht) : sift_ht_bytes(&set->ht);
+}
+
+static inline bool
+group_set_locked(const AggSet *set)
+{
+	return set->ht.lock_at != 0 && !set->frozen && set->ht.count >= set->ht.lock_at;
+}
+
+
+static inline bool
+group_set_needs_check(const SiftAggGroup *g, const AggSet *set, uint64 ht_bytes, bool was_near, uint16 chunk_cap)
+{
+	const bool	near = !set->frozen && !group_set_locked(set) && set->ht.count + chunk_cap > set->ht.grow_at;
+
+	return agg_set_bytes(set) != ht_bytes || (!was_near && near) || (g->spilled && near);
+}
+
+static inline bool
+group_row_takes(const SiftAggGroup *g, const SiftAggCall *a, uint16 r)
+{
+	return a->fclause == 0 || !g->filters_active ||
+		((sift_fmasks_bits(g->fmasks, a->fclause - 1)[r >> 6] >> (r & 63)) & 1) != 0;
+}
+
 
 extern SiftStatus sift_rs_group_own_flush(const void *sh, const void *ht, void *put_fn, void *arg, SiftErrBuf *err);
 extern SiftStatus sift_rs_group_own_merge(const void *sh, void *m, const uint8 *rec, SiftErrBuf *err);

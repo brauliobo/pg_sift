@@ -2,7 +2,7 @@
 
 #include "agg/planning.h"
 #include "core/runtime.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 
 typedef struct AdaptiveCheck
 {

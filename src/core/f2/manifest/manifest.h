@@ -1,14 +1,11 @@
 #ifndef SIFT_MANIFEST_H
 #define SIFT_MANIFEST_H
-
 #include "core/host.h"
 #include "core/f2/meta.h"
-#include "core/range.h"
+#include "core/sift.h"
 #include "core/xlog.h"
 #include "core/f2/fsm/fsm.h"
-
 #define SIFT_PARTENTRY_TAIL_BACKED	(UINT32_C(1) << 8)
-
 typedef struct SiftL0Bounds
 {
 	int64		time_min[2];
@@ -18,9 +15,7 @@ typedef struct SiftL0Bounds
 	uint32		flags;
 	uint32		key_sig;
 } SiftL0Bounds;
-
 StaticAssertDecl(sizeof(SiftL0Bounds) == 120, "SiftL0Bounds must be 120 bytes");
-
 typedef struct SiftPartTailPageData
 {
 	uint32				magic;
@@ -38,7 +33,6 @@ typedef struct SiftPartTailPageData
 	SiftColDeltaAnchor	col_delta;
 	SiftL0Bounds		l0_bounds;
 } SiftPartTailPageData;
-
 #define SIFT_PART_TAIL_LEGACY_SIZE		offsetof(SiftPartTailPageData, l0_bounds)
 StaticAssertDecl(SIFT_PART_TAIL_LEGACY_SIZE == 88, "SiftPartTailPageData legacy prefix must be 88 bytes");
 StaticAssertDecl(sizeof(SiftPartTailPageData) == 208, "SiftPartTailPageData must be 208 bytes");
@@ -57,7 +51,6 @@ StaticAssertDecl(offsetof(SiftPartTailPageData, pd_recs) == 48, "SiftPartTailPag
 StaticAssertDecl(offsetof(SiftPartTailPageData, col_delta) == 56, "SiftPartTailPageData.col_delta at 56");
 StaticAssertDecl(offsetof(SiftPartTailPageData, l0_bounds) == 88, "SiftPartTailPageData.l0_bounds at 88");
 StaticAssertDecl(sizeof(SiftPartTailPageData) <= SIFT_PAGE_PAYLOAD, "SiftPartTailPageData must fit one page");
-
 typedef struct SiftXlPartTailSet
 {
 	uint64				gen;
@@ -74,17 +67,14 @@ typedef struct SiftXlPartTailSet
 	SiftColDeltaAnchor	col_delta;
 	SiftL0Bounds		l0_bounds;
 } SiftXlPartTailSet;
-
 #define SIFT_XL_PART_TAIL_LEGACY_SIZE	offsetof(SiftXlPartTailSet, l0_bounds)
 StaticAssertDecl(SIFT_XL_PART_TAIL_LEGACY_SIZE == 88, "SiftXlPartTailSet legacy prefix must be 88 bytes");
 StaticAssertDecl(sizeof(SiftXlPartTailSet) == 208, "SiftXlPartTailSet must be 208 bytes");
-
 struct SiftCdCoverage;
 struct SiftColDeltaDirEntry;
 struct SiftManifestEdit;
 struct SiftPartitionEntry;
 struct SiftPlanSnapshot;
-
 typedef struct SiftPartTailView
 {
 	BlockNumber			tail_blk;
@@ -108,12 +98,9 @@ typedef struct SiftPartTailView
 	bool				cd_cov_complete;
 	uint32				cd_mask;
 } SiftPartTailView;
-
 extern void sift_part_tail_read(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *out);
 extern bool sift_part_tail_read_ver(Relation rel, const struct SiftPartitionEntry *entry, uint64 snap_manifest_ver, SiftPartTailView *out);
 struct SiftStructRead;
-
-/* Hydrates PartTail views paired with *plan_p, refreshing *plan_p if any partition's manifest_gen or tail_blk moved. */
 typedef bool (*SiftPlanPartMatch) (const struct SiftPartitionEntry *entry, void *arg);
 extern SiftPartTailView *sift_plan_hydrate_tails(Relation rel, const struct SiftPlanSnapshot **plan_p, MemoryContext mcxt);
 extern const struct SiftPlanSnapshot *sift_plan_hydrated_get_matching(Relation rel, MemoryContext mcxt, SiftPlanPartMatch match, void *arg);
@@ -121,23 +108,13 @@ extern void sift_plan_ensure_hydrated(Relation rel, const struct SiftPlanSnapsho
 #ifdef SIFT_TESTING
 extern void sift_f2_note_plan_tail_hydration(const SiftPartTailView *tv);
 #endif
-
 /* Updates PartTail in place under the partition lock when safe (tail exists, no parts/extents change, tail stays non-empty); else calls sift_manifest_commit. */
 extern void sift_part_tail_widen_l0_bounds(Relation rel, const struct SiftPartitionEntry *entry, SiftPartTailView *tv, const SiftL0Bounds *add);
-
 #define SIFT_PARTDIR_MAX_LEVEL	3
-
-/* The time columns of an index (the first two date or timestamp columns, the key's first): every part, partition and directory node keeps the exact least and greatest value of each */
 #define SIFT_MANIFEST_TIME_COLS		2
-
 #define SIFT_PARTENTRY_L1_SUMMARY	(UINT32_C(1) << 9)
 #define SIFT_PARTENTRY_SMALL_L1_MAX	UINT32_C(3)	/* the small L1 parts (sift_part_small) are counted up to this */
 #define SIFT_PARTENTRY_L1_HIGH_MASK	UINT32_C(0xffff0000)
-
-/*
- * The summary part of one scope: a scope has no replicated partitions, its part is anchored in the scope directory (a chain of SIFT_PT_SCOPEDIR pages the metapage names) and the
- * directory is swapped by the same commit as the entity parts. The number of scopes is not limited by the format.
- */
 typedef struct SiftManifestScopeRef
 {
 	uint16		scope_ord;		/* 0..SIFT_SCOPE_ORD_MAX */
@@ -146,10 +123,7 @@ typedef struct SiftManifestScopeRef
 	BlockNumber header_blk;		/* the header page of the SIFT_PART_FLAG_SCOPE part, or InvalidBlockNumber */
 	uint64		meta_gen;		/* part_gen of that part */
 } SiftManifestScopeRef;
-
 StaticAssertDecl(sizeof(SiftManifestScopeRef) == 16, "SiftManifestScopeRef is 16 bytes");
-
-/* One page of the scope directory: the scope refs in ascending scope_ord, the next page of the chain after them */
 typedef struct SiftScopeDirPageData
 {
 	uint32		magic;
@@ -161,10 +135,7 @@ typedef struct SiftScopeDirPageData
 	uint64		scope_dir_gen;
 	SiftManifestScopeRef entries[FLEXIBLE_ARRAY_MEMBER];
 } SiftScopeDirPageData;
-
 StaticAssertDecl(offsetof(SiftScopeDirPageData, entries) == 32, "SiftScopeDirPageData header is 32 bytes");
-
-/* What a chain of pages (a slab, pending deletes) holds, read from its page headers: it changes with every append or rewrite of a page */
 typedef struct SiftChainStamp
 {
 	uint64		lsn;			/* sum of the page LSNs */
@@ -172,37 +143,27 @@ typedef struct SiftChainStamp
 	uint32		pages;
 	FullTransactionId max_xid;
 } SiftChainStamp;
-
-/*
- * The key of the end of the key space is all zero bytes in key_hi, as the lower bound of the first partition is in key_lo. The time bounds are those of the immutable parts of its list, not of the
- * rows of its slab (the slab is always read): a partition with no part has the empty range [INT64_MAX, INT64_MIN].
- */
 typedef struct SiftPartitionEntry
 {
 	uint64		part_id;
 	uint8		key_lo[SIFT_BOUND_BYTES];
 	uint8		key_hi[SIFT_BOUND_BYTES];
-
 	BlockNumber manifest_blk;	/* head of the PartList chain, or InvalidBlockNumber */
 	uint32		nparts;
 	uint64		manifest_gen;
-
 	BlockNumber l0_slab_blk;
 	BlockNumber pend_del_blk;
 	uint32		flags;			/* SIFT_PARTENTRY_* */
 	uint16		l1_count_low;	/* low bits of L1 count, or legacy hot part count */
 	uint16		l0_count;
-
 	uint64		total_rows;
 	uint64		total_dead;
 	uint64		total_bytes;
 	FullTransactionId min_xid;
 	FullTransactionId max_xid;
-
 	int64		time_min[SIFT_MANIFEST_TIME_COLS];
 	int64		time_max[SIFT_MANIFEST_TIME_COLS];
 } SiftPartitionEntry;
-
 StaticAssertDecl(sizeof(SiftPartitionEntry) == 192, "SiftPartitionEntry must be 192 bytes");
 StaticAssertDecl(offsetof(SiftPartitionEntry, manifest_blk) == 88, "SiftPartitionEntry.manifest_blk at 88");
 StaticAssertDecl(offsetof(SiftPartitionEntry, l0_slab_blk) == 104, "SiftPartitionEntry.l0_slab_blk at 104");
@@ -210,52 +171,22 @@ StaticAssertDecl(offsetof(SiftPartitionEntry, pend_del_blk) == 108, "SiftPartiti
 StaticAssertDecl(offsetof(SiftPartitionEntry, flags) == 112, "SiftPartitionEntry.flags at 112");
 StaticAssertDecl(offsetof(SiftPartitionEntry, l1_count_low) == 116, "SiftPartitionEntry.l1_count_low at 116");
 StaticAssertDecl(offsetof(SiftPartitionEntry, l0_count) == 118, "SiftPartitionEntry.l0_count at 118");
-
 static inline bool
 sift_partentry_has_l1_count(const SiftPartitionEntry *e)
 {
 	return (e->flags & SIFT_PARTENTRY_L1_SUMMARY) != 0;
 }
-
 static inline uint32
 sift_partentry_l1_count(const SiftPartitionEntry *e)
 {
 	Assert(sift_partentry_has_l1_count(e));
 	return (e->flags & SIFT_PARTENTRY_L1_HIGH_MASK) | e->l1_count_low;
 }
-
-/* Explicit disk encode/decode boundary for tail-backed vs legacy entries. */
 static inline bool
 sift_partentry_is_tail_backed(const SiftPartitionEntry *e)
 {
 	return (e->flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
 }
-
-static inline BlockNumber
-sift_part_l0_head(Relation rel, const SiftPartitionEntry *e)
-{
-	SiftPartTailView tv;
-
-	if (!sift_partentry_is_tail_backed(e))
-		return e->l0_slab_blk;
-	sift_part_tail_read(rel, e, &tv);
-	return tv.l0_head;
-}
-
-static inline bool
-sift_part_has_col_delta(Relation rel, const SiftPartitionEntry *e)
-{
-	SiftPartTailView tv;
-
-	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
-		return false;
-	if (!sift_partentry_is_tail_backed(e))
-		return true;
-	sift_part_tail_read(rel, e, &tv);
-	return tv.has_col_delta;
-}
-
-/* The subtree's bounds of the first time column: those of its partitions' parts, and everything for a partition that has a slab */
 typedef struct SiftPartDirKey
 {
 	BlockNumber child_blk;
@@ -264,9 +195,7 @@ typedef struct SiftPartDirKey
 	int64		time0_min;
 	int64		time0_max;
 } SiftPartDirKey;
-
 StaticAssertDecl(sizeof(SiftPartDirKey) == 64, "SiftPartDirKey must be 64 bytes");
-
 typedef struct SiftPartDirPageData
 {
 	uint32		magic;
@@ -276,16 +205,12 @@ typedef struct SiftPartDirPageData
 	uint32		pack_count;		/* sum of the candidate counts of the entries plus one, zero on old pages */
 	uint64		manifest_version;
 } SiftPartDirPageData;
-
 StaticAssertDecl(sizeof(SiftPartDirPageData) == 24, "SiftPartDirPageData header is 24 bytes");
-
 #define SIFT_PARTDIR_LEAF_CAP	((SIFT_PAGE_PAYLOAD - sizeof(SiftPartDirPageData)) / sizeof(SiftPartitionEntry))
 #define SIFT_PARTDIR_INT_CAP	((SIFT_PAGE_PAYLOAD - sizeof(SiftPartDirPageData)) / sizeof(SiftPartDirKey))
-
 #define SIFT_PART_EXT_REMOTE		(UINT8_C(1) << 0)	/* the payload lives in remote storage (the directory of SIFT_PT_TIERDIR); header_blk is InvalidBlockNumber while it is evicted */
 #define SIFT_PART_EXT_SLAB			(UINT8_C(1) << 4)	/* of a descriptor made in memory, never stored: the micro-slab at header_blk of nrows rows, as a part a standby reads (col/f2/ffi.h) */
 #define SIFT_PART_EXT_PREAGG		(UINT8_C(1) << 5)	/* the part carries SEC_PREAGG v2 cubes */
-
 typedef struct SiftPartDesc
 {
 	uint64		part_gen;
@@ -293,34 +218,26 @@ typedef struct SiftPartDesc
 	uint8		ext_flags;		/* SIFT_PART_EXT_*: what the part carries or where it lives, beyond the flags of its header */
 	uint16		flags;			/* the flags of the part header (col/part_format.h) */
 	BlockNumber header_blk;
-
 	BlockNumber dv_blk;			/* the deletion vector, or InvalidBlockNumber */
 	uint32		dv_nblocks;
 	uint64		dv_gen;
-
 	FullTransactionId min_xid;
 	FullTransactionId max_xid;
 	FullTransactionId dv_max_xid;
-
 	uint64		nrows;
 	uint64		ndead;
 	uint64		nbytes;
-
 	uint8		key_lo[SIFT_BOUND_BYTES];	/* the least and the greatest sort key of the part */
 	uint8		key_hi[SIFT_BOUND_BYTES];
-
 	int64		time_min[SIFT_MANIFEST_TIME_COLS];	/* valid with SIFT_PART_FLAG_HAS_TIME0 / _TIME1 (col/part_format.h) */
 	int64		time_max[SIFT_MANIFEST_TIME_COLS];
-
 	uint64		tid_min;		/* the least and the greatest address of the rows of the part (SEC_TID_INDEX); tid_max 0: no envelope is known */
 	uint64		tid_max;
-
 	BlockNumber col_delta_blk;	/* the SIFT_PT_COL_DELTA chain of the part, or InvalidBlockNumber */
 	uint32		col_delta_nblocks;
 	uint64		col_delta_gen;
 	uint32		ngranules;		/* 0 in an older manifest */
 	uint32		section_flags;
-
 	uint64		dv_nrows;		/* dead rows counted in dv_blk when SIFT_PART_DESC_DV_META */
 	int64		dv_time_min;	/* time envelope of dead rows in dv_blk */
 	int64		dv_time_max;
@@ -329,12 +246,9 @@ typedef struct SiftPartDesc
 	int64		member_max;
 	uint64		member_bloom[4];
 } SiftPartDesc;
-
 #define SIFT_PART_DESC_VARIANT_EXC (UINT32_C(1) << 1)
 #define SIFT_PART_DESC_EXACT_MASK (UINT32_C(1) << 2)
-
 #define SIFT_PARTLIST_DELTA_MAX_DEPTH 64
-
 typedef struct SiftPartListDeltaHdr
 {
 	uint64		prev_gen;		/* manifest_gen of next_blk (0 when next_blk == InvalidBlockNumber) */
@@ -344,22 +258,17 @@ typedef struct SiftPartListDeltaHdr
 	uint16		nupdate;		/* updated SiftPartDesc count following adds */
 	uint32		pad[4];
 } SiftPartListDeltaHdr;
-
 StaticAssertDecl(sizeof(SiftPartListDeltaHdr) == 32, "SiftPartListDeltaHdr must be 32 bytes");
-
 StaticAssertDecl(sizeof(SiftPartDesc) == 312, "SiftPartDesc must be 312 bytes");
 StaticAssertDecl(offsetof(SiftPartDesc, part_gen) == 0, "SiftPartDesc.part_gen at offset 0");
 StaticAssertDecl(offsetof(SiftPartDesc, section_flags) == 228, "SiftPartDesc.section_flags at offset 228");
 StaticAssertDecl(offsetof(SiftPartDesc, variant_exact_mask) == 256, "SiftPartDesc.variant_exact_mask at offset 256");
 StaticAssertDecl(sizeof(((SiftPartDesc *) 0)->section_flags) == 4, "SiftPartDesc.section_flags must be 32 bits");
-
-/* No row of the part has an address in [lo, hi]: an address has an offset, so a part with tid_max 0 has no envelope and is never excluded */
 static inline bool
 sift_part_tid_excludes(const SiftPartDesc *d, uint64 lo, uint64 hi)
 {
 	return d->tid_max != 0 && (d->tid_max < lo || d->tid_min > hi);
 }
-
 typedef struct SiftPartListPageData
 {
 	uint32		magic;
@@ -371,13 +280,8 @@ typedef struct SiftPartListPageData
 	uint64		manifest_gen;
 	SiftPartDesc parts[FLEXIBLE_ARRAY_MEMBER];
 } SiftPartListPageData;
-
 StaticAssertDecl(offsetof(SiftPartListPageData, parts) == 32, "SiftPartListPageData header is 32 bytes");
-
-/* The parts of a list page: what the page holds in front of the anchor of the partition's column delta chain (core/f2/meta.h), which the first page of a list keeps behind its parts */
 #define SIFT_PARTLIST_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftPartListPageData, parts) - sizeof(SiftColDeltaAnchor)) / sizeof(SiftPartDesc))
-
-/* An edit of one partition (named by part_id and its key_lo, as a reader got them): the parts dropped by generation, added, and replaced by generation (a new deletion vector) */
 typedef struct SiftManifestEdit
 {
 	uint64		part_id;
@@ -418,8 +322,6 @@ typedef struct SiftManifestEdit
 	const uint64 *drop_tier_gens;	/* removed from the tier directory in the same record */
 	int			ndrop_tier;
 } SiftManifestEdit;
-
-/* The entries of the partitions that overlap [lo, hi) (NULL: unbounded), in key order, and the pages the descent read */
 typedef struct SiftManifestRead
 {
 	SiftPartitionEntry *entries;
@@ -428,20 +330,11 @@ typedef struct SiftManifestRead
 	uint64		version;
 	BlockNumber path_hi;
 } SiftManifestRead;
-
-/* One relation per cursor. Only the fences and owner remain useful until revalidation. */
 typedef struct SiftManifestRoute
 {
 	SiftPartitionEntry entry;
 	uint64		version;
 } SiftManifestRoute;
-
-static inline void
-sift_manifest_route_reset(SiftManifestRoute *route)
-{
-	route->entry.part_id = 0;
-}
-
 typedef struct SiftRouteStats
 {
 	uint64		entries;
@@ -453,23 +346,17 @@ typedef struct SiftRouteStats
 	uint64		stages;
 	uint64		deletes;
 } SiftRouteStats;
-
 extern SiftRouteStats sift_route_stats;
 extern const SiftPartitionEntry *sift_manifest_route(Relation rel, SiftManifestRoute *route, const uint8 *key);
 extern bool sift_manifest_route_check(Relation rel, uint64 part_id, const uint8 *lo, const uint8 *hi, SiftPartitionEntry *out);
-
-/* Whether the key range [lo, hi) meets [qlo, qhi); NULL bounds are unbounded */
 extern bool sift_manifest_overlaps(const uint8 *lo, const uint8 *hi, const uint8 *qlo, const uint8 *qhi);
-
 typedef struct SiftManifestPublish
 {
 	LWLock	   *lock;
 	uint32		holdoff;
 } SiftManifestPublish;
-
 extern SiftManifestPublish sift_manifest_publish_lock(Relation rel, LWLockMode mode);
 extern void sift_manifest_publish_unlock(SiftManifestPublish publish);
-
 typedef struct SiftStructRead
 {
 	Relation rel;
@@ -477,22 +364,16 @@ typedef struct SiftStructRead
 	uint32 holdoff;
 	struct SiftStructRead *outer;
 } SiftStructRead;
-
 extern void sift_struct_read_begin(Relation rel, SiftStructRead *read);
 /* A struct read that holds Block 0 share-locked to its end; the struct reads nested in it reuse that lock */
 extern void sift_struct_read_lock(Relation rel, SiftStructRead *read);
 extern void sift_struct_read_end(SiftStructRead *read);
 /* Block 0 of rel when a struct read of this backend holds it share-locked, else InvalidBuffer: a reader nested in that read reads the held page */
 extern Buffer sift_struct_read_meta(Relation rel);
-
 struct SiftColMetaPageData;
 extern SiftManifestRead sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi);
-
 typedef bool (*SiftManifestMatch)(Relation rel, const SiftPartitionEntry *entry, void *arg);
-
-/* Search in key order, keeping only the directory pages on the current path. */
 extern bool sift_manifest_any_partition(Relation rel, SiftManifestMatch match, void *arg);
-
 /*
  * Takes the change lock of the partition (part_id, key_lo) and returns its entry, read under the lock, with *mr the read it is in. A split or a merge that ran since the caller read the manifest may have
  * moved the partition (a merge drops one of two and may move the lower bound of the other): the lock is then let go and taken for the partition that holds key_lo now, and *part_id and *key_lo name it.
@@ -500,34 +381,16 @@ extern bool sift_manifest_any_partition(Relation rel, SiftManifestMatch match, v
  */
 extern void sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, SiftPartitionEntry *entry);
 extern void sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out);
-
 /* The live entry of a partition, read now: false when the manifest has no such partition (a split or merge took it); call it under the partition's lock, never from an earlier read */
 extern bool sift_manifest_find_entry_ver(Relation rel, uint64 part_id, const uint8 *key_lo, SiftPartitionEntry *out, uint64 *ver_out);
-
-/* The parts of a partition, in the order of their list */
 extern SiftPartDesc *sift_manifest_read_parts(Relation rel, const SiftPartitionEntry *entry, int *nparts);
-
-/* The anchor of the column delta chain of the partition, read from the first page of its part list; no chain when the entry does not say it has one (no page is read) */
 extern SiftColDeltaAnchor sift_manifest_read_col_delta(Relation rel, const SiftPartitionEntry *entry);
-
-/* The scope refs the metapage's directory chain holds, ascending by scope_ord; NULL and *nscopes = 0 without reading a page when the index has no scope */
 extern SiftManifestScopeRef *sift_manifest_read_scopes(Relation rel, const struct SiftColMetaPageData *meta, int *nscopes);
-
-/* Applies the edit to its partition atomically; returns the version of the manifest it made */
 extern uint64 sift_manifest_commit(Relation rel, const SiftManifestEdit *edit);
-
-/* Cuts the new partition [split_key, key_hi) off the end of a partition none of whose parts reaches split_key; returns its id */
 extern uint64 sift_manifest_split(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *split_key);
-
-/* Merges an empty partition into its neighbour that comes just before or after it: the neighbour's range grows over it */
 extern void sift_manifest_merge(Relation rel, uint64 keep_id, const uint8 *keep_lo, uint64 drop_id, const uint8 *drop_lo);
 /* Takes (acquire) or lets go the locks of two partitions in the order a split or a merge takes them: a merge judged under them sees every commit of a writer to either */
 extern void sift_manifest_lock_pair(Relation rel, uint64 a, uint64 b, bool acquire);
-
-/* Reserves n generations of parts, deletion vectors and manifest pages (P6): the first of them; and one partition id */
 extern uint64 sift_manifest_new_gen(Relation rel, uint32 n);
-
-/* Walks the whole manifest and checks it: ranges tile the key space, counts and sums match the metapage; ERROR otherwise */
 extern uint64 sift_manifest_check(Relation rel);
-
 #endif	/* SIFT_MANIFEST_H */

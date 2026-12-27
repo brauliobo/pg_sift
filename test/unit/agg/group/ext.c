@@ -8,6 +8,81 @@
 
 #include "agg/group/ffi.h"
 
+static inline double
+sift_mom_tmp(double x, double n, double sx, bool fused)
+{
+	return fused ? fma(x, n, -sx) : (x * n) - sx;
+}
+
+
+static inline void
+sift_mom_add(SiftMom *a, double x, bool fused)
+{
+	const double n0 = (double) a->n,
+				n = n0 + 1.0,
+				sx = a->sx + x;
+
+	if (a->n > 0)
+	{
+		const double tmp = sift_mom_tmp(x, n, sx, fused);
+
+		a->sxx += tmp * tmp / (n * n0);
+		if (isinf(sx) || isinf(a->sxx))
+		{
+			if (!isinf(a->sx) && !isinf(x))
+				a->flags |= SIFT_MOM_OVERFLOW;
+			a->sxx = NAN;
+		}
+	}
+	else if (isnan(x) || isinf(x))
+		a->sxx = NAN;
+	a->sx = sx;
+	a->n++;
+}
+
+static inline void
+sift_mom_merge(SiftMom *d, const SiftMom *s)
+{
+	const double n1 = (double) d->n,
+				n2 = (double) s->n;
+	double		tmp,
+				scale,
+				sx,
+				sxx;
+
+	if (s->n == 0)
+		return;
+	if (d->n == 0)
+	{
+		*d = *s;
+		return;
+	}
+	sx = d->sx + s->sx;
+	tmp = d->sx / n1 - s->sx / n2;
+	scale = n1 / (n1 + n2) * n2;
+	sxx = d->sxx + s->sxx + tmp * scale * tmp;
+	if ((isinf(sx) && !isinf(d->sx) && !isinf(s->sx)) || (isinf(sxx) && !isinf(d->sxx) && !isinf(s->sxx)))
+		d->flags |= SIFT_MOM_OVERFLOW;
+	d->flags |= s->flags;
+	d->n += s->n;
+	d->sx = sx;
+	d->sxx = sxx;
+}
+
+static inline bool
+sift_mom_final(SiftMomFinal kind, const SiftMom *a, double *out)
+{
+	const bool	samp = kind == SMF_VAR_SAMP || kind == SMF_STDDEV_SAMP;
+	double		v;
+
+	if (a->n == 0 || (samp && a->n == 1))
+		return false;
+	v = a->sxx / (samp ? (double) a->n - 1.0 : (double) a->n);
+	*out = (kind == SMF_STDDEV_POP || kind == SMF_STDDEV_SAMP) ? sqrt(v) : v;
+	return true;
+}
+
+
 static SiftMom
 moments(int64 n, double value)
 {

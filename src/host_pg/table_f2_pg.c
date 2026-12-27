@@ -23,7 +23,6 @@
 #include "core/shm/ffi.h"
 #include "core/store/ops.h"
 #include "host_pg/ffi_pg.h"
-#include "table/f2/col_delta/ffi.h"
 #include "table/f2/ffi.h"
 #include "table/f2/lock/ffi.h"
 

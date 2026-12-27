@@ -1,38 +1,7 @@
-/*
- * agg/window.h - window functions and DISTINCT ON over input that is already in the order of the partition keys and then of the window order, in the
- * memory of one partition frontier: when PARTITION BY and ORDER BY are a prefix of the sort key of the parts (agg/stream_exec.h gives the rows of the
- * parts merged in that order), a partition ends where a key changes, so there is no sort and no tuplestore, and a function needs only its running state.
- *
- * Input: batches of up to SIFT_VEC_LEN rows, the key columns and the argument columns of the functions as vectors of int4, int8 or (arguments)
- * float8, with the rows of a mask taken and the others skipped. The key columns of a batch are compared with stream_run_ne_i64 (agg/kern/kern.h) in one
- * pass, so that the rows of a partition are not looked at one by one when only its first row is wanted; NULL keys are equal to each other (the
- * peers and the partitions of PostgreSQL). Output: one row per input row in input order, with the results of the functions, to a callback.
- *
- * Functions, with the frame PostgreSQL gives them: ROW_NUMBER, RANK, DENSE_RANK; LAG and LEAD of any offset up to SIFT_WIN_MAX_OFFSET with the default
- * of PostgreSQL (NULL, or the given value) when the row is not in the partition; FIRST_VALUE; and COUNT(*), COUNT, SUM, AVG, MIN, MAX from the start of
- * the partition to the current row, as ROWS or as RANGE (the peers of the row, the rows of the same order key, are in its frame: its value is the
- * value after the last of them, so the rows of a peer group are held until it ends). The memory is the state of the functions, a ring of the last
- * offset values of each LAG, and a ring of the rows not yet emitted: the rows a LEAD looks ahead to, and the peers of a RANGE frame. A peer group that
- * outgrows max_bytes goes to a temporary file and comes back in order when the group ends (no LEAD: the rows it looks ahead to are in the ring); a ring
- * of LEAD rows that would outgrow max_bytes is an error, 54000 (the planner does not choose this executor for an input that would).
- *
- * Results: counts and ranks are int8; SUM of an integer is a 128-bit integer (the caller makes it int8 or numeric), of a float8 a float8 summed in
- * the order of the rows with the checks of float8pl; AVG is a float8 for a float8 input and an exact numeric for integers; MIN
- * and MAX have the type of the argument and the order of float8 (NaN above everything).
- *
- * Top-K of a partition (WHERE rn <= K over ROW_NUMBER, RANK or DENSE_RANK): once a partition has K rows (or ranks) the rest of it is not wanted:
- * its rows are not emitted, they are not looked at (the next partition start is found in the key bitmaps), and the source is told (skip) so that it can
- * pass over the granules of the partition. Not with a LEAD or a RANGE function, which look at rows past the last wanted one. DISTINCT ON is the same
- * with K = 1 (SWIN_MODE_DISTINCT_FIRST: the first row of each partition), or the last row of each partition when the order within the partition is the
- * reverse of the order of the parts (SWIN_MODE_DISTINCT_LAST: one row held, no function).
- */
 #ifndef SIFT_AGG_WINDOW_H
 #define SIFT_AGG_WINDOW_H
-
 #include "agg/kern/kern.h"
-
 #define SIFT_WIN_MAX_OFFSET		4096
-
 typedef enum SiftWinFuncKind
 {
 	SWIN_ROW_NUMBER,
@@ -53,14 +22,12 @@ typedef enum SiftWinFuncKind
 	SWIN_MIN,
 	SWIN_MAX
 } SiftWinFuncKind;
-
 typedef enum SiftWinFrameMode
 {
 	SWIN_FRAME_RANGE = 0,
 	SWIN_FRAME_ROWS,
 	SWIN_FRAME_GROUPS
 } SiftWinFrameMode;
-
 typedef enum SiftWinBoundKind
 {
 	SWIN_BND_UNBOUNDED_PRECEDING = 0,
@@ -69,7 +36,6 @@ typedef enum SiftWinBoundKind
 	SWIN_BND_OFFSET_FOLLOWING,
 	SWIN_BND_UNBOUNDED_FOLLOWING
 } SiftWinBoundKind;
-
 typedef enum SiftWinExcludeKind
 {
 	SWIN_EXCL_NONE = 0,
@@ -77,7 +43,6 @@ typedef enum SiftWinExcludeKind
 	SWIN_EXCL_GROUP,
 	SWIN_EXCL_TIES
 } SiftWinExcludeKind;
-
 typedef struct SiftWinFrame
 {
 	SiftWinFrameMode mode;
@@ -87,26 +52,18 @@ typedef struct SiftWinFrame
 	int64		start_off;
 	int64		end_off;
 } SiftWinFrame;
-
 typedef enum SiftWinMode
 {
 	SWIN_MODE_WINDOW,
 	SWIN_MODE_DISTINCT_FIRST,
 	SWIN_MODE_DISTINCT_LAST
 } SiftWinMode;
-
-/*
- * A numeric of the window: coef * 10^-scale, the coefficient in 96 bits (the average of integers has at most 20 digits: 16 significant ones at least, as numeric_div
- * rounds, and no more than the 19 of an int8). The value is the one PostgreSQL's avg of an int4 or int8 gives, with the scale it gives.
- */
 typedef struct SiftWinNum
 {
 	uint64		coef_lo;
 	int32		coef_hi;
 	int32		scale;
 } SiftWinNum;
-
-/* A value: an int4 or int8 in i (sign-extended), a float8 in f, a sum of integers in w, the average of integers in num; the NULL is the caller's flag */
 typedef union SiftWinVal
 {
 	int64		i;
@@ -114,7 +71,6 @@ typedef union SiftWinVal
 	SiftI128	w;
 	SiftWinNum	num;
 } SiftWinVal;
-
 typedef struct SiftWinFuncSpec
 {
 	SiftWinFuncKind kind;
@@ -132,14 +88,12 @@ typedef struct SiftWinFuncSpec
 	uint32		arg_typid;		/* PostgreSQL type OID when arg_type is SVEC_STRVIEW / SVEC_DATUM / SVEC_NUM* */
 	int16		arg_scale;		/* numeric scale for SVEC_NUM64 / SVEC_NUM128 */
 } SiftWinFuncSpec;
-
 typedef struct SiftWinTopK
 {
 	bool		active;
 	int			func;			/* the ROW_NUMBER, RANK or DENSE_RANK function */
 	int64		k;				/* rows (ranks) <= k are wanted */
 } SiftWinTopK;
-
 typedef struct SiftWindowSpec
 {
 	SiftWinMode mode;
@@ -153,7 +107,6 @@ typedef struct SiftWindowSpec
 	uint64		offset;			/* rows skipped before the first one emitted */
 	uint64		limit;			/* rows emitted, SIFT_WIN_NO_LIMIT for all: the source is not read past them */
 } SiftWindowSpec;
-
 typedef struct SiftWinBatch
 {
 	uint16		n;
@@ -164,24 +117,16 @@ typedef struct SiftWinBatch
 	const uint64 *tag;			/* a number per row, given back with it (the row of the input, a row id): NULL = none */
 	const uint64 *mask;			/* the rows taken, NULL = all n */
 } SiftWinBatch;
-
 typedef struct SiftWinRow
 {
 	uint64		tag;
 	uint64		part_idx;		/* the row's place in its partition, from 0 */
 	SiftWinVal	res[FLEXIBLE_ARRAY_MEMBER];
 } SiftWinRow;
-
-/* Fills the next batch (valid until the next call); false at the end of the input */
 typedef bool (*SiftWinNext) (void *src, SiftWinBatch *out);
-/* The rows of the partition of this key (with the NULL flag of each key column) that have not been delivered are not wanted: the source may pass over them, a granule of that partition only */
 typedef void (*SiftWinSkip) (void *src, const int64 *part_key, const bool *part_nulls);
 typedef void (*SiftWinEmit) (void *arg, const SiftWinRow *row);
-
 typedef struct SiftWindowExec SiftWindowExec;
-
-/* max_bytes bounds the ring of held rows (work_mem / 4 by the caller) over what the window holds whatever its input (the column buffers and the first ring, which a LEAD sizes by its offset); a frame the ring cannot hold is an error */
 extern SiftWindowExec *sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_bytes, SiftWinNext next, SiftWinSkip skip, void *src,
 										  SiftWinEmit emit, void *emit_arg);
-
 #endif							/* SIFT_AGG_WINDOW_H */

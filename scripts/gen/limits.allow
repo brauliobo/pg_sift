@@ -124,7 +124,7 @@ SIFT_L0_SLAB_ADAPT_MAX_PAGES	adaptive async L0 slab ceiling (32 MB in col/f2/l0/
 SIFT_PARTLIST_DELTA_MAX_DEPTH	checkpoint interval (64 delta appends in core/f2/manifest/manifest.h) before Format 2.1 log-structured manifest writes a full snapshot page: internal compaction cadence
 SIFT_PIPE_MAX_COLS	maximum columns carried in one SiftPipeBatch (agg/join/batch_pipe.h): wider projections fall back to PostgreSQL tuple slots with identical rows
 SIFT_RADIX_MAX_WORKERS	worker slot array bound for parallel radix repartitioning (agg/par/radix.h): caps internal per-worker tracking array above PostgreSQL max_parallel_workers_per_gather
-SIFT_MEM_POOL_MAX_INLINE	inline buffer pool cap (16 MiB in core/memtrack.h) for per-share pool sizing; larger budgets stay capped without refusing operations
+SIFT_MEM_POOL_MAX_INLINE	inline buffer pool cap (16 MiB in core/cachebudget.h) for per-share pool sizing; larger budgets stay capped without refusing operations
 SIFT_PREAGG_V2_MAX_DIMS	legacy wire v2..v4 fixed dimension array slot count (4 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
 SIFT_PREAGG_V2_MAX_MEAS	legacy wire v2..v4 fixed measure array slot count (8 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading
 SIFT_PREAGG_V2_MAX_DIST	legacy wire v2..v4 fixed distinct-column array slot count (4 in col/f2/preagg/v2.h): wire format layout constant for backward-compatible reading

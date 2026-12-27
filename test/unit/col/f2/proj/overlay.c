@@ -14,7 +14,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/proj/proj.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/part/format.h"
 
 static SiftProjHostVis

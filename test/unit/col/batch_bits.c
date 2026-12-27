@@ -3,6 +3,16 @@
 #include "core/simd_kern.h"
 #include "test/common/check.h"
 
+static inline bool
+sift_col_bits_any(const uint64 *bits, uint32 n)
+{
+	for (uint32 w = 0; bits != NULL && w < (n + 63) / 64; w++)
+		if (bits[w])
+			return true;
+	return false;
+}
+
+
 int
 main(void)
 {

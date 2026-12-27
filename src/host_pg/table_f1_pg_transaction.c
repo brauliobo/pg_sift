@@ -46,7 +46,6 @@
 #include "core/cachebudget.h"
 #include "core/runtime.h"
 #include "core/f1/lane.h"
-#include "core/f1/store/int.h"
 #include "core/ffi.h"
 #include "core/maint/ffi.h"
 #include "core/maint/maint.h"
@@ -55,6 +54,7 @@
 #include "core/test_phase.h"
 #include "core/xlog.h"
 #include "host_pg/ffi_pg.h"
+#include "table/ffi.h"
 #include "table/f1/ffi.h"
 
 

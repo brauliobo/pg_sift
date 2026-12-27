@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "core/format_ux.h"
+#include "core/sift.h"
 
 static int	bad;
 

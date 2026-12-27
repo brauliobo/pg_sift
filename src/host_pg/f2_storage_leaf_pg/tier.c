@@ -1,4 +1,4 @@
-#include "host_pg/f2_storage_leaf_pg/internal.h"
+#include "host_pg/f2_root_pg.h"
 
 extern SiftStatus sift_pg_f2_stor_op3_io(SiftF2StorReq *r, SiftErrBuf *err);
 extern SiftStatus sift_pg_f2_stor_op3(SiftF2StorReq *r, SiftErrBuf *err);

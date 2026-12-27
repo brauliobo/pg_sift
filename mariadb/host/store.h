@@ -10,7 +10,6 @@
 #define SIFT_MDB_STORE_H
 
 #include "core/sift.h"
-#include "core/filter.h"
 #include "core/f1/page.h"
 #include "core/f1/store/store.h"
 

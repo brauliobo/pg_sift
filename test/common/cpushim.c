@@ -11,7 +11,7 @@
 
 #include "bm25/kernels/kernels.h"
 
-#include "bm25/bitmap/kern.h"
+#include "bm25/bitmap/bitmap.h"
 #include "core/cpu.h"
 
 __attribute__((weak)) SiftCpu sift_cpu;

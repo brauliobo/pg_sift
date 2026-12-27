@@ -1,60 +1,33 @@
 #ifndef SIFT_COL_PG_H
 #define SIFT_COL_PG_H
-
 #include "access/tupdesc.h"
 #include "fmgr.h"
 #include "nodes/nodes.h"
 #include "col/col.h"
-#include "core/range.h"
+#include "core/sift.h"
 #include "access/genam.h"
 #include "access/skey.h"
 #include "executor/tuptable.h"
 #include "storage/buf.h"
 #include "utils/rel.h"
 #include "utils/snapshot.h"
-
-/*
- * Per leaf (ncols entries, memoized per backend, valid until the index changes or the memo of 8192 indexes is dropped): what the zones and dictionaries of the immutable segments say, no chunk read.
- * The statistics are of the segments a read reads: the entity segments, or, with scope, the scope segments of an index that has a scope (NULL for an index that has none): their units are
- * cut by the scope key and the time, so their zones and sections are not those of the entity units.
- */
 extern const SiftColLeafStats *sift_col_leaf_stats(Relation index, bool scope);
-/* The sample of the unit zones of the integer leaves (same memo and validity as sift_col_leaf_stats) */
 extern const SiftColZones *sift_col_zones(Relation index, bool scope);
-
-/* What the planner takes of an index with its meta (sift_col_index_meta): the memos of the two functions above for the directory it read */
 typedef struct SiftColLeafMemo
 {
 	const SiftColLeafStats *leaves;
 	const SiftColLeafStats *scope_leaves;	/* the same of the scope segments; NULL: the index has none */
 } SiftColLeafMemo;
-/*
- * The leaf list and statistics of a sift_col index (allocates in CurrentMemoryContext; the stats read the directory and the visibility map).
- * With memo, the leaf statistics of the same directory read come with it.
- */
 extern SiftColIndexMeta *sift_col_index_meta(Relation index, SiftColLeafMemo *memo);
-/* A hash of what decides the sections a unit is written with: the options preagg, rollup and cube_minmax, and sift.col_format_minor */
 extern uint32 sift_col_pagg_hash(Relation index);
-
-/* Just the leaf list (cached in the relcache entry: no I/O), same struct with zero stats */
 extern const SiftColIndexMeta *sift_col_index_defs(Relation index);
 extern const char *sift_col_leaf_name(Relation index, const SiftColDef *def);
-
-/*
- * The expression of index attribute attno (1-based): a Var with varno 1 for a plain column, else the index expression as stored
- * (varno 1, ready for ChangeVarNodes). Allocates in CurrentMemoryContext.
- */
 extern Node *sift_col_att_expr(Relation index, int attno);
-
-/* The format's type tag of a PostgreSQL type (OTHER for one the tags do not name), and the type a leaf yields to SQL (desc: the relation the leaf's attno refers to) */
 extern uint8 sift_col_type_of_oid(Oid typid);
-/* The int8 value of an int2, int4 or int8 datum; false for any other type */
 extern bool sift_col_int_datum(Oid typid, Datum d, int64 *out);
 extern Oid	sift_col_def_typid(TupleDesc desc, const SiftColDef *def);
 extern char *sift_col_leaf_path(TupleDesc desc, const SiftColDef *def);
 extern char *sift_col_leaf_type(TupleDesc desc, const SiftColDef *def);
-
-/* Is relam the sift_col access method (the catalog lookup is cached) */
 extern bool sift_col_is_index(Relation index);
 extern bool sift_col_is_index_oid(Oid indexoid);
 extern Oid	sift_col_am_oid(void);
@@ -66,46 +39,27 @@ extern Oid	sift_col_am_oid(void);
 extern Relation sift_col_open_index(Oid indexoid, LOCKMODE lock);
 /* The same for an inspector (AccessShareLock): the caller must be able to look at the table (core/inspect.c); bm25_use: the function that does the same for a sift index, or NULL */
 extern Relation sift_col_open_inspect(Oid relid, const char *bm25_use);
-
 extern PGDLLIMPORT int sift_col_format_minor;	/* the minor of the segments written: 4, or 3 to stay readable by 3.0 */
-
-/* ---------------------------------------------------------------------------
- * 4. Shred adapter (col/jsonb.c): the index's jsonb attributes, shredded by col-json's col/shred/shred.h
- * ------------------------------------------------------------------------- */
-
 typedef struct SiftColShredAdapter SiftColShredAdapter;
-
-/* The same for a paths specification over the first natts attributes of a tuple descriptor (a sift_table's declared paths) */
 extern SiftColShredAdapter *sift_col_shred_create_for(MemoryContext mcxt, TupleDesc desc, int natts, const char *paths);
 extern void sift_col_shred_reset_keys(SiftColShredAdapter *a);
 extern void sift_col_shred_keep_payloads(SiftColShredAdapter *a);
-/* All the shredded attributes of one tuple (values/isnull as the index build gives them, indexed by attribute) into row->val / row->elem, whose leaf ids start at first[attno]; the values own their bytes in mcxt, past the next row */
 extern void sift_col_shred_row(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt);
-/* The same read as the SQL of a query reads the values */
 struct SiftShredRecheck;
 extern void sift_col_shred_row_rc(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt,
 								  struct SiftShredRecheck *rc);
-
-/* ---------------------------------------------------------------------------
- * 5. Options and SQL entry points (PG_FUNCTION_INFO_V1 are in core/handler.c)
- * ------------------------------------------------------------------------- */
-
-/* The values of the option dict_lookup: auto stores the dictionaries of the leaves a lookup structure reads (point_tid_columns, key_columns, return_columns) */
 enum
 {
 	SIFT_COL_DICT_AUTO,
 	SIFT_COL_DICT_ON,
 	SIFT_COL_DICT_OFF
 };
-
-/* The values of the option array_lengths: the build writes on for an index with an array column (auto is an index built before it, which keeps the images alone) */
 enum
 {
 	SIFT_COL_ARRLEN_AUTO,
 	SIFT_COL_ARRLEN_ON,
 	SIFT_COL_ARRLEN_OFF
 };
-
 typedef struct SiftColOptions
 {
 	SiftMaintOptions maintenance;
@@ -160,10 +114,7 @@ typedef struct SiftColOptions
 	bool		vacuum_truncate;	/* VACUUM gives the free blocks at the end of the file back (maintenance only, not part of the format) */
 	bool		cluster_advice;	/* sift.cluster_advice() may recommend an order for the table (advice only, not part of the format) */
 } SiftColOptions;
-
-/* dead_rewrite_pct 0, the default: a lone segment is rewritten once the scans of the rows of its dirty units cost more than the rewrite (rewrite_pays in col/f1/maint/maint.c) */
 #define SIFT_COL_DEAD_AUTO	0
-
 extern const SiftColOptions *sift_col_options(Relation index);
 extern const char *sift_col_options_paths(Relation index);	/* "" when none; the shredder parses it */
 extern const char *sift_col_options_preagg(Relation index);	/* "" when none (default) */
@@ -188,7 +139,6 @@ extern const char *sift_col_options_skip_index(Relation index);	/* "" when none 
 extern const char *sift_col_options_time_slice(Relation index);	/* "" when none (off) */
 extern void sift_col_warn_f2_deprecated_relopts(Relation index, Datum before);
 extern void sift_col_warn_f2_build_relopts(Relation heap, Relation index);
-
 extern PGDLLEXPORT Datum sift_col_handler(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_f1_index_info(PG_FUNCTION_ARGS);	/* (index regclass): rows, segments, bytes, units, simd level name, ... */
 extern PGDLLEXPORT Datum sift_col_f1_extents(PG_FUNCTION_ARGS);	/* (index regclass): where every run of blocks of the file lies */
@@ -211,9 +161,7 @@ extern PGDLLEXPORT Datum sift_col_f1_maintain(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_f1_maintenance_due(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_f1_maintenance_status(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_suggest_paths(PG_FUNCTION_ARGS);
-
 #define SIFT_IXSCAN_ATTS 2
-
 typedef struct SiftIxScan
 {
 	Relation	rel;
@@ -229,18 +177,129 @@ typedef struct SiftIxScan
 	TupleTableSlot *islot;		/* an index only row: the asked columns of the index tuple, every other column NULL */
 	Buffer		vmbuf;
 } SiftIxScan;
-
-/* The position of att in the btree (a key or INCLUDE column it can return), 0: none */
 extern int	sift_ix_att_pos(Relation ix, AttrNumber att);
-/* The reader asks for the columns atts[0..natts) of rel and no other; nothing opens until the first rescan */
 extern void sift_ixscan_init(SiftIxScan *s, Relation rel, Relation ix, Snapshot snap, int nkeys, const AttrNumber *atts, int natts);
-/* ... the reader asks for (a, b) */
 extern void sift_ixscan_init2(SiftIxScan *s, Relation rel, Relation ix, Snapshot snap, int nkeys, AttrNumber a, AttrNumber b);
 extern void sift_ixscan_rescan(SiftIxScan *s, ScanKey keys);
-/* The next visible row (NULL: none), valid until the next call */
 extern TupleTableSlot *sift_ixscan_next_slot(SiftIxScan *s);
-/* ... its columns (a, b) of sift_ixscan_init2 */
 extern bool sift_ixscan_next(SiftIxScan *s, Datum *a, bool *na, Datum *b, bool *nb);
 extern void sift_ixscan_end(SiftIxScan *s);
-
+#include "col/shred/shred.h"
+#include "utils/array.h"
+#include "utils/jsonb.h"
+#include "core/host.h"
+typedef struct SiftShredDec
+{
+	bool		neg;
+	const char *ip;				/* integer digits */
+	int			nint;
+	const char *fp;				/* fraction digits */
+	int			nfrac;
+	long		ex;				/* exponent, clamped to +-100000 */
+} SiftShredDec;
+extern bool sift_shred_dec_parse(const char *s, int len, SiftShredDec *d);
+extern bool sift_shred_dec_float(const SiftShredDec *d, const char *text, int len, bool is4, double *out);
+extern bool sift_shred_array_elem_ok(Oid elem);
+typedef struct SiftShredRecheck
+{
+	const SiftShredSpec *spec;
+	uint8	   *col;			/* [spec->ncols] SiftRecheckCol */
+	uint8	   *grp;			/* [spec->ngroups] SiftRecheckGroup */
+	FmgrInfo   *in;				/* [spec->ncols] the input function of a bool, integer or float column */
+	ErrorData  *err;			/* the first error SQL raises for the document being walked (NULL: none) */
+	int			poison_grp;		/* the value just read raised in a group read as a whole (SRG_RECORDSET): its list is OVERFLOW; -1: none */
+	MemoryContext err_cx;
+} SiftShredRecheck;
+extern const char *sift_shred_pay_jsonb(const void *ev, uint32 *len);
+extern bool sift_shred_held_int(const char *payload, uint32 len, int64 *out);
+#define SIFT_DYN_BLOB_THRESHOLD		4096
+typedef enum SiftDynTypeTag
+{
+	SIFT_DYN_ABSENT = 0,
+	SIFT_DYN_BOOL = 2,
+	SIFT_DYN_INT64 = 3,
+	SIFT_DYN_FLOAT64 = 4,
+	SIFT_DYN_STRING = 5,
+	SIFT_DYN_ARRAY = 6,
+	SIFT_DYN_OBJECT = 7,
+	SIFT_DYN_BLOB = 8			/* >4 KB string/value stored in direct blob arena */
+} SiftDynTypeTag;
+#define SIFT_DYN_TAG_BIT(t)			(UINT16_C(1) << (uint32) (t))
+typedef struct SiftDynZone
+{
+	int64		imin;
+	int64		imax;
+	double		fmin;
+	double		fmax;
+	uint64		bloom;			/* 64-bit bloom skip index over typed values in this granule */
+	uint32		str_min_len;
+	uint32		str_max_len;
+	uint32		n_present;
+	uint32		n_null;
+	uint32		n_int;
+	uint32		n_float;
+	uint32		n_str;
+	uint32		n_blob;
+	uint16		type_mask;		/* OR of SIFT_DYN_TAG_BIT(tag) seen in this granule */
+	uint16		flags;			/* SIFT_DYN_Z_* */
+	uint32		pad;
+} SiftDynZone;
+StaticAssertDecl(sizeof(SiftDynZone) == 80, "SiftDynZone must be 80 bytes");
+typedef struct SiftDynValue
+{
+	SiftDynTypeTag tag;
+	bool		b;
+	int64		i;
+	double		f;
+	const char *s;
+	uint32		slen;
+} SiftDynValue;
+typedef struct SiftDynConfig
+{
+	uint32		max_subcols;		/* max promoted dynamic subcolumns per part (default 256) */
+	uint32		min_rows_promote;	/* minimum row occurrences for promotion (default 2) */
+	uint32		granule_rows;		/* rows per zone/skip granule (default 1024) */
+	uint32		blob_threshold;		/* byte threshold for SIFT_DYN_BLOB (default 4096) */
+	int16		jsonb_att;			/* source table AttrNumber (0 = unspecified/legacy) */
+	const uint32 *granule_ends;		/* optional ascending cumulative row counts per granule */
+	uint32		ngranule_ends;		/* length of granule_ends (0 = uniform granule_rows) */
+} SiftDynConfig;
+typedef struct SiftDynBuilder SiftDynBuilder;
+typedef struct SiftDynPart SiftDynPart;
+typedef struct SiftDynStats
+{
+	uint32		nrows;
+	uint32		ngranules;
+	uint32		n_distinct_keys;
+	uint32		n_subcols;
+	uint64		raw_input_bytes;
+	uint64		subcol_bytes;
+	uint64		residual_bytes;
+	uint64		blob_bytes;
+	uint32		mixed_type_subcols;
+	uint32		blob_values;
+} SiftDynStats;
+extern SiftDynBuilder *sift_dyn_builder_create(const SiftDynConfig *cfg);
+extern void sift_dyn_builder_free(SiftDynBuilder *b);
+extern void sift_dyn_builder_add_jsonb(SiftDynBuilder *b, Jsonb *jb);
+extern void sift_dyn_builder_put_jbv(SiftDynBuilder *b, const char *ks, uint32 kl, const JsonbValue *v);
+extern void sift_dyn_builder_begin_row(SiftDynBuilder *b);
+extern void sift_dyn_builder_put_bool(SiftDynBuilder *b, const char *key, uint32 klen, bool v);
+extern void sift_dyn_builder_put_i64(SiftDynBuilder *b, const char *key, uint32 klen, int64 v);
+extern void sift_dyn_builder_put_f64(SiftDynBuilder *b, const char *key, uint32 klen, double v);
+extern void sift_dyn_builder_put_str(SiftDynBuilder *b, const char *key, uint32 klen, const char *s, uint32 slen);
+extern void sift_dyn_builder_put_raw_json(SiftDynBuilder *b, const char *key, uint32 klen, SiftDynTypeTag tag, const char *raw, uint32 rlen);
+extern void sift_dyn_builder_end_row(SiftDynBuilder *b);
+extern SiftDynPart *sift_dyn_builder_finish(SiftDynBuilder *b);
+extern void sift_dyn_part_free(SiftDynPart *p);
+extern SiftDynStats sift_dyn_part_stats(const SiftDynPart *p);
+extern int	sift_dyn_find_subcol(const SiftDynPart *p, const char *key, uint32 klen);
+extern uint16 sift_dyn_subcol_type_mask(const SiftDynPart *p, int subcol);
+extern const SiftDynZone *sift_dyn_subcol_zone(const SiftDynPart *p, int subcol, uint32 g);
+extern bool sift_dyn_zone_may_match_i64(const SiftDynZone *z, int64 lo, int64 hi);
+extern bool sift_dyn_skip_may_match_str(const SiftDynZone *z, const char *s, uint32 slen);
+extern bool sift_dyn_get_value(const SiftDynPart *p, uint32 row, const char *key, uint32 klen, SiftDynValue *out);
+extern void *sift_dyn_serialize(const SiftDynPart *p, uint64 *len_out);
+extern void *sift_dyn_serialize_zones(const SiftDynPart *p, uint64 *len_out);
+extern SiftDynPart *sift_dyn_deserialize(const void *buf, uint64 len);
 #endif	/* SIFT_COL_PG_H */

@@ -1,13 +1,7 @@
-/*
- * agg/exec/int.h - the state of the executor node of Sift Aggregate (agg/exec.c), shared by the files of its node.
- */
 #ifndef SIFT_AGG_EXEC_INT_H
 #define SIFT_AGG_EXEC_INT_H
-
 #include "postgres.h"
-
 #include "nodes/execnodes.h"
-
 #include "agg/ffi.h"
 #include "agg/engine.h"
 #include "agg/fuse/ffi.h"
@@ -15,7 +9,6 @@
 #include "agg/par/ffi.h"
 #include "agg/star/ffi.h"
 #include "agg/topn/ffi.h"
-
 typedef struct SiftAggState
 {
 	CustomScanState css;
@@ -59,13 +52,9 @@ typedef struct SiftAggState
 	SiftAggParNode *par;			/* a parallel node: the participants' scan of the units of the index (agg/par/node.c) */
 	int64		dict_shared0[2];	/* the backend's counts of shared dictionaries hit and missed when the node began */
 } SiftAggState;
-
-/* The hits of the text query of the plan, NULL without one */
 extern SiftAggText *exec_text_begin(const SiftAggState *st);
 extern void exec_text_end(SiftAggText *text);
-/* The counts of the dimensions EXPLAIN shows, kept before their tables are freed */
 extern void exec_star_finish(SiftAggState *st);
-/* The scan of the node's sources into its groups */
 extern void exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es);
 extern void exec_agg_scan(SiftAggState *st, Snapshot snap);
 extern bool exec_agg_path_avgs_ok(SiftAggState *st, Snapshot snap);
@@ -74,9 +63,6 @@ extern void exec_agg_par_initialize(CustomScanState *node, ParallelContext *pcxt
 extern void exec_agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
 extern void exec_agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate);
 extern void exec_agg_shutdown(CustomScanState *node);
-/* The groups of the next partition once those of the last were given (SiftAggSpec.part_finish); false after the last */
 extern bool exec_next_part(SiftAggState *st);
-
 extern void exec_agg_enter_sources(SiftAggState *st, EState *estate);
-
 #endif							/* SIFT_AGG_EXEC_INT_H */

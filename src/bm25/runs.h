@@ -1,37 +1,16 @@
-/*
- * bm25/runs.h - in-memory inverted buffer and sorted runs, the write path shared by every host: the heap build and promotion
- * of PostgreSQL and the merge of SQLite.
- *
- * The buffer holds docs (key, dl) and per-term posting slices (doc ordinal
- * deltas + tf [+ positions], about 1.3 bytes per posting without) within a memory budget. A full
- * buffer is either written as a segment or spilled to a sorted run (a
- * temporary file); runs merge into one segment with memory independent of
- * the posting counts (one buffered reader per run, a bounded number at a
- * time: more runs are merged in passes first). Runs come from the heap
- * build (ascending, disjoint key ranges) or from segments being merged
- * (interleaved ranges). The segment a merge writes is streamed too: the docmap and the
- * dictionary index go through temporary files, and the postings of a large term are staged
- * there (sift_segw_spool), so no part of the memory grows with the postings of a term.
- */
 #ifndef SIFT_RUNS_H
 #define SIFT_RUNS_H
-
 #include "core/host.h"
-#include "core/spool.h"
-
+#include "core/sift.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/segment/segment.h"
-
 #ifdef SIFT_TESTING
-/* Testing knobs (sift.test_*, 0 = off): docs per run, merge fan-in, postings of a segment's largest term */
 extern PGDLLIMPORT int sift_test_run_docs;
 extern PGDLLIMPORT int sift_test_fanin;
 extern PGDLLIMPORT int sift_test_segment_postings;
 /* blocks of 64 kB the buffer's pool has (0 = 60000) */
 extern PGDLLIMPORT int sift_test_pool_blocks;
-/* bytes of runs under which a range of terms of a parallel build is not cut, and between two samples of the terms of a run (0 = 512 kB and 64 kB) */
 extern PGDLLIMPORT int sift_test_range_bytes;
-/* Called by a merge to a run or a segment after each term (nterms so far, df of the term), when set: how the host tests it */
 extern PGDLLIMPORT void (*sift_test_merge_term) (uint32 nterms, uint64 df);
 #define TEST_MERGE_TERM(nterms, df)	do { if (sift_test_merge_term) sift_test_merge_term(nterms, df); } while (0)
 extern void mem_sample(void);
@@ -40,11 +19,8 @@ extern void mem_sample(void);
 #define TEST_MERGE_TERM(nterms, df)	((void) 0)
 #define TEST_KNOB(knob, normal)	(normal)
 #endif
-
 typedef struct SiftInvBuf SiftInvBuf;
 typedef struct SiftRun SiftRun;
-
-/* A sorted run: a file, which the parallel build shares through a fileset */
 struct SiftRun
 {
 	SiftSpool  *spool;
@@ -64,45 +40,17 @@ struct SiftRun
 	int			nfields;
 	uint64		sum_fdl[FLEXIBLE_ARRAY_MEMBER];
 };
-
-/*
- * budget: bytes of maintenance memory the buffer may use before it is full.
- * positions: the docs' terms carry position records (SiftTermFreq.pos), which
- * the segments written from the buffer keep.
- */
 extern SiftInvBuf *sift_inv_create(Size budget, MemoryContext mcxt, bool positions);
-
 extern bool sift_inv_add(SiftInvBuf *buf, ItemPointer tid, SiftTermFreq *terms,
 						 int nterms, uint32 dl);
-/* sift_inv_add with the terms that sift_inv_admit looked up, the buffer unchanged since */
 extern bool sift_inv_full(const SiftInvBuf *buf);
-
-/* Do the doc's terms fit in available bytes? Looks them up for sift_inv_add_attrs */
 extern bool sift_inv_empty(const SiftInvBuf *buf);
-
-/* Writes one immutable segment through wt and fills its directory entry; then resets */
 extern void sift_inv_write(SiftInvBuf *buf, SiftWriteTarget *wt, uint64 gen,
 						   const SiftScoreRef *ref, SiftSegEntry *entry);
-
-/* Spills the buffer to a sorted run (temporary file, freed by sift_runs_write); then resets */
 extern SiftRun *sift_inv_spill(SiftInvBuf *buf);
-
-/* Spills to a file of a fileset (parallel build workers hand their runs to the leader) */
-
-/*
- * Spills the live part of an immutable segment (docs and postings VACUUM did
- * not remove) as a run; NULL when it has none.
- */
 extern SiftRun *sift_run_from_segment(SiftSegment *seg, const SiftScoreRef *ref, MemoryContext mcxt);
-
-/*
- * Merges runs into one segment and closes them; the key ranges of the runs
- * may interleave. Allocates in CurrentMemoryContext.
- */
 extern void sift_runs_write(SiftRun **runs, int nruns, SiftWriteTarget *wt, uint64 gen,
 							const SiftScoreRef *ref, SiftSegEntry *entry);
-
-/* Where the runs a build participant writes go: temporary files, or a fileset the leader reads */
 typedef struct RunHome
 {
 	FileSet *fileset;
@@ -115,10 +63,7 @@ typedef struct RunHome
 	uint64		merge_total;
 	void		(*progress) (uint64 done, uint64 total);
 } RunHome;
-
-/* The most runs one merge reads: its buffers must fit the budget, the leader reads this many of each worker */
 #define MAX_MERGE_FANIN	256
-
 typedef struct SiftSegReadPlan
 {
 	uint64		edges[2 * MAX_MERGE_FANIN];
@@ -126,21 +71,12 @@ typedef struct SiftSegReadPlan
 	int			depth;
 	Size		inputs;
 } SiftSegReadPlan;
-
-/*
- * The segment of a group of runs written by several processes, each a range of the terms (the build of a parallel CREATE INDEX): the
- * runs hold samples of their terms, which cut the terms of the group into ranges of about the same bytes. The process of the segment
- * writes the docs (sift_runs_write_docs), the others (and it) the postings of a range each (sift_runs_write_range, into a range writer
- * of segment.h), which it then stitches into the segment.
- */
 typedef struct SiftTermCut
 {
 	int			len;
 	char		term[SIFT_MAX_TERM_BYTES];
 } SiftTermCut;
-
 #define MAX_RANGES		64
-
 typedef struct SiftRunPlan
 {
 	SiftTermCut *cuts;
@@ -157,5 +93,36 @@ typedef struct SiftRunPlan
 	int			live;
 #endif
 } SiftRunPlan;
-
+/*
+ * bm25/merge/merge.h - which segments to merge: the tiered policy shared by the hosts ("Shared core").
+ * How a merge is carried out (runs in PostgreSQL, a lockstep stream in SQLite) and how the result replaces its inputs in the
+ * directory are the host's.
+ */
+#define SIFT_MERGE_FANIN		8		/* segments of a tier that trigger a merge (the default of a host that lets it be set) */
+#define SIFT_MERGE_MAX_SEGMENTS	32		/* more directory entries than this trigger a merge of the smallest segments (2 * fanin from a fanin of 16 up) */
+#define SIFT_MERGE_ENTRIES(fanin)	Max(SIFT_MERGE_MAX_SEGMENTS, 2 * (fanin))
+typedef struct SiftMergeQueue
+{
+	const SiftSegEntry **order;
+	int			n;
+	int			eligible;
+	int			irreducible;
+	int			count;
+	int			first;
+	uint64		cap;
+} SiftMergeQueue;
+typedef struct SiftMergePolicy
+{
+	uint64		tier_base;		/* bytes: segments below tier_base * fanin are tier 0, then every fanin-fold of size is a tier */
+	int			fanin;
+	bool		(*mostly_dead) (Relation index, const SiftSegEntry *e);	/* NULL: the BM25 segment reader's test */
+	int			dead_pct;		/* a lone segment with this percent or more of its documents dead is rewritten (1 to 100; 0 = SIFT_MERGE_DEAD_PCT) */
+	uint64		max_merge_bytes;	/* 0 for an uncapped host */
+	bool		subtier_ratio;	/* keep tier-0 merges within one fanin-fold ratio in bytes and docs */
+	SiftMergeQueue *queue;		/* retained by a caller that applies the published replacements */
+} SiftMergePolicy;
+extern int	sift_merge_pick(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, bool force,
+							SiftSegEntry *sel);
+extern bool	sift_merge_same_tier(const SiftMergePolicy *policy, const SiftSegEntry *e, int n);
+extern int	sift_merge_pick_dead(Relation index, const SiftMergePolicy *policy, const SiftDirSnapshot *snap, SiftSegEntry *sel);
 #endif							/* SIFT_RUNS_H */

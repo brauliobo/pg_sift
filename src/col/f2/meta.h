@@ -1,6 +1,5 @@
 #ifndef SIFT_COL_META_H
 #define SIFT_COL_META_H
-
 #include "core/host.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
@@ -10,26 +9,21 @@
 #include "postgres.h"
 #include "storage/relfilelocator.h"
 #include "utils/rel.h"
-
 #define SIFT_COL_MAINT_ERR_LEN	152
-
 typedef struct SiftColMetaPageData
 {
 	SiftMetaCommon common;
-
 	uint32		schema_hash;
 	uint32		state_flags;	/* SIFT_META_FLAG_* */
 	uint64		next_gen;		/* the next generation of a part, a deletion vector or a manifest page */
 	uint64		next_part_id;	/* the next partition id; starts at 1 */
 	uint64		manifest_version;	/* bumped by every commit of the manifest */
-
 	BlockNumber partdir_root_blk;
 	uint32		partdir_level;	/* 0: the root is a leaf, 1: root and leaves, 2..3: interior levels */
 	BlockNumber fsm_meta_blk;
 	BlockNumber high_water;		/* the reserved extent: blocks may lie past EOF until written */
 	BlockNumber meta_slab_end;	/* the first metadata slab is [3, meta_slab_end) */
 	uint32		npartitions;
-
 	uint64		total_rows;
 	uint64		total_dead;
 	uint64		total_bytes;
@@ -38,24 +32,18 @@ typedef struct SiftColMetaPageData
 		uint64	next_vblock;
 		uint64	track_copy_trigger;	/* the trigger a concurrent reindex copy shares until the swap */
 	};
-
 	FullTransactionId oldest_active_xid;	/* the lowest min_xid of a part or deletion vector not yet frozen, or invalid */
-
 	BlockNumber scope_dir_blk;	/* the head SIFT_PT_SCOPEDIR page, or InvalidBlockNumber while the index has no scope */
 	uint32		nscopes;		/* the scope refs of the whole chain */
 	uint64		scope_dir_gen;	/* the generation of the chain: the pages carry it */
-
 	BlockNumber derived_link_blk;
 	uint32      nderived_links;
 	uint64      derived_link_gen;
-
 	BlockNumber tier_dir_blk;	/* the head SIFT_PT_TIERDIR page, or InvalidBlockNumber while no part is remote */
 	uint32		ntier_parts;	/* the remote parts of the whole chain */
 	uint64		tier_dir_gen;	/* the generation of the chain: the pages carry it */
-
 	BlockNumber jrnl_blk;		/* the header SIFT_PT_KEYJRNL page of the key journal, or InvalidBlockNumber while no child index is connected to the index */
 	uint32		track_witness;	/* SIFT_META_FLAG_DELETES_HEARD: the xmin of the catalog row of the track_changes trigger the build left in place */
-
 	TimestampTz maint_requested_at;
 	TimestampTz maint_ok_at;
 	TimestampTz maint_failed_at;
@@ -77,13 +65,10 @@ typedef struct SiftColMetaPageData
 	char		maint_errmsg[SIFT_COL_MAINT_ERR_LEN];
 	uint64		total_l0;		/* SIFT_META_FLAG_L0_COUNT: sum of l0_count across all partitions */
 } SiftColMetaPageData;
-
 StaticAssertDecl(offsetof(SiftColMetaPageData, state_flags) == SIFT_F2_META_STATE_FLAGS_OFFSET, "metapage peek state_flags offset");
 StaticAssertDecl(SIFT_META_FLAG_QUARANTINED == SIFT_F2_META_PREFIX_QUARANTINED, "metapage peek quarantine flag");
-
 StaticAssertDecl(sizeof(SiftColMetaPageData) == 432, "SiftColMetaPageData must be 432 bytes with no padding");
 StaticAssertDecl(sizeof(SiftColMetaPageData) <= SIFT_PAGE_PAYLOAD, "SiftColMetaPageData must fit block 0");
-
 typedef struct SiftOwnerRoot
 {
 	BlockNumber blk;
@@ -92,25 +77,19 @@ typedef struct SiftOwnerRoot
 	uint8		reserved;
 	uint64		gen;
 } SiftOwnerRoot;
-
 static inline Size
 sift_col_meta_size(const SiftColMetaPageData *m)
 {
 	return sizeof(*m) + ((m->common.compat_flags & SIFT_COMPAT_PACK_OWNERS) ? sizeof(SiftOwnerRoot) : 0);
 }
-
 static inline Size
 sift_col_meta_base_size(const SiftColMetaPageData *m)
 {
 	return sift_col_meta_size(m) + m->inline_len;
 }
-
 StaticAssertDecl(sizeof(SiftOwnerRoot) == 16 && offsetof(SiftOwnerRoot, gen) == 8, "packed owner root layout");
-
 #define SIFT_COL_META(page)		((SiftColMetaPageData *) SiftPageGetData(page))
-
 #define SIFT_META_INLINE_MAX_PARTS	16
-
 typedef struct SiftMetaInlineHeader
 {
 	uint32		magic;
@@ -125,65 +104,39 @@ typedef struct SiftMetaInlineHeader
 	uint32		colstats_off;
 	uint32		parts_off;
 } SiftMetaInlineHeader;
-
 StaticAssertDecl(sizeof(SiftMetaInlineHeader) == 32, "SiftMetaInlineHeader must be 32 bytes");
 StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftOwnerRoot) + sizeof(SiftMetaInlineHeader) + SIFT_META_INLINE_MAX_PARTS * sizeof(SiftPartitionEntry) <= SIFT_PAGE_PAYLOAD, "the inline summary fits block 0");
-
 /* The blocks a fresh index starts with: the metapage, the root of the partition directory, the allocator root, the first metadata slab */
 #define SIFT_FIRST_SLAB_BLKNO	2
 #define SIFT_FIRST_SLAB_BLOCKS	8
-
-/* What the registry of the manifests in shared memory (core/shm/ffi.h) keeps of a metapage */
 extern SiftShmIndexMeta sift_col_meta_shm(const Relation rel, const SiftColMetaPageData *m);
-
-/* The checks of the open (core/meta.h) plus those of the anchors: ERROR for a format of another major, SIFT_CORRUPT for a damaged page */
-
 /* Block 0 read and checked, locked in the mode (SIFT_BUF_LOCK_SHARE or _EXCLUSIVE) */
 extern Buffer sift_col_meta_lock(Relation rel, int lockmode);
 extern uint64 sift_col_meta_recheck_version(Relation rel);
-
-/* A copy of the metapage as of now, for a reader */
 extern SiftColMetaPageData sift_col_meta_read(Relation rel);
 extern bool sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta);
 /* Per-planner Block 0 cache: avoids re-reading Block 0 across hooks within one planner() call */
 extern void sift_col_meta_plan_cache_invalidate(const RelFileLocator *locator);
-
-/* The parts of the relation may count the rows at the extremes of their pre-aggregate measures (SIFT_ROCOMPAT_PREAGG_EXTREMA) */
 extern bool sift_col_meta_preagg_extrema(Relation rel);
-
-/* Records that every pre-trigger dead row of the index has been probed against the heap for the given trigger witness */
 extern void sift_col_meta_set_probed(Relation rel, uint32 witness, TransactionId xid);
-
 extern void sift_col_meta_note_failure(Relation rel, const ErrorData *err);
-
 extern void sift_col_meta_copy_inline(Page page, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n);
 extern SiftColMetaPageData sift_col_meta_read_tail(Relation rel, void *tail_buf, Size tail_cap, Size *tail_len_out);
 extern SiftColMetaPageData sift_col_meta_read_tail_inline(Relation rel, SiftPartitionEntry **inline_entries, int *n,
 														  void *tail_buf, Size tail_cap, Size *tail_len_out);
-
 /*
  * Builds an index of format major 2 in the relation: block 0, the empty partition directory (one leaf), the allocator root and the first metadata slab in one record.
  * Whatever the relation held in those blocks is overwritten: the caller owns a new, empty relfilenode.
  */
 extern void sift_col_meta_init(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
-
-/* The init fork of an unlogged index, with the same pages */
 extern void sift_col_meta_init_fork(Relation rel, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
-/* The same pages written to a fork of a file the bulk writer reaches without a relation: a temporary table, which has no buffers of its own yet when its file is made */
 extern void sift_col_meta_init_smgr(SMgrRelation srel, ForkNumber fork, bool use_wal, SiftAmKind am, uint64 compat_flags, uint32 schema_hash, uint32 state_flags);
-
-/* Raises format_minor monotonically (e.g. 2.0 -> 2.1) and optionally sets Format 2.1 compat_flags in one WAL record without rewriting existing 2.0 parts */
 extern void sift_col_meta_upgrade_minor(Relation rel, uint16 target_minor, uint64 add_compat_flags);
-/* Progressively upgrades eligible Format 2.1-2.3 relations to 2.4 during routine maintenance when permitted by sift.format_write_ceiling */
 extern void sift_col_meta_maybe_upgrade_24(Relation rel);
-
 extern void sift_col_meta_tail_apply(Page page, uint64 set_flag, uint64 clear_mask,
 									 void *wire, Size syn_bytes, Size crc_off, Size crc_from);
-
-/* Strings copied into 256 KiB chunks: one allocation per chunk, not per string; a string over a quarter of a chunk gets a chunk of its own */
 typedef struct SiftStrChunk SiftStrChunk;
-
 typedef struct SiftStrArena
 {
 	MemoryContext cx;
@@ -193,11 +146,9 @@ typedef struct SiftStrArena
 	uint64		nchunks;
 	uint64		bytes;
 } SiftStrArena;
-
 #define SIFT_DEFAULTS_MAX_ATTNUM	1664
 #define SIFT_DEFAULTS_MAX_VALUE		(16U << 20)
 #define SIFT_DEFAULTS_MAX_BYTES		(64U << 20)
-
 typedef struct SiftDefaultsHdr
 {
 	uint32		magic;
@@ -209,7 +160,6 @@ typedef struct SiftDefaultsHdr
 	uint32		values_len;
 	uint64		reserved;		/* 0 */
 } SiftDefaultsHdr;
-
 typedef struct SiftDefaultsEnt
 {
 	int16		attnum;
@@ -219,10 +169,8 @@ typedef struct SiftDefaultsEnt
 	uint32		len;			/* INT and F8: 8; STR: the image of the datum as a cell holds it */
 	uint32		reserved;
 } SiftDefaultsEnt;
-
 StaticAssertDecl(sizeof(SiftDefaultsHdr) == 32, "SiftDefaultsHdr must be 32 bytes");
 StaticAssertDecl(sizeof(SiftDefaultsEnt) == 16, "SiftDefaultsEnt must be 16 bytes");
-
 typedef struct SiftDefaultVal
 {
 	int16		attnum;
@@ -233,7 +181,6 @@ typedef struct SiftDefaultVal
 	const uint8 *s;				/* STR: a copy the set of defaults owns */
 	uint32		slen;
 } SiftDefaultVal;
-
 typedef struct SiftSchemaDefaults
 {
 	int			n;
@@ -245,11 +192,8 @@ typedef struct SiftSchemaDefaults
 	uint64		values_bytes;
 	uint32		stamp;			/* set by sift_defaults_encode and sift_defaults_decode */
 } SiftSchemaDefaults;
-
 extern uint32 sift_crc32c(const void *data, Size len);
-
 extern SiftShmIndexMeta sift_f2_manifest_meta(Relation rel);
-
 typedef struct SiftPlanPartList
 {
 	uint64		part_id;
@@ -257,24 +201,20 @@ typedef struct SiftPlanPartList
 	int			nparts;
 	SiftPartDesc *parts;
 } SiftPlanPartList;
-
 struct SiftScopeMapMeasures;
 struct SiftPlanScopeMap;
 struct SiftPlanPreagg;
-
 /* A part a card view sampled: a part that moves keeps its generation, so its header block is part of what the view may open again */
 typedef struct SiftPlanCardPart
 {
 	uint64		part_gen;
 	BlockNumber header_blk;
 } SiftPlanCardPart;
-
 typedef struct SiftPlanTailStats
 {
 	double		addr_frac;
 	bool		has_l0;
 } SiftPlanTailStats;
-
 typedef struct SiftPlanSnapshot
 {
 	RelFileLocator locator;
@@ -320,48 +260,26 @@ typedef struct SiftPlanSnapshot
 	bool		fingerprinted;
 	uint64		parts_fp, visibility_fp;
 } SiftPlanSnapshot;
-
 extern bool sift_plan_cache_open_cached(Relation rel);
 extern bool sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta);
 extern bool sift_plan_cache_peek_route(Relation rel, const uint8 *key, SiftManifestRoute *route);
-
-static inline void
-sift_plan_part_anchor(const SiftPlanPartList *pl, uint64 *first_gen, BlockNumber *first_blk, uint32 *total_parts)
-{
-	if (pl->nparts > 0 && *first_blk == InvalidBlockNumber)
-	{
-		*first_gen = pl->parts[0].part_gen;
-		*first_blk = pl->parts[0].header_blk;
-	}
-	*total_parts += (uint32) pl->nparts;
-}
-
 extern const SiftPlanSnapshot *sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_plan_cache_get_plan(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);
 extern bool sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);
 extern SiftPlanTailStats sift_plan_tail_stats(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);
-
-/* The statistics of the snapshot's version of the manifest, kept with it: card_cx, made under the caller's context so an error frees it, is adopted by snap->cx; NULL stands for an index that has none to give */
 extern bool sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash);
 extern const struct SiftCardStatsView *sift_plan_card_get(const SiftPlanSnapshot *snap);
 extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,
 							   uint32 schema_hash, const SiftPlanCardPart *sampled, int nsampled);
-
-/* Decoded map_meas + dim layout cached per (scope_ord, meta_gen) in the plan snapshot */
 struct SiftF2ScopeLayout;
 struct SiftScopeBaseBins;
 extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash,
 									struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out,
 									bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out);
-
-/* Drops every snapshot nobody pins */
 extern void sift_plan_cache_evict_all(void);
-
-/* What a TRUNCATE of a table made in the transaction leaves: the file stays and its manifest versions start again, so a snapshot of it must not be taken for one of the new rows */
 extern void sift_plan_cache_forget(const RelFileLocator *locator);
-
 #ifdef SIFT_TESTING
 typedef struct SiftPlanCacheStats
 {
@@ -373,8 +291,6 @@ typedef struct SiftPlanCacheStats
 	int64		shm_loads;		/* directories and lists copied out of the snapshot the registry in shared memory holds */
 	int64		shm_publishes;	/* snapshots this backend read from the pages and gave the registry */
 } SiftPlanCacheStats;
-
 extern SiftPlanCacheStats sift_plan_cache_stats;
 #endif
-
 #endif	/* SIFT_COL_META_H */

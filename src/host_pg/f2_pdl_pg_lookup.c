@@ -4,7 +4,6 @@
  */
 /* check-memory: allow-allocs leaf allocations follow PG query/DDL/cache context lifetime */
 #include "postgres.h"
-#include "core/steps.h"
 #include "core/pg.h"
 #include "core/bounds.h"
 
@@ -70,7 +69,7 @@
 #include "agg/engine.h"
 #include "agg/ffi.h"
 #include "col/am/ffi.h"
-#include "col/api/predicate.h"
+#include "col/col.h"
 #include "col/api/journal.h"
 #include "col/ffi.h"
 #include "col/f2/col_delta/idx.h"
@@ -85,11 +84,23 @@
 #include "col/f2/preagg/ffi.h"
 #include "core/compat.h"
 #include "core/ffi.h"
-#include "core/granule_rows.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "core/sift.h"
 #include "host_pg/ffi_pg.h"
-#include "table/f2/col_delta/ffi.h"
+#include "table/f2/ffi.h"
+
+static inline bool
+sift_f24_cost_synopsis_write_allowed(void)
+{
+	return sift_f24_ext_write_allowed();
+}
+
+static inline bool
+sift_preagg_cd_equal(SiftPreaggCdDigest a, SiftPreaggCdDigest b)
+{
+	return a.h0 == b.h0 && a.h1 == b.h1;
+}
+
 
 typedef struct PdlWalkCtx {
 	int32		kind;

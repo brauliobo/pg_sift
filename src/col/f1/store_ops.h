@@ -1,6 +1,5 @@
 #ifndef SIFT_COL_F1_STORE_OPS_H
 #define SIFT_COL_F1_STORE_OPS_H
-
 #include "postgres.h"
 #include "utils/snapshot.h"
 #include "nodes/execnodes.h"
@@ -10,32 +9,22 @@
 #include "agg/ext.h"
 #include "agg/vexpr/vexpr.h"
 #include "col/f1/ffi.h"
-#include "core/filter.h"
+#include "core/sift.h"
 #include "core/store/ops.h"
 #include "access/tableam.h"
 #include "executor/tuptable.h"
 #include "core/tidbridge.h"
 #include "core/f1/tomb/tomb.h"
+#include "table/ffi.h"
 #include "table/f1/ffi.h"
-
 struct SiftF1ReaderOps;
-
-/* The unit reader of a sift_table (is_table) or of a sift_col index */
 extern const struct SiftF1ReaderOps *sift_f1_reader_of(bool is_table);
-
-/* The zone-pruned aggregate scan, the dictionary answer and the parallel scan of Format 1 (f1_store_ops_zone.c, f1_store_ops_par.c) */
 extern const SiftZoneOps sift_f1_zone_ops;
 extern const SiftDictOps sift_f1_dict_ops;
 extern const SiftStoreParOps sift_f1_par_ops;
-
-/* The found flags of a connected index (col/f1/conn/found.c), and the leaf of the flag a scan reads as the column SIFT_AGG_FOUND_ATTNO(c) */
 extern const SiftConnOps sift_f1_conn_ops;
 extern const SiftSrcLeaf *sift_f1_found_leaf(Relation index, const SiftSrcLayout *lay, int attno);
-
-/* The keys of a document of the unified scan (col/f1_engine/store_ops_json.c): the JSON types the reader tests one at a time, in the order of the index a row's type is, and the value of a key from a document (NULL: none) */
 extern Jsonb *sift_f1_json_member(Datum doc, const char *key);
-
-/* The optional sub-vtables of the Format 1 store (col/f1_engine/store_ops_ext.c, f1_store_ops_jsonb.c) */
 extern const SiftOrderOps f1_order_ops;
 extern const SiftPreaggOps f1_preagg_ops;
 extern const SiftJsonbOps f1_jsonb_ops;
@@ -43,28 +32,20 @@ extern const SiftJsonbOps f1_jsonb_ops;
 extern const SiftStoreParOps sift_f1_unnest_par_ops;
 extern void sift_f1_unnest_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap,
 							   const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star);
-/* SiftJsonbOps.unnest_arms over Format 1 (col/f1_engine/store_ops_unnest_arms.c) */
 struct SiftAggFuseCohort;
 struct SiftAggScanArm;
 extern void sift_f1_unnest_run_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
 extern const SiftHybridOps f1_hybrid_ops;
 extern const SiftScopeOps sift_f1_scope_ops;
-
-/* The predicates of a scan of a sift_table: the clauses of the statement's index quals over its attributes, and the executor whose parameters they read */
 struct SiftStoreQuals
 {
 	List	   *clauses;
 	EState	   *estate;
 };
-
-/* The statistics of the leaves of an index as the planner reads them (col/f1_engine/store_card.c), and the first leaf of its column col (0-based) */
 struct SiftCardStatsView;
 extern const struct SiftCardStatsView *sift_f1_card_view(Oid relid, bool is_table);
 extern int sift_f1_card_leaf(Oid relid, int col);
-
-/* The leaf that holds attribute att alone (NULL: it has several, or is a document, a declared path or a list), and the type of the attribute */
 extern const SiftSrcLeaf *sift_f1_att_leaf(const SiftSrcLayout *lay, int att);
-
 /* The superblocks [sb_lo, sb_hi) of the directory view the leader of a parallel scan exported (the view_export of the reader); NULL: the whole relation as it is now */
 typedef struct SiftF1Range
 {
@@ -72,15 +53,8 @@ typedef struct SiftF1Range
 	uint32		sb_lo;
 	uint32		sb_hi;
 } SiftF1Range;
-
 /* The units of a parallel scan of the index or the sift_table: one run of its superblocks, and the directory view the participants read them by, as the staged words of the plan */
 extern void sift_f1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftParPlan *out);
-
-/*
- * Rows of the leaf of the document path that have none of these JSON types (SIFT_SRC_JT_*) are not given. key: the test is doc ? 'k' of the key of the leaf, which a document that is no object
- * answers of itself: the rows the leaf has no value of are read again from the heap where the leaf cannot tell such a document from a missing key (rootless: an index with segments that do not flag
- * the string roots, all of them; else those that overflowed)
- */
 typedef struct SiftF1TypeTest
 {
 	int			leaf;
@@ -88,23 +62,16 @@ typedef struct SiftF1TypeTest
 	bool		key;
 	bool		rootless;
 } SiftF1TypeTest;
-
 #define SIFT_F1_MAX_TYPE_TESTS	8
-
-/* A consumer that answers a unit from what the unit stores: offer is true when it did, its rows are then not read; rd and src are the reader and its state, at the unit */
 typedef struct SiftF1UnitSink
 {
 	bool		(*offer) (void *arg, const SiftF1ReaderOps *rd, void *src, const SiftSrcUnit *unit);
 	void	   *arg;
 } SiftF1UnitSink;
-
 #define SIFT_F1_MAX_ELEM_COLS	16	/* the columns of the elements of a shredded array a source reads (SIFT_AGG_XELEM_COLS of the engine) */
 #define SIFT_F1_MAX_ELEM_ARRAYS	4	/* the shredded arrays of a row a source reads (SIFT_AGG_XSTREAMS of the engine) */
-
 StaticAssertDecl(SIFT_F1_MAX_ELEM_COLS == SIFT_AGG_XELEM_COLS, "the element columns of a source are those of the unnest");
 StaticAssertDecl(SIFT_F1_MAX_ELEM_ARRAYS == SIFT_AGG_XSTREAMS, "the arrays of a source are the streams of the unnest");
-
-/* The shredded array of a scan (an SCL_ARRAY leaf of the lengths with the child leaves of the columns of its elements) that the source reads of each unit besides the columns of its input; the child types are those of the vectors it gives */
 typedef struct SiftF1ElemSpec
 {
 	bool		objects;		/* the elements are the objects of a jsonb array: one with a value in none of the columns may be no object */
@@ -119,12 +86,6 @@ typedef struct SiftF1ElemSpec
 	bool		child_null_raises[SIFT_F1_MAX_ELEM_COLS];
 	uint8		child_int_bits[SIFT_F1_MAX_ELEM_COLS];	/* a float8 column read as the integers of this many bits its jsonb cast gives: a row with an element the cast of the leaf cannot give (sift_unnest_float_int) is not held; 0: as it is */
 } SiftF1ElemSpec;
-
-/*
- * The elements of the rows of the last batch of a source opened with SiftF1Scan.elem; a batch is the rows of one unit. layout has the rows of the batch as its parents and the elements of the rows
- * the batch keeps (its mask) as its elements, child_data[c] and child_valid[c] the values of column c of the spec for them. poison: the rows whose array the leaves cannot hold (no array, an array
- * that was cut, an element that the child leaves cannot hold): their array is read from the heap row. doc_valid: the rows whose array is not NULL; a NULL array has no elements.
- */
 typedef struct SiftF1ElemBatch
 {
 	SiftArrayLayout layout;
@@ -133,7 +94,6 @@ typedef struct SiftF1ElemBatch
 	const void *child_data[SIFT_F1_MAX_ELEM_COLS];
 	const uint64 *child_valid[SIFT_F1_MAX_ELEM_COLS];
 } SiftF1ElemBatch;
-
 /*
  * What narrows a source besides the quals: the superblocks it reads, the units that hold a row of keep, the rows a text bridge holds (the score column of the input, SIFT_AGG_SCORE_ATTNO, is theirs),
  * the JSON types of leaves, the ctid range of the statement (SiftAggSpec.tid_range)
@@ -158,43 +118,19 @@ typedef struct SiftF1Scan
 	int			bound_att;
 	const SiftColPrune *elems;	/* of an index: a unit it rules out holds no row the elements of whose list the statement keeps (col/f1_engine/store_ops_unnest.c); NULL: none. It outlives the source */
 } SiftF1Scan;
-
-/* scan (NULL: none) bounded by the ctid range of spec */
 struct SiftAggSpec;
 extern SiftF1Scan sift_f1_spec_scan(const SiftF1Scan *scan, const struct SiftAggSpec *spec);
-
-/* The cube reader of an aggregate scan (col/f1_engine/store_ops_preagg.c): NULL when the statement is not one the stored cubes answer or the scan reads fewer rows than a unit's; it lives in cx.
- * It folds the units it answers into a->group, or, for a participant of a parallel scan, into the group sift_f1_cube_set_group gives it before each morsel */
 struct SiftSrcFoldArgs;
 extern SiftF1UnitSink *sift_f1_cube_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx);
 extern void sift_f1_cube_set_group(SiftF1UnitSink *sink, struct SiftAggGroup *g);
-/* The segments of an index or a sift_table whose key table of that leaf answers them whole, at the first unit of each the source offers, next (the cube) the units of the others. Not for a participant
- * of a parallel scan, whose morsels split the units of a segment */
 extern SiftF1UnitSink *sift_f1_ktab_begin(const struct SiftSrcFoldArgs *a, MemoryContext cx, SiftF1UnitSink *cube);
-/* count(*) of one test of a string leaf answered from the row counts of the dictionaries of the segments (col/f1_engine/store_ops_dict_count.c), next the sink of the units it does not
- * answer (NULL: they are read); next when the statement is no such count. Not for a participant of a parallel scan, whose morsels split the units of a segment */
 extern SiftF1UnitSink *sift_f1_dict_count_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx, SiftF1UnitSink *next);
-/* count(*) of a range of one integer, date, timestamp or text leaf answered from the global orders of the segments (col/f1_engine/store_ops_range_count.c), next as above */
 extern SiftF1UnitSink *sift_f1_range_count_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx, SiftF1UnitSink *next);
-
-/* The batches of the columns of in over the snapshot, only the rows that pass quals (NULL: all) and scan (NULL: no more); the source and what it holds open live in parent */
-/* Begins the open source again over another range of the view and the unit sink it was opened with, its last range read to the end (col/f1/store_prune.c): a parallel participant reopens nothing between morsels */
 extern void sift_f1_source_range(SiftAggSource *src, const SiftF1Range *range, const SiftF1UnitSink *cube);
 extern SiftAggSource *sift_f1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in, const SiftAggVexpr *quals, const SiftF1Scan *scan);
-
-/* The elements of the rows of the last batch of a source opened with a SiftF1Scan.elem: one batch for each array of the scan, in its order */
 extern const SiftF1ElemBatch *const *sift_f1_source_elems(SiftAggSource *src);
-
-/*
- * The float8 or the text of a member of a map of a document (f1_store_ops_member.c) as a column of a source: the leaf of the values of the map named by the keys of path (a document attribute att; -1: the index holds
- * no such map), and its reader, which gives the member of each row of a unit, or marks the row poison (its value is read from the heap row with sift_f1_member_doc).
- */
 typedef struct SiftF1Member SiftF1Member;
-
-/* The elements reader of a source (f1_store_ops_elem.c), which reads the leaves of spec of each unit through the slots of the source's own reads */
 typedef struct SiftF1Elems SiftF1Elems;
-
-/* A text qual of the fold over a dictionary leaf: pass holds, for the strings of dictionary dict, whether each passes it */
 typedef struct SiftF1TextTest
 {
 	int			leaf;
@@ -202,10 +138,7 @@ typedef struct SiftF1TextTest
 	const void *dict;
 	bool	   *pass;
 } SiftF1TextTest;
-
 #define SIFT_F1_MAX_TEXT_TESTS	8
-
-/* A shredded array of the scan: its reader, the slots of read_vec of its lengths leaf and of its element columns */
 typedef struct SiftF1SrcElems
 {
 	SiftF1Elems *elems;
@@ -213,7 +146,6 @@ typedef struct SiftF1SrcElems
 	int			nchild;
 	int			child[SIFT_F1_MAX_ELEM_COLS];
 } SiftF1SrcElems;
-
 typedef struct SiftF1Src
 {
 	SiftAggSource base;
@@ -299,50 +231,55 @@ typedef struct SiftF1Src
 	uint32		ords[SIFT_VEC_LEN];
 	ItemPointerData tids[SIFT_VEC_LEN];
 } SiftF1Src;
-
 extern const SiftDeltaOps sift_f1_delta_ops;
 extern void *sift_f1_open_reader(SiftF1Src *s, const SiftF1Range *range);
-
-/* The heap row of a tag the source gave: false when the snapshot does not see it */
 extern bool sift_f1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
-
-/* The heap row of tag into fslot: the version the snapshot sees of the chain an index entry names, or the row of a sift_table; false when it sees none */
 extern bool sift_f1_src_fetch_row(SiftF1Src *s, uint64 tag);
-
-/* The text bridge of the scan, which names a row of a sift_table by the root of its HOT chain (col/f1_engine/store_ops_bridge.c) */
 extern void sift_f1_src_bridge_begin(SiftF1Src *s, const SiftTidBridge *bridge);
-/* The unit in hand may hold a row of the bridge (always without one); false counts it in units_search */
 extern bool sift_f1_src_bridge_unit(SiftF1Src *s);
-
-/* Narrows the mask of b to the rows whose heap row's ctid is in the range of the scan; false when none is left */
 extern bool sift_f1_src_tid_narrow(SiftF1Src *s, SiftAggBatch *b);
 /* The pages of the blocks of the ctid range (of the heap, or of the addresses of a table), every offset of each, in the source's context: the units with no row on them are not read */
 extern const SiftFilter *sift_f1_src_tid_pages(SiftF1Src *s);
-
-/* The jsonb documents of the rows the batch keeps, read from the heap row of each (col/f1_engine/store_ops_heap.c) */
 extern void sift_f1_src_fill_docs(SiftF1Src *s, const SiftAggBatch *b);
-/* Convert a float8 leaf value into an integer cast column (or mark it unheld/raising for heap resolution). */
 extern void sift_f1_src_put_f8_int(SiftF1Src *s, int i, int n, double f);
-/* SiftAggSource.raise: PostgreSQL's error for the cast of column col at the row of the tag, one of the raises of a batch */
 extern void sift_f1_src_raise(SiftAggSource *base, int col, uint64 tag);
-
-/* The type tests of scan and the text quals of its fold that a dictionary leaf decides (col/f1_engine/store_ops_text.c) */
 extern void sift_f1_src_bind_tests(SiftF1Src *s, const SiftF1Scan *scan);
-
-/* Leaves out of s->bits the rows of the unit whose string passes no text qual, testing each string of a dictionary once; false when none is left */
 extern bool sift_f1_src_text_pass(SiftF1Src *s);
-
-/* The rows of bits of the unit whose key of leaf l has one of the JSON types (SIFT_SRC_JT_*); false when none is left */
 extern bool sift_f1_src_filter_types(SiftF1Src *s, const SiftSrcLeaf *l, uint32 types, uint64 *bits);
-
-/* The rows of bits of the unit whose document holds the key of the test t (doc ? 'k', col/f1_engine/store_ops_jsonb.c); false when none is left */
 extern bool sift_f1_src_filter_key(SiftF1Src *s, const SiftF1TypeTest *t, uint64 *bits);
-
-/* The JSON type of each row of the unit the column i reads, and of the row r in slot n of the batch */
 extern void sift_f1_src_read_types(SiftF1Src *s, int i);
 extern void sift_f1_src_put_num_match(SiftF1Src *s, int i, uint32 r, int n);
-
-/* doc ? 'k' of each row of the unit the presence column i reads (col/f1_engine/store_ops_jsonb.c), and of the row r in slot n of the batch */
 extern void sift_f1_src_read_presence(SiftF1Src *s, int i);
-
+#include "col/f1/conn/conn.h"
+#include "col/scope/ffi.h"
+#include "core/maint/maint.h"
+#include "core/cachebudget.h"
+#include "core/ffi.h"
+/*
+ * col/f1/maint/maint.c - promotion, merge, VACUUM, the maintenance worker and the SQL functions of sift_col indexes.
+ * The lock, the directory switch, the room, back-pressure, VACUUM and SQL control flow and the sweep are those of bm25/maint.c
+ * (sift_mops_*); what this file supplies in col_ops is a column segment: how a sealed one is promoted and how segments are merged.
+ *
+ * Intentional differences from the BM25 maintenance (bm25/maint.c), kept so the behaviour of sift_col stays what it was:
+ * - a step holds the maintenance lock exclusively, not in RowExclusiveLock with claims on its segments: one step of the index at a time;
+ * - a step is not run in a subtransaction: an ERROR goes on to the caller (a worker records it, sift_maint_worker_failed, for the backoff of the shared
+ *   flow and sift.workers; the other callers see it) and there is no segment another step could have claimed (busy stays 0);
+ * - the policy has no goals: background, VACUUM and explicit merges pick alike; VACUUM merges until the policy asks for none or the rewrite limit is reached;
+ * - the worker runs in one transaction until nothing is left to do; VACUUM merges to a fixed point only up to sift.vacuum_rewrite_limit;
+ * - nothing starts a rewrite of the index (maint_rewrite_due, maint_pick_rewrite): sift.col_maintain and the merge after a parallel build are the explicit calls, and REINDEX the user's choice.
+ */
+#define MERGE_MAX_FANIN			64
+extern int maint_merge_workers;
+extern bool maint_after_build;
+extern const SiftMaintOps maint_col_ops;
+struct SiftScopeFill;
+extern void	maint_vacuum_log(IndexVacuumInfo *info);
+typedef struct DvSettle DvSettle;
+extern DvSettle *sift_col_dv_settle_begin(Relation index);
+extern bool sift_col_dv_settled(DvSettle *st, const SiftTomb *slots, uint32 n);
+extern uint32 sift_col_dv_record_keys(DvSettle *st, const SiftTomb *slots, uint32 n, SiftKey **keys);
+extern void sift_col_dv_settle_end(DvSettle *st);
+/* Clears the rows of the records that are, and returns how many it cleared; the maintenance lock is held, and a standby has been told of the newest transaction */
+extern uint64 sift_col_dv_fold(Relation index, SiftTombLog *log, TransactionId horizon);
+extern void	maint_bulkdelete_tomb(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
 #endif	/* SIFT_COL_F1_STORE_OPS_H */

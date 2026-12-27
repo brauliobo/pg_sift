@@ -2,7 +2,7 @@
  * host_pg/col_pg_prim.c - Shared thin PostgreSQL C-API leaf primitives for col & f1 Rust modules.
  */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_pg.h"
+#include "host_pg/col_f1_rs.h"
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
 #include "core/f1/store/store.h"

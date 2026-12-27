@@ -21,17 +21,12 @@
  */
 #ifndef SIFT_MAINT_PACER_H
 #define SIFT_MAINT_PACER_H
-
 #include "postgres.h"
-
 #include "utils/backend_status.h"
-
 #include "datatype/timestamp.h"
 #include "storage/bufmgr.h"
 #include "utils/timestamp.h"
-
 struct SiftWriteTarget;
-
 typedef enum SiftPacerTier
 {
 	SIFT_TIER_P0,
@@ -40,7 +35,6 @@ typedef enum SiftPacerTier
 	SIFT_TIER_P3,
 	SIFT_TIERS
 } SiftPacerTier;
-
 typedef enum SiftPacerMode
 {
 	SIFT_PACE_FULL,
@@ -48,8 +42,6 @@ typedef enum SiftPacerMode
 	SIFT_PACE_THROTTLED,
 	SIFT_PACE_DEFERRED
 } SiftPacerMode;
-
-/* What the law is told */
 typedef struct SiftPaceLoad
 {
 	uint32		active_oltp;	/* client backends that run a statement now */
@@ -58,24 +50,18 @@ typedef struct SiftPaceLoad
 	uint64		lat_base_us;	/* slow average */
 	uint32		lock_yields;	/* locks a step gave way for since the last look */
 } SiftPaceLoad;
-
 typedef struct SiftPaceDecision
 {
 	SiftPacerMode mode;
 	int			share_pm;		/* how far into its regime the load is, 0..1000 */
 } SiftPaceDecision;
-
 extern SiftPaceDecision sift_pacer_decide(const SiftPaceLoad *load);
-
-/* The sleep, in ms per 16 pages, of a step of tier under d; at least base_delay_ms (sift.maintenance_cost_delay) outside P0; -1: a step of this tier does not start under d */
 extern int	sift_pacer_delay_ms(const SiftPaceDecision *d, SiftPacerTier tier, int base_delay_ms);
-
 /*
  * The foreground of the engines feeds the averages with one operation in 16 of each backend, the first one always: a pooled session of a few statements reports too. The clock is read only for
  * the operations that count: if (sift_pacer_fg_sample_begin(&t0)) { ...the operation...; sift_pacer_record_foreground(GetCurrentTimestamp() - t0); }
  */
 extern uint32 sift_pacer_fg_ops;
-
 static inline bool
 sift_pacer_fg_sample_begin(TimestampTz *t0)
 {
@@ -84,27 +70,13 @@ sift_pacer_fg_sample_begin(TimestampTz *t0)
 	*t0 = GetCurrentTimestamp();
 	return true;
 }
-
-/* An operation of the foreground took usecs: feeds both averages and marks the foreground as seen now */
 extern void sift_pacer_record_foreground(int64 usecs);
-
-/* Foreground write bytes on rel: feeds per-table adaptive maintenance WAL budgets */
 extern void sift_pacer_note_rel_write(Oid rel, uint64 bytes);
-
-/* A request of db for a worker of tier found none free at now */
 extern void sift_pacer_note_starved(SiftPacerTier tier, Oid db, TimestampTz now);
-/* Clear a stale starvation mark once no queued work of tier remains */
 extern void sift_pacer_clear_starved(SiftPacerTier tier, Oid db, TimestampTz now);
-
-/* Does a worker of tier give way at now to a request of a higher tier that found no worker free (within the last sift.maintenance_naptime): a request of db, or of any database for InvalidOid? */
 extern bool sift_pacer_should_yield(SiftPacerTier tier, Oid db, TimestampTz now);
-
-/* May a step of this tier on rel start now? Read only: a probe of the launcher or the picker never takes the cold pass of a throttled spell */
 extern bool sift_pacer_cold_ready(Oid db, SiftPacerTier tier, Oid rel);
-
-/* The writes of the steps of this worker are paced as its tier says and keep to sift.maintenance_wal_rate; a process that is no paced worker is left alone */
 extern void sift_wt_pace_worker(struct SiftWriteTarget *wt);
-
 typedef struct SiftBackendActivity
 {
 	BackendType type;
@@ -113,26 +85,18 @@ typedef struct SiftBackendActivity
 	int pid;
 	TimestampTz activity_at;
 } SiftBackendActivity;
-
-/* What a maintenance worker last saw (sift_internal.maint_pacer): the running backends it counted, the mode it decided and the delay of a P1 step under it; FULL, 0 and 0 before the first look */
 typedef struct SiftPacerSnapshot
 {
 	uint32		active_oltp;
 	SiftPacerMode mode;
 	int			delay_ms;
 } SiftPacerSnapshot;
-
 extern void sift_pacer_snapshot(SiftPacerSnapshot *out);
-
-/* The ring a paced worker reads and writes through, NULL for any other process */
 extern PGDLLIMPORT BufferAccessStrategy sift_maint_ring;
 extern void sift_maint_ring_open(void);
-
 #ifdef SIFT_TESTING
-/* The telemetry as the tests read and reset it; a reset also starts the feed of this backend over, so that what a test runs after it is recorded */
 extern void sift_pacer_test_state(uint64 *ewma_us, uint64 *base_us);
 extern void sift_pacer_test_note_foreground(int64 usecs);
 extern void sift_pacer_test_reset(void);
 #endif
-
 #endif							/* SIFT_MAINT_PACER_H */

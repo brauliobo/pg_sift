@@ -7,14 +7,10 @@
  */
 #ifndef SIFT_VISIBILITY_H
 #define SIFT_VISIBILITY_H
-
 #include "core/host.h"
-
 #include "core/sift.h"
-
 /* The next block a stream is to read, InvalidBlockNumber at its end */
 typedef BlockNumber (*SiftVisNext) (void *arg);
-
 typedef struct SiftVis
 {
 	Relation	heap;
@@ -42,7 +38,6 @@ typedef struct SiftVis
 	int64		heap_checks;	/* EXPLAIN counters */
 	int64		heap_pages;
 } SiftVis;
-
 /* Blocks of the table in TID space (the relation size for a heap, the virtual blocks of a sift_table) */
 extern BlockNumber sift_vis_nblocks(Relation heap);
 /*
@@ -52,24 +47,9 @@ extern BlockNumber sift_vis_nblocks(Relation heap);
  */
 extern void sift_vis_count(Relation heap, BlockNumber nblocks, BlockNumber *visible, BlockNumber *clean);
 extern void sift_vis_scope(bool on);
-/*
- * index and dir_version are the index the scan reads and the version of the directory it read before it read any liveness bit (the plan's);
- * a caller that reads no liveness from an index (rows it takes from the heap pages themselves, or heap checks only) passes NULL and 0, and so does a column
- * scan, which asks the directory a finer question after the map (segments_current: is every segment it opened still there), so that a promotion,
- * which adds a segment, does not void the map for the rest of the scan.
- * A page is all-visible once a VACUUM has removed the index entries of its dead tuples, which clears liveness bits and then bumps the
- * directory version (sift_ambulkdelete): the liveness a scan read before that does not show the removals the map reflects.
- */
 extern void sift_vis_begin(SiftVis *v, Relation heap, Snapshot snapshot, Relation index, uint32 dir_version);
 extern void sift_vis_end(SiftVis *v);
-/* releases the pins a check keeps (the visibility map page, the directory page, the heap page of a fetch); the next check takes them again */
-
-/*
- * 256-bit mask of all-visible pages of an SB (all zero when !use_vm). The directory version is read after the map: once the directory has
- * changed since the scan read it, no page is all-visible, so the heap decides every candidate. A page past the heap the scan began with is never all-visible.
- */
 extern void sift_vis_sb_mask(SiftVis *v, uint32 sb, uint64 *pagemask);
-
 #ifdef SIFT_TESTING
 /* sift.test_vis_pause = N: the Nth mask of a scan waits for advisory lock (0x51F7, 1) before it reads the map; sift.test_vis_jitter_us sleeps up to that long */
 extern PGDLLIMPORT int sift_test_vis_pause;
@@ -112,11 +92,6 @@ extern void sift_test_hold(int64 key);
 #define SIFT_TEST_MUTANT(kind, action) ((void) 0)
 #define SIFT_TEST_GATE_INVAL(flag, key) ((void) 0)
 #endif
-
-/*
- * Keeps only the offsets whose tuple (following its HOT chain) is visible
- * under the snapshot; reads the heap page once. Returns the remaining count.
- */
 extern int	sift_vis_filter_page(SiftVis *v, BlockNumber blk, uint64 *offmask);
 /*
  * Reads the heap pages that sift_vis_filter_page is about to be asked for through a read stream (combined, ahead of the filter): next gives the blocks in the order
@@ -126,13 +101,7 @@ extern int	sift_vis_filter_page(SiftVis *v, BlockNumber blk, uint64 *offmask);
  */
 extern void sift_vis_stream_begin(SiftVis *v, SiftVisNext next, void *arg, bool whole);
 extern void sift_vis_stream_end(SiftVis *v);
-/* The offset loop of a page filter: test says whether the tuple at tid is visible (the heap checks its HOT chain, a sift_table its row version) */
 typedef bool (*SiftTidTest) (void *arg, ItemPointer tid);
-
-/* Clears the bits of offmask (bit i: offset i + 1 of blk, SIFT_OFFMASK_WORDS words of 64) whose tid test rejects; returns the bits left */
 extern int	sift_vis_filter_mask(BlockNumber blk, uint64 *offmask, SiftTidTest test, void *arg);
-
-/* Fetches the visible version of tid into slot (tid becomes that version's, it differs along a HOT chain); false if none */
 extern bool sift_vis_fetch(SiftVis *v, ItemPointer tid, TupleTableSlot *slot);
-
 #endif							/* SIFT_VISIBILITY_H */

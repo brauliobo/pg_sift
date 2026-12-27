@@ -11,7 +11,7 @@
 #include <stdlib.h>
 
 #include "core/host.h"
-#include "agg/hybrid/hybrid.h"
+#include "agg/ext.h"
 
 #define N			20000
 #define PER_PAGE	8

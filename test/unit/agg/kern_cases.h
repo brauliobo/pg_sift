@@ -7,7 +7,7 @@
 #ifndef SIFT_AGGKERN_CASES_H
 #define SIFT_AGGKERN_CASES_H
 
-#include "agg/kern/int.h"
+#include "test/unit/agg/kern_int.h"
 
 typedef struct Ak6cRng
 {

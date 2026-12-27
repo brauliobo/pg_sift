@@ -7,10 +7,32 @@
 #include "postgres.h"
 
 #include "col/granule/filter.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
+
+
+#define SIFT_EXC_PAYLOAD_PADDED(h)	(((uint64) (h)->payload_bytes + 7) & ~(uint64) 7)
+
+#define SIFT_EXC_BLOCK_LEN(h)	(((h)->flags & SIFT_EXC_KINDS_PACKED) ? sizeof(SiftExcHeader) + SIFT_EXC_PAYLOAD_PADDED(h) : \
+								 sizeof(SiftExcHeader) + SIFT_EXC_MASK_BYTES(h) + ((uint64) (h)->n_entries + 1) * 8 + SIFT_EXC_PAYLOAD_PADDED(h))
+
+static inline uint32
+sift_granule_tid_end(const char *rec)
+{
+	const SiftChunkRef *tid = &((const SiftGranuleHeader *) rec)->chunks[SIFT_COL_TID_IDX];
+
+	return tid->off + tid->len;
+}
+
+static inline bool
+sift_granule_tid_ends_at(const char *rec, uint32 hdrlen, uint32 end)
+{
+	const SiftChunkRef *tid = &((const SiftGranuleHeader *) rec)->chunks[SIFT_COL_TID_IDX];
+
+	return tid->off >= hdrlen && tid->off % 8 == 0 && (uint64) tid->off + tid->len == end;
+}
 
 #define GRANULES	6
 

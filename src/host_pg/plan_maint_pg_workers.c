@@ -41,11 +41,23 @@
 #include "core/maint/ffi.h"
 #include "core/maint/int.h"
 #include "core/pg.h"
-#include "core/quarantine/ffi.h"
+#include "core/maint/maint.h"
 #include "core/sql/inspect_ops.h"
 #include "core/test_phase.h"
 #include "core/visibility/visibility.h"
 #include "host_pg/ffi_pg.h"
+
+static inline void
+sift_maint_rss_init(SiftMaintShmem *m)
+{
+	pg_atomic_init_u64(&m->rss.checks, 0);
+	pg_atomic_init_u64(&m->rss.trim_count, 0);
+	pg_atomic_init_u64(&m->rss.released_bytes, 0);
+	pg_atomic_init_u64(&m->rss.peak_rss_bytes, 0);
+	pg_atomic_init_u64(&m->rss.last_rss_before, 0);
+	pg_atomic_init_u64(&m->rss.last_rss_after, 0);
+	pg_atomic_init_u64(&m->rss.last_budget_bytes, 0);
+}
 
 #define MAINT_MAGIC 0x53464D51
 
@@ -280,7 +292,8 @@ static void recover_err(MemoryContext cx) {
 	RESUME_INTERRUPTS();
 }
 
-#include "host_pg/typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
 SiftStatus sift_pg_maint_is_index(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((const SiftMaintOps *) p_0)->is_index(p_1)); }
 SiftStatus sift_pg_maint_store_immutable_extents(void *p_0, void *p_1, int64 *i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_store_immutable_extents(p_0, p_1, (int *) i_1)); }
 SiftStatus sift_pg_maint_promote_next(void *p_0, void *p_1, uint64 *u_0, uint64 *u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) ((const SiftMaintOps *) p_0)->promote_next(p_1, (*u_0) != 0, u_1)); }

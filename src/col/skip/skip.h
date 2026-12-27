@@ -19,17 +19,13 @@
  */
 #ifndef SIFT_SKIP_INDEX_H
 #define SIFT_SKIP_INDEX_H
-
 #include "col/f2/portable.h"
 #include "core/host.h"
-
 #include "col/ffi.h"
 #include "col/granule/granule.h"
 #include "col/f2/part/format.h"
-
 #define SIFT_SKIP_MAGIC			0x534B5032U		/* "SKP2" */
 #define SIFT_SKIP_VERSION		1
-
 typedef enum SiftSkipKind
 {
 	SIFT_SKIP_DICT_BITSET = 1,
@@ -38,17 +34,13 @@ typedef enum SiftSkipKind
 	SIFT_SKIP_BLOOM_SB = 4,
 	SIFT_SKIP_TRIGRAM_SB = 5
 } SiftSkipKind;
-
 #define SIFT_SKIP_NKINDS		5
-/* The SIFT_SKIP_DECL_* kind of the item of a valid skip_index at *pp, after its column name (0 when it has none), and *pp past the item */
 extern uint8 sift_skip_decl_take(const char **pp);
 #define SIFT_SKIP_FILTER_MIN_ROWS	2048
 #define SIFT_SKIP_MAX_OFF		PG_UINT32_MAX
-
 #define SIFT_SKIP_GRAN_PRESENT	0
 #define SIFT_SKIP_GRAN_EMPTY	1	/* every row of the granule is null in the column: no value can match */
 #define SIFT_SKIP_GRAN_NONE		2	/* nothing is kept for the granule in this entry */
-
 typedef struct SiftSkipIndexHeader
 {
 	uint32		magic;
@@ -58,9 +50,7 @@ typedef struct SiftSkipIndexHeader
 	uint32		ngranules;
 	uint32		reserved[4];
 } SiftSkipIndexHeader;
-
 StaticAssertDecl(sizeof(SiftSkipIndexHeader) == 32, "SiftSkipIndexHeader must be 32 bytes");
-
 typedef struct SiftSkipColDesc
 {
 	uint16		col;
@@ -71,37 +61,21 @@ typedef struct SiftSkipColDesc
 	uint32		meta_off;		/* from the start of the section: ngranules + 1 payload offsets, then a flag for each granule */
 	uint32		data_off;
 } SiftSkipColDesc;
-
 StaticAssertDecl(sizeof(SiftSkipColDesc) == 16, "SiftSkipColDesc must be 16 bytes");
-
-/* Writes the section of the rows of a part into out; false when no column has a summary (nothing is written). granule_bytes: the bytes of the granules, which bound the filters */
 extern bool sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out);
-
-/* The section of the parts joined as they are (their granules in the order given): the payloads copied, an entry that a part lacks flagged for its granules; false when no part has the section */
 extern bool sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *aux, SiftPartBuf *out);
-
 typedef enum SiftSkipVerdict
 {
 	SIFT_SKIP_PRUNE,			/* no row of the granule passes the predicate */
 	SIFT_SKIP_MAY_MATCH,
 	SIFT_SKIP_ALL_MATCH			/* every row of the granule passes it (it holds no null): the predicate is not tested */
 } SiftSkipVerdict;
-
-/* The skipping indexes of an opened part, read as a scan needs them */
 typedef struct SiftSkipReader SiftSkipReader;
-
-/* NULL when the part has no skipping index */
 extern SiftSkipReader *sift_skip_open(Relation rel, const SiftPart *part);
-
-/* Validates the header, descriptors, per-granule flags/offsets, and bounds of SEC_SKIP_INDEX */
 extern void sift_skip_check(Relation rel, const SiftPart *part);
-
-/* A predicate of a leaf made executable against the entries of the part: NULL when no entry of the leaf can tell it anything. dict: the dictionary of the leaf of the part, or NULL */
 typedef struct SiftSkipQuery SiftSkipQuery;
 struct SiftPredSet;
 struct SiftDictPredCache;
 extern SiftSkipQuery *sift_skip_query(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const struct SiftDictPredCache *dict, struct SiftPredSet *ps);
-
 extern SiftSkipVerdict sift_skip_probe(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls);
-
 #endif							/* SIFT_SKIP_INDEX_H */

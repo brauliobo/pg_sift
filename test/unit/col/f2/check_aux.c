@@ -12,7 +12,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/granule/part/int.h"
+#include "col/granule/filter.h"
 #include "col/f2/ffi.h"
 #include "col/f2/part/ffi.h"
 #include "col/f2/meta.h"
@@ -21,11 +21,18 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/hll.h"
-#include "col/kll.h"
+#include "col/col.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/preagg/storage.h"
 #include "col/f2/portable.h"
 #include "col/granule/granule.h"
+
+static inline bool
+sift_range_within(uint64_t off, uint64_t len, uint64_t total)
+{
+	return off <= total && len <= total - off;
+}
+
 
 static SiftGranuleDesc dir[2] = {{.nrows = 3,.data_len = 100}, {.nrows = 2,.data_len = 100,.flags = SIFT_GDESC_ALL_FROZEN}};
 static const SiftKeySpec km_spec = {.ncols = 1,.key_bytes = 16,.cols = {{.kind = SIFT_KK_INT8}}};

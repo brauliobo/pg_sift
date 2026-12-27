@@ -28,7 +28,6 @@
 #include "agg/expr/pg.h"
 #include "agg/fuse/ffi.h"
 #include "agg/group/ffi.h"
-#include "agg/hybrid/hybrid.h"
 #include "agg/qual/bqual.h"
 #include "agg/qual/ffi.h"
 #include "agg/scope/ffi.h"
@@ -37,6 +36,7 @@
 #include "agg/unnest/cells_two.h"
 #include "agg/planning.h"
 #include "agg/ext.h"
+#include "agg/hybrid/hybrid.h"
 #include "agg/win/ffi.h"
 #include "col/am/ffi.h"
 #include "col/f1/ffi.h"
@@ -45,11 +45,33 @@
 #include "col/f1/store_ops.h"
 #include "col/ffi.h"
 #include "core/ffi.h"
-#include "core/filter.h"
+#include "core/sift.h"
 #include "core/scan_types.h"
 #include "core/store/ops.h"
 #include "core/tidbridge.h"
+#include "table/ffi.h"
 #include "table/f1/ffi.h"
+
+static inline bool
+sift_conn_stamp_inserted_since(const SiftConnStamp *st, uint32 horizon_now, uint64 *since)
+{
+	if (!(st->reserved & SIFT_CONN_STAMP_HORIZON))
+		return false;
+	*since = (horizon_now - (st->reserved >> SIFT_CONN_STAMP_HORIZON_SHIFT)) & SIFT_CONN_STAMP_HORIZON_MASK;
+	return true;
+}
+
+static inline const char *
+sift_srcdict_str(const SiftSrcDict *d, uint32 c, uint32 *len, char *buf)
+{
+	if (likely(d->off != NULL))
+	{
+		*len = d->off[c + 1] - d->off[c];
+		return d->bytes + d->off[c];
+	}
+	return d->get(d->gctx, c, len, buf);
+}
+
 extern Datum sift_rs_f1a2_col_index_choices(PG_FUNCTION_ARGS);
 extern Datum sift_rs_f1a2_help(PG_FUNCTION_ARGS);
 extern Datum sift_rs_f1a2_col_unit_aggs_sql(PG_FUNCTION_ARGS);

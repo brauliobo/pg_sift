@@ -18,9 +18,10 @@
 #include "utils/partcache.h"
 #include "utils/timestamp.h"
 #include "agg/ffi.h"
-#include "bm25/merge/merge.h"
+#include "bm25/segment/segment.h"
+#include "bm25/runs.h"
 #include "col/am/ffi.h"
-#include "col/f1/maint/int.h"
+#include "col/f1/store_ops.h"
 #include "col/f1/ffi.h"
 #include "col/ffi.h"
 #include "core/bounds.h"
@@ -31,6 +32,13 @@
 #include "core/shm/ffi.h"
 #include "core/ffi.h"
 #include "core/test_phase.h"
+
+static inline MemoryContext
+maint_segment_cx(void)
+{
+	return sift_mem_allocset_create(CurrentMemoryContext, "sift_col maintenance segment");
+}
+
 #ifdef SIFT_TESTING
 bool		sift_test_no_track = false, sift_test_no_chain_root = false;
 int			sift_test_col_track_gate = 0, sift_test_col_track_decided_gate = 0;

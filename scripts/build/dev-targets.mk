@@ -40,6 +40,6 @@ isa-check: all
 limits:
 	scripts/gen/limits.sh
 
-# Rebuilds src/agg/vk/spv.h from the shaders of src/agg/vk/shaders (needs glslc); commit the result.
+# Rebuilds src/agg/vk/vk.h from the shaders of src/agg/vk/shaders (needs glslc); commit the result.
 gpu-shaders:
 	scripts/gen/aggvk-spv.sh

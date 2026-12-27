@@ -37,7 +37,6 @@
 #include "agg/fuse/ffi.h"
 #include "agg/group/ffi.h"
 #include "agg/join/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/gen/gen.h"
 #include "agg/plan/ffi.h"
 #include "agg/qual/ffi.h"
@@ -50,7 +49,28 @@
 #include "col/hll.h"
 #include "core/maint/pacer.h"
 #include "core/shm/ffi.h"
-#include "host_pg/plan_bridge.h"
+#include "host_pg/agg_exec_pg_group.h"
+
+static inline void
+sift_agg_spec_free(SiftAggSpec *spec)
+{
+	if (spec == NULL)
+		return;
+	if (spec->ext != NULL)
+		pfree(spec->ext);
+	if (spec->route != NULL)
+		sift_agg_scope_route_free(spec->route);
+	pfree(spec);
+}
+
+static inline Node *sift_vn_rewrite_aggs(Node *expr) { return sift_vn_rewrite_aggs_opts(expr, true); }
+
+static inline List *
+sift_agg_arg_list(Expr *expr)
+{
+	return list_make1(makeTargetEntry(expr, 1, NULL, false));
+}
+
 
 extern SiftStatus sift_ca_plan(bool *flag0, bool *flag1, bool *flag2, bool *flag3, void **arg0, void **arg1,
 							   void **arg2, void **arg3, void **arg4, void **arg5, void **arg6, void **arg7,

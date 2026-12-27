@@ -14,8 +14,15 @@
 #include "core/runtime.h"
 #include "core/scan_types.h"
 #include "core/ffi.h"
-#include "core/quarantine/ffi.h"
+#include "core/maint/maint.h"
 #include "core/shm/ffi.h"
+
+static inline uint64
+sift_journal_attr(AttrNumber att)
+{
+	return att > 0 && att <= 64 ? UINT64_C(1) << (att - 1) : UINT64_MAX;
+}
+
 
 #define SIFT_KJ_SHM_NAME "sift_kj_summary_1"
 

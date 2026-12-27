@@ -1,18 +1,8 @@
-/*
- * col/shred/shred.h - shreds a JSON document into typed columns for declared paths (docs/COL-SHRED.md).
- *
- * Portable (src/portable-col.list): the document arrives as events (sift_shred_key / enter / leave / scalars), so any JSON
- * source can drive it; src/col/shred/pg.c drives it from a JsonbContainer. The output is a SiftShredDoc of typed arrays
- * with Dremel / DuckDB LIST semantics: per column one slot per element of its group, per group the element ranges of
- * every parent element.
- */
 #ifndef SIFT_SHRED_H
 #define SIFT_SHRED_H
-
 #include "core/sift.h"
 #include "col/col.h"
 #include "core/cpu.h"
-
 #define SIFT_SHRED_MAX_SPEC_BYTES	(64 * 1024)
 #define SIFT_SHRED_MAX_COLS			SIFT_F2_MAX_COLS
 #define SIFT_SHRED_MAX_GROUPS		256
@@ -23,7 +13,6 @@
 #define SIFT_SHRED_DEFAULT_KEYS		65536
 #define SIFT_SHRED_MAX_KEY_BYTES	255
 #define SIFT_SHRED_NO_KEY			PG_UINT32_MAX
-
 typedef enum SiftShredType
 {
 	SIFT_SHRED_BOOL,
@@ -35,8 +24,6 @@ typedef enum SiftShredType
 	SIFT_SHRED_TEXT,
 	SIFT_SHRED_ASTEXT			/* the text `->>` gives for any scalar: a string as it is, a number as numeric_out prints it, true / false */
 } SiftShredType;
-
-/* State of a slot or of a list; the values index SiftShredCounts */
 typedef enum SiftShredState
 {
 	SIFT_SHRED_ABSENT = 0,		/* the path is missing (or a scalar / null is on the way) */
@@ -44,14 +31,12 @@ typedef enum SiftShredState
 	SIFT_SHRED_VALUE = 2,		/* a typed value (lists: an array / object, possibly empty) */
 	SIFT_SHRED_OVERFLOW = 3		/* exists but not representable: the heap has to be asked */
 } SiftShredState;
-
 typedef enum SiftShredGroupKind
 {
 	SIFT_SHRED_ROOT,
 	SIFT_SHRED_LIST,			/* key[] */
 	SIFT_SHRED_MAP				/* key.* */
 } SiftShredGroupKind;
-
 typedef struct SiftShredColDef
 {
 	const char *name;			/* canonical flat path: items[].category */
@@ -60,7 +45,6 @@ typedef struct SiftShredColDef
 	uint32		maxlen;			/* text: bytes allowed */
 	bool		explicit_len;	/* text(N) was written */
 } SiftShredColDef;
-
 typedef struct SiftShredGroupDef
 {
 	const char *name;			/* "" for the root, else the path of the list: items[], metrics.* */
@@ -71,9 +55,7 @@ typedef struct SiftShredGroupDef
 	int			nchildren;
 	int		   *children;		/* groups whose parent this is */
 } SiftShredGroupDef;
-
 typedef struct SiftShredNode SiftShredNode;
-
 typedef struct SiftShredSpec
 {
 	int			ncols;
@@ -84,11 +66,8 @@ typedef struct SiftShredSpec
 	uint64		fingerprint;	/* sift_term_hash64 of canonical */
 	SiftShredNode *root;
 } SiftShredSpec;
-
-/* Parses and validates; raises ERRCODE_SYNTAX_ERROR (with the 1-based position), INVALID_PARAMETER_VALUE or PROGRAM_LIMIT_EXCEEDED. */
 extern SiftShredSpec *sift_shred_spec_parse(const char *text);
 extern const char *sift_shred_spec_deparse(const SiftShredSpec *spec);
-
 typedef union SiftShredVal
 {
 	int64		i;				/* bool, int2, int4, int8 */
@@ -99,7 +78,6 @@ typedef union SiftShredVal
 		uint32		len;
 	}			s;
 } SiftShredVal;
-
 typedef struct SiftShredCol
 {
 	uint8	   *state;			/* [group n] SiftShredState */
@@ -107,7 +85,6 @@ typedef struct SiftShredCol
 	uint8	   *tag;			/* [group n] SIFT_COLTAG_*: the JSON type of the value of an OVERFLOW slot (0: not known), SIFT_COLTAG_JNULL for a NULL slot that is a JSON null, the type of the value of an ASTEXT slot that is a number or a boolean; else 0 */
 	uint32		ovf;			/* SIFT_SHRED_OVF_* seen in this document, also by lists below that overflowed */
 } SiftShredCol;
-
 typedef struct SiftShredGroup
 {
 	uint32		n;				/* elements in this document (root: 1) */
@@ -119,8 +96,6 @@ typedef struct SiftShredGroup
 	uint32		cap;			/* slots allocated for n (columns, keyid) */
 	uint32		pcap;			/* slots allocated for pn (end, lstate, ltag) */
 } SiftShredGroup;
-
-/* The value an OVERFLOW slot stood for, kept as the driver serialises it (SiftShred.pay_fn): key is the column of a leaf, -(1 + group) for a list or map, slot its element (for a list: of the parent) */
 typedef struct SiftShredPay
 {
 	int32		key;
@@ -131,7 +106,6 @@ typedef struct SiftShredPay
 	uint32		hslot;			/* where pay_ht holds it, while the document has one */
 	const char *ptr;			/* standalone buffer for large payloads in sh->mcxt (NULL when in paytext) */
 } SiftShredPay;
-
 typedef struct SiftShredDoc
 {
 	SiftShredCol *col;			/* [spec->ncols] */
@@ -150,21 +124,18 @@ typedef struct SiftShredDoc
 	uint32		paytextcap;
 	uint64		pay_own_bytes;	/* sum of standalone ptr lengths kept in sh->mcxt */
 } SiftShredDoc;
-
 typedef struct SiftShredLimits
 {
 	uint32		max_elems;		/* list / map elements per document */
 	uint32		max_bytes;		/* text bytes per document */
 	uint32		max_keys;		/* distinct wildcard keys of the dictionary */
 } SiftShredLimits;
-
 typedef enum SiftShredKey
 {
 	SIFT_SHRED_SKIP,			/* not declared: ignore the value */
 	SIFT_SHRED_TAKE,			/* deliver the value */
 	SIFT_SHRED_STOP				/* deliver the value, then the rest of the object is irrelevant */
 } SiftShredKey;
-
 typedef struct SiftShredFrame
 {
 	const SiftShredNode *node;
@@ -175,7 +146,6 @@ typedef struct SiftShredFrame
 	const void *ev;				/* the container this frame is, as the driver holds it */
 	uint8		evtag;
 } SiftShredFrame;
-
 typedef struct SiftShred
 {
 	const SiftShredSpec *spec;
@@ -194,63 +164,32 @@ typedef struct SiftShred
 	const void *ev;				/* the value the current event delivers, as the driver holds it (NULL: the driver keeps no payloads) */
 	const char *(*pay_fn) (const void *ev, uint32 *len);	/* the bytes of that value in a palloc'd buffer the shredder frees, called only for the slot it makes OVERFLOW */
 } SiftShred;
-
 extern SiftShred *sift_shred_create(const SiftShredSpec *spec, const SiftShredLimits *limits, bool cached);
 extern void sift_shred_reset_keys(SiftShred *sh);
 extern void sift_shred_free(SiftShred *sh);
-
 extern void sift_shred_begin(SiftShred *sh);
 extern SiftShredKey sift_shred_key(SiftShred *sh, const char *key, int len);
 extern bool sift_shred_enter(SiftShred *sh, bool is_array);
 extern void sift_shred_leave(SiftShred *sh);
 extern bool sift_shred_full(const SiftShred *sh);
-/* The keys the object being shredded declares, in jsonb order (none for a map): a driver whose objects are indexed looks them up
- * instead of walking every member, and then calls sift_shred_key for each one it found */
 extern int	sift_shred_object_keys(const SiftShred *sh);
 extern const char *sift_shred_object_key(const SiftShred *sh, int i, int *len);
 extern bool sift_shred_wants_number(const SiftShred *sh);
-
 extern void sift_shred_null(SiftShred *sh);
 extern void sift_shred_bool(SiftShred *sh, bool b);
 extern void sift_shred_string(SiftShred *sh, const char *s, int len);
 extern void sift_shred_number(SiftShred *sh, const char *text, int len);
 extern void sift_shred_finish(SiftShred *sh);
-
-/* parent[i] for the n elements of group g (n = doc->grp[g].n): the ordinal of the parent element each belongs to (sift_colk->expand_parents; parent has room for SIFT_COL_PAD bytes more) */
 extern void sift_shred_expand_parents(const SiftShredDoc *doc, int g, uint32 *parent);
-
-/* ---------- SIMD kernels ---------- */
-
-/*
- * Kept apart from the column and aggregation kernels: these work on the shredder's state bytes with no bit vector and no padding of
- * the value arrays, and the generic composition (sift_colk->range on the bytes, SiftAggKernels.minmax_* under its bitmap) is more than
- * 3 percent slower at the scalar level for every kernel and at AVX2 for state_bits, state_counts and minmax_f64
- */
 typedef struct SiftShredKernels
 {
-	/* counts[s] = number of bytes equal to s, s < 4; every byte of state is < 4 */
 	void		(*state_counts) (const uint8 *state, uint32 n, uint32 counts[4]);
-
-	/*
-	 * Bitmaps of a column for the engine: bit i of nulls is set unless state[i] is VALUE (absent, null and overflow are NULL of
-	 * the typed array), bit i of ovf if state[i] is OVERFLOW; ceil(n / 64) words each, the bits past n clear. The typed values of
-	 * a slot that is not VALUE are zero and carry no meaning: NULL is never a sentinel value.
-	 */
 	void		(*state_bits) (const uint8 *state, uint32 n, uint64 *nulls, uint64 *ovf);
-
-	/*
-	 * Minimum and maximum of val[i] over the i < n with state[i] == SIFT_SHRED_VALUE; false (outputs untouched) if there is
-	 * none. The doubles are never NaN and never -0.0 (the shredder guarantees it).
-	 */
 	bool		(*minmax_i64) (const uint8 *state, const int64 *val, uint32 n, int64 *min, int64 *max);
 	bool		(*minmax_f64) (const uint8 *state, const double *val, uint32 n, double *min, double *max);
-
 } SiftShredKernels;
-
 extern PGDLLIMPORT const SiftShredKernels *sift_shred_kern;
 extern const SiftShredKernels *sift_shred_kernels_for(SiftSimdLevel level);
 extern void sift_shred_init(void);		/* registers the dispatch rebind; called from _PG_init */
-
 extern const SiftShredKernels sift_shred_kernels_scalar;
-
 #endif							/* SIFT_SHRED_H */

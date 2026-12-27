@@ -1,6 +1,5 @@
 #ifndef SIFT_AGG_JOIN_SHAPE_H
 #define SIFT_AGG_JOIN_SHAPE_H
-
 #include "postgres.h"
 #include "nodes/pathnodes.h"
 #include "agg/ext.h"
@@ -8,7 +7,6 @@
 #include "nodes/primnodes.h"
 #include "agg/plan/ffi.h"
 #include "core/compat.h"
-
 typedef struct SiftAggJoinDim
 {
 	Relids		rels;
@@ -34,7 +32,6 @@ typedef struct SiftAggJoinDim
 	RestrictInfo *bound[2];		/* a lower and an upper bound of a column of the fact table by columns of the dimension, paired into its periods once every condition is placed (agg/join/period.h) */
 	RestrictInfo *range;		/* the range of it that holds a column of the fact table, which made it periods: a condition on its pairs once one of its ON clause is (agg/join/period.h) */
 } SiftAggJoinDim;
-
 typedef struct SiftAggJoinShape
 {
 	RelOptInfo *fact;
@@ -60,33 +57,11 @@ typedef struct SiftAggJoinShape
 	List	   *splits;			/* the EXISTS split by the constants of their CASE (SiftAggExistsSplit, agg/exists_plan.h) */
 	List	   *test_dims;		/* EXISTS with lookup dims beside an outer unnest (SiftAggExistsTestDim, agg/exists_plan.h) */
 } SiftAggJoinShape;
-
-static inline int
-sift_agg_join_nmain(const SiftAggJoinShape *sh)
-{
-	return (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
-}
-
-static inline int
-sift_agg_join_closing_dim(const SiftAggJoinShape *sh)
-{
-	const int	nmain = sift_agg_join_nmain(sh);
-
-	for (int i = nmain - 1; i >= 0; i--)
-		if (sh->dim[i].closing && sift_star_preserves_dim(sh->dim[i].mode))
-			return i;
-	return -1;
-}
-
 extern bool sift_agg_join_unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d);
-
-/* the part a relation has in the join: the fact table, the element, the index of its dimension, or none */
 extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);
-/* the part of the latest relation the columns of e are of; ROLE_NONE when it reads a column the join does not know, or none */
 extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
 extern bool sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe);
 extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
-
 static inline int
 sift_agg_join_type_code(JoinType jt)
 {
@@ -107,27 +82,6 @@ sift_agg_join_type_code(JoinType jt)
 		default: return (int) jt;
 	}
 }
-
-static inline bool
-sift_agg_join_keeps_side(JoinType jt, bool outer)
-{
-	return outer ? jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI : jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI;
-}
-
-static inline bool
-sift_agg_join_hash_outer_first(const HashPath *h)
-{
-	const JoinType jt = h->jpath.jointype;
-
-	return !sift_agg_join_keeps_side(jt, false) && !h->jpath.path.parallel_aware &&
-		(sift_agg_join_keeps_side(jt, true) || h->jpath.outerjoinpath->startup_cost < h->jpath.innerjoinpath->total_cost);
-}
-
-static inline bool
-sift_agg_join_merge_sorts_outer(const MergePath *m)
-{
-	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
-}
 typedef struct SiftAggGuardDim
 {
 	Relids		rels;
@@ -139,5 +93,4 @@ typedef struct SiftAggGuardDim
 } SiftAggGuardDim;
 /* Helpers for path_always_read_first and dim_guard: whole-input unwrapping, nested CustomPath detection, whether a PathTarget or Path subtree may raise, whether root has post-join raising/limit, and whether a SubqueryScanPath is self-blocking */
 extern Path *sift_agg_join_whole_input(Path *p);
-
 #endif	/* SIFT_AGG_JOIN_SHAPE_H */

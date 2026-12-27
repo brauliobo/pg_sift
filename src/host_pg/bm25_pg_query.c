@@ -3,7 +3,7 @@
  * SQL trampolines for BM25 Slice A Exec (cscan, keyed, fallback, funcs).
  */
 /* check-memory: allow-allocs arrays follow query key count (<= INDEX_MAX_KEYS) */
-#include "host_pg/bm25_pg_a_scan.h"
+#include "host_pg/bm25_pg_a.h"
 #include <math.h>
 #include "access/table.h"
 #include "catalog/index.h"
@@ -28,8 +28,8 @@
 #include "bm25/ffi.h"
 #include "core/pg.h"
 #include "core/ffi.h"
-#include "core/memtrack.h"
-#include "core/quarantine/ffi.h"
+#include "core/cachebudget.h"
+#include "core/maint/maint.h"
 #include "core/sql/inspect_ops.h"
 #include "table/ffi.h"
 

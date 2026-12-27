@@ -8,19 +8,13 @@
  */
 #ifndef SIFT_L0_SHARD_DIR_H
 #define SIFT_L0_SHARD_DIR_H
-
 #include "col/f2/l0/ffi.h"
 #include "col/f2/del/pend.h"
-
 #include "access/transam.h"
 #include "storage/bufpage.h"
-
 #define SIFT_L0_SHARD_ABS_MAX		SIFT_L0_GC_MAX_SHARDS
-
 #define SIFT_L0_FRESH_MAX			(SIFT_L0_SHARD_ABS_MAX + 4)	/* the pages a directory and its shard slabs take together, and the successor pages of a record */
-
 #define SIFT_L0_PAGE_DATA_OFFSET	SIFT_PAGE_DATA_OFFSET
-
 typedef struct SiftL0ShardDirData
 {
 	uint32		dir_magic;
@@ -35,19 +29,11 @@ typedef struct SiftL0ShardDirData
 	BlockNumber pd_tail[SIFT_L0_SHARD_ABS_MAX];
 	uint16		pd_pages[SIFT_L0_SHARD_ABS_MAX];
 } SiftL0ShardDirData;
-
 StaticAssertDecl(sizeof(SiftL0ShardDirData) == 152, "SiftL0ShardDirData is 152 bytes");
 StaticAssertDecl(sizeof(SiftL0SlabPageData) + sizeof(SiftL0ShardDirData) <= SIFT_PAGE_PAYLOAD,
 				 "SiftL0ShardDirData must fit on one SIFT_PT_L0_SLAB page");
-
 #define SIFT_L0_SL(pg)		((SiftL0SlabPageData *) ((char *) (pg) + SIFT_L0_PAGE_DATA_OFFSET))
 #define SIFT_L0_PD(pg)		((SiftPendDelPageData *) ((char *) (pg) + SIFT_L0_PAGE_DATA_OFFSET))
-static inline uint32
-sift_l0_shard_of(int procno, uint32 nshards)
-{
-	return (uint32) procno & (nshards - 1);
-}
-
 typedef struct SiftL0PageIO
 {
 	void	   *ctx;
@@ -61,8 +47,6 @@ typedef struct SiftL0PageIO
 	const char *(*read_lock) (void *ctx, BlockNumber blk, SiftPageType type);	/* SIFT_BUF_LOCK_SHARE */
 	void		(*read_unlock) (void *ctx, BlockNumber blk);
 } SiftL0PageIO;
-
-/* Cache line of one hot partition: where the writers go, so the fast path reads no directory page. Written under the stripes of the shards it changes */
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0ShardShm
 {
 	RelFileLocator locator;
@@ -77,23 +61,14 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0ShardShm
 	pg_atomic_uint32 heapref;		/* the shard slabs hold SiftL0HeapRef[] (SIFT_L0_DIR_HEAPREF), not batch records */
 	pg_atomic_uint32 active;		/* the backends that hold the entry (sift_l0_hot_find, sift_l0_hot_claim): it is given to no other partition meanwhile */
 } SiftL0ShardShm;
-
 StaticAssertDecl(sizeof(SiftL0ShardShm) == PG_CACHE_LINE_SIZE, "SiftL0ShardShm is one cache line");
-
 #define SIFT_L0_HOT_SLOTS			2048
-
-/*
- * The shared table of the hot partitions: a partition has its entry at the hash of its key or in the next SIFT_L0_HOT_PROBES - 1. An entry no backend holds goes to another partition, one
- * whose partition is cold first: the partition it leaves finds its directory in its anchor again and loads it into another entry (sift_l0_settle).
- */
 typedef struct SiftL0HotTable
 {
 	SiftShmLock claim_lock;
 	SiftL0ShardShm shm[SIFT_L0_HOT_SLOTS];
 } SiftL0HotTable;
-
 extern void sift_l0_hot_init(SiftL0HotTable *t, int tranche);
-
 /* page and the payload callbacks run under the shared page lock. after_page runs after unlocking. */
 typedef struct SiftL0ScanVisitor
 {
@@ -106,29 +81,19 @@ typedef struct SiftL0ScanVisitor
 	bool		(*stop) (void *ctx);
 	void	   *ctx;
 } SiftL0ScanVisitor;
-
-/* Reads the anchor (a directory or a cold single slab) and every chain it reaches; follow_draining adds the sealed directory a flush is still writing out */
 extern void sift_l0_scan(const SiftL0PageIO *io, BlockNumber anchor, const SiftL0ScanVisitor *v, bool follow_draining);
-
 typedef struct SiftL0Totals
 {
 	uint64		rows;
 	uint32		pages;
 	uint32		pd_pages;
 } SiftL0Totals;
-
 typedef void (*SiftL0AnchorFn) (void *ctx, BlockNumber new_anchor, SiftL0Totals totals);
-
 #ifndef SIFT_HREF_STANDALONE
-
 #include "col/f2/l0/href_fetch.h"
-
 /* Whether the lock of the partition is held by another backend now (a probe that takes it and lets it go when it is free) */
-
 /* Calls visit for every block a directory owns, its own, its slab and pending delete pages, and those of the directory it drains; ctx and the page as the scan has it share-locked */
 extern void sift_l0_dir_pages(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx);
-
-/* The flushes of the slabs of this backend, counted by a testing build only (l0/stats_test.c): a cond of SIFT_L0_NOTE_IF is not evaluated in a release build */
 typedef enum SiftL0Event
 {
 	SIFT_L0_EV_SLAB_FLUSH,		/* a slab or directory written out as a part */
@@ -138,7 +103,6 @@ typedef enum SiftL0Event
 	SIFT_L0_EV_STORM_DEFER,		/* a writer that found the hard-cap flush of a directory run by another and went on */
 	SIFT_L0_NEVENTS
 } SiftL0Event;
-
 #ifdef SIFT_TESTING
 extern int64 sift_l0_events[SIFT_L0_NEVENTS];
 #define SIFT_L0_NOTE_IF(cond, ev)	((cond) ? (void) sift_l0_events[ev]++ : (void) 0)
@@ -146,7 +110,5 @@ extern int64 sift_l0_events[SIFT_L0_NEVENTS];
 #define SIFT_L0_NOTE_IF(cond, ev)	((void) 0)
 #endif
 #define SIFT_L0_NOTE(ev)			SIFT_L0_NOTE_IF(true, ev)
-
 #endif							/* !SIFT_HREF_STANDALONE */
-
 #endif							/* SIFT_L0_SHARD_DIR_H */

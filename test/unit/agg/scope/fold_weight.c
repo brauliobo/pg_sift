@@ -18,6 +18,29 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+static inline bool
+sift_agg_kind_distinct(SiftAggKind kind)
+{
+	return kind == SAGG_COUNT_DISTINCT || kind == SAGG_SUM_DISTINCT || kind == SAGG_AVG_DISTINCT;
+}
+
+static inline int64
+acc_count(const SiftAggCall *a, const AggAcc *acc)
+{
+	if (a->kind == SAGG_COUNT_DISTINCT)
+		return (int64) acc->v0 + (acc->aux != 0);
+	return acc->n + acc->aux;
+}
+
+static inline SiftI128
+sift_i128_of_i64(int64 v)
+{
+	SiftI128	r = {(uint64) v, v < 0 ? -1 : 0};
+
+	return r;
+}
+
+
 bool		sift_agg_exact_float = false;
 int			work_mem = 4096;
 

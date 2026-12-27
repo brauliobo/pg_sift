@@ -5,7 +5,6 @@
 #include "host_pg/ffi_pg.h"
 #include "access/table.h"
 #include "funcapi.h"
-#include "col/f2/cube/stream.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/list_cube.h"
 #include "col/f2/derived/ffi.h"
@@ -296,7 +295,54 @@ f2a_remap_mmask(void *a, const int64 *ms, uint32 n, uint32 first, uint32 ng, boo
 		pos += chunk;
 	}
 }
-#include "host_pg/typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline const char *
+sift_scope_bytes_view(const SiftScopeSection *s, uint64 off, uint64 len, char **owned)
+{
+	sift_scope_bytes_check(s, off, len);
+	*owned = NULL;
+	if (s->p != NULL)
+		return s->p + off;
+	*owned = palloc(Max(len, 1));
+	sift_scope_bytes_read(s, off, len, *owned);
+	return *owned;
+}
+
+static inline const SiftScopePartMapEntry *
+sift_scope_part_at(const SiftScopeMeta *m, uint32 i, SiftScopePartMapEntry *out)
+{
+	sift_scope_index_check(i, m->hdr.nparts);
+	if (m->hdr.version == SIFT_SCOPE_META_VER_V3)
+	{
+		sift_v3_part_at(m, i, out);
+		return out;
+	}
+	if (m->parts != NULL)
+		return &m->parts[i];
+	sift_scope_bytes_read(&m->partmap, (uint64) i * sizeof(*out), sizeof(*out), out);
+	return out;
+}
+
+static inline Size
+sift_scope_l0_entry_bytes(bool untimed)
+{
+	return untimed ? offsetof(SiftScopeL0SliceEntry, time_min) : sizeof(SiftScopeL0SliceEntry);
+}
+
+static inline bool
+sift_pair_iter_next(SiftPairIter *it, SiftPairRun *out)
+{
+	return it->next(it->arg, out);
+}
+
+static inline bool
+sift_v3_key_is_part_local(const SiftScopeMeta *m, uint32 key_ord)
+{
+	return sift_scope_is_native_v3(m) && key_ord < m->hdr.nkeys &&
+		(sift_scope_root_at(m, key_ord, &(SiftScopeL2Root) {0})->flags & SIFT_L2_PART_LOCAL) != 0;
+}
+
 SiftStatus sift_pg_cube_scope_bytes_read(void *p_0, void *p_1, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_scope_bytes_read(p_0, u_0, u_1, p_1)); }
 SiftStatus sift_pg_cube_scope_bytes_view(void *p_0, void *p_1, void **p_2, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_2) = (void *) sift_scope_bytes_view(p_0, u_0, u_1, (char **) p_1)); }
 SiftStatus sift_pg_cube_scope_write(void *p_0, void *p_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_scope_write(p_0, p_1, u_0)); }

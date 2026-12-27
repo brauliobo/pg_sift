@@ -1,4 +1,11 @@
-#include "host_pg/f2_build_l0_pg/internal.h"
+#include "host_pg/f2_root_pg.h"
+
+static inline void
+sift_manifest_route_reset(SiftManifestRoute *route)
+{
+	route->entry.part_id = 0;
+}
+
 
 static bool bl_stage_cbs_reg, bl_layout_cbs_reg;
 static BlockNumber

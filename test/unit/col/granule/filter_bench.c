@@ -10,7 +10,6 @@
 #include <time.h>
 
 #include "col/ffi.h"
-#include "col/granule/cfilt/ffi.h"
 #include "col/granule/filter.h"
 #include "core/par/portable.h"
 #include "core/cpu.h"

@@ -1,24 +1,11 @@
-/*
- * agg/vec.h - the physical column types and the 2048-row batch of the aggregation engine.
- *
- * A column chunk decodes to a native array of one SiftVecType; a row set is a bitmap of uint64 words (bit i of word i / 64 =
- * row i, the bits >= len zero); validity is a bitmap too (bit set = not NULL), never a byte per row. The numeric (p, s) of a
- * column is a scaled integer: value * 10^s in int64 (p <= 18) or SiftI128 (p <= 38); a PostgreSQL Numeric is built once per
- * output group, never per input row.
- */
 #ifndef SIFT_AGG_VEC_H
 #define SIFT_AGG_VEC_H
-
 #include "core/host.h"
-
 #define SIFT_VEC_LEN		2048
 #define SIFT_VEC_WORDS		(SIFT_VEC_LEN / 64)
 #define SIFT_VEC_ALIGN		64
 #define SIFT_VEC_PAD		64
-/* a selection vector is written in groups of 8 indexes: its buffer has this many entries past SIFT_VEC_LEN */
 #define SIFT_SEL_SLACK		8
-
-/* The physical element type of a decoded chunk (the logical type of a leaf is col/col.h SiftColType) */
 typedef enum SiftVecType
 {
 	SVEC_BOOL,					/* uint8[n], 0 or 1 */
@@ -34,37 +21,26 @@ typedef enum SiftVecType
 	SVEC_DATUM,					/* Datum[n]: arbitrary PostgreSQL type fallback (typid/typlen/typbyval on SiftVec) */
 	SVEC_NUM256					/* SiftI256[n]: the scaled integer of a numeric product past 2^95 (agg/expr/pg.h); only the groups of SUM and AVG read it */
 } SiftVecType;
-
 typedef struct __attribute__((aligned(16))) SiftI128
 {
 	uint64		lo;
 	int64		hi;
 } SiftI128;
-
-/* a signed integer below 2^191 in two's complement, l[0] the low limb; l[3] only extends the sign of l[2] */
 typedef struct __attribute__((aligned(16))) SiftI256
 {
 	uint64		l[4];
 } SiftI256;
-
 typedef struct __attribute__((aligned(16))) SiftUuid16
 {
 	uint64		hi;				/* bytes 0..7, big endian: an unsigned compare of (hi, lo) is the uuid order */
 	uint64		lo;				/* bytes 8..15 */
 } SiftUuid16;
-
 typedef struct __attribute__((aligned(16))) SiftInterval16
 {
 	int64		time;
 	int32		day;
 	int32		month;
 } SiftInterval16;
-
-/*
- * The first four bytes of a string sit next to its length in the first 8 bytes, whatever its length: a string of at most 12 bytes is prefix[4] + tail[0..7],
- * zero padded, so two inline views are equal when both 64-bit halves are; a longer one keeps its first four bytes there and a pointer (a granule buffer in
- * memory) or an offset (a shared slab) in the second half, so that a different length or prefix is told without a dereference.
- */
 typedef struct __attribute__((aligned(16))) SiftStrView
 {
 	uint32		len;
@@ -76,17 +52,11 @@ typedef struct __attribute__((aligned(16))) SiftStrView
 		uint64		offset;
 	}			u;
 } SiftStrView;
-
 _Static_assert(sizeof(SiftI128) == 16, "SiftI128 is 16 bytes");
 _Static_assert(sizeof(SiftI256) == 32, "SiftI256 is 32 bytes");
 _Static_assert(sizeof(SiftUuid16) == 16, "SiftUuid16 is 16 bytes");
 _Static_assert(sizeof(SiftInterval16) == 16, "SiftInterval16 is 16 bytes");
 _Static_assert(sizeof(SiftStrView) == 16, "SiftStrView is 16 bytes");
-
-/*
- * One column of up to SIFT_VEC_LEN rows. dense: the active rows are [0, len) and sel is NULL; else they are sel[0..len-1], strictly increasing uint16.
- * all_valid: valid is NULL and no active row is NULL; else valid is SIFT_VEC_WORDS words (bit set = not NULL, bits >= the row count zero).
- */
 typedef struct SiftVec
 {
 	void	   *data;			/* SIFT_VEC_ALIGN aligned, SIFT_VEC_PAD readable bytes after the last element */
@@ -103,8 +73,6 @@ typedef struct SiftVec
 	int16		typlen;			/* SVEC_DATUM: pg_type.typlen */
 	bool		typbyval;		/* SVEC_DATUM: pg_type.typbyval */
 } SiftVec;
-
-/* Row r of a column of integers (SVEC_BOOL, SVEC_I32 or SVEC_I64) as an int64 */
 static inline int64
 sift_vec_int(const SiftVec *v, uint32 r)
 {
@@ -118,8 +86,6 @@ sift_vec_int(const SiftVec *v, uint32 r)
 			return ((const int64 *) v->data)[r];
 	}
 }
-
-/* The active rows of a batch of n_raw <= SIFT_VEC_LEN rows: the bitmap always, the selection vector once an operator asks for it */
 typedef struct SiftBatchSel
 {
 	uint64		mask[SIFT_VEC_WORDS] __attribute__((aligned(64)));
@@ -129,8 +95,6 @@ typedef struct SiftBatchSel
 	bool		all_active;
 	bool		has_sel;
 } SiftBatchSel;
-
-/* One exception of a granule, sorted by row_idx; the payload of entry i is payload_buf[entries[i].payload_off, entries[i + 1].payload_off) */
 typedef struct SiftVariantExcEntry
 {
 	uint16		row_idx;		/* in [0, 8191] */
@@ -138,10 +102,7 @@ typedef struct SiftVariantExcEntry
 	uint8		reserved;
 	uint32		payload_off;
 } SiftVariantExcEntry;
-
 _Static_assert(sizeof(SiftVariantExcEntry) == 8, "SiftVariantExcEntry is 8 bytes");
-
-/* The exceptions of one granule (NULL where there are none): the typed sub-column holds every other row */
 typedef struct SiftVariantExcStream
 {
 	uint16		n_entries;
@@ -151,7 +112,6 @@ typedef struct SiftVariantExcStream
 	const SiftVariantExcEntry *entries;	/* n_entries + 1, the last one only gives the end of the payload */
 	const uint8 *payload_buf;
 } SiftVariantExcStream;
-
 /*
  * The elements of the rows of an array column: the parent rows in blocks of 64, so that the element mask of a row mask is built from runs and the
  * parent of an element is never stored. block_elem_off has one entry past the last block.
@@ -164,5 +124,4 @@ typedef struct SiftArrayLayout
 	const uint32 *lengths;		/* [n_parents] */
 	const uint32 *offsets;		/* [n_parents + 1]: the prefix sums of lengths */
 } SiftArrayLayout;
-
 #endif							/* SIFT_AGG_VEC_H */

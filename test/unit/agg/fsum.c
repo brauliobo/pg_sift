@@ -10,6 +10,17 @@
 
 #include "agg/accumulator.h"
 
+static inline AggAcc
+fsum_of_double(double sum, int64 count)
+{
+	AggAcc		a = {.n = count};
+
+	if (count > 0)
+		fsum_put(&a, sum);
+	return a;
+}
+
+
 static AggAcc
 bins_of(const double *x, int n, SiftNanOp op)
 {

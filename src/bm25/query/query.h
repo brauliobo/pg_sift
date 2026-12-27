@@ -1,48 +1,10 @@
-/*
- * bm25/query/query.h - SiftQL parsing, analysis and document evaluation
- *
- *
- * Lifecycle: sift_query_parse() builds a raw tree (syntax only),
- * sift_query_analyze() runs leaves through the index analyzer (multi-token
- * words become phrases, empty leaves vanish, constants fold). All nodes are
- * allocated in CurrentMemoryContext. Syntax errors raise
- * ERRCODE_SYNTAX_ERROR with a 1-based character position; limits raise
- * ERRCODE_PROGRAM_LIMIT_EXCEEDED.
- *
- * Analyzed (normalized) trees: boosts live on positive leaves only (the
- * product of the boosts above them, 1 under NOT); AND/OR are flattened,
- * have >= 2 children, sorted canonically (positives first, NOTs last);
- * duplicate leaves merge by adding boosts, duplicate NOTs merge; x AND NOT x
- * folds to SQ_NOTHING. SQ_NOT may stand anywhere and holds no SQ_NOT, SQ_ALL
- * or SQ_NOTHING (NOT nothing is SQ_ALL, NOT SQ_ALL is nothing); SQ_ALL, every
- * live document, is a child only of an SQ_OR that has a positive sibling, else
- * the root; SQ_NOTHING appears only as the root. Leaves are numbered
- * 0..nleaves-1 in deparse order (leafno).
- *
- * A word, prefix, pattern or fuzzy term may be qualified, name:word*, and so may a group,
- * name:(a b) or name:{a b}; analysis moves the qualifier to the leaves (the innermost wins) and
- * resolves it against the index's fields; a name the index lacks is an error (ERRCODE_SYNTAX_ERROR
- * listing the fields). Without fields a colon is text, as before fields existed: name:word is the
- * word "name:word", and name:(a b) the words "name:a" and "name:b".
- *
- * Leaf text after analysis: SQ_TERM holds an index term; SQ_PREFIX and
- * SQ_FUZZY hold folded, unstemmed literals; SQ_WILDCARD holds a folded
- * pattern where '*' is any run, '?' one character and '\c' the literal c;
- * SQ_REGEX holds the pattern as written and re, the compiled anchored regex.
- *
- * Relaxed (index) semantics: a positive phrase is the AND of its terms, a
- * phrase under NOT restricts nothing; candidates then need the recheck.
- */
 #ifndef SIFT_QUERY_H
 #define SIFT_QUERY_H
-
 #include "bm25/analyze/analyze.h"
-
 #define SIFT_QUERY_MAX_BYTES	(256 * 1024)
 #define SIFT_QUERY_ANY_MAX_BYTES (1024 * 1024)
 #define SIFT_MAX_BOOST			1e18
 #define SIFT_MAX_REGEX_BYTES	1000	/* as Elasticsearch's max_regex_length */
-
 typedef enum SiftQKind
 {
 	SQ_TERM,					/* analyzed term */
@@ -57,7 +19,6 @@ typedef enum SiftQKind
 	SQ_NOT,
 	SQ_NOTHING					/* matches no document */
 } SiftQKind;
-
 typedef struct SiftQNode
 {
 	SiftQKind	kind;
@@ -81,7 +42,6 @@ typedef struct SiftQNode
 	pg_wchar   *tail;			/* analyzed SQ_FUZZY: the characters after it, widened once */
 	int			ntail;
 } SiftQNode;
-
 typedef struct SiftQuery
 {
 	SiftQNode  *root;
@@ -89,33 +49,27 @@ typedef struct SiftQuery
 	bool		analyzed;
 	bool		needs_recheck;	/* contains a phrase */
 } SiftQuery;
-
 extern SiftQuery *sift_query_parse(const char *src, int len);
 extern SiftQuery *sift_query_analyze(const SiftQuery *raw, SiftAnalyzer *a);
-
-/* Canonical form: deterministic, re-parseable, used by tests and EXPLAIN */
 extern char *sift_query_deparse(const SiftQuery *q);
-
-/*
- * Does an analyzed expansion leaf (SQ_PREFIX, SQ_WILDCARD, SQ_REGEX,
- * SQ_FUZZY) or SQ_TERM match one analyzed term? Shared by document
- * evaluation and dictionary expansion.
- */
 extern bool sift_query_leaf_match(const SiftQNode *leaf, const char *term, int len);
-
-/*
- * Evaluate an analyzed query against raw document text without an index
- * (operator function, bitmap recheck, phrase verification). Expansion leaves
- * are matched against the document's own tokens.
- */
 extern bool sift_query_match_doc(const SiftQuery *q, SiftAnalyzer *a,
 								 const char *text, int len);
-
-/*
- * Recheck of a candidate that satisfies the relaxed query: evaluates exactly
- * only the parts the index relaxed (subtrees holding phrases).
- */
 extern bool sift_query_recheck_doc(const SiftQuery *q, SiftAnalyzer *a,
 								   const char *text, int len);
-
+#include "core/sift.h"
+typedef struct SiftPageMatch
+{
+	BlockNumber blk;
+	uint64		offmask[SIFT_OFFMASK_WORDS];
+	uint64		sure[SIFT_OFFMASK_WORDS];	/* subset of offmask, only with recheck */
+	uint64		attr_sure[SIFT_OFFMASK_WORDS];
+	bool		recheck;
+} SiftPageMatch;
+static inline bool
+sift_page_sure(const SiftPageMatch *pm, int off)
+{
+	return pm->sure[(off - 1) / 64] >> ((off - 1) % 64) & 1;
+}
+typedef struct SiftMatchIter SiftMatchIter;
 #endif							/* SIFT_QUERY_H */

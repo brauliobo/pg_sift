@@ -1,9 +1,9 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "host_pg/col_f1_rs.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "agg/ffi.h"
 #include "agg/expr/pg.h"
-#include "agg/filter/ffi.h"
+#include "agg/ext.h"
 #include "agg/fuse/ffi.h"
 #include "agg/kern/kern.h"
 #include "agg/scope/ffi.h"
@@ -11,23 +11,47 @@
 #include "agg/win/ffi.h"
 #include "col/am/ffi.h"
 #include "col/ffi.h"
-#include "col/dict_stats.h"
 #include "col/f1/seg/int.h"
 #include "col/f2/ffi.h"
 #include "col/f2/lookup/ffi.h"
 #include "col/f2/part/ffi.h"
-#include "col/f2/pred/ffi.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tid/hash.h"
-#include "col/fsst.h"
-#include "col/granule/cfilt/ffi.h"
-#include "col/granule/part/int.h"
+#include "col/col.h"
+#include "col/granule/filter.h"
 #include "col/skip/skip.h"
 #include "core/cachebudget.h"
 #include "core/shm/ffi.h"
 #include "utils/inet.h"
 #include "utils/rangetypes.h"
 #include "utils/relfilenumbermap.h"
+
+static inline SiftAggClass
+sift_agg_col_class(const SiftAggCol *c)
+{
+	return c->scale == SIFT_AGG_SCALE_DATUM || c->typid == JSONBOID ? SAGG_C_DATUM : sift_agg_class(c->typid);
+}
+
+static inline int
+sift_agg_col_batch_attno(const SiftAggCol *c)
+{
+	if (c->jleaf == 0)
+		return c->attno;
+	return c->jtype ? sift_agg_col_input_attno(c) : SIFT_AGG_JLEAF_VATT + c->jleaf - 1;
+}
+
+static inline bool
+sift_vn_carries_nan(const SiftAggDerive *d)
+{
+	return d->kind == SVD_NUM_EXPR;
+}
+
+static inline bool
+sift_agg_xdim_key_is_col(const SiftAggXDim *xd, int k)
+{
+	return xd->kx[k] == 0;
+}
+
 
 typedef struct FoldBin {
 	int key;

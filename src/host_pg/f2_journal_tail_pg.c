@@ -7,7 +7,7 @@
 #include "agg/ffi.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/compact/transform_log.h"
-#include "col/f2/cube/stream.h"
+#include "col/f2/cube/int.h"
 #include "col/f2/ffi.h"
 #include "col/f2/derived/ffi.h"
 #include "col/f2/journal.h"
@@ -22,9 +22,21 @@
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
 #include "core/maint/maint.h"
-#include "core/page_io.h"
-#include "core/quarantine/ffi.h"
+#include "core/page.h"
 #include "core/shm/ffi.h"
+
+static inline bool
+sift_mm_test(SiftMeasMask m, uint32_t i)
+{
+	return ((m.w[i >> 6] >> (i & 63U)) & 1U) != 0;
+}
+
+static inline void
+sift_mm_set(SiftMeasMask *m, uint32_t i)
+{
+	m->w[i >> 6] |= UINT64_C(1) << (i & 63U);
+}
+
 
 typedef struct ChkKeyCounts
 {

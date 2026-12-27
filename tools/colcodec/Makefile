@@ -5,7 +5,7 @@
 #   make SANITIZE=1 test       ASan + UBSan build (into $(OUT)-san)
 #   make bench                 ratios per policy and decode/filter speeds per SIMD level (under flock /tmp/sift-perf.lock)
 # The cpu module stand-in is test/common/cpushim.c, the random generator tools/kernels' (harness.h); the column kernels the codec runs on are src/col/f1/kern/kern*.c.
-# The chunk generators of test.c are src/col/codec/gen.h, the ones of the in-backend regress test (test/sql/colcodec_*.sql) too.
+# The chunk generators of test.c are test/unit/col/codec/gen.h, the ones of the in-backend regress test (test/sql/colcodec_*.sql) too.
 include ../../test/common/rules.mk
 KT       = ../kernels
 CFLAGS  ?= -O2 -g
@@ -46,7 +46,7 @@ $(OUT)/%.o: %.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
-$(OUT)/test: test.c test_kernels.h test_fuzz.h $(SRC)/col/codec/gen.h $(OBJ) $(RS_LINK) $(HDR)
+$(OUT)/test: test.c test_kernels.h test_fuzz.h ../../test/unit/col/codec/gen.h $(OBJ) $(RS_LINK) $(HDR)
 	$(CC) $(CFLAGS) -o $@ test.c $(OBJ) $(RS_LINK) $(PGLIB) -lpgport $(LDLIBS)
 
 $(OUT)/bench: bench.c gen.h $(OBJ) $(RS_LINK) $(HDR)

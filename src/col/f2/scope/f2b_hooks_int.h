@@ -1,13 +1,6 @@
-/*
- * col/f2/scope/f2b_hooks_int.h - Shared prototypes and compile-time ABI
- * assertions for the thin SIFT_HOST_TRY / SIFT_RS_CALL hook shims backing
- * rust/crates/sift-ffi/src/f2b_scope_ffi/.
- */
 #ifndef SIFT_F2_SCOPE_F2B_HOOKS_INT_H
 #define SIFT_F2_SCOPE_F2B_HOOKS_INT_H
-
 #include "postgres.h"
-
 #include "access/parallel.h"
 #include "access/xact.h"
 #include "access/xlog.h"
@@ -20,12 +13,9 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
-
 #include "col/ffi.h"
 #include "col/f2/meta.h"
 #include "col/f2/cube/int.h"
-#include "col/f2/cube/access.h"
-#include "col/f2/cube/stream.h"
 #include "col/f2/cube/list_cube.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/scope/ffi.h"
@@ -39,9 +29,8 @@
 #include "core/f2/meta.h"
 #include "core/maint/maint.h"
 #include "core/maint/sched.h"
-#include "core/page_io.h"
+#include "core/page.h"
 #include "host_pg/ffi_pg.h"
-
 StaticAssertDecl(sizeof(RelFileLocator) == 12, "RelFileLocator Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeSection) == 40, "SiftScopeSection Rust ABI parity");
 StaticAssertDecl(sizeof(ScopePlaneSpan) == 12, "ScopePlaneSpan Rust ABI parity");
@@ -64,7 +53,6 @@ StaticAssertDecl(sizeof(SiftScopeDirty) == 40, "SiftScopeDirty Rust ABI parity")
 StaticAssertDecl(sizeof(SiftF2MemberRead) == 192, "SiftF2MemberRead Rust ABI parity");
 StaticAssertDecl(sizeof(SiftF2MemberRow) == 16, "SiftF2MemberRow Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeMembers) == 24, "SiftScopeMembers Rust ABI parity");
-
 typedef struct CParBgPolicyEnv
 {
 	bool		standalone;
@@ -77,25 +65,17 @@ typedef struct CParBgPolicyEnv
 	int32		diag_configured_max;
 	int32		diag_effective_max;
 } CParBgPolicyEnv;
-
-/* Wave 1A Rust FFI entrypoints */
 extern void sift_rs_f2b_unnamed_xact_end(bool is_abort);
 extern void sift_rs_f2b_unnamed_subxact_end(bool is_abort_sub, bool is_commit_sub, SubTransactionId my_subid, SubTransactionId parent_subid);
 extern void sift_rs_f2b_xs_add(SiftScopeExecStats *into, const SiftScopeExecStats *x);
-
-/* Wave 2A Rust FFI entrypoints */
 extern void sift_rs_f2b_bridge_xact_end(void);
 extern void sift_rs_f2b_bridge_subxact_end(bool is_abort, bool is_commit, SubTransactionId my_subid, SubTransactionId parent_subid);
 extern void sift_rs_f2b_bridge_unlink(const void *owner);
-
-/* Batch 2B ABI asserts + entrypoints + hooks */
 StaticAssertDecl(sizeof(ScopeOptSubEntry) == 32, "ScopeOptSubEntry Rust ABI parity");
 StaticAssertDecl(sizeof(ScopeCowSpan) == 56, "ScopeCowSpan Rust ABI parity");
 StaticAssertDecl(sizeof(ScopeCowDir) == 16, "ScopeCowDir Rust ABI parity");
 StaticAssertDecl(sizeof(ScopeHotSubKey) == 32, "ScopeHotSubKey Rust ABI parity");
 StaticAssertDecl(sizeof(SiftManifestScopeRef) == 16, "SiftManifestScopeRef Rust ABI parity");
-
-/* Batch 2C ABI asserts + entrypoints + hooks (chunk_tree + chunk_pack) */
 StaticAssertDecl(sizeof(ScopeChunkReader) == 31368, "ScopeChunkReader Rust ABI parity");
 StaticAssertDecl(sizeof(ScopeSubLruSlot) == 32, "ScopeSubLruSlot Rust ABI parity");
 StaticAssertDecl(sizeof(ScopeSubIdxWin) == 1048, "ScopeSubIdxWin Rust ABI parity");
@@ -104,11 +84,8 @@ StaticAssertDecl(sizeof(ScopeStreamChunkPlan) == 48, "ScopeStreamChunkPlan Rust 
 #ifdef SIFT_TESTING
 StaticAssertDecl(sizeof(SiftScopeChunkStats) == 232, "SiftScopeChunkStats Rust ABI parity");
 #endif
-
-/* Batch 2D ABI asserts + entrypoints + hooks (pack_par, spool, lz4file, handoff) */
 #include "col/f2/scope/ffi.h"
 #include "col/f2/cube/meta.h"
-#include "core/memtrack.h"
 StaticAssertDecl(sizeof(SiftScopeMemberKey) == 16, "SiftScopeMemberKey Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeSpill) == 1376, "SiftScopeSpill Rust ABI parity");
 StaticAssertDecl(sizeof(SiftHandoffLen) == 24, "SiftHandoffLen Rust ABI parity");
@@ -117,8 +94,6 @@ StaticAssertDecl(sizeof(SiftHandoffWriter) == 1456, "SiftHandoffWriter Rust ABI 
 #ifdef SIFT_TESTING
 StaticAssertDecl(sizeof(SiftHandoffReader) == 1456, "SiftHandoffReader Rust ABI parity");
 #endif
-
-/* Wave 3A ABI asserts + entrypoints + hooks (hot_cache, tid_memo, over_cache, probe_cache) */
 #include "col/f2/tid/hash.h"
 #include "core/ffi.h"
 #include "core/cachebudget.h"
@@ -129,7 +104,6 @@ StaticAssertDecl(sizeof(SiftDvDeltaKey) == 136, "SiftDvDeltaKey Rust ABI parity"
 StaticAssertDecl(sizeof(SiftSlabCacheKey) == 216, "SiftSlabCacheKey Rust ABI parity");
 StaticAssertDecl(sizeof(SiftLiveCubeKey) == 128, "SiftLiveCubeKey Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeSpan) == 24, "SiftScopeSpan Rust ABI parity");
-
 typedef struct CProbeEnv
 {
 	Oid			relid;
@@ -146,10 +120,7 @@ typedef struct CProbeEnv
 	bool		is_mvcc;
 	bool		is_serializable;
 } CProbeEnv;
-
 extern void sift_rs_f2b_probe_cache_inval(uint32 hash);
-
-/* Wave 3B ABI asserts + entrypoints + hooks */
 #include "col/f2/del/pend.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/int.h"
@@ -168,5 +139,4 @@ StaticAssertDecl(sizeof(SiftScopeOwners) == 24, "SiftScopeOwners Rust ABI parity
 StaticAssertDecl(sizeof(SiftScopeQueryNeeds) == 72, "SiftScopeQueryNeeds Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeDeltaStats) == 32, "SiftScopeDeltaStats Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeCubeAcc) == 664, "SiftScopeCubeAcc Rust ABI parity");
-
 #endif /* SIFT_F2_SCOPE_F2B_HOOKS_INT_H */

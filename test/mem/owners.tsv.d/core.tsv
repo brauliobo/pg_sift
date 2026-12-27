@@ -1,18 +1,18 @@
-core/alloc_simd.h	allocate	sift_vec_alloc
-core/alloc_simd.h	allocate*2	sift_regrow_to
+core/sift.h	allocate	sift_vec_alloc
+core/sift.h	allocate*2	sift_regrow_to
 core/bounds.h	loop	sift_bound_ceil_log
 core/cachebudget.h	loop	sift_cache_kind_evict_all
 core/cmp.h	loop	sift_i64_sort_unique
 core/compat.h	loop	eclass_member_iterator_next sift_strip_relabel sift_strip_relabel_const
 core/compat.h	read	sift_read_stream_next_block
 core/f1/page.h	loop	sift_segs_have_layout
-core/f1/store/int.h	read	new_locked read_share_locked
+core/f1/lane.h	read	new_locked read_share_locked
 core/f1/store/store.h	allocate	sift_extlist_add sift_extlist_init
 core/f1/store/store.h	loop	sift_extents_block sift_extents_pagestart
 core/f1/tomb/tomb.h	loop*2	sift_tomb_hot_roots
 core/f2/col_delta/col_delta.h	loop*2	sift_col_delta_patch_next
 core/ffi.h	loop*4	spool_roundtrip
-core/maint/ffi.h	loop	sift_maint_worker_by_pid
+host_pg/plan_maint_pg_activity.c	loop	sift_maint_worker_by_pid
 core/pg.h	loop	sift_nodes_disabled
 core/pg/extension.c	loop	sift_pg_extend_by
 core/pg/memory.c	allocate*2	sift_pg_resize_huge
@@ -20,11 +20,9 @@ core/runtime.h	allocate*2	sift_u64set_alloc
 core/runtime.h	loop	sift_u64set_grow sift_u64set_init sift_u64set_probe
 core/scan_types.h	loop	sift_catmemo_gen
 core/shm/port.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
-core/simd_kern.h	loop	sift_col_bits_any
 core/span.h	loop	sift_span_try_read_varint
-core/testrng.h	loop	sift_rng_seed
 core/tidbridge.h	loop	sift_tidbridge_intersect_pages
-core/varint.h	loop	sift_put_varint
+core/sift.h	loop	sift_put_varint
 core/xlog.h	loop	sift_page_write_violation sift_xlog_finish sift_xlog_register sift_xlog_release
 host_pg/agg_exec_pg_buffers.c	allocate	sift_pg_rw_init_slot sift_pg_rw_sort_begin
 host_pg/agg_exec_pg_buffers.c	loop*4	sift_pg_rw_fifo

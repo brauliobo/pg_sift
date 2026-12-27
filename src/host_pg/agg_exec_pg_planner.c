@@ -1,5 +1,24 @@
 #include "postgres.h"
-#include "host_pg/agg_exec_pg_ile.h"
+#include "host_pg/agg_exec_pg_group.h"
+
+static inline int
+sift_agg_join_nmain(const SiftAggJoinShape *sh)
+{
+	return (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
+}
+
+
+static inline int
+sift_agg_join_closing_dim(const SiftAggJoinShape *sh)
+{
+	const int	nmain = sift_agg_join_nmain(sh);
+
+	for (int i = nmain - 1; i >= 0; i--)
+		if (sh->dim[i].closing && sift_star_preserves_dim(sh->dim[i].mode))
+			return i;
+	return -1;
+}
+
 static uint64
 ile_create_index_paths(PlannerInfo *root, RelOptInfo *rel, bool pg17_all_dis)
 {

@@ -41,7 +41,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/journal.h"
 #include "col/f2/vacuum/ffi.h"
-#include "col/granule/part/int.h"
+#include "col/granule/filter.h"
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
 #include "core/f2/manifest/ffi.h"
@@ -50,12 +50,30 @@
 #include "core/maint/pacer.h"
 #include "core/par/ffi.h"
 #include "core/scan_types.h"
-#include "core/quarantine/ffi.h"
 #include "core/shm/ffi.h"
 #include "core/shm/port.h"
-#include "core/spool.h"
+#include "core/sift.h"
 #include "host_pg/ffi_pg.h"
 #include "table/ffi.h"
+
+static inline uint16
+sift_scope_list_meas_slots(const SiftScopeListMeasures *lists)
+{
+	uint16		total = 0;
+
+	if (lists == NULL)
+		return 0;
+	for (int i = 0; i < lists->n; i++)
+		total += (uint16) (2 + lists->entry[i].nenums);
+	return total;
+}
+
+static inline uint32
+sift_derived_payload_slot(const SiftDerivedRecord *record, uint32 g)
+{
+	return sift_derived_slice_offset(record) + (g - record->granule);
+}
+
 
 static inline bool
 sift_f2_path_tag_exact(uint8 tag)

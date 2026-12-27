@@ -1,29 +1,12 @@
-/*
- * col/f2/preagg/v2.h - SEC_PREAGG version 2: the pre-aggregates of the granules of a part, kept as cubes.
- *
- * A cube groups the rows of every granule by 0 to 4 dimensions (an integer, or the code of a string in the dictionary of the part; a NULL key is a group of its own) and keeps, for each group, its
- * row count, up to 8 measures (the exact count, sum, least and greatest of an integer or a scaled numeric; the compensated sum, least and greatest of a float with the flags of its NaN and its
- * infinities) and, for up to 4 columns, the exact set of their distinct values. The section holds up to 16 cubes: the one of no dimension, the one of all the dimensions the part is read by, and
- * one for each of them alone, so a query that groups by a subset of the dimensions or tests one of them finds a cube to add up. A granule with more groups than a cube may hold, whose
- * columns carry a value the cube cannot keep (an exception), or whose per-fact rollup cells would not fold its facts (v2.c), has no cells in that cube (cell_first[g] == cell_first[g + 1]): the reader scans that granule and no other.
- *
- * Layout: SiftPreaggSecHdr, SiftPreaggCubeDesc[ncubes] at cubes_off, then for each cube uint32 cell_first[ngranules + 1] at gran_dir_off and the cells at cells_off, each cell a
- * SiftPreaggGroupHdr, measures, optional bins and per-fact data, and the distinct references. Version 3 places the sketch specs between the granule directory and the cells, and puts
- * the sketch references before the distinct references in each cell. Both kinds of references address the stream at dist_off. The other offsets are from the start of the section.
- */
 #ifndef SIFT_PREAGG_V2_H
 #define SIFT_PREAGG_V2_H
-
 #include <math.h>
-
 #include "core/runtime.h"
 #include "core/ffi.h"
 #include "core/hash.h"
 #include <stdint.h>
 #include "core/host.h"
-
 #include "col/granule/granule.h"
-
 #define SIFT_PREAGG_MAGIC		UINT32_C(0x32474150)	/* "PAG2" */
 /*
  * On-disk wire versions for PAG2:
@@ -49,37 +32,29 @@
 #define SIFT_PREAGG_MAX_MEAS	16
 #define SIFT_PREAGG_MAX_DIST	8
 #define SIFT_PREAGG_MAX_SKETCHES SIFT_PREAGG_MAX_MEAS
-
 static inline bool
 sift_preagg_version_ok(uint16 version)
 {
 	return version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_SEEK_VERSION;
 }
-
 static inline bool
 sift_preagg_version_is_legacy(uint16 version)
 {
 	return version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_V2_PACKED_VERSION;
 }
-
 #define SIFT_PREAGG_MAX_OFF		PG_UINT32_MAX
 #define SIFT_DERIVED_LEAF_BASE 0xFF00
 #define SIFT_DERIVED_LEAF(i) (SIFT_DERIVED_LEAF_BASE + (i))
-
 #define SIFT_PAG_HAS_DISTINCT	(UINT32_C(1) << 1)
 #define SIFT_PAG_HAS_MULTIKEY	(UINT32_C(1) << 2)
 #define SIFT_PAG_HAS_PACKED_DIST	(UINT32_C(1) << 3)
 #define SIFT_PAG_NULL_PATTERNS	3
-
-/* The distinct non-zero dim_null_mask values of a granule; low 15 bits = count (SIFT_PAG_NULLS_OVERFLOW: > 3) */
 typedef struct SiftPreaggGranNulls
 {
 	uint16		n;
 	uint16		pat[SIFT_PAG_NULL_PATTERNS];
 } SiftPreaggGranNulls;
-
 StaticAssertDecl(sizeof(SiftPreaggGranNulls) == 8, "SiftPreaggGranNulls keeps the PAG2 cube streams 8-byte aligned");
-
 typedef struct SiftPreaggSecHdr
 {
 	uint32		magic;
@@ -90,10 +65,7 @@ typedef struct SiftPreaggSecHdr
 	uint64		cubes_off;		/* SiftPreaggCubeDesc[ncubes], 8-byte aligned */
 	uint64		dist_off;		/* the stream of distinct sets and sketch blobs (0: none) */
 } SiftPreaggSecHdr;
-
-/* Wire v2..v7: 32 B section header; bump wire version before changing layout. */
 StaticAssertDecl(sizeof(SiftPreaggSecHdr) == 32, "SiftPreaggSecHdr must be 32 bytes (PAG2 wire v2..v7)");
-
 typedef enum SiftPreaggDimKind
 {
 	SIFT_PDIM_INT64 = 1,		/* int2, int4, int8, bool, date, timestamp */
@@ -116,26 +88,15 @@ typedef enum SiftPreaggDimKind
 	SIFT_PDIM_DATE_YEAR,
 	SIFT_PDIM_IMAGE32
 } SiftPreaggDimKind;
-
 #define SIFT_PAG_DAY_US SIFT_DATEBIN_DAY
-
 static inline int64
 sift_preagg_trunc_stride(SiftPreaggDimKind kind)
 {
 	static const int64 strides[] = {SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_MINUTE,
 		SIFT_DATEBIN_HOUR, SIFT_DATEBIN_WEEK, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_YEAR};
-
 	return kind >= SIFT_PDIM_TS_DAY && kind <= SIFT_PDIM_DATE_YEAR ?
 		strides[(kind - SIFT_PDIM_TS_DAY) % lengthof(strides)] : 0;
 }
-
-static inline bool
-sift_preagg_trunc_value(SiftPreaggDimKind kind, int64 raw, int64 *out)
-{
-	return (kind < SIFT_PDIM_DATE_DAY || sift_calendar_date_timestamp(raw, &raw)) &&
-		sift_calendar_trunc(raw, sift_preagg_trunc_stride(kind), out);
-}
-
 typedef enum SiftPreaggMeasKind
 {
 	SIFT_PMEAS_INT64 = 1,		/* exact 128-bit sum, int64 least and greatest */
@@ -143,48 +104,28 @@ typedef enum SiftPreaggMeasKind
 	SIFT_PMEAS_F4 = 3,			/* float4: a float8 compensated sum and the flags of NaN and infinities */
 	SIFT_PMEAS_F8 = 4			/* float8: the same */
 } SiftPreaggMeasKind;
-
 #define SIFT_PCUBE_NULL_GROUPS	(UINT8_C(1) << 0)	/* some group of the cube has a NULL dimension */
-/*
- * A map cube has the map's dictionary-coded `#key` dimension and measures from the same map. A granule with an unheld document or member has no cells.
- * With a leading row dimension, a cell whose map-key dimension is NULL holds the number of rows in its group, including rows without members.
- */
 #define SIFT_PCUBE_ELEMENTS		(UINT8_C(1) << 1)
-/*
- * A cube of SIFT_PCUBE_ELEMENTS whose dimension is a string leaf of an array of objects or of strings (a column of the rows): its measures are the numeric leaves of the same array. A granule has cells
- * only when no leaf of the array holds a value of another kind in it (a JSON null is a NULL), so whichever of them a statement declares, it reads what the cells count.
- */
 #define SIFT_PCUBE_LIST			(UINT8_C(1) << 2)
-/*
- * A list cube that also keeps per-fact accumulators per cell: fact_count (distinct rows contributing >=1 element to the cell), per-measure float8 stats of per-fact AVG, and (when bin_meas != 0)
- * five disjoint bins of per-fact AVG around bin_cut[0..1]. Map cubes have unique keys per row so their element accumulators are already per-fact.
- */
 #define SIFT_PCUBE_PER_FACT		(UINT8_C(1) << 3)
 #define SIFT_PCUBE_ELEM_ENUM	(UINT8_C(1) << 4)	/* SIFT_PCUBE_PER_FACT cell also keeps SiftPreaggElemEnum for enum_leaf */
 #define SIFT_PCUBE_ELEM_ENUM_NN (UINT8_C(1) << 5)
 #define SIFT_PCUBE_KIND			(SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_LIST)	/* the flags that say what a cube groups, not what its cells hold */
-
 #define SIFT_PAG_ENUM_SLOTS		4
-
 typedef struct SiftPreaggElemEnum
 {
 	uint64		hash[SIFT_PAG_ENUM_SLOTS];
 	uint32		cnt[SIFT_PAG_ENUM_SLOTS];
 } SiftPreaggElemEnum;
-
 StaticAssertDecl(sizeof(SiftPreaggElemEnum) == 48, "SiftPreaggElemEnum must be 48 bytes");
-
 static inline uint64
 sift_pag_enum_hash(const char *s, uint32 len)
 {
 	uint64		h = sift_fmix64((uint64) len + 1);
-
 	for (uint32 i = 0; i < len; i++)
 		h = sift_fold64(h, (uint8) s[i]);
 	return sift_fmix64(h) | UINT64_C(1);
 }
-
-/* Legacy PAG2 wire v2..v4 cube descriptor (88 B). */
 typedef struct SiftPreaggCubeDescV2
 {
 	uint8		ndims;
@@ -205,11 +146,7 @@ typedef struct SiftPreaggCubeDescV2
 	uint8		pad[4];
 	double		bin_cut[2];
 } SiftPreaggCubeDescV2;
-
-/* Wire v2..v4: 88 B legacy cube descriptor. */
 StaticAssertDecl(sizeof(SiftPreaggCubeDescV2) == 88, "SiftPreaggCubeDescV2 must be 88 bytes (PAG2 wire v2..v4)");
-
-/* Widened PAG2 wire v5..v7 cube descriptor (152 B). */
 typedef struct SiftPreaggCubeDesc
 {
 	uint8		ndims;			/* 0: the cube of all rows */
@@ -229,12 +166,9 @@ typedef struct SiftPreaggCubeDesc
 	uint16		enum_leaf;		/* SIFT_PCUBE_ELEM_ENUM: dict-coded string leaf of the same array */
 	double		bin_cut[2];		/* the cuts c0 < c1 of the option buckets, finite (integers for an integer measure) */
 } SiftPreaggCubeDesc;
-
-/* Wire v5..v7: 152 B widened cube descriptor; bump wire version before changing layout. */
 StaticAssertDecl(sizeof(SiftPreaggCubeDesc) == 152, "SiftPreaggCubeDesc must be 152 bytes (PAG2 wire v5..v7)");
 StaticAssertDecl(offsetof(SiftPreaggCubeDescV2, gran_dir_off) == 4 && offsetof(SiftPreaggCubeDesc, gran_dir_off) == 4,
 				 "gran_dir_off must sit at byte offset 4 in both legacy and widened cube descriptors");
-
 typedef enum SiftPreaggWireLayout
 {
 	SIFT_PAG_WIRE_INVALID = 0,
@@ -243,7 +177,6 @@ typedef enum SiftPreaggWireLayout
 	SIFT_PAG_WIRE_COMPACT,		/* v5..v7 Format 2.4: 152 B CubeDesc + compact cells + byte-offset gran_dir */
 	SIFT_PAG_WIRE_SOA			/* v8 Format 2.4: 152 B CubeDesc + SoA columnar blocks + byte-offset gran_dir */
 } SiftPreaggWireLayout;
-
 typedef enum SiftPreaggSketchKind
 {
 	SIFT_PSK_HLL32 = 1,
@@ -253,7 +186,6 @@ typedef enum SiftPreaggSketchKind
 	SIFT_PSK_KLL_DATE,
 	SIFT_PSK_KLL_TIMESTAMP
 } SiftPreaggSketchKind;
-
 typedef struct SiftPreaggSketchSpec
 {
 	uint16		leaf;
@@ -261,19 +193,13 @@ typedef struct SiftPreaggSketchSpec
 	uint16		k;
 	uint16		pad;
 } SiftPreaggSketchSpec;
-
-/* Wire 3..4, 6..7: 8 B sketch spec; bump wire version before changing layout. */
 StaticAssertDecl(sizeof(SiftPreaggSketchSpec) == 8, "SiftPreaggSketchSpec must be 8 bytes (PAG2 wire v3+)");
-
 typedef struct SiftPreaggSketchRef
 {
 	uint32		off;
 	uint32		len;
 } SiftPreaggSketchRef;
-
-/* Wire 3..4, 6..7: 8 B sketch ref; bump wire version before changing layout. */
 StaticAssertDecl(sizeof(SiftPreaggSketchRef) == 8, "SiftPreaggSketchRef must be 8 bytes (PAG2 wire v3+)");
-
 #define SIFT_PM_HAS_NAN			(UINT32_C(1) << 0)
 #define SIFT_PM_HAS_PINF		(UINT32_C(1) << 1)
 #define SIFT_PM_HAS_NINF		(UINT32_C(1) << 2)
@@ -282,7 +208,6 @@ StaticAssertDecl(sizeof(SiftPreaggSketchRef) == 8, "SiftPreaggSketchRef must be 
 #define SIFT_PM_IS_NUM64		(UINT32_C(1) << 5)
 #define SIFT_PM_HAS_NONNAN		(UINT32_C(1) << 6)	/* a float: min_f (and max_f without SIFT_PM_HAS_NAN) are those of the values that are not NaN, and there is one */
 #define SIFT_PM_SUM_NEG_ZERO	(UINT32_C(1) << 7)	/* a float: every value is -0.0, and so is the sum, as float8pl from the first row gives */
-
 typedef struct SiftPreaggMeasure
 {
 	uint64		count_nonnull;
@@ -310,12 +235,8 @@ typedef struct SiftPreaggMeasure
 		}			f;
 	}			u;
 } SiftPreaggMeasure;
-
 StaticAssertDecl(sizeof(SiftPreaggMeasure) == 48, "SiftPreaggMeasure must be 48 bytes");
-
 #define SIFT_PGRP_DIST_OVERFLOW	(UINT8_C(1) << 0)	/* some set of distinct values of the group is SIFT_PDIST_OVERFLOW */
-
-/* Legacy PAG2 wire v2..v4 cell group header (48 B, uint8 dim_null_mask, 4 keys). */
 typedef struct SiftPreaggGroupHdrV2
 {
 	uint64		row_count;
@@ -325,11 +246,7 @@ typedef struct SiftPreaggGroupHdrV2
 	uint32		pad2;
 	int64		keys[SIFT_PREAGG_V2_MAX_DIMS];
 } SiftPreaggGroupHdrV2;
-
-/* Wire v2..v4: 48 B legacy cell group header. */
 StaticAssertDecl(sizeof(SiftPreaggGroupHdrV2) == 48, "SiftPreaggGroupHdrV2 must be 48 bytes (PAG2 wire v2..v4)");
-
-/* Widened PAG2 wire v5..v7 cell group header (144 B, uint16 dim_null_mask, 16 keys). */
 typedef struct SiftPreaggGroupHdr
 {
 	uint64		row_count;		/* count(*) of the group, rows with a NULL measure included */
@@ -339,10 +256,7 @@ typedef struct SiftPreaggGroupHdr
 	uint32		pad2;
 	int64		keys[SIFT_PREAGG_MAX_DIMS];	/* the unused and the NULL ones 0; a string is the zero-extended code */
 } SiftPreaggGroupHdr;
-
-/* Wire v5..v7: 144 B widened cell group header; bump wire version before changing layout. */
 StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 144, "SiftPreaggGroupHdr must be 144 bytes (PAG2 wire v5..v7)");
-
 #define SIFT_PDIST_EMPTY		0
 #define SIFT_PDIST_DICT_BM		1	/* a bitmap over the codes [0, n) of the dictionary of the part */
 #define SIFT_PDIST_U32_LIST		2	/* the codes, ascending */
@@ -355,37 +269,25 @@ StaticAssertDecl(sizeof(SiftPreaggGroupHdr) == 144, "SiftPreaggGroupHdr must be 
 #define SIFT_PDIST_I64_COUNTED		10	/* the header of SIFT_PDIST_I64_DELTA_C, then each value (delta/fixed) followed by its exact multiplicity (varint) */
 #define SIFT_PDIST_MODE_MASK	UINT8_C(0x0F)
 #define SIFT_PDIST_PATCHED		UINT8_C(0x80)	/* in-memory flag on mode: bytes live in SiftPreaggGran.dist */
-
-/* The NaN min and max give of a float measure with SIFT_PM_HAS_NAN: the last one met, as it is (cells written before it held the sum of the other values: the quiet NaN) */
 static inline double
 sift_pm_nan(const SiftPreaggMeasure *pm)
 {
 	return isnan(pm->u.f.sum_hi) ? pm->u.f.sum_hi : NAN;
 }
-
-/* The sum of a float measure with SIFT_PM_HAS_NAN: the NaN the server's float8pl or float4pl leaves of the NaNs met (sift_nan_fold) in sum_lo, a lone one as it is, else quiet */
 static inline double
 sift_pm_nan_sum(const SiftPreaggMeasure *pm)
 {
 	const double nan = isnan(pm->u.f.sum_lo) ? pm->u.f.sum_lo : sift_pm_nan(pm);
-
 	return pm->count_nonnull == 1 ? nan : sift_f8_quiet(nan);
 }
-
-/*
- * The mean of a float measure with SIFT_PM_HAS_NAN: the NaN the running sum of the server's float8_accum or float4_accum leaves of the NaNs met, quiet. max_f holds it, as the greatest value
- * of the measure is NaN; cells written before it hold a number there and give the sum's.
- */
 static inline double
 sift_pm_nan_avg(const SiftPreaggMeasure *pm)
 {
 	return sift_f8_quiet(isnan(pm->u.f.max_f) ? pm->u.f.max_f : sift_pm_nan_sum(pm));
 }
-
 #define SIFT_PAG_DIST_LIST_MAX	64
 #define SIFT_PAG_DIST_PACKED_MAX	8192
 #define SIFT_PAG_DIST_BM_BITS	32768
-
 typedef struct SiftPreaggDistRef
 {
 	uint32		off;			/* from SiftPreaggSecHdr.dist_off, or gran->dist when SIFT_PDIST_PATCHED */
@@ -393,205 +295,208 @@ typedef struct SiftPreaggDistRef
 	uint8		mode;			/* SIFT_PDIST_* */
 	uint8		count;			/* SIFT_PDIST_I64_LIST: number of distinct values */
 } SiftPreaggDistRef;
-
 StaticAssertDecl(sizeof(SiftPreaggDistRef) == 8, "SiftPreaggDistRef must be 8 bytes");
-
-/*
- * The values of the bin measure of a cell in five disjoint bins, by the comparison of PostgreSQL (a NaN above every number): < c0, = c0, between c0 and c1, = c1, > c1. The elements of the cell
- * whose value is NULL are row_count less the five.
- */
 #define SIFT_PAG_NBINS			5
-
 typedef struct SiftPreaggBins
 {
 	uint32		n[SIFT_PAG_NBINS];
 	uint32		pad;
 } SiftPreaggBins;
-
 StaticAssertDecl(sizeof(SiftPreaggBins) == 24, "SiftPreaggBins must be 24 bytes");
-
-/* The bin of a value of the measure: a NaN is above c1 */
-static inline int
-sift_pag_bin_f8(const double *cut, double v)
-{
-	if (isnan(v) || v > cut[1])
-		return 4;
-	if (v == cut[1])
-		return 3;
-	if (v > cut[0])
-		return 2;
-	if (v == cut[0])
-		return 1;
-	return 0;
-}
-
-static inline int
-sift_pag_bin_i64(const double *cut, int64 v)
-{
-	const int64 c0 = (int64) cut[0],
-				c1 = (int64) cut[1];
-
-	if (v > c1)
-		return 4;
-	if (v == c1)
-		return 3;
-	if (v > c0)
-		return 2;
-	if (v == c0)
-		return 1;
-	return 0;
-}
-
-/* The midpoint of the cuts, strictly between them for cuts that are not adjacent doubles */
 static inline double
 sift_pag_bin_mid(const double *cut)
 {
 	return cut[0] / 2 + cut[1] / 2;
 }
-
-/* A value of bin b that each comparison with a cut takes as it takes every value of the bin (bin 2 of a float measure: when sift_pag_bin_mid is between the cuts) */
-static inline double
-sift_pag_bin_rep_f8(const double *cut, int b)
-{
-	if (b == 0)
-		return -INFINITY;
-	if (b == 1)
-		return cut[0];
-	if (b == 2)
-		return sift_pag_bin_mid(cut);
-	if (b == 3)
-		return cut[1];
-	return INFINITY;
-}
-
-/* Of an integer measure: bin 2 holds no value when the cuts are adjacent integers */
-static inline int64
-sift_pag_bin_rep_i64(const double *cut, int b)
-{
-	const int64 c0 = (int64) cut[0],
-				c1 = (int64) cut[1];
-
-	if (b == 0)
-		return c0 - 1;
-	if (b == 1)
-		return c0;
-	if (b == 2)
-		return c0 + 1;
-	if (b == 3)
-		return c1;
-	return c1 + 1;
-}
-
 static inline uint32
 sift_pag_bins_size(const SiftPreaggCubeDesc *c)
 {
 	return c->bin_meas != 0 ? sizeof(SiftPreaggBins) : 0;
 }
-
 static inline uint32
 sift_pag_enum_size(const SiftPreaggCubeDesc *c)
 {
 	return ((c->flags & SIFT_PCUBE_ELEM_ENUM) ? (uint32) sizeof(SiftPreaggElemEnum) : 0) +
 		((c->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? SIFT_PAG_ENUM_SLOTS * (uint32) sizeof(uint32) : 0);
 }
-
 static inline uint32
 sift_pag_fact_size(const SiftPreaggCubeDesc *c)
 {
 	return (c->flags & SIFT_PCUBE_PER_FACT) ? (uint32) (sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_enum_size(c)) : 0;
 }
-
 static inline uint32
 sift_pag_cell_ndist(const SiftPreaggCubeDesc *c)
 {
 	return (uint32) c->ndistinct * (c->bin_meas != 0 ? (SIFT_PAG_NBINS + 1) : 1);
 }
-
 static inline uint32
 sift_pag_cell_size(const SiftPreaggCubeDesc *c)
 {
 	return sizeof(SiftPreaggGroupHdr) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_fact_size(c) + sift_pag_cell_ndist(c) * sizeof(SiftPreaggDistRef) +
 		c->nsketches * sizeof(SiftPreaggSketchRef);
 }
-
-#include "col/f2/preagg/v2_compat.h"
-
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, magic) == 0, "SiftPreaggSecHdr.magic at offset 0");
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, version) == 4, "SiftPreaggSecHdr.version at offset 4");
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, ncubes) == 6, "SiftPreaggSecHdr.ncubes at offset 6");
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, cubes_off) == 16, "SiftPreaggSecHdr.cubes_off at offset 16");
+StaticAssertDecl(offsetof(SiftPreaggSecHdr, dist_off) == 24, "SiftPreaggSecHdr.dist_off at offset 24");
+StaticAssertDecl(offsetof(SiftPreaggCubeDescV2, gran_dir_off) == 4, "SiftPreaggCubeDescV2.gran_dir_off at offset 4");
+StaticAssertDecl(offsetof(SiftPreaggCubeDescV2, cells_off) == 8, "SiftPreaggCubeDescV2.cells_off at offset 8");
+StaticAssertDecl(offsetof(SiftPreaggCubeDesc, gran_dir_off) == 4, "SiftPreaggCubeDesc.gran_dir_off at offset 4");
+StaticAssertDecl(offsetof(SiftPreaggCubeDesc, cells_off) == 8, "SiftPreaggCubeDesc.cells_off at offset 8");
+StaticAssertDecl(offsetof(SiftPreaggGroupHdrV2, dim_null_mask) == 8, "SiftPreaggGroupHdrV2.dim_null_mask at offset 8");
+StaticAssertDecl(offsetof(SiftPreaggGroupHdrV2, keys) == 16, "SiftPreaggGroupHdrV2.keys at offset 16");
+StaticAssertDecl(offsetof(SiftPreaggGroupHdr, dim_null_mask) == 8, "SiftPreaggGroupHdr.dim_null_mask at offset 8");
+StaticAssertDecl(offsetof(SiftPreaggGroupHdr, keys) == 16, "SiftPreaggGroupHdr.keys at offset 16");
+static inline bool
+sift_preagg_version_is_soa(uint16 version)
+{
+	return version == SIFT_PREAGG_SOA_VERSION || version == SIFT_PREAGG_SEEK_VERSION;
+}
+static inline bool
+sift_pag_layout_is_byte_dir(SiftPreaggWireLayout layout)
+{
+	return layout == SIFT_PAG_WIRE_COMPACT || layout == SIFT_PAG_WIRE_SOA;
+}
+static inline SiftPreaggWireLayout
+sift_preagg_wire_layout(const SiftPreaggSecHdr *hdr, uint32 first_gran_dir_off)
+{
+	if (!sift_preagg_version_ok(hdr->version) || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES)
+		return SIFT_PAG_WIRE_INVALID;
+	if (sift_preagg_version_is_soa(hdr->version))
+		return SIFT_PAG_WIRE_SOA;
+	if (!sift_preagg_version_is_legacy(hdr->version))
+		return SIFT_PAG_WIRE_COMPACT;
+	if ((uint64) first_gran_dir_off == hdr->cubes_off + (uint64) hdr->ncubes * sizeof(SiftPreaggCubeDescV2))
+		return SIFT_PAG_WIRE_LEGACY_V2;
+	if ((uint64) first_gran_dir_off == hdr->cubes_off + (uint64) hdr->ncubes * sizeof(SiftPreaggCubeDesc))
+		return SIFT_PAG_WIRE_LEGACY_RC8;
+	return SIFT_PAG_WIRE_INVALID;
+}
+static inline SiftPreaggWireLayout
+sift_preagg_v5_layout_from_span(const SiftPreaggCubeDesc *cd, uint32 last_dir, uint64 span)
+{
+	const uint64 wsize = sift_pag_cell_size(cd);
+	if (last_dir == 0)
+		return SIFT_PAG_WIRE_INVALID;
+	if (MAXALIGN((uint64) last_dir) == span)
+		return SIFT_PAG_WIRE_COMPACT;
+	if (wsize > 0 && (uint64) last_dir <= span / wsize && MAXALIGN((uint64) last_dir * wsize) == span)
+		return SIFT_PAG_WIRE_LEGACY_RC8;
+	return SIFT_PAG_WIRE_COMPACT;
+}
+static inline SiftPreaggWireLayout
+sift_preagg_wire_layout_buf(const void *sec, uint64 slen)
+{
+	SiftPreaggSecHdr hdr;
+	uint32		first_gdir = 0;
+	if (slen < sizeof(hdr))
+		return SIFT_PAG_WIRE_INVALID;
+	memcpy(&hdr, sec, sizeof(hdr));
+	if (hdr.magic != SIFT_PREAGG_MAGIC || !sift_preagg_version_ok(hdr.version) ||
+		hdr.ncubes < 1 || hdr.ncubes > SIFT_PREAGG_MAX_CUBES)
+		return SIFT_PAG_WIRE_INVALID;
+	if (sift_preagg_version_is_soa(hdr.version))
+		return SIFT_PAG_WIRE_SOA;
+	if (!sift_preagg_version_is_legacy(hdr.version))
+	{
+		if (hdr.cubes_off <= slen && (uint64) hdr.ncubes * sizeof(SiftPreaggCubeDesc) <= slen - hdr.cubes_off)
+		{
+			for (int k = 0; k < hdr.ncubes; k++)
+			{
+				SiftPreaggCubeDesc cd;
+				uint32		last_dir = 0;
+				uint64		next_off;
+				memcpy(&cd, (const char *) sec + hdr.cubes_off + (uint64) k * sizeof(cd), sizeof(cd));
+				if ((uint64) cd.gran_dir_off > slen ||
+					((uint64) hdr.ngranules + 1) * sizeof(uint32) > slen - cd.gran_dir_off)
+					break;
+				memcpy(&last_dir, (const char *) sec + cd.gran_dir_off + (uint64) hdr.ngranules * sizeof(uint32), sizeof(last_dir));
+				if (last_dir == 0)
+					continue;
+				if (k + 1 < hdr.ncubes)
+				{
+					SiftPreaggCubeDesc next_cd;
+					memcpy(&next_cd, (const char *) sec + hdr.cubes_off + (uint64) (k + 1) * sizeof(next_cd), sizeof(next_cd));
+					next_off = next_cd.gran_dir_off;
+				}
+				else
+					next_off = hdr.dist_off != 0 ? hdr.dist_off : slen;
+				if (cd.cells_off <= next_off && next_off <= slen)
+					return sift_preagg_v5_layout_from_span(&cd, last_dir, next_off - cd.cells_off);
+				break;
+			}
+		}
+		return SIFT_PAG_WIRE_COMPACT;
+	}
+	if (hdr.cubes_off > slen || slen - hdr.cubes_off < 8)
+		return SIFT_PAG_WIRE_INVALID;
+	memcpy(&first_gdir, (const char *) sec + hdr.cubes_off + 4, sizeof(first_gdir));
+	return sift_preagg_wire_layout(&hdr, first_gdir);
+}
+static inline uint32
+sift_pag_layout_wire_cell_size(const SiftPreaggCubeDesc *c, SiftPreaggWireLayout layout)
+{
+	const uint32 hdr = layout == SIFT_PAG_WIRE_LEGACY_V2 ?
+		(uint32) sizeof(SiftPreaggGroupHdrV2) : (uint32) sizeof(SiftPreaggGroupHdr);
+	return hdr + (sift_pag_cell_size(c) - (uint32) sizeof(SiftPreaggGroupHdr));
+}
 static inline const SiftPreaggGroupHdr *
 sift_pag_group(const SiftPreaggCubeDesc *c, const void *cells, uint32 i)
 {
 	return (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * sift_pag_cell_size(c));
 }
-
 static inline const SiftPreaggMeasure *
 sift_pag_measure(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int m)
 {
 	return (const SiftPreaggMeasure *) ((const char *) grp + sizeof(*grp)) + m;
 }
-
 static inline const SiftPreaggBins *
 sift_pag_bins(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
 {
 	return (const SiftPreaggBins *) ((const char *) grp + sizeof(*grp) + c->nmeasures * sizeof(SiftPreaggMeasure));
 }
-
 static inline const uint64 *
 sift_pag_fact_count(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
 {
 	return (const uint64 *) ((const char *) grp + sizeof(*grp) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c));
 }
-
 static inline const SiftPreaggMeasure *
 sift_pag_fact_meas(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int m)
 {
 	return (const SiftPreaggMeasure *) ((const char *) sift_pag_fact_count(c, grp) + sizeof(uint64)) + m;
 }
-
 static inline const SiftPreaggBins *
 sift_pag_fact_bins(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
 {
 	return (const SiftPreaggBins *) ((const char *) sift_pag_fact_count(c, grp) + sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure));
 }
-
 static inline const SiftPreaggElemEnum *
 sift_pag_fact_enum(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
 {
 	return (const SiftPreaggElemEnum *) ((const char *) sift_pag_fact_count(c, grp) + sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c));
 }
-
 static inline const uint32 *
 sift_pag_fact_enum_nn(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
 {
 	return (const uint32 *) (sift_pag_fact_enum(c, grp) + 1);
 }
-
 static inline const SiftPreaggDistRef *
 sift_pag_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int d)
 {
 	return (const SiftPreaggDistRef *) ((const char *) grp + sift_pag_cell_size(c)) - sift_pag_cell_ndist(c) + d;
 }
-
 static inline const SiftPreaggSketchRef *
 sift_pag_sketch(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int s)
 {
 	return (const SiftPreaggSketchRef *) sift_pag_dist(c, grp, 0) - c->nsketches + s;
 }
-
 static inline const SiftPreaggDistRef *
 sift_pag_bin_dist(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp, int d, int b)
 {
 	return sift_pag_dist(c, grp, d * (SIFT_PAG_NBINS + 1) + b);
 }
-
-#include "col/f2/preagg/v2_compact.h"
-
 #define SIFT_PREAGG_MAX_RLEAVES	16	/* the leaves of the elements a rollup declares, dimensions or measures */
-
-/*
- * The cubes the user declared with preagg = 'cube(dimension: measure, ...; dimension ...)': the leaves of the dimensions and the measures (those of every entry together). A part that has a declaration
- * keeps a cube of no dimension, one for each declared dimension it can hold (an integer, or a string it has a dictionary of) and one of them all when their groups fit, each with the declared
- * measures (the numeric columns when none is declared) and the distinct sets named by distinct(leaf, ...). A rollup(dimension, ...: measure, ...) declares the leaves of the elements of a list the same way: the list
- * keeps a cube of each of its declared dimensions and one of them all when their groups fit, with its declared measures (its numeric leaves when none is declared).
- */
 typedef struct SiftPreaggDecl
 {
 	int			ndims;
@@ -608,24 +513,12 @@ typedef struct SiftPreaggDecl
 	int			bleaf[SIFT_PREAGG_MAX_RLEAVES];
 	double		bcut[SIFT_PREAGG_MAX_RLEAVES][2];
 } SiftPreaggDecl;
-
 struct SiftColSchema;
 extern bool sift_preagg_decl_disabled(const char *opt);
-/*
- * The option preagg read: NULL when it is valid, else why not. decl is what it declares (ndims 0: nothing, the cubes are chosen from the data), off whether it is 'off'. A column that is not a leaf of the
- * schema is an error when strict and left out otherwise; no schema: the syntax alone is checked.
- */
 extern const char *sift_preagg_decl_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl, bool *off);
-/*
- * The option buckets ('leaf: [c0, c1]; ...', a leaf of the elements of a map or a list, metrics.* or items[].weight) into decl: NULL when it is valid, else why not. A name that is no element leaf
- * is an error when strict and left out otherwise; no schema: the syntax alone is checked.
- */
 extern const char *sift_preagg_buckets_parse(const char *opt, const struct SiftColSchema *schema, bool strict, SiftPreaggDecl *decl);
-/* The option declares something of the parts: cubes, rollups or buckets */
 extern bool sift_preagg_decl_any(const SiftPreaggDecl *decl);
 extern bool sift_preagg_decl_distinct(const SiftPreaggDecl *decl, int leaf);
-
-/* The cubes a part is written with: the columns of the rows it holds (a declaration of the rows, else chosen from the data) */
 typedef struct SiftPreaggPlan
 {
 	bool		packed_distinct;
@@ -637,11 +530,8 @@ typedef struct SiftPreaggPlan
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES];
 } SiftPreaggPlan;
-
 extern bool sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan);
-
 typedef struct SiftPreaggBuild SiftPreaggBuild;
-
 typedef struct SiftPreaggBudget
 {
 	uint64		data;			/* the bytes of the granules */
@@ -652,42 +542,24 @@ typedef struct SiftPreaggBudget
 	uint64		slack;
 	uint64		cap;			/* 0: default explicit/global cap; otherwise upper bound on exempt bytes */
 } SiftPreaggBudget;
-
-/*
- * The parts a compaction cuts its output into where its memory filled share one plan and one budget, as the part they would be if written whole: their cubes stay the same, so a join of
- * them keeps its section, and the slack is granted once
- */
 typedef struct SiftPreaggShare
 {
 	bool		planned;
 	SiftPreaggPlan plan;
 	SiftPreaggBudget budget;
 } SiftPreaggShare;
-
-/* budget: the one the part shares with the parts written before it (NULL: its own) */
 extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget);
-/* The granule g: its columns (nrows rows), the dictionaries of the part per column and its bytes. True when every cube holds it; false when one left it out (the caller marks SIFT_GDESC_PREAGG_SKIP) */
 extern bool sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows,
 									   const SiftDictEnc *const *dicts, const bool *selected, uint64 granule_bytes);
-
 extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes);
-/* The section, palloc'd in the context the build was begun in */
 extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);
-
-/* The bytes of a section from its parts: the cubes (their offsets are made here), first[k] the cell_first of cube k, the cells of each cube and the stream of the sets of distinct values */
 extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,
 									 const SiftPreaggSketchSpec (*sketches)[SIFT_PREAGG_MAX_SKETCHES], uint32 ng, uint32 flags,
 									 uint32 *const *first, const SiftPartBuf *cells, const SiftPartBuf *dist,
 									 uint64 *len);
-
 struct SiftPart;
-/* The same from the bytes of the cells of each cube */
 extern void *sift_preagg_v2_join(Relation rel, struct SiftPart *const *src, int n, SiftGranuleDesc *dir, const SiftPreaggDecl *decl, uint64 *len);
-/* The cube is one decl declares (decl NULL: none is): a cube of the rows when the rows are declared, or a cube of the elements of a list whose dimensions the rollup names */
 extern bool sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *cd);
-
-/* ---- reading ---- */
-
 typedef struct SiftPreaggSpan
 {
 	uint32		refs;
@@ -695,20 +567,6 @@ typedef struct SiftPreaggSpan
 	void	   *owned;
 	char		data[FLEXIBLE_ARRAY_MEMBER];
 } SiftPreaggSpan;
-
-static inline void sift_preagg_span_ref(SiftPreaggSpan *span) { if (span != NULL) span->refs++; }
-
-static inline void
-sift_preagg_span_unref(SiftPreaggSpan *span)
-{
-	if (span != NULL && --span->refs == 0)
-	{
-		if (span->owned != NULL)
-			pfree(span->owned);
-		pfree(span);
-	}
-}
-
 typedef struct SiftPreaggRead
 {
 	uint32	   *dir;
@@ -718,7 +576,6 @@ typedef struct SiftPreaggRead
 	uint64		cell_used;
 	SiftPreaggGranNulls *nulls;	/* SIFT_PAG_HAS_DIM_NULLS: per granule */
 } SiftPreaggRead;
-
 typedef struct SiftPreaggPart
 {
 	const struct SiftPart *part;
@@ -731,15 +588,11 @@ typedef struct SiftPreaggPart
 	SiftPreaggWireLayout wire_layout;
 	SiftPreaggRead *read;
 } SiftPreaggPart;
-
 extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart *part);
-/* The NULL dimensions of the groups of granule g of the cube; NULL when the section predates SIFT_PAG_HAS_DIM_NULLS */
 extern SiftPreaggPart *sift_preagg_part_open_section(Relation rel, const struct SiftPart *part, uint16 tag);
-
 extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);
 extern uint32 sift_preagg_cube_skipped_grans(Relation rel, const SiftPreaggPart *pp, int cube);
 extern bool sift_preagg_gran_nulls_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGranNulls *out);
-
 struct SiftPreaggReadSpec;
 struct SiftPreaggSoaGran;
 typedef struct SiftPreaggGran
@@ -763,12 +616,10 @@ extern void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *
 											const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
 extern void sift_preagg_gran_read_projected_owned(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 												  const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
-
-/* The bytes of the set of distinct values a reference names */
 extern uint8 *sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len);
 extern uint8 *sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDistRef *ref);
 extern uint8 *sift_preagg_gran_dist_read(Relation rel, const SiftPreaggGran *gran, const SiftPreaggDistRef *ref);
 extern void sift_preagg_gran_dist_batch_read(Relation rel, const SiftPreaggGran *gran,
 											 const SiftPreaggDistRef *const *refs, int n, const uint8 **out);
-
+#include "col/f2/preagg/v2_compact.h"
 #endif							/* SIFT_PREAGG_V2_H */

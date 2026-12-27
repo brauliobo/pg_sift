@@ -17,6 +17,15 @@
 #include "core/hash.h"
 #include "core/maint/maint.h"
 #include "core/test_phase.h"
+
+static inline void
+sift_cfound_put(SiftColBatch *view, int leaf, const SiftColValue *v)
+{
+	SiftErrBuf	eb = {0};
+
+	sift_f1_enc_raise(sift_rs_cfound_put(view, leaf, v, &eb), &eb);
+}
+
 #ifdef SIFT_TESTING
 int64		sift_test_cut_sort_rows = 0, sift_test_cut_sort_disk_kb = 0, sift_test_cut_sort_cut = 0, sift_test_cut_probes = 0;
 bool		sift_test_col_loose_inputs = false, sift_test_col_merge_eager = false;

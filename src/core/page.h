@@ -1,19 +1,7 @@
-/*
- * core/page.h - on-disk page envelope. Changing anything here
- * requires a SIFT_FORMAT_MAJOR or _MINOR bump.
- *
- * Every page has a standard PageHeader and SiftPageOpaqueData special space.
- * Generic WAL and full-page images replay [pd_lower, pd_upper) as zeros.
- * Only the allocator root stores data between pd_upper and pd_special.
- * Data pages carry a raw byte stream of SIFT_PAGE_PAYLOAD bytes.
- */
 #ifndef SIFT_PAGE_H
 #define SIFT_PAGE_H
-
 #include "core/host.h"
-
 #define SIFT_METAPAGE_BLKNO		0
-
 typedef enum SiftPageType
 {
 	SIFT_PT_META = 1,
@@ -27,7 +15,6 @@ typedef enum SiftPageType
 	SIFT_PT_FREE,				/* unused, reclaimable */
 	SIFT_PT_DIRROOT,			/* root of a chained directory (SiftChainRootData): gen = the directory version that wrote it */
 	SIFT_PT_DIRLEAF,			/* run of directory entries of a chained directory (SiftChainLeafData): gen = the directory version that wrote it */
-	/* Format major 2 (core/meta.h): the page types of the partitioned manifest, the extent allocator and the mutation layer; META, DATA and FREE are shared with the above */
 	SIFT_PT_PARTDIR = 32,		/* level-1 partition directory node (core/manifest.h) */
 	SIFT_PT_PARTLIST,			/* level-2 part list of one partition (core/manifest.h) */
 	SIFT_PT_PARTHDR,			/* part header with its section directory (col/part_format.h) */
@@ -40,7 +27,6 @@ typedef enum SiftPageType
 	SIFT_PT_SCOPEDIR,			/* copy on write directory of the scope summary parts (core/manifest.h) */
 	SIFT_PT_COL_DELTA,			/* reserved */
 	SIFT_PT_PACKED_PART,		/* sealed container of up to 16 tiny inline parts (col/part_format.h) */
-	/* 44 retired (was SIFT_PT_PROJDIR) */
 	SIFT_PT_TIERDIR = 45,		/* chained copy on write directory of the remote parts of a relation and their time to live ("TRDR", core/f2/meta.h) */
 	SIFT_PT_KEYJRNL,			/* the key journal of a parent index: its header and the pages of its records ("KJRN", col/f2/journal.h) */
 	SIFT_PT_COL_DELTA_DIR,		/* radix-indexed directory of SIFT_PT_COL_DELTA data pages ("CDDR", table/f2/col_delta/ffi.h) */
@@ -49,7 +35,6 @@ typedef enum SiftPageType
 	SIFT_PT_DERIVED_LINK = 50,	/* "DLNK" */
 	SIFT_PT_PACK_OWNERS = 51
 } SiftPageType;
-
 StaticAssertDecl(SIFT_PT_SCOPEDIR == 41, "SIFT_PT_SCOPEDIR is page type 41");
 StaticAssertDecl(SIFT_PT_PACKED_PART == 43, "SIFT_PT_PACKED_PART is page type 43");
 StaticAssertDecl(SIFT_PT_TIERDIR == 45, "SIFT_PT_TIERDIR is page type 45");
@@ -58,7 +43,6 @@ StaticAssertDecl(SIFT_PT_COL_DELTA_DIR == 47, "SIFT_PT_COL_DELTA_DIR is page typ
 StaticAssertDecl(SIFT_PT_FSM_SLABS == 48, "SIFT_PT_FSM_SLABS is page type 48");
 StaticAssertDecl(SIFT_PT_PART_TAIL == 49, "SIFT_PT_PART_TAIL is page type 49");
 StaticAssertDecl(SIFT_PT_DERIVED_LINK == 50, "SIFT_PT_DERIVED_LINK is page type 50");
-
 typedef struct SiftPageOpaqueData
 {
 	uint16		type;			/* SiftPageType */
@@ -66,18 +50,11 @@ typedef struct SiftPageOpaqueData
 	uint32		part_id;		/* owning partition of a format major 2 page, 0 for the pages that belong to none (meta, allocator) and for all of format major 1 */
 	uint64		gen;			/* owning segment generation; 0 for meta/dir */
 } SiftPageOpaqueData;
-
 typedef SiftPageOpaqueData *SiftPageOpaque;
-
 #define SiftPageGetOpaque(page) ((SiftPageOpaque) PageGetSpecialPointer((Page) (page)))
 #define SIFT_PAGE_DATA_OFFSET	MAXALIGN(SizeOfPageHeaderData)
 #define SIFT_PAGE_PAYLOAD \
 	(BLCKSZ - SIFT_PAGE_DATA_OFFSET - MAXALIGN(sizeof(SiftPageOpaqueData)))
-/*
- * A byte array that spans pages (a bitmap, a table of fixed-width slots) keeps SIFT_PAGE_PAYLOAD bytes of it on each page: its logical byte b is the
- * byte SIFT_PAYLOAD_OFF(b) of the page SIFT_PAYLOAD_PAGE(b) of the run, and n bytes take SIFT_PAYLOAD_PAGES(n) pages. This is the one place that splits an
- * offset over pages; an offset that is used inside a page without it ends in the special space or past the page (core/xlog.h refuses the write).
- */
 #define SIFT_PAYLOAD_PAGE(b)	((b) / SIFT_PAGE_PAYLOAD)
 #define SIFT_PAYLOAD_OFF(b)		((b) % SIFT_PAGE_PAYLOAD)
 #define SIFT_PAYLOAD_PAGES(n)	(((n) + SIFT_PAGE_PAYLOAD - 1) / SIFT_PAGE_PAYLOAD)
@@ -85,16 +62,28 @@ typedef SiftPageOpaqueData *SiftPageOpaque;
 #define SiftPageGetData(page)	((char *) (page) + SIFT_PAGE_DATA_OFFSET)
 #define SiftPageGetUsed(page)	((uint32) (((PageHeader) (page))->pd_lower - SIFT_PAGE_DATA_OFFSET))
 #define SiftPageSetUsed(page, n) (((PageHeader) (page))->pd_lower = SIFT_PAGE_DATA_OFFSET + (n))
-
 static inline bool
 sift_page_layout_ok(const char *page)
 {
 	const PageHeaderData *ph = (const PageHeaderData *) page;
 	uint16		lower = __atomic_load_n(&ph->pd_lower, __ATOMIC_RELAXED);
-
 	return ph->pd_special == BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData)) &&
 		lower >= SIFT_PAGE_DATA_OFFSET && lower <= ph->pd_upper && ph->pd_upper <= ph->pd_special &&
 		(ph->pd_upper == ph->pd_special || SiftPageGetOpaque(page)->type == SIFT_PT_FSM_META);
 }
-
+#include "core/sift.h"
+extern const char *sift_index_ident(Relation index);
+#define SIFT_CORRUPT(index, ...) \
+	SIFT_DAMAGE_INDEX(index, \
+					  errmsg("sift index \"%s\" is corrupted", RelationGetRelationName(index)), \
+					  errdetail(__VA_ARGS__), \
+					  errhint("REINDEX INDEX %s rebuilds it from the table.", sift_index_ident(index)))
+#define SIFT_SEG_CORRUPT(index, gen, ...) \
+	SIFT_DAMAGE_INDEX(index, \
+					  errmsg("sift index \"%s\" segment %llu is corrupted", RelationGetRelationName(index), (unsigned long long) (gen)), \
+					  errdetail(__VA_ARGS__), \
+					  errhint("REINDEX INDEX %s rebuilds it from the table.", sift_index_ident(index)))
+extern void sift_page_init(Page page, SiftPageType type, uint64 gen);
+/* Copies srcs into the exclusively locked bufs and logs them as full images in one XLOG_FPI record (n <= XLR_MAX_BLOCK_ID), inside one critical section */
+extern void sift_log_pages(Relation index, Buffer *bufs, Page *srcs, int n);
 #endif							/* SIFT_PAGE_H */

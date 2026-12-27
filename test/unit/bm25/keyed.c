@@ -7,7 +7,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "host_pg/bm25_pg_a_scan.h"
+#include "host_pg/bm25_pg_a.h"
 
 volatile sig_atomic_t InterruptPending = false;
 static int	nprocessed;

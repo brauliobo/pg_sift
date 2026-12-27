@@ -13,7 +13,7 @@
 #include <string.h>
 
 #include "agg/ht/ffi.h"
-#include "agg/kern/int.h"
+#include "test/unit/agg/kern_int.h"
 
 #undef printf
 #undef fprintf
@@ -23,8 +23,8 @@ static void *xalloc(size_t n);
 
 #define AKC_ALLOC(n)	xalloc(n)
 #define AKC_FREE(p)	free(p)
-#include "agg/kern/cases.h"
-#include "core/testrng.h"
+#include "test/unit/agg/kern_cases.h"
+#include "test/common/testrng.h"
 
 static void
 cpu_init(void)

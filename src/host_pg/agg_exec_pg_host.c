@@ -1,5 +1,56 @@
 #include "postgres.h"
-#include "host_pg/agg_exec_pg_ile.h"
+#include "host_pg/agg_exec_pg_group.h"
+
+static inline bool
+sift_par_budget_close(SiftParMemBudget *b, uint32 launched)
+{
+	bool		ok;
+
+	SpinLockAcquire(&b->lock);
+	ok = launched >= b->claimed && launched <= b->slots;
+	if (ok)
+		b->slots = launched;
+	SpinLockRelease(&b->lock);
+	return ok;
+}
+
+static inline bool
+sift_par_budget_join(SiftParMemBudget *b, uint32 generation)
+{
+	bool		ok;
+	uint32		active;
+
+	SpinLockAcquire(&b->lock);
+	active = pg_atomic_read_u32(&b->active_workers);
+	ok = generation == b->generation && b->claimed < b->slots && b->slot_bytes > 0;
+	if (ok)
+	{
+		const uint64 reserved = pg_atomic_read_u64(&b->reserved_bytes) + (active + 1) * b->slot_bytes;
+
+		Assert(reserved <= b->total_budget);
+		b->claimed++;
+		b->peak_reserved = Max(b->peak_reserved, reserved);
+		pg_atomic_write_u32(&b->active_workers, active + 1);
+	}
+	SpinLockRelease(&b->lock);
+	return ok;
+}
+
+static inline bool
+sift_par_budget_leave(SiftParMemBudget *b, uint32 generation)
+{
+	bool		ok;
+	uint32		active;
+
+	SpinLockAcquire(&b->lock);
+	active = pg_atomic_read_u32(&b->active_workers);
+	ok = generation == b->generation && active > 0;
+	if (ok)
+		pg_atomic_write_u32(&b->active_workers, active - 1);
+	SpinLockRelease(&b->lock);
+	return ok;
+}
+
 StaticAssertDecl(sizeof(SiftSipStats) == 32 && sizeof(SiftSipProbeState) == 80 &&
 					 sizeof(SiftAggBatch) == 48 && sizeof(SiftAggSource) == 48 && sizeof(SiftAggCol) == 44 &&
 					 sizeof(SiftAggBin) == 32 && sizeof(SiftAggBound) == 32 && sizeof(SiftAggRange) == 264 &&

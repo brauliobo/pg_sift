@@ -1,27 +1,10 @@
-/*
- * agg/star/star.h - the small relations a scan of Sift Aggregate joins to its fact rows before it groups them: each (a dimension) is read whole into a table of columns and a hash index (or, one
- * unique integer key that spans few more values than it has rows, its payload by key), then the
- * 2048-row batches of the fact table probe it. An inner, a left, a semi and an anti join on one to four equalities of integer, date, timestamp or text columns, and the join of a range of the
- * fact (recorded_on BETWEEN lo AND hi) with the rows of a table of periods, which one fact row may match more than once.
- *
- * A key whose dimension rows are all different (unique_keys) is answered by one lookup a row and a gather of the payload columns into the vectors of the batch; any other join is expanded to
- * the pairs of (fact row, dimension row), at most a batch of them at a time, which the cursor resumes. A key with a NULL is never equal to another: the rows of the dimension that have one are
- * not in the index, a fact row that has one finds no match. The dimension also tells what it proves of the fact scan (sift_star_push): the exact keys of a short list, the range of a longer one;
- * the distinct integers of a first key stay exact, sorted, as long as they fit the budget the table leaves (sift_star_keep_exact), however many they are.
- *
- * Portable: only core/host.h and agg/vec.h. The reading of a PlanState into a dimension, the planner and the executor node are in agg/star/plan.c and exec.c.
- */
 #ifndef SIFT_AGG_STAR_STAR_H
 #define SIFT_AGG_STAR_STAR_H
-
 #include "core/host.h"
-
 #include "agg/vec.h"
-
 #define SIFT_STAR_MAX_DIMS		16
 #define SIFT_STAR_MAX_KEYS		8
 #define SIFT_STAR_MAX_PAY		16
-
 typedef enum SiftAggJoinMode
 {
 	SAGG_J_INNER_EQUI = 1,
@@ -37,22 +20,17 @@ typedef enum SiftAggJoinMode
 	SAGG_J_RIGHT_ANTI,				/* the fact rows are the inner side of an anti join of the dimension: they only mark the rows they match, and the rows no fact row matched come out once */
 	SAGG_J_RANGE_LEFT				/* a LEFT join of fact.col <@ dim.range: a fact row no period holds stays, once, with a NULL dimension side */
 } SiftAggJoinMode;
-
-/* The rows of the dimension are kept whether or not a fact row matches them: they are marked as the scan matches them and the ones left come out when it ends (agg/join/ffi.h) */
 static inline bool
 sift_star_preserves_dim(SiftAggJoinMode mode)
 {
 	return mode == SAGG_J_RIGHT_EQUI || mode == SAGG_J_FULL_EQUI || mode == SAGG_J_RANGE_RIGHT || mode == SAGG_J_RIGHT_ANTI;
 }
-
 typedef enum SiftStarCls
 {
 	SSC_INT,					/* int2, int4, int8, date, timestamp, timestamptz, bool: the int64 of the value */
 	SSC_F64,					/* the bits of a float8 */
 	SSC_STR						/* a string of bytes */
 } SiftStarCls;
-
-/* One row for the dimension, as the caller read it: keys and payload by column; a string is a pointer and a length (it is copied) */
 typedef struct SiftStarRow
 {
 	int64		key_i[SIFT_STAR_MAX_KEYS];
@@ -68,7 +46,6 @@ typedef struct SiftStarRow
 	bool		lo_null,
 				hi_null;
 } SiftStarRow;
-
 typedef struct SiftStarShape
 {
 	SiftAggJoinMode mode;
@@ -88,7 +65,6 @@ typedef struct SiftStarShape
 	uint32		est_rows;		/* planner's estimated row count (0 when unknown) */
 	uint64		budget;			/* the bytes the table may take: the work_mem a join may use; adding past it fails */
 } SiftStarShape;
-
 typedef struct SiftStarDim
 {
 	SiftStarShape shape;
@@ -134,30 +110,18 @@ typedef struct SiftStarDim
 	uint32	   *dlen[SIFT_STAR_MAX_PAY];	/* the length of each string of an SSC_STR column */
 	struct SiftStarLazy *lazy;	/* on-demand B-tree point probing (agg/star/ffi.h); NULL for eager hash */
 } SiftStarDim;
-
 extern void sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape);
-
-/* false when the row would take the table past its budget (the first row of an empty table, as a hash join batch takes it, only past one allocation) (nothing is added) */
 extern bool sift_star_dim_add(SiftStarDim *d, const SiftStarRow *row);
-/* the index over the rows added */
 extern void sift_star_dim_finish(SiftStarDim *d);
 extern void sift_star_dim_free(SiftStarDim *d);
-/* The finished table as a join of shape sh reads it (its own mode, the payload column c of it in column pay_of[c] of the table): the arrays of the table, never freed through the view */
 extern void sift_star_dim_view(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of);
-
-/* The key columns of the fact batch the dimension is probed with (a range join: key[0] is the column the periods are of) */
 typedef struct SiftStarProbe
 {
 	const SiftVec *key[SIFT_STAR_MAX_KEYS];
 	uint16		n;
 	const uint64 *active;
 } SiftStarProbe;
-
-/* match[r] = the 1-based first dimension row of the key of fact row r (0: none) for the rows of active; returns the rows that matched. An equi join only */
-/* Probe a single key in its stored form, after any dimension-side conversion. */
 extern uint32 sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match);
-
-/* The pairs of a join that can match a row more than once, resumed where the last call ended */
 typedef struct SiftStarCursor
 {
 	uint32		row;
@@ -169,20 +133,14 @@ typedef struct SiftStarCursor
 	uint32		hit_cap;
 	uint32	   *hit;
 } SiftStarCursor;
-
 extern void sift_star_cursor_init(const SiftStarDim *d, SiftStarCursor *cur);
 extern void sift_star_cursor_free(SiftStarCursor *cur);
-
-/* fact_idx[k] and dim_row[k] (0: none) of at most cap pairs; returns how many; a left join gives an unmatched row one pair with dim_row 0 */
 extern uint32 sift_star_expand(const SiftStarDim *d, const SiftStarProbe *p, const uint64 *gate, SiftStarCursor *cur, uint16 *fact_idx, uint32 *dim_row, uint32 cap);
-
-/* What a key column of the dimension tells the scan of the fact table, from the keys it holds */
 typedef struct SiftStarRange
 {
 	int64		lo;
 	int64		hi;
 } SiftStarRange;
-
 typedef enum SiftStarPushKind
 {
 	SSP_NONE,					/* nothing (an anti join, a left join, a float key, more distinct strings than SIFT_STAR_EXACT_MAX) */
@@ -190,7 +148,6 @@ typedef enum SiftStarPushKind
 	SSP_RANGE,					/* an integer key is in [lo, hi]: the zones and marks of the parts and granules; a filter on the keys (agg/ffi.h) on top when there are many */
 	SSP_RANGE_LIST				/* an integer key is in one of nranges disjoint sorted intervals within [lo, hi] (at most SIFT_STAR_RANGE_LIST_MAX) */
 } SiftStarPushKind;
-
 typedef struct SiftStarPush
 {
 	SiftStarPushKind kind;
@@ -203,8 +160,5 @@ typedef struct SiftStarPush
 	SiftStarRange *ranges;		/* palloc'd in the current context when nranges > 0 */
 	bool		empty;			/* the join keeps no fact row: the scan need not run */
 } SiftStarPush;
-
-/* The push of key column k (palloc'd lists, in the current context) */
 extern SiftStarPush sift_star_push(const SiftStarDim *d, int k);
-
 #endif							/* SIFT_AGG_STAR_STAR_H */

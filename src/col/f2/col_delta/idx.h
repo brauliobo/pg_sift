@@ -1,6 +1,5 @@
 #ifndef SIFT_COL_F2_COL_DELTA_IDX_H
 #define SIFT_COL_F2_COL_DELTA_IDX_H
-
 #include "postgres.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/store/ops.h"
@@ -8,22 +7,12 @@
 #include "col/f2/vacuum/ffi.h"
 #include "col/granule/granule.h"
 #include "core/runtime.h"
-#include "table/f2/col_delta/ffi.h"
-
-/* ---- the leaves of the changed attributes ---- */
-
-/* A cell the same as another: the same null and tag, and for a value the same integer, float bits or string bytes; a cell with a payload is the same only as one with the same payload */
-
-/* ---- admission ---- */
-
+#include "table/f2/ffi.h"
 #ifndef SIFT_S49_STANDALONE
 #include "access/htup.h"
 #include "catalog/index.h"
 #include "executor/executor.h"
-
 #include "col/f2/f2.h"
-
-/* What the tuples of an update are read with: the index, its table, and for an index that is not of plain columns the executor state its entries are formed in */
 typedef struct SiftF2DiffEnv
 {
 	const SiftF2KeyRange *range;
@@ -37,14 +26,9 @@ typedef struct SiftF2DiffEnv
 	ExprState  *pred;
 	MemoryContext cx;			/* the strings of the cells of the result live here */
 } SiftF2DiffEnv;
-
 #endif
-
-/* Decode one cell from a whole-leaf replacement payload; returns false on truncated/corrupt input. */
 typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
-
 extern void sift_cdi_walk_group(const SiftColDeltaPatch *p, SiftCdGroupCellFn fn, void *ctx);
-
 typedef struct SiftCdRemap
 {
 	uint64		part_gen;
@@ -53,7 +37,6 @@ typedef struct SiftCdRemap
 	uint64		new_tid;
 	uint32		seq;			/* the place of the change in the chain: of two rows that were given one address by the heap in turn, the greater has it now */
 } SiftCdRemap;
-
 /* What the address changes of a part, or of a granule of it, say of the heap blocks of the new addresses: their range and the bloom of their blocks (sift_tid_block_bit) */
 typedef struct SiftCdSummary
 {
@@ -65,11 +48,6 @@ typedef struct SiftCdSummary
 	int			first;			/* the entries of slot it sums: [first, first + n) */
 	int			n;
 } SiftCdSummary;
-
-/*
- * The newest address change of each row the writers the ops accept made, found by the row or by the address it has now: by search of the arrays, and by a hash of each when there are more
- * than SIFT_CD_REMAP_HASH_MIN of them. parts and grans sum the changes of each part and of each granule (the same order as slot).
- */
 typedef struct SiftCdRemapMap
 {
 	int			n;
@@ -83,15 +61,10 @@ typedef struct SiftCdRemapMap
 	int			ngrans;
 	SiftCdSummary *grans;
 } SiftCdRemapMap;
-
-/* The live published row of an index that still holds tid (skipping rows whose address already moved in a column delta chain) */
-
 #ifndef SIFT_S49_STANDALONE
 struct F2Scan;
 struct SiftColSchema;
 typedef struct SiftCdiScan SiftCdiScan;
-
-/* The overlay of one part a reader keeps, built in cx: a scan keeps one, and each cursor of an ordered scan one of its own, so that a merge of parts builds the overlay of each part once */
 typedef struct SiftCdiMapSlot
 {
 	uint64		part_id;
@@ -100,36 +73,16 @@ typedef struct SiftCdiMapSlot
 	SiftColDeltaPartMap *map;
 	MemoryContext cx;
 } SiftCdiMapSlot;
-
-/* The patches the snapshot sees of granule g laid over its decoded views and addresses; true when an address changed, so that the granule's range of addresses does not tell it holds no pending delete */
 extern bool sift_cdi_map_patch(const SiftColDeltaPartMap *map, const struct SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx);
-
-/* The addresses of granule g as the snapshot sees them, for a decision taken before any column is decoded; whether the chain moved a row of g, so that the range of addresses of g is not the range of its rows */
 extern void sift_cdi_map_remap_tids(const SiftColDeltaPartMap *map, uint32 g, uint64 *tids, int n);
-/* The column deltas of granule g of the part map, NULL when none changes a value of it */
 extern const SiftColDeltaGranMap *sift_cdi_map_granule(const SiftColDeltaPartMap *map, uint32 g);
-
-/*
- * The update of a row of the index from oldt (at old_tid) to newt as a record of the chain, when the row is in a part, none of its key or partial-index columns changed, its leaves that changed
- * are few and the chain has room: the new version's entry, which aminsert staged, is withdrawn from the stage (it is not written) and the old version's entry stays, at the new address
- * from the record's commit. False when the update takes the way of a tombstone and a new entry.
- */
 extern bool sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, struct SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged);
 extern void sift_cdi_flush_remapped_delete(Relation index, struct SiftTxnStage *st, uint64 tid);
-
-/* A concurrent validation's lookups of the addresses the index holds, for the reference snapshot: the moves it sees, kept per partition within work_mem until end */
 typedef struct SiftCdiValidation SiftCdiValidation;
 extern SiftCdiValidation *sift_cdi_validation_begin(Snapshot snapshot);
 extern void sift_cdi_validation_end(SiftCdiValidation *c);
 extern bool sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid);
-
-/*
- * aminsert is told that an UPDATE that is not HOT changed no column of the index (indexUnchanged): the row trigger of track_changes, which stages the update as a record of the chain, then
- * writes the new address of the row and nothing else, without reading a column of either version. The note is of the new version's address and lasts until its trigger takes it or the transaction ends.
- */
 extern void sift_f2_track_note_unchanged(Relation index, ItemPointer new_tid);
-
-/* The overlay of the part of the partition for the snapshot xc stands for, in the current memory context; NULL when the partition has no chain or the snapshot sees no patch of it (f2_col_delta_srv.c) */
 typedef struct SiftDeltaPart
 {
 	Relation	rel;
@@ -140,40 +93,24 @@ typedef struct SiftDeltaPart
 	SiftXidCache *xc;
 	const SiftColDeltaMapObserver *observer;
 } SiftDeltaPart;
-
 extern const SiftDeltaOps sift_f2_delta_ops;
-
-/* The part context owns the returned map until the scan advances. */
 static inline SiftColDeltaPartMap *
 sift_cdi_snapshot_map(SiftDeltaPart part)
 {
 	SiftDeltaReader reader = {.snapshot = part.xc->snap};
-
 	sift_f2_delta_ops.open(&reader, &part);
 	return reader.source;
 }
-
-/* The address changes of the committed writers and the transaction itself in the partition's chain; NULL when the partition has none (f2_col_delta_srv.c) */
 extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver);
 #endif
-
-/*
- * The cells and addresses of the n rows of a granule a scan decoded, patched with what the snapshot sees of the granule: tids[row] is the new address, the decoded leaves (views[leaf].isnull
- * not NULL) the new cells, copied into cx before they are written (the arrays the scan decoded are not changed). ncols: the leaves of the index.
- */
 typedef void (*SiftCdLoadLeavesFn)(void *ctx, const int *leaves, int nleaves);
 extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx,
 								   SiftCdLoadLeavesFn load_leaves, void *load_ctx);
-
-/* Only the addresses: tids[row] is the address the chain gave the row (what a TID bridge and a pending delete name it by) */
 extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);
 extern void sift_cdi_remap_tids(const SiftColDeltaGranMap *gm, uint64 *tids, int n);
-
-/* Whether the chain gave an address to a row of the granule (NULL: no patch of it): the addresses the part holds are not those a pending delete names its rows by */
 static inline bool
 sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
 {
 	return gm != NULL && (gm->attnum_bloom & sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0;
 }
-
 #endif	/* SIFT_COL_F2_COL_DELTA_IDX_H */

@@ -18,7 +18,7 @@
 #include <unistd.h>
 
 #include "core/cmp.h"
-#include "bm25/merge/merge.h"
+#include "bm25/segment/segment.h"
 #include "bm25/runs.h"
 
 static pthread_t bg_thread;

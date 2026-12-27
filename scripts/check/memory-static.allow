@@ -1,9 +1,9 @@
-# RULE	FILE	SITES -- the sites of the memory rules of scripts/check/memory.sh that a file has today; a clean-up lowers the count and a file never goes above it. A new row is not the fix: the allocation takes the budget of its tracker (core/memtrack.h) or its cache (core/cachebudget.h)
+# RULE	FILE	SITES -- the sites of the memory rules of scripts/check/memory.sh that a file has today; a clean-up lowers the count and a file never goes above it. A new row is not the fix: the allocation takes the budget of its tracker (core/cachebudget.h) or its cache (core/cachebudget.h)
 defaultsizes	host_pg/bm25_pg_runtime.c	2
 defaultsizes	host_pg/f1_pg_index_scan.c	3
 defaultsizes	host_pg/f1_pg_root_hooks.c	1
 defaultsizes	host_pg/f1_pg_reader.c	1
-huge	core/alloc_simd.h	1
+huge	core/sift.h	1
 huge	core/pg/memory.c	2
 huge	host_pg/bm25_pg_runtime.c	1
 huge	host_pg/col_misc_gran_pg.c	1

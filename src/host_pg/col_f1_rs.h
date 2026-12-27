@@ -1,7 +1,76 @@
-/* host_pg/col_f1_rs.h - Shared Rust FFI extern prototypes for host_pg/{col,f1}_*.c. */
 #ifndef SIFT_HOST_PG_COL_F1_RS_H
 #define SIFT_HOST_PG_COL_F1_RS_H
-#include "host_pg/col_f1_pg.h"
+#include "postgres.h"
+#include "access/genam.h"
+#include "access/htup_details.h"
+#include "access/relation.h"
+#include "access/stratnum.h"
+#include "access/table.h"
+#include "access/tableam.h"
+#include "access/xact.h"
+#include "catalog/index.h"
+#include "catalog/pg_am_d.h"
+#include "catalog/pg_type_d.h"
+#include "executor/executor.h"
+#include "fmgr.h"
+#include "funcapi.h"
+#include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "storage/bufmgr.h"
+#include "storage/lmgr.h"
+#include "utils/array.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/inval.h"
+#include "utils/lsyscache.h"
+#include "utils/memutils.h"
+#include "utils/rel.h"
+#include "utils/snapmgr.h"
+#include "utils/syscache.h"
+#include "utils/timestamp.h"
+#include "access/heapam.h"
+#include "access/skey.h"
+#include "access/transam.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_class.h"
+#include "catalog/pg_type.h"
+#include "commands/defrem.h"
+#include "executor/tuptable.h"
+#include "optimizer/optimizer.h"
+#include "utils/jsonb.h"
+#include "utils/tuplestore.h"
+#include "col/ffi.h"
+#include "col/f1/ffi.h"
+#include "col/f1/seg/seg.h"
+#include "col/pg.h"
+#include "col/scope/ffi.h"
+#include "core/runtime.h"
+#include "core/compat.h"
+#include "core/ffi.h"
+#include "core/pg.h"
+#include "core/f1/tomb/tomb.h"
+#include "core/limits.h"
+#include "core/cachebudget.h"
+#include "core/maint/maint.h"
+#include "core/sift.h"
+#include "core/sql/inspect_ops.h"
+#include "core/visibility/visibility.h"
+#include "host_pg/ffi_pg.h"
+#define CF_TRY(err, ...) \
+	do { \
+		SiftStatus _cf_st = SIFT_STATUS_OK; \
+		SIFT_HOST_TRY((err), _cf_st) { __VA_ARGS__; } \
+		SIFT_HOST_CATCH(); \
+		return _cf_st; \
+	} while (0)
+#define CF_CALL(rel, expr) SIFT_RS_CALL((rel), (expr))
+#define CF_RET(rel, ty, init, expr) \
+	do { \
+		ty _cf_o = init; \
+		SIFT_RS_CALL((rel), (expr)); \
+		return _cf_o; \
+	} while (0)
 #include "datatype/timestamp.h"
 extern void sift_rs_col_default_class_inval(void);
 extern void sift_rs_col_expand_ko_offsets(const int *ko_names, int n, bool autochosen, int *lead_out, int *last_out, int *group_out, int *key_out);
@@ -72,16 +141,11 @@ extern SiftStatus sift_rs_test_scope_entries(void *rsi, void *index, MemoryConte
 											 void *vis_ctx, SiftErrBuf *err);
 extern bool sift_rs_unit_spare_evict_one(void);
 extern uint64 sift_rs_unit_spare_oldest(void);
-
-#include "postgres.h"
 #include "storage/itemptr.h"
 #include "col/col.h"
-#include "col/f1/gorder/gorder.h"
 #include "col/f1/portable.h"
 #include "col/am/ffi.h"
-
 typedef struct SiftOrdMerge SiftOrdMerge;
-
 /* An entry sift_ordm_skip took off the front that the heap has to confirm: the address, and its key when the block has it exactly (check) */
 typedef struct SiftOrdPend
 {
@@ -90,8 +154,6 @@ typedef struct SiftOrdPend
 	bool		check;
 	int			cur;			/* a text key: the source of the entry, whose string the key is the rank of (sift_ordm_pend_str) */
 } SiftOrdPend;
-
-/* A cursor over one source: the entries in the order of the scan, one chunk decoded at a time */
 typedef struct OrdMergeCur
 {
 	int			src;
@@ -129,7 +191,6 @@ typedef struct OrdMergeCur
 	SiftCGOrdBuf *buf;			/* from the pool: the chunk of the entry in buf->key / buf->addr (a seek may have left it): the first buf->cm entries, the scan asks for more when it goes past them */
 	char		str[SIFT_CGORD_STR_MAX];	/* last: a cursor clears the fields before it */
 } OrdMergeCur;
-
 struct SiftOrdMerge
 {
 	SiftColSource *src;
@@ -166,7 +227,6 @@ struct SiftOrdMerge
 	char		last_str[SIFT_CGORD_STR_MAX];
 	MemoryContextCallback release;
 };
-
 typedef struct ColScanOpaque
 {
 	SiftColScanHeader hdr;		/* first: the routing of the scan callbacks (col/am/format_ops.h) */
@@ -204,10 +264,6 @@ typedef struct ColScanOpaque
 	bool		ordpair;		/* ... in the order of the first and the second column (ordered: set as well) */
 	IndexFetchTableData *fetch;	/* the heap, for a string the index could not keep (an overflow value) */
 	TupleTableSlot *slot;
-	/*
-	 * The index tuple of every row of an index-only scan whose returned columns are all fixed-size and by value is one tuple, formed once (the other columns NULL),
-	 * whose values are replaced for each row: nothing is allocated or formed for a row. fast: 0 not decided, 1 yes, -1 no.
-	 */
 	int			fast;
 	IndexTuple	ftup;
 	int			nfast;			/* the returned columns: attribute, offset in the tuple, vector of the unit being returned */
@@ -218,5 +274,4 @@ typedef struct ColScanOpaque
 	struct ColOrd *ord;			/* an index-only scan in the order of the first column (ordered.c) */
 	struct SiftTombLog *log;	/* the tombstone log of an index with track_changes, as of the start of the scan, when the snapshot is an MVCC one and the log has entries (amscan.c, col_tomb_hides) */
 } ColScanOpaque;
-
 #endif /* SIFT_HOST_PG_COL_F1_RS_H */

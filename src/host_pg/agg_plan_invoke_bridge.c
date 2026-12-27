@@ -1,5 +1,6 @@
 #include "postgres.h"
 #include "host_pg/agg_plan_pg.h"
+#include "agg/ext.h"
 #include "agg/hybrid/hybrid.h"
 static uint64 ap_hybrid_plan(void *fn_ptr, void *x0, void *x1, int x2, void *x3) {
 #if PG_VERSION_NUM >= 190000

@@ -14,7 +14,7 @@
 #endif
 
 #include "bm25/kernels/kernels.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 
 /* libc, not libpgport */
 #undef printf

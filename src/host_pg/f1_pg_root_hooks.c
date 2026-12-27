@@ -20,18 +20,26 @@
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
 #include "col/am/ffi.h"
-#include "col/api/predicate.h"
+#include "col/col.h"
 #include "col/ffi.h"
 #include "col/f1/conn/conn.h"
-#include "col/f1/maint/int.h"
+#include "col/f1/store_ops.h"
 #include "col/hll.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/ffi.h"
-#include "core/f1/dirchain/dirchain.h"
+#include "core/f1/lane.h"
 #include "core/maint/ffi.h"
-#include "core/ring.h"
+#include "core/sift.h"
+#include "table/ffi.h"
 #include "table/f1/ffi.h"
+
+static inline bool
+sift_col_def_shape_start(const SiftColDef *defs, int i)
+{
+	return defs[i].lane == 1 && sift_col_def_shape(&defs[i - 1]) != 0;
+}
+
 #ifdef SIFT_TESTING
 extern Datum sift_rs_test_col_sections(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(sift_test_col_sections);

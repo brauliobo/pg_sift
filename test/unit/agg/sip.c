@@ -2,7 +2,7 @@
 
 #include "agg/planning.h"
 #include "core/cmp.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 
 static SiftRng rng;
 

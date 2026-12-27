@@ -29,18 +29,11 @@
  */
 #ifndef SIFT_HOST_H
 #define SIFT_HOST_H
-
-/* A function the files of one module share (a *_int.h header) and that is no symbol of the extension: hidden, as a static one is. */
 #define SIFT_INTERNAL __attribute__((visibility("hidden")))
-
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
-
 #include <host.h>				/* the host's own, on -I: a quoted name would find this file first */
-
 #else							/* PostgreSQL */
-
 #include "postgres.h"
-
 #include "access/genam.h"
 #include "access/generic_xlog.h"
 #include "access/parallel.h"
@@ -61,28 +54,15 @@
 #include "utils/guc.h"
 #include "utils/wait_event.h"
 #include "utils/memutils.h"
-
-/* the PostgreSQL 17..19 differences (and the planner and executor headers only the PostgreSQL host needs) */
 #include "core/compat.h"
 #include "core/pg.h"
-
 typedef struct config_enum_entry SiftEnumEntry;
-
 /* The lock of the process-wide caches of the engine (bm25/prefix.c): a PostgreSQL backend is alone in its process */
 #define sift_host_cache_lock()		((void) 0)
 #define sift_host_cache_unlock()	((void) 0)
-
 #define sift_host_enum_option(name, short_desc, long_desc, var, boot, options, assign) \
 	DefineCustomEnumVariable(name, short_desc, long_desc, var, boot, options, PGC_USERSET, 0, NULL, assign, NULL)
-
 #endif
-
-/*
- * A condition the code rules out (a cap the caller checked, a table the planner built, a state the previous step left):
- * Assert in an assert build, an ERROR with SQLSTATE XX000 otherwise, so a test that reaches it still fails loud. It is the
- * only XX000 of the extension (scripts/check/errors.sh). A condition a user can reach is an ereport with its own errcode,
- * 54000 for a limit, 0A000 for an unsupported case, XX001/XX002 for damaged data, and says what to do about it.
- */
 #ifdef USE_ASSERT_CHECKING
 #define SIFT_INVARIANT(cond, ...) \
 	do { \
@@ -99,31 +79,13 @@ typedef struct config_enum_entry SiftEnumEntry;
 			elog(ERROR, __VA_ARGS__);	/* check-errors: allow */ \
 	} while (0)
 #endif
-
-/*
- * An argument of a function that is not STRICT and cannot be NULL: the error names the function and the argument (SQLSTATE 22004), where reading
- * it would take the value of no datum.
- */
 #define SIFT_ARG_REQUIRED(n, fn, arg) \
 	do { \
 		if (PG_ARGISNULL(n)) \
 			ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("%s: the argument %s must not be NULL", fn, arg))); \
 	} while (0)
-
-/*
- * The grow of an array that is allocated on its first use: p = p ? repalloc(p, n) : palloc(n), with n written once.
- * _IN allocates in the given context, _HUGE_IN is the allocation above 1 GB. Macros: a hot append keeps its compare and branch.
- */
 #define SIFT_REGROW(p, n)				((p) = (p) ? repalloc((p), (n)) : palloc(n))
 #define SIFT_REGROW_IN(cx, p, n)		((p) = (p) ? repalloc((p), (n)) : MemoryContextAlloc((cx), (n)))
-
-/*
- * The arrays a segment writer builds are freed with the segment, and the host should give that memory back to the system when they are: the writer asks (once for each
- * segment) before its first one. PostgreSQL on glibc: handler.c. The other hosts do nothing.
- */
 extern void sift_host_pin_heap(void);
-
-/* The context of the workspaces a codec keeps between its calls on the backend thread (col/compress.c), freed by their owner. PostgreSQL: a cache context (core/handler.c). The other hosts: their top one. */
 extern MemoryContext sift_host_codec_context(void);
-
 #endif							/* SIFT_HOST_H */

@@ -11,10 +11,20 @@
 #endif
 
 #include "col/col.h"
-#include "core/simd_kern_int.h"
+#include "test/unit/col/simd_kern_int.h"
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+
+static inline uint64
+sift_kern_ld64(const void *p)
+{
+	uint64		x;
+
+	memcpy(&x, p, sizeof(x));
+	return x;
+}
+
 
 
 #define MAXN		5000

@@ -38,17 +38,14 @@
 #include "col/f1/store_ops.h"
 #include "col/pg.h"
 #include "col/scope/ffi.h"
-#include "core/alloc_simd.h"
+#include "core/sift.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
-#include "core/damage.h"
 #include "core/f1/lane.h"
 #undef corrupt
-#include "core/f1/store/int.h"
 #include "core/maint/int.h"
-#include "core/memtrack.h"
 #include "core/sql/inspect_ops.h"
 #include "core/test_phase.h"
 #include "core/visibility/visibility.h"
@@ -56,6 +53,13 @@
 #include "table/ffi.h"
 #include "table/f1/ffi.h"
 #include "storage/lmgr.h"
+
+static inline void
+sift_errctx_whole(SiftErrCtx *ctx)
+{
+	ctx->segmented = false;
+}
+
 
 typedef struct HotLink
 {

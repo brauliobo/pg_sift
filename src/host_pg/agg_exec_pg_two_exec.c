@@ -1,6 +1,6 @@
 /* check-memory: allow-allocs statement/planner/scan leaf primitives only */
 #include "postgres.h"
-#include "host_pg/agg_exec_pg_two.h"
+#include "host_pg/agg_exec_pg_group.h"
 typedef struct TgvPairElemMap
 {
 	int ncols, map[SIFT_AGG_XELEM_COLS];

@@ -1,41 +1,20 @@
-/*
- * core/sift_rs_ffi.h - version-invariant C <-> Rust FFI contract.
- *
- * Included by PostgreSQL (src/host_pg/), SQLite (sqlite/host/), MariaDB
- * (mariadb/host/), and C strangler-fig callers. Contains NO host headers.
- * Mirrors rust/crates/sift-abi/src/lib.rs byte-for-byte.
- */
 #ifndef SIFT_RS_FFI_H
 #define SIFT_RS_FFI_H
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
 #ifdef __cplusplus
 extern "C" {
 #endif
-
 #define SIFT_RS_ABI_VERSION		1U
 #define SIFT_RS_ERR_MSG_CAP		512U
 #define SIFT_RS_ERR_DETAIL_CAP	512U
 #define SIFT_RS_ERR_HINT_CAP	256U
-
-/* -------------------------------------------------------------------------
- * 1. Opaque Host Handles (never dereferenced in Rust)
- * ------------------------------------------------------------------------- */
 typedef struct HostRel HostRel;
 typedef struct HostMemCtx HostMemCtx;
 typedef struct HostMemTracker HostMemTracker;
 typedef struct HostXlog HostXlog;
 typedef struct HostBufFile HostBufFile;
-
-/*
- * HostBuf: value-type buffer token.
- *   PG:    id = (uint64_t)(int64_t)Buffer (1-based), page = BufferGetPage(buf)
- *   Embed: id = (uint64_t)(uintptr_t)Buffer,         page = (uint8_t *)buf
- * Invalid buffer has page == NULL (and id == 0).
- */
 typedef struct HostBuf
 {
 	uint64_t	id;
@@ -45,14 +24,9 @@ typedef struct HostBuf
 	uint8_t		flags;			/* bit 0: dirty/registered in xlog */
 	uint16_t	_pad;
 } HostBuf;
-
 #define SIFT_BUF_LOCK_NONE		0U
 #define SIFT_BUF_LOCK_SHARE		1U
 #define SIFT_BUF_LOCK_EXCLUSIVE	2U
-
-/* -------------------------------------------------------------------------
- * 2. Error & Status Contract (maps 1:1 to PostgreSQL SQLSTATE + damage.h)
- * ------------------------------------------------------------------------- */
 typedef enum SiftStatus
 {
 	SIFT_STATUS_OK = 0,
@@ -78,11 +52,6 @@ typedef enum SiftStatus
 	SIFT_STATUS_ERR_INVARIANT = 20,
 	SIFT_STATUS_ERR_PANIC = 21,
 } SiftStatus;
-
-/*
- * Caller-allocated fixed-size error buffer (lives on stack of the C entrypoint).
- * All strings are NUL-terminated UTF-8. Zero heap allocation on error path.
- */
 typedef struct SiftErrBuf
 {
 	uint32_t	status;
@@ -95,17 +64,12 @@ typedef struct SiftErrBuf
 	char		detail[SIFT_RS_ERR_DETAIL_CAP];
 	char		hint[SIFT_RS_ERR_HINT_CAP];
 } SiftErrBuf;
-
-/* -------------------------------------------------------------------------
- * 3. CPU Capabilities Snapshot (matches core/cpu.h)
- * ------------------------------------------------------------------------- */
 typedef struct SiftRsCpu
 {
 	uint32_t	flags;
 	uint32_t	detected;
 	uint32_t	active;
 } SiftRsCpu;
-
 /* -------------------------------------------------------------------------
  * 4. Batched Block Read Request (matches core/f2/meta.h SiftBlockReq)
  * ------------------------------------------------------------------------- */
@@ -115,7 +79,6 @@ typedef struct SiftHostBlockRead
 	uint8_t		lock_mode;
 	uint8_t		_pad[3];
 } SiftHostBlockRead;
-
 typedef struct SiftHostSliceCopy
 {
 	uint32_t	blkno;
@@ -124,21 +87,8 @@ typedef struct SiftHostSliceCopy
 	uint32_t	dst_off;
 	uint32_t	_pad;
 } SiftHostSliceCopy;
-
-/* -------------------------------------------------------------------------
- * 5. Rust-to-C Host Callbacks (implemented by PG, SQLite, MariaDB hosts)
- *
- * CRITICAL CONTRACT:
- *   NONE of these functions may ever longjmp/siglongjmp across the caller!
- *   Every fallible host operation wraps PG/SQLite calls in SIFT_HOST_TRY
- *   and returns a SiftStatus (writing details into *err when non-NULL).
- * ------------------------------------------------------------------------- */
-
-/* Interrupts */
 bool		sift_host_interrupt_pending(void);
 SiftStatus	sift_host_check_interrupts(SiftErrBuf *err);
-
-/* Memory allocation & budget accounting */
 void	   *sift_host_alloc(HostMemCtx *cx, HostMemTracker *tracker,
 							size_t bytes, size_t align, bool zero, SiftErrBuf *err);
 void	   *sift_host_realloc(void *ptr, HostMemTracker *tracker,
@@ -148,8 +98,6 @@ uint8_t		sift_host_mem_pressure(HostMemTracker *tracker, bool exact);
 size_t		sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t nops);
 void		sift_host_mem_note_rust_delta(int64_t delta_bytes);
 void		sift_host_pin_heap(void);
-
-/* Page / Buffer I/O */
 SiftStatus	sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode,
 							   HostBuf *out, SiftErrBuf *err);
 SiftStatus	sift_host_buf_read_batch(HostRel *rel, const SiftHostBlockRead *reqs,
@@ -162,23 +110,17 @@ SiftStatus	sift_host_buf_read_slices(HostRel *rel, const SiftHostSliceCopy *copi
 									  uint32_t expect_part_id, uint8_t io_mode, SiftErrBuf *err);
 SiftStatus	sift_host_page_check(HostRel *rel, const HostBuf *buf,
 								 uint8_t expect_type, uint64_t expect_gen, SiftErrBuf *err);
-
-/* Generic XLog */
 SiftStatus	sift_host_xlog_start(HostRel *rel, HostXlog **out, SiftErrBuf *err);
 SiftStatus	sift_host_xlog_register(HostXlog *xlog, HostBuf *buf, uint32_t flags,
 									uint8_t **page_out, SiftErrBuf *err);
 SiftStatus	sift_host_xlog_finish(HostXlog *xlog, SiftErrBuf *err);
 void		sift_host_xlog_abort(HostXlog *xlog);
-
-/* Temporary Spill Files (BufFile) */
 SiftStatus	sift_host_buffile_create_temp(bool inter_xact, HostBufFile **out, SiftErrBuf *err);
 SiftStatus	sift_host_buffile_write(HostBufFile *f, const uint8_t *data, size_t len, SiftErrBuf *err);
 SiftStatus	sift_host_buffile_read_exact(HostBufFile *f, uint8_t *dst, size_t len, SiftErrBuf *err);
 SiftStatus	sift_host_buffile_seek(HostBufFile *f, int32_t fileno, int64_t offset, int32_t whence,
 								   SiftErrBuf *err);
 void		sift_host_buffile_close(HostBufFile *f);
-
-/* Hashing & Compression */
 uint32_t	sift_host_hash_bytes(const uint8_t *data, size_t len);
 uint64_t	sift_host_hash_bytes_ext(const uint8_t *data, size_t len, uint64_t seed);
 uint64_t	sift_host_hash_u32_ext(uint32_t k, uint64_t seed);
@@ -192,37 +134,23 @@ SiftStatus	sift_host_zstd_compress(const uint8_t *src, size_t src_len, int32_t l
 									uint8_t *dst, size_t dst_cap, size_t *out_len, SiftErrBuf *err);
 SiftStatus	sift_host_zstd_decompress(const uint8_t *src, size_t src_len,
 									  uint8_t *dst, size_t dst_len, SiftErrBuf *err);
-
-/* StringInfo & Limits (safe host wrappers, never longjmp) */
 SiftStatus	sift_host_stringinfo_append(void *si, const uint8_t *data, size_t len, SiftErrBuf *err);
 void		sift_host_stringinfo_reset(void *si);
 int32_t		sift_host_stringinfo_len(const void *si);
 int64_t		sift_host_limit_get(const char *name, int64_t def);
-
-/* Diagnostics / Logging (infallible, never raises ERROR) */
 void		sift_host_log(uint8_t level, const uint8_t *msg, size_t len);
-
-/* Text search stemmer callback (PG wraps sift_ts_stem in SIFT_HOST_TRY; embedded is no-op) */
 SiftStatus	sift_host_ts_stem(void *ts, char *w, int len, int *out_len, SiftErrBuf *err);
-
-/* -------------------------------------------------------------------------
- * 6. C-to-Rust Entrypoints (exported from libsift_rs.a, hidden in .so)
- * ------------------------------------------------------------------------- */
 uint32_t	sift_rs_abi_version(void);
 SiftStatus	sift_rs_init(const SiftRsCpu *cpu, SiftErrBuf *err);
 void		sift_rs_cpu_rebind(const SiftRsCpu *cpu);
-/* Binds the engine services the engine crates call; sift_rs_init and _PG_init do it, a harness running neither calls it */
 void		sift_rs_register_host(void);
 void		sift_rs_agg_exec_install(void);
-
-/* Phase 0 smoke/selftest entrypoints (compiled only when SIFT_TESTING / testing feature) */
 SiftStatus	sift_rs_selftest_roundtrip(uint64_t x, uint64_t *out, SiftErrBuf *err);
 SiftStatus	sift_rs_selftest_panic(SiftErrBuf *err);
 SiftStatus	sift_rs_selftest_host_err(HostRel *rel, uint32_t bad_blkno, SiftErrBuf *err);
 void	   *sift_rs_selftest_handle_new(uint64_t tag, SiftErrBuf *err);
 void		sift_rs_selftest_handle_drop(void *ptr);
 void		sift_rs_selftest_counts(uint64_t *live_out, uint64_t *dropped_out, uint64_t *unwind_drops_out);
-
 #ifdef __cplusplus
 }
 #endif

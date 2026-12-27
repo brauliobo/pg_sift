@@ -4,6 +4,15 @@
 #include "col/f1/enc/enc.h"
 #include "int.h"
 
+static inline void
+sift_cbatch_merge(SiftColBatch *dst, SiftColBatch *const *src, int nsrc)
+{
+	SiftErrBuf	eb = {0};
+
+	sift_f1_enc_raise(sift_rs_cbatch_merge(dst, src, nsrc, &eb), &eb);
+}
+
+
 /* Two stored values are equal: the same NULL/overflow state, the same key (floats: the bits, but every NaN is one value) or bytes */
 static bool
 value_eq(SiftColStore store, const SiftColValue *a, const SiftColValue *b)

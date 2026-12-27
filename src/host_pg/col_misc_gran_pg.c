@@ -2,7 +2,7 @@
 #include "host_pg/col_f1_rs.h"
 #include "agg/ffi.h"
 #include "agg/expr/pg.h"
-#include "agg/filter/ffi.h"
+#include "agg/ext.h"
 #include "agg/fuse/ffi.h"
 #include "agg/kern/kern.h"
 #include "agg/scope/ffi.h"
@@ -10,23 +10,44 @@
 #include "agg/win/ffi.h"
 #include "col/am/ffi.h"
 #include "col/ffi.h"
-#include "col/dict_stats.h"
 #include "col/f1/seg/int.h"
 #include "col/f2/ffi.h"
 #include "col/f2/lookup/ffi.h"
 #include "col/f2/part/ffi.h"
-#include "col/f2/pred/ffi.h"
 #include "col/f2/store/store.h"
 #include "col/f2/tid/hash.h"
-#include "col/fsst.h"
-#include "col/granule/cfilt/ffi.h"
-#include "col/granule/part/int.h"
+#include "col/col.h"
+#include "col/granule/filter.h"
 #include "col/skip/skip.h"
 #include "core/cachebudget.h"
 #include "core/shm/ffi.h"
 #include "utils/inet.h"
 #include "utils/rangetypes.h"
 #include "utils/relfilenumbermap.h"
+
+static inline uint32
+sift_aux_kll_explicit_k(const SiftAuxBudget *b, uint32 spec_k)
+{
+	return b->level == 0 ? 0 : spec_k;
+}
+
+static inline uint32
+sift_granule_tid_end(const char *rec)
+{
+	const SiftChunkRef *tid = &((const SiftGranuleHeader *) rec)->chunks[SIFT_COL_TID_IDX];
+
+	return tid->off + tid->len;
+}
+
+static inline void
+sift_sb_spaces(StringInfo s, int n)
+{
+	sift_sb_need(s, n);
+	memset(s->data + s->len, ' ', n);
+	s->len += n;
+	s->data[s->len] = '\0';
+}
+
 
 /* ---- 1. Shm notes (used by bm25 unit tests and admin) ---- */
 #define NOTES_NAME "sift_shm_notes_1"

@@ -30,7 +30,6 @@
 #include "utils/syscache.h"
 
 #include "bm25/analyze/analyze.h"
-#include "core/damage.h"
 #include "core/ffi.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/sift.h"

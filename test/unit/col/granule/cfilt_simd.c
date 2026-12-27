@@ -10,9 +10,9 @@
 
 #include "col/codec/codec.h"
 #include "col/granule/cfilt/kern.h"
-#include "col/granule/cfilt/ffi.h"
+#include "col/granule/filter.h"
 #include "core/cpu.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

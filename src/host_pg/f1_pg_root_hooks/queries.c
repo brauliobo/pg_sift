@@ -16,18 +16,26 @@
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
 #include "col/am/ffi.h"
-#include "col/api/predicate.h"
+#include "col/col.h"
 #include "col/ffi.h"
 #include "col/f1/conn/conn.h"
-#include "col/f1/maint/int.h"
+#include "col/f1/store_ops.h"
 #include "col/hll.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/ffi.h"
-#include "core/f1/dirchain/dirchain.h"
+#include "core/f1/lane.h"
 #include "core/maint/ffi.h"
-#include "core/ring.h"
+#include "core/sift.h"
+#include "table/ffi.h"
 #include "table/f1/ffi.h"
+
+static inline const char *
+sift_hll_spec_parse(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf)
+{
+	return sift_cpagg_leaf_list(opt, s, names, leaf, sift_hll_leaf_ok, "not an int2, int4, int8, date, timestamp, timestamptz, text, varchar or uuid column");
+}
+
 
 SIFT_PG_LEAF(sift_root_pg_column, (int32 arg_i320, void **arg_p1, int32 *arg_i322, void **arg_p0, void **arg_p2,
 								   int32 arg_i323, int32 arg_i324, void **arg_p4, void *arg_p3, uint32 *arg_u320,

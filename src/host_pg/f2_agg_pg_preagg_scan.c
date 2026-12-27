@@ -3,7 +3,7 @@
  * dispatcher and external C trampolines for F2E, Preagg, Map, Stats, and Scan.
  */
 /* check-memory: allow-allocs leaf primitives follow caller MemoryContext */
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "core/sift_rs_ffi.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
@@ -18,7 +18,6 @@
 #include "agg/plan/ffi.h"
 #include "agg/qual/ffi.h"
 #include "agg/unnest/ffi.h"
-#include "col/f2/agg/card_int.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/preagg/storage.h"
@@ -27,8 +26,8 @@
 #include "col/f2/derived/ffi.h"
 #include "col/f2/ffi.h"
 #include "col/f2/scan/int.h"
-#include "col/granule/part/int.h"
-#include "col/shred/ffi.h"
+#include "col/granule/filter.h"
+#include "col/pg.h"
 #include "core/ffi.h"
 #include "core/shm/ffi.h"
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
@@ -155,7 +154,55 @@ leaf_b_bin_key(const SiftAggBin *bin, bool truncated, bool out_date, SiftVec *v,
 		bs.mask[r >> 6] |= UINT64CONST(1) << (r & 63);
 	sift_datebin_raise(sift_datebin_batch(&b, &bs, v, out, &err_row)), v->data = out;
 }
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline F2CardView *
+sift_f2_card_view_alloc(uint32 ncols, uint32 nparts, uint32 nsample, MemoryContext card_cx, Oid relid)
+{
+	char	   *base = palloc0(sift_f2_card_view_size(ncols, nparts, nsample));
+	F2CardView *fv = (F2CardView *) base;
+	SiftCardStatsView *v = &fv->view;
+	Size		off = MAXALIGN(sizeof(F2CardView));
+
+	v->cols = (SiftColCardStats *) (base + off);
+	off += MAXALIGN(ncols * sizeof(SiftColCardStats));
+	v->parts = (SiftCardPartition *) (base + off);
+	off += MAXALIGN(nparts * sizeof(SiftCardPartition));
+	v->sample = (SiftSampleGranule *) (base + off);
+	off += MAXALIGN(nsample * sizeof(SiftSampleGranule));
+	fv->col_loaded = (uint8 *) (base + off);
+	off += MAXALIGN(ncols);
+	fv->col_zones = (const SiftCardZone **) (base + off);
+	v->col_zones = fv->col_zones;
+	v->ensure_col = sift_f2_card_ensure_col;
+	fv->cx = card_cx;
+	fv->relid = relid;
+	return fv;
+}
+
+static inline double
+sift_derived_part_share(const SiftDerivedRecord *record)
+{
+	return (double) sift_derived_granule_span(record) / (double) Max(record->part.ngranules, 1);
+}
+
+static inline bool
+sift_derived_meta_has_dir(const SiftColMetaPageData *meta)
+{
+	return (meta->common.compat_flags & (SIFT_F21_PREAGG_GRANULE_DIR | SIFT_F23_DERIVED_DIR_V3 | SIFT_F25_DERIVED_EPOCH_TREE)) != 0;
+}
+
+static inline void
+sift_plan_part_anchor(const SiftPlanPartList *pl, uint64 *first_gen, BlockNumber *first_blk, uint32 *total_parts)
+{
+	if (pl->nparts > 0 && *first_blk == InvalidBlockNumber)
+	{
+		*first_gen = pl->parts[0].part_gen;
+		*first_blk = pl->parts[0].header_blk;
+	}
+	*total_parts += (uint32) pl->nparts;
+}
+
 SiftStatus sift_pg_f2store_agg_vis_map(void *p_0, void *p_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		AggVisMap  *m = (AggVisMap *) p_0;

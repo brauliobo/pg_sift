@@ -13,6 +13,52 @@
 #include "core/maint/sched.h"
 #include "core/maint/ffi.h"
 
+static inline void
+sift_maint_cursor_coalesce(const SiftMaintSlot *slot, SiftMaintCursor *cursor)
+{
+	if (cursor->compact != 0 || (slot->kind == SIFT_MK_TAIL_SHRINK && cursor->active))
+		cursor->rewind |= slot->part_id == 0;
+	else
+		*cursor = (SiftMaintCursor) {0};
+}
+
+
+static inline bool
+sift_maint_slot_is_derived_rebuild(const SiftMaintShmem *m, const SiftMaintSlot *s)
+{
+	if (s->kind != SIFT_MK_DERIVED_REFRESH)
+		return false;
+	if (s->quanta > 0)
+		return true;
+	if (s->state != SIFT_SLOT_CLAIMED)
+		return false;
+	{
+		const SiftMaintLive *lv = &m->live[s->active_pos % SIFT_MAINT_MAX_WORKERS];
+
+		return s->phase == SIFT_PHASE_SCOPE_REFRESH || s->total > 1 || lv->total > 1 ||
+			s->bytes_written + lv->bytes_written >= SIFT_MAINT_DERIVED_INCR_BYTES;
+	}
+}
+
+static inline bool
+sift_maint_tail_cycle_more(SiftMaintCursor *cursor)
+{
+	bool		more = cursor->active || cursor->rewind;
+
+	if (!cursor->active)
+		cursor->rewind = false;
+	return more;
+}
+
+static inline void
+sift_maint_cursor_save(const SiftMaintSlot *slot, SiftMaintCursor *stored, const SiftMaintCursor *cursor)
+{
+	*stored = *cursor;
+	if (slot->rerun)
+		sift_maint_cursor_coalesce(slot, stored);
+}
+
+
 static TimestampTz clock_now = 1000000;
 static int	spawns;
 static bool spawn_ok = true;

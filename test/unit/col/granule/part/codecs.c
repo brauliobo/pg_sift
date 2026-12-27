@@ -8,7 +8,6 @@
 #include <sys/mman.h>
 
 #include "col/granule/filter.h"
-#include "col/granule/part/int.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

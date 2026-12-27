@@ -14,6 +14,7 @@
 #include "agg/exec/int.h"
 #include "agg/expr/pg.h"
 #include "agg/gen/gen.h"
+#include "agg/ext.h"
 #include "agg/hybrid/hybrid.h"
 #include "bm25/ffi.h"
 #include "agg/join/ffi.h"
@@ -28,6 +29,13 @@
 #include "agg/win/ffi.h"
 #include "col/scope/ffi.h"
 #include "host_pg/agg_plan_pg.h"
+
+static inline List *
+func_args(Node *n)
+{
+	return IsA(n, FuncExpr) ? ((FuncExpr *) n)->args : IsA(n, OpExpr) ? ((OpExpr *) n)->args : NIL;
+}
+
 
 static const uint16 ap_sizes[] = {sizeof(AggPlan),			sizeof(SiftRefusalNote),
 								  sizeof(SiftScopeSpecs),	sizeof(SiftScopeSpec),

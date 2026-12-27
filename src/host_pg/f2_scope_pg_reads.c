@@ -24,7 +24,7 @@
 #include "utils/tuplesort.h"
 #include "utils/varlena.h"
 
-#include "col/api/predicate.h"
+#include "col/col.h"
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/l0/ffi.h"
@@ -42,15 +42,56 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/ffi.h"
 #include "core/maint/ffi.h"
-#include "core/memtrack.h"
-#include "core/page_io.h"
+#include "core/cachebudget.h"
+#include "core/page.h"
 #include "core/par/ffi.h"
 #include "core/scan_types.h"
 #include "col/f2/compact/transform_log.h"
 #include "utils/wait_event.h"
 #include "host_pg/ffi_pg.h"
-#include "table/f2/col_delta/ffi.h"
 #include "table/ffi.h"
+
+static inline bool
+sift_col_def_datum_ok(const SiftColDef *d, int nleaves)
+{
+	if (d->lane != 0 || d->kind != SIFT_COLK_SCALAR || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_NOIMAGE)) || d->path[0] != '\0' || nleaves < sift_col_def_value_lanes(d))
+		return false;
+	switch (d->type)
+	{
+		case SIFT_COLT_MONEY:
+		case SIFT_COLT_TIME:
+		case SIFT_COLT_ENUM:
+		case SIFT_COLT_NUMERIC:
+		case SIFT_COLT_INTERVAL:
+			return true;
+		case SIFT_COLT_TEXT:
+		case SIFT_COLT_UUID:
+		case SIFT_COLT_BYTEA:
+		case SIFT_COLT_VARLENA:
+		case SIFT_COLT_MACADDR:
+		case SIFT_COLT_MACADDR8:
+		case SIFT_COLT_TIMETZ:
+		case SIFT_COLT_OTHER:
+			return d->store == SIFT_COLS_STR;
+		default:
+			return false;
+	}
+}
+
+static inline bool
+sift_chunk_row_valid(const SiftChunk *c, int row)
+{
+	if (c->ref->flags & SIFT_CHUNK_ALL_NULL)
+		return false;
+	return c->validity == NULL || ((c->validity[row >> 3] >> (row & 7)) & 1);
+}
+
+static inline const char *
+sift_col_delta_chain_page(const SiftColDeltaChain *c, int i)
+{
+	return c->arena + (Size) i * BLCKSZ;
+}
+
 
 
 StaticAssertDecl(sizeof(ScanKeyData) == 72, "ScanKeyData size must match pg_host");

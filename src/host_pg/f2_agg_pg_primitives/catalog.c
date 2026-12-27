@@ -1,4 +1,4 @@
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "utils/typcache.h"
 #include "access/relation.h"
 #include "access/table.h"
@@ -19,7 +19,7 @@
 #include "agg/engine.h"
 #include "agg/unnest/ffi.h"
 #include "col/am/ffi.h"
-#include "col/dict_stats.h"
+#include "col/col.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/ffi.h"
@@ -29,7 +29,21 @@
 #include "core/runtime.h"
 #include "core/ffi.h"
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline const char *
+sift_calendar_unit_name(int64 stride)
+{
+	switch (stride)
+	{
+		case SIFT_DATEBIN_DAY:		return "day";
+		case SIFT_DATEBIN_WEEK:		return "week";
+		case SIFT_DATEBIN_QUARTER:	return "quarter";
+		case SIFT_DATEBIN_YEAR:		return "year";
+		default:					return "month";
+	}
+}
+
 
 extern int sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out);
 

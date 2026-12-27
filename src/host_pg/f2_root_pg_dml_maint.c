@@ -1,5 +1,5 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_root_pg_storage.h"
+#include "host_pg/f2_root_pg.h"
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
 

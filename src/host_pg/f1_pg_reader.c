@@ -20,6 +20,15 @@
 #include "core/ffi.h"
 #include "core/shm/budget.h"
 #include "core/shm/ffi.h"
+
+static inline void
+sift_ccodes_below(const uint32 *codes, uint32 n, uint32 limit)
+{
+	SiftErrBuf	eb = {0};
+
+	sift_f1_enc_raise(sift_rs_ccodes_below(codes, n, limit, &eb), &eb);
+}
+
 int64		sift_col_hf_taken, sift_col_hf_asked, sift_col_segments_opened;
 bool		sift_col_wbuf_ref = true, sift_col_wbuf_key_range = true;
 #ifdef SIFT_TESTING

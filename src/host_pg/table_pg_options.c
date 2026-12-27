@@ -37,7 +37,7 @@
 #include "col/ffi.h"
 #include "col/pg.h"
 #include "core/runtime.h"
-#include "core/damage.h"
+#include "core/sift.h"
 #include "core/scan_types.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"

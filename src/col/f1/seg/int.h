@@ -1,21 +1,12 @@
-/*
- * col/f1/seg/int.h - shared between the files of the column segment writer and reader (col/f1/seg/seg.c, col/f1/seg_write/seg_write.c, col/f1/seg/maint.c).
- */
 #ifndef SIFT_COL_SEG_INT_H
 #define SIFT_COL_SEG_INT_H
-
 #include "core/host.h"
-
-#include "col/f1/gorder/gorder.h"
 #include "col/f1/portable.h"
 #include "col/f1/preagg/preagg.h"
 #include "col/f1/seg/seg.h"
 #include "core/f1/live/live.h"
-#include "core/ring.h"
-
+#include "core/sift.h"
 #define ULL(x)			((unsigned long long) (x))
-
-/* One leaf of the segment: what sift_cseg_leaf_stats adds up over the zones of its units, and where its sample is (a pair of arrays of LstHeader.nsample entries) */
 typedef struct LstLeaf
 {
 	double		nvals;
@@ -30,7 +21,6 @@ typedef struct LstLeaf
 	uint32		flags;
 	uint32		pad;
 } LstLeaf;
-
 typedef struct LstHeader
 {
 	uint32		magic;
@@ -39,10 +29,7 @@ typedef struct LstHeader
 	uint32		nsample;		/* units sampled (sift_lst_nsample) */
 	uint64		len;			/* the block: this header, ncols LstLeaf, the samples */
 } LstHeader;
-
 StaticAssertDecl(sizeof(LstLeaf) == 80 && sizeof(LstHeader) == 24, "the leaf statistics block is a file format");
-
-/* The version section: a header, a SiftColVerUnit per unit, then the vectors of the units that have any (xmin, then cmin) */
 typedef struct VersHeader
 {
 	uint32		magic;
@@ -53,7 +40,6 @@ typedef struct VersHeader
 	uint32		max_xid;
 	uint64		blob_bytes;
 } VersHeader;
-
 typedef struct VersUnit
 {
 	uint32		xmin_lo;
@@ -64,20 +50,8 @@ typedef struct VersUnit
 	uint32		xlen;			/* bytes of the xmin vector; the cmin vector follows */
 	uint32		clen;
 } VersUnit;
-
 StaticAssertDecl(sizeof(VersHeader) == 32 && sizeof(VersUnit) == 32, "the version section is made of 32 byte records");
-
 #define corrupt(seg, ...) SIFT_SEG_CORRUPT((seg)->index, (seg)->entry.gen, __VA_ARGS__)
-
-/*
- * The pre-aggregates, at the end of the ZONES section (docs/COL-PREAGG.md section 2): a header (magic, version, ncols, nsb, the offset of the
- * cube directory and its blob bytes, the offset of each INT leaf's sums), then per INT leaf the sums of all units as arrays, then the cube
- * directory (u64 offset of each unit's blob, nsb + 1 entries) and the blobs. Offsets are from the start of the header.
- * Version 2 (column format minor 4) adds two entries after the offsets of the sums, the offset of the element directory and its blob bytes,
- * and after the cubes that directory (8-aligned) and the element blobs, laid out like the cubes.
- * Version 3 (column format minor 10) adds two more, the offset of the small-set summaries and their bytes (0: none): a SetsHeader, a SetsLeaf per
- * leaf that has them, then per leaf a directory of nsb + 1 offsets and the blobs, laid out like the cubes (offsets from the start of the header).
- */
 typedef struct PaggHeader
 {
 	uint32		magic;
@@ -88,7 +62,6 @@ typedef struct PaggHeader
 	uint64		cube_bytes;
 	uint64		lagg_off[FLEXIBLE_ARRAY_MEMBER];	/* [ncols], 0: the leaf has none */
 } PaggHeader;
-
 typedef struct SetsHeader
 {
 	uint32		magic;
@@ -96,7 +69,6 @@ typedef struct SetsHeader
 	uint32		nleaves;
 	uint32		nsb;
 } SetsHeader;
-
 typedef struct SetsLeaf
 {
 	uint32		leaf;			/* ascending */
@@ -104,9 +76,7 @@ typedef struct SetsLeaf
 	uint64		dir_off;		/* the leaf's directory, from the start of the pre-aggregates, 8-aligned */
 	uint64		bytes;			/* the blobs after it */
 } SetsLeaf;
-
 StaticAssertDecl(sizeof(SetsHeader) == 16 && sizeof(SetsLeaf) == 24, "the small-set section is made of 16 and 24 byte records");
-
 typedef struct SuperHeader
 {
 	uint32		magic;
@@ -116,11 +86,8 @@ typedef struct SuperHeader
 	uint64		cubedir_off;			/* 0: no group has a cube */
 	uint64		cube_bytes;
 } SuperHeader;
-
 StaticAssertDecl(sizeof(SuperHeader) == 32, "the superunit header is 32 bytes");
-
 typedef SetsLeaf RunsLeaf;
-
 typedef struct ZoneArrays
 {
 	const int64 *min;
@@ -136,10 +103,7 @@ typedef struct ZoneArrays
 	bool		any_ovf;		/* some unit flags SIFT_COLZ_OVERFLOW */
 	bool		any_inl;		/* some unit flags SIFT_COLZ_INLINE: its min and max are prefix keys, not codes */
 } ZoneArrays;
-
 #define BISECT_STR			24	/* a string up to this long is kept in its slot */
-
-/* A position of the sorted order a bisection looked at: its code and, when short, its string; slot[hash(pos)] holds one, an empty or unused one is taken over (hits is aged by each miss on it) */
 typedef struct BisectSlot
 {
 	uint32		pos1;			/* position + 1, 0: empty */
@@ -148,8 +112,6 @@ typedef struct BisectSlot
 	uint8		hits;
 	char		str[BISECT_STR];
 } BisectSlot;
-
-/* What the backend remembers of the bisections of one dictionary searched in the stream (col/dictcache.c), under its segment generation like the dictionaries */
 typedef struct DictLookHead
 {
 	uint32		n;
@@ -167,21 +129,17 @@ typedef struct DictLookHead
 	uint64		sig_at;			/* the trigram signatures of the blocks (DICT_TSIG_MAGIC), 0: none */
 	uint32		sig_lg;
 } DictLookHead;
-
 typedef struct SiftCBisect
 {
 	uint64		spent;			/* instructions the searches of the stream cost since the entry was made */
 	bool		have_head;		/* head: where the parts of the dictionary lie, so that the next query does not read them again */
 	DictLookHead head;
 } SiftCBisect;
-
-/* The positions a search of the stream looked at, made by the first search of a dictionary and not by the open of its segment: a merge or a scan that never searches holds none */
 typedef struct SiftCBisectSlots
 {
 	uint32		mask;
 	BisectSlot	slot[FLEXIBLE_ARRAY_MEMBER];
 } SiftCBisectSlots;
-
 /* A block of strings that was decompressed for a string by code, kept for the next ones of the backend (look_block) */
 typedef struct LookKept
 {
@@ -190,7 +148,6 @@ typedef struct LookKept
 	uint16		off[DICT_BLOCK + 1];
 	uint8	   *raw;
 } LookKept;
-
 /* A dictionary stored plain or in blocks (DICT_PLAIN, DICT_BLOCKS, DICT_LOOKUP): where its parts lie in the stream */
 typedef struct DictLook
 {
@@ -226,13 +183,11 @@ typedef struct DictLook
 	uint32		boffw_b0;
 	uint32		boffw_n;
 	uint32		boffw_last1;	/* the last block read, plus 1 */
-	/* written before they are read, so not cleared with the rest (look_alloc) */
 	uint16		blkoff[DICT_BLOCK + 1];	/* where its strings start in blkraw */
 	uint8		blkraw[DICT_BLOCK_RAW_MAX];
 	uint8		blkz[DICT_BLOCK_RAW_MAX + DICT_BLOCK_HEAD];
 	char		buf[SIFT_COL_DICT_MAX_ENTRY];	/* the string a bisection looks at */
 } DictLook;
-
 /* The block of a leaf's point directory (col/f1/portable.h): stream offset of its table, slots, distinct keys, rows listed, words of the lists after the table */
 typedef struct PointLeaf
 {
@@ -248,7 +203,6 @@ typedef struct PointLeaf
 	bool		packed;			/* the block is a packed table (SIFT_CPOINT_PACKED, column format minor 35): nslots is its entries, pk says how it is laid out */
 	SiftCPackPar pk;
 } PointLeaf;
-
 /* The plain chunk a grouped block's positions were last read from, and the entries of it decoded: a sub-block of a seekable chunk, all of any other */
 typedef struct GOrdPlainCache
 {
@@ -261,7 +215,6 @@ typedef struct GOrdPlainCache
 	int64		key[SIFT_CGORD_CAP];
 	uint64		addr[SIFT_CGORD_CAP];
 } GOrdPlainCache;
-
 /* The global order block of a leaf (col/f1/gorder/gorder.h): stream offset and bytes, the directory read on first use */
 typedef struct GOrdLeaf
 {
@@ -290,8 +243,6 @@ typedef struct GOrdLeaf
 	struct SegGOrdHead *head;	/* the backend's copy of the header, which also keeps where the chunks end once it is known */
 	GOrdPlainCache *pcache;		/* a plain block: the chunk the positional chunks of the block grouped beside it read last (NULL: none yet) */
 } GOrdLeaf;
-
-/* What a segment's point directory records say, kept by the backend (col/dictcache.c): the records of seg_points_read, without the state a scan adds to a leaf */
 typedef struct SegPts
 {
 	uint64		dict_end;
@@ -300,7 +251,6 @@ typedef struct SegPts
 	PointLeaf  *pt;				/* [ncols] */
 	GOrdLeaf   *go;				/* [2 * ncols], NULL: the segment has no global order */
 } SegPts;
-
 /* The header of a global order block, parsed once: it is of an immutable segment. Its chunk directory joins it in cx when a seek or a cursor first reads it (most statements never do) */
 typedef struct SegGOrdHead
 {
@@ -310,20 +260,16 @@ typedef struct SegGOrdHead
 	MemoryContext cx;
 	uint8	   *ents;
 } SegGOrdHead;
-
-/* The backend's cache of both, pinned for the segment's context, else NULL; keep takes the one made in cx, a child of the segment's context */
 extern SegPts *sift_cseg_pts_find(SiftColSegment *seg);
 extern void sift_cseg_pts_keep(SiftColSegment *seg, MemoryContext cx, SegPts *p);
 extern SegGOrdHead *sift_cseg_gordh_find(SiftColSegment *seg, int col);
 extern void sift_cseg_gordh_keep(SiftColSegment *seg, int col, MemoryContext cx, SegGOrdHead *h);
 extern void sift_cseg_gordh_grew(SiftColSegment *seg, int col, Size bytes);
-
 /* The hooks of the reader of the heap rows of a compact block (set by sift_cseg_probe_init, col/f1/seg/probe.c) */
 extern bool (*sift_gprobe_ok) (SiftColSegment *seg, GOrdLeaf *g, int col);
 extern void *(*sift_gprobe_open) (SiftColSegment *seg, GOrdLeaf *g, int col);
 extern void (*sift_gprobe_close) (void *probe);
 extern bool (*sift_gprobe_key) (void *probe, uint64 addr, int64 *key);
-
 typedef struct SegPriv
 {
 	SiftLive	live;
@@ -403,15 +349,9 @@ typedef struct SegPriv
 	uint32		nspans;
 	GOrdLeaf   *go;				/* [ncols] (bytes 0: none) */
 } SegPriv;
-
-/* The buffer of a unit record holds len bytes and the SIFT_COL_PAD bytes the kernels read past it: taken from the spare buffers of the backend by the first unit a segment reads */
 extern void sift_cseg_unit_room(SiftColSegment *seg, SegPriv *pv, uint32 len);
-
 #define PRIV(seg)	((SegPriv *) (seg)->priv)
-
-/* The bytes of a header page that mean something: up to its last extent */
 #define SEG_HDRLEN(h)	(offsetof(SiftSegHeaderData, extents) + (h)->nextents * sizeof(SiftExtent))
-
 typedef struct MirrorHeader
 {
 	uint32		magic;
@@ -419,16 +359,13 @@ typedef struct MirrorHeader
 	uint64		len;			/* the block, in bytes */
 	uint64		sum;			/* of the bytes after this header */
 } MirrorHeader;
-
 typedef struct MirrorRange
 {
 	uint64		off;			/* in the stream */
 	uint32		len;
 	uint32		at;				/* of the copy, from the start of the block */
 } MirrorRange;
-
 StaticAssertDecl(sizeof(MirrorHeader) == 24 && sizeof(MirrorRange) == 16, "the mirror is part of the header page, a file format");
-
 typedef struct SegHead
 {
 	SiftSegHeaderData *hdr;
@@ -444,42 +381,25 @@ typedef struct SegHead
 	int			cut[SIFT_COL_CUT_MAX];
 	bool		mirror_sound;	/* the checksum of the mirror of the header it was made under was checked: the backend does not again for each statement */
 } SegHead;
-
-/* The backend keeps them in the cache below: the head made under header h from the cache (pinned for mcxt), else NULL; keep takes the one made in cx, a child of mcxt */
 extern const SegHead *sift_cseg_head_find(Relation index, const SiftSegEntry *entry, const SiftSegHeaderData *h, MemoryContext mcxt);
 extern void sift_cseg_head_keep(Relation index, const SiftSegEntry *entry, MemoryContext cx, SegHead *hd, MemoryContext mcxt);
-
-/* The zone arrays of leaf col of seg from the cache (pinned for the segment's context), else NULL; keep takes the ones made in cx, a child of the segment's context */
 extern ZoneArrays *sift_cseg_zones_find(SiftColSegment *seg, int col);
 extern void sift_cseg_zones_keep(SiftColSegment *seg, int col, MemoryContext cx, ZoneArrays *z);
-/* ... and the opened small-set summaries of the units of leaf col (sets.c), made in cx the same way */
 extern void *sift_cseg_sets_find(SiftColSegment *seg, int col);
 extern void sift_cseg_sets_keep(SiftColSegment *seg, int col, MemoryContext cx, void *sets);
-
-/* The backend's cache of parsed dictionaries (col/dictcache.c): the dictionary of leaf col of seg, from the cache, else made by load into the memory context it is given */
 typedef SiftCDict *(*SiftCDictLoad) (SiftColSegment *seg, int col, MemoryContext mcxt);
 extern SiftCDict *sift_cseg_dict_cached(SiftColSegment *seg, int col, SiftCDictLoad load);
-/* The same without loading: NULL when the cache does not hold it */
 extern SiftCDict *sift_cseg_dict_peek(SiftColSegment *seg, int col);
-/* Counts one more test of the dictionary of leaf col that was searched in the stream, and says how many the backend made */
 extern uint32 sift_cseg_dict_asked(SiftColSegment *seg, int col);
 extern bool sift_cseg_dict_nokeep(SiftColSegment *seg, int col);
-/* A test the signatures hardly helped (spent: the cost it counts) makes the next search parse the dictionary, as the searches of the stream would have after DICT_PARSE_AFTER */
-/* The bytes of parsed dictionaries a backend keeps (dict_cache_kb), and what a dictionary of n strings of nbytes takes parsed: the strings, an offset and the lookup slots of each */
 extern Size sift_cdict_cache_budget(void);
 extern Size sift_cdict_parsed_bytes(Size nbytes, uint32 n);
 extern void sift_cseg_dict_heavy(SiftColSegment *seg, int col, uint64 spent);
-/* Adds add to what the checks of strings the hash of the dictionary found cost in this backend, and returns the sum: the dictionary is parsed once they cost what the parse does (DICT_PARSE_COST) */
 extern uint64 sift_cseg_dict_spent(SiftColSegment *seg, int col, uint64 add);
-/* The bisection cache of the dictionary of leaf col (n strings), pinned for the segment's context; made empty when the cache has none, NULL if it has no room */
 extern SiftCBisect *sift_cseg_bisect(SiftColSegment *seg, int col);
 extern SiftCBisectSlots *sift_cseg_bisect_slots(SiftColSegment *seg, int col, uint32 n);
 extern SiftCBisect *sift_cseg_bisect_find(SiftColSegment *seg, int col);
-
-/* The head is not kept while a test flips a byte of what is read: the flipped one must not be found by the next open, nor the next one skip the read */
-
 #ifdef SIFT_TESTING
 extern int64 sift_col_gorder_decoded;
 #endif
-
 #endif

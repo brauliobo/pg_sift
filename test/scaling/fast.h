@@ -2,7 +2,7 @@
 #define SIFT_SCALING_FAST_H
 
 #include "op_counters.h"
-#include "core/steps.h"
+#include "core/sift.h"
 
 #define FAST_CASE(id, target) \
 	const ScalingCase case_##id = { \

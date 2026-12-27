@@ -89,7 +89,7 @@ $(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(SRC)/core/sift_r
 $(1)/rs_shim_bm25.o: $(COMMON)/rs_shim_bm25.c $(COMMON)/rs_shim.h $(SRC)/core/sift_rs_ffi.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/core_util_pg.o: $(SRC)/host_pg/core_util_pg.c $(COMMON)/rs_shim.h $(SRC)/core/sift_rs_ffi.h $(SRC)/core/par/portable.h $(SRC)/core/spool.h $(COMMON)/pgshim.h
+$(1)/core_util_pg.o: $(SRC)/host_pg/core_util_pg.c $(COMMON)/rs_shim.h $(SRC)/core/sift_rs_ffi.h $(SRC)/core/par/portable.h $(SRC)/core/sift.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
 endef

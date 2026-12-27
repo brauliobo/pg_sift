@@ -1,4 +1,4 @@
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "access/attmap.h"
 #include "utils/tuplesort.h"
 #include "executor/nodeSubplan.h"
@@ -19,7 +19,6 @@
 #include "col/f2/preagg/storage.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/agg/scan_int.h"
-#include "col/f2/agg/scope/run.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/agg/unnest/ffi.h"
@@ -31,7 +30,96 @@
 #include "core/ffi.h"
 #include "table/f2/ffi.h"
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline bool
+group_is_text_slot(const SiftAggCall *a)
+{
+	return a->kind == SAGG_STRING_AGG || group_is_text_mm(a);
+}
+
+
+static inline bool
+sift_agg_folds_overflow(const SiftAggCall *a)
+{
+	const SiftAggKind base = sift_agg_kind_base(a->kind);
+
+	return (base == SAGG_SUM || base == SAGG_AVG || (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_VAR_SAMP)) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
+}
+
+static inline bool
+group_is_ext(const SiftAggCall *a)
+{
+	return (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_BOOL_AND) || a->kind == SAGG_COUNT_ROWS || group_is_text_slot(a);
+}
+
+static inline void
+two_preagg_sort_stored(TwoPreaggCtx *ctx)
+{
+	const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
+	int			req_leaves[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_DIMS + 1];
+	bool		req_is_str[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_DIMS + 1];
+	int			nreq = 0;
+
+	if (ctx->ext != NULL)
+	{
+		for (int i = 0; i < ctx->outer_spec->nkeys && nreq < (int) lengthof(req_leaves); i++)
+			if (ctx->ext->keys[i].kind == STWO_KEY_ATTR && ctx->sp.attr_raw_leaf[i] >= 0)
+			{
+				req_leaves[nreq] = ctx->sp.attr_raw_leaf[i];
+				req_is_str[nreq++] = sift_agg_class(ctx->outer_spec->key[i].typid) == SAGG_C_TEXT;
+			}
+		for (int s = 0; s < ctx->ext->n_spine_keys && nreq < (int) lengthof(req_leaves); s++)
+			if (ctx->ext->spine_keys[s].kind == STWO_KEY_ATTR && ctx->sp.spine_attr_raw_leaf[s] >= 0)
+			{
+				req_leaves[nreq] = ctx->sp.spine_attr_raw_leaf[s];
+				req_is_str[nreq++] = sift_agg_class(exprType(list_nth((List *) ctx->ext->spine_cell_keys, s))) == SAGG_C_TEXT;
+			}
+		for (uint32 m = ctx->ext->lookup_dims; m != 0 && nreq < (int) lengthof(req_leaves); m &= m - 1)
+		{
+			const int	d = pg_rightmost_one_pos32(m);
+
+			if (ctx->sp.lookup_leaf[d] >= 0)
+			{
+				req_leaves[nreq] = ctx->sp.lookup_leaf[d];
+				req_is_str[nreq++] = false;
+			}
+		}
+		if (ctx->ext->mapping_entity_dim >= 0 && ctx->sp.entity_raw_leaf >= 0 && nreq < (int) lengthof(req_leaves))
+		{
+			req_leaves[nreq] = ctx->sp.entity_raw_leaf;
+			req_is_str[nreq++] = false;
+		}
+	}
+	sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg, ctx->u->vet.heap, ctx->u->host,
+							&(SiftPreaggCovReq) {
+								ctx->u->ps.pred, ctx->u->ps.npred, req_leaves, req_is_str, NULL, nreq,
+								ctx->range_leaf, sift_agg_preagg_range_month_aligned(rdim),
+								ctx->month_leaf, ctx->cal_stride, ctx->cal_date_source
+							});
+}
+
+static inline void
+sift_derived_list_release(SiftDerivedListPart **slot)
+{
+	if (*slot == NULL)
+		return;
+	sift_derived_list_unlock(*slot);
+	sift_derived_list_close(*slot);
+	*slot = NULL;
+}
+
+static inline bool
+sift_set_covers_i64(const int64_t *set, uint32_t n, int64_t lo, int64_t hi)
+{
+	const uint64_t span = (uint64_t) hi - (uint64_t) lo;
+	uint32_t	a = 0,
+				b = n;
+
+	SIFT_BISECT(uint32_t, m, a, b, set[m] < lo);
+	return span < (uint64_t) (n - a) && set[a] == lo && set[a + span] == hi;
+}
+
 
 SiftStatus
 sift_pg_f2exec_scope_legs(void *p_1, void *p_2, void *p_3, int64 i_0, bool *b_0, SiftErrBuf *err)

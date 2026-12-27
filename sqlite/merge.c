@@ -8,7 +8,7 @@
  */
 #include "api.h"
 
-#include "bm25/dict/dict.h"
+#include "bm25/segment/segment.h"
 #include "bm25/runs.h"
 
 #define TIER_BASE	(1024 * 1024)		/* segments below this size are one tier */

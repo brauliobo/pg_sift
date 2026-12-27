@@ -5,10 +5,9 @@
  * so mariadb/host/rs_store.c supplies the mmap-backed buffer/xlog/page callbacks).
  */
 #include "core/host.h"
-#include "core/damage.h"
 #include "core/f1/store/store.h"
-#include "core/filter.h"
-#include "core/page_io.h"
+#include "core/sift.h"
+#include "core/page.h"
 #include "core/sift_rs_ffi.h"
 #include "core/span.h"
 

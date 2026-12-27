@@ -61,7 +61,7 @@
 #include "agg/engine.h"
 #include "agg/ffi.h"
 #include "col/am/ffi.h"
-#include "col/api/predicate.h"
+#include "col/col.h"
 #include "col/api/journal.h"
 #include "col/ffi.h"
 #include "col/f2/col_delta/idx.h"
@@ -76,11 +76,51 @@
 #include "col/f2/preagg/ffi.h"
 #include "core/compat.h"
 #include "core/ffi.h"
-#include "core/granule_rows.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "core/sift.h"
 #include "host_pg/ffi_pg.h"
-#include "table/f2/col_delta/ffi.h"
+#include "table/f2/ffi.h"
+
+static inline Size
+sift_derived_cache_charge(Size need)
+{
+	/* AllocSet grows by at most one regular block or a dedicated aligned allocation with headers. */
+	return Max(SIFT_MEM_MAX_BLOCK, MAXALIGN(need) + SIFT_MEM_INIT_BLOCK);
+}
+
+
+static inline bool
+sift_derived_btree_usable(Relation idx, Snapshot snap)
+{
+	return idx && snap && idx->rd_rel->relam == BTREE_AM_OID && idx->rd_index->indisvalid &&
+		(!idx->rd_index->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(idx->rd_indextuple->t_data), snap->xmin));
+}
+
+static inline bool
+sift_derived_btree_xmin_pending(Relation idx, Snapshot snap)
+{
+	return idx && snap && idx->rd_rel->relam == BTREE_AM_OID && idx->rd_index->indisvalid &&
+		idx->rd_index->indcheckxmin && !TransactionIdPrecedes(HeapTupleHeaderGetXmin(idx->rd_indextuple->t_data), snap->xmin);
+}
+
+static inline bool
+sift_derived_has_index_predicate(Relation idx)
+{
+	return !heap_attisnull(idx->rd_indextuple, Anum_pg_index_indpred, NULL);
+}
+
+static inline bool
+sift_derived_cache_room(MemoryContext cx, Size need, Size budget)
+{
+	return MemoryContextMemAllocated(cx, true) + sift_derived_cache_charge(need) <= budget;
+}
+
+static inline bool
+sift_validation_room(SiftDerivedListCache *c, Size reserve)
+{
+	return !c->validation || !sift_mem_would_exceed(c->validation, reserve);
+}
+
 
 extern const char * sift_pdl_string(const void *p0);
 const char *

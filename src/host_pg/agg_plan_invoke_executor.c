@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "agg/order/ffi.h"
+#include "agg/ffi.h"
 #include "host_pg/agg_plan_pg.h"
 static inline uint64
 ap_cut_u64(SiftCut c)

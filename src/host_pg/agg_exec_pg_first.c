@@ -21,7 +21,6 @@
 #include "agg/exec/int.h"
 #include "agg/gen/gen.h"
 #include "agg/group/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/par/par.h"
 #include "agg/plan/ffi.h"
 #include "agg/two/ffi.h"

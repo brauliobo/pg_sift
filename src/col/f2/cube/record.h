@@ -1,13 +1,7 @@
-/*
- * col/f2/cube/record.h - on-disk record layouts and static size checks of the immutable scope summary (col/f2/cube/meta.h). Portable (core/host.h only).
- */
 #ifndef SIFT_COL_CUBE_RECORD_H
 #define SIFT_COL_CUBE_RECORD_H
-
 #include "core/host.h"
-
 #include "col/f2/part/format.h"
-
 typedef struct ScopeRootV3
 {
 	uint32		magic;
@@ -22,7 +16,6 @@ typedef struct ScopeRootV3
 	uint32		crc32c;
 	uint32		reserved;
 } ScopeRootV3;
-
 typedef struct ScopePartitionV3
 {
 	uint64		partition_id;
@@ -31,7 +24,6 @@ typedef struct ScopePartitionV3
 	uint64		key_directory_off;
 	uint64		key_count;
 } ScopePartitionV3;
-
 typedef struct ScopeGenerationRunV3
 {
 	uint64		local_base;
@@ -39,7 +31,6 @@ typedef struct ScopeGenerationRunV3
 	uint32		physical_first;
 	uint32		granule_count;
 } ScopeGenerationRunV3;
-
 typedef struct ScopeStreamV3
 {
 	uint64		logical_off;
@@ -50,7 +41,6 @@ typedef struct ScopeStreamV3
 	uint16		kind;
 	uint16		flags;
 } ScopeStreamV3;
-
 typedef struct ScopeKeyPartRouteHdr
 {
 	uint32		magic;
@@ -61,7 +51,6 @@ typedef struct ScopeKeyPartRouteHdr
 	uint64		entries_off;
 	uint64		payload_bytes;
 } ScopeKeyPartRouteHdr;
-
 typedef struct ScopeKeyPartEntry
 {
 	uint32		key_ord;
@@ -69,14 +58,12 @@ typedef struct ScopeKeyPartEntry
 	uint64		partition_id;
 	uint64		cube_off;
 } ScopeKeyPartEntry;
-
 typedef struct SiftScopePartContribHdr
 {
 	uint32		magic;
 	uint32		nentries;
 	uint64		dir_off;
 } SiftScopePartContribHdr;
-
 typedef struct SiftScopePartContribEntry
 {
 	uint32		key_ord;
@@ -84,7 +71,6 @@ typedef struct SiftScopePartContribEntry
 	uint64		part_id;
 	uint64		cube_off;
 } SiftScopePartContribEntry;
-
 typedef struct SiftScopePartContribBlobHdr
 {
 	uint32		all_len;
@@ -94,7 +80,6 @@ typedef struct SiftScopePartContribBlobHdr
 	uint32		excl_len;
 	uint32		flags;
 } SiftScopePartContribBlobHdr;
-
 typedef struct SiftScopePartContribBounds
 {
 	int32		min_month;
@@ -104,7 +89,6 @@ typedef struct SiftScopePartContribBounds
 	uint32		sub_blocks;
 	uint32		sub_span_bytes;
 } SiftScopePartContribBounds;
-
 typedef struct SiftPairCkptV2Hdr
 {
 	uint32		magic;
@@ -116,7 +100,6 @@ typedef struct SiftPairCkptV2Hdr
 	uint64		blocks_off;
 	uint64		data_off;
 } SiftPairCkptV2Hdr;
-
 typedef struct SiftPairBlockV2
 {
 	int64		first_member;
@@ -125,9 +108,7 @@ typedef struct SiftPairBlockV2
 	uint16		nmembers;
 	uint16		flags;
 } SiftPairBlockV2;
-
 #define SIFT_MPOST_PART_COARSE		(UINT16_C(1) << 0)
-
 typedef struct SiftMemberPostHdr
 {
 	uint32		magic;
@@ -139,7 +120,6 @@ typedef struct SiftMemberPostHdr
 	uint64		blocks_off;
 	uint64		data_off;
 } SiftMemberPostHdr;
-
 typedef struct SiftMemberPostPart
 {
 	uint64		part_id;
@@ -154,7 +134,6 @@ typedef struct SiftMemberPostPart
 	uint16		flags;
 	uint16		pad;
 } SiftMemberPostPart;
-
 typedef struct SiftMemberPostBlock
 {
 	int64		first_member;
@@ -163,11 +142,8 @@ typedef struct SiftMemberPostBlock
 	uint16		nmembers;
 	uint16		flags;
 } SiftMemberPostBlock;
-
 #define SIFT_DAYBLOCK_LZ4		(UINT8_C(1) << 0)
-
 #define SIFT_L2_PART_LOCAL		(UINT32_C(1) << 10)	/* Format 2.3: key cubes live once in SEC_SCOPE_PART_CUBES via SEC_SCOPE_KEY_PART_ROUTE */
-
 typedef struct SiftScopeDayBlockEntry
 {
 	uint32		key_ord;
@@ -179,7 +155,6 @@ typedef struct SiftScopeDayBlockEntry
 	uint8		flags;			/* SIFT_DAYBLOCK_LZ4 */
 	uint8		pad[3];
 } SiftScopeDayBlockEntry;
-
 typedef struct SiftScopeYearCell
 {
 	uint32		key_ord;
@@ -188,14 +163,12 @@ typedef struct SiftScopeYearCell
 	uint32		cube_len;
 	uint32		pad;
 } SiftScopeYearCell;
-
 typedef struct SiftScopeExclMonthCell
 {
 	int32		month_id;
 	uint32		cube_len;
 	uint64		cube_off;
 } SiftScopeExclMonthCell;
-
 typedef struct SiftScopeExclKey
 {
 	uint32		key_ord;
@@ -208,7 +181,6 @@ typedef struct SiftScopeExclKey
 	uint32		pad;
 	uint64		ring_excl_mask[4];	/* bit j set if entry j of ring r is excluded */
 } SiftScopeExclKey;
-
 typedef struct SiftScopeExclFooter
 {
 	uint32		nkeys;
@@ -220,7 +192,6 @@ typedef struct SiftScopeExclFooter
 	uint64		months_off;
 	uint64		dayblocks_off;
 } SiftScopeExclFooter;
-
 typedef struct SiftScopeEntityMonthHeader
 {
 	uint32		magic;
@@ -231,7 +202,6 @@ typedef struct SiftScopeEntityMonthHeader
 	uint64		entries_off;
 	uint64		cubes_off;
 } SiftScopeEntityMonthHeader;
-
 typedef struct SiftScopeEntityMonthEntry
 {
 	int64		entity_id;
@@ -243,7 +213,6 @@ typedef struct SiftScopeEntityMonthEntry
 	uint8		pad[2];
 	uint32		part_slot;		/* 0 = unpartitioned; 1..npart_ids = part_ids[part_slot - 1] */
 } SiftScopeEntityMonthEntry;
-
 typedef struct SiftEmDayMaskHdr
 {
 	uint32		day_mask;		/* bit d (0..30): entity has >= 1 row on day d of month_id */
@@ -251,14 +220,12 @@ typedef struct SiftEmDayMaskHdr
 	uint32		part_meas_mask;	/* bit m: measure m has a distinct non-zero day mask following this header */
 	uint32		skip_mask;		/* bit m: measure m saw SIFT_MEAS_ASIDE/skip */
 } SiftEmDayMaskHdr;
-
 typedef struct SiftScopeDimsMetaHdr
 {
 	uint16		ndims;
 	uint16		nrollups;
 	uint32		pad;
 } SiftScopeDimsMetaHdr;
-
 typedef struct SiftScopeDimDesc
 {
 	int16		leaf;
@@ -268,19 +235,16 @@ typedef struct SiftScopeDimDesc
 	uint32		flag_codes[3];
 	uint32		pad2;
 } SiftScopeDimDesc;
-
 typedef struct SiftScopeStampImage
 {
 	uint8		raw[24];		/* the byte image of the SiftConnStamp of one journal */
 } SiftScopeStampImage;
-
 typedef struct SiftScopePartMapEntry
 {
 	uint64		part_gen;
 	uint32		base_granule_idx;
 	uint32		ngranules;
 } SiftScopePartMapEntry;
-
 typedef struct SiftScopeMetaHeader
 {
 	uint32		magic;
@@ -310,13 +274,11 @@ typedef struct SiftScopeMetaHeader
 	uint32		reserved_tail;
 #endif
 } SiftScopeMetaHeader;
-
 typedef struct SiftScopeGranRef
 {
 	uint32		global_granule_idx;
 	uint32		slice_id;
 } SiftScopeGranRef;
-
 typedef struct SiftScopeL0SliceEntry
 {
 	uint32		global_granule_idx;
@@ -326,7 +288,6 @@ typedef struct SiftScopeL0SliceEntry
 	int64		time_min;
 	int64		time_max;
 } SiftScopeL0SliceEntry;
-
 typedef struct SiftScopeCubeHeader
 {
 	uint16		flags;
@@ -337,14 +298,12 @@ typedef struct SiftScopeCubeHeader
 	uint32		comp_len;
 	uint64		row_count;
 } SiftScopeCubeHeader;
-
 typedef struct SiftScopeMonthCell
 {
 	int32		month_id;
 	uint32		cube_off;
 	uint32		cube_len;
 } SiftScopeMonthCell;
-
 typedef struct SiftScopeL1Node
 {
 	uint32		node_id;
@@ -370,7 +329,6 @@ typedef struct SiftScopeL1Node
 	uint32		excl_off;		/* compressed L1 excluded cubes inside block (0 if none) */
 	uint32		excl_len;
 } SiftScopeL1Node;
-
 typedef struct SiftScopeL2Root
 {
 	int64		scope_key;
@@ -393,14 +351,11 @@ typedef struct SiftScopeL2Root
 	uint64		key_epoch;
 	uint64		reserved1[2];	/* [0]: SiftScopeL2ExtraTopK; [1] low 32 bits: monthmap_off >> 32 when SIFT_SMETA_OFF64; 104 bytes in all */
 } SiftScopeL2Root;
-
 typedef struct __attribute__((packed)) SiftScopeTopKEntry
 {
 	int64		time_key;
 	uint32		loc;			/* (global_granule_idx << SIFT_GRANULE_ROW_BITS) | row_ord */
 } SiftScopeTopKEntry;
-
-/* The ring entry of an object of more than SIFT_TOPK_COMPACT_GRANS granules (SIFT_SMETA_TOPK_WIDE) */
 typedef struct SiftScopeTopKEntryWide
 {
 	int64		time_key;
@@ -408,23 +363,17 @@ typedef struct SiftScopeTopKEntryWide
 	uint16		row_ord;
 	uint16		pad;
 } SiftScopeTopKEntryWide;
-
-/* Rings 1..3 (SIFT_SMETA_MULTI_TOPK): the order leaves of the extra rings, in SiftScopeMetaHeader.reserved[0] */
 typedef struct SiftScopeTopKDesc
 {
 	uint8		ntopk_rings;	/* 1..SIFT_SCOPE_TOPK_RINGS_CAP; 0 reads as 1 */
 	uint8		nulls_last_mask;	/* bit r: ring r is ORDER BY leaf DESC NULLS LAST: it keeps the non-NULL rows only (every ring is; see sift_scope_ring_serves) */
 	int16		extra_leaf[3];	/* the order leaf of ring 1..3, -1 for a ring that is not there */
 } SiftScopeTopKDesc;
-
-/* The rings of a key beyond the first, in SiftScopeL2Root.reserved1[0] */
 typedef struct SiftScopeL2ExtraTopK
 {
 	uint16		extra_count[3];	/* the entries of ring 1..3 that are set */
 	uint16		extra_flags;	/* SIFT_L2X_* */
 } SiftScopeL2ExtraTopK;
-
-/* SEC_SCOPE_ENT_ROUTE: for each entity with rows in the entity parts up to max_part_gen, the key its rows are stored under; sorted by entity with a fence every SIFT_ENT_ROUTE_FENCE; an entity stored under several keys points into the overflow pool */
 typedef struct SiftEntRouteHeader
 {
 	uint32		magic;
@@ -436,14 +385,12 @@ typedef struct SiftEntRouteHeader
 	uint32		nfences;
 	uint64		max_part_gen;
 } SiftEntRouteHeader;
-
 typedef struct SiftScopeMonthMapHeader
 {
 	uint32		ngranules;
 	uint16		nmonths;
 	uint16		pad;
 } SiftScopeMonthMapHeader;
-
 typedef struct SiftScopeMonthBucket
 {
 	int32		month_id;
@@ -451,7 +398,6 @@ typedef struct SiftScopeMonthBucket
 	uint16		count;
 	uint32		data_off;
 } SiftScopeMonthBucket;
-
 typedef struct SiftScopeSecEntry
 {
 	uint16		tag;
@@ -460,9 +406,7 @@ typedef struct SiftScopeSecEntry
 	uint64		off;
 	uint64		len;
 } SiftScopeSecEntry;
-
 #define SIFT_OPT_STREAM_RESTART		256U
-
 typedef struct SiftScopeOptStreamFooter
 {
 	uint32		magic;
@@ -473,8 +417,6 @@ typedef struct SiftScopeOptStreamFooter
 	uint64		restarts_off;
 	uint64		lengths_off;
 } SiftScopeOptStreamFooter;
-
-/* Format 2.5 separated opt-stream directory header (SEC_SCOPE_OPT_DIR, 0x0424) */
 typedef struct SiftScopeOptDirHdr
 {
 	uint32		magic;			/* SIFT_OPT_DIR_MAGIC */
@@ -483,8 +425,6 @@ typedef struct SiftScopeOptDirHdr
 	SiftScopeOptStreamFooter dset;
 	SiftScopeOptStreamFooter group;
 } SiftScopeOptDirHdr;
-
-/* Format 2.5 persistent O(delta) journal header (SEC_SCOPE_DELTA_JOURNAL, 0x0426) */
 typedef struct ScopeDeltaJournalHdr
 {
 	uint32		magic;
@@ -500,14 +440,12 @@ typedef struct ScopeDeltaJournalHdr
 	uint64		total_delta_bytes;
 	uint64		reserved[2];
 } ScopeDeltaJournalHdr;
-
 typedef struct SiftScopeTrailer
 {
 	uint32		magic;
 	uint32		nsec;
 	uint64		dir_off;
 } SiftScopeTrailer;
-
 StaticAssertDecl(sizeof(SiftScopePartMapEntry) == 16, "SiftScopePartMapEntry size");
 StaticAssertDecl(sizeof(SiftScopeStampImage) * 3 == 72, "stamps size");
 StaticAssertDecl(sizeof(SiftScopeMetaHeader) == 160, "SiftScopeMetaHeader size");
@@ -579,5 +517,4 @@ StaticAssertDecl(offsetof(SiftMemberPostHdr, magic) == 0, "SiftMemberPostHdr.mag
 StaticAssertDecl(offsetof(SiftMemberPostHdr, parts_off) == 16, "SiftMemberPostHdr.parts_off at offset 16");
 StaticAssertDecl(sizeof(SiftMemberPostPart) == 56, "SiftMemberPostPart size");
 StaticAssertDecl(sizeof(SiftMemberPostBlock) == 24, "SiftMemberPostBlock size");
-
 #endif							/* SIFT_COL_CUBE_RECORD_H */

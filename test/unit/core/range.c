@@ -1,7 +1,7 @@
 #include "postgres.h"
 
-#include "core/range.h"
-#include "core/testrng.h"
+#include "core/sift.h"
+#include "test/common/testrng.h"
 
 #include "test/common/check.h"
 

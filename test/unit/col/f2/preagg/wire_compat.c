@@ -17,6 +17,15 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+static inline bool
+sift_section_allows_compress(uint16 tag)
+{
+	SiftSectionWireSpec spec;
+
+	return sift_section_wire_spec(tag, &spec) && (spec.allowed_flags & SIFT_SEC_FLAG_COMPRESSED) != 0;
+}
+
+
 static FormData_pg_class fake_class;
 static RelationData fake_rel = {.rd_rel = &fake_class};
 static SiftSecDirEntry active_entry;

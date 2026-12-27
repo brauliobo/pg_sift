@@ -17,12 +17,25 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/granule/part/int.h"
+#include "col/granule/filter.h"
 #include "col/f2/lookup/deps.h"
 #include "col/f2/meta.h"
-#include "col/f2/cube/stream.h"
+#include "col/f2/cube/int.h"
 #include "core/f1/tomb/tomb.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
+
+static inline uint64
+sift_vers_v2_indices_off(uint32 palette_n)
+{
+	return sizeof(SiftVersV2Hdr) + (uint64) palette_n * sizeof(SiftRowVer);
+}
+
+static inline PairJournalPageSummaryV1 *
+sift_pjdir_ents(Page page)
+{
+	return sift_pjdir_is_v2(page) ? SIFT_PJDIR_V2_ENTS(page) : SIFT_PJDIR_ENTS(page);
+}
+
 
 #define SIFT_LOOKUP_DEPS_MAGIC		UINT32_C(0x5045444C)
 #define SIFT_LOOKUP_DEPS_VERSION	UINT16_C(1)

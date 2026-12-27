@@ -1,6 +1,5 @@
 #ifndef SIFT_COL_F2_L0_FFI_H
 #define SIFT_COL_F2_L0_FFI_H
-
 #include "core/host.h"
 #include "utils/snapshot.h"
 #include "col/f2/del/pend.h"
@@ -11,15 +10,13 @@
 #include "access/transam.h"
 #include "storage/itemptr.h"
 #include "utils/rel.h"
-#include "core/spool.h"
+#include "core/sift.h"
 #include "core/pg.h"
 #include "core/shm/combiner.h"
 #include "storage/block.h"
 #include "storage/relfilelocator.h"
-
 #define SIFT_L0_SLAB_ADAPT_MAX_PAGES 4096		/* 32 MB adaptive async headroom */
 #define SIFT_L0_SLAB_FLUSH_ROWS	4096
-
 typedef struct SiftL0SlabPageData
 {
 	uint32		magic;
@@ -37,9 +34,7 @@ typedef struct SiftL0SlabPageData
 	FullTransactionId min_xid;
 	FullTransactionId max_xid;
 } SiftL0SlabPageData;
-
 StaticAssertDecl(sizeof(SiftL0SlabPageData) == 40, "SiftL0SlabPageData must be 40 bytes");
-
 typedef struct SiftL0BatchHeader
 {
 	uint16		nrows;
@@ -50,22 +45,12 @@ typedef struct SiftL0BatchHeader
 	uint8		key_lo[SIFT_BOUND_BYTES];	/* the least and the greatest key of its rows: a flushed part's range is the union */
 	uint8		key_hi[SIFT_BOUND_BYTES];
 } SiftL0BatchHeader;
-
 StaticAssertDecl(sizeof(SiftL0BatchHeader) == 96, "SiftL0BatchHeader must be 96 bytes");
-
-/* The rows of the chain at head, from the headers of its pages: one page read for each page of the chain, no batch decoded */
 extern uint64 sift_l0_slab_rows(Relation rel, uint64 part_id, BlockNumber head);
-
-/* The stamp of the chain at head: one page header read for each page, no batch decoded */
 extern SiftChainStamp sift_l0_slab_stamp(Relation rel, uint64 part_id, BlockNumber head);
-
-/* Reads the rows of the chain at head into rb (its kinds are those of the columns): a chain of batches as they are, a chain of heap references as the rows of the tuples snap sees; returns true when the chain holds heap references; the pages of the chain are returned when asked */
 extern bool sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages);
 extern bool sift_l0_slab_read_cols(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, const bool *want_cols);
-
-/* Sorts the slab of the partition into an L0 part and commits it, the chain released; false when the partition has no slab (or, for _at, when its anchor is no longer expect_head) */
 extern bool sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec);
-
 typedef struct SiftStagePart
 {
 	uint64		part_id;
@@ -81,16 +66,12 @@ typedef struct SiftStagePart
 	bool		sub_disordered;
 	SiftL0Bounds l0_bounds;
 } SiftStagePart;
-
-/* The address of a staged row to the buffer and the place of the row in it (open addressing; part_idx tells an empty slot and a gone one) */
 typedef struct SiftStageTidSlot
 {
 	uint64		tid;
 	uint32		part_idx;
 	uint32		row_idx;
 } SiftStageTidSlot;
-
-/* A row of the index the transaction deleted: the key its entry was made with (it routes the delete to its partition), its address and the delete's own transaction and command */
 typedef struct SiftStageDel
 {
 	uint8		key[SIFT_BOUND_BYTES];
@@ -102,8 +83,6 @@ typedef struct SiftStageDel
 	bool		written;
 	bool		is_update;
 } SiftStageDel;
-
-/* What the stage tells the host of its relation: rows are written (a read of the relation, the end of the transaction), a subtransaction ends, the stage goes. rel is NULL but for the writes. */
 typedef enum SiftStageEvent
 {
 	SIFT_STAGE_PRESSURE,
@@ -113,8 +92,6 @@ typedef enum SiftStageEvent
 	SIFT_STAGE_SUB_COMMIT,
 	SIFT_STAGE_FREE
 } SiftStageEvent;
-
-/* Who stages a row or a delete: the (sub)transaction that made it, its command, and the subtransaction whose rollback takes it back */
 typedef struct SiftStageBy
 {
 	TransactionId xid;
@@ -124,26 +101,21 @@ typedef struct SiftStageBy
 	bool		unchanged;
 	const SiftL0Bounds *row_bounds;
 } SiftStageBy;
-
-/* The current subtransaction stages it under xid (FrozenTransactionId: a frozen row) and the command */
 static inline SiftStageBy
 sift_stage_by(TransactionId xid, CommandId cid)
 {
 	return (SiftStageBy) {.xid = xid,.cid = cid,.sub = GetCurrentSubTransactionId()};
 }
-
 struct SiftTxnStage;
 struct SiftCdRemapCache;
 typedef void (*SiftStageHostEvent) (Relation rel, struct SiftTxnStage *st, SiftStageEvent ev, SubTransactionId sub, SubTransactionId parent);
 typedef bool (*SiftStageHostHolds) (const void *host_stage, uint64 lo, uint64 hi);
-
 typedef enum SiftStageRowSource
 {
 	SIFT_STAGE_VALUES,
 	SIFT_STAGE_HEAP_VALUES,
 	SIFT_STAGE_HEAP_REFS
 } SiftStageRowSource;
-
 typedef struct SiftTxnStage
 {
 	MemoryContext cx;			/* what the stage holds, a child of the transaction's context that goes with the stage */
@@ -184,72 +156,43 @@ typedef struct SiftTxnStage
 	SiftStageRowSource row_source;
 	SubTransactionId sub_max;	/* no row or delete of the stage is of a later subtransaction: one that ends after it started changes none of them */
 } SiftTxnStage;
-
-/* A new gen for a spec just built: sift_stage_get takes a stage of the same gen as made for it without comparing the specs */
 extern void sift_part_spec_stamp(SiftPartSpec *spec);
-/* The stage of the relation in this transaction (made when there is none); the spec is copied */
 extern SiftTxnStage *sift_stage_get(Relation rel, const SiftPartSpec *spec);
-
-/*
- * Stages the delete of a row of the index (track_changes): held in memory until the transaction is about to commit, when the deletes are written for the partitions after the rows
- * (col/delete.h) under the (sub)transaction and the command that deleted (by): a delete the transaction rolls back, or one of an aborted subtransaction, was never written. A transaction that stages more than
- * half of work_mem of them writes them as it goes, each under the xid of the (sub)transaction that deleted: the rows of a statement are not held in memory.
- */
 extern void sift_stage_delete(SiftTxnStage *st, const uint8 *key, uint64 tid, SiftStageBy by);
-
 extern uint64 *sift_stage_dead(Relation rel, Snapshot snap, int *n);
-
-/* Writes everything the transaction staged for the relation; the rows staged afterwards start a new stage */
 extern void sift_stage_flush(Relation rel);
 #ifdef SIFT_TESTING
 extern uint64 sift_stage_flushes;
 extern uint64 sift_stage_sub_scans;		/* the stages whose rows and deletes the end of a subtransaction read */
 #endif
-
-/* A number that changes when a stage is made or goes: what keeps a pointer to a stage knows it is still the one of the transaction */
 extern uint64 sift_stage_epoch(void);
-
-/* The rows staged and not yet written for the relation */
 extern uint64 sift_stage_rows(Relation rel);
-
-/* Rows or deletes of the relation are staged: a read that finds none has nothing to flush */
 extern bool sift_stage_has_pending(Relation rel);
-
-/* The address is that of the root of the HOT chain the executor handed to aminsert: every version of the chain has the same indexed values */
 typedef struct SiftL0HeapRef
 {
 	ItemPointerData ctid;
 	uint16		flags;			/* SIFT_L0_HREF_*, bits 2..15 zero, never changed after the write */
 	TransactionId xmin;			/* the inserter: the top transaction at the end of the transaction, the subtransaction when written inside it */
 } SiftL0HeapRef;
-
 StaticAssertDecl(sizeof(SiftL0HeapRef) == 12, "SiftL0HeapRef must be 12 bytes");
 StaticAssertDecl(offsetof(SiftL0HeapRef, xmin) == 8, "SiftL0HeapRef.xmin is 4-byte aligned");
-
 #define SIFT_L0_HEAPREF_CAP			((SIFT_PAGE_PAYLOAD - sizeof(SiftL0SlabPageData)) / sizeof(SiftL0HeapRef))
 #define SIFT_L0_HEAPREF_MAX_PAGES	16		/* 16 pages of 676 rows: soft page cap for batch appends and async flush trigger */
 #define SIFT_L0_HEAPREF_HARD_PAGES	64		/* hard back-pressure page ceiling for cold OLTP href chains before inline flush */
 #define SIFT_L0_HEAPREF_HARD_ROWS	(8 * SIFT_L0_SLAB_FLUSH_ROWS)	/* 32768 rows: hard back-pressure row ceiling for cold OLTP href chains */
-
 StaticAssertDecl(SIFT_L0_HEAPREF_CAP == 676, "a page holds 676 references");
 StaticAssertDecl(SIFT_L0_HEAPREF_CAP * sizeof(SiftL0HeapRef) == SIFT_PAGE_PAYLOAD - sizeof(SiftL0SlabPageData), "no byte is left over");
 StaticAssertDecl(SIFT_L0_HEAPREF_MAX_PAGES * SIFT_L0_HEAPREF_CAP >= SIFT_L0_SLAB_FLUSH_ROWS, "the chain holds the rows at which it is flushed");
 StaticAssertDecl(SIFT_L0_HEAPREF_HARD_PAGES * SIFT_L0_HEAPREF_CAP >= SIFT_L0_HEAPREF_HARD_ROWS, "the hard page ceiling holds the hard row ceiling");
 StaticAssertDecl(SIFT_L0_HEAPREF_HARD_PAGES <= SIFT_L0_SLAB_ADAPT_MAX_PAGES, "the hard page ceiling fits in the chain reader limit");
-
 extern void sift_cdi_restore_updates(Relation index, SiftTxnStage *st);
-
 extern void sift_stage_del_stream(SiftTxnStage *st, Snapshot snap, void (*emit) (void *, uint64 *, int), void *arg);
-
 #define SIFT_L0_GC_SLOTS			SIFT_COMB_MAX_SLOTS
 #define SIFT_L0_GC_MAX_BYTES		3584
 #define SIFT_L0_GC_MAX_BATCH		16
 #define SIFT_L0_GC_MAX_SHARDS		8
-
 #define SIFT_L0_GC_SHARD_MASK		UINT16_C(0x00FF)
-
 typedef SiftPendDelRec SiftL0GcDel;
-
 typedef struct SiftL0GcSlotHdr
 {
 	SiftCombHdr hdr;
@@ -261,32 +204,25 @@ typedef struct SiftL0GcSlotHdr
 	BlockNumber expect_slab_blk;	/* the anchor (directory or single slab) the writer routed to */
 	BlockNumber expect_pd_blk;
 } SiftL0GcSlotHdr;
-
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0GcSlot
 {
 	SiftL0GcSlotHdr h;
 	char		pad_hdr[PG_CACHE_LINE_SIZE - sizeof(SiftL0GcSlotHdr)];
 	uint8		payload[4096 - PG_CACHE_LINE_SIZE];
 } SiftL0GcSlot;
-
 StaticAssertDecl(sizeof(SiftL0GcSlotHdr) <= PG_CACHE_LINE_SIZE, "SiftL0GcSlot header must fit one cache line");
 StaticAssertDecl(sizeof(SiftL0GcSlot) == 4096, "SiftL0GcSlot must be exactly 4 KB");
 StaticAssertDecl(offsetof(SiftL0GcSlot, payload) == PG_CACHE_LINE_SIZE, "the payload starts on the second cache line");
 StaticAssertDecl(SIFT_L0_GC_MAX_BYTES + 0 <= 4096 - PG_CACHE_LINE_SIZE, "a request must fit the payload");
 StaticAssertDecl(SIFT_L0_GC_MAX_BATCH <= SIFT_COMB_BATCH_MAX, "a batch cannot exceed the pool");
-
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0GroupCommit
 {
 	SiftCombPool pool;
 	SiftL0GcSlot slots[SIFT_L0_GC_SLOTS];
 } SiftL0GroupCommit;
-
 StaticAssertDecl(sizeof(SiftPartStripe) == PG_CACHE_LINE_SIZE, "SiftPartStripe must occupy exactly one 128 B cache line");
 StaticAssertDecl(sizeof(SiftL0GroupCommit) == sizeof(SiftCombPool) + SIFT_L0_GC_SLOTS * 4096, "SiftL0GroupCommit is the lines of the pool and 1 MB of slots");
-
 /* Under the stripe lock: places items[0..n) (one shard of one partition) and sets items[i]->h.hdr.result to SIFT_L0_GC_*; one WAL record per page set */
 typedef void (*SiftL0GcApplyFn) (void *ctx, SiftL0GcSlot *const *items, uint32 n);
-
 extern void sift_l0_gc_init(SiftL0GroupCommit *gc);
-
 #endif	/* SIFT_COL_F2_L0_FFI_H */

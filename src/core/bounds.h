@@ -89,12 +89,6 @@ sift_bound_if_positive(SiftBoundValue input, SiftBoundValue result)
 }
 
 static inline SiftBoundValue
-sift_bound_align(SiftBoundValue input, SiftBoundValue alignment)
-{
-	return sift_bound_mul(sift_bound_ceil_div(input, alignment), alignment);
-}
-
-static inline SiftBoundValue
 sift_bound_ceil_log(SiftBoundValue input, SiftBoundValue base)
 {
 	uint64_t	depth = 0;

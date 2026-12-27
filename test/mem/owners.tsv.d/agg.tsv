@@ -1,14 +1,13 @@
 agg/accumulator.h	allocate loop*2	sift_agg_pipe_filter_raising
 agg/accumulator.h	loop	fsum_combine fsum_shift
-agg/distinct/ffi.h	loop	sift_fused_drain sift_fused_each
-agg/engine.h	loop	sift_agg_agg_xvec sift_agg_key_bin sift_agg_spec_rows_dim_fetch sift_agg_spec_rows_fetch
+agg/distinct/ffi.h	loop	sift_fused_each
+agg/engine.h	loop	sift_agg_agg_xvec sift_agg_key_bin
+host_pg/agg_exec_pg_state.c	loop	sift_agg_spec_rows_fetch
 agg/engine.h	loop*2	sift_agg_spec_reads_score
 agg/ht/ffi.h	loop	sift_ht_match16_fast
 agg/ht/ffi.h	loop*3	sift_ht_next_occupied
-agg/join/shape.h	loop	sift_agg_join_closing_dim
-agg/kern/cases.h	loop	akc_mask akc_str_bytes
-agg/kern/cases.h	loop*12	akc_equiv_base
-agg/kern/cases.h	loop*16	akc_equiv_new
-agg/kern/cases.h	loop*9	akc_equiv_sbbf
 agg/planning.h	allocate*2 loop	sift_hbytes_room
 agg/scope/ffi.h	allocate*2 loop	sift_scope_rti_pool_add
+host_pg/agg_exec_pg_buffers.c	loop	sift_fused_drain
+host_pg/agg_exec_pg_planner.c	loop	sift_agg_join_closing_dim
+host_pg/agg_exec_pg_state.c	loop	sift_agg_spec_rows_dim_fetch

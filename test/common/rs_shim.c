@@ -22,10 +22,10 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
-#include "col/dict_stats.h"
+#include "col/col.h"
 #include "core/limits.h"
-#include "core/memtrack.h"
-#include "core/quarantine/ffi.h"
+#include "core/cachebudget.h"
+#include "core/maint/maint.h"
 #include "core/sift_rs_ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "test/common/pgshim.h"

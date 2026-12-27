@@ -1,6 +1,5 @@
 #ifndef SIFT_COL_SCOPE_FFI_H
 #define SIFT_COL_SCOPE_FFI_H
-
 #include "utils/memutils.h"
 #include "core/cachebudget.h"
 #include "host_pg/ffi_pg.h"
@@ -10,31 +9,24 @@
 #include "utils/rel.h"
 #include "col/col.h"
 #include "col/api/journal.h"
-
 typedef struct SiftScopeMemoSlot
 {
 	MemoryContext cx;			/* NULL: the slot was never filled */
 	uint64		used;
 } SiftScopeMemoSlot;
-
 typedef struct SiftScopeMemoRing
 {
 	void	   *ring;
 	Size		stride;
 	int			n;
 } SiftScopeMemoRing;
-
 #define SIFT_SCOPE_MEMO_RING(arr) {(arr), sizeof((arr)[0]), lengthof(arr)}
 #define SIFT_SCOPE_MEMO_KIND(kind_name, ring_ptr) {(kind_name), sift_scope_memo_oldest, sift_scope_memo_evict_oldest, NULL, NULL, NULL, (ring_ptr)}
-
-/* The slot keeps cx, filled under the statement (sift_cache_create_context_in), in place of what it kept; returns true if kept, false if adopted in TopTransactionContext and slot cleared */
 extern bool sift_scope_memo_publish(SiftScopeMemoSlot *slot, MemoryContext cx);
 extern uint64 sift_scope_memo_oldest(void *ctx);
 extern bool sift_scope_memo_evict_oldest(void *ctx);
 extern void sift_scope_memo_register(bool *registered, const SiftCacheKind *kind);
-
 extern void sift_scope_journal_fill(Oid heap, const List *journals, Snapshot snap);
-
 extern bool sift_rs_f2b_managed_journal_comment(const char *comment);
 extern void sift_rs_f2b_pending_journal_add(uint32 index_oid, uint32 subxid);
 extern void sift_rs_f2b_pending_journal_forget(uint32 index_oid);
@@ -45,8 +37,6 @@ extern void sift_rs_f2b_plan_journal_fill(const int16 (*indkeys)[2], uint32 n, u
 										  int16 (*lanes_out)[2], int32 *workers_out,
 										  int32 *work_kb_out);
 extern uint32 sift_rs_f2b_journal_range_start(uint32 blocks, int32 workers, int32 worker);
-
-/* A relation of a declaration and the two columns it names: (member, scope key) for the pairs, (via, scope key) for the joined path, (via, member) for the via relation */
 typedef struct SiftScopeRel
 {
 	char	   *schema;				/* NULL: the schema of the fact table */
@@ -55,7 +45,6 @@ typedef struct SiftScopeRel
 	char	   *b;
 	char	   *index_name;			/* using name: the btree of the relation that defines its rows, NULL: chosen by the rule (sift_scope_resolve) */
 } SiftScopeRel;
-
 typedef struct SiftScopeSpec
 {
 	char	   *key_name;			/* the name of the derived leaf, "<key_name>#scope" */
@@ -67,64 +56,36 @@ typedef struct SiftScopeSpec
 	double		max_multiplicity;	/* max_multiplicity(n): the most entries a row the scope accepts, recorded by CREATE INDEX from sift.scope_max_multiplicity when the declaration states none; 0: not stated yet */
 	char	   *text;				/* the declaration of this scope as written, without the separator */
 } SiftScopeSpec;
-
 typedef struct SiftScopeSpecs
 {
 	int			n;
 	SiftScopeSpec *s[SIFT_SCOPE_MAX];
 } SiftScopeSpecs;
-
-/* Parses the option text without the catalog; NULL with *err set to what is wrong */
 extern SiftScopeSpecs *sift_scope_parse(const char *text, const char **err);
-/* The scopes an index declares, or a sift_table (its option scope as its store holds it): ERROR for text that does not parse, NULL when it declares none */
 extern const char *sift_scope_am_pairs(Relation index);
 extern SiftScopeSpecs *sift_scope_specs(Relation index);
-/* The table the scopes are over: the heap of a sift_col index, a sift_table itself. A sift_table records no btree of its pairs: sift_scope_relation_index answers the plain unique one of the rule, InvalidOid with nothing open when there is none */
 extern Oid	sift_scope_fact_oid(Relation owner);
-/* The leaf the units of a scope are cut by after its key: the first date, timestamp or timestamptz column of the index, -1 when there is none */
 extern int	sift_scope_time_leaf(const SiftColDef *defs, int n);
-/* The checks of a declared scope's relation (ERROR with a hint when it does not qualify); left open in *rel, AccessShare */
 extern void sift_scope_relation(Relation heap, Relation index, const SiftScopeSpec *s, Relation *rel, AttrNumber *member, AttrNumber *scope_key);
-/* ... and the btree on (member, scope_key) that defines its pairs: the one the index records (a dependency written by CREATE INDEX and REINDEX), never chosen again by a read */
 extern Oid	sift_scope_relation_index(Relation heap, Relation index, const SiftScopeSpec *s, Relation *rel, AttrNumber *member, AttrNumber *scope_key);
-/* ... and those of the joined path and of the members of its via column of a scope of two paths (hop 1, 2): their columns (via, scope key) and (via, member) and their recorded btrees */
 extern Oid	sift_scope_hop_index(Relation heap, Relation index, const SiftScopeSpec *s, int hop, Relation *rel, AttrNumber *a, AttrNumber *b);
-/* How a relation of pairs without a journal gets one: made by a plain CREATE INDEX (holds the writers of the pairs for its build), left for later (a concurrent build before its end), or made empty and valid only after its validation pass */
 typedef enum SiftJournalMake
 {
 	SIFT_JOURNAL_PLAIN,
 	SIFT_JOURNAL_DEFER,
 	SIFT_JOURNAL_EMPTY
 } SiftJournalMake;
-/*
- * CREATE INDEX, REINDEX (sticky false: chooses the btree by the rule and records it) and ALTER INDEX (sticky true: leaves the recorded one): resolves the declaration, writes the dependency, or removes it.
- * A relation of pairs without a journal index gets one
- */
 extern void sift_scope_resolve(Relation heap, Relation index, bool sticky, SiftJournalMake make);
-/* The scope key stores of the member and the scope key of a scope that are text or uuid columns (the codes of their values) added to the needs of sift_keystore_ensure_all: the index depends on them */
 extern List *sift_scope_keystore_needs(List *keys, Relation rel, AttrNumber member, AttrNumber key);
-/* Ensures the scope key stores of the text and uuid members and scope keys of the scopes of the index, in the order of sift_keystore_ensure_all */
 extern void sift_scope_keystores(Relation heap, Relation index);
-/* col/scope/guard.c: what the declaration needs of its relations and journals, said when the index is made or altered */
-/* The sift_col indexes with a scope that depend on the index (they took it for the journal or the btree of a relation of their scopes) */
 extern List *sift_scope_users(Oid index);
-/* Is the sift_col index a journal of a scope (it tracks the addresses of the rows, where the parent index of a connection tracks a key column) */
 extern bool sift_scope_is_journal(Oid index);
-/* The build of the journal that a concurrent build makes reads no row: the rows come in the validation pass (sift_scope_journals_validate) */
 extern bool sift_col_journal_empty;
-/* Set while validate_index fills such a journal: the pairs it adds were written before the journal began, so it keeps no record of them (the records are those of the writers since) */
 extern bool sift_col_journal_validating;
 /* The validation pass of a concurrent build: the journals the build made empty are filled from the heap under ShareUpdateExclusiveLock, then made valid, as validate_index does for a CREATE INDEX CONCURRENTLY */
 extern void sift_scope_journals_validate(void);
-/* Did CREATE INDEX of a scope index make this journal index: a key log that is no column source of an aggregate */
 extern bool sift_scope_journal_managed(Oid index);
 extern void sift_scope_journal_drop_unused(void);
-
-/*
- * What the planner needs to prove that a query asks for the pairs of a scope (docs/COL-SCOPE.md): the paths that give pairs. A leg is the rows of rel that satisfy pred, the btree
- * that defines them (recorded when the scope segments were written); pred is the predicate of that btree as an implicit-AND list over Vars of varno 1 (NIL: every row).
- * The pairs of a scope are the distinct (member, key) of its legs.
- */
 typedef struct SiftScopeLeg
 {
 	Oid			rel;
@@ -132,131 +93,54 @@ typedef struct SiftScopeLeg
 	AttrNumber	key;
 	Oid			btree;
 	List	   *pred;
-	/* a joined leg (via_rel valid): member is the column that joins via_rel by via_join, via_member the member key of via_rel; the pairs are (via_member, key) of the rows that join */
 	Oid			via_rel;
 	AttrNumber	via_join;
 	AttrNumber	via_member;
 	Oid			via_btree;
 	List	   *via_pred;
 } SiftScopeLeg;
-/* The legs of scope ordinal scope of the index: 1 (the pairs relation) or 2 (the pairs relation and the joined path); returns their number */
 extern int	sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2]);
-
-/* The cut of the units of the segments of a scope: cut[] (SIFT_COL_CUT_MAX leaves) gets its derived key and the time column of the index if it has one; returns their number */
 struct SiftColRel;
-
-/*
- * The journal of the scope relation (col/scope/journal.c, INTERFACE.md section 5): a sift_col index of the relation with track_changes = 'ctid' whose first column is the member key and
- * that holds the scope key (the journal index; the lowest oid that qualifies). Its tombstone log keeps a KEYCHG record for the member of every pair an UPDATE, DELETE or key change ended
- * and a KEYADD record for the member of every pair inserted; the rule that reads them is the one of the connections (col/f1/conn/conn.h, docs/COL-CONNECT.md). The scope is the ordinal of the
- * scope in the declaration of the fact index; a scope whose relation has no journal index vouches for nothing (SIFT_CONN_NO_JOURNAL).
- *
- * A scope of two paths depends on three journals, each with a stamp of its own (column format minor 49): J1, the pairs relation keyed by its member; J2, the joined relation keyed by its via
- * column (the groups whose keys changed); J3, the via relation keyed by its member column (the members whose groups changed). The members whose pairs changed are those of J1 and J3 and the
- * members of every group of J2, read from the recorded btree of the via relation under the reader's snapshot. The stamps of a scope are an array of its journals (sift_scope_njournals).
- */
 #define sift_scope_njournals(s) ((s)->joined != NULL ? SIFT_SCOPE_JOURNALS : 1)
-/* The journal index of the relation for the pairs defined by pair_btree: a plain index, or one whose predicate the predicate of pair_btree implies (every pair is in it); InvalidOid when it has none */
 extern List *sift_scope_index_predicate(Oid indexoid);
 extern bool sift_scope_has_journal(Relation index, int scope);
-/* Does the index declare a scope keyed by a date, timestamp or timestamptz column: only format major 2 holds it */
 extern bool sift_scope_stamp_key(Relation index);
 extern bool sift_scope_stamp_key_of(Relation index, int ord);
-/*
- * The journals of the scopes of the index, made with the writers of the scope relations held out to the end of the statement. read_after: the build reads the relations under snapshots it takes
- * after this call, so that it stamps the segments with the journal it makes here (else the first scope index of a relation says "unfilled" until a REINDEX)
- */
 extern void sift_scope_start(Relation heap, Relation index, bool read_after);
-/* The stamps of the journals of the scope at snap (the journals of the scope, SIFT_SCOPE_JOURNALS at most): fill, promotion and merge take them before they read the relations (lineage 0 and the reason when a journal cannot vouch) */
 extern SiftConnWhy sift_scope_take(Relation index, int scope, Snapshot snap, SiftConnStamp *stamp);
-/* May a derivation stamped so be read by snap: every journal vouches for its stamp */
 extern SiftConnWhy sift_scope_vouch(Relation index, int scope, const SiftConnStamp *stamp, Snapshot snap);
-/*
- * The members whose pairs changed in (X, S], ended or inserted: sorted, unique, at most cap (SIFT_CONN_OVERFLOW), the keys palloc'd in the current context (sift_conn_keys_free). Of two paths: those of
- * the journals of the pairs relation and of the via relation and the members of every group of the joined relation's journal that the via relation lists under snap. keys: only the changes of the
- * pairs of those scope keys (ascending, distinct; NULL: any key): a journal made for the scope key column tags its records with the key of their pair, and the pairs of the other keys change no unit of these.
- */
 extern SiftConnWhy sift_scope_changed(Relation index, int scope, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, const int64 *keys, uint32 nkeys, SiftKeyMap *km, SiftConnKeys *out);
-
-/*
- * Refresh: is a scope segment of the index worth a rewrite for what its stamps say (sift_conn_stale for the scopes)? NULL from begin: the index declares no scope. The reason in
- * sift.col_maintenance_due is "stale scope".
- */
 typedef struct SiftScopeStale SiftScopeStale;
 extern SiftScopeStale *sift_scope_stale_begin(Relation index, MemoryContext mcxt);
 struct SiftColSegment;
 extern bool sift_scope_stale(SiftScopeStale *st, const struct SiftColSegment *seg);
-/* ... of the floor of the stamps of the index, whatever its segments (a promotion that wrote none, an index with no scope segment): a refill makes it again */
 extern bool sift_scope_floor_stale(SiftScopeStale *st);
-/* What the reads paid for the changed pairs of the index and half of the refresh price: the rule of `stale scope` is paid >= half */
 extern void sift_scope_stale_end(SiftScopeStale *st);
-
-/*
- * The fill: the writer of a build, promotion or merge expands each batch of fact rows by the scope keys of their fk under one stamp of the scope relation (col/f1/scope/fill.c).
- * expand: for the nrows of the batch, the number of scope entries of each row (out_n[row]); the pairs are then taken in order by scope_fill_keys (n entries, row[i], key[i]).
- */
-/* The fill the writers of segments of the index are given: its stamps are those of the connections (conn, nconn of them: NULL and 0 for none, whose fill it also fills and ends) and then those of the scopes */
-
-/*
- * The floor of the stamps of the index (col/f1/scope/floor.c): the oldest journal positions its scope entries, and the rows that have none, are exact as of, kept in the metapage so that it does not
- * depend on a scope segment existing. SiftScopeStamps: the stamps of a fill, for each scope its journals' (nj of them).
- */
 typedef struct SiftScopeStamps
 {
 	int			n;
 	int			nj[SIFT_SCOPE_MAX];
 	SiftConnStamp stamp[SIFT_SCOPE_MAX][SIFT_SCOPE_JOURNALS];
 } SiftScopeStamps;
-/* The floor of scope in the metapage of a directory read (lineage 0: not filled) */
 extern void sift_scope_floor_get(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out);
 extern bool sift_scope_am_stamps(Relation summary, SiftConnStamp *stamps, int max_stamps);
 extern bool sift_scope_f2_stamps(Relation user, int scope, SiftConnStamp *stamps, int max_stamps);
-
-/*
- * What a read of a scope key costs, in instructions of the backend (execution of a prepared statement, warm, median of 3, sum(amount) and count(*) by kind, the scope read forced; the fits are by relative least squares).
- * The tables, of one unit a key: 120,000 events with 30 members of 111 rows a key; 150,000 events with 10, 50, 500 and 1,500 members of 150 to 3 rows a key (1,500 entries in every case); 450,000 events with 50 members
- * a key; 300,000 events with 110 members of 55 rows a key, a tenth of them in two keys. The terms, from 43 reads of 2 to 50 keys (41 within 10% of the fit, 18% at most):
- * the read before any unit (the journal's vouch, the directory, the statement: 459,000 at several keys, 447,000 at one), a unit read row by row (36,700) or answered from its pre-aggregates (13,300: the 12 units of a key
- * cost 0.61 million, one 0.46), an entry read, tested and aggregated (62.6, of which the planner counts 44 to 46 for the aggregation of a row), 14.4 an entry more for each key whose rows a drop list thins and, for a read of
- * several keys counted once, the pairs of the relation read whole to list those of the keys (38.9 a pair of the relation, whatever the keys: 10,000 pairs more cost 0.44 million at 3, 10 and 30 keys) and each pair of the
- * keys listed and deduped (286): most of a read of 500 members a key or more (1,500 a key: 5.9 of the 23.3 million at 30 keys is the listing of 150,000 pairs, 12.9 the pairs of the keys; 3 keys cost 7.9 against 1.1 million
- * for 50 members a key). A change since the stamp costs the journal 150,000 before its first member, then each changed member the probe of its pairs, 3,300 at 5,500 pairs in the relation and 10,000 at 116,000
- * (3,300 (1 + 0.45 log2 (pairs / 5,500))), or the relations' pairs read whole from the leaves of their journal indexes (138 a pair: 16 million at 116,000), whichever is less: it is also what the reader's cap prices,
- * the most it lists before the join costs less. Each entry of the units read row by row costs 20 more (the source leaves out the entries of the changed members). The patch is 11,000 a unit of the entity segments that
- * holds a row of the changed members (of the units the zones leave open, the share the expected rows fall in), 23 an entity row looked at to find them (the member leaf decoded and tested; no point directory of the
- * member leaf tells where they are) and 550 a copy of the delta (a changed member's row or a buffered row, copied for each pair, made a unit and read: 450 for a read of one key, 700 to 900 for several keys,
- * whose rows are sorted by key; the member type and a text column change it by less than 10%). They are fitted to 6 reads of 300,000 events (2,500 members of 120 rows, 4,250 pairs of 110 keys; 1 and 30 keys, 20 to
- * 1,003 changed members: 14 to 23% under for 30 keys, 7% over at most for one) and to 18 of 300,000 events (3,000 members of 100 rows, one key, 375 and 3,000 changed members: 25 and 127 million, the price is 20 to 40% over);
- * the reads of thousands of changed members have the members' term only. The unit term is refitted to reads of 300,000 events cut into 38 to 500 units (the members spread over all of them, 375 and 94 changed members: 10,000 to 12,000 a unit
- * for the build of 4.4 and for this one alike, 3,000 to 8,000 up to 300 units and 18,000 beyond), where 43,000 had been fitted to reads of 10 units.
- * The entity path reads a unit as a unit of the scope does (36,700), and the entity rows, the pairs and the rows kept at the figures of an earlier table (the one of col/f1/conn/conn.h).
- */
 #define SIFT_SCOPE_BATCH_MAX_ENTRIES	(UINT64CONST(1) << 31)	/* entries (a row and a key each) that one batch of rows expands to: the counts are 32 bits and the arrays double */
-
 extern uint64 sift_scope_paid(Relation index, const struct SiftMetaPageData *meta, int ord);
-/* The columns of the index the scope segments of key_name keep values of, of all its columns (EXPLAIN "Scope Columns") */
 extern void sift_scope_columns(Relation index, const char *key_name, int *kept, int *all);
-/* The groups (via values) the joined relation lists under snap for the keys (sorted, distinct), of a scope of two paths */
 extern int64 *sift_scope_groups(Relation heap, Relation index, int ord, SiftKeyMap *km, Snapshot snap, const int64 *keys, uint32 nkeys, uint32 *n);
-/* The member keys that have a pair with one of the keys under the snapshot (keys NULL: with any), ascending, each once */
 extern int64 *sift_scope_members(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n);
-/* The code of a value of a scope key column (an integer, or a text, varchar or uuid value as the code of km), the value of a code, and the scan key of a btree on the column for a value (col/scope/keys.c) */
 extern bool sift_scope_word_type(Oid typid);
 extern int64 sift_scope_key_code(Oid typid, SiftKeyMap *km, Datum d);
 extern Datum sift_scope_key_datum(Oid typid, SiftKeyMap *km, int64 code);
 extern void sift_scope_key_eq_init(ScanKey sk, AttrNumber attno, Oid typid, Oid collation, Datum value);
-
 extern PGDLLIMPORT bool sift_agg_scope;
 extern PGDLLIMPORT double sift_scope_max_multiplicity;
 extern PGDLLIMPORT int sift_col_scope_refresh_pct;
-
-/* Refuses a scope of more than limit entries a row; estimated: the figures are those of a sample (scope_sample.c), before and added are the bytes of the index and of the scope segments, 0 before the build */
 extern void sift_scope_report(Relation index, const struct SiftColRel *r, int s, uint64 rows, uint64 entries, uint64 before, uint64 added);
 extern void sift_scope_refuse(const char *what, double limit, uint64 entries, uint64 rows, bool estimated, double before, double added);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_scope_sample_blocks;
-/* The journals of a scope opened with an ERROR raised before the fail_at-th open and closed again (sift._test_scope_journals_open) */
 extern int	sift_scope_journals_probe(Relation index, int scope, int fail_at, bool *failed);
 #endif
-
 #endif	/* SIFT_COL_SCOPE_FFI_H */

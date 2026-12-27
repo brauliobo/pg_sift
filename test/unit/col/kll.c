@@ -2,7 +2,7 @@
 #undef fprintf
 #undef printf
 
-#include "col/kll.h"
+#include "col/col.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

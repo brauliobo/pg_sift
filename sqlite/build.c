@@ -5,7 +5,7 @@
  * The merge of segments is in merge.c.
  */
 #include "api.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "core/cmp.h"
 #include "core/hash.h"
 

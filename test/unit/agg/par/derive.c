@@ -14,6 +14,13 @@
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 
+static inline const uint8 *
+sift_strview_bytes(const SiftStrView *v)
+{
+	return v->len <= 12 ? (const uint8 *) v + offsetof(SiftStrView, prefix) : (const uint8 *) v->u.ptr;
+}
+
+
 SiftCpu		sift_cpu = {.flags = SIFT_CPU_AVX2,.detected = SIFT_SIMD_AVX2,.active = SIFT_SIMD_AVX2};
 
 #define ROWS		2000

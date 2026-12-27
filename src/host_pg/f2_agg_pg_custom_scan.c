@@ -4,7 +4,7 @@
  * ProjSort, Scope, TwoPreagg, Unnest, UnnestTwo, and ProjMerge.
  */
 /* check-memory: allow-allocs leaf primitives follow caller MemoryContext */
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "access/attmap.h"
 #include "utils/tuplesort.h"
 #include "executor/nodeSubplan.h"
@@ -25,7 +25,6 @@
 #include "col/f2/preagg/storage.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/agg/scan_int.h"
-#include "col/f2/agg/scope/run.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/agg/unnest/ffi.h"
@@ -36,6 +35,13 @@
 #include "col/f2/scope/ffi.h"
 #include "core/ffi.h"
 #include "table/f2/ffi.h"
+
+static inline bool
+sift_agg_col_same(const SiftAggCol *a, const SiftAggCol *b)
+{
+	return a->attno == b->attno && a->typid == b->typid && a->jleaf == b->jleaf && a->jmember == b->jmember && a->jtype == b->jtype && a->jsonb_cast == b->jsonb_cast &&
+		a->jint == b->jint && a->src == b->src && a->dim == b->dim && a->slot == b->slot && a->derive == b->derive;
+}
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 typedef struct F2sVarFind
 {
@@ -302,7 +308,8 @@ leaf_c_raise_jexpr(const void *arg, SiftAggPipe *p, SiftAggPipeBatch *b)
 static void leaf_c_gate_tramp(void *arg) { SIFT_RS_CALL(NULL, ((UGateRun *) arg)->fn(((UGateRun *) arg)->arg, &_sift_eb)); }
 static double leaf_c_wmd_cb(double lo, double hi, void *c) { return c != (void *) 1 ? sift_rs_two_whole_month_days(lo, hi) : 0.0; }
 static void leaf_c_scope_read(void *arg) { SIFT_RS_CALL(((ScopeState *) arg)->rel, sift_rs_scope_run((ScopeState *) arg, ((ScopeState *) arg)->css.ss.ps.state, &_sift_eb)); }
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
 SiftStatus
 sift_pg_f2exec_limit_or(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, uint64 *u_0,
 						uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, int32 *s_0, bool *b_0,

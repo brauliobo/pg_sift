@@ -5,7 +5,7 @@
  */
 #include "harness.h"
 
-#include "core/simd_kern_int.h"
+#include "test/unit/col/simd_kern_int.h"
 #include "col/codec/codec.h"
 
 #define N			4096			/* rows of a filter call */

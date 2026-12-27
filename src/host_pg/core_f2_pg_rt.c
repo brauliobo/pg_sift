@@ -18,7 +18,7 @@
 #include "core/shm/ffi.h"
 #include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
-#include "table/f2/col_delta/ffi.h"
+#include "table/f2/ffi.h"
 SiftOwnerStats sift_owner_stats;
 SiftRouteStats sift_route_stats;
 #ifdef SIFT_TESTING

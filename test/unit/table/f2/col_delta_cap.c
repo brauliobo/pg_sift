@@ -17,7 +17,44 @@
 bool		sift_test_col_delta = true;
 
 #include "core/f2/col_delta/col_delta.h"
-#include "table/f2/col_delta/ffi.h"
+#include "table/f2/ffi.h"
+
+static inline bool
+sift_col_delta_anchor_has_chain(const SiftColDeltaAnchor *a)
+{
+	return a->delta_head_blkno != InvalidBlockNumber;
+}
+
+
+static inline bool
+sift_col_delta_anchor_sane(const SiftColDeltaAnchor *a)
+{
+	return a->magic == SIFT_COL_DELTA_ANCHOR_MAGIC && a->version == SIFT_COL_DELTA_ANCHOR_VER && a->pad == 0 &&
+		(a->flags & ~SIFT_CDLA_KNOWN) == 0 &&
+		(sift_col_delta_anchor_has_chain(a) ? a->npages >= 1 : a->npages == 0);
+}
+
+static inline const SiftColDeltaDirHdr *
+sift_cddir_page_hdr(const char *page)
+{
+	return (const SiftColDeltaDirHdr *) SiftPageGetData(page);
+}
+
+static inline uint32
+sift_cddir_prefix(const SiftColDeltaDirHdr *h)
+{
+	return (h->flags & SIFT_CDDIR_CHAIN_MASK) != 0 ? h->chain_mask : PG_UINT32_MAX;
+}
+
+static inline void
+sift_cddir_set_prefix(Page page, uint32 prefix)
+{
+	SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
+
+	h->flags |= SIFT_CDDIR_CHAIN_MASK;
+	h->chain_mask = prefix;
+}
+
 
 void
 sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id)

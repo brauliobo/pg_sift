@@ -36,6 +36,37 @@
 #include "core/ffi.h"
 #include "core/test_phase.h"
 
+static inline void
+sift_cbatch_add_scoped(SiftColBatch *dst, const SiftColBatch *src, uint32 r, int scope_leaf, int64 scope_key, const bool *kept)
+{
+	SiftColRowRef ref = {src, r};
+
+	sift_cbatch_add_scoped_rows(dst, &ref, sizeof(ref), 1, scope_leaf, scope_key, kept);
+}
+
+static inline void
+sift_seg_set_xstamp(SiftSegEntry *e, SiftXStamp s)
+{
+	if (e->flags & SIFT_SEG_XPENDING)
+		e->pad = 0;
+	if (e->flags & (SIFT_SEG_XSTAMP | SIFT_SEG_XPENDING))
+		e->reserved = e->sum_dl = 0;
+	e->flags &= ~(SIFT_SEG_XSTAMP | SIFT_SEG_XPENDING);
+	if (!TransactionIdIsNormal(s.next))
+		return;
+	e->reserved = s.next;
+	if (s.open == 0)
+		e->flags |= SIFT_SEG_XSTAMP;
+	else
+	{
+		Assert(!(e->flags & SIFT_SEG_SCOPE));
+		e->flags |= SIFT_SEG_XPENDING;
+		e->pad = s.base;
+		e->sum_dl = s.open;
+	}
+}
+
+
 static inline bool
 sift_build_heap_total(Relation heap)
 {

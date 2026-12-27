@@ -19,7 +19,7 @@
 #endif
 #include "../../src/core/cmp.h"
 #include "baselines.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #ifdef HAVE_ROARING
 #include "roaring.h"
 #endif

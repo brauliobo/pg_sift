@@ -27,7 +27,7 @@
 #include "col/f1/enc/enc.h"
 #include "col/codec/codec.h"
 #include "shim.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 
 /* SiftCTestKind wire ordinals consumed by sift_ctest_run() in Rust. */
 enum
@@ -45,7 +45,7 @@ ccg_next(CcgRng *r)
 	return sift_splitmix_next(r);
 }
 
-#include "col/codec/gen.h"
+#include "test/unit/col/codec/gen.h"
 
 #define MAX_ROWS (1u << 20)		/* what a harness decodes: beyond it only the parse is exercised */
 #define NMODES 7

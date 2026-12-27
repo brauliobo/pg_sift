@@ -13,7 +13,7 @@
 #include "core/hash.h"
 #include "core/par/ffi.h"
 #include "core/popcount.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "host.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

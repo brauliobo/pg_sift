@@ -1,19 +1,15 @@
 #ifndef SIFT_AGGVK_H
 #define SIFT_AGGVK_H
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
 #define SIFT_VK_MAXCOLS			16
 #define SIFT_VK_MAXAGGS			16
 #define SIFT_VK_MAXKEYS			8
 #define SIFT_VK_GRANULE_ROWS	8192
 #define SIFT_VK_RETRY_WORDS		(SIFT_VK_GRANULE_ROWS / 64)
 #define SIFT_VK_HOST_MAX_BYTES	(64ULL << 20)
-
 typedef struct SiftVk SiftVk;
-
 typedef enum SiftVkStatus
 {
 	SIFT_VK_OK = 0,
@@ -28,7 +24,6 @@ typedef enum SiftVkStatus
 	SIFT_VK_CANCELLED,			/* the query was cancelled while the run waited for the device: the caller checks for interrupts, and runs the scan on the CPU if none is raised */
 	SIFT_VK_PARTIAL			/* hash groups and the rows that did not reach them */
 } SiftVkStatus;
-
 typedef enum SiftVkMode
 {
 	SIFT_VK_UNGROUPED,
@@ -36,8 +31,6 @@ typedef enum SiftVkMode
 	SIFT_VK_HASH,
 	SIFT_VK_TOPN
 } SiftVkMode;
-
-/* How a HASH job ends: the groups as records, or only what a COUNT(DISTINCT) or an ORDER BY .. LIMIT K of the groups reads of the table, so that the host reads back bytes and not the table */
 typedef enum SiftVkFinish
 {
 	SIFT_VK_FIN_GROUPS,			/* every group, as a record */
@@ -45,9 +38,7 @@ typedef enum SiftVkFinish
 	SIFT_VK_FIN_DENSE_COUNT,	/* ... of each group of the keys before the last, numbered as a DENSE job numbers them (dense_kmin, dense_span): acc[group] holds the count in its low SIFT_VK_COUNT_BITS bits and, above them, the pairs whose value is NULL */
 	SIFT_VK_FIN_TOPK			/* the groups that can be among the best topk.k of the order of the first topk.ncomp sort columns, as records */
 } SiftVkFinish;
-
 #define SIFT_VK_COUNT_BITS		40
-
 typedef struct SiftVkTopk
 {
 	uint32_t	k;
@@ -55,8 +46,6 @@ typedef struct SiftVkTopk
 	uint32_t	comp[2];		/* bit 0: the sort column is an aggregate (COUNT), else a key; bits 1..8 its index; bit 9: DESC; bit 10: NULLs first */
 	uint32_t	cover;			/* 1: these are all the sort columns of the query, so any k of the groups that tie in them are the answer, and only as many as it takes of the ties are candidates */
 } SiftVkTopk;
-
-/* The identity of a decoded chunk: a part is immutable, a rewrite is a new part_gen, TRUNCATE a new relation file */
 typedef struct SiftVkKey
 {
 	uint32_t	spc;
@@ -68,13 +57,6 @@ typedef struct SiftVkKey
 	uint32_t	granule_id;
 	uint32_t	flags;
 } SiftVkKey;
-
-/*
- * What names the descriptor table of a job: where the decoded chunks of its granules are on the device. The device keeps it between jobs
- * with the same key, so a warm job does not look up every chunk again. The caller guarantees that equal keys mean the same chunks in the same
- * granule and column slots; any change of a part, of the admitted parts, of the column slots or of the granule range is a different key.
- * rel == 0: no table is kept.
- */
 typedef struct SiftVkTabKey
 {
 	uint32_t	spc;
@@ -85,7 +67,6 @@ typedef struct SiftVkTabKey
 	uint64_t	granules;		/* a signature of the granule range, its parts and the physical columns in slot order */
 	uint64_t	strided;
 } SiftVkTabKey;
-
 typedef struct SiftVkChunk
 {
 	SiftVkKey	key;
@@ -100,7 +81,6 @@ typedef struct SiftVkChunk
 	uint32_t	w;				/* the field of a decoded value: 0 (the column is the constant base), 1, 2, 4 or 8 bytes */
 	int64_t		base;
 } SiftVkChunk;
-
 typedef struct SiftVkGranule
 {
 	uint32_t	id;
@@ -108,14 +88,12 @@ typedef struct SiftVkGranule
 	const uint32_t *dead;		/* NULL, or 256 words: a bit for each row that is deleted for the snapshot */
 	const SiftVkChunk *col[SIFT_VK_MAXCOLS];	/* by column slot of the program; NULL when the program reads none of it */
 } SiftVkGranule;
-
 typedef struct SiftVkAgg
 {
 	uint8_t		kind;			/* SIFT_VK_AK_* */
 	uint8_t		vreg;			/* the value register (255: none, COUNT(*)) */
 	uint8_t		freg;			/* the mask slot of the FILTER (255: none) */
 } SiftVkAgg;
-
 typedef struct SiftVkJob
 {
 	SiftVkMode	mode;
@@ -147,7 +125,6 @@ typedef struct SiftVkJob
 	uint64_t	host_budget;	/* per-job cap on host result, top-N and tab buffers (0: default) */
 	SiftVkTabKey tab;			/* the descriptor table of the granules kept on the device (rel 0: none) */
 } SiftVkJob;
-
 typedef struct SiftVkTimes
 {
 	double		stage_ms;		/* host: the batches built (the chunks looked up or copied into the staging buffers, the control words) */
@@ -157,7 +134,6 @@ typedef struct SiftVkTimes
 	double		wall_ms;		/* the run as the host saw it, the compile included */
 	double		compile_ms;		/* host: the pipeline of a fast kernel made for a shape not seen before (the first job of a shape pays it once) */
 } SiftVkTimes;
-
 typedef struct SiftVkResult
 {
 	const int64_t *acc;			/* UNGROUPED: rows, 3 words per aggregate. DENSE: per group the same. HASH: ngroups records */
@@ -177,7 +153,6 @@ typedef struct SiftVkResult
 	uint64_t	bytes_uploaded, bytes_lz4;
 	SiftVkTimes times;
 } SiftVkResult;
-
 typedef struct SiftVkDevInfo
 {
 	char		name[128];
@@ -192,7 +167,6 @@ typedef struct SiftVkDevInfo
 	bool		usable;			/* has what the kernels need */
 	char		why[96];
 } SiftVkDevInfo;
-
 typedef struct SiftVkCaps
 {
 	char		name[128];
@@ -204,52 +178,21 @@ typedef struct SiftVkCaps
 	uint64_t	vram_bytes, vram_budget_free, table_bytes, cache_bytes;
 	uint32_t	pci_bus, pci_dev;
 } SiftVkCaps;
-
-/*
- * The devices there are, ranked as sift_vk_open ranks them: *chosen is the index of the one `device` ("" the best, a number its index,
- * "BB:DD" a PCI bus and device in hexadecimal, else a substring of the name) selects, or -1. Returns the number of devices, -1 and a
- * message in err when there is no Vulkan driver. A software device (llvmpipe) is chosen only with allow_software.
- */
 extern int	sift_vk_list_devices(SiftVkDevInfo *out, int max, int *chosen, const char *device, bool allow_software, char *err, size_t errlen);
-
-/*
- * Opens the device and a cache of at most cache_bytes (less when the device has no room: three quarters of what VK_EXT_memory_budget
- * says is free). NULL and a message in err on any failure, including a missing driver.
- */
 extern SiftVk *sift_vk_open(const char *device, bool allow_software, uint64_t cache_bytes, char *err, size_t errlen);
 extern void sift_vk_close(SiftVk *vk);
-
-/* Gives back the buffers of a device that is idle, and with cache its cache too (the next job makes them again); false when a submission cannot be waited for */
 extern const SiftVkCaps *sift_vk_caps(const SiftVk *vk);
 extern const char *sift_vk_error(const SiftVk *vk);
 extern bool sift_vk_usable(const SiftVk *vk);
-/* The cache with a new size; empties it. False (the old one stays) when the device has no room */
 extern bool sift_vk_set_cache(SiftVk *vk, uint64_t bytes);
-/* The device keeps its peak within envelope bytes of which fixed are what it holds besides the cache and the table of a job: a job whose table needs the room of the cache takes it, the cache resizing down for the job and back up for the next (0: no limit) */
-/* The bytes of the table of groups and of the result a hash job takes (0 for the other kinds): what a scan names in SiftVkJob.tables so that the cache is sized once */
 extern bool sift_vk_fit_cache(SiftVk *vk, uint64_t tables);
-/* How much of the chunks the cache holds, for the routing of the scan: the share of the n chunks that are resident, 0..1 */
 extern double sift_vk_resident_share(SiftVk *vk, const SiftVkKey *keys, uint32_t n);
-/* The next run ends as the device had failed: SIFT_VK_LOST or SIFT_VK_TIMEOUT (tests of the fallback) */
 extern void sift_vk_test_inject(SiftVk *vk, SiftVkStatus status);
-/* True when the job runs on a fast kernel (agg/vk/fast.c): a program of columns and comparisons with constants, aggregates without a FILTER; job->gran may be NULL. The router's cost differs. */
 extern bool sift_vk_job_is_fast(const SiftVkJob *job, uint32_t shared_bytes);
-/* With true every job runs the kernels that interpret the program, never the fast kernels (agg/vk/fast.c); tests compare the two */
 extern void sift_vk_test_nofast(SiftVk *vk, bool on);
-/* With true every job that hits a descriptor table also builds it again from its chunks and compares (tests of the keys); a difference fails the job */
 extern void sift_vk_test_verify_tabs(SiftVk *vk, bool on);
-/* The decoded column of a cached chunk, read back: vals[r] and valid[r] for every row (the arrays hold SIFT_VK_GRANULE_ROWS); false when it is not cached (tests of the decoder) */
 extern bool sift_vk_test_dcol(SiftVk *vk, const SiftVkKey *k, int64_t *vals, uint8_t *valid);
-
-/*
- * Runs the job. `cancelled` (may be NULL) is asked every few milliseconds while a submission is awaited, and must return, never jump: the run that
- * is cancelled frees what it holds and ends with SIFT_VK_CANCELLED, the submissions in flight are settled by the next call on the device. The
- * result is valid until the next call on the device. On any status but SIFT_VK_OK the result holds nothing to use (except the error row of
- * SIFT_VK_PROG_ERROR) and the caller runs the scan again on the CPU.
- */
 extern SiftVkStatus sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkResult *res);
-
-/* the aggregate kinds the kernels know */
 #define SIFT_VK_AK_COUNT_STAR	0u
 #define SIFT_VK_AK_COUNT		1u
 #define SIFT_VK_AK_SUM_I		2u
@@ -258,8 +201,6 @@ extern SiftVkStatus sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancell
 #define SIFT_VK_AK_MAX			5u
 #define SIFT_VK_AK_MIN_F		6u
 #define SIFT_VK_AK_MAX_F		7u
-
-/* the encodings of a chunk (SiftChunkEnc of col/granule/granule.h) the decoder takes */
 #define SIFT_VK_ENC_INT_FOR		2u
 #define SIFT_VK_ENC_INT_DELTA	3u
 #define SIFT_VK_ENC_INT_CONST	4u
@@ -271,15 +212,11 @@ extern SiftVkStatus sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancell
 #define SIFT_VK_ENC_RLE			15u
 #define SIFT_VK_ENC_ALP			16u
 #define SIFT_VK_ENC_ALP_RD		25u
-
-/* chunk flags */
 #define SIFT_VK_CF_LZ4			1u		/* the record is {algorithm, raw length} and an LZ4 block of the validity and the body */
 #define SIFT_VK_CF_ALL_VALID	2u
 #define SIFT_VK_CF_ALL_NULL		4u
 #define SIFT_VK_CF_NULL_SPARSE	8u		/* the validity is a count and a list of the rows that are null */
 #define SIFT_VK_CF_NONNULL_SPARSE 16u	/* ... of the rows that hold a value */
-
-/* the operations of a program: those of SiftVecOpCode (agg/vexpr/vexpr.h), and the membership of a set */
 enum SiftVkOp
 {
 	SIFT_VK_OP_LOAD_COL, SIFT_VK_OP_LOAD_CONST, SIFT_VK_OP_LOAD_NULL, SIFT_VK_OP_CAST, SIFT_VK_OP_ADD, SIFT_VK_OP_SUB,
@@ -290,32 +227,58 @@ enum SiftVkOp
 	SIFT_VK_OP_MASK_BLEND, SIFT_VK_OP_MASK_UNKNOWN, SIFT_VK_OP_MASK_ISNULL, SIFT_VK_OP_ACT_UNKNOWN,
 	SIFT_VK_OP_IN_SET = 40
 };
-
-/* the types of the operands */
 enum SiftVkType { SIFT_VK_T_I32, SIFT_VK_T_I64, SIFT_VK_T_NUM, SIFT_VK_T_F64 };
-
 enum SiftVkCmp { SIFT_VK_CMP_EQ, SIFT_VK_CMP_NE, SIFT_VK_CMP_LT, SIFT_VK_CMP_LE, SIFT_VK_CMP_GT, SIFT_VK_CMP_GE };
-
-/* the errors a program raises (the first word of the error of a result) */
 enum SiftVkProgErr
 {
 	SIFT_VK_PE_INT4 = 1, SIFT_VK_PE_INT8, SIFT_VK_PE_DIV0, SIFT_VK_PE_FLOAT_OVF, SIFT_VK_PE_FLOAT_UNF,
 	SIFT_VK_PE_UNSUP, SIFT_VK_PE_RANGE, SIFT_VK_PE_TIME, SIFT_VK_PE_DATE
 };
-
 #define SIFT_VK_OP_WORDS		8u
-
 #define FAST_PRED_MAX	8							/* comparisons with constants of a fast kernel: 8 nibbles of SC_PCOL and SC_POP, 8 words of constants at J_FAST_IMM */
 #define FAST_NSC		13							/* specialization constants of a fast kernel (shaders/common_fast.glsl) */
-
-/* the specialization constants of a job and the constants of its comparisons */
 typedef struct FastShape
 {
 	uint32_t	sc[FAST_NSC];
 	uint64_t	imm[FAST_PRED_MAX];
 	uint32_t	cnt_rows;		/* bit a: the counts of aggregate a are the rows of its group */
 } FastShape;
-
 bool sift_vk_sums_finite(const SiftVkJob *job, const SiftVkResult *res);
-
+/*
+ * agg/vk/spv.h - the SPIR-V of the compute shaders of src/agg/vk/shaders/ (glslc --target-env=vulkan1.2 -O, spirv-opt -O --strip-debug),
+ * generated by scripts/gen/aggvk-spv.sh; do not edit. Checked in so that a VULKAN=1 build needs no shader compiler.
+ */
+static const uint32_t sift_vk_spv_lz4[2210] = {
+#include "shaders/spv_lz4.inc"
+};
+static const uint32_t sift_vk_spv_decode[11838] = {
+#include "shaders/spv_decode.inc"
+};
+static const uint32_t sift_vk_spv_ungrouped[14945] = {
+#include "shaders/spv_ungrouped.inc"
+};
+static const uint32_t sift_vk_spv_dense[15165] = {
+#include "shaders/spv_dense.inc"
+};
+static const uint32_t sift_vk_spv_hash[16605] = {
+#include "shaders/spv_hash.inc"
+};
+static const uint32_t sift_vk_spv_ht_compact[1399] = {
+#include "shaders/spv_ht_compact.inc"
+};
+static const uint32_t sift_vk_spv_ht_topk[4957] = {
+#include "shaders/spv_ht_topk.inc"
+};
+static const uint32_t sift_vk_spv_topn[13409] = {
+#include "shaders/spv_topn.inc"
+};
+static const uint32_t sift_vk_spv_fast_ungrouped[6603] = {
+#include "shaders/spv_fast_ungrouped.inc"
+};
+static const uint32_t sift_vk_spv_fast_dense[7145] = {
+#include "shaders/spv_fast_dense.inc"
+};
+static const uint32_t sift_vk_spv_fast_hash[8206] = {
+#include "shaders/spv_fast_hash.inc"
+};
 #endif	/* SIFT_AGGVK_H */

@@ -51,14 +51,40 @@
 #include "core/cachebudget.h"
 #include "core/f1/lane.h"
 #undef corrupt
-#include "core/f1/store/int.h"
 #include "core/limits.h"
 #include "core/maint/int.h"
-#include "core/memtrack.h"
 #include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
 #include "table/ffi.h"
 #include "table/f1/ffi.h"
+
+static inline int64
+sift_crun_key(const SiftColDef *def, int64 key)
+{
+	return (def->store == SIFT_COLS_F4 || def->store == SIFT_COLS_F8) && key == -1 ? 0 : key;
+}
+
+static inline uint32
+sift_pjdir_init_bytes(bool v2)
+{
+	return v2 ? SIFT_PJDIR_V2_INIT : SIFT_PJDIR_INIT;
+}
+
+static inline uint32
+sift_pjdir_cap(bool v2)
+{
+	return v2 ? SIFT_PJDIR_V2_CAP : SIFT_PJDIR_CAP;
+}
+
+static inline bool sift_srun_active(const SiftSortRunSet *s) { return s->nruns > 0 || s->resowner != NULL; }
+
+static inline bool
+sift_tbl_seg_unfrozen(const SiftSegEntry *e)
+{
+	/* 3.0.1 wrote the xid of the one command that wrote the whole group in reserved (format 1.3); 3.1 sets SIFT_SEG_VERS */
+	return e->kind == SIFT_SEG_IMMUTABLE && ((e->flags & SIFT_SEG_VERS) || (e->format < SIFT_COL_FORMAT_VERS && e->reserved != 0));
+}
+
 
 #define EDIT_FRAGS 11
 

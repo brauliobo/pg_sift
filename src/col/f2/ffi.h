@@ -1,6 +1,5 @@
 #ifndef SIFT_COL_F2_FFI_H
 #define SIFT_COL_F2_FFI_H
-
 #include "postgres.h"
 #include "utils/rel.h"
 #include <stdbool.h>
@@ -9,13 +8,12 @@
 #include "core/f2/ffi.h"
 #include "col/ffi.h"
 #include "core/host.h"
-#include "col/f2/key/marks.h"
 #include "col/granule/granule.h"
 #include "access/htup_details.h"
 #include "storage/bufpage.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/vacuum/ffi.h"
-#include "core/granule_rows.h"
+#include "core/sift.h"
 #include "col/f2/part/format.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/sink/ext.h"
@@ -26,16 +24,15 @@
 #include "col/f2/store/store.h"
 #include "col/f2/del/delvec_delta.h"
 #include "core/par/ffi.h"
-#include "col/f2/cube/ffi.h"
+#include "col/f2/cube/meta.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/scope/ffi.h"
 #include "access/genam.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/f2.h"
 #include "col/f2/portable.h"
-#include "col/f2/key/plan.h"
 #include "agg/filter_adapt.h"
-#include "table/f2/col_delta/ffi.h"
+#include "table/f2/ffi.h"
 #include "utils/palloc.h"
 #include "lib/stringinfo.h"
 #include "core/hash.h"
@@ -47,16 +44,10 @@
 #include "core/f2/manifest/manifest.h"
 #include "agg/unnest/ffi.h"
 #include "core/runtime.h"
-
-/* Before the build of the child: the parents the option names are given the key it joins by, and the child depends on them (the parents must be of format major 2) */
 extern void sift_f2_connect_resolve(Relation heap, Relation index);
-
 /* After the build: the journal of each parent of the child (made under the lock that holds its writers out), and the journal of this index when a child is connected to it (also in the copy REINDEX CONCURRENTLY builds: the stamps of the old index are another lineage) */
 extern void sift_f2_connect_build(Relation heap, Relation index);
-
-/* ALTER INDEX of the child: the connections follow the option */
 extern void sift_f2_connect_alter(Relation heap, Relation index);
-
 typedef struct F2RsNativeOrderColC
 {
 	int16_t		attno;
@@ -71,10 +62,8 @@ typedef struct F2RsNativeOrderColC
 	bool		path_empty;
 	uint8_t		pad[3];
 } F2RsNativeOrderColC;
-
 struct SiftStoreScan;
 typedef void (*SiftPlanEmit) (void *, const SiftParPlan *);
-
 typedef struct SiftPlanStream
 {
 	SiftPlanEmit emit;
@@ -85,20 +74,13 @@ typedef struct SiftPlanStream
 	uint32		cd_view_off;
 	uint32		cdview_len;
 } SiftPlanStream;
-
 typedef void (*SiftPlanVisit) (void *, SiftPlanStream *, const SiftPartitionEntry *, const SiftPartTailView *, uint64, const SiftPartDesc *);
-
 extern Size sift_f2_plan_window(void);
 extern Size sift_f2_stream_parts(Relation rel, Snapshot snap, Size bytes, SiftPlanEmit emit, void *arg, SiftPlanVisit visit, void *state);
 extern void sift_f2_stream_ref(SiftPlanStream *stream, const SiftParPartRef *ref);
 extern Size sift_f2_par_plan_stream(IndexScanDesc scan, Size bytes, SiftPlanEmit emit, void *arg);
-
 extern void sift_f2_store_morsel_stream(struct SiftStoreScan *s, bool (*lookup) (void *, uint64), void *arg);
-
-/* A build writes the hash of the catalog: the hash a DDL statement of the transaction left for commit is not written over it */
 extern void sift_f2_schema_hash_forget(Relation index);
-
-/* The part the sections are of: its granules (the directory, already checked by the reader) and its columns */
 typedef struct SiftAuxPart
 {
 	uint32		ngranules;
@@ -110,8 +92,6 @@ typedef struct SiftAuxPart
 	uint32		derived_n[2];
 	bool		compact_vers;
 } SiftAuxPart;
-
-/* SEC_SCHEMA of the part: its columns, its sort order and, for a sift_table, the identity of each column (NULL for a column index) */
 typedef struct SiftAuxSchema
 {
 	int			ncols;
@@ -120,34 +100,21 @@ typedef struct SiftAuxSchema
 	uint8		sort_flags[SIFT_KEY_ORDER_MAX];
 	const SiftPartColIdentity *ids;
 } SiftAuxSchema;
-
-/* What is wrong with the schema of the part, NULL when nothing is: then every sort column is one of the schema and of the part, and s->ids points into sec */
 extern const char *sift_aux_schema(const SiftAuxPart *p, const uint8 *sec, uint64 len, SiftAuxSchema *s);
-
-/* What is wrong with section tag of the part, NULL when nothing is or the tag is not one checked here */
 extern const char *sift_aux_check(const SiftAuxPart *p, uint16 tag, const void *sec, uint64 len);
-
-/* What is wrong with the part having no section tag, NULL when nothing is: granules that keep row versions need SEC_VERS */
 extern const char *sift_aux_check_absent(const SiftAuxPart *p, uint16 tag);
-
-/* Whether sift_aux_check validates section tag, for its caller to read it */
 extern bool sift_aux_checked(uint16 tag);
-
-/* A validation probe candidate: the address of an index entry and the partition of the batch that holds it, whose delete resolves the address against the partition's current parts */
 typedef struct SiftProbeEntry
 {
 	uint64		tid;			/* (blk << 16) | offnum */
 	uint16		part_slot;		/* partition slot in current batch */
 } SiftProbeEntry;
-
 typedef struct SiftProbeDeadHit
 {
 	uint16		part_slot;
 	SiftPendDelRec rec;
 } SiftProbeDeadHit;
-
 typedef void (*SiftHeapProbeDeadBatch) (void *arg, const SiftProbeDeadHit *hits, int nhits);
-
 /*
  * The versions of a HOT chain from its root (an index entry's address) on a page the caller holds locked, first to last: a redirect is followed, and the chain ends at a version that no HOT
  * update followed or whose inserter is not the deleter of the one before (its slot was reused). off: the offset of the version last returned.
@@ -160,74 +127,35 @@ typedef struct SiftHotWalk
 	TransactionId prior;
 	int			hops;
 } SiftHotWalk;
-
 extern void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root);
 extern HeapTupleHeader sift_hot_walk_next(SiftHotWalk *w);
-
 extern bool sift_heap_probe_ended(Relation heap, uint64 tid, TransactionId *xmin, CommandId *cmin, SiftPendDelRec *del);
-
-/* The key the spec writes its parts in; 0 for the spec of a sift_col index */
 extern uint32 sift_f2_spec_key_sig(const SiftPartSpec *spec);
-
-/* The least generation of a part that is in the key sig: 0 when every part is, PG_UINT64_MAX when none is; 0 for sig 0 */
 extern uint64 sift_f2_key_trusted_gen(Relation rel, uint32 sig);
-
-/*
- * The column c of a granule of n rows. A string column the sink asked for as codes (codes) is given as them when its chunk is a dictionary of the granule. rows (nrows of them, ascending, nrows <
- * SIFT_POINT_ROWS_MAX) are the only rows that will be read: only their values are made, and the arrays hold nothing for the others; NULL: every row. The lengths of the arrays of a group leaf are
- * made for every row and the leaf of their elements has a value for each element of the granule, so that a reader finds the elements of a row by the lengths before it.
- */
 extern ColView sift_f2_decode_view(const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows);
-
-/* The same for a worker: every array of the view is in the arena (until the caller rewinds it), false with *err when the column cannot be decoded (col/granule/filter.h).
- * memo: the strings the filters of the worker kept (col/granule/cfilt/ffi.h), NULL for none */
 extern bool sift_f2_decode_view_a(SiftArena *a, SiftErr *err, const SiftStrMemo *memo, const SiftColDef *d, const SiftGranuleView *v, int c, int n, bool codes, const uint16 *rows, int nrows, ColView *out);
-
-/*
- * The rows (the elements) of the leaf of a path of a document that hold a value of a JSON type it could not store, or of a numeric leaf a number its typmod does not hold: their value is the
- * payload of their exception, which the view then has (xpay)
- */
 extern void sift_f2_decode_payloads(const SiftGranuleView *v, int c, ColView *cv);
-
-/* The rows of the n of a granule that have the key of leaf c (its chunk is opened once for all of them) */
 extern bool *sift_f2_decode_keyp(const SiftGranuleView *v, int c, int n);
-
-/* The value of row r of a numeric leaf that is NULL with a tag: the number of its payload, or NaN */
 extern Datum sift_f2_view_numeric_exception(const ColView *cv, int r);
-
 struct SiftRowBuf;
 extern ColView sift_f2_rowbuf_view(const struct SiftRowBuf *rb, int col);
-
 static inline bool
 sift_f2_slab_desc(const SiftPartDesc *d)
 {
 	return (d->ext_flags & SIFT_PART_EXT_SLAB) != 0;
 }
-
 extern bool sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, BlockNumber l0_head, SiftPartDesc *d, MemoryContext mcxt);
 extern const SiftPlanSnapshot *sift_f2_slab_view(Relation rel, SiftF2Store *store, const SiftPlanSnapshot *snap, MemoryContext mcxt);
-
-/*
- * The view a parallel scan lists its units from, in mcxt: on a primary the slabs are written out as parts first and the view lists none, so that every participant opens the parts the leader
- * listed. A flush that does not land leaves that slab in the view. A slab that writers start after the flush holds no row the snapshot of the scan sees: it was taken before, and a
- * transaction appends its rows before it commits.
- */
 extern const SiftPlanSnapshot *sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt);
-
-/* The part of a slab descriptor, made in CurrentMemoryContext: the rows the view read, or the d->nrows a read again finds (an ERROR when it finds others) */
 extern SiftPart *sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
-
-/* Open any descriptor yielded by sift_f2_slab_view: slab via sift_f2_slab_part, otherwise sift_part_open_desc (which also handles remote parts). */
 static inline SiftPart *
 sift_f2_view_part_open(Relation rel, const SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
 {
 	return sift_f2_slab_desc(d) ? sift_f2_slab_part(rel, store, d, part_id) : sift_part_open_desc(rel, d, part_id);
 }
-
 struct F2Scan;
 struct PartPreds;
 struct SiftPinPart;
-
 struct SiftPinSlot
 {
 	SiftGranuleView view;		/* over slab: the chunks the leader read, and the dictionaries of the part */
@@ -241,29 +169,14 @@ struct SiftPinSlot
 	char	   *slab;
 	Size		slab_cap;
 };
-
-/* Called by the scan for every granule it would read: true when the window took it (the scan does not read it) */
 extern bool sift_pin_win_take(SiftPinWin *w, Relation rel, struct F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const struct PartPreds *pp, uint32 g, const bool *decided,
 							  const SiftPendDelIndex *px, Snapshot snap);
-
 extern SiftPinWin *sift_pin_win_json(Relation rel, Snapshot snap, const int *leaves, int nleaves, const SiftColDef *defs, SiftPinPartOk part_ok, void *part_arg);
 extern void sift_pin_win_drain(SiftPinWin *w, uint64 *granules, uint64 *parts, uint64 *batches);
-
-/*
- * The predicates of the scan of a sift_table: every row the threads take of a granule passes them, as the stored chunks say. The window takes no granule when one of them cannot run on the chunks
- * as they are stored (it needs a decoded value, a function, or the heap), so that the scan reads those as it always did. Called once, before the scan offers a granule
- */
 extern void sift_pin_win_table_preds(SiftPinWin *w, const SiftColSchema *schema, const SiftColPred *preds, int npreds);
-
-/*
- * Called by the scan of a sift_table for every granule it would read, with whether the granule is for the threads (eligible: every row of it is there for the snapshot as the stored values show
- * it, no bridge, pending delete or column delta touches it): true when the window took it, which it does not for a column map, or a value of a leaf of a predicate that the chunks cannot judge.
- * host is the partition entry of the part, which replay gives back to the scan, with the pin of the window, to read the granule as it would have
- */
 typedef void (*SiftPinReplay) (void *arg, const void *host, SiftF2PartPin *pin, uint32 granule);
 extern bool sift_pin_win_take_table(SiftPinWin *w, Relation rel, const SiftColSchema *schema, const void *host, SiftF2PartPin *pin, uint32 g, bool eligible, SiftPinReplay replay,
 									void *replay_arg);
-
 typedef struct SiftPlanScopeMap
 {
 	uint16		scope_ord;
@@ -285,7 +198,6 @@ typedef struct SiftPlanScopeMap
 	uint8		nlist_cubes;
 	SiftScopeLayoutListCube list_cubes[SIFT_SCOPE_LAYOUT_LIST_CUBES];
 } SiftPlanScopeMap;
-
 typedef struct SiftPlanPreagg
 {
 	uint64		part_gen;
@@ -298,27 +210,20 @@ typedef struct SiftPlanPreagg
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 	double		cov[SIFT_PREAGG_MAX_CUBES];
 } SiftPlanPreagg;
-
 typedef void (*SiftSparseRecordFn) (void *arg, SiftPendDelRec rec);
-
 /*
  * Scan the heap's dirty VM set once globally; when ndirty_blocks <= SIFT_SPARSE_VACUUM_BLOCKS and at most 1/16 of the heap, and dead TIDs fit maint_mem / 4,
  * materialize sorted global dead TIDs and return true; false early when the dead TIDs of the first dirty blocks, projected over all of them, overflow that budget.
  */
 extern bool sift_vac_sparse_collect(const SiftVmDirtySet *vm, IndexBulkDeleteCallback callback, void *callback_state,
 									uint64 **out_tids, int *out_ntids);
-
-/* Check column-delta remapped TIDs for part d against sorted global sparse_tids; lazily loads and returns part/dir/masks when a DV check is needed so the caller can reuse them. */
 extern void sift_vac_sparse_remaps(Relation rel, const SiftPartitionEntry *e, const SiftPartDesc *d,
 								   const SiftCdRemapMap *rm, const uint64 *sparse_tids, int sparse_ntids,
 								   SiftPart **part_p, SiftGranuleDesc **dir_p, const SiftDvMask **masks_p,
 								   SiftSparseRecordFn record, void *arg);
-
-/* Batch-probe SEC_TID_HASH in hash-bucket order under BAS_VACUUM / sift_maint_ring and verify matching TIDs per granule. */
 extern void sift_vac_sparse_probe_hash(Relation rel, const SiftPart *part, const SiftPartDesc *d, const SiftGranuleDesc *dir,
 									   const SiftDvMask *masks, const SiftCdRemapMap *rm, const uint64 *tids, int ntids,
 									   SiftSparseRecordFn record, void *arg, uint64 *probes_done);
-
 typedef struct SiftDaymaskHdr
 {
 	uint32		magic;
@@ -329,9 +234,7 @@ typedef struct SiftDaymaskHdr
 	uint32		payload_len;
 	uint32		pad;
 } SiftDaymaskHdr;
-
 StaticAssertDecl(sizeof(SiftDaymaskHdr) == 24, "SiftDaymaskHdr must be 24 bytes");
-
 typedef struct SiftDaymaskGran
 {
 	int32		base_day;		/* min_day of granule */
@@ -340,9 +243,7 @@ typedef struct SiftDaymaskGran
 	uint8		count;			/* SPARSE: n uint16 offsets (1..32); BITSET: n uint64 words (1..64) */
 	uint64		data;			/* INLINE: 64-bit mask; SPARSE/BITSET: byte offset in payload */
 } SiftDaymaskGran;
-
 StaticAssertDecl(sizeof(SiftDaymaskGran) == 16, "SiftDaymaskGran must be 16 bytes");
-
 typedef struct SiftDaymask
 {
 	const SiftDaymaskGran *grans;
@@ -352,42 +253,23 @@ typedef struct SiftDaymask
 	uint16		col;
 	bool		is_usec;
 } SiftDaymask;
-
 typedef struct SiftDaymaskBuilder SiftDaymaskBuilder;
-
 extern SiftDaymaskBuilder *sift_daymask_begin(uint16 col, bool is_usec);
 extern void sift_daymask_add_granule(SiftDaymaskBuilder *b, const SiftColIn *col, int nrows);
-
 extern bool sift_f2_rel_key_spec(const SiftF2Rel *f, SiftKeySpec *spec);
-
-/* The relation as the shared functions of the index scan read it: leaves, kinds, the key and the time columns, all of the store's */
 extern SiftF2Rel sift_f2_store_rel(const struct SiftF2Store *s);
-
-/*
- * Streaming SEC_KEY_MARKS builder for a part whose rows arrive one granule at a time: returns NULL from finish when the part gets none (a NaN is among the floats, a number overflowed its scale, the
- * rows are not sorted by the key or the marks do not ascend). The section is palloc'd.
- */
 typedef struct SiftF2KeyMarksStream SiftF2KeyMarksStream;
-
 extern SiftF2KeyMarksStream *sift_f2_key_marks_begin(const SiftColIn *cols, const uint16 *sort_cols, const uint8 *sort_flags, int nsort);
 extern void sift_f2_key_marks_enable_subgran(SiftF2KeyMarksStream *s, uint16 time_col);
 extern void sift_f2_key_marks_cap_subgran(SiftF2KeyMarksStream *s, uint64 max_sub_bytes);
 extern void sift_f2_key_marks_add_granule(SiftF2KeyMarksStream *s, const SiftColIn *gcols, int nrows);
 extern void *sift_f2_key_marks_finish(SiftF2KeyMarksStream *s, int ng, uint64 *len);
-
-/* The marks of an opened part, read once and kept with it; NULL when the part has none */
 extern const SiftKeyMarks *sift_part_key_marks(Relation rel, const SiftPart *part, const SiftF2Rel *f);
-
-/* The key ranges the predicates of a scan leave (SIFT_KEY_PLAN_FULL when the key has no byte order or no predicate is on it) */
 extern void sift_f2_key_plan(const SiftF2Rel *f, const SiftColDef *cols, const SiftColPred *preds, int npreds, SiftF2KeySet *keys, SiftKeyPlan *plan);
-
 extern void sift_f2_col_stats_granule(SiftColStatsBuilder *b, int c, const SiftColIn *col, int nrows, uint32 nnull, const SiftChunkRef *ref, const SiftDictEnc *dict);
 extern void sift_f2_mstats_granule(SiftMStatsBuilder *mb, const SiftColIn *cols, int nc, int nrows);
 extern void *sift_f2_col_stats_finish(SiftColStatsBuilder *b, int nc, SiftDictEnc *const *dicts, uint32 ng, uint64 *len);
-
-/* Column-projected read ahead: prefetches only the pages of wanted chunks (want[c] for column c, plus _tid when want_tids; want == NULL delegates to sift_f2_prefetch_spans). */
 extern uint64 sift_f2_prefetch_cols(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 spans[][2], int nspans, const bool *want, bool want_tids);
-
 typedef struct SiftF2PullPrune
 {
 	Relation	index;
@@ -405,8 +287,6 @@ typedef struct SiftF2PullPrune
 	SiftF2KeySet keys;
 	SiftKeyPlan plan;
 	SiftF2TimeWin win;
-
-	/* the part being read */
 	const SiftPart *part;
 	const SiftSecDirEntry *zs;
 	const SiftGranuleDesc *dir;
@@ -430,7 +310,6 @@ typedef struct SiftF2PullPrune
 	int64		dm_lo;
 	int64		dm_hi;
 } SiftF2PullPrune;
-
 typedef struct SiftRdepDirHdr
 {
 	uint32		magic;
@@ -443,7 +322,6 @@ typedef struct SiftRdepDirHdr
 	uint32		post_data_off;
 	uint32		total_bytes;
 } SiftRdepDirHdr;
-
 typedef struct SiftRdepEntry
 {
 	uint64		binding_id;
@@ -455,10 +333,8 @@ typedef struct SiftRdepEntry
 	uint32		post_off;
 	uint32		post_len;
 } SiftRdepEntry;
-
 StaticAssertDecl(sizeof(SiftRdepDirHdr) == 32, "SiftRdepDirHdr must be 32 bytes");
 StaticAssertDecl(sizeof(SiftRdepEntry) == 32, "SiftRdepEntry must be 32 bytes");
-
 typedef struct SiftRdepRec
 {
 	uint64		binding_id;
@@ -469,7 +345,6 @@ typedef struct SiftRdepRec
 	uint8		domain;
 	uint8		pad;
 } SiftRdepRec;
-
 typedef struct SiftRdepBuilder
 {
 	MemoryContext cx;
@@ -482,23 +357,19 @@ typedef struct SiftRdepBuilder
 	uint64		max_bytes;
 	bool		overflow;
 } SiftRdepBuilder;
-
 #define SIFT_POINT_MAGIC		0x44544E50	/* "PNTD" */
 #define SIFT_POINT_VERSION		2
 #define SIFT_POINT_MAX_COLS		8
 #define SIFT_POINT_MAX_COMP		4		/* columns of one key */
 #define SIFT_POINT_MAX_VALUES	4096
 #define SIFT_POINT_ROW_BITS		13
-
 StaticAssertDecl(SIFT_GRANULE_ROWS <= (1 << SIFT_POINT_ROW_BITS), "a row of a granule is 13 bits");
-
 typedef struct SiftPointHdr
 {
 	uint32		magic;
 	uint16		version;
 	uint16		ncols;			/* keys */
 } SiftPointHdr;
-
 typedef struct SiftPointCol
 {
 	uint16		leaves[SIFT_POINT_MAX_COMP];	/* the columns of the key (the others SIFT_POINT_NO_LEAF) */
@@ -511,20 +382,15 @@ typedef struct SiftPointCol
 	uint32		off_entries;	/* in the section: nentries uint32 */
 	uint32		pad;
 } SiftPointCol;
-
 StaticAssertDecl(sizeof(SiftPointHdr) == 8, "the point directory header is 8 bytes");
 StaticAssertDecl(sizeof(SiftPointCol) == 32, "a key of the point directory is 32 bytes");
 StaticAssertDecl(offsetof(SiftPointCol, key_kind) == 8 && offsetof(SiftPointCol, log2_buckets) == 12 && offsetof(SiftPointCol, off_entries) == 24, "the layout of a key of the point directory");
-
-/* The header of the section of an opened part (copied into cx), or NULL when it has none, or one of another version */
 typedef struct SiftPointDir
 {
 	SiftSecDirEntry sec;
 	SiftPointHdr hdr;
 	SiftPointCol cols[SIFT_POINT_MAX_COLS];
 } SiftPointDir;
-
-/* The rows a scan for the values of one predicate has to look at: refs ascending and unique, empty when no row can hold a value */
 typedef struct SiftPointCands
 {
 	uint32		n;
@@ -535,24 +401,9 @@ typedef struct SiftPointCands
 	int			pred_idx;		/* and its place among the predicates of the scan */
 	bool		str;			/* its column holds strings, not integers */
 } SiftPointCands;
-
-/* False when no key of the directory is one the predicates of the scan name by an equality or a short list of values on each of its columns; else the rows of the part that may satisfy it, from the pages of the section it needs */
 extern bool sift_point_dir_cands(Relation rel, const SiftPart *part, const SiftPointDir *pd, const SiftColSchema *schema, const SiftColPred *preds, int npreds, MemoryContext cx, SiftPointCands *pc);
-
-/*
- * Whether the immutable part can be read for the snapshot on the device: false with the reason for a level 0 part. *cls is how its rows are seen by the snapshot (col/f2/part/ffi.h):
- * SIFT_VIS_PER_ROW leaves the decision to its granules (sift_gpu_granule_eligible). The deleters of a part (its deletion vector, the pending deletes of its partition) are no reason to
- * refuse it: the device is handed the rows the snapshot sees deleted as a mask (col/f2/gpu/dead.h). The column deltas of its partition are decided by the plan (col/f2/gpu/plan.c), by the
- * columns the query reads.
- */
 extern bool sift_gpu_part_eligible(const SiftPartDesc *d, FullTransactionId snap_xmin, SiftVisClass *cls, const char **why);
-
-/*
- * The blob of the codec (from its magic, blen bytes) as the device reads it: when a node of it is wrapped in zstd, which the device does not unwrap, the blob with the node replaced by what it
- * holds is appended to out (empty out: the blob is read as it is). False, and why, for a node the device does not take.
- */
 extern bool sift_gpu_blob_unwrap(const uint8 *blob, uint32 blen, StringInfo out, const char **why);
-
 typedef struct SiftDropResult
 {
 	int32		parts_dropped;
@@ -561,14 +412,10 @@ typedef struct SiftDropResult
 	int32		parts_partial;	/* the parts that span the cutoff: kept whole */
 	int32		parts_unsettled;	/* wholly expired but not droppable yet: marked, or behind a column delta that patched the time column */
 } SiftDropResult;
-
-/* The extents of the wide values the rows of a part refer to, appended to the vector: the references are in the granules that keep an exception stream */
 struct SiftF2Store;
 struct SiftF2PartPin;
 struct SiftExtVec;
 extern void sift_part_wide_extents(Relation rel, struct SiftF2Store *store, struct SiftF2PartPin *pin, struct SiftExtVec *v);
-
-/* the elements of one array column of the granule being read (a group of the spec) */
 typedef struct PullGroup
 {
 	bool		has_layout;
@@ -583,8 +430,6 @@ typedef struct PullGroup
 	int			nruns;
 	bool		every_elem;		/* the runs are every element of the granule */
 } PullGroup;
-
-/* How the pull reaches the granules of its host: the next one (false at the end), the columns of a slice of it and the payload of an exception of a row of it (at: the row in the granule) */
 typedef struct SiftF2PullHost
 {
 	bool		(*advance) (SiftF2Pull *p);
@@ -593,9 +438,7 @@ typedef struct SiftF2PullHost
 	void		(*end) (SiftF2Pull *p);	/* NULL: nothing to give back */
 	bool		visible;		/* the rows of live are those the snapshot sees: the consumer asks no heap about them */
 } SiftF2PullHost;
-
 typedef struct PullTable PullTable;
-
 struct SiftF2Pull
 {
 	Relation	index;			/* the index, or the sift_table */
@@ -613,7 +456,6 @@ struct SiftF2Pull
 	MemoryContext gcx;			/* the granule or the slab: its record, ids and decoded elements */
 	uint64		gcx_gen;		/* the reset of gcx that began the granule: no two granules of any pull of the process share one */
 	const SiftPendDelIndex *staged_px;
-
 	int			ent;			/* the next partition entry */
 	int			pi;				/* the next part of its list */
 	bool		slab_pending;
@@ -621,7 +463,6 @@ struct SiftF2Pull
 	const SiftPartitionEntry *e;
 	const SiftPlanPartList *list;
 	SiftPendDelIndex *px;
-
 	SiftF2PartPin *pin;
 	SiftPart   *part;
 	const SiftPartDesc *pd;
@@ -643,7 +484,6 @@ struct SiftF2Pull
 	SiftPartDesc unit_pd;
 	SiftPart   *unit_part;
 	SiftF2PullStats stats;
-
 	uint32		n;				/* the rows of the granule or slab being sliced, and the next slice's first */
 	uint32		off;
 	bool		is_slab;
@@ -659,7 +499,6 @@ struct SiftF2Pull
 	bool	   *cur_on;			/* [spec.ncols] */
 	SiftGranVecCursor *child_cur;	/* [spec.ngroups * SIFT_F2_PULL_MAX_CHILD]: the strings of an element column live as long as its cursor */
 	int			nchild_cur;
-
 	SiftVec	   *vec;			/* [spec.ncols] */
 	uint64	  **valid;			/* [spec.ncols] */
 	uint64	  **nan;			/* [spec.ncols]: the NaN cells of a numeric column (SiftF2PullCol.nan) */
@@ -674,5 +513,113 @@ struct SiftF2Pull
 	uint8	  **xtag;			/* [spec.ncols]: the JSON type each row of the granule holds of a leaf of a key of a document, read when a payload is asked of the column */
 	int		   *chunks;			/* scratch chunk list for lazy granule loading */
 };
-
+#include "access/transam.h"
+#include "storage/itemptr.h"
+#include "access/tableam.h"
+#include "nodes/execnodes.h"
+#include "utils/tuplesort.h"
+#include "utils/memutils.h"
+#define SIFT_UNIQ_SHM_STRIPES	256
+#define SIFT_UNIQ_SHM_BUCKETS	65536
+#define SIFT_UNIQ_SHM_SLOTS		131072
+#define SIFT_UNIQ_INLINE_MAX	16			/* the canonical bytes of a key of at most this many are kept in the entry */
+typedef struct SiftShmUniqEntry
+{
+	RelFileLocator locator;		/* 12 B: the unique index */
+	uint32		key_hash;		/* 4 B: the hash of the key by the hash functions of its types (numeric 1.0 and 1.00 hash alike) */
+	uint64		key_fp64;		/* 8 B: another 64-bit hash of the same key */
+	TransactionId xid;			/* 4 B: the (sub)transaction that staged the row */
+	uint32		prev_slot;			/* 4 B */
+	uint64		heap_tid;		/* 8 B: the heap tuple of the row, packed (block << 16 | offset) */
+	uint8		inline_key[SIFT_UNIQ_INLINE_MAX];	/* 16 B: the canonical bytes of the key when inline_len says so */
+	uint16		inline_len;		/* 2 B: the length of inline_key, or SIFT_UNIQ_LEN_EXTERNAL */
+	uint16		state;			/* 2 B: SiftUniqSlotState */
+	uint32		next_slot;		/* 4 B: the next entry of the bucket, plus one; 0 ends it */
+} SiftShmUniqEntry;
+StaticAssertDecl(sizeof(SiftShmUniqEntry) == 64, "an entry of the unique key registry is one cache line");
+StaticAssertDecl(offsetof(SiftShmUniqEntry, heap_tid) == 32, "heap_tid of an entry is at byte 32");
+StaticAssertDecl(offsetof(SiftShmUniqEntry, inline_key) == 40, "inline_key of an entry is at byte 40");
+StaticAssertDecl(SIFT_UNIQ_SHM_SLOTS % SIFT_UNIQ_SHM_STRIPES == 0 && SIFT_UNIQ_SHM_BUCKETS % SIFT_UNIQ_SHM_STRIPES == 0, "every stripe has the same entries and buckets");
+extern bool sift_f2_unique_insert(Relation index, Relation heap, Datum *values, bool *isnull, ItemPointer heap_tid, IndexUniqueCheck check, IndexInfo *info);
+typedef struct SiftF2UniqueBuild SiftF2UniqueBuild;
+struct SiftF2Rel;
+struct StageSliceCursor;
+extern bool sift_f2_unique_order_matches(Relation index, const struct SiftF2Rel *f);
+typedef struct SiftUniqFilterHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint8		nprobes;
+	uint8		flags;
+	uint32		nblocks;
+	uint32		nkeys;
+} SiftUniqFilterHdr;
+StaticAssertDecl(sizeof(SiftUniqFilterHdr) == 16, "SiftUniqFilterHdr must be 16 bytes");
+typedef struct SiftUniqFilterBuild SiftUniqFilterBuild;
+#include "col/col.h"
+#include "miscadmin.h"
+#include "core/scan_types.h"
+typedef struct SiftIinSet SiftIinSet;
+extern SiftIinSet *sift_f2_iin_set_new(const SiftColPred *p);
+extern void sift_f2_iin_set_free(SiftIinSet *set);
+extern SiftLikeVerdict sift_f2_iin_test(const SiftIinSet *set, const char *s, uint32 len);
+extern uint32 sift_f2_iin_dict(const SiftColPred *p, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *yes, uint64 *maybe);
+typedef enum Verdict
+{
+	V_NO,
+	V_YES,
+	V_MAYBE
+} Verdict;
+typedef struct SiftPredSet
+{
+	MemoryContext cx;
+	Size	   *remaining;
+	bool		sorted;
+	bool		built;
+	bool		has_nan;
+	bool		needle_built;
+	uint32		mask;
+	int64	   *ivals;
+	uint32		nivals;
+	uint32	   *slots;			/* the place in vals plus one, 0: empty */
+	struct SiftIinSet *iin;
+	SiftLikeNeedle needle;		/* compiled once for CONTAINS / NOTCONTAINS / ICONTAINS */
+} SiftPredSet;
+extern const int64 *sift_f2_pred_i64_set(SiftPredSet *ps, const SiftColPred *p, uint32 *n);
+extern bool sift_f2_in_i64(SiftPredSet *ps, const SiftColPred *p, int64 v);
+extern SiftPredSet *sift_f2_pred_sets_alloc(MemoryContext cx, int n, Size budget);
+extern SiftPredSet *sift_f2_pred_sets_new(MemoryContext cx, int n);
+extern int	sift_f2_net_lane_preds(const SiftColDef *defs, SiftColPred *preds, int n);
+typedef struct SiftScanCostIn
+{
+	double		seq_page_cost;
+	double		random_page_cost;	/* 0: same as seq_page_cost */
+	double		shared_buffers;		/* pages; 0: no buffer-pool spillover pricing */
+	double		cpu_operator_cost;
+	double		cpu_index_tuple_cost;
+	double		block_size;
+	double		total_rows;		/* the live rows of the index */
+	double		total_bytes;	/* what the parts of the index take */
+	double		total_granules;
+	double		parts_surv;		/* the parts the time window leaves */
+	double		f_prune;		/* the share of the granules the marks and the window leave */
+	double		sel;			/* the share of the rows that pass every qual */
+	double		filt_ops;		/* operators per row on the filter columns */
+	int			n_rest;			/* the columns read for the rows that pass them */
+	double		filt_share;		/* of the bytes of a row: those of the filter columns, and of the others read */
+	double		rest_share;
+	double		sel_lead;		/* what the most selective filter on a chunk leaves of the rows it is run on */
+	double		io_reuse;		/* (0, 1]: the share of the page reads the pages of an earlier loop do not save (1 for one loop) */
+	bool		index_only;
+	bool		rescan;			/* a probe of a nested loop: the index is open and its plan read, only the parts are opened again */
+} SiftScanCostIn;
+typedef struct SiftScanCost
+{
+	double		startup;
+	double		total;
+	double		bytes_read;
+	double		rows_read;
+} SiftScanCost;
+extern double sift_scattered_in_hit(double sel);
+extern void sift_scan_cost_of(const SiftScanCostIn *in, SiftScanCost *out);
 #endif	/* SIFT_COL_F2_FFI_H */

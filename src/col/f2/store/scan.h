@@ -1,6 +1,5 @@
 #ifndef SIFT_F2_STORE_SCAN_H
 #define SIFT_F2_STORE_SCAN_H
-
 #include "postgres.h"
 #include "access/relscan.h"
 #include "access/skey.h"
@@ -16,18 +15,14 @@
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/portable.h"
 #include "col/f2/ffi.h"
-#include "col/f2/pred/ffi.h"
-#include "col/f2/key/plan.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/tier/ffi.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
-#include "table/f2/col_delta/ffi.h"
+#include "table/f2/ffi.h"
 #include "table/f2/access.h"
-
 struct SiftTidBridge;
 struct SiftScopeRouter;
-
 typedef enum SiftStorePrune
 {
 	SIFT_STORE_PRUNE_KEEP = 0,
@@ -36,14 +31,12 @@ typedef enum SiftStorePrune
 	SIFT_STORE_PRUNE_SKIP,
 	SIFT_STORE_PRUNE_BLOOM
 } SiftStorePrune;
-
 typedef enum SiftDynPredKind
 {
 	SIFT_DYNP_I64_RANGE = 0,
 	SIFT_DYNP_I64_EQ,
 	SIFT_DYNP_STR_EQ
 } SiftDynPredKind;
-
 typedef struct SiftDynPred
 {
 	AttrNumber	attno;
@@ -57,14 +50,12 @@ typedef struct SiftDynPred
 	bool		guarded_num;
 	bool		unambig_str;
 } SiftDynPred;
-
 typedef struct SiftStoreScanOpts
 {
 	Relation	rel;			/* the sift_table, or the sift_col index when scan is set */
 	SiftF2Store *store;
 	Snapshot	snap;
 	IndexScanDesc scan;			/* sift_col: the index scan, with its keys given to the rescan; NULL for a sift_table */
-
 	const SiftColPred *preds;	/* a sift_table: the predicates, on leaves of the store, that every row handed to the sink satisfies */
 	int			npreds;
 	const int  *leaves;			/* the leaves the sink reads */
@@ -100,42 +91,21 @@ typedef struct SiftStoreScanOpts
 	const bool *dict_leaves;	/* a sift_table: [store->ncols], the text leaves the sink takes as the codes of a granule's dictionary when the chunk has one (sift_f2_scan_set_dict_leaves) */
 	SiftF2PartDictSink part_dict_sink;	/* a sift_table: offered the part dictionaries of an all-visible, unpatched whole part before its granules are read (sift_f2_scan_set_part_dict_sink) */
 } SiftStoreScanOpts;
-
-/* The rows of the relation to the sink: granules of up to 8192 rows, as sift_f2_scan_sink hands them */
 extern void sift_f2_store_scan_sink(const SiftStoreScanOpts *opts, SiftF2Sink sink, void *sink_arg);
-
-/*
- * The same rows pulled, a granule at a time and so with no more in memory than the granules in hand, for a sift_table and a sift_col index alike (the rows of an index are those its deletion vectors
- * and pending deletes leave: the reader asks the heap about the rest). A scan hands out runs of parts: a run is the parts of one partition, or, ordered, of every partition that starts at the same
- * lower bound, so that the rows of the runs come in key order and a reader that merges the parts of a run by the key (store->key_cols, store->spec.sort_flags) has the rows of the relation in key order.
- * The predicates, the leaves and the other fields of the options are those of sift_f2_store_scan_sink; scan is not used.
- */
 typedef struct SiftStoreScan SiftStoreScan;
 typedef struct SiftStorePart SiftStorePart;
-
-/* In the current memory context, which must outlive the scan */
 extern SiftStoreScan *sift_f2_store_scan_open(const SiftStoreScanOpts *opts);
-
-/* The parts of the next run (a List of SiftStorePart, NIL after the last), whose granules the caller has taken before it asks again: the parts of the run before are closed by this call */
 extern List *sift_f2_store_scan_next_run(SiftStoreScan *s, bool ordered);
-
-/* The next granule of the part that has a row for the batch; valid until the next call for the part; false at its end. A part opens at its first call and holds no more than its granule */
 extern bool sift_f2_store_part_next(SiftStorePart *p, SiftF2Batch *b);
-
 extern void sift_f2_store_scan_close(SiftStoreScan *s);
-
 extern void sift_f2_store_scan_morsel_begin(SiftStoreScan *s, const uint64 *view);
 extern void sift_f2_store_scan_morsel(SiftStoreScan *s, const SiftParPartRef *ref, uint32 first, uint32 n, SiftF2Sink sink, void *arg);
-
-/* The key of a quals' comparison whose operand is a parameter: the value it has when the scan starts is the argument of key */
 typedef struct SiftStoreRuntimeKey
 {
 	int			key;
 	ExprState  *expr;
 	Oid			type;
 } SiftStoreRuntimeKey;
-
-/* The quals of the statement's scan of a table: as the keys of an index scan (the predicates of a projection are made from them) and as the predicates on the leaves the store scan decides; possible false: no row qualifies. With runtime keys (nrt > 0) the predicates are those of the last sift_f2_store_bind_quals, made in cx */
 typedef struct SiftStoreQuals
 {
 	ScanKeyData *keys;
@@ -148,17 +118,12 @@ typedef struct SiftStoreQuals
 	int			nrt;
 	SiftStoreRuntimeKey *rt;
 } SiftStoreQuals;
-
-/* quals: comparisons, IN lists and null tests of INDEX_VAR attributes (the attributes of the table) against constants or parameters, as agg/plan/plan.c keeps them; allocated in cx */
 extern void sift_f2_store_compile_quals(Relation rel, const SiftF2Store *store, const List *quals, List *jsonqual, MemoryContext cx, SiftStoreQuals *out);
-
-/* What decides, per host, which rows of a granule are there for the snapshot: granule (when not NULL) is called when the granule is loaded, row for each of its rows */
 typedef struct RowVis
 {
 	void		(*granule) (SiftStorePart *p);
 	bool		(*row) (SiftStorePart *p, uint16 r);
 } RowVis;
-
 struct SiftStoreScan
 {
 	const SiftStoreScanOpts *o;
@@ -196,8 +161,6 @@ struct SiftStoreScan
 	List	   *run;			/* the SiftStorePart of the partitions of the run last given */
 	List	   *pxs;			/* the SiftPendDelIndex of those partitions */
 };
-
-/* What a part holds while it is read: the run holds a SiftStorePart for every part of its partitions, only the one being read holds this */
 typedef struct SiftPartRead
 {
 	const uint64 *row_mask;
@@ -243,7 +206,6 @@ typedef struct SiftPartRead
 	uint32		norder;
 	uint32		next;
 } SiftPartRead;
-
 struct SiftStorePart
 {
 	SiftStoreScan *s;
@@ -260,17 +222,12 @@ struct SiftStorePart
 	bool		has_col_delta;
 	int64		rank;			/* a scan with a bound: the rank of the best granule of the part (granule_rank), its place among the parts of the run */
 };
-
 extern SiftStorePrune sift_store_granule_prune(SiftStorePart *p, uint32 g, bool count_stats, bool *out_decided, bool *out_exceptions);
-
-/* scan.c */
 extern bool sift_store_granule_answered(SiftStorePart *p, uint32 g);
-
 typedef struct SiftPruneLeaf
 {
 	uint64		att_bit;
 	int32		phys_col;
 	bool		has_query;
 } SiftPruneLeaf;
-
 #endif	/* SIFT_F2_STORE_SCAN_H */

@@ -1,16 +1,13 @@
 #ifndef SIFT_AGG_VEXPR_H
 #define SIFT_AGG_VEXPR_H
-
 #include "agg/kern/kern.h"
 #include "core/host.h"
 #include "agg/vec.h"
-
 #define SIFT_VEXPR_MAX_REGS		16
 #define SIFT_VEXPR_MAX_MASKS	16
 #define SIFT_VEXPR_MAX_OPS		1024
 #define SIFT_VEXPR_MAX_ARGS		255
 #define SIFT_VEXPR_MAX_IN_ELEMS	4096
-
 typedef enum SiftVexprKind
 {
 	SVX_COL,					/* column aux of the input, of type (a numeric: scale and prec) */
@@ -43,7 +40,6 @@ typedef enum SiftVexprKind
 	SVX_JSONB_TEXT,				/* args: jsonb doc (SVEC_DATUM), text key (SVEC_STRVIEW) -> SVEC_STRVIEW */
 	SVX_STR_MATCH				/* args: text; ext: SiftVexprPat; flags: REGEX/ICASE/NEGATE; collid */
 } SiftVexprKind;
-
 typedef enum SiftVxField
 {
 	SVF_YEAR,
@@ -57,7 +53,6 @@ typedef enum SiftVxField
 	SVF_MINUTE,
 	SVF_EPOCH
 } SiftVxField;
-
 typedef struct SiftVexprNode
 {
 	SiftVexprKind kind;
@@ -77,7 +72,6 @@ typedef struct SiftVexprNode
 	uint16		nargs;
 	const struct SiftVexprNode *args[SIFT_VEXPR_MAX_ARGS];
 } SiftVexprNode;
-
 typedef enum SiftVecOpCode
 {
 	VOP_LOAD_COL,
@@ -122,9 +116,7 @@ typedef enum SiftVecOpCode
 	VOP_JSONB_TEXT,
 	VOP_STR_MATCH
 } SiftVecOpCode;
-
 #define VOP_FLAG_CONST_B		1	/* the second operand is imm_i64 / imm_f64 */
-
 typedef struct SiftVecOp
 {
 	uint8		op;				/* SiftVecOpCode */
@@ -149,7 +141,6 @@ typedef struct SiftVecOp
 		Datum		value;
 	};
 } SiftVecOp;
-
 typedef struct SiftVexprProg
 {
 	SiftVecOp	ops[SIFT_VEXPR_MAX_OPS];
@@ -162,23 +153,17 @@ typedef struct SiftVexprProg
 	SiftVecType out_type;
 	int16		out_scale;
 } SiftVexprProg;
-
-/* The inputs of a program: columns by index, and the booleans (bits = the rows that are true where valid; valid NULL = all valid) */
 typedef struct SiftVexprMaskIn
 {
 	const uint64 *bits;
 	const uint64 *valid;
 } SiftVexprMaskIn;
-
 typedef struct SiftVexprIn
 {
 	const SiftVec *cols;
 	const SiftVexprMaskIn *masks;
 } SiftVexprIn;
-
 typedef struct SiftVexprCtx SiftVexprCtx;
-
-/* What a program gave: a value register, or a boolean as the rows that are true and the rows that are known (the same bits outside the live rows mean nothing) */
 typedef struct SiftVexprOut
 {
 	bool		is_bool;
@@ -186,33 +171,15 @@ typedef struct SiftVexprOut
 	const uint64 *true_bits;
 	const uint64 *known_bits;
 } SiftVexprOut;
-
-/* false when the tree is not one the machine runs */
 extern bool sift_vexpr_compile(const SiftVexprNode *root, SiftVexprProg *out);
-
-/* The register file (SIFT_VEXPR_MAX_REGS * 16 KB and the slots), allocated once per scan, in cxt */
 extern SiftVexprCtx *sift_vexpr_ctx_new(MemoryContext cxt);
 extern void sift_vexpr_ctx_free(SiftVexprCtx *ctx);
-
-/* Runs prog over the n <= SIFT_VEC_LEN rows of the batch, those of active (the bits >= n zero); raises what PostgreSQL raises for the first row that has an error */
 extern void sift_vexpr_eval(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out);
-
-/* active &= the rows for which the boolean program is true (an unknown row is not); returns the rows left */
 extern uint16 sift_vexpr_filter(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n);
-
-/* ---- strings ---- */
-
-static inline const char *
-sift_vstr_bytes(const SiftStrView *v)
-{
-	return v->len <= 12 ? (const char *) v + 4 : v->u.ptr;
-}
-
 static inline SiftStrView
 sift_vstr_make(const char *p, uint32 len)
 {
 	SiftStrView v;
-
 	memset(&v, 0, sizeof(v));
 	v.len = len;
 	if (len > 12)
@@ -224,9 +191,6 @@ sift_vstr_make(const char *p, uint32 len)
 		memcpy((char *) &v + 4, p, len);
 	return v;
 }
-
-/* the first row of the batch that has an error, and its kind; an operation that finds one in a lower row than the noted takes its place. An operation that calls a function of the host
- * keeps the row it is at in at: an error the function raises for that row is the host error host (E_HOST) */
 typedef struct Fail
 {
 	int32		row;
@@ -234,12 +198,10 @@ typedef struct Fail
 	int32		at;
 	void	   *host;
 } Fail;
-
 #define VX_BINARY_PROTO(NAME, T) \
 	extern void NAME(T *d, const T *a, const T *b, T bc, bool bk, const uint64 *chk, uint16 n, Fail *f)
 #define VX_UNARY_PROTO(NAME, T) \
 	extern void NAME(T *d, const T *a, const uint64 *chk, uint16 n, Fail *f)
-
 VX_BINARY_PROTO(vx_add_i32, int32);
 VX_BINARY_PROTO(vx_sub_i32, int32);
 VX_BINARY_PROTO(vx_mul_i32, int32);
@@ -269,5 +231,4 @@ VX_UNARY_PROTO(vx_neg_i32, int32);
 VX_UNARY_PROTO(vx_abs_i32, int32);
 VX_UNARY_PROTO(vx_neg_i64, int64);
 VX_UNARY_PROTO(vx_abs_i64, int64);
-
 #endif	/* SIFT_AGG_VEXPR_H */

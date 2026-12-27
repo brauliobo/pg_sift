@@ -59,7 +59,6 @@
 #include "core/maint/maint.h"
 #include "core/maint/ffi.h"
 #include "core/maint/sched.h"
-#include "core/quarantine/ffi.h"
 #include "core/sql/inspect_ops.h"
 #include "core/visibility/visibility.h"
 #include "host_pg/ffi_pg.h"

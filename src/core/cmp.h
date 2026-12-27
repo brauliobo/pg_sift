@@ -1,17 +1,10 @@
-/*
- * core/cmp.h - ordering helpers shared by the sources: three-way comparators of scalars for qsort and bsearch (ascending, no overflow),
- * of two terms as bytes then length (the order of the dictionary), the bisection of a sorted range and an in-line sort of an array. Portable (C library only).
- */
 #ifndef SIFT_CMP_H
 #define SIFT_CMP_H
-
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-/* defines the qsort/bsearch comparator NAME of an array of TYPE */
 #define SIFT_DEFINE_CMP(name, type) \
 static inline int \
 name(const void *a, const void *b) \
@@ -21,88 +14,62 @@ name(const void *a, const void *b) \
 \
 	return (x > y) - (x < y); \
 }
-
 SIFT_DEFINE_CMP(sift_cmp_i32, int32_t)
 SIFT_DEFINE_CMP(sift_cmp_i64, int64_t)
 SIFT_DEFINE_CMP(sift_cmp_u64, uint64_t)
 SIFT_DEFINE_CMP(sift_cmp_u32, uint32_t)
 SIFT_DEFINE_CMP(sift_cmp_f64, double)
-
-/* v sorted ascending with each value once, in place: how many are left */
 static inline uint32_t
 sift_i64_sort_unique(int64_t *v, uint32_t n)
 {
 	uint32_t	m = 0;
-
 	qsort(v, n, sizeof(int64_t), sift_cmp_i64);
 	for (uint32_t i = 0; i < n; i++)
 		if (m == 0 || v[i] != v[m - 1])
 			v[m++] = v[i];
 	return m;
 }
-
-/* -1, 0 or 1 in the order of PostgreSQL's float8: a NaN is above every number, +Infinity included, and equals a NaN; -0.0 equals 0.0 */
 static inline int
 sift_f8_cmp(double a, double b)
 {
 	bool		an = a != a,
 				bn = b != b;
-
 	return an || bn ? an - bn : (a > b) - (a < b);
 }
-
-/* Whether x takes the place of the minimum (or the maximum) cur, as float8smaller (float8larger) gives: the later of two equal values, -0.0 and 0.0 or two NaNs */
 static inline bool
 sift_f8_takes(double x, double cur, bool min)
 {
 	const int	c = sift_f8_cmp(x, cur);
-
 	return min ? c <= 0 : c >= 0;
 }
-
-/* A NaN as float8 arithmetic leaves it: quiet, its sign and payload kept */
 static inline double
 sift_f8_quiet(double nan)
 {
 	uint64_t	bits;
-
 	memcpy(&bits, &nan, sizeof(bits));
 	bits |= UINT64_C(0x0008000000000000);
 	memcpy(&nan, &bits, sizeof(nan));
 	return nan;
 }
-
-/* A NaN without the quiet bit */
 static inline bool
 sift_f8_signaling(double x)
 {
 	uint64_t	bits;
-
 	memcpy(&bits, &x, sizeof(bits));
 	return isnan(x) && !(bits & UINT64_C(0x0008000000000000));
 }
-
-/* The NaN the CPU makes of +Infinity + -Infinity, as float8pl gives for a sum of both */
 static inline double
 sift_f8_inf_nan(void)
 {
 	const double inf = INFINITY;
-
 	return inf - inf;
 }
-
 static inline int
 sift_term_cmp(const char *a, int alen, const char *b, int blen)
 {
 	int			c = memcmp(a, b, alen < blen ? alen : blen);
-
 	return c ? c : (alen > blen) - (alen < blen);
 }
-
-/*
- * Bisects [lo, hi) to the first index at which `below` is false, a condition that holds for a prefix of the range and reads the
- * candidate through m (declared here as a type); lo and hi are variables, equal on exit.
- */
 #define SIFT_BISECT(type, m, lo, hi, below) \
 	do { \
 		while ((lo) < (hi)) \
@@ -115,45 +82,6 @@ sift_term_cmp(const char *a, int alen, const char *b, int blen)
 				(hi) = m; \
 		} \
 	} while (0)
-
-/* The first index of the ascending v[0..n) that is not below x (n: none) */
-static inline uint32_t
-sift_i64_lower_bound(const int64_t *v, uint32_t n, int64_t x)
-{
-	uint32_t	lo = 0,
-				hi = n;
-
-	SIFT_BISECT(uint32_t, m, lo, hi, v[m] < x);
-	return lo;
-}
-
-static inline uint32_t
-sift_u64_lower_bound(const uint64_t *v, uint32_t n, uint64_t x)
-{
-	uint32_t	lo = 0,
-				hi = n;
-
-	SIFT_BISECT(uint32_t, m, lo, hi, v[m] < x);
-	return lo;
-}
-
-/* does the sorted set of distinct integers hold every integer of [lo, hi]? */
-static inline bool
-sift_set_covers_i64(const int64_t *set, uint32_t n, int64_t lo, int64_t hi)
-{
-	const uint64_t span = (uint64_t) hi - (uint64_t) lo;
-	uint32_t	a = 0,
-				b = n;
-
-	SIFT_BISECT(uint32_t, m, a, b, set[m] < lo);
-	return span < (uint64_t) (n - a) && set[a] == lo && set[a + span] == hi;
-}
-
-/*
- * defines the static function NAME(T *a, size_t n) that sorts an array in place with LESS(x, y) (pointers: does *x sort before *y?) compared in line, where qsort
- * calls a function for each comparison. Introsort: quicksort on the median of three, heapsort when it recurses too deep, insertion sort under 16 elements. Not stable;
- * the callers order by a key that no two elements share.
- */
 #define SIFT_DEFINE_SORT(NAME, T, LESS) \
 static void \
 NAME##_sift(T *a, size_t i, size_t n) \
@@ -246,18 +174,7 @@ NAME(T *a, size_t n) \
 		depth += 2; \
 	NAME##_rec(a, n, depth); \
 }
-
-/*
- * defines the static function NAME(T *a, size_t n) that orders an array by the signed 64-bit KEY(x), then KEY2(x) (x: a pointer; 0 when there is one key) and, among
- * equal keys, by TIE(x) (an unsigned integer): the order SIFT_DEFINE_SORT gives with the same fields, for an array whose TIE never goes down along it (entries added
- * in the order of their rows). A least significant digit radix sort, stable, of the bits each key spans above its smallest value, in as few digits of equal width as
- * the width allows (8 bits under 4,096 entries, 10 under 32,768, 12 above: a column of a few thousand values takes one or two passes of one load and one store an
- * entry, where the comparison sort takes 20 steps of two fields). A digit all entries share is not moved. The other arrays, those under 512 entries and those that
- * ALLOC (the bytes of a copy and of the counters of a digit; NULL: none) does not give go to FALLBACK(a, n). Same result as the comparison sort whatever the path:
- * two entries equal in all three fields are alike.
- */
 #define SIFT_RADIX_MAX_DIGIT 12
-
 #define SIFT_DEFINE_RADIX_SORT(NAME, T, KEY, KEY2, TIE, ALLOC, FREE, FALLBACK) \
 static void \
 NAME(T *a, size_t n) \
@@ -356,8 +273,6 @@ NAME(T *a, size_t n) \
 		memcpy(a, src, n * sizeof(T)); \
 	FREE(tmp); \
 }
-
-/* sift_sort_i16, _i32, _i64, _u32 and _u64 (a, n): sort an array of that scalar ascending in line, where qsort(a, n, sizeof(T), sift_cmp_*) calls a function for each comparison; a is void * as qsort's is */
 #define SIFT_DEFINE_SORT_SCALAR(name, T) \
 SIFT_DEFINE_SORT(name##_typed, T, SIFT_SORT_LESS_SCALAR) \
 static inline void \
@@ -365,21 +280,12 @@ name(void *a, size_t n) \
 { \
 	name##_typed((T *) a, n); \
 }
-
 #define SIFT_SORT_LESS_SCALAR(x, y) (*(x) < *(y))
 SIFT_DEFINE_SORT_SCALAR(sift_sort_i16, int16_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_i32, int32_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_i64, int64_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_u32, uint32_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_u64, uint64_t)
-
-/*
- * defines static inline binary heap operations over T *a using BEFORE(ctx, x, y) (pointers: does *x sit above *y?):
- *   NAME_sift_up(T *a, size_t i, CTX_T ctx)
- *   NAME_sift_down(T *a, size_t i, size_t n, CTX_T ctx)
- *   NAME_heapify(T *a, size_t n, CTX_T ctx)
- *   NAME_push(T *a, size_t n, T x, CTX_T ctx) -> places x at a[n] and sifts up (caller increments its count)
- */
 #define SIFT_DEFINE_HEAP(NAME, T, CTX_T, BEFORE) \
 static inline void __attribute__((unused)) \
 NAME##_sift_up(T *a, size_t i, CTX_T ctx) \
@@ -425,5 +331,4 @@ NAME##_push(T *a, size_t n, T x, CTX_T ctx) \
 	a[n] = x; \
 	NAME##_sift_up(a, n, ctx); \
 }
-
 #endif							/* SIFT_CMP_H */

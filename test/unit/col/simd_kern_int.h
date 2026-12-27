@@ -6,7 +6,7 @@
 
 #include "col/codec/codec.h"
 #include "core/simd_kern.h"
-#include "bm25/bitmap/kern.h"
+#include "bm25/bitmap/bitmap.h"
 #include "bm25/kernels/kernels.h"
 
 /* bits_to_idx: a word with at most this many bits is walked bit by bit, the vector expansion costs more */

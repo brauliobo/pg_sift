@@ -9,27 +9,20 @@
  */
 #ifndef SIFT_L0_HREF_FETCH_H
 #define SIFT_L0_HREF_FETCH_H
-
 #include "core/host.h"
-
 #include "col/f2/l0/ffi.h"
 #include "core/runtime.h"
-
-/* What a reader knows of a reference without the heap: the inserter's fate and a pending delete of the address */
 typedef struct SiftHrefVis
 {
 	void	   *ctx;
 	SiftXidStatus (*xid_status) (void *ctx, TransactionId xid);
 	bool		(*pend_deleted) (void *ctx, const SiftL0HeapRef *ref);
 } SiftHrefVis;
-
-/* What the heap tells of the tuple found for a reference: it is frozen; the command that made it (for the inserter's own transaction) */
 typedef struct SiftHrefTuple
 {
 	bool		frozen;
 	uint32		cmin;
 } SiftHrefTuple;
-
 typedef struct SiftHrefHeap
 {
 	void	   *ctx;
@@ -37,16 +30,12 @@ typedef struct SiftHrefHeap
 	bool		(*is_current) (void *ctx, TransactionId xid);	/* the transaction or one of its subtransactions */
 	void		(*hit) (void *ctx, const SiftL0HeapRef *ref, TransactionId xmin, uint32 cmin);	/* called with the tuple current, before the next fetch */
 } SiftHrefHeap;
-
 #ifndef SIFT_HREF_STANDALONE
-
 #include "access/genam.h"
 #include "utils/snapshot.h"
-
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/rowbuf/rowbuf.h"
-
 /* SiftL0PageIO over the buffers of a relation: a record is one SiftXlog of generic WAL, a page of a full image is the page of a new block of the partition */
 typedef struct SiftHrefIo
 {
@@ -62,9 +51,6 @@ typedef struct SiftHrefIo
 	int			nbare;
 	SiftL0PageIO io;
 } SiftHrefIo;
-
 extern void sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id);
-
 #endif							/* !SIFT_HREF_STANDALONE */
-
 #endif							/* SIFT_L0_HREF_FETCH_H */

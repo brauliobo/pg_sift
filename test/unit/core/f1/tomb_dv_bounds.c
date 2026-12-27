@@ -14,7 +14,7 @@
 #include "test/common/pgtry.h"
 
 #include "core/f1/tomb/tomb.h"
-#include "core/damage.h"
+#include "core/sift.h"
 
 /* The run of entries for key in the sorted array a: its first element and length */
 

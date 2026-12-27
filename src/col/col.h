@@ -1,16 +1,11 @@
 #ifndef SIFT_COL_H
 #define SIFT_COL_H
-
-#include "core/range.h"
-#include "core/varint.h"
+#include "core/sift.h"
 #include "core/simd_kern.h"
 #include "core/wide_datum.h"
-#include "core/filter.h"
-
 struct SiftCGOrdBuf;
 struct SiftCGOrdWant;
 struct SiftCGOrdCuts;
-
 #define SIFT_COL_FORMAT_MIN_READ 3			/* the oldest minor 3.1 reads; 3.0 read only minor 3 (no release wrote 0 to 2) */
 #define SIFT_COL_FORMAT_VERS	4			/* the minor a segment with a version section needs, whatever sift.col_format_minor says */
 #define SIFT_COL_FORMAT_PRESENCE	15		/* 3.3: the segment has the key list or bitmap (every distinct key) of some leaf in some unit; written only for an index whose key_columns keep a key list or bitmap, and then for a schema that has no shredded leaves or whose every kind is known */
@@ -27,11 +22,6 @@ struct SiftCGOrdCuts;
 #define SIFT_COL_DICT_MAX_ENTRY	255			/* a longer string is never a dictionary entry of a segment: its unit stores the strings inline */
 #define SIFT_COL_DICT_MAX_BYTES	(64 << 20)	/* bytes of one segment dictionary: a unit that would exceed it stores its strings inline */
 #define SIFT_COL_UNIT_MAX_ROWS	(SIFT_SB_PAGES * MaxHeapTuplesPerPage)
-/* ---------------------------------------------------------------------------
- * 1. Leaf columns and values
- * ------------------------------------------------------------------------- */
-
-/* One leaf of a unit as the writer sees it, in the key domain; key is the segment's code for a dictionary leaf. n: the rows of the unit, the elements of the unit's list for a leaf of one */
 typedef struct SiftCPaggCol
 {
 	const int64 *key;
@@ -43,31 +33,21 @@ typedef struct SiftCPaggCol
 	int64		lo,
 				hi;
 } SiftCPaggCol;
-
 typedef enum SiftColKind
 {
 	SIFT_COLK_SCALAR = 1,
 	SIFT_COLK_GROUP				/* array of objects: its value in a row is the element count; its children are SCALAR leaves */
 } SiftColKind;
-
-/* Storage class. Every chunk holds integers in the key domain: INT as is, F4/F8 as the order-preserving key of the IEEE bits, STR a dictionary code */
 typedef enum SiftColStore
 {
 	SIFT_COLS_INT = 1,			/* int2, int4, int8, bool, date, timestamp, timestamptz (and a GROUP's counts) */
 	SIFT_COLS_F4,
 	SIFT_COLS_F8,
 	SIFT_COLS_STR,				/* text, varchar, char, name; per-segment dictionary */
-	/*
-	 * Opaque bytes of any length (up to 1 GB) with an exact round trip: numeric, uuid, long text, jsonb, arrays. The engine never
-	 * interprets them; the owner of the segment (the table AM) defines the image. Not filterable except IS NULL, no dictionary, zones
-	 * carry only nvals/nnull. The index AM does not offer it (CREATE INDEX refuses those types).
-	 */
 	SIFT_COLS_VAR
 } SiftColStore;
-
 #define SIFT_COL_MAX_SCALE		18	/* numeric precision (and so scale) the INT class holds exactly */
 #define SIFT_COL_MAX_LANES		3	/* SIFT_COL_MAX_WIDE_SCALE (core/wide_datum.h) is the same limit for a scaled 128-bit integer of two lanes */
-
 #define SIFT_COLD_ASTEXT	0x0002	/* a shredded text leaf that holds the `->>` text of any scalar (astext): not the string a jsonpath or `@>` compares; set in the index definition, the segments are those of a text leaf */
 #define SIFT_COLD_NOIMAGE	0x0008	/* the image of an array that keeps its lengths is not stored: the head is NULL in every row (and lossy), the lanes and the elements hold the array; set in the index definition (option array_images) */
 #define SIFT_COLD_SHAPE		0x0004	/* a range or network head and its lanes: told from the lengths of an array, which has as many VARLENA lanes */
@@ -76,12 +56,6 @@ typedef enum SiftColStore
 #define SIFT_COLD_SCOPE	0x0040	/* the derived key of a scope (col/scope/ffi.h, leaf "<key_name>#scope"): the scope key of the row through its scope relation, an int8; NULL in every row an entity segment or the write buffer holds, filled in the scope segments; not a column of the table, its attno is the attribute that holds the member key */
 #define SIFT_COLD_DERIVED	(SIFT_COLD_FOUND | SIFT_COLD_SCOPE)	/* a leaf no column of the table holds: the writer of a segment fills it from another table */
 #define SIFT_COLD_LOSSY		0x0001	/* values that may not fit the declared type, or whose bytes are not the type's equality (char without a length): predicates on it must not be pushed down */
-
-/*
- * Logical type of a leaf, part of the stored schema and of its hash. It is a tag of the format, not of any host: a host maps its own types
- * to it at its boundary (the PostgreSQL side is col/pg.h) and keeps what it cannot name here as OTHER, resolving the exact type from
- * its own catalog. The tag never changes how a chunk is stored (that is the storage class).
- */
 typedef enum SiftColType
 {
 	SIFT_COLT_OTHER = 0,
@@ -91,11 +65,6 @@ typedef enum SiftColType
 	SIFT_COLT_INT8,
 	SIFT_COLT_FLOAT4,
 	SIFT_COLT_FLOAT8,
-	/*
-	 * Exact decimal, in one of three forms told apart by the head leaf: a scaled integer of the INT class (SiftColDef.scale, precision <= 18),
-	 * a scaled 128-bit integer of two INT lanes (precision <= 38), or the canonical image of the number in a STR head with its display scale
-	 * as the INT lane after it.
-	 */
 	SIFT_COLT_NUMERIC,
 	SIFT_COLT_TEXT,				/* text, varchar, char(n), name */
 	SIFT_COLT_BYTEA,
@@ -114,7 +83,6 @@ typedef enum SiftColType
 	SIFT_COLT_TIMETZ,			/* STR class: the 12 bytes of the datum (the microseconds, then the zone in seconds), never compared as bytes */
 	SIFT_COLT_END
 } SiftColType;
-
 typedef struct SiftColDef
 {
 	int16		id;				/* position in the leaf list, 0..ncols-1 */
@@ -126,54 +94,37 @@ typedef struct SiftColDef
 	uint8		type;			/* SiftColType: the logical type of the values the leaf yields to the host */
 	const char *path;			/* "" for a plain attribute, else the shredder's path text (e.g. items[].category) */
 	uint8		scale;			/* numeric(p, s) of the INT class: digits after the decimal point; the integer value is the number times 10^scale. 0 otherwise */
-	/*
-	 * Wide leaves: a value of more than 64 bits is `lanes` consecutive leaves of one attribute, each an ordinary leaf
-	 * with its own chunk and zone. The first (the head, lane 0) is the leaf a planner addresses: lanes is 2 or 3 and the next lanes - 1 leaves
-	 * have lane = 1, 2. A wide integer is lane 0 = the high word (signed) and lane 1 = the low word with the sign bit flipped, so comparing
-	 * (lane 0, lane 1) in turn is the order of the value; any lane after those two is payload that equality and order ignore. Every lane has the
-	 * NULL and overflow bits of the value. 0 and 0 for a leaf of one lane.
-	 */
 	uint8		lanes;
 	uint8		lane;
 	const char *name;			/* the name of the attribute of the index, for the messages of the limits; NULL when the host did not give it (a schema read from a segment) */
 } SiftColDef;
-
-/* a leaf with a declared shredder path ("" denotes a plain attribute) */
 static inline bool
 sift_col_def_has_path(const SiftColDef *d)
 {
 	return d->path[0] != '\0';
 }
-
-/* a leaf the shredder fills from a jsonb value (a path is declared): its NULL slots are JSON nulls or missing keys, and an astext leaf holds numbers and booleans as text */
 static inline bool
 sift_col_def_has_kinds(const SiftColDef *d)
 {
 	return d->store != SIFT_COLS_VAR && sift_col_def_has_path(d) && d->lane == 0 && !(d->flags & SIFT_COLD_DERIVED);	/* a lane after the head of a wide leaf has a path of its own (name#k) */
 }
-
 static inline bool
 sift_col_def_is_wide(const SiftColDef *d)
 {
 	return d->lanes > 1;
 }
-
-/* the leaf "<column>#present" of a jsonb document (true, NULL where the document is SQL NULL): a flag of the column, no dimension or measure of the pre-aggregates */
 static inline bool
 sift_col_def_is_present(const SiftColDef *d)
 {
 	size_t		n = strlen(d->path);
-
 	return n > 8 && strcmp(d->path + n - 8, "#present") == 0;
 }
-
 /*
  * The head of a range or a network: the image of the datum (a STR leaf) followed by the INT lanes its containment operators test (col/shape.c):
  * a range has the start and the end of the set it holds, a network the node of its block (first address, mask and family) and the offset of an IPv4 address inside it (3 leaves each). Reads of the value use the head alone.
  */
 #define SIFT_COL_SHAPE_RANGE	1
 #define SIFT_COL_SHAPE_INET		2
-
 static inline int
 sift_col_def_shape(const SiftColDef *d)
 {
@@ -181,69 +132,22 @@ sift_col_def_shape(const SiftColDef *d)
 		return 0;
 	return d->flags & SIFT_COLD_NET ? SIFT_COL_SHAPE_INET : d->lanes == 3 ? SIFT_COL_SHAPE_RANGE : 0;
 }
-
-/* the first lane of the head def[i - 1] of a range or a network: the start of the set, an integer key the units can be cut by */
-static inline bool
-sift_col_def_shape_start(const SiftColDef *defs, int i)
-{
-	return defs[i].lane == 1 && sift_col_def_shape(&defs[i - 1]) != 0;
-}
-
-/*
- * The head of an array that keeps its lengths: the image, then the INT lanes cardinality(x) (lane 1) and
- * array_length(x, 1) (lane 2), each NULL where PostgreSQL's function is. A range or inet has the lanes of sift_col_def_shape, flagged SIFT_COLD_SHAPE.
- */
 #define SIFT_COL_ARRLEN_LANES	3
-
 static inline bool
 sift_col_def_arrlen_head(const SiftColDef *d)
 {
 	return d->type == SIFT_COLT_VARLENA && d->lanes == SIFT_COL_ARRLEN_LANES && !(d->flags & SIFT_COLD_SHAPE);
 }
-
-/* the leaf of an array that keeps its whole image: alone (1-lane VARLENA), or the head of the lanes of its lengths */
 static inline bool
 sift_col_def_array_image(const SiftColDef *d)
 {
 	return d->type == SIFT_COLT_VARLENA && d->lane == 0 && !(d->flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY));
 }
-
-/* how many of a head's leaves hold its value: the lanes of an array's lengths are read apart */
 static inline int
 sift_col_def_value_lanes(const SiftColDef *d)
 {
 	return sift_col_def_arrlen_head(d) || sift_col_def_shape(d) || d->lanes < 2 ? 1 : d->lanes;
 }
-
-/* the attribute of nleaves leaves from head d keeps its whole value in the leaves of sift_col_def_value_lanes, so a scan can read it as a PostgreSQL datum (sift_col_values_datum) */
-static inline bool
-sift_col_def_datum_ok(const SiftColDef *d, int nleaves)
-{
-	if (d->lane != 0 || d->kind != SIFT_COLK_SCALAR || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_NOIMAGE)) || d->path[0] != '\0' || nleaves < sift_col_def_value_lanes(d))
-		return false;
-	switch (d->type)
-	{
-		case SIFT_COLT_MONEY:
-		case SIFT_COLT_TIME:
-		case SIFT_COLT_ENUM:
-		case SIFT_COLT_NUMERIC:
-		case SIFT_COLT_INTERVAL:
-			return true;
-		case SIFT_COLT_TEXT:
-		case SIFT_COLT_UUID:
-		case SIFT_COLT_BYTEA:
-		case SIFT_COLT_VARLENA:
-		case SIFT_COLT_MACADDR:
-		case SIFT_COLT_MACADDR8:
-		case SIFT_COLT_TIMETZ:
-		case SIFT_COLT_OTHER:
-			return d->store == SIFT_COLS_STR;
-		default:
-			return false;
-	}
-}
-
-/* The JSON type of an overflowing value; the numbers are on disk */
 #define SIFT_COLTAG_UNKNOWN		0
 #define SIFT_COLTAG_STRING		1
 #define SIFT_COLTAG_NUMBER		2
@@ -254,8 +158,6 @@ sift_col_def_datum_ok(const SiftColDef *d, int nleaves)
 #define SIFT_COLTAG_MAX			7
 #define SIFT_COLTAG_WIDE_BLOB	0xFE	/* a sift_table cell whose value is wide: the cell is its datum, not the bare bytes the other cells of a headerless table hold */
 #define SIFT_COLTAG_ROOTKEY		9		/* format major 2: the document is an array or a string that holds the key of the leaf (jsonb_exists is true), the leaf has no value */
-
-/* A value of a leaf in a row, or a constant of a predicate. INT: v.i. F4/F8: v.f (float4 promoted exactly). STR: v.s with len bytes (not terminated). */
 typedef struct SiftColValue
 {
 	union
@@ -273,12 +175,6 @@ typedef struct SiftColValue
 	uint8		tag;			/* overflow: the JSON type of the value, SIFT_COLTAG_*, 0 when the writer does not know it. Otherwise 0, or what the leaf's
 								 * own type does not say: SIFT_COLTAG_JNULL for a JSON null, the type of an astext leaf's number or boolean */
 } SiftColValue;
-
-/*
- * One row to index, as ambuild, aminsert and the shredder produce it. val[id] is the value of a top level scalar leaf; for a GROUP leaf
- * val[id].v.i is the element count (isnull: the array is absent). elem[id] of a child leaf points to val[parent].v.i values, NULL for
- * the other leaves. All memory belongs to the caller (a per-row context).
- */
 typedef struct SiftColRow
 {
 	ItemPointerData tid;
@@ -286,53 +182,24 @@ typedef struct SiftColRow
 	SiftColValue *val;
 	SiftColValue **elem;
 } SiftColRow;
-
-/*
- * Order-preserving key of a float and back. The sign of zero is kept: -0 is the key just below +0 (-1 and 0), so every non-NaN value
- * comes back with the bits it went in with; PostgreSQL compares -0 and +0 equal, which the tests built by sift_ctest_make account
- * for (a constant of zero spans both keys). Every NaN is one NaN above +Inf.
- */
 static inline int64
 sift_col_f8_key(double f)
 {
 	uint64		b;
-
 	if (f != f)
 		b = UINT64CONST(0x7FF8000000000000);
 	else
 		memcpy(&b, &f, sizeof(b));
 	return (int64) (b ^ ((uint64) ((int64) b >> 63) >> 1)) ;
 }
-
-/*
- * Order-preserving key of the first 8 bytes of a string: big endian, zero padded, sign bit flipped. s < t (bytewise) implies
- * prefix(s) <= prefix(t); strings of equal keys differ only after byte 8 or by trailing zero bytes. Zones and filters of inline strings use it.
- */
-static inline int64
-sift_col_str_prefix(const char *s, uint32 len)
-{
-	uint64		b = 0;
-
-	for (uint32 i = 0; i < 8; i++)
-		b = b << 8 | (i < len ? (uint8) s[i] : 0);
-	return (int64) (b ^ UINT64CONST(0x8000000000000000));
-}
-
 static inline double
 sift_col_f8_from_key(int64 key)
 {
 	uint64		b = (uint64) key ^ ((uint64) (key >> 63) >> 1);
 	double		f;
-
 	memcpy(&f, &b, sizeof(f));
 	return f;
 }
-/* ---------------------------------------------------------------------------
- * 2. Metadata (planner)
- * ------------------------------------------------------------------------- */
-
-/* Bit i of a mask of leaves for leaf i, bit 31 for every leaf from 31 on (the overflow leaves of a write buffer, SiftColIndexStats.wbuf_ovf) */
-
 typedef struct SiftColIndexStats
 {
 	uint64		nrows;			/* rows of the immutable segments + write buffer records (dead ones included) */
@@ -348,11 +215,6 @@ typedef struct SiftColIndexStats
 	double		clean_frac;		/* share of the heap's superblocks whose pages are all all-visible: the units whose pre-aggregates may answer (a keyed unit spans the heap: the heap as one) */
 	BlockNumber heap_pages;
 } SiftColIndexStats;
-
-/*
- * What the immutable segments know about a leaf without reading a chunk: the unit zones (counts, min and max, the integer sum) and the
- * size of the segment dictionary. All counts include rows that were deleted since the build.
- */
 typedef struct SiftColLeafStats
 {
 	double		nvals;			/* values the leaf holds: rows, or elements for a child */
@@ -394,7 +256,6 @@ typedef struct SiftColLeafStats
 	double		rootless;		/* the share of the rows of the index that lie in a segment or a write buffer without SIFT_SEG_ROOTS (a leaf of a jsonb path): a document that is a string cannot be told from a missing key in it */
 	bool		nokinds;		/* some segment of column format below SIFT_COL_FORMAT_KINDS holds NULL slots (or astext values) of the leaf: a JSON null and a missing key, or the type of a value, cannot be told in it */
 } SiftColLeafStats;
-
 typedef struct SiftColZones
 {
 	int			ncols;
@@ -405,7 +266,6 @@ typedef struct SiftColZones
 	int64	  **lo;				/* [ncols][SIFT_COL_ZONE_SAMPLE] */
 	int64	  **hi;
 } SiftColZones;
-
 typedef struct SiftColIndexMeta
 {
 	Oid			indexoid;
@@ -417,15 +277,9 @@ typedef struct SiftColIndexMeta
 	SiftColDef *cols;			/* [ncols] */
 	SiftColIndexStats stats;
 } SiftColIndexMeta;
-
-/*
- * What a value derived from another table is as of (a connected index, col/f1/conn/conn.h): stored with the derived structure (a segment, a map), 16 bytes. Taken
- * BEFORE the parent's entries are read, with the snapshot it was taken for.
- */
 #define SIFT_CONN_MAX_CONNECTIONS	8		/* connections of one index */
 #define SIFT_SCOPE_MAX				4		/* scopes of one index (col/scope/ffi.h) */
 #define SIFT_SCOPE_JOURNALS			3		/* journals a scope depends on: the pairs relation, and for two paths the joined relation and the via relation */
-
 typedef struct SiftConnStamp
 {
 	uint64		lineage;		/* the id of the parent's journal: another after a rebuild of the parent index */
@@ -433,31 +287,14 @@ typedef struct SiftConnStamp
 	uint32		reserved;		/* SIFT_CONN_STAMP_CLEAN and the insert horizon of the parent (SIFT_CONN_STAMP_HORIZON); 0 in a stamp that has neither */
 } SiftConnStamp;
 #define SIFT_CONN_STAMP_CLEAN	2	/* every row of the segment has a NULL key or a parent row under the stamp: a parent row inserted since cannot change a flag */
-/*
- * Bit 0 says the stamp holds the insert horizon of the parent index when it was taken (its count of the rows that came in, SiftMetaPageData.inserted plus the records of its write
- * buffers) in the 30 bits above bit 1. A stamp written before it has bit 0 clear and says nothing of the rows that came since. Libraries that do not know the bits read only
- * SIFT_CONN_STAMP_CLEAN.
- */
 #define SIFT_CONN_STAMP_HORIZON		1
 #define SIFT_CONN_STAMP_HORIZON_SHIFT	2
 #define SIFT_CONN_STAMP_HORIZON_MASK	((1U << 30) - 1)
-
 static inline void
 sift_conn_stamp_set_horizon(SiftConnStamp *st, uint32 horizon)
 {
 	st->reserved = (st->reserved & SIFT_CONN_STAMP_CLEAN) | SIFT_CONN_STAMP_HORIZON | ((horizon & SIFT_CONN_STAMP_HORIZON_MASK) << SIFT_CONN_STAMP_HORIZON_SHIFT);
 }
-
-/* The rows that came into the parent index between the stamp and a horizon read later; false when the stamp holds none */
-static inline bool
-sift_conn_stamp_inserted_since(const SiftConnStamp *st, uint32 horizon_now, uint64 *since)
-{
-	if (!(st->reserved & SIFT_CONN_STAMP_HORIZON))
-		return false;
-	*since = (horizon_now - (st->reserved >> SIFT_CONN_STAMP_HORIZON_SHIFT)) & SIFT_CONN_STAMP_HORIZON_MASK;
-	return true;
-}
-/* Bit vector of n bits (a selection of rows, or of elements); nwords = SIFT_COL_NWORDS(n); bits past n are zero; count is the popcount */
 typedef struct SiftColSel
 {
 	uint32		n;
@@ -465,7 +302,6 @@ typedef struct SiftColSel
 	uint32		count;
 	uint64	   *bits;
 } SiftColSel;
-
 typedef enum SiftColOp
 {
 	SIFT_COLOP_EQ = 1,			/* vals[0] */
@@ -492,13 +328,6 @@ typedef enum SiftColOp
 	SIFT_COLOP_ARR_OVERLAP,		/* format major 2, VARLENA image of int4[], int8[] or text[]: && the array of vals[0].v.s, a SiftArrQuery (col/f2/pred/ffi.h) */
 	SIFT_COLOP_ARR_CONTAINS		/* format major 2, VARLENA image of an array: @> the same */
 } SiftColOp;
-
-/*
- * A predicate on one leaf; the constants are SiftColValues of the leaf's store (INT: v.i, F4/F8: v.f, STR: v.s/len). Several
- * predicates in an array are ANDed. For an F4 leaf a double constant is compared as float8 against the promoted value, as PostgreSQL does.
- * Range operators on STR compare bytes, which is the order of the C collation only: collid is the collation of the comparison, and a leaf of format major 2 leaves the test to the heap
- * where the bytes do not decide it (a nondeterministic collation, a range under any but the C one).
- */
 typedef struct SiftColPred
 {
 	int			col;			/* leaf id */
@@ -508,17 +337,12 @@ typedef struct SiftColPred
 	uint32		collid;			/* STR: the collation the constants are compared by; 0: the bytes */
 	bool		exc_pass;		/* a row the leaf holds as an exception passes: a qual of the batches decides it, the predicate only prunes (COL_STRAT_JSONB_LENGTH) */
 } SiftColPred;
-
-/* A STR leaf's dictionary for the unit's segment: code -> bytes. Valid for the life of the unit's segment in the source. */
 typedef struct SiftColDict
 {
 	uint32		n;
 	const uint32 *off;			/* n + 1 byte offsets */
 	const char *bytes;
 	uint64		id;				/* identifies (segment, leaf): equal ids mean the same codes */
-	/* the codes in byte order of their strings: stored (minor 14) or sorted already, else NULL; `rows`: the rows a scan is about to compare with the strings, which
-	 * the dictionary adds to those of the scans before it and sorts itself once they reach a few times its entries, as a dictionary tested often builds its
-	 * hash (cdict_find); octx is its argument */
 	const uint32 *(*order) (const void *octx, uint64 rows);
 	const void *octx;
 	/* A dictionary of many strings that the segment stores in blocks and the backend has not loaded (sift_col_read_lane): off and bytes are NULL, get gives the string of a code (into buf of
@@ -527,11 +351,8 @@ typedef struct SiftColDict
 	const void *gctx;
 } SiftColDict;
 extern void sift_col_dict_full(const void *gctx, SiftColDict *self);
-
 #define SIFT_COL_DICT_LEN(d, c)		((d)->off[(c) + 1] - (d)->off[(c)])
 #define SIFT_COL_DICT_STR(d, c)		((d)->bytes + (d)->off[c])
-
-/* Decoded values of a leaf for selected rows (or elements), in selection order */
 typedef struct SiftColVec
 {
 	SiftColStore store;
@@ -544,18 +365,10 @@ typedef struct SiftColVec
 	const char *vbytes;			/* VAR */
 	const uint64 *nulls;		/* NULL when the leaf has no NULL among these values; bit set = NULL */
 	const uint64 *ovf;			/* NULL when none of these values overflowed; bit set = overflow (also set in nulls): the heap is the truth for them */
-	/*
-	 * Leaf read through a row selection that is a child of a group: the values are the elements of the selected rows, row k owning
-	 * elements offsets[k] .. offsets[k + 1] - 1 (nrows + 1 entries). NULL for other leaves. A GROUP leaf read this way yields the
-	 * counts as INT values (its nulls are the absent arrays).
-	 */
 	const uint32 *offsets;
 	uint32		nrows;
 } SiftColVec;
-
 #define SIFT_COLO_NOACL		0x0008	/* skip the table privilege check only (the RLS check stays): the executor of the query checked the privileges of the role, or of the view owner, on the columns it reads */
-
-/* EXPLAIN and cost feedback of a source */
 typedef struct SiftColCounters
 {
 	int64		segments;		/* immutable segments in the directory snapshot */
@@ -575,9 +388,7 @@ typedef struct SiftColCounters
 	int64		tests_made;		/* predicates turned into a test of the stored codes (a LUT over a segment's dictionary for a text or an image leaf) */
 	SiftSimdLevel simd;			/* the level the kernels ran at (sift_cpu.active) */
 } SiftColCounters;
-
 typedef struct SiftColSource SiftColSource;
-
 /*
  * One unit = the rows of one segment inside one superblock. The fields before priv are read-only for the caller.
  */
@@ -591,22 +402,11 @@ typedef struct SiftColUnit
 	int			except;			/* sift_col_unit_except: the leaf whose NULL rows the histograms and rollups of the unit answer for; -1: the unit's own rows */
 	void	   *priv;
 } SiftColUnit;
-
 extern void sift_col_unit_split(SiftColSource *src, const SiftColUnit *unit);
-
-/*
- * The keys of the key_cut that a conjunction of predicates confines a scan to, when it confines it: the leading cut leaves each equal to a value (or NULL) and the next one in a range or
- * a set, in the order of the bound (core/range.h). false: the predicates confine no key of the cut.
- */
 extern bool sift_col_key_range(Relation index, const SiftColPred *preds, int npreds, SiftKeyRange *out);
-/* ... of any conjunction: leaf_keys gives the least and the greatest key of the leaf the conjunction admits (or that it admits NULL), false when it says nothing of the leaf */
 typedef bool (*SiftColLeafKeys) (int leaf, const void *arg, int64 *lo, int64 *hi, bool *null);
 extern bool sift_col_key_range_by(Relation index, SiftColLeafKeys leaf_keys, const void *arg, SiftKeyRange *out);
-
-/* Makes a source that has begun no scan of its units ready for another read of the global order in the statement (the counters at zero, what the global order made forgotten, the exactness
- * of its units kept); false when it has, or its segments left the directory: open again */
 extern bool sift_col_rescan(SiftColSource *src);
-
 /*
  * The one hook between the engine and the table it indexes: which rows of a unit are visible. The index glue installs the
  * heap/visibility-map implementation (sift_vis) at open; the table AM (col-tam) installs its own. sb_mask: the pages of the superblock whose
@@ -621,24 +421,15 @@ typedef struct SiftColVisibility
 	void	   *arg;
 	void		(*stream) (void *arg, BlockNumber (*next) (void *nextarg), void *nextarg, bool whole);	/* reads the pages next gives through filter_page's reads, ahead and combined; next NULL ends it; may be NULL */
 } SiftColVisibility;
-
 extern const SiftColDef *sift_col_def(const SiftColSource *src, int col);
-
 /* Is the number of each stored unit the heap superblock of its rows? Not once a segment cuts its units by key or TID range */
-
 /*
  * Starts (or restarts) the iteration over the units of superblocks [sb_lo, sb_hi) (sb_hi exclusive, PG_UINT32_MAX = to the end). Units whose
  * zone maps exclude the predicates (all ANDed) are skipped and counted. preds are copied; may be NULL.
  */
 extern void sift_col_begin(SiftColSource *src, const SiftColPred *preds, int npreds, uint32 sb_lo, uint32 sb_hi);
-
-/*
- * A zone test of the scan beyond the conjunction of predicates: a unit is kept when every pred may select a row of it and every kid keeps
- * it (any: some kid keeps it, each tested on its own: an OR). It tests the zones only; the caller filters the rows.
- */
 struct SiftSipFilter;
 struct SiftSipStats;
-
 typedef struct SiftColPrune
 {
 	const SiftColPred *preds;
@@ -660,15 +451,8 @@ typedef struct SiftColPrune
 	int64		safe_lo;
 	int64		safe_hi;
 } SiftColPrune;
-
-/*
- * Before sift_col_begin: the scan feeds a Top-N that keeps the best rows by the integer leaf col and holds bound up to date (it must outlive the scan). The units are walked from the
- * end of the segments whose zones hold the best values first, and a stored unit whose zone of col holds no row that beats the bound is not read.
- */
-
 extern uint32 sift_col_sel_count(SiftColSel *sel);							/* recounts */
 extern uint32 sift_col_sel_idx(const SiftColSel *sel, uint32 *idx);		/* positions of the set bits (room for sel->count + SIFT_COL_IDXPAD) */
-
 typedef enum SiftColWVerdict
 {
 	SIFT_COLW_NONE,
@@ -679,11 +463,6 @@ typedef enum SiftColWVerdict
 	SIFT_COLW_PRED,
 	SIFT_COLW_SHAPE				/* a containment operator on a range or a network: `shape` (col/shape.c) */
 } SiftColWVerdict;
-
-/*
- * The operators on the head of a range or a network (col/shape.c) as ops of sift_colw_test, with the head on the left and the operand (a range, an
- * element of its subtype, a network) on the right.
- */
 #define SIFT_COLW_SHAPE_FIRST	16
 #define SIFT_COLW_R_CONTAINS	16		/* @> a range */
 #define SIFT_COLW_R_CONTAINED	17		/* <@ a range */
@@ -711,9 +490,7 @@ typedef enum SiftColWVerdict
 #define SIFT_COLW_R_LOWER_EXC	39		/* NOT lower_inc: true of an empty range and of an infinite bound */
 #define SIFT_COLW_R_UPPER_INC	40
 #define SIFT_COLW_R_UPPER_EXC	41
-
 typedef struct SiftColShape SiftColShape;
-
 typedef struct SiftColWTest
 {
 	SiftColWVerdict verdict;
@@ -721,58 +498,28 @@ typedef struct SiftColWTest
 	bool		nan_passes;
 	SiftColShape *shape;
 } SiftColWTest;
-
-/* The alternatives whose union a unit is pruned by for a containment test (each is the predicates, all true, of one way the test holds; 0: the test prunes nothing); the zone of a lane that holds an overflow keeps its unit */
 extern int sift_colw_alts(const SiftColWTest *t, const SiftColPred *alt[2], int npred[2]);
-
 extern void sift_col_shape_values(const SiftColDef *def, Datum d, SiftColValue *v);
 extern void sift_col_shape_test(const SiftColDef *def, Oid typid, int op, Datum operand, MemoryContext mcxt, SiftColWTest *t);
 extern bool sift_col_shape_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel);
-
-/* The overflow bits of the chunk of leaf col, *n slots (the rows of a top level leaf, the elements of the unit for a child leaf); NULL when the leaf holds no overflow value. Valid until the next unit */
-
 /* A TID of the bridge may be one of a row of the unit: a unit of one superblock (not key-cut) holds one only when the bridge has a TID in that superblock */
 struct SiftTidBridge;
 extern bool sift_col_unit_bridge_may(const SiftColUnit *unit, const struct SiftTidBridge *bridge);
-
-/*
- * Decodes leaf col for the rows of sel (NULL: all rows of the unit; for a child leaf: the elements of those rows, with vec->offsets), or, for
- * a child leaf, with elemsel set (the elements it selects; offsets then count the selected elements per row of rowsel, or are NULL if rowsel
- * is NULL). The vectors live in the source's arena until the next read of the same leaf or sift_col_next.
- */
 extern void sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVec *vec);
-
-/*
- * The sorted run of leaf col in the unit: false when the unit has none (a unit of a write buffer, a leaf without the option, a unit written
- * before it). Positions [0, *nvals) of the run are the ordinals of the rows with a value, ascending by (key, ordinal), the next *nnull those of the NULL
- * rows ascending, the rest those of the rows whose value overflowed the leaf, ascending. sift_col_run_read gives the entries [pos, pos + cnt), each a row of the unit.
- * *id names the unit among those of the scan (the generation of its segment and its place in it), so that a scan can come back to it.
- */
 /* One entry of the head of a sorted run (col/f1/portable.h): the key of a row and its heap address (block << 16 | offset) */
 typedef struct SiftCHeadEnt
 {
 	int64		key;
 	uint64		addr;
 } SiftCHeadEnt;
-/* The head of the run found by sift_col_run_info: its H (0: the run has none), then nlo entries from the low end and nhi from the high end into out (2 H entries) */
-/* The order of the keys of leaf col in this unit in row order (sift_cc_order): 1 never decrease, -1 never increase, 2 unknown but a run of rows is cheap to decode, 0 neither. The NULL rows hold a filler that keeps the order */
-/* ... and whether that run is the rows in their own order (no entries stored) */
-
-/* The metapage as the scan read it when it opened */
 struct SiftMetaPageData;
 extern const struct SiftMetaPageData *sift_col_source_meta(const SiftColSource *src);
-
-/* The index-bound declarations (relcache, planner expressions, shredder adapter, options, SQL entry points): col/pg.h, PostgreSQL only */
-
-/* The right hand side of && and @> over an array leaf (SIFT_COLOP_ARR_OVERLAP, SIFT_COLOP_ARR_CONTAINS); the tests over a stored image are col/f2/pred/ffi.h */
 typedef enum SiftArrKind
 {
 	SIFT_ARR_TEXT = 1,
 	SIFT_ARR_INT4,
 	SIFT_ARR_INT8
 } SiftArrKind;
-
-/* The right hand side of an array operator, deduplicated: its elements are borrowed (they stay the caller's while the query is used); a scan owns the scratch of the @> count */
 typedef struct SiftArrQuery
 {
 	SiftArrKind kind;
@@ -786,5 +533,291 @@ typedef struct SiftArrQuery
 	uint32	   *seen;			/* the @> count: the generation of the call that saw each element */
 	uint32		gen;
 } SiftArrQuery;
-
+#include "core/host.h"
+#include "core/par/portable.h"
+#define SIFT_FSST_MAX_SYMBOLS	255
+#define SIFT_FSST_ESCAPE		255
+#define SIFT_FSST_SYMBOL_BYTES	8
+#define SIFT_FSST_SLACK			8		/* what a decode may write past the last byte it returns */
+#define SIFT_FSST_BUCKETS		512		/* the hash of the 2-byte prefixes of the symbols of 2 bytes or more */
+typedef struct SiftFsstBucket
+{
+	uint16		prefix;
+	uint8		at;						/* its symbols are order[at .. at + n), the longest first; n = 0: a free bucket */
+	uint8		n;
+} SiftFsstBucket;
+typedef struct SiftFsst
+{
+	uint32		nsym;
+	uint8		len[256];				/* of each symbol; the escape copies one byte */
+	uint8		sym[256][SIFT_FSST_SYMBOL_BYTES];	/* zero padded; the escape's is all zero */
+	uint64		mask[256];				/* the bytes of sym[c] in a word: what the encoder compares */
+	uint8		single[256];			/* the code of the symbol of the one byte b, else the escape */
+	uint8		maxlen[256];			/* the longest symbol that starts with byte b, 1 when none */
+	SiftFsstBucket bucket[SIFT_FSST_BUCKETS];
+	uint8		order[SIFT_FSST_MAX_SYMBOLS];
+} SiftFsst;
+extern void sift_fsst_train(SiftFsst *t, const char *const *p, const uint32 *len, uint32 n, uint32 *permille);
+extern uint32 sift_fsst_encode(const SiftFsst *t, const char *s, uint32 len, uint8 *out);
+extern uint32 sift_fsst_encode_safe_prefix(const SiftFsst *t, const char *prefix, uint32 plen, uint8 *out, uint32 *raw_len);
+extern uint32 sift_fsst_encode_table(const SiftFsst *t, uint8 *out, uint32 cap);
+static inline void
+sift_fsst_put_table(StringInfo s, const SiftFsst *t)
+{
+	uint8		buf[4 + SIFT_FSST_MAX_SYMBOLS + SIFT_FSST_MAX_SYMBOLS * SIFT_FSST_SYMBOL_BYTES + 8];
+	uint32		n = sift_fsst_encode_table(t, buf, (uint32) sizeof(buf));
+	sift_sb_append(s, buf, (int) n);
+}
+extern uint32 sift_fsst_read_table(SiftFsst *t, const uint8 *p, uint32 avail);
+extern bool sift_fsst_decode_strs(const SiftFsst *t, const uint8 *enc, const uint32 *off, uint32 n, uint8 *out, uint64 cap, uint32 *outoff);
+extern uint32 sift_fsst_decode(const SiftFsst *t, const uint8 *in, uint32 inlen, uint8 *out);
+#define SIFT_KLL_K_MAX			1024
+#define SIFT_KLL_MIN_LEVEL_CAP	8
+#define SIFT_KLL_MAX_LEVELS		48
+#define SIFT_KLL_WIRE_HDR		56
+#define SIFT_KLL_WIRE_MAX		(SIFT_KLL_WIRE_HDR + 2 * SIFT_KLL_MAX_LEVELS + 8 + 8 * (3 * SIFT_KLL_K_MAX + SIFT_KLL_MIN_LEVEL_CAP * SIFT_KLL_MAX_LEVELS))
+#define SIFT_KLL_COLUMNS_PER_PART 256
+typedef struct SiftKll
+{
+	MemoryContext cxt;
+	uint16		k;
+	uint8		nlevels;
+	bool		l0_sorted;
+	uint64		n;				/* values ingested, the sum of the weights of the items */
+	double		min;			/* exact */
+	double		max;
+	uint64		rng;
+	uint64		flips;			/* bit h: the parity level h keeps next; it flips at each compaction of the level, so their errors cancel */
+	uint32		cap;			/* length of items */
+	uint32		tcap;			/* items kept before a compaction: the sum of the capacities of the levels */
+	uint32		tmp_cap;
+	double	   *tmp;			/* the items a compaction hands up */
+	uint32		lvl[SIFT_KLL_MAX_LEVELS + 1];	/* level h is items[lvl[h] .. lvl[h + 1]); the used items end at the end of the array */
+	double	   *items;
+} SiftKll;
+extern bool sift_kll_init(SiftKll *s, uint16 k, MemoryContext cxt);
+extern bool sift_kll_init_seeded(SiftKll *s, uint16 k, uint64 seed, MemoryContext cxt);
+extern void sift_kll_free(SiftKll *s);
+extern bool sift_kll_add(SiftKll *s, double v);
+extern void sift_kll_merge(SiftKll *dst, const SiftKll *src);
+extern uint64 sift_kll_weight(const SiftKll *s);
+extern uint32 sift_kll_size(const SiftKll *s);
+extern bool sift_kll_quantiles(const SiftKll *s, const double *ps, uint32 np, double *out);
+extern uint32 sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap);
+extern bool sift_kll_check(const uint8 *blob, uint32 len);
+extern bool sift_kll_decode(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt);
+typedef struct SiftKllSpecCol
+{
+	const char *name;			/* in the text of the option: inside the double quotes of a quoted name, whose "" is a quote */
+	uint32		len;
+	uint16		k;				/* of a kll column */
+	bool		kll;			/* false: a column of an hll group */
+	bool		quoted;
+} SiftKllSpecCol;
+extern bool sift_kll_spec_col_is(const SiftKllSpecCol *c, const char *name);
+extern const char *sift_kll_spec_parse(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n);
+/*
+ * col/like/simd.h - LIKE '%needle%' and ILIKE '%needle%' on the bytes of a string column: a substring search over 32 bytes (AVX2) or 16 (NEON) at a time, with a scalar body that gives the same
+ * answers, and a scan of the strings of a dictionary or of a decoded block of strings in one pass over their bytes.
+ *
+ * The search compares the first and the last byte of the needle with every position of a block at once and verifies only the positions where both match. The case folded form (ILIKE) folds the
+ * ASCII letters of both sides; it keeps the bytes of other characters as they are, which is exact for every row but those that hold a character whose lower case is ASCII only in Unicode: U+0130
+ * and U+212A (the dotted capital I and the Kelvin sign), whose lower case is `i` and `k`. A needle that has an `i` or a `k` leaves such a row it did not find the needle in as SIFT_LIKE_MAYBE for
+ * the decoder to decide (a row with no byte above 0x7F is always decided here).
+ *
+ * Strings are bytes: the collation is the caller's to check (a nondeterministic collation, or a case folding that is not ASCII, is the heap's).
+ */
+#ifndef SIFT_LIKE_SIMD_H
+#define SIFT_LIKE_SIMD_H
+#include "core/cpu.h"
+typedef enum SiftLikeVerdict
+{
+	SIFT_LIKE_NO,
+	SIFT_LIKE_YES,
+	SIFT_LIKE_MAYBE				/* only for a case folded needle with an i or a k, on a row with bytes above 0x7F that does not hold it as ASCII */
+} SiftLikeVerdict;
+typedef struct SiftLikeNeedle
+{
+	uint8	   *bytes;			/* the needle, with the ASCII capitals made lower case when folded */
+	uint32		len;
+	bool		fold;
+	bool		has_ik;			/* folded, and the needle has an i or a k */
+	uint8		first;
+	uint8		last;
+	uint8		first_or;		/* 0x20 where the byte is a letter and the compare must fold it, else 0 */
+	uint8		last_or;
+	bool		tw_periodic;	/* Two-Way critical factorization: x[0..tw_ell] == x[tw_per..tw_per+tw_ell] */
+	int32		tw_ell;
+	uint32		tw_per;
+} SiftLikeNeedle;
+extern void sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uint32 len, bool fold);
+extern int64 sift_like_find(const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
+extern uint32 sift_like_dict(const SiftLikeNeedle *nd, uint32 n, const uint32 *off, const uint8 *bytes, uint64 *match, uint64 *maybe);
+/* Whether a block has a byte above 0x7F */
+extern bool sift_like_has_high(const uint8 *p, size_t len);
+extern bool sift_like_fold_ascii(const uint8 *src, uint8 *dst, size_t len);
+typedef enum SiftLikeShape
+{
+	SIFT_LIKE_OTHER,
+	SIFT_LIKE_CONTAINS,
+	SIFT_LIKE_PREFIX,
+	SIFT_LIKE_SUFFIX,
+	SIFT_LIKE_EQUAL
+} SiftLikeShape;
+typedef struct SiftLikeSimdOps
+{
+	int64		(*find) (const SiftLikeNeedle *nd, const uint8 *hay, size_t hlen);
+	bool		(*has_high) (const uint8 *p, size_t len);
+	bool		(*fold_ascii) (const uint8 *src, uint8 *dst, size_t len);
+} SiftLikeSimdOps;
+extern const SiftLikeSimdOps *sift_like_simd;
+extern const SiftLikeSimdOps *sift_like_simd_for(SiftSimdLevel level);
+extern void sift_like_simd_init(void);
+#endif							/* SIFT_LIKE_SIMD_H */
+#ifdef SIFT_TESTING
+typedef struct SiftExecDictStats
+{
+	uint64		code_u32_decodes;
+	uint64		code_i64_temps;
+	uint64		str_view_allocs;
+	uint64		group_batches;
+	uint64		dist_batches;
+	uint64		shared_batches;
+} SiftExecDictStats;
+extern SiftExecDictStats sift_exec_dict_stats;
+#define SIFT_EXEC_DICT_STAT_INC(field) (__atomic_fetch_add(&sift_exec_dict_stats.field, 1, __ATOMIC_RELAXED))
+#else
+#define SIFT_EXEC_DICT_STAT_INC(field) ((void) 0)
+#endif							/* SIFT_TESTING */
+#include "core/sift_rs_ffi.h"
+struct SiftCDictLook;
+typedef struct SiftCDict
+{
+	MemoryContext mcxt;
+	uint32		n;
+	uint32		cap;
+	uint32	   *off;			/* n + 1 */
+	char	   *bytes;
+	Size		nbytes;
+	Size		bytescap;
+	uint64	   *slots;			/* open addressing table: the hash of the string above its code + 1; built by intern, and by find once the dictionary has been asked a few times */
+	uint32		nslots;
+	uint32		finds;			/* linear finds so far, before the table is worth building */
+	uint32		tests;			/* linear value tests so far, before the sorted order is worth building */
+	uint64		orows;			/* rows of top-N scans compared with the strings so far (cdict_order) */
+	uint32	   *sorted;			/* the codes in byte order of their strings; built by match once the dictionary has been tested a few times */
+	void		(*built) (struct SiftCDict *d, void *arg);	/* a dictionary read in place: called when its hash table or sorted order has just been made, to share them (col/dictcache.c) */
+	void	   *built_arg;
+	bool		blocked;		/* parsed from the blocks of a segment of column format minor 14 (sift.col_verify checks the minor) */
+	bool		stored_order;	/* sorted came from the stored form that is searched in place (sift.col_verify checks it) */
+	const struct SiftCDictLook *look;	/* a dictionary that stays in the stream (n only): find and match read the segment (col/f1/seg/seg.c) */
+	uint32	   *rows;			/* writer only: the rows of each code (option count_columns); serialized with the order as DICT_LOOKUP_COUNT */
+	bool		hashed;			/* writer only: serialize the hash of the strings after the order (DICT_HASHED) */
+	bool		packperm;		/* writer only: serialize the order packed (DICT_PERM_PACKED) */
+	int			leaf1;			/* writer only: 1 + the leaf of the dictionary (0: unknown), for the hook of the formula */
+	const struct SiftColDef *leaf;	/* the leaf of a batch dictionary, named by the errors (NULL: unknown) */
+	bool		scan;			/* writer only: the parsed dictionary does not fit the cache, every test that reads it unwraps the strings again (wrap_choose_scan) */
+	bool		lz4_blocks;		/* writer only: set by the serializer when a block of the blocks form took LZ4 (the segment is then of minor SIFT_COL_FORMAT_TSIG) */
+	bool		tsig;			/* writer only: a blocks form is followed by the trigram signature of each block (DICT_TSIG_MAGIC) */
+} SiftCDict;
+typedef struct SiftCDictLook
+{
+	int64		(*find) (const struct SiftCDictLook *look, const char *s, uint32 len);
+	uint32		(*match) (const struct SiftCDictLook *look, SiftColOp op, const SiftColValue *c, int nvals, uint64 *lut);
+	const char *(*str) (const struct SiftCDictLook *look, uint32 code, uint32 *len);	/* the string of a code, read in place: held until the next call */
+} SiftCDictLook;
+extern SiftCDict *sift_cdict_create(MemoryContext mcxt);
+extern uint32 sift_rs_cdict_intern(SiftCDict *d, const char *s, uint32 len, SiftErrBuf *err);
+static inline uint32
+sift_cdict_intern(SiftCDict *d, const char *s, uint32 len)
+{
+	SiftErrBuf	eb = {0};
+	uint32		code = sift_rs_cdict_intern(d, s, len, &eb);
+	if (code == UINT32_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("%s", eb.msg), errhint("%s", eb.hint)));
+	return code;
+}
+extern int64 sift_cdict_find(SiftCDict *d, const char *s, uint32 len);
+extern uint32 sift_cdict_match(SiftCDict *d, SiftColOp op, const SiftColValue *c, int nvals, uint64 *lut);
+extern int	sift_cstr_cmp(const char *a, uint32 alen, const char *b, uint32 blen);
+extern const char *sift_cdict_str(const SiftCDict *d, uint32 code, uint32 *len);
+extern void sift_cdict_view(const SiftCDict *d, uint64 id, SiftColDict *view);
+typedef uint32 SiftCTestKind;
+typedef struct SiftCTest
+{
+	SiftCTestKind kind;
+	int64		lo;				/* RANGE / NRANGE bounds; for LUT and SET the smallest and largest key that can match */
+	int64		hi;
+	const int64 *set;			/* palloc'd by sift_ctest_make */
+	uint32		nset;
+	bool		chain;			/* SET: the nodes on the way to a network (anc_match of core/simd_kern.h with chain_c, chain_flip, chain_bmin, chain_bmax) */
+	uint64		chain_c;
+	uint64		chain_flip;
+	uint64		chain_bmin;
+	uint64		chain_bmax;
+	const uint64 *lut;			/* palloc'd by sift_ctest_make */
+	uint32		lutbits;
+	uint64		fold[4];		/* LUT / STR EQ: the bits (code & 255) the test can match, to compare with a zone's set */
+	bool		fold_valid;
+	const SiftColPred *pred;	/* STR: the predicate, for the zones of inline units (which have no codes); not copied */
+	const struct SiftCStrSet *strset;	/* STRS: the constants of an IN or NOT IN list longer than SIFT_CSTRSET_MIN, sorted */
+} SiftCTest;
+typedef struct SiftCStrSet SiftCStrSet;
+extern void sift_ctest_make(const SiftColDef *def, SiftCDict *dict, const SiftColPred *p, SiftCTest *t);
+extern void sift_ctest_make_strs(const SiftColPred *p, SiftCTest *t);
+typedef struct SiftListLookupDecl
+{
+	char	   *list_path;
+	char	   *fk;
+	char	   *schema[2];
+	char	   *relation[2];
+	char	   *entity_pk;
+	char	   *entity_attr;
+	char	   *lk_attr;
+	char	   *key[2];
+	char	   *raw[2];
+	char	   *out[2];
+	char	   *where;
+	char	   *bypass;
+} SiftListLookupDecl;
+extern SiftListLookupDecl *sift_list_lookup_parse(const char *value, const char *unnest);
+typedef struct SiftColSchema
+{
+	int			ncols;
+	int			ngroups;
+	bool		contain;		/* some leaf is the head of a range or network with the lanes of its containment operators: column format minor 26 (SIFT_COL_FORMAT_CONTAIN) */
+	bool		wide;			/* some leaf is a lane, money or interval (sift_col_def_needs_wide): a segment of this schema is column format minor 5 */
+	bool		kinds;			/* some leaf is filled from a jsonb path (sift_col_def_has_kinds): a segment of this schema whose kinds are complete is column format minor 6 */
+	bool		connected;		/* some leaf is the found flag of a connection (SIFT_COLD_FOUND): a segment of this schema is column format minor 44 (SIFT_COL_FORMAT_CONN) */
+	bool		coded;			/* some derived key of a scope holds store codes (SIFT_COLD_CODED): column format minor 50 (SIFT_COL_FORMAT_SCOPEKEY) */
+	bool		scoped;			/* some leaf is the derived key of a scope (SIFT_COLD_SCOPE): a segment of this schema is column format minor 45 (SIFT_COL_FORMAT_SCOPE) */
+	SiftColDef *cols;			/* [ncols], paths copied */
+	int16	   *child_off;		/* [ncols + 1]: the children of the group leaf g are children[child_off[g] .. child_off[g + 1]), in the order of their ids; NULL without groups */
+	int16	   *children;		/* [ncols - ngroups] */
+	uint32		hash;			/* of ids, kinds, stores, type OIDs, attnos, parents, paths (not flags) */
+} SiftColSchema;
+extern SiftColSchema *sift_rs_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n, SiftErrBuf *err);
+static inline SiftColSchema *
+sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
+{
+	SiftErrBuf	eb = {0};
+	SiftColSchema *s = sift_rs_cschema_create(mcxt, defs, n, &eb);
+	if (s == NULL)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
+	return s;
+}
+extern void sift_cschema_serialize(const SiftColSchema *s, StringInfo out);
+extern SiftColSchema *sift_cschema_parse(MemoryContext mcxt, const void *data, Size len);
+extern char *sift_rs_ident_take(const char **pp, const char *stops, SiftErrBuf *err);
+static inline char *
+sift_ident_take(const char **pp, const char *stops)
+{
+	SiftErrBuf	eb = {0};
+	char	   *res = sift_rs_ident_take(pp, stops, &eb);
+	if (res == NULL)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
+	return res;
+}
+extern const char *sift_cpagg_leaf_list(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf,
+									bool (*ok) (const SiftColSchema *, const SiftColDef *), const char *bad);
 #endif							/* SIFT_COL_H */

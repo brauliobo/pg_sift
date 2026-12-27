@@ -39,7 +39,7 @@
 #include "agg/win/ffi.h"
 #include "core/ffi.h"
 #include "core/compat.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "core/store/ops.h"
 #include "core/test_phase.h"
 #include "host_pg/ffi_pg.h"

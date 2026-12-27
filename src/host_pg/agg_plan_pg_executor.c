@@ -4,7 +4,8 @@
  */
 /* check-memory: allow-allocs executor slots and buffers follow PG query context */
 #include "postgres.h"
-#include "bm25/parallel.h"
+#include "bm25/runs.h"
+#include "bm25/segment/segment.h"
 
 #include "access/visibilitymap.h"
 #include "catalog/pg_aggregate.h"
@@ -17,8 +18,8 @@
 #include "agg/gen/gen.h"
 #include "agg/group/ffi.h"
 #include "catalog/index.h"
+#include "agg/ext.h"
 #include "agg/hybrid/hybrid.h"
-#include "agg/order/ffi.h"
 #include "agg/par/ffi.h"
 #include "agg/star/ffi.h"
 #include "agg/unnest/ffi.h"
@@ -27,8 +28,22 @@
 #include "col/scope/ffi.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
-#include "core/ring.h"
+#include "core/sift.h"
 #include "host_pg/agg_plan_pg.h"
+
+static inline void
+acc_wide_add_i256(AggAcc *a, const SiftI256 *x)
+{
+	acc_wide_add(a, x->l[0], x->l[1], (int64) x->l[2]);
+}
+
+static inline const SiftVec *
+group_sum_narrow(const SiftVec *v)
+{
+	SIFT_INVARIANT(v->type != SVEC_NUM128 && v->type != SVEC_NUM256, "a numeric of 128 bits summed in 128 bits");
+	return v;
+}
+
 
 #define AP_U2P(x) ((void *) (uintptr_t) (x))
 

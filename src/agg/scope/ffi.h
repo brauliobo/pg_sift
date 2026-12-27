@@ -1,6 +1,5 @@
 #ifndef SIFT_AGG_SCOPE_FFI_H
 #define SIFT_AGG_SCOPE_FFI_H
-
 #include "postgres.h"
 #include "nodes/pathnodes.h"
 #include "nodes/pg_list.h"
@@ -15,9 +14,7 @@
 #include "optimizer/optimizer.h"
 #include "catalog/pg_type_d.h"
 #include "commands/explain.h"
-
 #define SCOPE_LOOKUP_MAX_KEYS		8
-
 typedef struct ScopeLookupKey
 {
 	uint8		kind;
@@ -29,7 +26,6 @@ typedef struct ScopeLookupKey
 	Oid			opno;
 	const EquivalenceClass *ec;
 } ScopeLookupKey;
-
 typedef struct ScopeLookupJoin
 {
 	bool		left;
@@ -38,7 +34,6 @@ typedef struct ScopeLookupJoin
 	int			nout;
 	List	   *out_exprs;
 } ScopeLookupJoin;
-
 typedef struct ScopeLookupGroup
 {
 	Expr	   *expr;
@@ -49,7 +44,6 @@ typedef struct ScopeLookupGroup
 	bool		is_key;
 	bool		has_map_key;
 } ScopeLookupGroup;
-
 typedef struct ScopeLookupRel
 {
 	RelOptInfo *rel;
@@ -57,15 +51,12 @@ typedef struct ScopeLookupRel
 	int			nkeys;
 	ScopeLookupKey keys[SCOPE_LOOKUP_MAX_KEYS];
 } ScopeLookupRel;
-
 struct SiftScopeOps;
 struct SiftScopeSemi;
 struct ScopePlan;
-
 #define SCOPE_MAX_BIN_BANDS 6
 #define SCOPE_MAX_LC_FILTERS 16
 #define SCOPE_MAX_LC_COLS 32
-
 typedef struct ScopeListCubeFilter
 {
 	uint8		str_idx;
@@ -73,7 +64,6 @@ typedef struct ScopeListCubeFilter
 	uint8		is_where;
 	int16		val_idx;
 } ScopeListCubeFilter;
-
 typedef enum ScopeDimFilterOp
 {
 	SDFLT_EQ_INT = 0,
@@ -85,7 +75,6 @@ typedef enum ScopeDimFilterOp
 	SDFLT_IS_NOT_NULL = 6,
 	SDFLT_IN_SET = 7			/* dim = ANY(set), neg: dim <> ALL(set); ival: the set's position among dim_set_exprs */
 } ScopeDimFilterOp;
-
 typedef struct ScopeDimFilter
 {
 	int			dim;
@@ -96,7 +85,6 @@ typedef struct ScopeDimFilter
 	Oid			funcid;
 	Oid			collid;
 } ScopeDimFilter;
-
 typedef struct ScopeDimGroup
 {
 	Expr	   *expr;
@@ -106,7 +94,6 @@ typedef struct ScopeDimGroup
 	int			join;
 	int			attr;
 } ScopeDimGroup;
-
 typedef struct ScopeDimJoin
 {
 	int			dim;
@@ -117,13 +104,11 @@ typedef struct ScopeDimJoin
 	List	   *out_exprs;
 	List	   *filter_exprs;
 } ScopeDimJoin;
-
 typedef struct ScopeKeyGroup
 {
 	Oid			type;
 	Oid			coll;
 } ScopeKeyGroup;
-
 typedef struct ScopeTopkDim
 {
 	bool		left;
@@ -133,7 +118,6 @@ typedef struct ScopeTopkDim
 	Oid			fk_type;
 	List	   *quals;
 } ScopeTopkDim;
-
 typedef struct ScopeSpec
 {
 	Oid			relid;
@@ -238,13 +222,11 @@ typedef struct ScopeSpec
 	ScopeListCubeFilter lc_filters[SCOPE_MAX_LC_FILTERS];
 	List	   *lc_filter_vals;		/* List of String* constants for SLC_FLT_EQ/NE */
 } ScopeSpec;
-
 typedef struct SiftScopeMemberWeight
 {
 	Datum		member;
 	uint32		count;
 } SiftScopeMemberWeight;
-
 typedef struct SiftScopeWeights
 {
 	SiftAggCol	col;
@@ -257,14 +239,11 @@ typedef struct SiftScopeWeights
 	const int64 *sorted;
 	uint32		nsorted;
 } SiftScopeWeights;
-
 #include "agg/accumulator.h"
 extern void sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs,
 							   SiftVec *const *keys, SiftVec *const *args);
 extern void sift_agg_scope_emit(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit,
 								void *arg);
-
-/* The statement of the scope planner: the relations it joins, the scope that answers them and the spec the plan carries */
 typedef struct ScopeDimRel
 {
 	RelOptInfo *rel;
@@ -275,7 +254,6 @@ typedef struct ScopeDimRel
 	bool		left;
 	bool		check_dup;
 } ScopeDimRel;
-
 typedef struct ScopePlan
 {
 	const SiftScopeOps *scope;	/* the scopes of the format the planner asks for */
@@ -356,11 +334,7 @@ typedef struct ScopePlan
 	int8		lc_col_str[SCOPE_MAX_LC_COLS];
 	int8		lc_col_val[SCOPE_MAX_LC_COLS];
 } ScopePlan;
-
-/* the equality of ec compares a member of type type as the scope keys it */
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);
-
-/* match.c: the pairs side and the scope of the relation that summarizes it */
 typedef struct SiftScopeSemi
 {
 	Relids		base;			/* input_rel->relids intersected with root->all_baserels */
@@ -368,32 +342,21 @@ typedef struct SiftScopeSemi
 	Index		folded;			/* folded semi-join RTE index, or 0 */
 	AttrNumber	folded_att;		/* > 0 when folded requires runtime subset proof M(K) subset D(folded) */
 } SiftScopeSemi;
-
-/* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own; NULL and why it is not (*why NULL: no reason of its form). once: the
- * statement counts a member once (IN, EXISTS), so a UNION ALL of the paths is their pairs too */
-
 struct ArrayType;
 struct SiftAggScanSrc;
-
-/* path.c; sift_agg_scope_parts_kept: the partitions of a scope node the steps that prune them keep as it begins, by their place (every one without steps; NULL: none) */
 extern Bitmapset *sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags);
-
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
-
-/* Checked custom_plans/custom_ps and custom_exprs spans derived purely from ScopeSpec. */
 typedef struct SiftScopeSlice
 {
 	int			at;
 	int			n;
 } SiftScopeSlice;
-
 typedef struct SiftScopeInputLayout
 {
 	SiftScopeSlice ps_dim_joins;
 	int			ps_key_rel;			/* -1 when !sp->key_rel */
 	int			ps_member_rel;		/* -1 when !sp->has_member_rel */
 	SiftScopeSlice ps_lookups;
-
 	int			expr_key;			/* -1 when !sp->key_given */
 	SiftScopeSlice expr_lo;			/* Max(sp->nperiods, 1) * sp->nlo */
 	SiftScopeSlice expr_hi;			/* Max(sp->nperiods, 1) * sp->nhi */
@@ -407,13 +370,8 @@ typedef struct SiftScopeInputLayout
 	SiftScopeSlice expr_scan_params;	/* trailing scan params when sp->scan */
 	int			n_exprs;
 } SiftScopeInputLayout;
-
-/* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
 extern void sift_agg_scope_input_layout(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out);
-
 extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-
-/* show.c: the EXPLAIN lines of a node of the scope aggregate: its relation and spec, the expression of its keys (NULL: none named), the keys of its run (-1: not run), why it ran the join (NULL: it did not) */
 typedef struct ScopeShow
 {
 	Relation	rel;
@@ -422,18 +380,11 @@ typedef struct ScopeShow
 	int64		nkeys;
 	const char *fallback;
 } ScopeShow;
-
 struct ExplainState;
 extern const char *sift_agg_scope_repair_reason(bool distinct, bool minmax, bool updated);
 extern void sift_agg_scope_show(const ScopeShow *s, PlanState *ps, List *ancestors, struct ExplainState *es);
-
-/* shape.c: why a join of more than two relations that holds a scope relation reads no scope (NULL: no reason about the scope); the reason a sub-select of the scope relation gives */
 extern const char *const sift_agg_scope_why_subselect;
-
-/* scan.c: the executor of the plans that scan the facts of the members of a key (ScopeSpec.scan), for every format */
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_scan_methods;
-
-/* union_semi_probe.c: narrow-driven semi-probe for IN (2-leg UNION) matching a sift_scope */
 typedef struct SiftScopeUnionProbe
 {
 	Oid			scope_ix;
@@ -456,16 +407,13 @@ typedef struct SiftScopeUnionProbe
 	bool		leg0_ok;
 	bool		leg1_ok;
 } SiftScopeUnionProbe;
-
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
 extern void sift_agg_union_semi_probe_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra);
-
 typedef struct SiftRsRtiSpan
 {
 	uint32		off;
 	uint32		len;
 } SiftRsRtiSpan;
-
 typedef struct SiftRsSpecialJoin
 {
 	int			jointype;
@@ -475,52 +423,20 @@ typedef struct SiftRsSpecialJoin
 	SiftRsRtiSpan min_rh;
 	SiftRsRtiSpan syn_rh;
 } SiftRsSpecialJoin;
-
 typedef struct SiftScopeRtiPool
 {
 	uint32	   *data;
 	int			len;
 	int			cap;
 } SiftScopeRtiPool;
-
-static inline SiftRsRtiSpan
-sift_scope_rti_pool_add(SiftScopeRtiPool *pool, const Bitmapset *bms)
-{
-	SiftRsRtiSpan sp = {(uint32) pool->len, 0};
-	int			r = -1;
-
-	while ((r = bms_next_member(bms, r)) >= 0)
-	{
-		if (pool->len == pool->cap)
-		{
-			pool->cap = pool->cap == 0 ? 32 : pool->cap * 2;
-			pool->data = pool->data ? repalloc_array(pool->data, uint32, pool->cap) : palloc_array(uint32, pool->cap);
-		}
-		pool->data[pool->len++] = (uint32) r;
-		sp.len++;
-	}
-	return sp;
-}
-
-static inline bool
-sift_scope_rel_has_placeholder(const PlannerInfo *root, Index relid)
-{
-	foreach_node(PlaceHolderInfo, ph, root->placeholder_list)
-		if (bms_is_member(relid, ph->ph_eval_at) || bms_is_member(relid, ph->ph_var->phrels))
-			return true;
-	return false;
-}
-
 static inline Relids
 sift_scope_base_expr_varnos(PlannerInfo *root, Node *n)
 {
 	Relids		vnos = pull_varnos(root, n);
 	Relids		base = root != NULL ? bms_intersect(vnos, root->all_baserels) : bms_copy(vnos);
-
 	bms_free(vnos);
 	return base;
 }
-
 typedef enum ScopeTimeGrain
 {
 	SCOPE_GRAIN_MONTH = 0,
@@ -529,17 +445,10 @@ typedef enum ScopeTimeGrain
 	SCOPE_GRAIN_QUARTER = 3,
 	SCOPE_GRAIN_WEEK = 4
 } ScopeTimeGrain;
-
-/* window.c */
 extern ScopeTimeGrain sift_agg_scope_expr_grain(const Node *e);
-
-/* the layout dim a plain INT/BOOL/TEXT column or a shredded ->> TEXT leaf of the facts is (-1: none), and a filter on it */
 extern int	sift_agg_scope_scalar_dim(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out);
 extern bool sift_agg_scope_add_dim_filter(ScopePlan *p, ScopeDimFilter flt);
-
-/* Whether two lists of constants, of the same types pairwise, are equal by the = of each type (by their bytes for a type with none) */
 extern bool sift_agg_scope_const_lists_equal(const List *a, const List *b);
-
 typedef struct SiftAggMarker
 {
 	int			ord;			/* the scope the marker reads (-1: none) */
@@ -552,18 +461,13 @@ typedef struct SiftAggMarker
 	int64		members;
 	int64		units_skipped;
 } SiftAggMarker;
-
 extern List *sift_agg_marker_pack(const SiftAggMarker *m);
 extern SiftAggMarker *sift_agg_marker_unpack(const List *l);
-
-/* The run: the members of the keys as a qual of spec->indexqual and the router of the scan (NULL: none; agg/scope/ffi.h sift_agg_scope_router) */
 extern void sift_agg_marker_begin(SiftAggSpec *spec, EState *estate, int eflags);
-
 struct AggPlan;
 struct SiftAggScanSrc;
 struct SiftAggStarRun;
 struct SiftScopeRouter;
-
 typedef struct SiftAggScopeRoute
 {
 	Oid			summary_oid;
@@ -582,12 +486,9 @@ typedef struct SiftAggScopeRoute
 	int64		total;
 	struct SiftAggScopeRoute *next; /* additional scope routes to intersect with this route */
 } SiftAggScopeRoute;
-
 extern double sift_agg_scope_plan_route_share(const struct AggPlan *p, double join_share);
-/* EXPLAIN (SIFT): why the last share sift_agg_scope_route_share_summary priced keeps every granule (NULL: it cuts them) */
 extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
 extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);
-
 extern bool sift_agg_scope_route_same(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b);
 extern int sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **out);
 extern bool sift_agg_defer_route_init;
@@ -595,7 +496,31 @@ extern void sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int efl
 extern void sift_agg_scope_route_bind_star(SiftAggSpec *spec, struct SiftAggScanSrc *sources, int nsources,
 										   struct SiftAggStarRun *star, Snapshot snap, MemoryContext cx);
 extern void sift_agg_scope_route_clear_star(SiftAggSpec *spec, struct SiftAggScanSrc *sources, int nsources);
-/* the router of the scan of spec: of its scope conjunct (agg/scope/ffi.h), else of its route; NULL: every granule */
 extern const struct SiftScopeRouter *sift_agg_scope_router(const SiftAggSpec *spec);
+static inline SiftRsRtiSpan
+sift_scope_rti_pool_add(SiftScopeRtiPool *pool, const Bitmapset *bms)
+{
+	SiftRsRtiSpan sp = {(uint32) pool->len, 0};
+	int			r = -1;
 
+	while ((r = bms_next_member(bms, r)) >= 0)
+	{
+		if (pool->len == pool->cap)
+		{
+			pool->cap = pool->cap == 0 ? 32 : pool->cap * 2;
+			pool->data = pool->data ? repalloc_array(pool->data, uint32, pool->cap) : palloc_array(uint32, pool->cap);
+		}
+		pool->data[pool->len++] = (uint32) r;
+		sp.len++;
+	}
+	return sp;
+}
+static inline bool
+sift_scope_rel_has_placeholder(const PlannerInfo *root, Index relid)
+{
+	foreach_node(PlaceHolderInfo, ph, root->placeholder_list)
+		if (bms_is_member(relid, ph->ph_eval_at) || bms_is_member(relid, ph->ph_var->phrels))
+			return true;
+	return false;
+}
 #endif	/* SIFT_AGG_SCOPE_FFI_H */

@@ -1,6 +1,5 @@
 #ifndef SIFT_F2_GBUF_H
 #define SIFT_F2_GBUF_H
-
 #include "postgres.h"
 #include "lib/ilist.h"
 #include "storage/relfilelocator.h"
@@ -12,7 +11,6 @@
 #include "col/granule/granule.h"
 #include "nodes/pg_list.h"
 #include "utils/hsearch.h"
-
 typedef struct SiftF2PartPin
 {
 	RelFileLocator locator;
@@ -33,7 +31,6 @@ typedef struct SiftF2PartPin
 	int			ext_holds;
 	MemoryContextCallback gone;
 	dlist_head	holds;			/* SiftF2PinSlot holders cleared if pin->cx goes before them */
-
 	SiftPart   *part;
 	SiftPartDesc desc;
 	SiftGranuleDesc *gdir;
@@ -42,7 +39,6 @@ typedef struct SiftF2PartPin
 	struct SiftF2ColMap *col_map;	/* NULL when the part has the schema of the store */
 	uint64		tid_min;
 	uint64		tid_max;
-
 	bool		dv_current;
 	BlockNumber dv_blk;
 	uint64		dv_gen;
@@ -54,8 +50,6 @@ typedef struct SiftF2PartPin
 	uint64		dv_cov_gen;
 	BlockNumber dv_cov_blk;
 	bool		dv_cov_valid;
-
-	/* What a scan reads of the part before a granule (f2_part_pin_scan.c), read when first asked for */
 	SiftVariantExcSummary *exc;
 	int			nexc;
 	bool		exc_read;
@@ -74,14 +68,12 @@ typedef struct SiftF2PartPin
 	struct SiftDaymask *daymask;	/* SEC_TIME_DAYMASK: per-granule day-presence bitset; lives in cx */
 	bool		daymask_read;
 } SiftF2PartPin;
-
 typedef struct SiftF2PinSlot
 {
 	SiftF2PartPin *pin;
 	SiftF2PartPin **slot;
 	dlist_node	node;
 } SiftF2PinSlot;
-
 static inline void
 sift_f2_pin_slot_attach(SiftF2PartPin *pin, SiftF2PinSlot *s, SiftF2PartPin **slot)
 {
@@ -95,7 +87,6 @@ sift_f2_pin_slot_attach(SiftF2PartPin *pin, SiftF2PinSlot *s, SiftF2PartPin **sl
 		dlist_init(&pin->holds);
 	dlist_push_tail(&pin->holds, &s->node);
 }
-
 static inline void
 sift_f2_pin_slot_detach(SiftF2PinSlot *s)
 {
@@ -107,7 +98,6 @@ sift_f2_pin_slot_detach(SiftF2PinSlot *s)
 	s->pin = NULL;
 	s->slot = NULL;
 }
-
 typedef struct SiftF2GranuleBuf
 {
 	struct SiftLruHold *cache_hold;
@@ -116,11 +106,9 @@ typedef struct SiftF2GranuleBuf
 	const SiftF2Store *store;
 	SiftF2PartPin *pin;
 	SiftF2PinSlot pin_slot;
-
 	uint32		granule_id;
 	uint16		nrows;
 	uint16		ncols;
-
 	char	   *rec;
 	char	  **chunk_slices;	/* per-column chunk buffers [nchunks] in cx (NULL when monolithic or lazy) */
 	uint32		nchunks;
@@ -135,7 +123,6 @@ typedef struct SiftF2GranuleBuf
 	bool		is_single_xact;
 	bool		is_all_frozen;
 	bool		maint_io;		/* true for ANALYZE / maintenance scans: skip SHM block-cache insertion */
-
 	uint16		point_reads;	/* the cells read alone from a granule of the point cache (sift_f2_gbuf_cell) */
 	bool	   *col_decoded;
 	int64	  **col_i;
@@ -143,12 +130,8 @@ typedef struct SiftF2GranuleBuf
 	SiftStrCell **col_s;
 	uint8	  **col_tag;
 	bool	  **col_isnull;
-
-	/* What the host lays over a column as it is decoded: for a table the column deltas its scan's snapshot sees on this granule; NULL for none (one branch in the decode) */
 	void		(*patch) (struct SiftF2GranuleBuf *gb, int phys);
 	const void *patch_arg;
-
-	/* A granule of the point cache (sift_f2_gbuf_load_lazy): only the chunks asked for are read */
 	SiftLazyGranule *lazy;		/* NULL: rec holds every chunk */
 	bool		tids_sorted;	/* the addresses do not descend, set where they are read */
 	uint16	   *tid_ht;			/* when they do: the rows by address, plus one (open addressing), made at the first lookup */
@@ -161,38 +144,23 @@ typedef struct SiftF2GranuleBuf
 	bool		on_xact_list;
 	int			ext_holds;
 } SiftF2GranuleBuf;
-
-/* The part of the descriptor opened once (cached under sift.backend_cache_kb) and given back; the pin of a granule is held until it is released */
 extern SiftF2PartPin *sift_f2_pin_open(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id);
-
 extern const SiftDv *sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin);
 extern const SiftDvGran *sift_f2_pin_dv_granule(Relation rel, SiftF2PartPin *pin, uint32 g);
 extern const SiftTidIndexEntry *sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin);
-
 extern void sift_f2_pin_release(SiftF2PartPin *pin);
-
-/*
- * A reference a scan, a fetch or a slot keeps across the calls of its executor node, a resource of the current owner (as the buffer pins of a heap scan
- * are): a (sub)transaction that aborts deletes the memory of its nodes without ending them, and its owner gives the reference back. hold takes over a
- * reference the caller has, hold_ref takes a new one (the owner has room for it before the count moves), unhold releases it, disown gives it back to the caller unreleased.
- */
 extern SiftF2PartPin *sift_f2_pin_hold(SiftF2PartPin *pin);
 extern void sift_f2_pin_unhold(SiftF2PartPin *pin);
 extern SiftF2GranuleBuf *sift_f2_gbuf_hold(SiftF2GranuleBuf *gb);
 extern SiftF2GranuleBuf *sift_f2_gbuf_hold_ref(SiftF2GranuleBuf *gb);
 extern void sift_f2_gbuf_unhold(SiftF2GranuleBuf *gb);
-
 extern SiftF2GranuleBuf *sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
-/* Header + SEC_VERS only; caller loads individual chunks on demand with sift_f2_gbuf_ensure_chunks. */
 extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
-
 /*
  * The granule of the point cache: the header and the chunk table only, then _tid; the other chunks are read when a row asks for a column of them, so a lookup
  * of one row reads the blocks of the columns it returns, not those of the granule. parent holds the buffer (the cache's context, or one of the statement).
  */
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
-
-/* The row at an address, if it is in the manifest read now: its granule (a reference the caller gives back with sift_f2_gbuf_unref), the row in it and its partition */
 typedef struct SiftF2Loc
 {
 	SiftPartitionEntry entry;
@@ -200,35 +168,13 @@ typedef struct SiftF2Loc
 	uint16		row;
 	uint64		captured_version;	/* only during the check of a protected candidate */
 } SiftF2Loc;
-
 typedef void (*SiftF2RowCheck) (Relation rel, uint64 tid, const SiftF2Loc *loc, void *arg);
-
-/*
- * A row that has the address (with live_only, one whose deletion the snapshot of xc does not see; xc NULL: one that is not dead), for the caller to take or leave: of the rows of one address the heap gave to rows in turn, the first that accept takes.
- * remap looks further, in the same manifest version, when no part holds the address; it may find a row it names without loading it (loc->gb NULL).
- */
 typedef bool (*SiftF2RowAccept) (const SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, int row, void *arg);
 struct SiftPlanSnapshot;
 typedef bool (*SiftF2LocateRemap) (const struct SiftPlanSnapshot *view, const SiftStructRead *read, uint64 tid, SiftF2Loc *loc, void *arg);
-
-/* The row of the address in a part of an index that the column delta chain has not moved on to another address; a table has no such rows, and finds the first (col/f2/col_delta/srv.c) */
-
-/*
- * Calls cb for every granule that may hold an address of [tid_lo, tid_hi], with the partition of its part; cb returns true to stop. The parts are found by the envelope of the
- * addresses in their descriptors (SiftPartDesc.tid_min, tid_max): the ones that cannot hold an address are not opened, and a lookup of one address on parts that do not overlap
- * is O(log parts). Of an opened part the granules are told by the TID index of the part and its bloom.
- */
 typedef bool (*SiftF2GranuleVisit) (SiftF2GranuleBuf *gb, const SiftPartitionEntry *entry, const SiftPartTailView *tail, void *arg);
-
 typedef SiftF2GranuleBuf *(*SiftF2GranuleLoader) (Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
-
-/* The manifest as of now with the slabs written out as parts: valid until mcxt is reset */
 struct SiftPlanSnapshot;
-
-/* Registers the invalidator once (sift_f2_invalidator_register): it calls f2_gbuf_invalidate_pins and f2_locate_invalidate for the relations the hash value names (0: every one) */
 extern void f2_gbuf_register_invalidation(void);
-
-/* Retires a cached pin out of the cache budget as uncached when in-place growth exceeds the cache budget. */
 extern void sift_f2_pin_uncache(SiftF2PartPin *pin);
-
 #endif	/* SIFT_F2_GBUF_H */

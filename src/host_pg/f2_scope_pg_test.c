@@ -82,7 +82,7 @@ f2s_test_lock_sue(Oid oid)
 	LockRelationOid(oid, ShareUpdateExclusiveLock);
 }
 
-#include "host_pg/typed_leaves.h"
+#include "host_pg/ffi_pg.h"
 SiftStatus sift_pg_scope_test_pg_nargs(void *p_0, uint64 *u_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		FunctionCallInfo fcinfo = (FunctionCallInfo) p_0;

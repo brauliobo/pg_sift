@@ -17,7 +17,7 @@
 #include <unistd.h>
 #include "../../src/bm25/bitmap/bitmap.h"
 #include "../../src/core/cmp.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 
 #ifndef SIFT_GROUP_SHIFT
 #define SIFT_GROUP_SHIFT 8

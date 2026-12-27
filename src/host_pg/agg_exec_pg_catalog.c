@@ -1,5 +1,12 @@
 #include "postgres.h"
-#include "host_pg/agg_exec_pg_ile.h"
+#include "host_pg/agg_exec_pg_group.h"
+
+static inline bool
+sift_agg_guc_independent_in_type(Oid t)
+{
+	return sift_agg_guc_independent_io_type(t) || t == FLOAT4OID || t == FLOAT8OID;
+}
+
 static bool
 ile_family_of_user(Oid opf)
 {

@@ -9,9 +9,9 @@
 #include "lib/stringinfo.h"
 
 #include "col/ffi.h"
-#include "col/fsst.h"
+#include "col/col.h"
 #include "col/granule/filter.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "fixture.h"
 
 enum

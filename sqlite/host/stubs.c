@@ -7,7 +7,7 @@
 
 #include "bm25/analyze/analyze.h"
 #include "bm25/eval/int.h"
-#include "bm25/wbuf.h"
+#include "bm25/runs.h"
 #include "bm25/segment/segment.h"
 
 /* ---------- the heap (core/host.h): the embedded hosts leave it to the system ---------- */

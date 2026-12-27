@@ -1,11 +1,6 @@
-/*
- * build_int.h - what build.c and build_runs.c share: the build state, the phases, the test hooks' macros and the functions that cross.
- */
 #ifndef SIFT_BM25_BUILD_INT_H
 #define SIFT_BM25_BUILD_INT_H
-
 #include "postgres.h"
-
 #include "access/heapam.h"
 #include "access/parallel.h"
 #include "access/tableam.h"
@@ -23,16 +18,13 @@
 #include "utils/guc.h"
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
-
 #include "bm25/ffi.h"
 #include "core/scan_types.h"
-#include "core/spool.h"
+#include "core/sift.h"
 #include "storage/condition_variable.h"
 #include "table/ffi.h"
 #include "core/visibility/visibility.h"
-
 #define UNIQUE_PARTITIONS 8
-
 typedef struct PageDoc
 {
 	ItemPointerData tid;
@@ -43,7 +35,6 @@ typedef struct PageDoc
 	int64		attrs[SIFT_ATTR_MAXCOLS];
 	uint8		nulls;
 } PageDoc;
-
 typedef struct BuildState
 {
 	Relation	index;
@@ -66,18 +57,15 @@ typedef struct BuildState
 	Size		page_text;		/* bytes of text of a heap page held before they are analyzed (see page_text_max) */
 	SiftWriteTarget *wt;
 	SiftScoreRef ref;
-	/* docs of the current heap page, sorted by offset before analysis */
 	BlockNumber page;
 	PageDoc    *docs;
 	int			ndocs;
 	int			maxdocs;
 	char	   *text;
 	Size		text_len;
-	/* forced segment boundaries (build_segments) */
 	BlockNumber *bounds;
 	int			nbounds;
 	int			nextbound;
-	/* runs of the current segment */
 	SiftRun   **runs;
 	int			nruns;
 	int			maxruns;
@@ -89,13 +77,11 @@ typedef struct BuildState
 	char		analyzer_config[SIFT_TSCONFIG_BYTES];	/* the stemmer's text search configuration, for the metapage */
 	bool		positions;
 	bool		f21;			/* Format 2.1 64-bit BM25 snapshot captured at CREATE INDEX */
-	/* The parallel participants share the runs and the merge plan. */
 	struct SiftBuildShared *shared;
 	ParallelContext *pcxt;
 	RunHome		home;
 	uint64		write_docs;
 	uint64		write_blocks;
-	/* progress (pg_stat_progress_create_index): the phase, docs reported, scan done, docs of the segments written */
 	int			phase;
 	double		reported;
 	bool		scanned;
@@ -103,15 +89,7 @@ typedef struct BuildState
 	Size		scan_bytes;
 	uint64		spills;
 } BuildState;
-
-/*
- * Every participant scans its share of a parallel heap scan (ascending keys,
- * interleaved with the others') into sorted runs. The runs are shared in DSM
- * or a fileset. The leader writes documents while the participants encode terms.
- */
 #define SCAN_OF(shared)	((ParallelTableScanDesc) ((char *) (shared) + BUFFERALIGN(sizeof(SiftBuildShared))))
-
-/* The segment of a group of runs, written in ranges of its terms: the plan the leader publishes and the ranges the participants take */
 typedef struct SiftBuildRanges
 {
 	ConditionVariable cv;
@@ -153,7 +131,6 @@ typedef struct SiftBuildRanges
 #endif
 	}			range[MAX_RANGES];
 } SiftBuildRanges;
-
 typedef struct SiftBuildShared
 {
 	SiftParCommon common;
@@ -181,30 +158,22 @@ typedef struct SiftBuildShared
 	int			peak_kb;			/* the most memory a participant allocated (SIFT_TESTING) */
 	bool		f21;				/* Format 2.1 64-bit BM25 enabled for this build/merge */
 	SiftBuildRanges ranges;
-	/* the parallel table scan descriptor follows */
 } SiftBuildShared;
-
 typedef struct SiftBuildPart
 {
 	int			nruns;
 	SiftSpoolRef runs;
 } SiftBuildPart;
-
-/* Ranges are cut from volumes of this many bytes up, as many as four to a participant, so that one that is slower does not hold the others */
 #define RANGE_QUEUE_BYTES (8 * 1024)
-
-/* Subphases of the build, named by sift_ambuildphasename */
 #define PHASE_SCAN		2
 #define PHASE_SPILL		3
 #define PHASE_MERGE		4
 #define PHASE_WRITE		5
-
 #ifdef SIFT_TESTING
 extern void mem_watch(MemoryContext cxt);
 struct SiftMemTracker;
 extern void mem_watch_tracker(struct SiftMemTracker *tracker);
 #define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
-
 static inline bool
 sift_test_merge_participant(void)
 {
@@ -213,10 +182,6 @@ sift_test_merge_participant(void)
 #else
 #define TEST_PHASE_GATE(phase)	((void) 0)
 #endif
-
-/* build_ranges.c */
 extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
-
 extern void spill(BuildState *bs);
-
 #endif

@@ -26,6 +26,7 @@
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
 #include "utils/wait_event.h"
+#include "agg/ext.h"
 #include "agg/hybrid/hybrid.h"
 #include "bm25/build/int.h"
 #include "bm25/ffi.h"
@@ -37,9 +38,10 @@
 #include "core/ffi.h"
 #include "core/limits.h"
 #include "core/maint/maint.h"
-#include "core/quarantine/ffi.h"
 #include "core/test_phase.h"
 #include "core/store/ops.h"
+
+
 
 int sift_docdir_min_sb = 128;
 #ifdef SIFT_TESTING

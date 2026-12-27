@@ -22,7 +22,6 @@
 #include "agg/exec/int.h"
 #include "agg/gen/gen.h"
 #include "agg/group/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/par/par.h"
 #include "agg/plan/ffi.h"
 #include "agg/two/ffi.h"
@@ -31,6 +30,22 @@
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "host_pg/agg_exec_pg_group.h"
+
+static inline uint32
+sift_spill_part_of(uint64 hash, uint32 nparts)
+{
+	return (uint32) (hash >> 32) & (nparts - 1);
+}
+
+
+static inline uint32
+sift_spill_level_part(uint64 hash, uint32 level, uint32 nparts)
+{
+	const uint64 mixed = level == 0 ? hash : sift_fmix64(hash + (uint64) level * SIFT_FIB64);
+
+	return sift_spill_part_of(mixed, nparts);
+}
+
 static uint64
 th_keys_hash(const R3TwoHash *h, ExprState **keys, FmgrInfo *fns, Datum *out, bool *isnull)
 {

@@ -1,7 +1,7 @@
 #include "postgres.h"
 
-#include "core/memtrack.h"
-#include "core/spool.h"
+#include "core/cachebudget.h"
+#include "core/sift.h"
 #include "core/ffi.h"
 #include "test/common/check.h"
 

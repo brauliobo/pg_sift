@@ -21,7 +21,6 @@
 #include "agg/exec/int.h"
 #include "agg/gen/gen.h"
 #include "agg/group/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/par/par.h"
 #include "agg/plan/ffi.h"
 #include "agg/two/ffi.h"
@@ -30,6 +29,111 @@
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "host_pg/agg_exec_pg_group.h"
+
+static inline const char *
+sift_tslot_bytes(const SiftTextSlot *s, uint32 *len)
+{
+	*len = (uint32) s->v1;
+	return (s->pad & SIFT_TSLOT_INLINE) ? (const char *) &s->v0 : (const char *) (uintptr_t) s->v0;
+}
+
+static inline int
+sift_tslot_cmp(SiftTextCmpFn fn, void *arg, const char *a, uint32 alen, const char *b, uint32 blen)
+{
+	int			c;
+
+	if (fn != NULL)
+		return fn(arg, a, alen, b, blen);
+	c = memcmp(a, b, Min(alen, blen));
+	return c != 0 ? c : (alen < blen ? -1 : alen > blen);
+}
+
+static inline void
+sift_tslot_set(SiftTextArena *ar, SiftTextSlot *s, const char *p, uint32 len)
+{
+	const Size	room = (Size) s->pad >> 8;
+	char	   *dst;
+
+	if (len <= SIFT_TSLOT_INLINE_MAX)
+	{
+		if (room > 0)
+			sift_tarena_resize(ar, (void *) (uintptr_t) s->v0, room, 0);
+		s->v0 = 0;
+		dst = (char *) &s->v0;
+		s->pad = SIFT_TSLOT_INLINE;
+	}
+	else
+	{
+		dst = room >= len ? (char *) (uintptr_t) s->v0 :
+			sift_tarena_resize(ar, room != 0 ? (void *) (uintptr_t) s->v0 : NULL, room, len);
+		s->v0 = (uintptr_t) dst;
+		s->pad = (int64) Max(room, len) << 8;
+	}
+	memcpy(dst, p, len);
+	s->v1 = len;
+}
+
+
+static inline bool
+acc_wide_fits_i128(const AggAcc *a)
+{
+	return a->aux == (a->v1 >> 63);
+}
+
+static inline void
+sift_tslot_offer(SiftTextArena *ar, SiftTextSlot *s, bool is_min, const char *p, uint32 len, SiftTextCmpFn fn, void *arg)
+{
+	if (s->n > 0)
+	{
+		uint32		wlen;
+		const char *w = sift_tslot_bytes(s, &wlen);
+		const int	c = sift_tslot_cmp(fn, arg, p, len, w, wlen);
+
+		if (is_min ? c >= 0 : c <= 0)
+		{
+			s->n++;
+			return;
+		}
+	}
+	sift_tslot_set(ar, s, p, len);
+	s->n++;
+}
+
+static inline bool
+acc_is_nan(const SiftAggCall *a, const AggAcc *acc)
+{
+	return acc->aux != 0 && (a->kind != SAGG_MIN || acc->n == 0);
+}
+
+static inline SiftParCoord *
+sift_agg_par_coord(SiftAggParDsmHdr *h)
+{
+	return (SiftParCoord *) ((char *) h + h->coord_off);
+}
+
+static inline SiftMorselQueue *
+sift_agg_par_morsels(SiftAggParDsmHdr *h)
+{
+	return (SiftMorselQueue *) ((char *) h + h->morsel_off);
+}
+
+static inline pg_atomic_uint64 *
+sift_agg_par_dist_total(SiftAggParDsmHdr *h, uint32 s)
+{
+	return &((SiftAggParDistTotal *) ((char *) h + h->dist_off))[s].v;
+}
+
+static inline bool
+sift_par_budget_reset(SiftParMemBudget *b)
+{
+	if (pg_atomic_read_u32(&b->active_workers) != 0 || b->generation == UINT32_MAX)
+		return false;
+	b->generation++;
+	b->claimed = 0;
+	b->peak_reserved = pg_atomic_read_u64(&b->reserved_bytes);
+	return true;
+}
+
 
 struct SiftSpillSet
 {

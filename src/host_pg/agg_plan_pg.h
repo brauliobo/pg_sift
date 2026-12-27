@@ -1,14 +1,10 @@
-/* PostgreSQL planner host functions. */
 #ifndef SIFT_HOST_PG_AGG_PLAN_PG_H
 #define SIFT_HOST_PG_AGG_PLAN_PG_H
-
 #include "host_pg/ffi_pg.h"
 #include "agg/ffi.h"
-
 #ifndef SIFT_U64_PTR
 #define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))
 #endif
-
 typedef struct SiftApArgs
 {
 	void	   *p[8];
@@ -16,25 +12,20 @@ typedef struct SiftApArgs
 	int64		i[4];
 	double		d[6];
 } SiftApArgs;
-
 static inline uint64
 ap_f64_u64(double v)
 {
 	uint64		u = 0;
-
 	memcpy(&u, &v, sizeof(u));
 	return u;
 }
-
 static inline double
 ap_u64_f64(uint64 u)
 {
 	double		v = 0.0;
-
 	memcpy(&v, &u, sizeof(v));
 	return v;
 }
-
 typedef struct S1Io
 {
 	uint64		a[6];
@@ -42,7 +33,6 @@ typedef struct S1Io
 	double		f[4];
 	uint64		out[4];
 } S1Io;
-
 extern SiftStatus sift_rs_s1_call(uint32 entry, S1Io *io, SiftErrBuf *err);
 typedef struct ApPlannerSettings
 {
@@ -193,12 +183,10 @@ extern uint64 sift_ap_agg_path(const CustomPath *p);
 extern uint64 sift_ap_method_flags(const CustomScan *p);
 extern uint64 sift_ap_scan_order(const CustomScan *p);
 extern uint64 sift_ap_struct_size(uint64 id);
-
 extern void sift_ap_set_explain_refusals(bool value);
 extern void sift_ap_set_hashjoin(bool value);
 extern void sift_ap_count_specs(void);
 extern void sift_ap_count_legs(void);
-
 #define AP_PG_CALL(name, params, ...) \
 	SiftStatus name params \
  { \
@@ -207,7 +195,6 @@ extern void sift_ap_count_legs(void);
   SIFT_HOST_CATCH(); \
   return st; \
  }
-
 extern SiftStatus sift_ap_pgstat_count_index_scan(Relation rel, SiftErrBuf *err);
 extern SiftStatus sift_ap_index_beginscan(Relation hp, Relation ix, Snapshot snap, int nkeys, IndexScanDesc *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_table_beginscan(Relation hp, Snapshot snap, int nkeys, ScanKey keys, TableScanDesc *out, SiftErrBuf *err);
@@ -976,5 +963,4 @@ typedef struct ApProcNode
 } ApProcNode;
 extern SiftStatus sift_ap_proc_node(void *state, ApProcNode *out, SiftErrBuf *err);
 #include "host_pg/agg_plan_pg_calls.h"
-
 #endif							/* SIFT_HOST_PG_AGG_PLAN_PG_H */

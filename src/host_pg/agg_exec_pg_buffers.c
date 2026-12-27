@@ -21,7 +21,6 @@
 #include "agg/exec/int.h"
 #include "agg/gen/gen.h"
 #include "agg/group/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/par/par.h"
 #include "agg/plan/ffi.h"
 #include "agg/two/ffi.h"
@@ -30,6 +29,61 @@
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "host_pg/agg_exec_pg_group.h"
+
+static inline void
+sift_fused_drain(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
+{
+	SiftFusedIter it;
+	uint32		gid;
+	uint64		val;
+	uint64		mask;
+
+	sift_fused_iter_init(f, &it, true);
+	while (sift_fused_iter_next(f, &it, &gid, &val, &mask))
+		fn(arg, gid, val, mask);
+	sift_fused_free(f);
+}
+
+static inline void
+sift_hbytes_init(SiftHugeBytes *b, MemoryContext cx)
+{
+	memset(b, 0, sizeof(*b));
+	b->cx = cx;
+}
+
+static inline void
+sift_hbytes_free(SiftHugeBytes *b)
+{
+	if (b->buf != NULL)
+		pfree(b->buf);
+	memset(b, 0, sizeof(*b));
+}
+
+static inline void
+sift_hbytes_put(SiftHugeBytes *b, const void *p, Size n)
+{
+	if (n > 0)
+		memcpy(sift_hbytes_room(b, n), p, n);
+	b->len += n;
+}
+
+static inline void
+sift_hbytes_align(SiftHugeBytes *b)
+{
+	const Size	pad = MAXALIGN(b->len) - b->len;
+
+	if (pad > 0)
+		memset(sift_hbytes_room(b, pad), 0, pad);
+	b->len += pad;
+}
+
+static inline void
+sift_hbytes_put1(SiftHugeBytes *b, uint8 c)
+{
+	*sift_hbytes_room(b, 1) = c;
+	b->len++;
+}
+
 extern SiftStatus sift_pg_put_datum_byref(int64 num0, void *ptr0, uint64 value0, SiftErrBuf *err);
 SiftStatus
 sift_pg_put_datum_byref(int64 num0, void *ptr0, uint64 value0, SiftErrBuf *err)

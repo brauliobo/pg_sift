@@ -197,6 +197,7 @@ SIFT_GEN := $(if $(SIFT_OUT),$(SIFT_OUT)/gen,$(SRC))
 $(SIFT_GEN)/core/build_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_BUILD_ID "$(SIFT_BUILD_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 $(SIFT_OBJ)$(SRC)/host_pg/core_entry_pg.o: $(SIFT_GEN)/core/build_id.h $(SIFT_GEN)/core/code_id.h
+$(SIFT_OBJ)$(SRC)/host_pg/%.o: override CFLAGS += -Wno-missing-prototypes
 # The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (host_pg/core_entry_pg.c); rewritten only when it changes, so that only core_entry_pg.o is rebuilt then.
 SIFT_CODE_ID = $(shell $(SIFT_SRCDIR)/scripts/build/code-id.sh $(SIFT_SRCDIR) '$(filter -DSIFT_%,$(CPPFLAGS))')
 $(SIFT_GEN)/core/code_id.h: FORCE

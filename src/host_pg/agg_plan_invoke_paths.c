@@ -2,6 +2,14 @@
 #include "agg/ffi.h"
 #include "agg/qual/ffi.h"
 #include "host_pg/agg_plan_pg.h"
+
+static inline void
+sift_bytes_init(SiftBytes *b, MemoryContext cx)
+{
+	memset(b, 0, sizeof(*b));
+	b->cx = cx;
+}
+
 extern void sift_rs_pl_rest_ds_add_var(AggPlan *p, Expr *e);
 extern bool sift_rs_pl_rest_ds_has_var(const AggPlan *p, const Expr *e);
 static SiftAggInput ap_input(const AggPlan *plan) {

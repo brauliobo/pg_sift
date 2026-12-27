@@ -13,7 +13,7 @@
 
 #include <pthread.h>
 
-#include "bm25/parallel.h"
+#include "bm25/runs.h"
 
 #define PAR_MAX		16
 #define PAR_MIN_POSTINGS	100000

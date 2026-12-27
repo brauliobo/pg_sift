@@ -37,7 +37,6 @@
 #include "agg/fuse/ffi.h"
 #include "agg/group/ffi.h"
 #include "agg/join/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/gen/gen.h"
 #include "agg/plan/ffi.h"
 #include "agg/qual/ffi.h"
@@ -50,7 +49,7 @@
 #include "col/hll.h"
 #include "core/maint/pacer.h"
 #include "core/shm/ffi.h"
-#include "host_pg/plan_bridge.h"
+#include "host_pg/agg_exec_pg_group.h"
 typedef struct ExprRewrite
 {
 	uint32 mode;

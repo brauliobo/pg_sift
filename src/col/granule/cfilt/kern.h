@@ -16,9 +16,7 @@
  */
 #ifndef SIFT_CFILT_KERN_H
 #define SIFT_CFILT_KERN_H
-
 #include "core/host.h"
-
 typedef enum SiftCfResult
 {
 	SIFT_CF_FALSE,				/* no value passes: out is not written */
@@ -26,7 +24,6 @@ typedef enum SiftCfResult
 	SIFT_CF_BITS,				/* out holds them */
 	SIFT_CF_UNSUPPORTED
 } SiftCfResult;
-
 typedef enum SiftCfKind
 {
 	SIFT_CFT_NONE,				/* no value passes */
@@ -37,7 +34,6 @@ typedef enum SiftCfKind
 	SIFT_CFT_NSET,
 	SIFT_CFT_MEMBER				/* v is a code of 0 .. nmember - 1 whose bit is set in member (the codes of a dictionary that a predicate chose) */
 } SiftCfKind;
-
 typedef struct SiftCfTest
 {
 	SiftCfKind	kind;
@@ -48,15 +44,12 @@ typedef struct SiftCfTest
 	const uint64 *member;
 	uint32		nmember;
 } SiftCfTest;
-
-/* The least and the greatest value of a chunk, when the writer kept them: the test is answered from them where they allow */
 typedef struct SiftCfBounds
 {
 	bool		known;
 	int64		vmin;
 	int64		vmax;
 } SiftCfBounds;
-
 typedef struct SiftCfFor
 {
 	int64		base;
@@ -66,7 +59,6 @@ typedef struct SiftCfFor
 	SiftCfBounds range;
 	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfFor;
-
 typedef struct SiftCfDict
 {
 	uint32		dict_n;
@@ -76,7 +68,6 @@ typedef struct SiftCfDict
 	const uint64 *match;		/* a bit for each code of 0 .. dict_n - 1 that passes: ceil(dict_n / 64) words */
 	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfDict;
-
 /* The delta of the codec: the value each block of 1024 starts from (first, then check[b - 1] for block b, 8 bytes each), the differences minus `step` in the vertical layout */
 typedef struct SiftCfDeltaVert
 {
@@ -89,11 +80,9 @@ typedef struct SiftCfDeltaVert
 	SiftCfBounds range;
 	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
 } SiftCfDeltaVert;
-
 extern SiftCfResult sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_dict(const SiftCfDict *c, uint64 *out);
-
 #ifdef SIFT_TESTING
 typedef enum SiftCfiltStatId
 {
@@ -108,9 +97,7 @@ typedef enum SiftCfiltStatId
 	SIFT_CFSTAT_SIMD_VERT_BM,
 	SIFT_CFSTAT_COUNT
 } SiftCfiltStatId;
-
 typedef void (*SiftCfiltStatHook) (SiftCfiltStatId id, uint64 delta);
-
 extern void sift_cfilt_stat_add(SiftCfiltStatId id, uint64 delta);
 extern void sift_cfilt_stat_set_hook(SiftCfiltStatHook hook);
 extern void sift_cfilt_stat_read_local(uint64 out[SIFT_CFSTAT_COUNT], bool reset);
@@ -124,5 +111,4 @@ extern void sift_cfilt_stat_framed_end(void);
 #define SIFT_CFSTAT_FRAMED_BEGIN()	((void) 0)
 #define SIFT_CFSTAT_FRAMED_END()	((void) 0)
 #endif
-
 #endif							/* SIFT_CFILT_KERN_H */

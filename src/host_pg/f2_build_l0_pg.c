@@ -1,8 +1,53 @@
-#include "host_pg/f2_build_l0_pg/internal.h"
+#include "host_pg/f2_root_pg.h"
 #include "utils/timestamp.h"
 #include "datatype/timestamp.h"
 #include "utils/wait_event.h"
 #include "storage/proc.h"
+
+static inline uint32
+sift_l0_shard_of(int procno, uint32 nshards)
+{
+	return (uint32) procno & (nshards - 1);
+}
+
+static inline void
+sift_f2_progress_row(SiftF2RowTicker *t)
+{
+	if (++t->pending >= Min(sift_f2_granule_rows(), SIFT_PROGRESS_UNITS))
+		sift_f2_progress_rows_flush(t);
+}
+
+static inline Size
+sift_alloc_grow(Size cap, Size need, const char *what)
+{
+	if (need > MaxAllocSize)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+						errmsg("%s needs %zu kB, more than one allocation holds (%zu kB)", what, (size_t) (need / 1024), (size_t) (MaxAllocSize / 1024)),
+						errhint("Use shorter or fewer key and value columns.")));
+	return Min(Max(need, cap > MaxAllocSize / 2 ? MaxAllocSize : cap * 2), MaxAllocSize);
+}
+
+static inline bool
+sift_comb_queue_hot(SiftCombQueue *q)
+{
+	return pg_atomic_read_u32(&q->contend_streak) >= SIFT_COMB_HOT_STREAK || pg_atomic_read_u32(&q->hot_epoch) > 0;
+}
+
+static inline void
+sift_comb_queue_cool(SiftCombQueue *q)
+{
+	uint32		epoch = pg_atomic_read_u32(&q->hot_epoch);
+
+	if (pg_atomic_read_u32(&q->contend_streak) < SIFT_COMB_HOT_STREAK && epoch > 0)
+		pg_atomic_write_u32(&q->hot_epoch, epoch - 1);
+}
+
+static inline bool
+sift_f2_build_needs_unique_sort(const SiftF2Build *bs)
+{
+	return bs->index->rd_index->indisunique && !sift_f2_unique_order_matches(bs->index, bs->f);
+}
+
 
 PGDLLEXPORT void sift_f2_build_worker(dsm_segment *seg, shm_toc *toc);
 PGDLLEXPORT void sift_f2_validate_worker(dsm_segment *seg, shm_toc *toc);

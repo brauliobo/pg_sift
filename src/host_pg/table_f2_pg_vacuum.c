@@ -42,15 +42,22 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/store/store.h"
 #include "col/granule/filter.h"
-#include "col/shred/ffi.h"
+#include "col/pg.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
-#include "core/page_io.h"
+#include "core/page.h"
 #include "core/shm/ffi.h"
 #include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/ffi.h"
+
+static inline SiftTblF2Extra *
+sift_tbl_extra(const SiftF2Store *store)
+{
+	return (SiftTblF2Extra *) store->host_data;
+}
+
 #define F2_LEAF(ret, name, params) extern ret name params; ret name params
 
 typedef struct SiftF2PgIo {

@@ -28,8 +28,8 @@
 #include "col/ffi.h"
 #include "core/ffi.h"
 #include "core/shm/budget.h"
-#include "host_pg/plan_bridge.h"
-#include "host_pg/typed_leaves.h"
+#include "host_pg/agg_exec_pg_group.h"
+#include "host_pg/ffi_pg.h"
 uint64 sift_pg_plan_read_datum_get_bool(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	const Const *c = p0;

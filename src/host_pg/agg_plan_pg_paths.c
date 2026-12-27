@@ -28,7 +28,30 @@
 #include "agg/qual/ffi.h"
 #include "agg/star/ffi.h"
 #include "host_pg/agg_plan_pg.h"
-#include "host_pg/plan_bridge.h"
+#include "host_pg/agg_exec_pg_group.h"
+
+static inline bool
+sift_agg_join_keeps_side(JoinType jt, bool outer)
+{
+	return outer ? jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI : jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI;
+}
+
+
+static inline bool
+sift_agg_join_hash_outer_first(const HashPath *h)
+{
+	const JoinType jt = h->jpath.jointype;
+
+	return !sift_agg_join_keeps_side(jt, false) && !h->jpath.path.parallel_aware &&
+		(sift_agg_join_keeps_side(jt, true) || h->jpath.outerjoinpath->startup_cost < h->jpath.innerjoinpath->total_cost);
+}
+
+static inline bool
+sift_agg_join_merge_sorts_outer(const MergePath *m)
+{
+	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
+}
+
 
 #ifdef SIFT_TESTING
 #include "tcop/tcopprot.h"

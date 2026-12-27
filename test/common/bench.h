@@ -7,7 +7,7 @@
 
 #include <time.h>
 
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 
 #include "check.h"
 

@@ -38,15 +38,22 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/store/store.h"
 #include "col/granule/filter.h"
-#include "col/shred/ffi.h"
+#include "col/pg.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
-#include "core/page_io.h"
+#include "core/page.h"
 #include "core/shm/ffi.h"
 #include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/ffi.h"
+
+static inline uint64
+sift_tbl_tid_pack(const ItemPointerData *tid)
+{
+	return ((uint64) ItemPointerGetBlockNumber(tid) << 16) | ItemPointerGetOffsetNumber(tid);
+}
+
 #ifdef SIFT_TESTING
 extern SiftStatus sift_rs_test_vm_lease_fill(int n, int *out, SiftErrBuf *err);
 extern SiftStatus sift_rs_test_locate_ref(Oid oid, uint64 tid, bool *found, SiftErrBuf *err);

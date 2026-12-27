@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "host_pg/agg_exec_pg_ile.h"
+#include "host_pg/agg_exec_pg_group.h"
 
 extern SiftStatus sift_ile_jsonpath(uint64 arg0, uint64 arg1, JsonPathItem *arg2, JsonPathItem *arg3,
 									uint64 *out, SiftErrBuf *err);

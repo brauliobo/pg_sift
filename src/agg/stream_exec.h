@@ -1,26 +1,7 @@
-/*
- * agg/stream_exec.h - GROUP BY and Top-N over input that is already in the order of the keys, in the memory of one group: when the
- * keys of a GROUP BY (or of an ORDER BY .. LIMIT) are a prefix of the sort key of the parts, the batches of the parts come in key
- * order, equal keys are adjacent, and a group is finished, and emitted, as soon as the key changes: no hash table, no spill.
- *
- * Input: one source per part that overlaps the others in the key range (usually 1 to 4), each a function giving its next batch of up
- * to SIFT_VEC_LEN rows in key order. The sources are merged by their next row; with one source the merge costs nothing. A key consists of
- * columns of int4 or int8 (SVEC_I32, SVEC_I64, dense vectors of the batch's rows) with NULLs last in the order of the parts, or
- * first when descending (the PostgreSQL defaults of ASC and DESC). Rows not in the batch mask are skipped.
- *
- * GROUP BY: a group is a SiftStreamGroup: count(*) in rows, the key and its null flags, and for each
- * aggregate slot a SiftStreamVal: count(value) in n, the exact 128-bit sum, min and max of an integer column, the sum, min and max of a float8 column (min
- * and max in the order of float8, NaN above everything), its NULLs ignored (n 0: sum, min and max are NULL, whatever their fields hold). A slot has its own FILTER bitmap, and a
- * slot with no column counts the rows that pass its filter (count(*) FILTER (WHERE ..)). Top-N: the rows themselves, in order, with the first slot's column as the value. Either
- * stops reading the parts when offset + limit of them are out.
- */
 #ifndef SIFT_AGG_STREAM_EXEC_H
 #define SIFT_AGG_STREAM_EXEC_H
-
 #include "agg/kern/kern.h"
-
 #define SIFT_STREAM_NO_LIMIT	UINT64_MAX
-
 typedef struct SiftStreamBatch
 {
 	uint16		n;
@@ -30,10 +11,7 @@ typedef struct SiftStreamBatch
 	const uint64 *const *filter;	/* the rows that pass the slot's FILTER, NULL: every row */
 	const uint64 *mask;			/* the active rows, NULL: all n */
 } SiftStreamBatch;
-
-/* Fills the next batch (valid until the next call); false at the end of the part */
 typedef bool (*SiftStreamNext) (void *src, SiftStreamBatch *out);
-
 typedef struct SiftStreamVal
 {
 	uint64		n;
@@ -46,7 +24,6 @@ typedef struct SiftStreamVal
 	double		fmin;
 	double		fmax;
 } SiftStreamVal;
-
 typedef struct SiftStreamGroup
 {
 	int64		   *key;
@@ -54,7 +31,6 @@ typedef struct SiftStreamGroup
 	uint64		rows;
 	SiftStreamVal *v;
 } SiftStreamGroup;
-
 typedef struct SiftStreamRow
 {
 	int64		   *key;
@@ -62,7 +38,6 @@ typedef struct SiftStreamRow
 	int64		val;
 	bool		val_null;
 } SiftStreamRow;
-
 typedef struct SiftPartCursor
 {
 	SiftStreamNext next;
@@ -71,7 +46,6 @@ typedef struct SiftPartCursor
 	uint16		pos;
 	bool		live;
 } SiftPartCursor;
-
 typedef struct SiftStreamExec
 {
 	SiftPartCursor *cursors;
@@ -91,12 +65,9 @@ typedef struct SiftStreamExec
 	void		(*emit_row) (void *arg, const SiftStreamRow *r);
 	void	   *arg;
 } SiftStreamExec;
-
 extern void sift_stream_init(SiftStreamExec *se, int nkeys, int nvals, bool descending, bool rows_mode, uint64 offset, uint64 limit,
 							 void (*emit_group) (void *, const SiftStreamGroup *), void (*emit_row) (void *, const SiftStreamRow *),
 							 void *arg);
 extern void sift_stream_add_source(SiftStreamExec *se, SiftStreamNext next, void *src);
-/* Steps to the end of the parts or to the limit */
 extern void sift_stream_free(SiftStreamExec *se);
-
 #endif							/* SIFT_AGG_STREAM_EXEC_H */

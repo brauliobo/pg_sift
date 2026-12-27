@@ -1,4 +1,4 @@
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "core/sift_rs_ffi.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
@@ -13,7 +13,6 @@
 #include "agg/plan/ffi.h"
 #include "agg/qual/ffi.h"
 #include "agg/unnest/ffi.h"
-#include "col/f2/agg/card_int.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/preagg/storage.h"
@@ -22,12 +21,163 @@
 #include "col/f2/derived/ffi.h"
 #include "col/f2/ffi.h"
 #include "col/f2/scan/int.h"
-#include "col/granule/part/int.h"
-#include "col/shred/ffi.h"
+#include "col/granule/filter.h"
+#include "col/pg.h"
 #include "core/ffi.h"
 #include "core/shm/ffi.h"
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline bool
+sift_preagg_record_covers_offer(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	const SiftPreaggRecordUnit unit = sift_preagg_record_unit(stored, record, o->desc);
+
+	return o->gd == NULL
+		? (unit == SIFT_PREAGG_UNIT_WHOLE_PART || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN)
+		: (unit == SIFT_PREAGG_UNIT_PER_GRANULE || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN ||
+		   sift_preagg_offer_reads_partials(stored, record, o));
+}
+
+
+static inline SiftAggScanSrc
+sift_agg_scan_src_make(const struct SiftAggSpec *spec, Relation heap, Relation index, const SiftStoreOps *ops)
+{
+	Assert(spec != NULL && heap != NULL && ops != NULL);
+	return (SiftAggScanSrc) {.spec = spec, .heap = heap, .index = index, .ops = ops};
+}
+
+static inline AggAcc
+group_acc_of_f64_sum(double hi, double lo, int64 n)
+{
+	AggAcc		acc = {.n = n};
+
+	if (sift_agg_exact_float)
+		acc_set_f64(&acc, hi + lo);
+	else
+	{
+		fsum_put(&acc, hi);
+		if (!fsum_has_nan(&acc))
+			fsum_put(&acc, lo);
+	}
+	return acc;
+}
+
+static inline SiftPreaggReads
+sift_agg_preagg_reads_for_aggs(const SiftPreaggCubeDesc *cd, const SiftAggCall *aggs, int naggs,
+							   const int *meas_idx, int nn_meas, bool has_bin, bool has_dist, bool per_fact)
+{
+	SiftPreaggReads reads = {.dist = has_dist ? ~UINT32_C(0) : 0,.per_fact = per_fact};
+
+	for (int j = 0; j < naggs; j++)
+	{
+		const int	meas = meas_idx[j];
+		const SiftAggCall *a = &aggs[j];
+
+		if (meas >= 0 && meas < SIFT_PREAGG_MAX_MEAS)
+		{
+			const uint32 bit = UINT32_C(1) << meas;
+
+			reads.meas |= bit;
+			if (a->kind == SAGG_MIN || a->kind == SAGG_MAX || a->kind == SAGG_BOOL_OR || a->kind == SAGG_BOOL_AND)
+				reads.minmax |= bit;
+			if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64)
+				reads.float_sum |= bit;
+		}
+	}
+	if (nn_meas >= 0 && nn_meas < SIFT_PREAGG_MAX_MEAS)
+		reads.meas |= UINT32_C(1) << nn_meas;
+	if (has_bin && cd->bin_meas > 0)
+		reads.meas |= UINT32_C(1) << (cd->bin_meas - 1);
+	return reads;
+}
+
+static inline bool
+sift_preagg_dead_baked(const SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o)
+{
+	return stored != NULL && record != NULL &&
+		((record->link.flags & SIFT_DERIVED_BATCH_DV) != 0 || sift_preagg_offer_reads_partials(stored, record, o));
+}
+
+static inline const SiftDerivedRecord *
+sift_preagg_stored_elem_record(SiftPreaggStored *stored, const SiftF2GranOffer *o)
+{
+	const SiftDerivedRecord *record;
+
+	if (stored == NULL || stored->rejected)
+		return NULL;
+	if (o->gd != NULL)
+		return sift_preagg_elem_granule(stored, o);
+	if (stored->granularity != SIFT_PREAGG_PART)
+		return NULL;
+	if (o->patch != NULL && (o->patch->attnum_bloom & stored->att_bloom) != 0)
+		return NULL;
+	record = sift_preagg_stored_part(stored, o->desc);
+	return sift_preagg_record_covers_offer(stored, record, o) ? record : NULL;
+}
+
+static inline void
+sift_preagg_note_elem_hit(SiftPreaggStored *stored, const SiftF2GranOffer *o, int cube, SiftAggScanStats *stats)
+{
+	if (stored != NULL)
+	{
+		sift_preagg_stored_scan(stored);
+		stats->derived_preagg_used = true;
+		stats->derived_preagg_oid = RelationGetRelid(stored->index);
+		stats->derived_preagg_cube = (int16) cube;
+		stats->derived_preagg_cube_set = true;
+	}
+	if (o->gd == NULL)
+	{
+		stats->grans_preagg += o->desc->ngranules;
+		if (stored != NULL)
+			stats->coverage.direct += o->desc->ngranules;
+		SIFT_PREAGG_RSTAT(whole_part_folds);
+	}
+	else
+	{
+		stats->grans_preagg++;
+		if (stored != NULL)
+			stats->coverage.direct++;
+	}
+}
+
+static inline bool
+sift_preagg_cell_counts_get(const SiftPreaggCellCounts *cc, int cube, uint32 g,
+							SiftPreaggGranCount *out)
+{
+	if (cc == NULL || cube < 0 || (uint32) cube >= cc->hdr.ncubes || g >= cc->hdr.ngranules)
+		return false;
+	*out = cc->entries[(uint64) cube * cc->hdr.ngranules + g];
+	return true;
+}
+
+static inline uint64
+sift_preagg_inputs_att_bloom(const Bitmapset *inputs, const SiftF2Store *store)
+{
+	uint64		bloom = 0;
+
+	for (int leaf = -1; (leaf = bms_next_member(inputs, leaf)) >= 0;)
+	{
+		bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, leaf));
+		bloom |= sift_cd_att_bit(sift_f2_delta_attnum(store, store->att_first[store->leaf_attno[leaf]]));
+	}
+	return bloom;
+}
+
+static inline void sift_preagg_span_ref(SiftPreaggSpan *span) { if (span != NULL) span->refs++; }
+
+static inline void
+sift_preagg_span_unref(SiftPreaggSpan *span)
+{
+	if (span != NULL && --span->refs == 0)
+	{
+		if (span->owned != NULL)
+			pfree(span->owned);
+		pfree(span);
+	}
+}
+
 extern SiftStatus sift_rs_map_preagg_try_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err);
 extern SiftStatus sift_rs_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *vars, uint8 *src_kind,
 												 int *pay, int *nin_out, bool *uses_elem0,

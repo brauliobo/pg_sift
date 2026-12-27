@@ -16,7 +16,7 @@
 
 #include "col/f2/ffi.h"
 #include "col/f2/part/format.h"
-#include "col/f2/proj/proj.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/granule/granule.h"
 #include "host_pg/ffi_pg.h"

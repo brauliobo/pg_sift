@@ -1,13 +1,7 @@
-/*
- * agg/inset/inset.h - `column = ANY (array)` of the integer class as a set tested per row: the values in ascending order, and the rows of a batch whose column is one of them.
- */
 #ifndef SIFT_AGG_INSET_INSET_H
 #define SIFT_AGG_INSET_INSET_H
-
 #include "postgres.h"
-
 #include "agg/vec.h"
-
 typedef struct SiftAggInSet
 {
 	int			slot;			/* the column of the input */
@@ -22,11 +16,6 @@ typedef struct SiftAggInSet
 	uint32		table_mask;
 	bool		has_empty;		/* the value that marks a free slot is in the set */
 } SiftAggInSet;
-
-/* the index of a set of vals[0 .. n) (ascending, distinct) in the memory context keep; a set whose table would not fit work_mem has none, and its values are searched */
 extern void sift_agg_inset_index(MemoryContext keep, SiftAggInSet *s);
-
-/* The rows of out (a bitmap over the n rows of col) whose column is in the set stay; left: the rows of out on entry; the rows left on return */
 extern uint16 sift_agg_inset_filter(const SiftAggInSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left);
-
 #endif							/* SIFT_AGG_INSET_INSET_H */

@@ -1,5 +1,5 @@
 #include "host_pg/bm25_pg_a.h"
-#include "core/steps.h"
+#include "core/sift.h"
 #include "access/detoast.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_collation_d.h"
@@ -23,6 +23,7 @@
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
 #include "utils/wait_event.h"
+#include "agg/ext.h"
 #include "agg/hybrid/hybrid.h"
 #include "bm25/build/int.h"
 #include "bm25/ffi.h"
@@ -34,9 +35,15 @@
 #include "core/ffi.h"
 #include "core/limits.h"
 #include "core/maint/maint.h"
-#include "core/quarantine/ffi.h"
 #include "core/test_phase.h"
 #include "core/store/ops.h"
+
+static inline bool
+sift_store_ops_serves_hybrid(const SiftStoreOps *ops)
+{
+	return ops != NULL && ops->hybrid != NULL && ops->hybrid->scan != NULL && ops->hybrid->fold_begin != NULL;
+}
+
 
 static bool bm25a_same_key(Relation idx, const Datum *a, const bool *an, const Datum *b, const bool *bn) {
 	for (int k = 0; k < IndexRelationGetNumberOfKeyAttributes(idx); k++) {

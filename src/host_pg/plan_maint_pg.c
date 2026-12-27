@@ -32,7 +32,7 @@
 #include "col/ffi.h"
 #include "core/ffi.h"
 #include "core/shm/budget.h"
-#include "host_pg/plan_bridge.h"
+#include "host_pg/agg_exec_pg_group.h"
 
 typedef struct PlanHookCtx {
 	SIFT_PLANNER_SAVED;
@@ -193,7 +193,7 @@ PGDLLEXPORT Datum sift_test_star_dict_hash_bytes(PG_FUNCTION_ARGS) {
 }
 #endif
 
-#include "host_pg/typed_leaves.h"
+#include "host_pg/ffi_pg.h"
 SiftStatus sift_pg_plan_hybrid_b_chunk(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_hybrid_b_chunk(p_0, (SiftHybridHitFn) p_1, p_2, (*u_0) != 0)); }
 SiftStatus sift_pg_plan_hybrid_b_chunk_pages(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_hybrid_b_chunk_pages(p_0, (SiftHybridPageFn) p_1, p_2)); }
 SiftStatus sift_pg_plan_sift_asof_next(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((SiftAsofNext) p_0) (p_1, p_2)); }

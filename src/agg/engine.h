@@ -1,6 +1,5 @@
 #ifndef SIFT_AGG_ENGINE_H
 #define SIFT_AGG_ENGINE_H
-
 #include "postgres.h"
 #include "nodes/pathnodes.h"
 #include "core/cachebudget.h"
@@ -20,18 +19,13 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
 #include "utils/lsyscache.h"
-
 extern PGDLLIMPORT bool sift_enable_agg;
 extern bool sift_planning_without_sift_agg;
 extern PGDLLIMPORT bool sift_enable_dim_cache;
 extern PGDLLIMPORT bool sift_agg_exact_float;
 extern PGDLLIMPORT bool sift_agg_force;
-
 extern void sift_agg_define_gucs(void);
-
-/* sift.agg_force: the price of a path of the aggregate scan against the normal plan's */
 extern void sift_agg_force_price(Path *p);
-
 typedef enum SiftAggKind
 {
 	SAGG_COUNT_STAR,
@@ -57,39 +51,25 @@ typedef enum SiftAggKind
 	SAGG_COUNT_ROWS,				/* COUNT(DISTINCT x) of pairs of an unnest, x an integer key of a row of the scanned table (a numeric key stays SAGG_COUNT_DISTINCT, which counts its NaN): the rows of a group, each counted at its first pair (group/ext.c) */
 	SAGG_STRING_AGG
 } SiftAggKind;
-
-/* the aggregates whose values go through the exact set of agg/distinct/ffi.h */
-static inline bool
-sift_agg_kind_distinct(SiftAggKind kind)
-{
-	return kind == SAGG_COUNT_DISTINCT || kind == SAGG_SUM_DISTINCT || kind == SAGG_AVG_DISTINCT;
-}
-
-/* the ones that add the distinct values: the exact set hands each value to the group's sum (group_dist.c) instead of counting it */
 static inline bool
 sift_agg_kind_valued(SiftAggKind kind)
 {
 	return kind == SAGG_SUM_DISTINCT || kind == SAGG_AVG_DISTINCT;
 }
-
-/* the aggregate whose state and result a DISTINCT sum or average has */
 static inline SiftAggKind
 sift_agg_kind_base(SiftAggKind kind)
 {
 	return kind == SAGG_SUM_DISTINCT ? SAGG_SUM : kind == SAGG_AVG_DISTINCT ? SAGG_AVG : kind;
 }
-
 #define SIFT_AGG_MAX_KEYS	32
 #define SIFT_AGG_MAX_DCOLS	8		/* the columns of a COUNT(DISTINCT (a, b, ..)) */
 #define SIFT_AGG_MAX_FILTERS	64		/* the distinct FILTER (WHERE ..) clauses of a statement: one bit of a row's mask each (agg/filter/ffi.h) */
 #define SIFT_AGG_MAX_FCOLS	128		/* the columns they read */
-
 static inline bool
 sift_agg_kind_reads_column(SiftAggKind kind)
 {
 	return kind != SAGG_COUNT_STAR && kind != SAGG_GROUPING;
 }
-
 static inline SiftAggClass
 sift_agg_class(Oid typid)
 {
@@ -116,18 +96,13 @@ sift_agg_class(Oid typid)
 			return SAGG_C_NONE;
 	}
 }
-
-/* SiftAggCol.scale of a column the scan reads as datums: a type the native vectors do not hold, or a numeric whose NaN, infinities and digit count are values of it instead of scaled integers */
 #define SIFT_AGG_SCALE_DATUM	(-1)
-
-/* Where the values of a column of the scan come from */
 typedef enum SiftAggSrc
 {
 	SAGG_SRC_ATTR = 0,			/* a leaf of the index: the first one of attno, or the one jleaf names */
 	SAGG_SRC_DIM,					/* column slot of the dimension dim of a star join */
 	SAGG_SRC_ELEM					/* the element of the unnested array of the index */
 } SiftAggSrc;
-
 typedef struct SiftAggCol
 {
 	int			attno;			/* of the index, 1-based; of the table, when the spec is_table */
@@ -144,24 +119,7 @@ typedef struct SiftAggCol
 	int			derive;			/* 1 + the number of its entry in SiftAggSpec.derive when the key or argument is computed from the column (attno is then the source) */
 	Oid			collid;			/* a key: the collation its type is grouped under (the interner of a generic key, agg/ffi.h) */
 } SiftAggCol;
-
-/* the two columns are one column of the scan: the same read of the same source */
-static inline bool
-sift_agg_col_same(const SiftAggCol *a, const SiftAggCol *b)
-{
-	return a->attno == b->attno && a->typid == b->typid && a->jleaf == b->jleaf && a->jmember == b->jmember && a->jtype == b->jtype && a->jsonb_cast == b->jsonb_cast &&
-		a->jint == b->jint && a->src == b->src && a->dim == b->dim && a->slot == b->slot && a->derive == b->derive;
-}
-
-/* How the scan decodes the column: SAGG_C_DATUM for a column the planner marked to be read as datums (agg/ffi.h) and for a whole jsonb document */
-static inline SiftAggClass
-sift_agg_col_class(const SiftAggCol *c)
-{
-	return c->scale == SIFT_AGG_SCALE_DATUM || c->typid == JSONBOID ? SAGG_C_DATUM : sift_agg_class(c->typid);
-}
-
 struct SiftAggExt;
-
 typedef struct SiftAggCall
 {
 	SiftAggKind	kind;
@@ -174,46 +132,27 @@ typedef struct SiftAggCall
 	Oid			restype;
 	const text *sep;
 } SiftAggCall;
-
-/* a generic PostgreSQL aggregate or an ordered-set one (agg/gen/gen.h): it reads up to nine columns, one per argument that is not a constant, and folds a NaN as PostgreSQL's own function does */
 static inline bool
 group_is_gen(const SiftAggCall *a)
 {
 	return a->kind == SAGG_GEN_PG || a->kind == SAGG_OSA;
 }
-
-/* PostgreSQL's transition of the aggregate raises the overflow of finite floats (float8pl, float4pl, float8_accum): a row of any group raises it before the first group is out */
-static inline bool
-sift_agg_folds_overflow(const SiftAggCall *a)
-{
-	const SiftAggKind base = sift_agg_kind_base(a->kind);
-
-	return (base == SAGG_SUM || base == SAGG_AVG || (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_VAR_SAMP)) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
-}
-
-/* The addition by which a float sum or average folds its NaNs as PostgreSQL's float8pl, float4pl, float8_accum or float4_accum does */
 static inline SiftNanOp
 sift_agg_nan_op(const SiftAggCall *a)
 {
 	return sift_nan_op(sift_agg_kind_base(a->kind) == SAGG_AVG, a->arg.typid == FLOAT4OID);
 }
-
-/* A numeric NaN is not NULL: these aggregates fold it. It counts, and makes a sum or an average NaN, a maximum NaN and a minimum NaN when no other row has a value, and is one more distinct value */
 static inline bool
 sift_agg_agg_takes_nan(const SiftAggCall *a)
 {
 	return a->kind == SAGG_COUNT || a->kind == SAGG_SUM || a->kind == SAGG_AVG || a->kind == SAGG_MIN || a->kind == SAGG_MAX || sift_agg_kind_valued(a->kind) ||
 		(a->kind == SAGG_COUNT_DISTINCT && a->nxcols == 0);
 }
-
-/* The keys (indexes into SiftAggSpec.key) the arguments of a GROUPING() name */
 typedef struct SiftAggFunc
 {
 	int			nargs;
 	int			key[SIFT_AGG_MAX_KEYS];
 } SiftAggFunc;
-
-/* A key that is date_bin(stride, column, origin) of a timestamp or timestamptz column: the key's column is the source, and the scan bins it (agg/win/datebin.h) */
 typedef struct SiftAggBin
 {
 	int			key;			/* the index into SiftAggSpec.key */
@@ -223,8 +162,6 @@ typedef struct SiftAggBin
 	bool		out_date;
 	SiftDateBinStatus status;	/* the error of PostgreSQL the stride or the origin raises for every finite source (a stride with months): the scan raises it for the first such row */
 } SiftAggBin;
-
-/* A key or an argument computed from columns of the row (agg/expr/pg.h): the vector of the batch it is is made after the columns are decoded */
 typedef enum SiftAggDeriveKind
 {
 	SVD_NONE = 0,
@@ -236,11 +173,9 @@ typedef enum SiftAggDeriveKind
 	SVD_NUM_EXPR,				/* the exact scaled-integer product of up to three affine factors of numeric columns (agg/expr/pg.h) */
 	SVD_PG_EXPR					/* arbitrary PostgreSQL Expr evaluated over active rows via ExecEvalExpr with per-batch ResetExprContext */
 } SiftAggDeriveKind;
-
 #define SIFT_AGG_MAX_DERIVE	64
 #define SIFT_AGG_MAX_CASE	4
 #define SIFT_AGG_ELSE_BYTES	12
-
 typedef struct SiftAggDerive
 {
 	SiftAggDeriveKind kind;
@@ -253,8 +188,6 @@ typedef struct SiftAggDerive
 	uint8		else_bytes[SIFT_AGG_ELSE_BYTES];
 	bool		utf8;			/* length counts characters of a UTF-8 string */
 } SiftAggDerive;
-
-/* ORDER BY .. LIMIT of the groups: the sort column (its position in the tuple of the node), the ordering operator, its collation and where it puts the NULLs */
 typedef struct SiftAggTopKItem
 {
 	int			pos;
@@ -262,10 +195,7 @@ typedef struct SiftAggTopKItem
 	Oid			collid;
 	bool		nulls_first;
 } SiftAggTopKItem;
-
 #define SIFT_AGG_MAX_TOPK_ITEMS	12
-
-/* A column a row Top-N gives: the heap row of the winner (the plan's tlist names its attribute), a key its heap of winners carries (a column of a dimension), or an aggregate of the whole set */
 typedef enum SiftAggRowFrom
 {
 	SAGG_OUT_HEAP,
@@ -273,15 +203,12 @@ typedef enum SiftAggRowFrom
 	SAGG_OUT_TOTAL,					/* at: the aggregate */
 	SAGG_OUT_DIM_HEAP				/* at: the key carrying the dimension's packed ctid */
 } SiftAggRowFrom;
-
 typedef struct SiftAggRowOut
 {
 	SiftAggRowFrom from;
 	int			at;
 } SiftAggRowOut;
-
 struct SiftScopeWeights;
-
 typedef struct SiftAggSpec
 {
 	const struct SiftScanRowMask *cpu_rows;
@@ -377,8 +304,6 @@ typedef struct SiftAggSpec
 	struct SiftAggScopeRoute *route;	/* the scope whose summary routes the scan by the keys of a join of its pairs (agg/scope/ffi.h); NULL: none */
 	struct SiftAggExec *exec;	/* what the node that runs the scan prepared of the expressions above that need the executor (agg/ffi.h); set when the node begins, never packed */
 } SiftAggSpec;
-
-/* the binning of a key that is a date_bin or date_trunc of its column (the column alone does not tell it), NULL for any other key */
 static inline const SiftAggBin *
 sift_agg_key_bin(const SiftAggSpec *spec, int key)
 {
@@ -387,67 +312,34 @@ sift_agg_key_bin(const SiftAggSpec *spec, int key)
 			return &spec->bin[b];
 	return NULL;
 }
-
-/* What the scan of partition k reads (k = 0 when the table is not partitioned) */
 static inline Oid
 sift_agg_spec_part_oid(const SiftAggSpec *s, int k)
 {
 	return s->nparts > 0 ? s->part_index[k] : s->relid;
 }
-
 static inline bool
 sift_agg_spec_part_is_table(const SiftAggSpec *s, int k)
 {
 	return s->nparts > 0 ? s->part_is_table[k] : s->is_table;
 }
-
-/* A column a row Top-N gives is one of the heap row of a winner: the winners are fetched by their address */
-static inline bool
-sift_agg_spec_rows_fetch(const SiftAggSpec *s)
-{
-	for (int i = 0; i < s->nout; i++)
-		if (s->out[i].from == SAGG_OUT_HEAP)
-			return true;
-	return false;
-}
-
-static inline bool
-sift_agg_spec_rows_dim_fetch(const SiftAggSpec *s)
-{
-	for (int i = 0; i < s->nout; i++)
-		if (s->out[i].from == SAGG_OUT_DIM_HEAP)
-			return true;
-	return false;
-}
-
-/*
- * The vectors of a batch: argvec[j] is the argument of aggregate j, argvec[naggs + j] its second argument (sift.arg_max, sift.arg_min), and then the columns after the first of each
- * COUNT(DISTINCT (a, b, ..)), the ones of aggregate j from sift_agg_agg_xvec.
- */
 static inline int
 sift_agg_agg_xvec(const SiftAggSpec *s, int j)
 {
 	int			at = 2 * s->naggs;
-
 	for (int i = 0; i < j; i++)
 		at += s->agg[i].nxcols;
 	return at;
 }
-
-/* and then the columns of the FILTER clauses, fcol[i] at sift_agg_spec_fvec + i */
 static inline int
 sift_agg_spec_fvec(const SiftAggSpec *s)
 {
 	return sift_agg_agg_xvec(s, s->naggs);
 }
-
 static inline int
 sift_agg_spec_nvec(const SiftAggSpec *s)
 {
 	return sift_agg_spec_fvec(s) + s->nfcols;
 }
-
-/* An aggregate or key over sift.score(ctid): the rows of the fold have to come with their scores */
 static inline bool
 sift_agg_spec_reads_score(const SiftAggSpec *s)
 {
@@ -459,8 +351,6 @@ sift_agg_spec_reads_score(const SiftAggSpec *s)
 			return true;
 	return false;
 }
-
-/* What the planner side tells of the relation a jsonb qual or read is bound against */
 typedef struct SiftAggRel
 {
 	Index		relid;
@@ -473,27 +363,12 @@ typedef struct SiftAggRel
 	bool		numeric_paths;
 	bool		int_casts;		/* the integer cast of the `->>` text of a key reads its integer leaf (SiftJsonbOps.int_casts, which a plan may turn off: AggPlan.members) */
 } SiftAggRel;
-
 extern bool sift_agg_json_read(const SiftAggRel *rel, const Expr *e, SiftAggCol *out);
-/*
- * `(doc -> .. ->> 'k')::float8`, and from PostgreSQL 18 on `(doc -> .. -> 'k')::type` (float8, and of a member of a map an integer), of a member of a map of float8 values of a document or of a path the
- * index declares float8, as a column of the scan (jleaf the leaf of the values), and the keys from the document; the text of a path the index declares is its leaf alone, with no keys (NIL)
- */
 extern bool sift_agg_json_map_member(const SiftAggRel *rel, const Expr *e, SiftAggCol *out, List **path);
-/* The leaves of the relation: those of its index, or of the store of its table */
 extern const struct SiftColSchema *sift_agg_rel_leaves(const SiftAggRel *rel);
-/* the virtual attribute of the member of a map e reads (sift_agg_member_vatt), and its type; InvalidAttrNumber: e reads none */
 typedef int (*SiftAggMemberVatt) (void *arg, const Expr *e, Oid *typid);
-
-/*
- * e with every jsonb_typeof(doc -> 'key') of a shredded scalar key as a Var of the virtual attribute SIFT_AGG_JTYPE_VATT + leaf (varno rel->relid, a copy), and with values every
- * `doc ->> 'key'` and its float8 cast as one of the text or float8 kind: the scan reads a value a leaf cannot hold from the exception of its chunk, which a scan key (a FILTER) does not; the column such a Var is.
- * A key test (`?`, `?|`, `?&`) of a NOT NULL document, or one read for its truth alone (truth: e is a WHERE or FILTER clause), is the presence of its keys (SIFT_AGG_JPRES_VATT); a containment
- * read for its truth alone is the conjunction of the tests of its leaves (agg/qual/contains.h)
- */
 extern Expr *sift_agg_json_vars(const SiftAggRel *rel, const Expr *e, bool values, bool truth, SiftAggMemberVatt member, void *arg);
 extern bool sift_agg_json_type_col(const SiftAggRel *rel, const Var *v, SiftAggCol *out);
-/* The attribute a column is an input of an expression or a qual by: its own, or the virtual one of what it reads of a key of a document */
 static inline int
 sift_agg_col_input_attno(const SiftAggCol *c)
 {
@@ -503,63 +378,38 @@ sift_agg_col_input_attno(const SiftAggCol *c)
 		return c->attno;
 	return sift_agg_jvatt_base(c->jtype, c->jint, c->typid) + c->jleaf - 1;
 }
-
-/* The attribute a batch of the scan holds the column in: a value of a key of a document is the leaf of the key (SIFT_AGG_JLEAF_VATT), its type or presence the virtual one of it */
-static inline int
-sift_agg_col_batch_attno(const SiftAggCol *c)
-{
-	if (c->jleaf == 0)
-		return c->attno;
-	return c->jtype ? sift_agg_col_input_attno(c) : SIFT_AGG_JLEAF_VATT + c->jleaf - 1;
-}
-
-/* The keys from the document to member jmember of a map (SiftAggSpec.jmembers) */
 static inline List *
 sift_agg_member_path(const SiftAggSpec *s, int jmember)
 {
 	List	   *path = list_copy_tail(list_nth(s->jmembers, jmember - 1), 3);
-
 	return path != NIL && IsA(llast(path), Const) ? list_truncate(path, list_length(path) - 1) : path;
 }
-
 static inline const Const *
 sift_agg_member_numeric_match(const SiftAggSpec *s, int jmember)
 {
 	const Node *last = llast((List *) list_nth(s->jmembers, jmember - 1));
-
 	return IsA(last, Const) ? (const Const *) last : NULL;
 }
-
-/* The column of the scan the virtual attribute of a member is (sift_agg_member_vatt): the attribute of its document, the leaf of its values, the type and the cast */
 static inline SiftAggCol
 sift_agg_member_col(const SiftAggSpec *s, int attno)
 {
 	const int	at = (attno - SIFT_AGG_JMEMBER_VATT) / 2;
 	const List *m = list_nth(s->jmembers, at);
-
 	return (SiftAggCol) {.attno = intVal(linitial(m)),.typid = (Oid) intVal(lthird(m)),.jleaf = intVal(lsecond(m)) + 1,.jmember = at + 1,.jsonb_cast = (attno - SIFT_AGG_JMEMBER_VATT) % 2 == 1};
 }
-
-/* The column of the scan a virtual attribute of a key of document attribute att is: the type or the presence, the text or a cast of it, of the key whose leaf is in the attribute */
 static inline SiftAggCol
 sift_agg_vatt_col(int attno, int att, Oid typid, int scale)
 {
 	return (SiftAggCol) {.attno = att,.typid = typid,.scale = scale,.jleaf = sift_agg_vatt_leaf(attno) + 1,.jtype = sift_agg_vatt_is_type(attno),.jint = sift_agg_vatt_is_int_cast(attno)};
 }
-
-/* The column of the scan of the spec a virtual attribute is: a member of a map, or what it reads of a key of a document */
 static inline SiftAggCol
 sift_agg_spec_vatt_col(const SiftAggSpec *s, int attno, Oid typid, int scale)
 {
 	return sift_agg_vatt_is_member(attno) ? sift_agg_member_col(s, attno) : sift_agg_vatt_col(attno, attno, typid, scale);
 }
-/* e is doc -> 'k' or doc['k'] (as_text false), or doc ->> 'k' or its #>> '{}' (as_text true), of a column doc and a constant text key */
 extern bool sift_agg_json_member(const Expr *e, bool as_text, const Var **doc, const char **key);
-/* the jsonb column e is a chain of ->, ->> and subscripts with constant object keys over (NULL: it is not one), and the keys in order (NIL: e is the column) */
 extern const Var *sift_agg_doc_chain(const Expr *e, List **path);
-/* e is a shredded jsonb attribute of the relation: the column of the index (1-based) or the attribute of the table that holds it */
 extern bool sift_agg_json_doc_att(const SiftAggRel *rel, const Expr *e, int *att);
-
 typedef enum SiftAggJsonExc
 {
 	SAGG_JX_NULL,					/* a JSON null, or a value whose cast is NULL */
@@ -567,78 +417,31 @@ typedef enum SiftAggJsonExc
 	SAGG_JX_RAISES,				/* PostgreSQL's cast of the value raises: sift_agg_json_exception_raise raises its error */
 	SAGG_JX_INEXACT				/* the integer cast of a number a float8 leaf holds rounded (a tie, x.5, or an integer past 2^52): the decimal of the document decides it */
 } SiftAggJsonExc;
-
 typedef struct SiftAggJsonValue
 {
 	const char *text;			/* SAGG_C_TEXT */
 	uint32		tlen;
 	Datum		value;			/* the float8, bool or integer of the cast */
 } SiftAggJsonValue;
-
-/* the integer an integer vector holds of the bool or integer value of a cast */
-static inline int64
-sift_agg_json_int(Oid typid, Datum value)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			return DatumGetInt16(value);
-		case INT4OID:
-			return DatumGetInt32(value);
-		case INT8OID:
-			return DatumGetInt64(value);
-		default:
-			return DatumGetBool(value);
-	}
-}
-
-static inline double
-sift_agg_json_float(Oid typid, Datum value)
-{
-	return typid == FLOAT4OID ? sift_f4_datum_wide(value) : DatumGetFloat8(value);
-}
-
-/* The value of an exception as a column of class cls reads it (the `->>` text, its float8 or bool cast, or the cast of the jsonb to float8 or an integer), without raising: the scan raises only for the rows it keeps */
 extern SiftAggJsonExc sift_agg_json_exception_read(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx, SiftAggJsonValue *out);
 extern void sift_agg_json_exception_raise(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx);
-/*
- * The integer cast of the jsonb of a number a float8 leaf holds, as numeric rounds it: SAGG_JX_RAISES when the type cannot hold it (sift_agg_json_float_int_raise raises PostgreSQL's error), SAGG_JX_INEXACT
- * when the decimals the leaf rounds to f do not all cast to one integer, which only the document of the row tells
- */
 extern SiftAggJsonExc sift_agg_json_float_int(Oid typid, double f, Datum *out);
 extern void sift_agg_json_float_int_raise(Oid typid, double f);
-/* The member the keys lead to from the jsonb of the payload (a jsonb datum of len bytes), as the payload of one, made in cx; false: none (a key is missing, or a value on the way is no object) */
 extern bool sift_agg_json_payload_member(const char *payload, uint32 len, const List *keys, MemoryContext cx, const char **out, uint32 *outlen);
-/* the number of elements of the jsonb of the payload, a value of a list jsonb_array_length reads (SiftJsonbOps.array_length): false when it is no array, whose error sift_agg_json_array_length_raise raises */
 extern bool sift_agg_json_array_length(const char *payload, uint32 len, MemoryContext cx, int64 *n);
 extern void sift_agg_json_array_length_raise(const char *payload, uint32 len, MemoryContext cx);
-/* `doc ? 'k'` of a key whose leaf the scan reads the presence of: the virtual attribute of the presence (InvalidAttrNumber: none) */
 extern int	sift_agg_json_presence(const SiftAggRel *rel, const Expr *clause);
-
 extern PGDLLIMPORT const CustomScanMethods sift_agg_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_ordered_plan_methods;
-
-/* Prepares the expressions of spec that need the executor (agg/ffi.h) under the node ps, which begins: spec.exec */
 extern void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps);
-
-/*
- * The aggregate of the statement over the columns of index ix (open as irel) of rel, or of the store of a sift_table, without its WHERE quals, for a scan that brings its own rows (agg/hybrid/plan.c): the keys and aggregates in
- * *spec, the entries of the rows the aggregate leaves in *scan_tlist (the keys, then the aggregates), the grouping expressions in *group_exprs; false when the index does not hold what the statement reads.
- * extra is the GroupPathExtraData of the upper path. sift_agg_plan_shape says whether the statement is of the shape the aggregate scan serves (one table, no windows or DISTINCT ON).
- */
 extern bool sift_agg_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, SiftAggSpec *spec,
 									  List **scan_tlist, List **group_exprs);
 extern bool sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
-/* is vector v of a batch (the argvec of sift_agg_group_update) one the generic or ordered-set aggregates of the spec read (agg/gen/gen.c) */
 extern bool sift_agg_vec_of_gen(const SiftAggSpec *spec, int v);
-
-/* is vector v of a batch one that folds a NaN: the argument of an aggregate that takes it, a column of a COUNT(DISTINCT (a, b, ..)) (its NaN is a value of the key, agg/distinct/key.c),
- * or a numeric column of the FILTER clauses (agg/filter/eval.c puts a NaN above every number) */
 static inline bool
 sift_agg_vec_takes_nan(const SiftAggSpec *spec, int v)
 {
 	const int	f = v - sift_agg_spec_fvec(spec);
-
 	if (f >= 0 && f < spec->nfcols)
 		return spec->fcol[f].typid == NUMERICOID && spec->fcol[f].derive == 0;
 	if (v >= 2 * spec->naggs)
@@ -647,54 +450,24 @@ sift_agg_vec_takes_nan(const SiftAggSpec *spec, int v)
 		sift_agg_vec_of_gen(spec, v);
 }
 extern bool sift_agg_agg_kind(const Aggref *a, SiftAggKind *kind);
-/* the methods of the path of the aggregate scan (agg/plan/rewrite.c makes the paths of its Top-K) */
 extern const CustomPathMethods *sift_agg_group_methods(void);
-/* The spec of a plan; with the parameters of an execution (NULL: while planning), the external parameters its PostgreSQL expressions read are their values */
 extern SiftAggSpec *sift_agg_spec_unpack(const List *l, ParamListInfo params);
 extern void sift_agg_scope_route_free(struct SiftAggScopeRoute *r);
-static inline void
-sift_agg_spec_free(SiftAggSpec *spec)
-{
-	if (spec == NULL)
-		return;
-	if (spec->ext != NULL)
-		pfree(spec->ext);
-	if (spec->route != NULL)
-		sift_agg_scope_route_free(spec->route);
-	pfree(spec);
-}
-
-/* The plan as partition source of the node reads it: its batch quals name the attributes of the partition, which numbers its columns as it was made */
 extern const SiftAggSpec *sift_agg_spec_of_source(const SiftAggSpec *spec, int source);
-
-/* The groups: keys and aggregates folded from batches, then every group once */
 typedef struct SiftAggGroup SiftAggGroup;
-
-/* desc is the tuple the groups leave as: its attributes are the keys then the aggregates */
 extern SiftAggGroup *sift_agg_group_new(const SiftAggSpec *spec, MemoryContext cx, TupleDesc desc);
 typedef void (*SiftAggRowPrepareFn) (void *arg);
-/* keyvec[i] is key i and argvec[j] the argument of aggregate j (NULL for count(*)); the rows are those of bs */
 extern void sift_agg_group_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
-/* The derived columns of a batch that go to the groups g (NULL: elsewhere). A column only the aggregates with a FILTER read is computed for the rows their clauses keep */
 typedef struct SiftAggDerived SiftAggDerived;
 extern void sift_agg_derive_batch(SiftAggGroup *g, SiftAggDerived *derived, int nderive, const SiftBatchSel *bs, SiftVec *const *argvec);
-/* The vector of dv for the rows of bs, into dv->out */
 extern void sift_agg_derived_eval(SiftAggDerived *dv, const SiftBatchSel *bs);
-/* Rows that no key or filter tells apart, for a statement of count(*) alone (sift_agg_spec_count_only) */
 extern bool sift_agg_spec_count_only(const SiftAggSpec *spec);
 extern void sift_agg_group_add_rows(SiftAggGroup *g, uint64 n);
 extern void sift_agg_group_finish(SiftAggGroup *g);
-/* The next group as the Datums of the keys then the aggregates; false after the last */
 extern bool sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull);
 extern void sift_agg_group_free(SiftAggGroup *g);
-/* A row of a COUNT(DISTINCT) of a participant of a parallel run: the bytes of its key (the group and the value, or the value of a set of no keys) */
 typedef void (*SiftAggDistPut) (void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len);
-/* v * 10^-scale as the numeric PostgreSQL makes of the digits: the scale is its display scale */
 extern Datum sift_agg_scaled_numeric(SiftI128 v, int scale);
-
-/* The scan: every batch of rows of the index of the spec goes to the group (or to the function of the caller) */
-/* Why the rows of a batch are checked against the heap (agg/vet.c): none, the visibility map leaves them in doubt, the inserts of their part are not settled, the map's fence failed, they are
- * the rows of a write buffer slab, or of an unsettled part a column delta patches */
 typedef enum SiftVetWhy
 {
 	SIFT_VET_NONE,
@@ -705,7 +478,6 @@ typedef enum SiftVetWhy
 	SIFT_VET_COL_DELTA,
 	SIFT_VET_NWHY
 } SiftVetWhy;
-
 typedef struct SiftAggScanStats
 {
 	uint64		batches;
@@ -761,27 +533,12 @@ typedef struct SiftAggScanStats
 	uint64		xtest_elems_tested;	/* elements evaluated by early element row tests */
 	uint64		dim_probes;		/* star dimension key probes during unnest */
 } SiftAggScanStats;
-
-/* The next chunk of the hits of the spec's text query as a finalized bridge that holds no lossy page, false at the end of the hits */
 typedef bool (*SiftAggChunkFn) (void *arg, const SiftTidBridge **bridge);
-
-/* The arms of a search are at most this many: the product of the branches of its ANDed clauses */
 #define SIFT_AGG_TEXT_MAX_ARMS	16
-/* touch: the fraction of the rows of the store that the scan of the chunks reads (the granules the hits are in) */
 extern double sift_agg_text_cost(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text, List *quals, List *arms, double *touch);
-
 typedef struct SiftAggText SiftAggText;
 extern bool sift_agg_text_chunk(void *text, const SiftTidBridge **bridge);
-
-/*
- * The fold of the rows of a scan into the groups, which the zone scan of the format (core/store/ops.h) drives with the rows of a scan of the index and a caller with the rows of its own (agg/hybrid/exec_fold.c): sift_agg_fold_batch_scored
- * takes a batch of rows (the ColView of each leaf, indexed by leaf; sift_agg_fold_cols are the ones to decode), the live ones decided by the stored values and the maybe ones they could not decide;
- * the recheck says whether the heap keeps a maybe row (visible, and passing the quals the scan holds); the visibility map is trusted for the batch only while vm_trusted(vm_arg) says so after
- * it was read (NULL: always). A fold lives in the memory context it began in.
- */
 typedef bool (*SiftAggRecheck) (void *arg, uint64 key);
-
-/* The columns a fold reads: their column of the index (1-based), their leaf in the store and the class of their values */
 typedef struct SiftAggFoldCol
 {
 	int			attno;
@@ -789,27 +546,11 @@ typedef struct SiftAggFoldCol
 	SiftAggClass cls;
 	int			scale;			/* a numeric: the digits after the point of the scaled integer the leaf holds */
 } SiftAggFoldCol;
-
-/* The rows of a batch as the vectors of the keys and of the arguments of the aggregates (keyvec[i] is key i, argvec[j] the argument of aggregate j); what a scan hands each batch to */
 typedef void (*SiftAggBatchFn) (void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec);
 typedef struct SiftAggScan SiftAggScan;
-
-/* The rows the scan keeps go to rows (agg/topn/ffi.h) instead of the groups */
 typedef struct SiftAggRows SiftAggRows;
-
-/*
- * The arms of a cohort of SiftAggFuse (agg/fuse/ffi.h) that scan the same index with the same keys, in one pass: the rows are looked at in the heap once and every arm folds them into its groups. arms[0]
- * is the leader, whose keys, heap and snapshot the pass uses.
- */
-
 struct SiftClause;
-
 struct SiftAggStarRun;
-
-/*
- * An arm of a pass: its spec (with the columns of its gate when the arms have different keys), its groups, the gate: the rows of the pass it takes (NULL: all), and the dimensions of its star join
- * (NULL: none), read in one pass, that its rows go through before its groups
- */
 typedef struct SiftAggScanArm
 {
 	const SiftAggSpec *spec;
@@ -818,94 +559,35 @@ typedef struct SiftAggScanArm
 	const struct SiftClause *gate;
 	struct SiftAggStarRun *star;
 } SiftAggScanArm;
-
 struct PlanState;
 struct SiftAggScanSrc;
-
-/* A policy, a security barrier or FORCE ROW LEVEL SECURITY applies to the relation or the sub-select the entry reads, for the invoking role or for the owner of the view it is read through */
 extern bool agg_rte_has_rls(PlannerInfo *root, const RangeTblEntry *rte);
-
-/* The relation is read with no policy, barrier or security level on it: none of its clauses (rel->baserestrictinfo) is one the planner keeps behind a clause of a lower level, the way it keeps the clause of the user of a view behind those of the view */
 extern bool agg_rel_security_ok(PlannerInfo *root, RelOptInfo *rel);
-
-/* Any entry of the query, of its sub-selects, CTEs and sub-links, is one of those, or the rewriter marked the query as one that has row security; a query without a parse tree has */
 extern bool agg_query_has_rls(PlannerInfo *root);
-/* Does relation relid have row-level security enabled for the current session (not RLS_NONE)? */
 extern bool agg_relid_has_rls(Oid relid);
-
-/* Values equal under the collation are the same bytes: a deterministic collation, or none (a type that is not collatable) */
 static inline bool
 agg_coll_det(Oid coll)
 {
 	return !OidIsValid(coll) || get_collation_isdeterministic(coll);
 }
-
-/* Every collation node n compares or results in is deterministic: its own (lists, CASE arms and target entries have none) and that of its inputs */
-static inline bool
-agg_node_colls_det(const Node *n)
-{
-	if (!IsA(n, List) && !IsA(n, CaseWhen) && !IsA(n, TargetEntry) && !agg_coll_det(exprCollation(n)))
-		return false;
-	switch (nodeTag(n))
-	{
-		case T_OpExpr:
-		case T_DistinctExpr:
-		case T_NullIfExpr:
-			return agg_coll_det(((const OpExpr *) n)->inputcollid);
-		case T_FuncExpr:
-			return agg_coll_det(((const FuncExpr *) n)->inputcollid);
-		case T_ScalarArrayOpExpr:
-			return agg_coll_det(((const ScalarArrayOpExpr *) n)->inputcollid);
-		case T_CaseExpr:
-			return agg_coll_det(((const CaseExpr *) n)->casecollid);
-		default:
-			return true;
-	}
-}
-
-/* Values equal by the default equality of the type in the collation are alike in every function of them (BTEQUALIMAGE_PROC): an int, a text of a deterministic collation; not a
- * numeric (1.0 = 1.00), a float (0 = -0) */
 extern bool agg_type_equal_image(Oid typid, Oid coll);
-
 extern int	agg_op_strategy(Oid opno, Oid type);
-
-/* A PARAM_EXTERN is in the tree: a generic plan keeps it, so no plan-time value, zone proof or constant may stand for it */
 extern bool agg_node_has_extern_param(const Node *node);
-/* Same, descending into nested Query nodes as well */
 extern bool agg_query_has_extern_param(const Node *node);
-/* A node evaluates the tree by itself, and as often as it likes: no volatile function, no sub-select, no value of an initplan or of an outer row */
 extern bool agg_node_alone(Node *node);
-/* A PARAM_EXEC is in the tree: an initplan's or a correlated outer value, which only the node of the plan that owns it evaluates, and that changes on rescan */
 extern bool agg_node_has_exec_param(const Node *node);
-/* A Param of any kind is in the tree: an expression the scan evaluates by itself has no value for it */
 extern bool agg_node_has_param(const Node *node);
-
-/* The expression calls a function that raises for some values of its input (a zero divisor, a negative root, a text that is no number): a plan that evaluates it for rows PostgreSQL's plan never reaches may raise where it does not */
 extern bool agg_node_may_raise(Node *n);
 extern bool agg_unplanned_node_may_raise(Node *n);
-/* Non-volatile, no sub-plans, and cannot raise */
 extern bool agg_node_quiet(Node *n);
 extern bool agg_lookup_skip_unsafe(const struct PlanState *state, bool probed, const struct SiftAggScanSrc *fact);
-/* The same for n, an expression computed for rows kept by WHERE, where the parameter of an init plan of it raises as its sub-select does, a correlated one never, and a sub-plan through its sub-select */
 extern bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n);
 extern bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n);
 extern bool agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc);
-/* The same for the query root plans of a dimension, whole */
 extern bool agg_planned_query_may_raise(PlannerInfo *root);
-/* A condition (RestrictInfo, other than a pseudo-constant) may raise (agg_node_may_raise): PostgreSQL tests those of a table on every row of it before a join drops one, so no key of a joined
- * table may narrow the rows ahead of them */
 extern bool agg_rinfos_may_raise(const List *rinfos);
-
-/* The expression reads a column of the query (not a placeholder of constants alone) and is NULL whenever its columns are: an outer join that nulls them nulls it */
 extern bool agg_node_null_on_null(Node *n);
-
-/* The executor flags of a node that is scanned again, backwards or from a mark (SCROLL cursors, merge joins, rescans): what it gives must be kept to be given again */
 extern bool agg_eflags_rescannable(int eflags);
-
-/* The index holds every row the query reads: not hypothetical, and a partial index only when the query implies its predicate (predOK) */
 extern bool agg_index_complete(const IndexOptInfo *ii);
-
-/* The 0-based place of the table column attno among the columns of the index, -1 when the index holds it in no column (an expression column is no table column) */
 extern int	agg_index_col(const IndexOptInfo *ii, AttrNumber attno);
-
 #endif	/* SIFT_AGG_ENGINE_H */

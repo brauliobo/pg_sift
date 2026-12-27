@@ -5,13 +5,10 @@
  */
 #ifndef SIFT_COL_ENC_H
 #define SIFT_COL_ENC_H
-
 #include "core/host.h"
-#include "core/damage.h"
-
-#include "col/api/predicate.h"
+#include "core/sift.h"
+#include "col/col.h"
 #include "col/codec/codec.h"
-
 #define SIFT_SCAN_KINDS		2
 extern void (*sift_cenc_scan_hook) (int leaf, int kind, const SiftCcScanSum *chosen, const SiftCcScanSum *kept);
 #define DICT_LOOKUP		2
@@ -21,20 +18,16 @@ extern void (*sift_cenc_scan_hook) (int leaf, int kind, const SiftCcScanSum *cho
 #define DICT_BLOCK_HEAD		4			/* u8 algorithm (0: raw, else SIFT_CC_ALG_*), u8 0, u16 raw bytes */
 /* The signatures of all the blocks of d, 2^lg bits each, into sig (room for them): what the writer stores and sift.col_verify compares with */
 extern void sift_cdict_serialize(SiftCDict *d, const SiftCcPolicy *pol, uint32 form, StringInfo out);
-/* Copy of a serialized dictionary; NULL when malformed. *used = bytes consumed */
 extern SiftCDict *sift_rs_cdict_parse(MemoryContext mcxt, const void *data, Size len, Size *used, SiftErrBuf *err);
 static inline SiftCDict *
 sift_cdict_parse(MemoryContext mcxt, const void *data, Size len, Size *used)
 {
 	SiftErrBuf	eb = {0};
 	SiftCDict  *d = sift_rs_cdict_parse(mcxt, data, len, used, &eb);
-
 	if (d == NULL && eb.status == SIFT_STATUS_ERR_UNSUPPORTED)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("%s", eb.msg), errhint("%s", eb.hint)));
 	return d;
 }
-
-/* Values of one leaf: key-domain integers (INT as is, F4/F8 order keys, STR codes into the batch's dictionary of the leaf) */
 typedef struct SiftCVals
 {
 	uint32		n;				/* values: rows, or the elements of all rows for a child leaf */
@@ -44,7 +37,6 @@ typedef struct SiftCVals
 	uint64	   *ovf;			/* NULL until the first overflow value; bit set = overflow (also set in nulls) */
 	uint8	   *otag;			/* NULL until the first slot with a tag: its SIFT_COLTAG_* (an overflow value's type, a kind, 0 elsewhere), cap bytes */
 	uint32	   *eoff;			/* GROUP leaves: element offset of each row, nrows + 1 entries */
-	/* VAR leaves: key[i] is the byte length of value i (0 for NULL), the bytes of all values follow each other in vb, voff[i] the start of value i */
 	uint32	   *voff;			/* n + 1 entries once a value was added */
 	char	   *vb;
 	Size		vcap;
@@ -52,8 +44,6 @@ typedef struct SiftCVals
 	bool		str_long;		/* STR leaves: some value exceeds SIFT_COL_DICT_MAX_ENTRY (encoded inline) */
 	bool		noted;			/* the leaf went past the unit's byte budget and the NOTICE was raised for this batch */
 } SiftCVals;
-
-/* A batch of the write buffer as a scan reads it, encoded as a unit, kept with the batch until it changes (col/f1/wbuf/batches.c) */
 typedef struct SiftColImage
 {
 	char	   *buf;			/* the allocation; the unit starts at off */
@@ -61,7 +51,6 @@ typedef struct SiftColImage
 				len;
 	struct SiftCZone *zones;
 } SiftColImage;
-
 typedef struct SiftColBatch
 {
 	MemoryContext mcxt;
@@ -82,12 +71,9 @@ typedef struct SiftColBatch
 	uint32		deadrows;		/* the rows dead covers, a multiple of 64; the rows after it are not dead */
 	uint32		ndead;
 } SiftColBatch;
-
 extern SiftColBatch *sift_cbatch_create(MemoryContext mcxt, const SiftColSchema *schema);
 /* Empties the batch (memory kept) for superblock sb; the dictionaries restart */
 extern void sift_cbatch_reset(SiftColBatch *b, uint32 sb);
-
-/* A row of a batch to copy: the batch and its row */
 typedef struct SiftColRowRef
 {
 	const SiftColBatch *b;
@@ -97,24 +83,16 @@ extern SiftStatus sift_rs_cfound_put(SiftColBatch *view, int leaf, const SiftCol
 extern SiftStatus sift_rs_cbatch_add_ver(SiftColBatch *b, const SiftColRow *row, uint32 xmin, uint32 cmin, SiftErrBuf *err);
 extern SiftStatus sift_rs_cbatch_add_scoped_rows(SiftColBatch *dst, const SiftColRowRef *ref, Size stride, uint32 n, int scope_leaf, int64 scope_key, const bool *kept, SiftErrBuf *err);
 extern SiftStatus sift_rs_cbatch_merge(SiftColBatch *dst, SiftColBatch *const *src, int nsrc, SiftErrBuf *err);
-/* Marks the rows with these keys (ascending, n > 0) dead: their slots and the unit image stay, no reader takes them */
 extern void sift_cbatch_mark_dead(SiftColBatch *b, const SiftKey *keys, int n);
-/*
- * Fills row with row r of the batch; strings point into the dictionaries. A zeroed row is set up on the first call (its arrays are
- * palloc'd in the batch's context; elem has ncols + 1 entries, the last is private) and reused by the next ones.
- */
 extern void sift_cbatch_row(const SiftColBatch *b, uint32 r, SiftColRow *row);
 extern void sift_cbatch_row_free(SiftColRow *row);
-/* The value of a leaf's slot as a SiftColValue (strings point into the dictionary) */
 extern void sift_cbatch_value(const SiftColBatch *b, int col, uint32 slot, SiftColValue *v);
-
 #define SIFT_COLZ_NOSUM		0x1		/* the integer sum overflowed int64 */
 #define SIFT_COLZ_NAN		0x2		/* a float chunk holds a NaN */
 #define SIFT_COLZ_CONST		0x4		/* every non-NULL value equal */
 #define SIFT_COLZ_OVERFLOW	0x8		/* some value overflowed: the zone does not describe it */
 #define SIFT_COLZ_INLINE	0x10	/* STR leaf stored inline (SIFT_COLENC_ISTR): min and max are the prefix keys of the smallest and largest value, set is all ones */
 #define SIFT_COLZ_JNULL		0x20	/* some NULL slot is a JSON null: a cast of it raises before PostgreSQL 18. Set only where the chunk has kinds, informational: the zone's other fields do not depend on it */
-
 typedef struct SiftCZone
 {
 	int64		min;
@@ -127,16 +105,13 @@ typedef struct SiftCZone
 	uint32		pad;
 	uint64		set[4];			/* STR leaves: bit (code & 255) set for every code present */
 } SiftCZone;
-
 #define SIFT_COLC_TAGS		0x4		/* minor 4, only with OVF: after the overflow bitmap one nibble (SIFT_COLTAG_*) per set overflow bit, in slot order, padded to 8 bytes */
 #define SIFT_COLC_KINDS		0x8		/* minor 4: after the tags a word whose low byte has bit t set for each tag t that has a bitmap, then those bitmaps (n bits, padded to 8 bytes) in tag order: the slots that do not overflow with a type their leaf does not say (JSON null in a NULL slot, the number or boolean in an astext leaf) */
 #define SIFT_COLENC_CONST	0
 #define SIFT_COLENC_PACK	2
-/* 3 is retired and never written */
 #define SIFT_COLENC_CC		4		/* the payload is one blob of the chunk codec: bits and base are 0 */
 #define SIFT_COLENC_STRS	5		/* VAR leaves: the payload is the codec's list of n strings (the NULL slots are empty strings); bits and base are 0 */
 #define SIFT_COLENC_ISTR	6		/* STR leaves, inline: the same payload as STRS, the unit has no dictionary codes for this leaf */
-
 typedef struct SiftCChunk
 {
 	uint8		enc;
@@ -152,20 +127,10 @@ typedef struct SiftCChunk
 	const uint8 *payload;
 	uint32		paylen;
 } SiftCChunk;
-
-/* The JSON type tag of the overflow value at slot (SIFT_COLTAG_*); 0 for a chunk without tags. Walks the bitmap: for one slot, not for a loop */
 extern uint8 sift_cchunk_ovf_tag(const SiftCChunk *c, uint32 slot);
-/* The tag of every slot, a byte each (an overflow value's type, a kind; 0 for the other slots); dst has room for n bytes. False when the chunk has neither tags nor kinds (dst untouched) */
 extern bool sift_cchunk_tags(const SiftCChunk *c, uint8 *dst);
-/* bits = the slots with tag `tag`: overflow values of that type and the slots of that kind (padded words of c->n); tag 0: overflow values without a known type, also in a chunk without tags */
 extern void sift_cchunk_tag_bits(const SiftCChunk *c, uint8 tag, uint64 *bits);
-
-/*
- * Views a chunk; false when its bytes are inconsistent. p must be 8-byte aligned and, like every array a kernel reads,
- * have SIFT_COL_PAD readable bytes past len (the unit record's reader provides them).
- */
 extern bool sift_cchunk_parse(const uint8 *p, uint32 len, SiftCChunk *c);
-
 static inline void
 sift_f1_enc_raise(SiftStatus st, const SiftErrBuf *eb)
 {
@@ -177,183 +142,86 @@ sift_f1_enc_raise(SiftStatus st, const SiftErrBuf *eb)
 						   st == SIFT_STATUS_ERR_LIMIT ? ERRCODE_PROGRAM_LIMIT_EXCEEDED : ERRCODE_OUT_OF_MEMORY;
 		const char *fb = st == SIFT_STATUS_ERR_UNSUPPORTED ? "unsupported column encoding" :
 						 st == SIFT_STATUS_ERR_LIMIT ? "column limit exceeded" : "out of memory";
-
 		ereport(ERROR, (errcode(code),
 						errmsg("%s", eb->msg[0] ? eb->msg : fb),
 						(st != SIFT_STATUS_ERR_OOM && eb->hint[0]) ? errhint("%s", eb->hint) : 0));
 	}
 	SIFT_DAMAGE_DATA(NULL, errmsg("%s", eb->msg[0] ? eb->msg : "invalid column data"));
 }
-
 extern SiftStatus sift_rs_cchunk_decode(const SiftCChunk *c, int64 *dst, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_decode_codes(const SiftCChunk *c, uint32 ndict, uint32 *dst, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_strs(const SiftCChunk *c, MemoryContext mcxt, uint32 **off, char **bytes, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_decode_sel(const SiftCChunk *c, const uint32 *idx, uint32 m, int64 *dst, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_istr_codes(const SiftCChunk *c, MemoryContext mcxt, const uint32 *idx, uint32 m, SiftCDict **dict, SiftCChunk *out, bool *hit_out, SiftErrBuf *err);
-
 static inline void
 sift_cchunk_decode(const SiftCChunk *c, int64 *dst)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cchunk_decode(c, dst, &eb), &eb);
 }
-
 static inline void
 sift_cchunk_decode_codes(const SiftCChunk *c, uint32 ndict, uint32 *dst)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cchunk_decode_codes(c, ndict, dst, &eb), &eb);
 }
-
-/* Raises ERRCODE_DATA_CORRUPTED unless codes[0..n) are all below limit (a kernel that indexes a table by them reads limit entries) */
 extern SiftStatus sift_rs_ccodes_below(const uint32 *codes, uint32 n, uint32 limit, SiftErrBuf *err);
-static inline void
-sift_ccodes_below(const uint32 *codes, uint32 n, uint32 limit)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_f1_enc_raise(sift_rs_ccodes_below(codes, n, limit, &eb), &eb);
-}
-
-static inline void
-sift_cfound_put(SiftColBatch *view, int leaf, const SiftColValue *v)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_f1_enc_raise(sift_rs_cfound_put(view, leaf, v, &eb), &eb);
-}
-
 static inline void
 sift_cbatch_add_ver(SiftColBatch *b, const SiftColRow *row, uint32 xmin, uint32 cmin)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cbatch_add_ver(b, row, xmin, cmin, &eb), &eb);
 }
-
 static inline void
 sift_cbatch_add(SiftColBatch *b, const SiftColRow *row)
 {
 	sift_cbatch_add_ver(b, row, 0, 0);
 }
-
 static inline void
 sift_cbatch_add_scoped_rows(SiftColBatch *dst, const SiftColRowRef *ref, Size stride, uint32 n, int scope_leaf, int64 scope_key, const bool *kept)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cbatch_add_scoped_rows(dst, ref, stride, n, scope_leaf, scope_key, kept, &eb), &eb);
 }
-
 static inline void
 sift_cbatch_add_from(SiftColBatch *dst, const SiftColBatch *src, uint32 r)
 {
 	SiftColRowRef ref = {src, r};
-
 	sift_cbatch_add_scoped_rows(dst, &ref, sizeof(ref), 1, -1, 0, NULL);
 }
-
-static inline void
-sift_cbatch_add_scoped(SiftColBatch *dst, const SiftColBatch *src, uint32 r, int scope_leaf, int64 scope_key, const bool *kept)
-{
-	SiftColRowRef ref = {src, r};
-
-	sift_cbatch_add_scoped_rows(dst, &ref, sizeof(ref), 1, scope_leaf, scope_key, kept);
-}
-
-static inline void
-sift_cbatch_merge(SiftColBatch *dst, SiftColBatch *const *src, int nsrc)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_f1_enc_raise(sift_rs_cbatch_merge(dst, src, nsrc, &eb), &eb);
-}
-
 static inline void
 sift_cchunk_strs(const SiftCChunk *c, MemoryContext mcxt, uint32 **off, char **bytes)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cchunk_strs(c, mcxt, off, bytes, &eb), &eb);
 }
-
 static inline void
 sift_cchunk_decode_sel(const SiftCChunk *c, const uint32 *idx, uint32 m, int64 *dst)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cchunk_decode_sel(c, idx, m, dst, &eb), &eb);
 }
-
-static inline bool
-sift_cchunk_istr_codes(const SiftCChunk *c, MemoryContext mcxt, const uint32 *idx, uint32 m, SiftCDict **dict, SiftCChunk *out)
-{
-	SiftErrBuf	eb = {0};
-	bool		hit = false;
-
-	sift_f1_enc_raise(sift_rs_cchunk_istr_codes(c, mcxt, idx, m, dict, out, &hit, &eb), &eb);
-	return hit;
-}
-
-/* bits = the non-NULL rows of a STRS or ISTR chunk whose byte length is in [lo, hi] (a column kernel over the decoded lengths), padded words of c->n rows */
 extern SiftStatus sift_rs_cchunk_strs_length(const SiftCChunk *c, uint32 lo, uint32 hi, uint64 *bits, SiftErrBuf *err);
-static inline void
-sift_cchunk_strs_length(const SiftCChunk *c, uint32 lo, uint32 hi, uint64 *bits)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_f1_enc_raise(sift_rs_cchunk_strs_length(c, lo, hi, bits, &eb), &eb);
-}
-
-/* Can a unit with this zone hold a matching row (conservative) */
 extern bool sift_ctest_zone(const SiftCTest *t, const SiftCZone *z);
-
-/* bits &= rows of the chunk that satisfy the test (bits has the padded words of c->n rows) */
 extern SiftStatus sift_rs_ctest_run(const SiftCTest *t, const SiftCChunk *c, uint64 *bits, SiftErrBuf *err);
 static inline void
 sift_ctest_run(const SiftCTest *t, const SiftCChunk *c, uint64 *bits)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_ctest_run(t, c, bits, &eb), &eb);
 }
-
-/* ---------- units ---------- */
-
-/*
- * Encodes the batch as one unit record appended to out (the record starts 8-byte aligned in out: padding is added first, *start gets its offset):
- * the row directory then one chunk per leaf (a leaf all of whose values are NULL still gets a CONST chunk with the NULL bitmap). zones[ncols]
- * receives the zones (may be NULL). dictmap[col] (NULL array or NULL entry: identity) translates the batch's STR codes into the segment's; inl[col]
- * (NULL array: none) stores that STR leaf inline, as strings (enc ISTR), and then dictmap[col] is not used.
- * SIFT_COL_PAD zero bytes stay readable after the record in out's buffer (not counted in out->len), so it can be parsed and filtered in place.
- * pol[ncols] (NULL: none) is the compression policy of each leaf: a chunk that is not constant is then a blob of the chunk codec
- * (SIFT_COLENC_CC); without it the chunk is the plain FOR or PACK form (in-memory units that are only scanned).
- * tabfirst: a key-cut unit has its chunk table before the arrays of its directory (column format minor 34), so that the head of the unit read for a scan ends with the table.
- * tags: every chunk with overflow values gets SIFT_COLC_TAGS and every chunk with kinds SIFT_COLC_KINDS (column format minor 4); without it the chunk is what minor 3 writes.
- * absent[col] (NULL array: none): the leaf has no chunk in this unit (its length is 0, which reads as all NULL) and its zone says all NULL, whatever the batch holds.
- */
 extern SiftStatus sift_rs_cunit_encode(const SiftColBatch *b, uint32 *const *dictmap, const bool *inl, const SiftCcPolicy *pol, bool tags, bool tabfirst, const bool *absent, StringInfo out,
 									   Size *start, SiftCZone *zones, SiftErrBuf *err);
-
 static inline void
 sift_cunit_encode(const SiftColBatch *b, uint32 *const *dictmap, const bool *inl, const SiftCcPolicy *pol, bool tags, bool tabfirst, const bool *absent, StringInfo out,
 				  Size *start, SiftCZone *zones)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cunit_encode(b, dictmap, inl, pol, tags, tabfirst, absent, out, start, zones, &eb), &eb);
 	enlargeStringInfo(out, SIFT_COL_PAD);
 	memset(out->data + out->len, 0, SIFT_COL_PAD);
 }
-
-/*
- * Must the STR leaf col of the batch be stored inline in a segment whose dictionary of the leaf is seg: some string is over
- * SIFT_COL_DICT_MAX_ENTRY bytes, or the dictionary would exceed maxbytes with the strings the batch adds.
- */
 extern bool sift_cbatch_str_inline(const SiftColBatch *b, int col, SiftCDict *seg, Size maxbytes);
-
 typedef struct SiftCUnitView
 {
 	const uint8 *rec;
@@ -385,24 +253,18 @@ typedef struct SiftCUnitView
 	const uint32 *chunk_off;
 	const uint32 *chunk_len;
 } SiftCUnitView;
-
 _Static_assert(SIFT_SB_PAGES <= 256, "SiftCUnitView.page holds page numbers in a byte");
-
-/* false when inconsistent (the caller raises ERRCODE_INDEX_CORRUPTED); rec must stay valid and be 8-byte aligned */
 extern bool sift_cunit_parse(const uint8 *rec, uint32 len, const SiftColSchema *schema, SiftCUnitView *v);
 extern uint32 sift_cunit_head_need(const uint8 *rec, uint32 avail, uint32 len, int ncols);
-
 static inline void
 sift_cunit_keyed_corrupt(void)
 {
 	SIFT_DAMAGE_DATA(NULL, errmsg("invalid column unit: the TID directory of a key-cut unit does not decode"));
 }
-
 static inline void
 sift_cunit_keyed_ensure_body(const SiftCUnitView *cv)
 {
 	SiftCUnitView *v = (SiftCUnitView *) cv;
-
 	if (v->keyed && v->kbody_at != 0 && !v->kbody_here)
 	{
 		SIFT_INVARIANT(v->fill != NULL, "sift_col: the directory of a key-cut unit is not read");
@@ -410,19 +272,16 @@ sift_cunit_keyed_ensure_body(const SiftCUnitView *cv)
 		v->kbody_here = true;
 	}
 }
-
 extern SiftStatus sift_rs_cunit_keyed_load(const SiftCUnitView *v, SiftErrBuf *err);
 static inline void
 sift_cunit_keyed_load(const SiftCUnitView *v)
 {
 	SiftErrBuf	eb = {0};
-
 	if (!v->keyed || v->blocks != NULL)
 		return;
 	sift_cunit_keyed_ensure_body(v);
 	sift_f1_enc_raise(sift_rs_cunit_keyed_load(v, &eb), &eb);
 }
-
 /*
  * The pages of a key-cut unit in block order, read from its packed directory a page at a time, with none of its arrays decoded: a filter by heap address that most of the
  * pages of the unit fail walks them and decodes the offsets of the few it keeps (sift_cunit_keyed_walk_offs). Of the checks of sift_cunit_keyed_load, the offsets
@@ -448,34 +307,19 @@ typedef struct SiftCKeyedWalk
 	BlockNumber blk;
 	BlockNumber last;
 } SiftCKeyedWalk;
-
 extern SiftStatus sift_rs_cunit_keyed_walk_begin(const SiftCUnitView *v, SiftCKeyedWalk *w, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_keyed_walk_batch(SiftCKeyedWalk *w, BlockNumber *blk, uint32 *row, uint32 *cnt, uint32 *n_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_keyed_walk_end(const SiftCKeyedWalk *w, SiftErrBuf *err);
-
-static inline void
-sift_cunit_keyed_walk_begin(const SiftCUnitView *v, SiftCKeyedWalk *w)
-{
-	SiftErrBuf	eb = {0};
-
-	sift_cunit_keyed_ensure_body(v);
-	sift_f1_enc_raise(sift_rs_cunit_keyed_walk_begin(v, w, &eb), &eb);
-}
-
 static inline void
 sift_cunit_keyed_walk_end(const SiftCKeyedWalk *w)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cunit_keyed_walk_end(w, &eb), &eb);
 }
-
-/* the bits-wide value at bit position bitpos of a packed array of avail bytes; the last bytes of the record are read one at a time */
 static inline uint32
 sift_ckeyed_get(const uint8 *p, uint64 avail, uint64 bitpos, uint32 bits)
 {
 	uint64		w = 0;
-
 	if ((bitpos >> 3) + 8 <= avail)
 		memcpy(&w, p + (bitpos >> 3), sizeof(w));
 	else
@@ -483,68 +327,40 @@ sift_ckeyed_get(const uint8 *p, uint64 avail, uint64 bitpos, uint32 bits)
 			w |= (uint64) p[b] << (8 * k);
 	return (uint32) ((w >> (bitpos & 7)) & ((UINT64CONST(1) << bits) - 1));
 }
-
 #define SIFT_CKEYED_BATCH	64
-
 /* The next pages, at most SIFT_CKEYED_BATCH: their heap blocks, first rows and numbers of rows; 0 after the last */
-static inline uint32
-sift_cunit_keyed_walk_batch(SiftCKeyedWalk *w, BlockNumber *blk, uint32 *row, uint32 *cnt)
-{
-	SiftErrBuf	eb = {0};
-	uint32		n = 0;
-
-	sift_f1_enc_raise(sift_rs_cunit_keyed_walk_batch(w, blk, row, cnt, &n, &eb), &eb);
-	return n;
-}
-
-/* The offsets (1 based) of the n rows from row of the page just walked; they must ascend below MaxHeapTuplesPerPage */
 static inline void
 sift_cunit_keyed_walk_offs(const SiftCKeyedWalk *w, uint32 row, uint32 n, uint16 *offs)
 {
 	uint32		prev = 0;
-
 	for (uint32 k = 0; k < n; k++)
 	{
 		uint32		o = sift_ckeyed_get(w->op, w->oleft, (uint64) (row + k) * w->bwo, w->bwo);
-
 		if (o >= MaxHeapTuplesPerPage || (k > 0 && o <= prev))
 			sift_cunit_keyed_corrupt();
 		offs[k] = (uint16) (o + 1);
 		prev = o;
 	}
 }
-
-/*
- * The same for a unit whose record is read lazily: only its first avail bytes (the row directory and the chunk table, which a bound of
- * SIFT_COL_UNIT_HEAD covers) are present, len is the full length; the chunks are not looked at. The caller makes the bytes of a chunk
- * present (v->chunk_off[col], v->chunk_len[col]) before sift_cunit_chunk(col).
- */
 #define SIFT_COL_UNIT_HEAD		2048
 extern bool sift_cunit_parse_head(const uint8 *rec, uint32 avail, uint32 len, const SiftColSchema *schema, SiftCUnitView *v);
-
-/* The chunk of leaf col; false when the unit has none (all values NULL) */
 extern SiftStatus sift_rs_cunit_chunk(const SiftCUnitView *v, int col, SiftCChunk *c, bool *present_out, SiftErrBuf *err);
 static inline bool
 sift_cunit_chunk(const SiftCUnitView *v, int col, SiftCChunk *c)
 {
 	SiftErrBuf	eb = {0};
 	bool		present = false;
-
 	sift_f1_enc_raise(sift_rs_cunit_chunk(v, col, c, &present, &eb), &eb);
 	return present;
 }
-
 extern SiftStatus sift_rs_cunit_keys(const SiftCUnitView *v, uint32 sb, SiftKey *keys, SiftErrBuf *err);
-
 static inline void
 sift_cunit_keys(const SiftCUnitView *v, uint32 sb, SiftKey *keys)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_cunit_keyed_ensure_body(v);
 	sift_f1_enc_raise(sift_rs_cunit_keys(v, sb, keys, &eb), &eb);
 }
-
 /*
  * The heap addresses of a statement (ascending, once each) indexed by heap block, for finding them in many units: the first address of each block from the first to the last that holds
  * one. A unit looks the block of each of its pages up in a step, where the walk of its pages and of the addresses steps over those it does not share with the other (the units of a key_cut
@@ -558,61 +374,48 @@ typedef struct SiftAddrIdx
 	BlockNumber blk1;
 	const uint32 *first;		/* first[b] to first[b + 1]: the addresses of block blk0 + b; blk1 - blk0 + 2 entries */
 } SiftAddrIdx;
-
 extern SiftAddrIdx *sift_addr_idx_make(const SiftKey *keys, uint32 n);
 extern SiftStatus sift_rs_cunit_page_block(const SiftCUnitView *v, uint32 sb, uint32 p, BlockNumber *blk_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_page_offmask(const SiftCUnitView *v, uint32 p, uint64 *offmask, SiftErrBuf *err);
 extern SiftStatus sift_rs_cunit_row_page(const SiftCUnitView *v, uint32 row, uint32 *page_out, SiftErrBuf *err);
 extern SiftStatus sift_rs_cchunk_zone(const SiftCChunk *c, SiftColStore store, SiftCZone *z, SiftErrBuf *err);
-
 static inline BlockNumber
 sift_cunit_page_block(const SiftCUnitView *v, uint32 sb, uint32 p)
 {
 	SiftErrBuf	eb = {0};
 	BlockNumber blk = 0;
-
 	sift_cunit_keyed_ensure_body(v);
 	sift_f1_enc_raise(sift_rs_cunit_page_block(v, sb, p, &blk, &eb), &eb);
 	return blk;
 }
-
 static inline void
 sift_cunit_page_offmask(const SiftCUnitView *v, uint32 p, uint64 *offmask)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_cunit_keyed_ensure_body(v);
 	sift_f1_enc_raise(sift_rs_cunit_page_offmask(v, p, offmask, &eb), &eb);
 }
-
 static inline uint32
 sift_cunit_row_page(const SiftCUnitView *v, uint32 row)
 {
 	SiftErrBuf	eb = {0};
 	uint32		pg = 0;
-
 	sift_cunit_keyed_ensure_body(v);
 	sift_f1_enc_raise(sift_rs_cunit_row_page(v, row, &pg, &eb), &eb);
 	return pg;
 }
-
 extern SiftStatus sift_rs_cunit_decode(const SiftCUnitView *v, uint32 sb, SiftCDict *const *dicts, const uint64 *live, const uint32 *rows, uint32 m, const bool *want, SiftColBatch *dst, SiftErrBuf *err);
 static inline void
 sift_cunit_decode(const SiftCUnitView *v, uint32 sb, SiftCDict *const *dicts, const uint64 *live, const bool *want, SiftColBatch *dst)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_cunit_keyed_ensure_body(v);
 	sift_f1_enc_raise(sift_rs_cunit_decode(v, sb, dicts, live, NULL, 0, want, dst, &eb), &eb);
 }
-
-/* The zone recomputed from a chunk (for verification: C4). set is meaningful for STR leaves only. */
 static inline void
 sift_cchunk_zone(const SiftCChunk *c, SiftColStore store, SiftCZone *z)
 {
 	SiftErrBuf	eb = {0};
-
 	sift_f1_enc_raise(sift_rs_cchunk_zone(c, store, z, &eb), &eb);
 }
-
 #endif							/* SIFT_COL_ENC_H */

@@ -1,6 +1,5 @@
 #ifndef SIFT_COL_F2_AGG_TWO_PREAGG_INT_H
 #define SIFT_COL_F2_AGG_TWO_PREAGG_INT_H
-
 #include "postgres.h"
 #include "agg/group/ffi.h"
 #include "agg/star/star.h"
@@ -11,7 +10,6 @@
 #include "col/f2/f2.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/agg/preagg_source.h"
-
 #include "access/tableam.h"
 #include "executor/executor.h"
 #include "utils/array.h"
@@ -23,21 +21,19 @@
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "agg/ffi.h"
-#include "agg/filter/ffi.h"
+#include "agg/ext.h"
 #include "agg/expr/pg.h"
 #include "agg/plan/ffi.h"
 #include "agg/accumulator.h"
 #include "agg/qual/bqual.h"
 #include "agg/star/ffi.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "col/f2/agg/unnest/ffi.h"
 #include "agg/vexpr/vexpr.h"
 #include "col/ffi.h"
 #include "col/f2/sink/ext.h"
 #include "core/pg.h"
-
 StaticAssertDecl(SIFT_AGG_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element column is a child leaf of the pull");
-
 typedef struct UnCol
 {
 	int			leaf;
@@ -65,18 +61,13 @@ typedef struct UnCol
 	const SiftGranuleDict *key_dict;
 	uint32		key_code;		/* resolved dict code for UnCol.key, UINT32_MAX if absent */
 } UnCol;
-
 typedef SiftAggDocCacheEntry UnDocCacheEntry;
-
-/* a map of a document whose members are columns of the rows: one more group of the pull, after the arrays of the streams */
 typedef struct UnMap
 {
 	int			group;
 	int			key;
 	int			value;
 } UnMap;
-
-/* An array of the rows whose elements the run reads (a stream of SiftAggExt): the element columns of the pull, and how a row read from the heap is taken apart */
 typedef struct UnStream
 {
 	const SiftAggXElem *el;
@@ -91,7 +82,6 @@ typedef struct UnStream
 	char		typalign;
 	SiftAggRecFn *rec;
 } UnStream;
-
 typedef struct UnElemMat
 {
 	SiftStrView *dict_sv;
@@ -100,7 +90,6 @@ typedef struct UnElemMat
 	uint32		hi;
 	bool		has_range;
 } UnElemMat;
-
 typedef struct UnRun
 {
 	List *path_bounds;
@@ -212,27 +201,21 @@ typedef struct UnRun
 	bool		cov_cache_valid;
 	const struct SiftTwoGranCov *cov_cache_entry;
 } UnRun;
-
-/* run.c: the run of spec over its own pull (ps the leaves it reads, pull not begun), one batch of the pull, its end */
 extern void sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, SiftAggScanStats *stats,
 								SiftAggStarRun *star);
 extern void sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b);
 extern void sift_f2_unnest_close(UnRun *u);
-
-/* xtest.c: scope member filter/sink and dict-bitmask SIMD row-test evaluation */
 extern void sift_f2_unnest_scope_sink(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args);
-#include "col/f2/pred/ffi.h"
+#include "col/f2/ffi.h"
 #include "col/f2/lookup/deps.h"
 #include "agg/scope/ffi.h"
 #include "col/f2/preagg/ffi.h"
-
 typedef struct TwoReqAttr
 {
 	int			raw_leaf;
 	bool		is_str;
 	Oid			typid;
 } TwoReqAttr;
-
 typedef struct TwoJExpr
 {
 	bool		is_jexpr;
@@ -244,7 +227,6 @@ typedef struct TwoJExpr
 	int			in_idx[SIFT_AGG_MAX_COLS];
 	Oid			in_typid[SIFT_AGG_MAX_COLS];
 } TwoJExpr;
-
 typedef struct TwoLookupKey
 {
 	int			dim;
@@ -252,7 +234,6 @@ typedef struct TwoLookupKey
 	const SiftZone *zones;
 	bool		zones_done;
 } TwoLookupKey;
-
 typedef struct TwoPartBind
 {
 	struct TwoPartBind *next;
@@ -311,7 +292,6 @@ typedef struct TwoPartBind
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];
 	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];
 } TwoPartBind;
-
 typedef struct TwoCompIndex
 {
 	const SiftPreaggCubeDesc *cd;
@@ -319,23 +299,19 @@ typedef struct TwoCompIndex
 	uint32		mask;
 	int32	   *slots;
 } TwoCompIndex;
-
 typedef union TwoKeyValue
 {
 	SiftStrView str;
 	uint64		words[2];
 } TwoKeyValue;
-
 typedef struct TwoSharedComp
 {
 	uint32		refs;
 	SiftPreaggGran gran;
 	TwoCompIndex ix;
 } TwoSharedComp;
-
 typedef struct TwoPreaggBatch TwoPreaggBatch;
 typedef struct TwoSharedScan TwoSharedScan;
-
 typedef struct TwoSpineProbeEntry
 {
 	uint64		hash;
@@ -345,7 +321,6 @@ typedef struct TwoSpineProbeEntry
 	bool		used;
 	TwoKeyValue vals[SIFT_STAR_MAX_KEYS];
 } TwoSpineProbeEntry;
-
 typedef struct TwoSpineState
 {
 	struct TwoHash *hash;
@@ -380,15 +355,12 @@ typedef struct TwoSpineState
 	uint32		probe_rows_n;
 	uint32		probe_rows_cap;
 } TwoSpineState;
-
 typedef struct TwoPullProgress
 {
 	uint64		grans0;
 	bool		used_fallback;
 	bool		gran_bailed;
 } TwoPullProgress;
-
-/* The distinct values of one integer IN predicate in order, for the spans of a star read */
 typedef struct TwoStarIn
 {
 	const void *src;
@@ -396,7 +368,6 @@ typedef struct TwoStarIn
 	const int64 *vals;
 	uint16		n;
 } TwoStarIn;
-
 typedef struct TwoPreaggCtx
 {
 	struct TwoGranSet *served;
@@ -477,7 +448,6 @@ typedef struct TwoPreaggCtx
 	uint64	   *null_sub_zero_mask;
 	TwoSpineState sp;
 } TwoPreaggCtx;
-
 extern SiftVec two_preagg_scratch_vec(SiftVecType type);
 extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
@@ -485,53 +455,6 @@ extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
 extern void two_preagg_batch_flush(void *arg);
 extern bool two_preagg_try_granule(void *arg, const SiftF2GranOffer *o);
 extern void two_preagg_const_keys(TwoPreaggCtx *ctx);
-
-static inline void
-two_preagg_sort_stored(TwoPreaggCtx *ctx)
-{
-	const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
-	int			req_leaves[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_DIMS + 1];
-	bool		req_is_str[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_DIMS + 1];
-	int			nreq = 0;
-
-	if (ctx->ext != NULL)
-	{
-		for (int i = 0; i < ctx->outer_spec->nkeys && nreq < (int) lengthof(req_leaves); i++)
-			if (ctx->ext->keys[i].kind == STWO_KEY_ATTR && ctx->sp.attr_raw_leaf[i] >= 0)
-			{
-				req_leaves[nreq] = ctx->sp.attr_raw_leaf[i];
-				req_is_str[nreq++] = sift_agg_class(ctx->outer_spec->key[i].typid) == SAGG_C_TEXT;
-			}
-		for (int s = 0; s < ctx->ext->n_spine_keys && nreq < (int) lengthof(req_leaves); s++)
-			if (ctx->ext->spine_keys[s].kind == STWO_KEY_ATTR && ctx->sp.spine_attr_raw_leaf[s] >= 0)
-			{
-				req_leaves[nreq] = ctx->sp.spine_attr_raw_leaf[s];
-				req_is_str[nreq++] = sift_agg_class(exprType(list_nth((List *) ctx->ext->spine_cell_keys, s))) == SAGG_C_TEXT;
-			}
-		for (uint32 m = ctx->ext->lookup_dims; m != 0 && nreq < (int) lengthof(req_leaves); m &= m - 1)
-		{
-			const int	d = pg_rightmost_one_pos32(m);
-
-			if (ctx->sp.lookup_leaf[d] >= 0)
-			{
-				req_leaves[nreq] = ctx->sp.lookup_leaf[d];
-				req_is_str[nreq++] = false;
-			}
-		}
-		if (ctx->ext->mapping_entity_dim >= 0 && ctx->sp.entity_raw_leaf >= 0 && nreq < (int) lengthof(req_leaves))
-		{
-			req_leaves[nreq] = ctx->sp.entity_raw_leaf;
-			req_is_str[nreq++] = false;
-		}
-	}
-	sift_preagg_stored_sort(ctx->stored, ctx->inner_spec->derived_list_preagg, ctx->u->vet.heap, ctx->u->host,
-							&(SiftPreaggCovReq) {
-								ctx->u->ps.pred, ctx->u->ps.npred, req_leaves, req_is_str, NULL, nreq,
-								ctx->range_leaf, sift_agg_preagg_range_month_aligned(rdim),
-								ctx->month_leaf, ctx->cal_stride, ctx->cal_date_source
-							});
-}
-
 typedef struct SiftDerivedListBindCtx
 {
 	const UnRun *u;
@@ -544,7 +467,6 @@ typedef struct SiftDerivedListBindCtx
 	List	   *validations;
 	SiftMemTracker *validation_mem;
 } SiftDerivedListBindCtx;
-
 extern SiftDerivedListPart *sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer *o,
 														Relation source, const SiftPart *part,
 														const SiftPreaggStored *stored, const SiftDerivedRecord *record);
@@ -553,30 +475,25 @@ extern bool sift_derived_list_gran_ok(const SiftDerivedListPart *derived, const 
 extern bool sift_derived_list_granule_current(SiftDerivedListBindCtx *lctx, SiftDerivedListPart *lookup,
 											  const SiftF2GranOffer *o, const SiftDerivedRecord *record);
 extern void sift_derived_list_close_validations(List *validations);
-
 extern void two_preagg_open_stored(TwoPreaggCtx *ctx);
 extern void two_preagg_close_stored(TwoPreaggCtx *ctx);
-
 typedef struct MapReqLeaf
 {
 	int			raw_leaf;
 	bool		is_str;
 	bool		month_inv;
 } MapReqLeaf;
-
 typedef struct MapReqBind
 {
 	int			dim;			/* cube dim index, -1: zone-const */
 	int			phys_leaf;		/* phys leaf in part for zone-const */
 	bool		is_month;		/* true: dim is SIFT_PDIM_MONTH for a month-invariant DATE expr */
 } MapReqBind;
-
 typedef struct MapAttrKey
 {
 	int			req_idx;
 	int			slot;			/* u->pipe->key_slot[key_idx] (< u->ncols) */
 } MapAttrKey;
-
 typedef struct MapJExpr
 {
 	bool		is_jexpr;		/* true: x->jexpr[idx], false: spec->derive[idx] */
@@ -588,7 +505,6 @@ typedef struct MapJExpr
 	int			pay[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 } MapJExpr;
-
 typedef struct MapResidExpr
 {
 	bool		owned;			/* true when mr->pg was opened per-scan and must be closed */
@@ -597,7 +513,6 @@ typedef struct MapResidExpr
 	uint8		src_kind[SIFT_AGG_MAX_COLS];
 	int			pay[SIFT_AGG_MAX_COLS];
 } MapResidExpr;
-
 typedef struct MapDimCtx
 {
 	int			ldim;			/* entity-keyed inner lookup dim index, -1: none */
@@ -651,15 +566,12 @@ typedef struct MapDimCtx
 	bool		has_ldim_derive;
 	bool		derive_on[SIFT_AGG_MAX_DERIVE];
 } MapDimCtx;
-
 typedef struct MapDimBind
 {
 	MapReqBind	req[SIFT_AGG_MAX_KEYS * 2 + 1];
 	const SiftZone **req_zones;
 	bool	   *req_zones_done;
 } MapDimBind;
-
-/* What the statement makes of the cubes of one part: the cube of the elements and where each dimension and aggregate is in it */
 typedef struct MapBind
 {
 	bool		usable;
@@ -702,7 +614,6 @@ typedef struct MapBind
 	uint64		cd_att_bloom;
 	const Bitmapset *cd_inputs;
 } MapBind;
-
 typedef struct MapStoredPartCache
 {
 	SiftPreaggStored *stored;
@@ -727,7 +638,6 @@ typedef struct MapStoredPartCache
 	uint64		row_elems_gen;
 	double		row_elems;
 } MapStoredPartCache;
-
 struct SiftAggMapPreagg
 {
 	UnRun	   *u;
@@ -817,13 +727,9 @@ struct SiftAggMapPreagg
 	int64		span_hi[SIFT_PREAGG_VQUAL_MAX_SPANS];
 	SiftPreaggMisses misses;
 };
-
-/* map_preagg_dim.c */
 extern SiftAggPgExpr *sift_agg_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *vars,
 													  uint8 *src_kind, int *pay, int *nin_out,
 													  bool *uses_elem0, SiftAggPgExpr ***cache_slot,
 													  int ncache, int idx, bool *owned_out);
-
 extern bool sift_agg_map_month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out);
-
 #endif	/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

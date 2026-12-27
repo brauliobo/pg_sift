@@ -1,16 +1,10 @@
-/*
- * host_pg/bm25_pg_a.h - Shared POD structs and leaf macros for BM25 Slice A.
- */
 #ifndef SIFT_BM25_PG_A_H
 #define SIFT_BM25_PG_A_H
-
 #include "host_pg/ffi_pg.h"
 #include "nodes/pathnodes.h"
 #include "bm25/analyze/analyze.h"
-
 #define PG_TRY_LEAF(err, body) \
 	do { SiftStatus _st; SIFT_HOST_TRY((err), _st) { body; } SIFT_HOST_CATCH(); return _st; } while (0)
-
 typedef struct Bm25aCall
 {
 	void *p[8];
@@ -19,7 +13,6 @@ typedef struct Bm25aCall
 	double f[4];
 	bool b[4];
 } Bm25aCall;
-
 typedef struct Bm25aScanKey
 {
 	AttrNumber attno;
@@ -27,7 +20,6 @@ typedef struct Bm25aScanKey
 	bool is_null;
 	Datum arg;
 } Bm25aScanKey;
-
 typedef struct Bm25aIndexInfo
 {
 	Oid relid, heap_relid;
@@ -38,7 +30,6 @@ typedef struct Bm25aIndexInfo
 	int analyzer_kind, build_segments;
 	float4 k1, b;
 } Bm25aIndexInfo;
-
 typedef struct Bm25aDocTextState
 {
 	bool snapshot;
@@ -47,7 +38,6 @@ typedef struct Bm25aDocTextState
 	bool settle, has_window;
 	uint32 nwin, wpos, wmax;
 } Bm25aDocTextState;
-
 typedef struct Bm25aDirMeta
 {
 	uint32 version;
@@ -55,12 +45,10 @@ typedef struct Bm25aDirMeta
 	uint32 meta_flags;
 	bool layout_differs;
 } Bm25aDirMeta;
-
 typedef struct Bm25aLexRes
 {
 	int status, len;
 } Bm25aLexRes;
-
 typedef struct Bm25aFuncArgs
 {
 	int nargs;
@@ -71,7 +59,6 @@ typedef struct Bm25aFuncArgs
 	void *fn_extra, *rsinfo;
 	bool arg0_is_const;
 } Bm25aFuncArgs;
-
 typedef struct Bm25aSupportInfo
 {
 	int kind;
@@ -85,7 +72,6 @@ typedef struct Bm25aSupportInfo
 	bool idx_matches_am_single;
 	Oid idx_oid, idx_collation;
 } Bm25aSupportInfo;
-
 typedef struct Bm25aSharedInfo
 {
 	int nparticipants;
@@ -96,7 +82,6 @@ typedef struct Bm25aSharedInfo
 	double reltuples, indexed;
 	int peak_kb;
 } Bm25aSharedInfo;
-
 typedef struct BuildStorage
 {
 	void *fs, *arena, *ref_p, *cut_ptr, *seg_ptr;
@@ -104,9 +89,7 @@ typedef struct BuildStorage
 	int npart;
 	bool f21;
 } BuildStorage;
-
 extern void bm25a_build_storage(const void *shared, BuildStorage *out);
-
 typedef struct Bm25aRangesInfo
 {
 	int seg_gen;
@@ -118,7 +101,6 @@ typedef struct Bm25aRangesInfo
 	bool is_worker;
 	int worker_num;
 } Bm25aRangesInfo;
-
 typedef struct Bm25aVarlenaInfo
 {
 	int kind, raw_size, ext_size, codec;
@@ -126,7 +108,6 @@ typedef struct Bm25aVarlenaInfo
 	const uint8 *data_ptr;
 	int data_len;
 } Bm25aVarlenaInfo;
-
 typedef struct Bm25aCScanPlanInfo
 {
 	Oid indexoid, heapoid;
@@ -139,12 +120,10 @@ typedef struct Bm25aCScanPlanInfo
 	int nqueries, nattrs, nsemi, nkeys, ncols, ngcols;
 	bool has_quals, has_cuts, has_bitmap, has_param_attrs, explain_only;
 } Bm25aCScanPlanInfo;
-
 typedef struct Bm25aColDesc
 {
 	int kind, attno, gidx;
 } Bm25aColDesc;
-
 typedef struct Bm25aHybridBatch
 {
 	int n;
@@ -155,12 +134,10 @@ typedef struct Bm25aHybridBatch
 	const char *const *col_s;
 	const uint32 *col_slen;
 } Bm25aHybridBatch;
-
 typedef struct SiftBuildParLayoutC
 {
 	Size participants, partitions, unique_offset, parts_offset, spool_offset, spool_budget, queue_offset, shared_size, budget, resident_budget;
 } SiftBuildParLayoutC;
-
 extern SiftStatus bm25a_rs_own_try(MemoryContext cx, void *p, void (*d) (void *), void **o, SiftErrBuf *e);
 extern SiftStatus bm25a_run_in_subxact_try(void (*cb) (void *), void *arg, bool *had_err, SiftErrBuf *e);
 extern Oid bm25a_rel_must_exist(Oid r);
@@ -175,5 +152,118 @@ extern SiftStatus bm25a_leaf_ranges(int op, Bm25aCall *a, SiftErrBuf *err);
 extern SiftStatus bm25a_leaf_cscan(int op, Bm25aCall *a, SiftErrBuf *err);
 extern SiftStatus bm25a_leaf_fb(int op, Bm25aCall *a, SiftErrBuf *err);
 extern SiftStatus bm25a_leaf_facet(int op, Bm25aCall *a, SiftErrBuf *err);
-
+#include "utils/sortsupport.h"
+#include "bm25/eval/int.h"
+#include "bm25/ffi.h"
+typedef enum SiftBm25ColKind
+{
+	COL_VAR,					/* heap column attno (0: whole row, < 0: system column) */
+	COL_SCORE,
+	COL_MAX_SCORE,
+	COL_COUNT
+} SiftBm25ColKind;
+typedef struct SiftCol
+{
+	SiftBm25ColKind kind;
+	int			attno;
+	int			gidx;			/* SIFT_MODE_COUNT: index into gcol[] for COL_VAR */
+} SiftCol;
+#define PREFETCH_PAGES	16
+typedef struct KeyRow
+{
+	ItemPointerData tid;
+	float4		score;
+	Datum	   *key;
+	bool	   *isnull;
+} KeyRow;
+#include "utils/tuplestore.h"
+typedef struct Bm25aWrapState
+{
+	CustomScanState css;
+	void	   *rs;
+	TupleTableSlot *(*next_cb) (void *);
+} Bm25aWrapState;
+typedef struct CScanHead
+{
+	SiftIndexState *st;
+	SiftPlan   *plan;
+	SiftFilter *filter;
+	SiftFilter *kfilter;
+	SiftRanker *rank;
+	SiftMatchIter *it;
+	SiftHitSpill *ktie_in;
+	SiftHitSpill *kties;
+	Relation	heap;
+	Relation	index;
+	TupleTableSlot *heapslot;
+	void	   *kcache_rs;
+	MemoryContext cxt;
+	MemoryContext tmpcx;
+	MemoryContext kcx;
+	float4	   *group_floor;
+	void	   *vis_ptr;
+	void	   *par_ptr;
+	void	   *bitmap;
+	void	   *quals;
+	void	   *attr_ptr;
+	bool		(*vcb) (void *, ItemPointer, bool, text **);
+	void	   *varg;
+	int			ncols;
+	int			ngcols;
+	int			nkeys;
+	int			nattr;
+	int			nattr_base;
+	bool		vis_open;
+	bool		has_attr_param;
+	bool		heap_is_pg_heap;
+	bool		kincluded;
+	int			gcol[SIFT_ATTR_MAXCOLS];
+	int			ahead_pos;
+	int			ahead_n;
+	BlockNumber ahead_blk;
+	bool		ahead_done;
+	SiftPageMatch ahead[PREFETCH_PAGES];
+} CScanHead;
+typedef struct CScanPg
+{
+	CScanHead	hd;
+	CustomScanState *node;
+	bool		heap_opened;
+	IndexInfo  *iinfo;
+	TupleTableSlot *loadslot, *rowslot;
+	List	   *queries, *semi;
+	bool	   *query_any;
+	ExprState  *cuts, *secure_expr;
+	ExprState **attr_param;
+	Oid		   *attr_ptype;
+	SiftCol    *col;
+	AttrNumber	gattno[SIFT_ATTR_MAXCOLS];
+	Oid			gtype[SIFT_ATTR_MAXCOLS];
+	ExprState **keyexpr;
+	SortSupportData *keysort;
+	int16	   *keylen;
+	Oid		   *keytype;
+	int		   *keyinclude;
+	bool	   *keybyval;
+	SiftVis		vis;
+	SiftPar		par;
+	Datum	   *kkey;
+	bool	   *knull;
+	Size		kbytes;
+	int			nclause;
+	ExprState **fb_doc, **fb_query;
+	bool	   *fb_any;
+	Oid		   *fb_index;
+	SiftAnalyzer **fb_an;
+	SiftQuery **fb_q;
+	Tuplestorestate *fb_rows;
+	TableScanDesc fb_scan;
+	TupleTableSlot *fb_saved_slot;
+} CScanPg;
+extern SiftStatus bm25a_cscan_exec_leaf_try(CustomScanState *node, Oid idxoid, CScanPg *h, TupleTableSlot *(*ncb) (void *), TupleTableSlot *(*ecb) (void *), bool *epq_out, TupleTableSlot **sl_out, SiftErrBuf *err);
+extern void bm25a_csc_init_cols(CScanPg *h, CustomScan *cs, int mode);
+extern TupleTableSlot *bm25a_csc_fill_slot(CScanPg *h, float4 sc, float4 max_sc);
+extern bool bm25a_csc_ranked_vis(CScanPg *h, ItemPointer tid);
+extern bool bm25a_csc_verify_kept(void *arg, ItemPointer tid, bool wd, text **doc);
+extern bool bm25a_csc_group_verify(void *arg, ItemPointer tid, bool wd, text **doc, int64 *ks, uint8 *nm);
 #endif

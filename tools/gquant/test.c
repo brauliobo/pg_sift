@@ -8,7 +8,7 @@
 #include "core/host.h"
 #include "col/f1/portable.h"
 #include "core/sift_rs_ffi.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -15,6 +15,13 @@
 
 #include "core/runtime.h"
 
+static inline bool
+sift_xid_horizon_older(const SiftXidHorizonCache *c, TransactionId xid)
+{
+	return FullTransactionIdPrecedes(sift_xid_fxid_at(c->next, xid), c->horizon);
+}
+
+
 static void
 check_fxid(uint32 epoch, TransactionId next_xid, TransactionId xid, uint32 want_epoch, const char *what)
 {

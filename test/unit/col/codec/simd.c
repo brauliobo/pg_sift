@@ -18,7 +18,7 @@ ccg_next(CcgRng *r)
 	return pg_prng_uint64(r);
 }
 
-#include "col/codec/gen.h"
+#include "test/unit/col/codec/gen.h"
 
 typedef struct Chunk
 {

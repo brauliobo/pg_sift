@@ -3,7 +3,7 @@
  * primitives, test SQL functions, and unit-test collation/varlena shims.
  */
 /* check-memory: allow-allocs leaf primitives follow caller MemoryContext */
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "utils/typcache.h"
 #include "access/relation.h"
 #include "access/table.h"
@@ -24,7 +24,7 @@
 #include "agg/engine.h"
 #include "agg/unnest/ffi.h"
 #include "col/am/ffi.h"
-#include "col/dict_stats.h"
+#include "col/col.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/ffi.h"
@@ -190,7 +190,14 @@ sift_f2agg_register_reset(MemoryContext cx, MemoryContextCallback *callback)
 	MemoryContextRegisterResetCallback(cx ? cx : CurrentMemoryContext, callback);
 }
 
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline bool
+sift_f2_rel_has_embedded_preagg(Relation rel)
+{
+	return rel != NULL && rel->rd_rel->relkind == RELKIND_INDEX && sift_f2_rel(rel)->spec.preagg;
+}
+
 typedef struct F2NodeView
 {
 	void * args;

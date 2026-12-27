@@ -13,17 +13,13 @@
  */
 #ifndef SIFT_SHM_COMBINER_H
 #define SIFT_SHM_COMBINER_H
-
 #include "core/shm/port.h"
-
 #define SIFT_COMB_NONE			UINT32_MAX
 #define SIFT_COMB_POOL_SLOTS	64		/* the slots of one shard of the pool */
 #define SIFT_COMB_SHARDS		16
 #define SIFT_COMB_MAX_SLOTS		(SIFT_COMB_POOL_SLOTS * SIFT_COMB_SHARDS)
 #define SIFT_COMB_BATCH_MAX		32
 #define SIFT_COMB_HOT_STREAK	2
-
-/* First member of every request slot */
 typedef struct SiftCombHdr
 {
 	pg_atomic_uint32 state;
@@ -32,9 +28,7 @@ typedef struct SiftCombHdr
 	uint32		result;			/* written by apply() */
 	uint64		out;			/* written by apply() */
 } SiftCombHdr;
-
 StaticAssertDecl(sizeof(SiftCombHdr) == 24, "SiftCombHdr must stay 24 bytes");
-
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftCombQueue
 {
 	SiftShmLock lock;
@@ -46,29 +40,22 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftCombQueue
 	pg_atomic_uint32 test_gathering;
 #endif
 } SiftCombQueue;
-
 StaticAssertDecl(sizeof(SiftCombQueue) == PG_CACHE_LINE_SIZE, "SiftCombQueue must occupy exactly one cache line");
-
-/* The free slots of the pool, a word of SIFT_COMB_POOL_SLOTS for each shard on a line of its own: a backend takes from the shard of its own number first, so that the writers do not all retry on one line */
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftCombShard
 {
 	pg_atomic_uint64 free_mask;
 } SiftCombShard;
-
 typedef struct SiftCombPool
 {
 	SiftCombShard shard[SIFT_COMB_SHARDS];
 } SiftCombPool;
-
 StaticAssertDecl(sizeof(SiftCombShard) == PG_CACHE_LINE_SIZE, "a shard of the pool occupies exactly one cache line");
-
 typedef struct SiftCombArena
 {
 	SiftCombPool *pool;
 	char	   *slots;
 	Size		stride;
 } SiftCombArena;
-
 typedef struct SiftCombOps
 {
 	bool		(*same_group) (const SiftCombHdr *lead, const SiftCombHdr *other);
@@ -77,25 +64,6 @@ typedef struct SiftCombOps
 	uint32		gather_spins;	/* where the queue is hot, the leader waits for this many pauses for the writers that find the lock busy to join its batch (0: it does not) */
 	bool		apply_unlocked;	/* apply() is safe beside another of the group (it retries where one moved what it read): the queue lock is let go before it, so a batch's I/O holds no queue, and the writers park until it ends */
 } SiftCombOps;
-
-/* Runs req (a caller-local slot of arena->stride bytes whose first `used` bytes are the request) to completion: req->result and req->out are set */
 extern void sift_comb_submit(const SiftCombArena *arena, SiftCombQueue *q, const SiftCombOps *ops, void *ctx,
 							 SiftCombHdr *req, Size used);
-
-static inline bool
-sift_comb_queue_hot(SiftCombQueue *q)
-{
-	return pg_atomic_read_u32(&q->contend_streak) >= SIFT_COMB_HOT_STREAK || pg_atomic_read_u32(&q->hot_epoch) > 0;
-}
-
-/* One slab flush of the queue's work went by: a queue that stayed quiet cools down by one epoch */
-static inline void
-sift_comb_queue_cool(SiftCombQueue *q)
-{
-	uint32		epoch = pg_atomic_read_u32(&q->hot_epoch);
-
-	if (pg_atomic_read_u32(&q->contend_streak) < SIFT_COMB_HOT_STREAK && epoch > 0)
-		pg_atomic_write_u32(&q->hot_epoch, epoch - 1);
-}
-
 #endif							/* SIFT_SHM_COMBINER_H */

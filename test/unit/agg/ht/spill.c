@@ -8,7 +8,7 @@
 #include "miscadmin.h"
 
 #include "agg/ht/ffi.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

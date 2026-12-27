@@ -1,4 +1,4 @@
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "core/sift_rs_ffi.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
@@ -13,7 +13,6 @@
 #include "agg/plan/ffi.h"
 #include "agg/qual/ffi.h"
 #include "agg/unnest/ffi.h"
-#include "col/f2/agg/card_int.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/preagg/storage.h"
@@ -22,12 +21,19 @@
 #include "col/f2/derived/ffi.h"
 #include "col/f2/ffi.h"
 #include "col/f2/scan/int.h"
-#include "col/granule/part/int.h"
-#include "col/shred/ffi.h"
+#include "col/granule/filter.h"
+#include "col/pg.h"
 #include "core/ffi.h"
 #include "core/shm/ffi.h"
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline int
+sift_f2_offer_leaf(const SiftF2GranOffer *o, int leaf)
+{
+	return o->phys == NULL ? leaf : o->phys[leaf];
+}
+
 extern SiftStatus sift_rs_map_preagg_try_granule(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err);
 extern SiftStatus sift_rs_map_dim_open_rcol_expr(SiftAggMapPreagg *m, Expr *e, List *vars, uint8 *src_kind,
 												 int *pay, int *nin_out, bool *uses_elem0,

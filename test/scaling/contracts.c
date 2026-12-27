@@ -1,4 +1,4 @@
-#include "core/steps.h"
+#include "core/sift.h"
 
 #ifdef SIFT_TESTING
 uint64_t	sift_steps[SIFT_STEP_COUNT];

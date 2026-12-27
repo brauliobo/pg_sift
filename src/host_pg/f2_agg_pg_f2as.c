@@ -4,7 +4,7 @@
  * for `r3_f2as_ffi` (scan, sink, ord, store, preagg, map_dim execution).
  */
 /* check-memory: allow-allocs bounded per-query/per-granule */
-#include "host_pg/f2_agg_pg.h"
+#include "host_pg/f2_root_pg.h"
 #include "table/f2/ffi.h"
 #include "access/genam.h"
 #include "access/table.h"
@@ -42,9 +42,7 @@
 #include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/runtime.h"
-#include "core/memtrack.h"
 #include "core/store/ops.h"
-#include "table/f2/col_delta/ffi.h"
 #include "table/ffi.h"
 
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
@@ -146,7 +144,90 @@ f2as_arms_part_offer_cb(void *arg, const SiftPartDesc *d, bool clean pg_attribut
 	return false;
 }
 
-#include "host_pg/f2_typed_leaves.h"
+#include "host_pg/ffi_pg.h"
+
+static inline SiftPlanRelKey
+sift_col_plan_rel_key(Oid relid, bool is_table)
+{
+	SiftPlanRelKey key = {0};
+
+	key.relid = relid;
+	key.is_table = is_table;
+	return key;
+}
+
+static inline SiftColDeltaAnchor
+sift_col_delta_anchor_none(void)
+{
+	return (SiftColDeltaAnchor) {
+		.magic = SIFT_COL_DELTA_ANCHOR_MAGIC,.version = SIFT_COL_DELTA_ANCHOR_VER,.delta_head_blkno = InvalidBlockNumber,
+	};
+}
+
+
+static inline void
+sift_f2_agg_batch_begin(AggScan *s, const SiftF2Batch *b)
+{
+	s->cur_batch = b;
+	s->batch_gen++;
+	s->map_lay_views = NULL;
+	s->map_lay_n = 0;
+	sift_f2_agg_batch_prove_filters(s, b);
+}
+
+static inline HTAB *
+sift_col_plan_memo_htab(HTAB **table, uint64 *epoch, MemoryContext cx, uint64 plan,
+						const char *name, Size keysize, Size entrysize)
+{
+	if (*epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = keysize, .entrysize = entrysize, .hcxt = cx};
+
+		*table = hash_create(name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		*epoch = plan;
+	}
+	return *table;
+}
+
+static inline void *
+sift_col_plan_memo_find_rel(HTAB *ht, Oid relid, bool is_table, uint64 *inval, CommandId *cid)
+{
+	SiftPlanRelKey key = sift_col_plan_rel_key(relid, is_table);
+
+	*inval = SharedInvalidMessageCounter;
+	*cid = GetCurrentCommandId(false);
+	return hash_search(ht, &key, HASH_FIND, NULL);
+}
+
+static inline void
+sift_par_part_ref_set_entry(SiftParPartRef *ref, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 manifest_ver)
+{
+	ref->part_id = e->part_id;
+	memcpy(ref->key_lo, e->key_lo, SIFT_BOUND_BYTES);
+	ref->l0_slab_blk = e->l0_slab_blk;
+	ref->pend_del_blk = e->pend_del_blk;
+	ref->entry_flags = tv != NULL
+		? ((e->flags & ~SIFT_PARTENTRY_HAS_COL_DELTA) | (tv->has_col_delta ? SIFT_PARTENTRY_HAS_COL_DELTA : 0))
+		: e->flags;
+	ref->manifest_gen = e->manifest_gen;
+	ref->manifest_ver = manifest_ver;
+	ref->manifest_blk = e->manifest_blk;
+	ref->l0_head = tv != NULL ? tv->l0_head : e->l0_slab_blk;
+	ref->pd_head = tv != NULL ? tv->pd_head : e->pend_del_blk;
+	ref->col_delta = tv != NULL ? tv->col_delta : sift_col_delta_anchor_none();
+}
+
+static inline BlockNumber
+sift_part_l0_head(Relation rel, const SiftPartitionEntry *e)
+{
+	SiftPartTailView tv;
+
+	if (!sift_partentry_is_tail_backed(e))
+		return e->l0_slab_blk;
+	sift_part_tail_read(rel, e, &tv);
+	return tv.l0_head;
+}
+
 SiftStatus sift_pg_f2scan_memory_context_switch_to(void *p_0, void **p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*p_1) = MemoryContextSwitchTo(p_0)); }
 SiftStatus sift_pg_f2scan_mem_allocset_create(void *p_0, void *p_1, void **p_2, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(

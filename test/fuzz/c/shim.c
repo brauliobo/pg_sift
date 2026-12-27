@@ -21,7 +21,7 @@
 #include "core/f2/ffi.h"
 #include "col/f2/part/format.h"
 #include "col/f2/part/ffi.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "shim.h"
 #include "test/common/pgtry.h"
 

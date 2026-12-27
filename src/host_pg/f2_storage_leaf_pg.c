@@ -1,4 +1,27 @@
-#include "host_pg/f2_storage_leaf_pg/internal.h"
+#include "host_pg/f2_root_pg.h"
+
+static inline bool
+sift_col_delta_part_touches(const SiftColDeltaPartMap *map, uint64 query_attnum_bloom)
+{
+	return map != NULL && (map->dirty_attnum_bloom & query_attnum_bloom) != 0;
+}
+
+static inline bool
+sift_xid_snapshot_sees(Snapshot snap, TransactionId xid, CommandId cid, bool insert)
+{
+	if (snap->snapshot_type == SNAPSHOT_MVCC)
+		return sift_xid_mvcc_visible(sift_xid_mvcc_status(xid, snap, true), cid, snap);
+	return sift_xid_nonmvcc_sees(snap, xid, insert);
+}
+
+static inline bool
+sift_xid_visible_cached(SiftXidCache *c, TransactionId xid, CommandId cid, bool insert)
+{
+	if (c->is_mvcc)
+		return sift_xid_mvcc_visible(sift_xid_cache_status(c, xid), cid, c->snap);
+	return sift_xid_nonmvcc_sees(c->snap, xid, insert);
+}
+
 
 typedef struct SiftProjOptions {
 	SiftDerivedOptions common;

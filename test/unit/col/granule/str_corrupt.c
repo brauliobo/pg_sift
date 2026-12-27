@@ -8,8 +8,7 @@
  */
 #include "postgres.h"
 
-#include "col/fsst.h"
-#include "col/granule/cfilt/ffi.h"
+#include "col/col.h"
 #include "col/granule/filter.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

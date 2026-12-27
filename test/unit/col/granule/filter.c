@@ -10,11 +10,10 @@
 
 #include "col/codec/codec.h"
 #include "col/ffi.h"
-#include "col/granule/cfilt/ffi.h"
 #include "col/granule/filter.h"
 #include "core/par/portable.h"
 #include "core/cpu.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

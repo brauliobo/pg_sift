@@ -1,19 +1,7 @@
-/*
- * col/f2/preagg/v2_compact.h - PAG2 v5..v7 compact variable-width cell wire codec (included by v2.h).
- *
- * In PAG2 v5..v7, gran_dir[ngranules + 1] stores byte offsets from cd->cells_off.
- * Each non-empty granule [pf[g], pf[g + 1]) encodes:
- *   varint32(ncells) + ncells compact cell records.
- * Each cell persists only cd->ndims non-null keys, omits empty measure/bin/per-fact/sketch/distinct
- * state (sentinel groups shrink to header + keys), encodes counts/bins/measures with bounded varints,
- * presence-masks nonempty distinct slots, and stores int32/u32 singletons inline without dist bytes.
- */
 #ifndef SIFT_PREAGG_V2_COMPACT_H
 #define SIFT_PREAGG_V2_COMPACT_H
-
 #include "core/span.h"
-#include "core/varint.h"
-
+#include "core/sift.h"
 #define SIFT_WCELL_SENTINEL		(UINT8_C(1) << 0)
 #define SIFT_WCELL_HAS_NULL		(UINT8_C(1) << 1)
 #define SIFT_WCELL_DIST_OVER	(UINT8_C(1) << 2)
@@ -22,46 +10,38 @@
 #define SIFT_WCELL_HAS_FACT		(UINT8_C(1) << 5)
 #define SIFT_WCELL_HAS_SKETCH	(UINT8_C(1) << 6)
 #define SIFT_WCELL_HAS_DIST		(UINT8_C(1) << 7)
-
 #define SIFT_WFACT_HAS_MEAS		(UINT8_C(1) << 0)
 #define SIFT_WFACT_HAS_BINS		(UINT8_C(1) << 1)
 #define SIFT_WFACT_HAS_ENUM		(UINT8_C(1) << 2)
-
 static inline void
 sift_pag_put_varint(SiftPartBuf *out, uint64 v)
 {
 	uint8	   *at;
-
 	sift_part_buf_reserve(out, 10);
 	at = (uint8 *) out->data + out->len;
 	out->len += (uint64) (sift_put_varint(at, v) - at);
 }
-
 static inline void
 sift_pag_put_u8(SiftPartBuf *out, uint8 v)
 {
 	sift_part_buf_append(out, &v, 1);
 }
-
 static inline bool
 sift_pag_dim_unsigned(SiftPreaggDimKind kind)
 {
 	return kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32 || kind == SIFT_PDIM_NULLFLAG;
 }
-
 static inline uint32
 sift_pag_default_meas_flags(uint8 mkind)
 {
 	return mkind >= SIFT_PMEAS_F4 ? SIFT_PM_IS_FLOAT :
 		(mkind == SIFT_PMEAS_NUM64 ? SIFT_PM_IS_NUM64 : 0);
 }
-
 static inline bool
 sift_pag_meas_is_default(const SiftPreaggMeasure *pm, uint8 mkind)
 {
 	return pm->count_nonnull == 0 && pm->flags == sift_pag_default_meas_flags(mkind) && pm->scale == 0;
 }
-
 static inline bool
 sift_pag_bins_nonzero(const SiftPreaggBins *b)
 {
@@ -70,12 +50,10 @@ sift_pag_bins_nonzero(const SiftPreaggBins *b)
 			return true;
 	return false;
 }
-
 static inline void
 sift_pag_pack_bins(SiftPartBuf *out, const SiftPreaggBins *b)
 {
 	uint8		mask = 0;
-
 	for (int i = 0; i < SIFT_PAG_NBINS; i++)
 		if (b->n[i] != 0)
 			mask |= (uint8) (1u << i);
@@ -84,12 +62,10 @@ sift_pag_pack_bins(SiftPartBuf *out, const SiftPreaggBins *b)
 		if (mask & (1u << i))
 			sift_pag_put_varint(out, b->n[i]);
 }
-
 static inline bool
 sift_pag_unpack_bins(SiftSpan *sp, SiftPreaggBins *b)
 {
 	uint8		mask;
-
 	if (!sift_span_try_read_u8(sp, &mask) || (mask >> SIFT_PAG_NBINS) != 0)
 		return false;
 	for (int i = 0; i < SIFT_PAG_NBINS; i++)
@@ -100,7 +76,6 @@ sift_pag_unpack_bins(SiftSpan *sp, SiftPreaggBins *b)
 		}
 	return true;
 }
-
 static inline void
 sift_pag_pack_meas(SiftPartBuf *out, const SiftPreaggMeasure *pm, bool is_float)
 {
@@ -118,7 +93,6 @@ sift_pag_pack_meas(SiftPartBuf *out, const SiftPreaggMeasure *pm, bool is_float)
 	if (pm->count_nonnull > 0)
 	{
 		const bool	wide = pm->u.i.sum_hi != (pm->u.i.sum_lo < 0 ? -1 : 0);
-
 		sift_pag_put_varint(out, sift_zigzag(pm->u.i.min_i));
 		sift_pag_put_varint(out, (uint64) pm->u.i.max_i - (uint64) pm->u.i.min_i);
 		sift_pag_put_u8(out, wide ? 1 : 0);
@@ -127,13 +101,11 @@ sift_pag_pack_meas(SiftPartBuf *out, const SiftPreaggMeasure *pm, bool is_float)
 			sift_pag_put_varint(out, sift_zigzag(pm->u.i.sum_hi));
 	}
 }
-
 static inline bool
 sift_pag_unpack_meas(SiftSpan *sp, SiftPreaggMeasure *pm, bool is_float)
 {
 	uint64		v;
 	uint32		u32;
-
 	if (!sift_span_try_read_varint(sp, &pm->count_nonnull) ||
 		!sift_span_try_read_varint32(sp, &pm->flags))
 		return false;
@@ -155,7 +127,6 @@ sift_pag_unpack_meas(SiftSpan *sp, SiftPreaggMeasure *pm, bool is_float)
 	{
 		uint8		wide;
 		uint64		delta;
-
 		if (!sift_span_try_read_varint(sp, &v))
 			return false;
 		pm->u.i.min_i = sift_unzigzag(v);
@@ -178,7 +149,6 @@ sift_pag_unpack_meas(SiftSpan *sp, SiftPreaggMeasure *pm, bool is_float)
 	}
 	return true;
 }
-
 static inline uint8
 sift_pag_fact_flags(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 					uint32 *fm_mask_out, uint8 *emask_out)
@@ -186,7 +156,6 @@ sift_pag_fact_flags(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 	uint32		fm_mask = 0;
 	uint8		fflags = 0;
 	uint8		emask = 0;
-
 	for (int m = 0; m < cd->nmeasures; m++)
 		if (!sift_pag_meas_is_default(sift_pag_fact_meas(cd, grp, m), SIFT_PMEAS_F8))
 			fm_mask |= (uint32) (1u << m);
@@ -198,7 +167,6 @@ sift_pag_fact_flags(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 	{
 		const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
 		const uint32 *nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? sift_pag_fact_enum_nn(cd, grp) : NULL;
-
 		for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
 			if (ee->hash[s] != 0 || ee->cnt[s] != 0 || (nn != NULL && nn[s] != 0))
 				emask |= (uint8) (1u << s);
@@ -209,7 +177,6 @@ sift_pag_fact_flags(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 	*emask_out = emask;
 	return fflags;
 }
-
 static inline void
 sift_pag_pack_fact_body(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
 						uint8 fflags, uint32 fm_mask, uint8 emask, SiftPartBuf *out)
@@ -229,7 +196,6 @@ sift_pag_pack_fact_body(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *
 	{
 		const SiftPreaggElemEnum *ee = sift_pag_fact_enum(cd, grp);
 		const uint32 *nn = (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? sift_pag_fact_enum_nn(cd, grp) : NULL;
-
 		sift_pag_put_u8(out, emask);
 		for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
 			if (emask & (1u << s))
@@ -241,13 +207,11 @@ sift_pag_pack_fact_body(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *
 			}
 	}
 }
-
 static inline bool
 sift_pag_unpack_meas_list(SiftSpan *sp, const SiftPreaggCubeDesc *cd,
 						  SiftPreaggGroupHdr *grp, bool per_fact)
 {
 	uint32		mmask;
-
 	if (!sift_span_try_read_varint32(sp, &mmask) || (mmask >> cd->nmeasures) != 0)
 		return false;
 	for (int m = 0; m < cd->nmeasures; m++)
@@ -255,18 +219,15 @@ sift_pag_unpack_meas_list(SiftSpan *sp, const SiftPreaggCubeDesc *cd,
 		{
 			SiftPreaggMeasure *dst = (SiftPreaggMeasure *) (per_fact ?
 				sift_pag_fact_meas(cd, grp, m) : sift_pag_measure(cd, grp, m));
-
 			if (!sift_pag_unpack_meas(sp, dst, per_fact || cd->meas_kind[m] >= SIFT_PMEAS_F4))
 				return false;
 		}
 	return true;
 }
-
 static inline bool
 sift_pag_unpack_fact_body(SiftSpan *sp, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp)
 {
 	uint8		fflags;
-
 	if (!sift_span_try_read_varint(sp, (uint64 *) sift_pag_fact_count(cd, grp)) ||
 		!sift_span_try_read_u8(sp, &fflags) || (fflags & ~7u) != 0)
 		return false;
@@ -280,7 +241,6 @@ sift_pag_unpack_fact_body(SiftSpan *sp, const SiftPreaggCubeDesc *cd, SiftPreagg
 		uint8		emask;
 		SiftPreaggElemEnum *ee;
 		uint32	   *nn;
-
 		if (!(cd->flags & SIFT_PCUBE_ELEM_ENUM) ||
 			!sift_span_try_read_u8(sp, &emask) || (emask >> SIFT_PAG_ENUM_SLOTS) != 0)
 			return false;
@@ -295,25 +255,21 @@ sift_pag_unpack_fact_body(SiftSpan *sp, const SiftPreaggCubeDesc *cd, SiftPreagg
 	}
 	return true;
 }
-
 static inline bool
 sift_pag_unpack_sketch_body(SiftSpan *sp, const SiftPreaggCubeDesc *cd, SiftPreaggGroupHdr *grp)
 {
 	uint32		smask;
-
 	if (!sift_span_try_read_varint32(sp, &smask) || (smask >> cd->nsketches) != 0)
 		return false;
 	for (int s = 0; s < cd->nsketches; s++)
 		if (smask & (1u << s))
 		{
 			SiftPreaggSketchRef *sr = (SiftPreaggSketchRef *) sift_pag_sketch(cd, grp, s);
-
 			if (!sift_span_try_read_varint32(sp, &sr->off) || !sift_span_try_read_varint32(sp, &sr->len))
 				return false;
 		}
 	return true;
 }
-
 static inline void
 sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, SiftPartBuf *out)
 {
@@ -326,7 +282,6 @@ sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gr
 	uint8		emask = 0;
 	uint32		smask = 0;
 	uint64		dmask = 0;
-
 	if (grp->dim_null_mask != 0)
 		cflags |= SIFT_WCELL_HAS_NULL;
 	if (grp->flags & SIFT_PGRP_DIST_OVERFLOW)
@@ -357,7 +312,6 @@ sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gr
 	if ((cflags & (SIFT_WCELL_HAS_MEAS | SIFT_WCELL_HAS_BINS | SIFT_WCELL_HAS_FACT |
 				   SIFT_WCELL_HAS_SKETCH | SIFT_WCELL_HAS_DIST)) == 0)
 		cflags |= SIFT_WCELL_SENTINEL;
-
 	sift_pag_put_u8(out, cflags);
 	sift_pag_put_varint(out, grp->row_count);
 	if (cflags & SIFT_WCELL_HAS_NULL)
@@ -391,7 +345,6 @@ sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gr
 			if (smask & (1u << s))
 			{
 				const SiftPreaggSketchRef *sr = sift_pag_sketch(cd, grp, s);
-
 				sift_pag_put_varint(out, sr->off);
 				sift_pag_put_varint(out, sr->len);
 			}
@@ -404,7 +357,6 @@ sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gr
 			{
 				const SiftPreaggDistRef *dr = sift_pag_dist(cd, grp, (int) d);
 				const uint8 mode = dr->mode & SIFT_PDIST_MODE_MASK;
-
 				if (mode == SIFT_PDIST_INLINE_I64)
 				{
 					sift_pag_put_u8(out, (uint8) (mode | ((dr->count & 3u) << 4)));
@@ -428,7 +380,6 @@ sift_preagg_cell_pack(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *gr
 			}
 	}
 }
-
 static inline bool
 sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void *dst)
 {
@@ -437,7 +388,6 @@ sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void
 	SiftPreaggGroupHdr *grp = (SiftPreaggGroupHdr *) dst;
 	uint8		cflags;
 	uint64		v;
-
 	memset(dst, 0, csize);
 	for (int m = 0; m < cd->nmeasures; m++)
 		((SiftPreaggMeasure *) sift_pag_measure(cd, grp, m))->flags = sift_pag_default_meas_flags(cd->meas_kind[m]);
@@ -482,7 +432,6 @@ sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void
 	if (cflags & SIFT_WCELL_HAS_DIST)
 	{
 		uint64		dmask;
-
 		if (!sift_span_try_read_varint(sp, &dmask) || (nd < 64 && (dmask >> nd) != 0))
 			return false;
 		for (uint32 d = 0; d < nd; d++)
@@ -491,7 +440,6 @@ sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void
 				SiftPreaggDistRef *dr = (SiftPreaggDistRef *) sift_pag_dist(cd, grp, (int) d);
 				uint8		tag, mode;
 				uint32		len32;
-
 				if (!sift_span_try_read_u8(sp, &tag))
 					return false;
 				mode = tag & SIFT_PDIST_MODE_MASK;
@@ -499,7 +447,6 @@ sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void
 				if (mode == SIFT_PDIST_INLINE_I64)
 				{
 					int64		iv;
-
 					dr->count = (tag >> 4) & 3u;
 					if (dr->count == 0 || !sift_span_try_read_varint(sp, &v))
 						return false;
@@ -538,19 +485,16 @@ sift_preagg_cell_unpack_compact(const SiftPreaggCubeDesc *cd, SiftSpan *sp, void
 	}
 	return true;
 }
-
 static inline void
 sift_preagg_gran_pack(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, SiftPartBuf *out)
 {
 	const uint32 csize = sift_pag_cell_size(cd);
-
 	if (ncells == 0)
 		return;
 	sift_pag_put_varint(out, ncells);
 	for (uint32 i = 0; i < ncells; i++)
 		sift_preagg_cell_pack(cd, (const SiftPreaggGroupHdr *) ((const char *) cells + (uint64) i * csize), out);
 }
-
 static inline bool
 sift_preagg_gran_unpack_into(const SiftPreaggCubeDesc *cd, const void *wire, uint64 wlen,
 							 SiftPartBuf *cells_buf, uint32 *ncells_out)
@@ -559,7 +503,6 @@ sift_preagg_gran_unpack_into(const SiftPreaggCubeDesc *cd, const void *wire, uin
 	SiftSpan	sp = sift_span_make(wire, (size_t) wlen);
 	uint32		ncells;
 	uint64		base;
-
 	if (wlen == 0)
 	{
 		*ncells_out = 0;
@@ -579,7 +522,6 @@ sift_preagg_gran_unpack_into(const SiftPreaggCubeDesc *cd, const void *wire, uin
 	*ncells_out = ncells;
 	return true;
 }
-
 static inline bool
 sift_preagg_gran_unpack(const SiftPreaggCubeDesc *cd, const void *wire, uint64 wlen,
 						void **cells_out, uint32 *ncells_out)
@@ -588,7 +530,6 @@ sift_preagg_gran_unpack(const SiftPreaggCubeDesc *cd, const void *wire, uint64 w
 	SiftSpan	sp = sift_span_make(wire, (size_t) wlen);
 	uint32		ncells;
 	char	   *cells;
-
 	if (wlen == 0)
 	{
 		*cells_out = NULL;
@@ -614,5 +555,4 @@ sift_preagg_gran_unpack(const SiftPreaggCubeDesc *cd, const void *wire, uint64 w
 	*ncells_out = ncells;
 	return true;
 }
-
 #endif							/* SIFT_PREAGG_V2_COMPACT_H */

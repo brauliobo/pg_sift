@@ -5,12 +5,185 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/hll.h"
-#include "col/kll.h"
+#include "col/col.h"
 #include "core/limits.h"
-#include "core/memtrack.h"
+#include "core/cachebudget.h"
 #include "host_pg/ffi_pg.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+
+static inline void
+sift_preagg_extend_f8(SiftPreaggMeasure *a, double min, double max, uint32 nmin, uint32 nmax)
+{
+	const bool first = !(a->flags & SIFT_PM_HAS_NONNAN),
+				nan = (a->flags & SIFT_PM_HAS_NAN) != 0,
+				same_min = sift_preagg_f8_same(min, a->u.f.min_f),
+				same_max = sift_preagg_f8_same(max, a->u.f.max_f),
+				new_min = first || (!same_min && sift_f8_takes(min, a->u.f.min_f, true)),
+				new_max = first || (!same_max && sift_f8_takes(max, a->u.f.max_f, false));
+
+	sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MIN, nmin, new_min, same_min);
+	if (!nan)
+		sift_preagg_merge_extreme_count(a, SIFT_PM_COUNT_SHIFT_MAX, nmax, new_max, same_max);
+	if (new_min)
+		a->u.f.min_f = min;
+	if (new_max && !nan)
+		a->u.f.max_f = max;
+	a->flags |= SIFT_PM_HAS_NONNAN;
+}
+
+static inline void
+sift_preagg_merge_sum_f8(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src, bool float4)
+{
+	if (src->flags & SIFT_PM_HAS_NAN)
+	{
+		const bool	nan = (dst->flags & SIFT_PM_HAS_NAN) != 0;
+
+		dst->u.f.sum_lo = nan ? sift_nan_fold(sift_nan_op(false, float4), sift_pm_nan_sum(dst), sift_pm_nan_sum(src)) : sift_pm_nan_sum(src);
+		dst->u.f.max_f = nan ? sift_nan_fold(sift_nan_op(true, float4), sift_pm_nan_avg(dst), sift_pm_nan_avg(src)) : sift_pm_nan_avg(src);
+		dst->u.f.sum_hi = sift_pm_nan(src);
+		dst->flags |= SIFT_PM_HAS_NAN;
+	}
+	else if (dst->flags & SIFT_PM_HAS_NAN)
+		return;
+	else if (src->flags & SIFT_PM_SUM_OVERFLOW)
+	{
+		if (!(dst->flags & SIFT_PM_SUM_OVERFLOW))
+		{
+			dst->u.f.sum_hi = src->u.f.sum_hi;
+			dst->u.f.sum_lo = src->u.f.sum_lo;
+		}
+		else if (signbit(dst->u.f.sum_hi) != signbit(src->u.f.sum_hi))
+			dst->u.f.sum_lo = NAN;
+	}
+	else if (!(dst->flags & SIFT_PM_SUM_OVERFLOW))
+	{
+		sift_preagg_add_finite(dst, src->u.f.sum_hi);
+		sift_preagg_add_finite(dst, src->u.f.sum_lo);
+	}
+}
+
+static inline bool
+sift_calendar_date_timestamp(int64 day, int64 *ts)
+{
+	if (day == INT32_MIN || day == INT32_MAX)
+		*ts = day == INT32_MIN ? INT64_MIN : INT64_MAX;
+	else if (day < SIFT_TS_MIN_VALID / SIFT_DATEBIN_DAY || day >= SIFT_TS_END_VALID / SIFT_DATEBIN_DAY)
+		return false;
+	else
+		*ts = day * SIFT_DATEBIN_DAY;
+	return true;
+}
+
+static inline bool
+sift_calendar_trunc(int64 ts, int64 stride, int64 *out)
+{
+	if (!sift_ts_finite(ts))
+		*out = ts;
+	else if (stride > 0)
+		*out = sift_pag_floor_div(ts, stride) * stride;
+	else
+	{
+		const int64 day = sift_pag_floor_div(ts, SIFT_DATEBIN_DAY);
+		int64 first;
+
+		if (stride == SIFT_DATEBIN_WEEK)
+			first = sift_pag_floor_div(day + 5, 7) * 7 - 5;
+		else
+		{
+			const int months = stride == SIFT_DATEBIN_YEAR ? 12 : stride == SIFT_DATEBIN_QUARTER ? 3 : 1;
+			const int month = sift_pag_floor_div(sift_pag_date_month((int32) day), months) * months;
+
+			first = sift_pag_month_first_day(month);
+		}
+		*out = first * SIFT_DATEBIN_DAY;
+	}
+	return !sift_ts_finite(*out) || (*out >= SIFT_TS_MIN_VALID && *out < SIFT_TS_END_VALID);
+}
+
+
+static inline void
+sift_preagg_add_f8(SiftPreaggMeasure *a, double v, bool sum, bool float4)
+{
+	const bool	neg_zero = v == 0 && signbit(v) && (a->count_nonnull == 0 || (a->flags & SIFT_PM_SUM_NEG_ZERO));
+
+	if (isnan(v) && (a->flags & SIFT_PM_HAS_NAN))
+	{
+		a->u.f.sum_lo = sift_nan_fold(sift_nan_op(false, float4), sift_pm_nan_sum(a), v);
+		a->u.f.max_f = sift_nan_fold(sift_nan_op(true, float4), sift_pm_nan_avg(a), v);
+	}
+	else if (isnan(v))
+		a->u.f.sum_lo = a->u.f.max_f = v;
+	a->flags = neg_zero ? a->flags | SIFT_PM_SUM_NEG_ZERO : a->flags & ~SIFT_PM_SUM_NEG_ZERO;
+	a->count_nonnull++;
+	a->flags |= SIFT_PM_IS_FLOAT;
+	if (!isfinite(v) || (v == 0 && signbit(v)))
+		a->special++;
+	if (isnan(v))
+	{
+		a->u.f.sum_hi = v;
+		a->flags |= SIFT_PM_HAS_NAN;
+		return;
+	}
+	if (isinf(v))
+		a->flags |= v > 0 ? SIFT_PM_HAS_PINF : SIFT_PM_HAS_NINF;
+	else if (sum)
+		sift_preagg_add_finite(a, v);
+	sift_preagg_extend_f8(a, v, v, 1, 1);
+}
+
+static inline bool
+sift_preagg_measure_merge(SiftPreaggMeasure *dst, const SiftPreaggMeasure *src, bool float4)
+{
+	if (dst->count_nonnull == 0)
+	{
+		*dst = *src;
+		return true;
+	}
+	if (src->count_nonnull == 0)
+		return true;
+	if ((dst->flags & (SIFT_PM_IS_NUM64 | SIFT_PM_IS_FLOAT)) != (src->flags & (SIFT_PM_IS_NUM64 | SIFT_PM_IS_FLOAT)) ||
+		((dst->flags & SIFT_PM_IS_NUM64) && dst->scale != src->scale) ||
+		PG_UINT64_MAX - dst->count_nonnull < src->count_nonnull)
+		return false;
+	if (dst->flags & SIFT_PM_IS_FLOAT)
+	{
+		if (PG_UINT32_MAX - dst->special < src->special)
+			return false;
+		dst->special += src->special;
+		sift_preagg_merge_sum_f8(dst, src, float4);
+		if (src->flags & SIFT_PM_HAS_NONNAN)
+			sift_preagg_extend_f8(dst, src->u.f.min_f, src->u.f.max_f,
+								 sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MIN), sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MAX));
+	}
+	else
+	{
+		const uint64 lo = (uint64) dst->u.i.sum_lo + (uint64) src->u.i.sum_lo;
+		const int64 hi = (int64) ((uint64) dst->u.i.sum_hi + (uint64) src->u.i.sum_hi + (lo < (uint64) dst->u.i.sum_lo));
+
+		if ((dst->u.i.sum_hi < 0) == (src->u.i.sum_hi < 0) && (hi < 0) != (dst->u.i.sum_hi < 0))
+			return false;
+		dst->u.i.sum_hi = hi;
+		dst->u.i.sum_lo = (int64) lo;
+		sift_preagg_merge_extreme_count(dst, SIFT_PM_COUNT_SHIFT_MIN, sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MIN),
+									   src->u.i.min_i < dst->u.i.min_i, src->u.i.min_i == dst->u.i.min_i);
+		sift_preagg_merge_extreme_count(dst, SIFT_PM_COUNT_SHIFT_MAX, sift_preagg_extreme_count(src, SIFT_PM_COUNT_SHIFT_MAX),
+									   src->u.i.max_i > dst->u.i.max_i, src->u.i.max_i == dst->u.i.max_i);
+		dst->u.i.min_i = Min(dst->u.i.min_i, src->u.i.min_i);
+		dst->u.i.max_i = Max(dst->u.i.max_i, src->u.i.max_i);
+	}
+	dst->count_nonnull += src->count_nonnull;
+	dst->flags = ((dst->flags | (src->flags & ~SIFT_PM_EXTREMA_MASK)) & ~SIFT_PM_SUM_NEG_ZERO) | (dst->flags & src->flags & SIFT_PM_SUM_NEG_ZERO);
+	return true;
+}
+
+static inline bool
+sift_preagg_trunc_value(SiftPreaggDimKind kind, int64 raw, int64 *out)
+{
+	return (kind < SIFT_PDIM_DATE_DAY || sift_calendar_date_timestamp(raw, &raw)) &&
+		sift_calendar_trunc(raw, sift_preagg_trunc_stride(kind), out);
+}
+
 
 typedef struct MergeIoCtx
 {

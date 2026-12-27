@@ -20,7 +20,7 @@
 #include "col/f2/vacuum/ffi.h"
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
-#include "core/page_io.h"
+#include "core/page.h"
 #include "host_pg/ffi_pg.h"
 
 extern void sift_cd_pg_stage_fields(SiftTxnStage *stage, bool set_cache, void *cache, void **cd, const void **host, uint64 *part_id);

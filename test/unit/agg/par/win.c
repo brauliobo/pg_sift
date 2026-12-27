@@ -11,7 +11,7 @@
 
 #include "agg/par/ffi.h"
 #include "core/hash.h"
-#include "core/testrng.h"
+#include "test/common/testrng.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

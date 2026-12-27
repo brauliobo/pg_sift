@@ -1,6 +1,5 @@
 #ifndef SIFT_AGG_PLAN_PG_CALLS_H
 #define SIFT_AGG_PLAN_PG_CALLS_H
-
 typedef struct ApEvalValue
 {
 	uint64 value;
@@ -421,8 +420,6 @@ extern SiftStatus sift_ap_invoke_u32(void * fn_ptr, uint64 *out, SiftErrBuf *err
 extern SiftStatus sift_ap_invoke_int_ptr_ptr_ptr_ptr(void * fn_ptr, void * x0, void * x1, void * x2, void * x3, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_invoke_void_ptr_ptr_int_ptr_ptr(void * fn_ptr, void * x0, void * x1, int x2, void * x3, void * x4, uint64 *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_invoke_bool_ptr_i16(void * fn_ptr, void * x0, int16 x1, uint64 *out, SiftErrBuf *err);
-
-/* Shared S1 & PlanBridge callback/method accessors */
 extern void *sift_ap_s1_cb(uint32 idx);
 extern bool sift_ap_semi_planning(void);
 extern void sift_ap_s1_call(uint32 entry, S1Io *io);
@@ -454,5 +451,4 @@ extern SiftStatus sift_rs_ap_plan_lateral_share_alternative(void *parse, const c
 															void *lcx, void *mm, const void *jo, void *ca, void *bt,
 															void *bcx, const void *pl, void **out, SiftErrBuf *err);
 extern SiftStatus sift_rs_ap_plan_union_buckets_alternative(void * parse, const char * query_string, int cursor_options, void * bound_params, void * ca, void * *out, SiftErrBuf *err);
-
 #endif

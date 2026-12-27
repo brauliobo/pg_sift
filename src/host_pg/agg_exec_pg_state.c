@@ -37,7 +37,6 @@
 #include "agg/fuse/ffi.h"
 #include "agg/group/ffi.h"
 #include "agg/join/ffi.h"
-#include "agg/order/ffi.h"
 #include "agg/gen/gen.h"
 #include "agg/plan/ffi.h"
 #include "agg/qual/ffi.h"
@@ -51,7 +50,33 @@
 #include "core/maint/pacer.h"
 #include "core/quarantine/ffi.h"
 #include "core/shm/ffi.h"
-#include "host_pg/plan_bridge.h"
+#include "host_pg/agg_exec_pg_group.h"
+
+static inline bool
+sift_agg_spec_rows_fetch(const SiftAggSpec *s)
+{
+	for (int i = 0; i < s->nout; i++)
+		if (s->out[i].from == SAGG_OUT_HEAP)
+			return true;
+	return false;
+}
+
+static inline bool
+sift_agg_spec_rows_dim_fetch(const SiftAggSpec *s)
+{
+	for (int i = 0; i < s->nout; i++)
+		if (s->out[i].from == SAGG_OUT_DIM_HEAP)
+			return true;
+	return false;
+}
+
+static inline void
+sift_agg_budget_init(SiftAggBudget *b, uint64 total)
+{
+	memset(b, 0, sizeof(*b));
+	b->total = total;
+}
+
 static int probed_dim_init_depth = 0;
 extern bool sift_ca_agg_batch_next(void *c, SiftPipeBatch *o);
 extern bool sift_ca_agg_group_next(void *a, TupleTableSlot *s);

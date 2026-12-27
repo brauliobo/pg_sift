@@ -18,6 +18,7 @@
 #include "agg/exec/int.h"
 #include "agg/expr/pg.h"
 #include "agg/gen/gen.h"
+#include "agg/ext.h"
 #include "agg/hybrid/hybrid.h"
 #include "bm25/ffi.h"
 #include "agg/join/ffi.h"

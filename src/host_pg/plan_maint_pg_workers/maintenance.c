@@ -32,12 +32,12 @@
 #include "core/maint/ffi.h"
 #include "core/maint/int.h"
 #include "core/pg.h"
-#include "core/quarantine/ffi.h"
+#include "core/maint/maint.h"
 #include "core/sql/inspect_ops.h"
 #include "core/test_phase.h"
 #include "core/visibility/visibility.h"
 #include "host_pg/ffi_pg.h"
-#include "host_pg/typed_leaves.h"
+#include "host_pg/ffi_pg.h"
 
 extern void sift_rs_maint_vaccleanup_body_cb(void *arg);
 extern void sift_rs_maint_online_fallback_body(const SiftMaintOps *ops, Relation index, int elevel);
