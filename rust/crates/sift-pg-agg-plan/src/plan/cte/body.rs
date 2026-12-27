@@ -3,6 +3,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use std::collections::BTreeSet;
 
 use sift_abi::pg::{DATEOID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -31,9 +33,8 @@ use crate::plan::cte::leaf::{
     FD_Q_TLIST, FD_Q_WCLAUSE, FD_RELABEL_ARG, FD_RTE_GROUPEXPRS, FD_SAOP_ARGS, FD_SUBREF_EXPR,
     FD_TE_SGREF, NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE, NK_CONST,
     NK_CVIO, NK_FSEL, NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP, NK_SUBREF, NK_TE,
-    NK_VAR, PG_NTEST_IS_NOT_NULL, fd_get, fd_set, leaf, node_tags, p_bms_add, p_bms_free,
-    p_lappend, p_list_free, p_list_len, p_list_make3, p_list_nth, p_list_vec, pg_is_18_plus, pred,
-    void_op,
+    NK_VAR, PG_NTEST_IS_NOT_NULL, fd_get, fd_set, node_tags, p_bms_add, p_bms_free, p_lappend,
+    p_list_free, p_list_len, p_list_make3, p_list_nth, p_list_vec, pg_is_18_plus, pred,
 };
 use crate::plan::cte::props::trunc_unit_year_or_finer_rs;
 use crate::plan::cte::tree::{
@@ -53,7 +54,7 @@ impl CteBodyHost for PgCteHost {
         let resolved = resolve_values_rtes_rs(body, ancestors.0)?;
         let chk_body = pred(63, resolved, 0, 0)?;
         let name = fd_get(cte.0, FD_CTE_NAME);
-        void_op(6, &[chk_body, ancestors.0, owner.0, body, name])?;
+        crate::ile::jsonb::strip_srfs(chk_body, ancestors.0, owner.0, body, name)?;
         let rest = pred(63, chk_body, 0, 0)?;
         strip_sublinks(rest, false)?;
         for &f in &[
@@ -249,7 +250,7 @@ impl CteBodyHost for PgCteHost {
         let isnull = read::const_isnull(n.0) != 0;
         let is_i8 = read::const_type(n.0) as u32 == INT8OID;
         let val = if !isnull && is_i8 {
-            leaf(10, &[n.0, 0]).map_or(0, |o| o[2] as i64)
+            crate::plan::host::client::read::const_value(n.0) as i64
         } else {
             0
         };
@@ -393,15 +394,15 @@ impl CteBodyHost for PgCteHost {
         let (_, k, _) = node_tags(p);
         let mut out = CalEndpointStep::default();
         if k == NK_CONST {
-            let ci = leaf(10, &[p, 0])?;
-            if ci[0] == 0 && ci[3] != 0 {
-                let ty = ci[1] as u32;
+            let ci = pg_leaf::constant_value(p as *mut _, 0)?;
+            if ci.is_null == 0 && ci.finite != 0 {
+                let ty = ci.ty as u32;
                 if ty == DATEOID {
                     out.kind = 1;
-                    out.val = ci[2] as i64;
+                    out.val = ci.value as i64;
                 } else if ty == TIMESTAMPOID || ty == TIMESTAMPTZOID {
                     out.kind = 2;
-                    out.val = ci[2] as i64;
+                    out.val = ci.value as i64;
                 }
             }
         } else if k == NK_OP {
@@ -410,11 +411,11 @@ impl CteBodyHost for PgCteHost {
             if pred(62, opno, 0, 0)? as u32 == F_DATE_PL_INTERVAL && p_list_len(args) == 2 {
                 let a1 = p_list_nth(args, 1);
                 if node_tags(a1).1 == NK_CONST && read::const_isnull(a1) == 0 {
-                    let b = leaf(12, &[4, a1])?;
-                    if b[0] != 0 {
+                    let b = pg_leaf::interval_bounds(a1 as *mut _)?;
+                    if b.ok != 0 {
                         out.kind = 3;
-                        out.val = b[1] as i64;
-                        out.val2 = b[2] as i64;
+                        out.val = b.lo;
+                        out.val2 = b.hi;
                         out.child = PgPtr(p_list_nth(args, 0));
                     }
                 }
@@ -452,8 +453,7 @@ impl CteBodyHost for PgCteHost {
         let p = clause.0;
         let (_, k, _) = node_tags(p);
         if k == NK_CONST {
-            let ci = leaf(10, &[p, 0]).unwrap_or([1; 8]);
-            let is_true = ci[0] == 0 && ci[1] as u32 == sift_abi::pg::BOOLOID && ci[2] != 0;
+            let is_true = cte_leaf::is_true(p);
             return (is_true, false, PgPtr::default());
         }
         if k == NK_NULLTEST

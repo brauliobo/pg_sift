@@ -2,7 +2,9 @@
 //! `cte_plan_cte_alternative`, `cte_plan_dimension_alternative`,
 //! `cte_plan_lateral_share_alternative`, and `cte_plan_union_buckets_alternative`.
 
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_op3, pb_q0, pb_q1, pb_slice_ro, set_p};
+use super::backend;
+use super::backend::query;
+use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_op3};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -18,11 +20,8 @@ use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
 use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
 use super::{
-    PB_CALL_CTE_PLAN_CTE_ALT, PB_CALL_CTE_PLAN_DIM_ALT, PB_CALL_CTE_PLAN_LATERAL_ALT,
-    PB_CALL_CTE_PLAN_UNION_ALT, PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, PBO_CTE_PG,
-    PBO_SIFT_PLAN_CALL, PBQ_GUC_FLAGS, PBQ_PSTMT_INFO, PBQ_QUERY_LISTS, PBQ_RTE_INFO,
-    PBQ_SET_GLOBAL_BOOL, SiftPbLeafArgs, node_tag, pb_op, pb_q, pg_copy_object, pg_equal,
-    pg_mcxt_delete, pg_mcxt_switch, pg_query_walk,
+    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, SiftPbLeafArgs, node_tag, pg_copy_object,
+    pg_equal, pg_mcxt_delete, pg_mcxt_switch, pg_query_walk,
 };
 
 const CTE_COST_FUZZ: f64 = 1.01;
@@ -39,7 +38,7 @@ fn plan_adaptive_alt(
     plain: *const c_void,
     rewritten: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let aw_a = pb_op1(PBO_CTE_PG, 31, w)?;
+    let aw_a = pb_op1(backend::cte_gsets::op_cte, 31, w)?;
     let aw = aw_a.p[0];
     let mut acx: *mut c_void = ptr::null_mut();
     let alt_snap = super::cte::cte_prepare_variant_rs(
@@ -51,7 +50,7 @@ fn plan_adaptive_alt(
         aw,
         &raw mut acx,
     )?;
-    let wi = pb_op1(PBO_CTE_PG, 8, aw)?;
+    let wi = pb_op1(backend::cte_gsets::op_cte, 8, aw)?;
     let _ = cte_rewrite_rs(alt_snap, wi.i[0] as i32, wi.i[1] as i32, (wi.u[0] & 1) != 0)?;
     let _ = pg_mcxt_switch(caller)?;
     let mut a = SiftPbLeafArgs::default();
@@ -66,7 +65,7 @@ fn plan_adaptive_alt(
     a.p[7] = rewritten.cast_mut();
     a.u[7] = pp.explain_state as usize as u64;
     a.i[0] = pp.cursor_options as i64;
-    let res = pb_op(PBO_CTE_PG, &mut a);
+    let res = backend::cte_gsets::op_cte(&mut a);
     let _ = pg_mcxt_delete(acx);
     res?;
     Ok(a.p[0])
@@ -92,7 +91,7 @@ pub(super) fn plan_cte_alt_rs(
         cx,
         ..Default::default()
     };
-    let wi = pb_op1(PBO_CTE_PG, 8, w)?;
+    let wi = pb_op1(backend::cte_gsets::op_cte, 8, w)?;
     let union_collapsed = (wi.u[0] & 1) != 0;
     let full_join_order = (wi.u[0] & 4) != 0;
     let bounded_u = (wi.u[0] & 8) != 0;
@@ -105,9 +104,9 @@ pub(super) fn plan_cte_alt_rs(
     let mut rewrites = cte_rewrite_rs(alt, found, scope_keys, union_collapsed)?;
     let changed = (rewrites.0 || rewrites.1) && !pg_equal(alt, pp.parse)?;
 
-    let gf = pb_q0(PBQ_GUC_FLAGS);
-    let agg_force = (gf.u[0] & (1 << 4)) != 0;
-    let enable_hj = (gf.u[0] & (1 << 9)) != 0;
+    let gf = query::guc_flags();
+    let agg_force = (gf.flags & (1 << 4)) != 0;
+    let enable_hj = (gf.flags & (1 << 9)) != 0;
     let forced = agg_force && (!union_collapsed || bounded_u);
 
     if postgres.is_null() && !rewrites.1 && rewrites.0 && changed {
@@ -157,7 +156,7 @@ pub(super) fn plan_cte_alt_rs(
     psafe.p[0] = plain;
     psafe.p[1] = w;
     psafe.u[1] = 1;
-    pb_op(PBO_CTE_PG, &mut psafe)?;
+    backend::cte_gsets::op_cte(&mut psafe)?;
     if psafe.u[0] == 0 || (rewrites.3 && !rewrites.2 && found == 0 && plain_trial.has_scope) {
         trial_discard(&mut trial, None, 0, 0.0)?;
         unsafe { *best_cx = ptr::null_mut() };
@@ -183,14 +182,11 @@ pub(super) fn plan_cte_alt_rs(
     let mut agg_ok = alt_agg_ok(w, rewrites.4, &plain_trial, &trial)?;
     let mut order_ok = alternative_order_ok(w, plain, &trial)?;
     if agg_ok && !order_ok && !alt_retry.is_null() {
-        let sw = pb_op3(PBO_CTE_PG, 22, plain, trial.stmt, w)?;
+        let sw = pb_op3(backend::cte_gsets::op_cte, 22, plain, trial.stmt, w)?;
         if sw.u[0] != 0 {
             let sc = stmt_total_cost(trial.stmt);
             trial_reset_arms(&mut trial, sc, plain_cost)?;
-            let mut sg = SiftPbLeafArgs::default();
-            sg.u[0] = 2; // enable_hashjoin = false
-            sg.u[1] = 0;
-            pb_q(PBQ_SET_GLOBAL_BOOL, &mut sg);
+            query::hashjoin(false);
             let retry_res = plan_with_fences(
                 PlannerParams {
                     parse: alt_retry,
@@ -205,8 +201,7 @@ pub(super) fn plan_cte_alt_rs(
                 plain_cost,
                 false,
             );
-            sg.u[1] = u64::from(enable_hj);
-            pb_q(PBQ_SET_GLOBAL_BOOL, &mut sg);
+            query::hashjoin(enable_hj);
             retry_res?;
             agg_ok = alt_agg_ok(w, rewrites.4, &plain_trial, &trial)?;
             order_ok = alternative_order_ok(w, plain, &trial)?;
@@ -224,15 +219,12 @@ pub(super) fn plan_cte_alt_rs(
                     || (!union_collapsed && !rewrites.1)
                     || plan_no_costlier_plain_rs(trial.stmt, plain, fuzz, Some(&mut plain_cost))?)
         } else {
-            let (mut ppsi, mut tpsi) = (SiftPbLeafArgs::default(), SiftPbLeafArgs::default());
-            ppsi.p[0] = plain;
-            tpsi.p[0] = trial.stmt;
-            pb_q(PBQ_PSTMT_INFO, &mut ppsi);
-            pb_q(PBQ_PSTMT_INFO, &mut tpsi);
+            let ppsi = query::tail::pstmt_info(plain);
+            let tpsi = query::tail::pstmt_info(trial.stmt);
             !union_collapsed
                 && rewrites.2
                 && !agg_force
-                && !plan_no_costlier_rs(ppsi.p[0], tpsi.p[0], CTE_COST_FUZZ)?
+                && !plan_no_costlier_rs(ppsi.plan, tpsi.plan, CTE_COST_FUZZ)?
         }
     } else {
         false
@@ -297,7 +289,7 @@ pub(super) fn plan_dim_alt_rs(
     let mut pcx: *mut c_void = ptr::null_mut();
     let caller = pg_mcxt_switch(trial.cx)?;
     let (alt, fences) = prepare_fences(pp.parse, w)?;
-    let wi = pb_op1(PBO_CTE_PG, 8, w)?;
+    let wi = pb_op1(backend::cte_gsets::op_cte, 8, w)?;
     let union_collapsed = (wi.u[0] & 1) != 0;
     let full_join_order = (wi.u[0] & 4) != 0;
     let raising_empty = (wi.u[0] & 32) != 0;
@@ -329,8 +321,13 @@ pub(super) fn plan_dim_alt_rs(
             tsafe.p[0] = trial.stmt;
             tsafe.p[1] = w;
             tsafe.u[1] = 0;
-            pb_op(PBO_CTE_PG, &mut tsafe)?;
-            let comp = pb_op2(PBO_CTE_PG, 23, trial.stmt, orig_parse.cast_mut())?;
+            backend::cte_gsets::op_cte(&mut tsafe)?;
+            let comp = pb_op2(
+                backend::cte_gsets::op_cte,
+                23,
+                trial.stmt,
+                orig_parse.cast_mut(),
+            )?;
             if alternative_order_ok(w, ptr::null(), &trial)?
                 && tsafe.u[0] != 0
                 && trial.has_agg
@@ -361,31 +358,28 @@ pub(super) fn plan_dim_alt_rs(
     }
     let mut plain_trial = CteTrial::default();
     trial_refresh(&mut plain_trial, plain)?;
-    let gf = pb_q0(PBQ_GUC_FLAGS);
-    let agg_force = (gf.u[0] & (1 << 4)) != 0;
+    let gf = query::guc_flags();
+    let agg_force = (gf.flags & (1 << 4)) != 0;
 
     let new_scope = trial.has_scope && !plain_trial.has_scope;
-    let (mut ppsi, mut tpsi) = (SiftPbLeafArgs::default(), SiftPbLeafArgs::default());
-    ppsi.p[0] = plain;
-    tpsi.p[0] = trial.stmt;
-    pb_q(PBQ_PSTMT_INFO, &mut ppsi);
-    pb_q(PBQ_PSTMT_INFO, &mut tpsi);
+    let ppsi = query::tail::pstmt_info(plain);
+    let tpsi = query::tail::pstmt_info(trial.stmt);
     let cheaper_union = scope_dims
         && !plain_dim
         && !agg_force
-        && !plan_no_costlier_rs(ppsi.p[0], tpsi.p[0], CTE_COST_FUZZ)?;
+        && !plan_no_costlier_rs(ppsi.plan, tpsi.plan, CTE_COST_FUZZ)?;
     let mut psafe = SiftPbLeafArgs::default();
     psafe.u[0] = 15;
     psafe.p[0] = plain;
     psafe.p[1] = w;
     psafe.u[1] = 1;
-    pb_op(PBO_CTE_PG, &mut psafe)?;
+    backend::cte_gsets::op_cte(&mut psafe)?;
     let mut tsafe = SiftPbLeafArgs::default();
     tsafe.u[0] = 15;
     tsafe.p[0] = trial.stmt;
     tsafe.p[1] = w;
     tsafe.u[1] = 0;
-    pb_op(PBO_CTE_PG, &mut tsafe)?;
+    backend::cte_gsets::op_cte(&mut tsafe)?;
     let safe = alternative_order_ok(w, plain, &trial)? && psafe.u[0] != 0 && tsafe.u[0] != 0;
     let mut plain_cost = stmt_total_cost(plain);
     let fuzz = if union_collapsed { 1.0 } else { CTE_COST_FUZZ };
@@ -450,10 +444,16 @@ pub(super) fn plan_lateral_share_alt_rs(
     } else {
         ptr::null_mut()
     };
-    let lw_a = pb_op3(PBO_CTE_PG, 24, lat, memo, join_origins.cast_mut())?;
+    let lw_a = pb_op3(
+        backend::cte_gsets::op_cte,
+        24,
+        lat,
+        memo,
+        join_origins.cast_mut(),
+    )?;
     let lw = lw_a.p[0];
     cte_inline_ctes_rs(lat, lw, false, false)?;
-    let wi = pb_op1(PBO_CTE_PG, 8, lw)?;
+    let wi = pb_op1(backend::cte_gsets::op_cte, 8, lw)?;
     if (wi.u[0] & 256) == 0 {
         let _ = pg_mcxt_switch(caller);
         trial_discard(&mut trial, None, 0, 0.0)?;
@@ -473,25 +473,22 @@ pub(super) fn plan_lateral_share_alt_rs(
         best_cost,
         true,
     )?;
-    let wi2 = pb_op1(PBO_CTE_PG, 8, lw)?;
+    let wi2 = pb_op1(backend::cte_gsets::op_cte, 8, lw)?;
     if (wi2.u[0] & 4) != 0 && plain.is_null() {
         let _ = pg_mcxt_switch(trial.cx)?;
-        let _tg = pb_op2(PBO_CTE_PG, 16, plain_q, lw)?;
+        let _tg = pb_op2(backend::cte_gsets::op_cte, 16, plain_q, lw)?;
         plain = plan_postgres_rs(PlannerParams {
             parse: plain_q,
             ..pp
         })?;
         let _ = pg_mcxt_switch(caller)?;
     }
-    let tc = pb_op2(PBO_CTE_PG, 25, trial.stmt, lw)?;
+    let tc = pb_op2(backend::cte_gsets::op_cte, 25, trial.stmt, lw)?;
     let extra = tc.d[0];
     let order_ok = alternative_order_ok(lw, plain, &trial)?;
-    let (mut tpsi, mut bpsi) = (SiftPbLeafArgs::default(), SiftPbLeafArgs::default());
-    tpsi.p[0] = trial.stmt;
-    bpsi.p[0] = best;
-    pb_q(PBQ_PSTMT_INFO, &mut tpsi);
-    pb_q(PBQ_PSTMT_INFO, &mut bpsi);
-    let pd = pb_op2(PBO_SIFT_PLAN_CALL, 16, tpsi.p[0], bpsi.p[0])?;
+    let tpsi = query::tail::pstmt_info(trial.stmt);
+    let bpsi = query::tail::pstmt_info(best);
+    let pd = pb_op2(backend::sift_range::op_sift_call, 16, tpsi.plan, bpsi.plan)?;
     if cte_lateral_beats(
         order_ok,
         pd.i[0] as i32,
@@ -516,16 +513,16 @@ fn query_has_setops_walk(n: *mut c_void) -> Result<bool, SiftError> {
     }
     let tag = node_tag(n);
     if tag == TAG_QUERY {
-        let ql = pb_q1(PBQ_QUERY_LISTS, n);
-        if !ql.p[7].is_null() {
+        let ql = query::query_lists(n);
+        if !ql.set_operations.is_null() {
             return Ok(true);
         }
         return pg_query_walk(n, QTW_EXAMINE_RTES_BEFORE, &mut query_has_setops_walk);
     }
     if tag == TAG_RTE {
-        let rti = pb_q1(PBQ_RTE_INFO, n);
-        if rti.u[0] == RTE_SUBQUERY && !rti.p[2].is_null() {
-            return query_has_setops_walk(rti.p[2]);
+        let rti = query::rte_info(n);
+        if rti.kind == RTE_SUBQUERY && !rti.subquery.is_null() {
+            return query_has_setops_walk(rti.subquery);
         }
     }
     Ok(false)
@@ -544,14 +541,14 @@ pub(super) fn plan_union_buckets_alt_rs(
     let nm = "sift union buckets plan";
     ca.p[1] = nm.as_ptr().cast_mut().cast();
     ca.u[1] = nm.len() as u64;
-    pb_op(PBO_CTE_PG, &mut ca)?;
+    backend::cte_gsets::op_cte(&mut ca)?;
     let mut trial = CteTrial {
         cx: ca.p[0],
         ..Default::default()
     };
     let _ = pg_mcxt_switch(trial.cx)?;
     let alt = pg_copy_object(pp.parse)?;
-    let ub = pb_op1(PBO_CTE_PG, 26, alt)?;
+    let ub = pb_op1(backend::cte_gsets::op_cte, 26, alt)?;
     let ok = ub.u[0] != 0;
     let max_arms = ub.i[0] as i32;
     if !ok {
@@ -559,23 +556,15 @@ pub(super) fn plan_union_buckets_alt_rs(
         trial_discard(&mut trial, None, 0, 0.0)?;
         return Ok(ptr::null_mut());
     }
-    let gf = pb_q0(PBQ_GUC_FLAGS);
-    let agg_force = (gf.u[0] & (1 << 4)) != 0;
+    let gf = query::guc_flags();
+    let agg_force = (gf.flags & (1 << 4)) != 0;
 
     let run_trial_base = |t: &mut CteTrial| -> Result<(), SiftError> {
         t.saved = arms_save_rs();
         let _ = pg_mcxt_switch(t.cx)?;
-        let mut hb = SiftPbLeafArgs::default();
-        hb.u[0] = 27; // sift_hybrid_plan_base(alt, ...)
-        hb.p[0] = alt;
-        hb.p[1] = pp.query_string.cast_mut();
-        hb.p[2] = pp.bound_params;
-        hb.u[7] = pp.explain_state as usize as u64;
-        hb.i[0] = pp.cursor_options as i64;
-        let r = pb_op(PBO_CTE_PG, &mut hb);
-        let _ = pg_mcxt_switch(caller);
-        r?;
-        trial_refresh(t, hb.p[0])
+        let result = pp.hybrid_plan(alt);
+        pg_mcxt_switch(caller)?;
+        trial_refresh(t, result?)
     };
 
     if max_arms < 4 {
@@ -609,49 +598,4 @@ pub(super) fn plan_union_buckets_alt_rs(
     trial_discard(&mut trial, None, 0, plain_cost)?;
     pg_mcxt_delete(pcx)?;
     Ok(ptr::null_mut())
-}
-
-pub fn dispatch_alt(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let pp = PlannerParams::from_args(a);
-    let extra = |n| unsafe { pb_slice_ro::<*mut c_void>(a.p[7], n) };
-    let res = match op {
-        PB_CALL_CTE_PLAN_CTE_ALT => {
-            let ex = extra(7);
-            plan_cte_alt_rs(
-                pp,
-                ex[0],
-                ex[1],
-                ex[2],
-                ex[3],
-                ex[4].cast(),
-                ex[5].cast(),
-                ex[6].cast(),
-                a.p[3],
-            )
-        }
-        PB_CALL_CTE_PLAN_DIM_ALT => {
-            let ex = extra(6);
-            plan_dim_alt_rs(
-                pp,
-                ex[0],
-                ex[1],
-                a.u[0] != 0,
-                ex[2],
-                ex[3],
-                ex[4].cast(),
-                ex[5].cast(),
-            )
-        }
-        PB_CALL_CTE_PLAN_LATERAL_ALT => {
-            let ex = extra(8);
-            plan_lateral_share_alt_rs(pp, ex[0], ex[1], ex[2], ex[3], ex[4], ex[5], ex[6], ex[7])
-        }
-        PB_CALL_CTE_PLAN_UNION_ALT => plan_union_buckets_alt_rs(pp, a.p[3]),
-        _ => {
-            return Err(SiftError::InvalidParam {
-                msg: format!("unknown cte op {op}"),
-            });
-        }
-    };
-    set_p(a, res)
 }

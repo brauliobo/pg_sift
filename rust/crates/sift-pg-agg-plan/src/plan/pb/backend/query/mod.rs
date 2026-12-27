@@ -1,5 +1,3 @@
-//! Non-throwing `PBQ_*` queries (ops 1..63) over `ap_host` (`agg_plan_pg_ast.c`).
-
 #[cfg(feature = "host-pg")]
 pub mod node_fields;
 #[cfg(feature = "host-pg")]
@@ -8,16 +6,14 @@ pub mod tail;
 use crate::plan::host::inlines::read_fields;
 use crate::plan::host::inspect;
 use core::ffi::c_void;
-use core::ptr;
 
 use super::{p2u, u2p};
 use crate::hooks::sift_cache_used_in_xact;
 
 use crate::plan::cost::model::SiftRsPbCostParams;
-use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
+
 use crate::plan::host::client::{
-    SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
-    node_tags,
+    arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags,
 };
 use crate::plan::host::fields::*;
 
@@ -112,80 +108,46 @@ pub fn map_pb_tag(p: *const c_void) -> u64 {
     }
 }
 
-pub fn map_raw_tag(raw: u32) -> u64 {
-    let mut g0 = SiftApArgs::default();
-    g0.u[0] = 6;
-    let _ = (raw, &mut g0);
-    // All remaining tags (T_Group, T_ProjectSet, T_SelectStmt, T_ExecuteStmt) are handled via map_pb_tag once added to ap_plan_tags/ap_ast_tags.
-    0
+pub fn guc_snapshot(p0: *mut c_void) {
+    let g0 = crate::plan::host::snapshot::planner_settings();
+    let g6 = crate::plan::host::snapshot::path_settings();
+    let g8 = crate::plan::host::snapshot::scan_settings();
+    let wm = (g0.work_mem.max(64) as u64) * 1024;
+    let hm = ((wm as f64) * g8.hash_multiplier) as u64;
+    let params = SiftRsPbCostParams {
+        seq_page_cost: g0.seq_cost,
+        random_page_cost: g0.random_cost,
+        cpu_tuple_cost: g0.tuple_cost,
+        cpu_index_tuple_cost: g0.index_cost,
+        cpu_operator_cost: g0.operator_cost,
+        parallel_setup_cost: g0.setup_cost,
+        parallel_tuple_cost: g6.parallel_cost,
+        effective_cache_pages: g0.cache_pages as f64,
+        shared_buffers_pages: g8.buffers as f64,
+        work_mem_bytes: wm,
+        hash_mem_bytes: hm,
+        max_parallel_workers: g0.max_workers as i32,
+        granule_rows: g6.granule_rows as u32,
+    };
+    // SAFETY: `p0` is valid writable `*mut SiftRsPbCostParams`.
+    unsafe { *p0.cast::<SiftRsPbCostParams>() = params };
 }
-
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
-    let p0 = a.p[0];
-    let p1 = a.p[1];
-    let u0 = a.u[0];
-    let i0 = a.i[0];
-    match op {
-        1 => map_pb_tag(p0),
-        2 => list_length(p0),
-        3 => {
-            a.p[0] = u2p(list_ptr(p0, i0));
-            0
-        }
-        4 => crate::plan::host::client::list_int(p0, i0),
-        5 => crate::plan::host::client::list_oid(p0, i0),
-        6 => {
-            crate::plan::host::client::list_replace(p0, i0, p1);
-            0
-        }
-        7 => crate::plan::host::client::contains_ptr(p0, p1),
-        8 => crate::plan::host::client::contains_int(p0, i0),
-        9 => crate::plan::host::client::contains_oid(p0, u0),
-        10 => match u0 {
-            0 => u64::from(p0.is_null()),
-            1 => crate::plan::host::client::bitmap(p0).count(),
-            _ => crate::plan::host::client::bitmap(p0).membership(),
-        },
-        11 => crate::plan::host::client::bitmap(p0).next((i0) as i32) as u64,
-        12 => u64::from(crate::plan::host::client::bitmap(p0).member((i0) as i32)),
-        13 => u64::from(if u0 == 0 {
-            crate::plan::host::client::bitmap(p0).equals(crate::plan::host::client::bitmap(p1))
-        } else {
-            crate::plan::host::client::bitmap(p0).subset(crate::plan::host::client::bitmap(p1))
-        }),
-        14 => {
-            let g0 = crate::plan::host::snapshot::planner_settings();
-            let g6 = crate::plan::host::snapshot::path_settings();
-            let g8 = crate::plan::host::snapshot::scan_settings();
-            let wm = (g0.work_mem.max(64) as u64) * 1024;
-            let hm = ((wm as f64) * g8.hash_multiplier) as u64;
-            let params = SiftRsPbCostParams {
-                seq_page_cost: g0.seq_cost,
-                random_page_cost: g0.random_cost,
-                cpu_tuple_cost: g0.tuple_cost,
-                cpu_index_tuple_cost: g0.index_cost,
-                cpu_operator_cost: g0.operator_cost,
-                parallel_setup_cost: g0.setup_cost,
-                parallel_tuple_cost: g6.parallel_cost,
-                effective_cache_pages: g0.cache_pages as f64,
-                shared_buffers_pages: g8.buffers as f64,
-                work_mem_bytes: wm,
-                hash_mem_bytes: hm,
-                max_parallel_workers: g0.max_workers as i32,
-                granule_rows: g6.granule_rows as u32,
-            };
-            // SAFETY: `p0` is valid writable `*mut SiftRsPbCostParams`.
-            unsafe { *p0.cast::<SiftRsPbCostParams>() = params };
-            0
-        }
-        15 => {
-            let g0 = crate::plan::host::snapshot::planner_settings();
-            let g6 = crate::plan::host::snapshot::path_settings();
-            let g7 = crate::plan::host::snapshot::store_settings();
-            let g8 = crate::plan::host::snapshot::scan_settings();
-            let f0 = g0.flags;
-            let f8 = g8.flags;
-            let flags = (f0 & 1) // sift_enable_agg
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GucFlags {
+    pub flags: u64,
+    pub format_version: u64,
+    pub path_flags: u64,
+    pub max_workers: i64,
+    pub work_mem: i64,
+}
+pub fn guc_flags() -> GucFlags {
+    let g0 = crate::plan::host::snapshot::planner_settings();
+    let g6 = crate::plan::host::snapshot::path_settings();
+    let g7 = crate::plan::host::snapshot::store_settings();
+    let g8 = crate::plan::host::snapshot::scan_settings();
+    let f0 = g0.flags;
+    let f8 = g8.flags;
+    let flags = (f0 & 1) // sift_enable_agg
                 | (((f0 >> 6) & 1) << 1) // sift_planning_without_sift_agg
                 | (((g6.flags >> 5) & 1) << 2) // sift_enable_scan
                 | (((f0 >> 2) & 1) << 3) // sift_agg_scope
@@ -195,229 +157,411 @@ pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
                 | (((f8 >> 1) & 1) << 7) // parallel_leader_participation
                 | (((f8 >> 2) & 1) << 8) // sift_explain_refusals
                 | (((f0 >> 11) & 1) << 9); // enable_hashjoin
-            *a = SiftPbLeafArgs::default()
-                .with_u(&[flags, g7.format_version, g6.flags >> 32])
-                .with_i(&[g0.max_workers, g0.work_mem]);
-            0
-        }
-        16 => {
-            let g0 = crate::plan::host::snapshot::planner_settings();
-            let g6 = crate::plan::host::snapshot::path_settings();
-            *a = SiftPbLeafArgs::default()
-                .with_u(&[g6.granule_rows as u64])
-                .with_d(&[
-                    g0.operator_cost,
-                    g0.tuple_cost,
-                    g0.index_cost,
-                    g0.random_cost,
-                    g0.seq_cost,
-                ]);
-            0
-        }
-        18 => {
-            use crate::plan::host::snapshot::*;
-            // SAFETY: only the current backend's planner settings are changed.
-            unsafe {
-                match u0 {
-                    0 => sift_ap_set_explain_refusals(a.u[1] != 0),
-                    1 => sift_ap_set_without_agg(a.u[1] != 0),
-                    _ => sift_ap_set_hashjoin(a.u[1] != 0),
-                }
-            }
+    GucFlags {
+        flags: flags,
+        format_version: g7.format_version,
+        path_flags: g6.flags >> 32,
+        max_workers: g0.max_workers,
+        work_mem: g0.work_mem,
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GucCosts {
+    pub granule_rows: u64,
+    pub operator_cost: f64,
+    pub tuple_cost: f64,
+    pub index_cost: f64,
+    pub random_cost: f64,
+    pub seq_cost: f64,
+}
+pub fn guc_costs() -> GucCosts {
+    let g0 = crate::plan::host::snapshot::planner_settings();
+    let g6 = crate::plan::host::snapshot::path_settings();
+    GucCosts {
+        granule_rows: g6.granule_rows as u64,
+        operator_cost: g0.operator_cost,
+        tuple_cost: g0.tuple_cost,
+        index_cost: g0.index_cost,
+        random_cost: g0.random_cost,
+        seq_cost: g0.seq_cost,
+    }
+}
 
-            0
+macro_rules! planner_setting {
+    ($name:ident, $set:ident) => {
+        pub fn $name(value: bool) {
+            // SAFETY: these settings are local to the current backend.
+            unsafe { crate::plan::host::snapshot::$set(value) }
         }
-        19 => {
-            let g8 = crate::plan::host::snapshot::scan_settings();
-            match u0 {
-                0 => (g8.flags >> 8) & 0xFFFF,
-                1 => (g8.flags >> 24) & 0xFFFF,
-                _ => (g8.flags >> 40) & 0xFFFF,
-            }
-        }
-        20 => {
-            let g7 = crate::plan::host::snapshot::store_settings();
-            let g8 = crate::plan::host::snapshot::scan_settings();
-            *a = SiftPbLeafArgs::default().with_u(&[
-                g8.col_am,
-                g8.scope_am,
-                g8.table_am,
-                g8.preagg_am,
-                g8.proj_am,
-                g7.match_op,
-                g7.match_func,
-                g7.match_index,
-            ]);
-            0
-        }
-        21 => {
-            let [parse, br, pgc, rm, ec, pr, glob, sras] = fd_batch(p0, PLANNER_ROOT_FIELDS);
-            let [ut, ql] = fd_batch(
-                p0,
-                [
-                    FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG,
-                    FD_PLANNERINFO_QUERY_LEVEL,
-                ],
-            );
-            let ut_ex = fd_get(u2p(ut), FD_PATHTARGET_EXPRS);
-            let pmok =
-                u64::from(glob != 0 && fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
-            *a = SiftPbLeafArgs::default()
-                .with_p(&[parse, br, pgc, rm, ec, ut_ex, pr].map(u2p))
-                .with_u(&[pmok])
-                .with_i(&[sras as i64, ql as i64]);
-            0
-        }
-        22 => {
-            let rtes = fd_get(p0, FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
-            a.p[0] = u2p(if rtes != 0 {
-                arr_rw(u2p(rtes), 8, u0, false, 0)
-            } else {
-                0
-            });
-            0
-        }
-        23 => {
-            let rels = fd_get(p0, FD_PLANNERINFO_SIMPLE_REL_ARRAY);
-            a.p[0] = u2p(if rels != 0 {
-                arr_rw(u2p(rels), 8, i0 as u64, false, 0)
-            } else {
-                0
-            });
-            0
-        }
-        24 => {
-            let [rt, lc, ct, ha, hwf, hts, hdo, hsl] = fd_batch(p0, BRIDGE_QUERY_FLAGS_FIELDS);
-            let [hrs, lop] = fd_batch(p0, [FD_QUERY_HASROWSECURITY, FD_QUERY_LIMITOPTION]);
-            let fl = ha | (hwf << 1) | (hts << 2) | (hdo << 3) | (hsl << 4) | (hrs << 5);
-            *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(rt), u2p(lc)])
-                .with_u(&[ct, fl, lop]);
-            0
-        }
-        25 => {
-            let [tl, gc, gs, dc, hq, cl, jt, so] = fd_batch(p0, BRIDGE_QUERY_CLAUSES_FIELDS);
-            *a = SiftPbLeafArgs::default().with_p(&[tl, gc, gs, dc, hq, cl, jt, so].map(u2p));
-            0
-        }
-        26 => {
-            let [rids, rt, lr, pl, il, ctp, ps, rok] = fd_batch(p0, BRIDGE_REL_PATHS_FIELDS);
-            let [rid, cp, pgs, tsp, tups, rows, avf, bcs] = fd_batch(p0, BRIDGE_REL_STATS_FIELDS);
-            let bcp = fd_get(p0, FD_RELOPTINFO_BASERESTRICTCOST_PER_TUPLE);
-            let rtex = fd_get(u2p(rt), FD_PATHTARGET_EXPRS);
-            *a = SiftPbLeafArgs::default()
-                .with_p(&[rids, rt, lr, pl, il, ctp, ps, rtex].map(u2p))
-                .with_u(&[rok, rid, cp, pgs, tsp])
-                .with_d(&[
-                    f64::from_bits(tups),
-                    f64::from_bits(rows),
-                    f64::from_bits(avf),
-                    f64::from_bits(bcs),
-                    f64::from_bits(bcp),
-                ]);
-            0
-        }
-        27 => {
-            read_fields!(
-                p0,
-                bri = FD_RELOPTINFO_BASERESTRICTINFO,
-                ji = FD_RELOPTINFO_JOININFO,
-                sl = FD_RELOPTINFO_STATLIST,
-                sr = FD_RELOPTINFO_SUBROOT,
-                csp = FD_RELOPTINFO_CHEAPEST_STARTUP_PATH
-            );
-            *a = SiftPbLeafArgs::default().with_p(&[bri, ji, sl, sr, csp].map(u2p));
-            0
-        }
-        28 => {
-            let [ts, sq, sub, fns, vl, cn, rk, rkd] = fd_batch(p0, RTE_SOURCES_FIELDS);
-            let [inh, lat, sr, fo, rid, cl] = fd_batch(p0, BRIDGE_RTE_FLAGS_FIELDS);
-            *a = SiftPbLeafArgs::default()
-                .with_p(&[ts, sq, sub, fns, vl, cn].map(u2p))
-                .with_u(&[
-                    rk,
-                    rkd & 0xFF,
-                    inh | (lat << 1) | (sr << 2) | (fo << 3),
-                    rid,
-                    cl,
-                ]);
-            0
-        }
-        29 => {
-            let [ip, ir, oid, am, pgs, hyp, pok, ic] = fd_batch(p0, INDEX_PROPERTIES_FIELDS);
-            let [nc, nkc] = fd_batch(p0, [FD_INDEXOPTINFO_NCOLUMNS, FD_INDEXOPTINFO_NKEYCOLUMNS]);
-            let c0 = if ic != 0 {
-                arr_rw(u2p(ic), 4, 0, false, 0)
-            } else {
-                0
-            };
-            *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(ip), u2p(ir)])
-                .with_u(&[oid, am, pgs, hyp | (pok << 1), c0])
-                .with_i(&[nc as i64, nkc as i64]);
-            0
-        }
-        30 => {
-            let [cl, oc, cr, rr, pc, pd, cj, ns] = fd_batch(p0, BRIDGE_RESTRICTION_FIELDS);
-            *a = SiftPbLeafArgs::default()
-                .with_p(&[cl, oc, cr, rr].map(u2p))
-                .with_u(&[pc | (pd << 1) | (cj << 2)])
-                .with_d(&[f64::from_bits(ns)]);
-            0
-        }
-        31 => {
-            let [vn, va, vl, vt, vc, vm, nr] = fd_batch(p0, VAR_FIELDS_FIELDS);
-            *a = SiftPbLeafArgs::default()
-                .with_p(&[u2p(nr)])
-                .with_u(&[vn, vt, vl, vc])
-                .with_i(&[va as i64, vm as i64]);
-            0
-        }
-        32 => {
-            read_fields!(
-                p0,
-                ct = FD_CONST_CONSTTYPE,
-                nl = FD_CONST_CONSTISNULL,
-                bv = FD_CONST_CONSTBYVAL,
-                clen = FD_CONST_CONSTLEN,
-                cv = FD_CONST_CONSTVALUE
-            );
-            let iv: i64 = if nl != 0 {
-                0
-            } else if ct == 21 {
-                cv as i16 as i64
-            } else if ct == 23 || ct == 1082 {
-                cv as i32 as i64
-            } else if ct == 20 || ct == 1114 || ct == 1184 {
-                cv as i64
-            } else {
-                0
-            };
-            let dv: f64 = if nl != 0 {
-                0.0
-            } else if ct == 700 {
-                f32::from_bits(cv as u32) as f64
-            } else if ct == 701 {
-                f64::from_bits(cv)
-            } else {
-                0.0
-            };
-            let u3 = if nl != 0 {
-                0
-            } else if ct == 27 {
-                inspect::tid(p0)
-            } else if ct == 26 {
-                cv & 0xFFFF_FFFF
-            } else {
-                0
-            };
-            *a = SiftPbLeafArgs::default()
-                .with_u(&[ct, nl, bv, u3])
-                .with_i(&[iv, clen as i64])
-                .with_d(&[dv]);
-            0
-        }
-        _ => return tail::dispatch_part(op, a),
+    };
+}
+planner_setting!(explain_refusals, sift_ap_set_explain_refusals);
+planner_setting!(without_agg, sift_ap_set_without_agg);
+planner_setting!(hashjoin, sift_ap_set_hashjoin);
+pub fn pivot_filters() -> u64 {
+    (crate::plan::host::snapshot::scan_settings().flags >> 8) & 0xffff
+}
+pub fn text_arms() -> u64 {
+    (crate::plan::host::snapshot::scan_settings().flags >> 24) & 0xffff
+}
+pub fn window_offset() -> u64 {
+    (crate::plan::host::snapshot::scan_settings().flags >> 40) & 0xffff
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CatalogOids {
+    pub col_am: u64,
+    pub scope_am: u64,
+    pub table_am: u64,
+    pub preagg_am: u64,
+    pub proj_am: u64,
+    pub match_op: u64,
+    pub match_func: u64,
+    pub match_index: u64,
+}
+pub fn catalog_oids() -> CatalogOids {
+    let g7 = crate::plan::host::snapshot::store_settings();
+    let g8 = crate::plan::host::snapshot::scan_settings();
+    CatalogOids {
+        col_am: g8.col_am,
+        scope_am: g8.scope_am,
+        table_am: g8.table_am,
+        preagg_am: g8.preagg_am,
+        proj_am: g8.proj_am,
+        match_op: g7.match_op,
+        match_func: g7.match_func,
+        match_index: g7.match_index,
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlannerInfo {
+    pub parse: *mut c_void,
+    pub base_rels: *mut c_void,
+    pub group_clause: *mut c_void,
+    pub row_marks: *mut c_void,
+    pub equivalences: *mut c_void,
+    pub target_exprs: *mut c_void,
+    pub parent_root: *mut c_void,
+    pub parallel_ok: u64,
+    pub array_size: i64,
+    pub query_level: i64,
+}
+pub fn planner_info(p0: *mut c_void) -> PlannerInfo {
+    let [parse, br, pgc, rm, ec, pr, glob, sras] = fd_batch(p0, PLANNER_ROOT_FIELDS);
+    let [ut, ql] = fd_batch(
+        p0,
+        [
+            FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG,
+            FD_PLANNERINFO_QUERY_LEVEL,
+        ],
+    );
+    let ut_ex = fd_get(u2p(ut), FD_PATHTARGET_EXPRS);
+    let pmok = u64::from(glob != 0 && fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
+    PlannerInfo {
+        parse: u2p(parse),
+        base_rels: u2p(br),
+        group_clause: u2p(pgc),
+        row_marks: u2p(rm),
+        equivalences: u2p(ec),
+        target_exprs: u2p(ut_ex),
+        parent_root: u2p(pr),
+        parallel_ok: pmok,
+        array_size: sras as i64,
+        query_level: ql as i64,
+    }
+}
+pub fn planner_rt(p0: *mut c_void, u0: u64) -> *mut c_void {
+    let rtes = fd_get(p0, FD_PLANNERINFO_SIMPLE_RTE_ARRAY);
+    u2p(if rtes != 0 {
+        arr_rw(u2p(rtes), 8, u0, false, 0)
+    } else {
+        0
+    })
+}
+pub fn planner_rel(p0: *mut c_void, i0: i64) -> *mut c_void {
+    let rels = fd_get(p0, FD_PLANNERINFO_SIMPLE_REL_ARRAY);
+    u2p(if rels != 0 {
+        arr_rw(u2p(rels), 8, i0 as u64, false, 0)
+    } else {
+        0
+    })
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QueryInfo {
+    pub rtable: *mut c_void,
+    pub limit_count: *mut c_void,
+    pub command: u64,
+    pub flags: u64,
+    pub limit_option: u64,
+}
+pub fn query_info(p0: *mut c_void) -> QueryInfo {
+    let [rt, lc, ct, ha, hwf, hts, hdo, hsl] = fd_batch(p0, BRIDGE_QUERY_FLAGS_FIELDS);
+    let [hrs, lop] = fd_batch(p0, [FD_QUERY_HASROWSECURITY, FD_QUERY_LIMITOPTION]);
+    let fl = ha | (hwf << 1) | (hts << 2) | (hdo << 3) | (hsl << 4) | (hrs << 5);
+    QueryInfo {
+        rtable: u2p(rt),
+        limit_count: u2p(lc),
+        command: ct,
+        flags: fl,
+        limit_option: lop,
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct QueryLists {
+    pub targets: *mut c_void,
+    pub groups: *mut c_void,
+    pub grouping_sets: *mut c_void,
+    pub distinct: *mut c_void,
+    pub having: *mut c_void,
+    pub ctes: *mut c_void,
+    pub jointree: *mut c_void,
+    pub set_operations: *mut c_void,
+}
+pub fn query_lists(p0: *mut c_void) -> QueryLists {
+    let [tl, gc, gs, dc, hq, cl, jt, so] = fd_batch(p0, BRIDGE_QUERY_CLAUSES_FIELDS);
+    QueryLists {
+        targets: u2p(tl),
+        groups: u2p(gc),
+        grouping_sets: u2p(gs),
+        distinct: u2p(dc),
+        having: u2p(hq),
+        ctes: u2p(cl),
+        jointree: u2p(jt),
+        set_operations: u2p(so),
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RelInfo {
+    pub relids: *mut c_void,
+    pub target: *mut c_void,
+    pub lateral_relids: *mut c_void,
+    pub paths: *mut c_void,
+    pub indexes: *mut c_void,
+    pub cheapest: *mut c_void,
+    pub partitions: *mut c_void,
+    pub target_exprs: *mut c_void,
+    pub kind: u64,
+    pub relid: u64,
+    pub parallel: u64,
+    pub pages: u64,
+    pub tablespace: u64,
+    pub tuples: f64,
+    pub rows: f64,
+    pub all_visible: f64,
+    pub startup_cost: f64,
+    pub tuple_cost: f64,
+}
+pub fn rel_info(p0: *mut c_void) -> RelInfo {
+    let [rids, rt, lr, pl, il, ctp, ps, rok] = fd_batch(p0, BRIDGE_REL_PATHS_FIELDS);
+    let [rid, cp, pgs, tsp, tups, rows, avf, bcs] = fd_batch(p0, BRIDGE_REL_STATS_FIELDS);
+    let bcp = fd_get(p0, FD_RELOPTINFO_BASERESTRICTCOST_PER_TUPLE);
+    let rtex = fd_get(u2p(rt), FD_PATHTARGET_EXPRS);
+    RelInfo {
+        relids: u2p(rids),
+        target: u2p(rt),
+        lateral_relids: u2p(lr),
+        paths: u2p(pl),
+        indexes: u2p(il),
+        cheapest: u2p(ctp),
+        partitions: u2p(ps),
+        target_exprs: u2p(rtex),
+        kind: rok,
+        relid: rid,
+        parallel: cp,
+        pages: pgs,
+        tablespace: tsp,
+        tuples: f64::from_bits(tups),
+        rows: f64::from_bits(rows),
+        all_visible: f64::from_bits(avf),
+        startup_cost: f64::from_bits(bcs),
+        tuple_cost: f64::from_bits(bcp),
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RelLists {
+    pub restrictions: *mut c_void,
+    pub joins: *mut c_void,
+    pub stats: *mut c_void,
+    pub subroot: *mut c_void,
+    pub cheapest_startup: *mut c_void,
+}
+pub fn rel_lists(p0: *mut c_void) -> RelLists {
+    read_fields!(
+        p0,
+        bri = FD_RELOPTINFO_BASERESTRICTINFO,
+        ji = FD_RELOPTINFO_JOININFO,
+        sl = FD_RELOPTINFO_STATLIST,
+        sr = FD_RELOPTINFO_SUBROOT,
+        csp = FD_RELOPTINFO_CHEAPEST_STARTUP_PATH
+    );
+    RelLists {
+        restrictions: u2p(bri),
+        joins: u2p(ji),
+        stats: u2p(sl),
+        subroot: u2p(sr),
+        cheapest_startup: u2p(csp),
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RteInfo {
+    pub sample: *mut c_void,
+    pub security_quals: *mut c_void,
+    pub subquery: *mut c_void,
+    pub functions: *mut c_void,
+    pub values: *mut c_void,
+    pub cte_name: *mut c_void,
+    pub kind: u64,
+    pub relkind: u64,
+    pub flags: u64,
+    pub relid: u64,
+    pub levelsup: u64,
+}
+pub fn rte_info(p0: *mut c_void) -> RteInfo {
+    let [ts, sq, sub, fns, vl, cn, rk, rkd] = fd_batch(p0, RTE_SOURCES_FIELDS);
+    let [inh, lat, sr, fo, rid, cl] = fd_batch(p0, BRIDGE_RTE_FLAGS_FIELDS);
+    RteInfo {
+        sample: u2p(ts),
+        security_quals: u2p(sq),
+        subquery: u2p(sub),
+        functions: u2p(fns),
+        values: u2p(vl),
+        cte_name: u2p(cn),
+        kind: rk,
+        relkind: rkd & 0xFF,
+        flags: inh | (lat << 1) | (sr << 2) | (fo << 3),
+        relid: rid,
+        levelsup: cl,
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct IndexInfo {
+    pub predicate: *mut c_void,
+    pub restrictions: *mut c_void,
+    pub oid: u64,
+    pub am: u64,
+    pub pages: u64,
+    pub flags: u64,
+    pub collation: u64,
+    pub columns: i64,
+    pub keys: i64,
+}
+pub fn index_info(p0: *mut c_void) -> IndexInfo {
+    let [ip, ir, oid, am, pgs, hyp, pok, ic] = fd_batch(p0, INDEX_PROPERTIES_FIELDS);
+    let [nc, nkc] = fd_batch(p0, [FD_INDEXOPTINFO_NCOLUMNS, FD_INDEXOPTINFO_NKEYCOLUMNS]);
+    let c0 = if ic != 0 {
+        arr_rw(u2p(ic), 4, 0, false, 0)
+    } else {
+        0
+    };
+    IndexInfo {
+        predicate: u2p(ip),
+        restrictions: u2p(ir),
+        oid: oid,
+        am: am,
+        pages: pgs,
+        flags: hyp | (pok << 1),
+        collation: c0,
+        columns: nc as i64,
+        keys: nkc as i64,
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RestrictInfo {
+    pub clause: *mut c_void,
+    pub or_clause: *mut c_void,
+    pub clause_relids: *mut c_void,
+    pub required_relids: *mut c_void,
+    pub flags: u64,
+    pub selectivity: f64,
+}
+pub fn restrict_info(p0: *mut c_void) -> RestrictInfo {
+    let [cl, oc, cr, rr, pc, pd, cj, ns] = fd_batch(p0, BRIDGE_RESTRICTION_FIELDS);
+    RestrictInfo {
+        clause: u2p(cl),
+        or_clause: u2p(oc),
+        clause_relids: u2p(cr),
+        required_relids: u2p(rr),
+        flags: pc | (pd << 1) | (cj << 2),
+        selectivity: f64::from_bits(ns),
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct VarInfo {
+    pub nulling_rels: *mut c_void,
+    pub varno: u64,
+    pub typid: u64,
+    pub levelsup: u64,
+    pub collation: u64,
+    pub attno: i64,
+    pub typmod: i64,
+}
+pub fn var_info(p0: *mut c_void) -> VarInfo {
+    let [vn, va, vl, vt, vc, vm, nr] = fd_batch(p0, VAR_FIELDS_FIELDS);
+    VarInfo {
+        nulling_rels: u2p(nr),
+        varno: vn,
+        typid: vt,
+        levelsup: vl,
+        collation: vc,
+        attno: va as i64,
+        typmod: vm as i64,
+    }
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ConstInfo {
+    pub typid: u64,
+    pub is_null: u64,
+    pub by_value: u64,
+    pub item: u64,
+    pub integer: i64,
+    pub len: i64,
+    pub float: f64,
+}
+pub fn const_info(p0: *mut c_void) -> ConstInfo {
+    read_fields!(
+        p0,
+        ct = FD_CONST_CONSTTYPE,
+        nl = FD_CONST_CONSTISNULL,
+        bv = FD_CONST_CONSTBYVAL,
+        clen = FD_CONST_CONSTLEN,
+        cv = FD_CONST_CONSTVALUE
+    );
+    let iv: i64 = if nl != 0 {
+        0
+    } else if ct == 21 {
+        cv as i16 as i64
+    } else if ct == 23 || ct == 1082 {
+        cv as i32 as i64
+    } else if ct == 20 || ct == 1114 || ct == 1184 {
+        cv as i64
+    } else {
+        0
+    };
+    let dv: f64 = if nl != 0 {
+        0.0
+    } else if ct == 700 {
+        f32::from_bits(cv as u32) as f64
+    } else if ct == 701 {
+        f64::from_bits(cv)
+    } else {
+        0.0
+    };
+    let u3 = if nl != 0 {
+        0
+    } else if ct == 27 {
+        inspect::tid(p0)
+    } else if ct == 26 {
+        cv & 0xFFFF_FFFF
+    } else {
+        0
+    };
+    ConstInfo {
+        typid: ct,
+        is_null: nl,
+        by_value: bv,
+        item: u3,
+        integer: iv,
+        len: clen as i64,
+        float: dv,
     }
 }
 

@@ -64,8 +64,6 @@ unsafe extern "C" {
     pub fn sift_agg_proj_sort_derived_oid(cs: *const c_void) -> u32;
 }
 
-use crate::plan::pb::backend::sift_range::range::op_range;
-
 pub fn card_col_stats(
     vw: *mut c_void,
     col: u64,
@@ -558,14 +556,6 @@ pub fn op_sift_call(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         _ => return index_paths::op_sift_call_part(a),
     }
     Ok(())
-}
-
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    if op == 1012 {
-        op_sift_call(a)
-    } else {
-        op_range(a)
-    }
 }
 
 fn unique_bound(rel: *mut c_void, rows: &mut u32) -> Result<u64, SiftError> {

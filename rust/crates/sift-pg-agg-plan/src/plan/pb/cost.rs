@@ -2,7 +2,10 @@
 //! hash-group spill cost, preagg answered share, lookup-key guesses,
 //! key-share & stat-span helpers, and cardinality group estimates.
 
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_op3, pb_q_i0, pb_q_sub, pb_q1};
+use super::backend;
+use super::backend::query;
+use crate::plan::host::pg_leaf;
+use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_op3};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::slice;
@@ -21,11 +24,8 @@ use super::card_groups::card_groups_rs;
 use super::core_bridge::snapshot_cost_params;
 use super::cost_scan::key_pg_ndv_rs;
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, PBO_EXPR_BUILD, PBO_SELECTIVITY, PBO_SIFT_PLAN_CALL, PBO_STATS,
-    PBQ_INDEX_INFO, PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_REL,
-    PBQ_PLANNER_RT, PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO,
-    PBQ_VAR_INFO, SiftPbLeafArgs, bms_is_member, bms_next_member, list_len, list_nth, node_tag,
-    pb_op, pb_q, pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1, pg_pred,
+    PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, bms_is_member, bms_next_member, list_len, list_nth,
+    node_tag, pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 
@@ -43,24 +43,21 @@ pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
 }
 
 pub fn card_leaf_rs(ix: *const c_void, col: i32) -> Result<i32, SiftError> {
-    let ii = pb_q1(PBQ_INDEX_INFO, ix.cast_mut());
+    let ii = query::index_info(ix.cast_mut());
     let mut ca = SiftPbLeafArgs::default();
     ca.u[0] = 36; // SIFT_INVARIANT(col < ncolumns) + sift_agg_rel_card_leaf(ix->indexoid, col)
-    ca.u[1] = ii.u[0];
+    ca.u[1] = ii.oid;
     ca.i[0] = col as i64;
-    ca.i[1] = ii.i[0];
-    pb_op(PBO_SIFT_PLAN_CALL, &mut ca)?;
+    ca.i[1] = ii.columns;
+    backend::sift_range::op_sift_call(&mut ca)?;
     Ok(ca.i[0] as i32)
 }
 
 pub fn card_ndistinct_stats_rs(rel: *const c_void) -> bool {
-    let rli = pb_q1(PBQ_REL_LISTS, rel.cast_mut());
-    let statlist = rli.p[2];
+    let rli = query::rel_lists(rel.cast_mut());
+    let statlist = rli.stats;
     for i in 0..list_len(statlist) {
-        let mut mi = SiftPbLeafArgs::default();
-        mi.p[0] = list_nth(statlist, i);
-        mi.u[0] = 13; // StatisticExtInfo.kind
-        if pb_q(PBQ_MISC_NODE_INFO, &mut mi) == STATS_EXT_NDISTINCT {
+        if query::node_fields::stats_kind(list_nth(statlist, i)) == STATS_EXT_NDISTINCT {
             return true;
         }
     }
@@ -81,7 +78,7 @@ pub fn card_mixed_groups_rs(
             eg.p[0] = root;
             eg.p[1] = one;
             eg.d[0] = rows;
-            let res = pb_op(PBO_SELECTIVITY, &mut eg);
+            let res = backend::core_ops::tail::selectivity(&mut eg);
             let _ = pg_list_free(one);
             res?;
             *slot = eg.d[0];
@@ -92,7 +89,7 @@ pub fn card_mixed_groups_rs(
     eg.p[0] = root;
     eg.p[1] = group_exprs.cast_mut();
     eg.d[0] = rows;
-    pb_op(PBO_SELECTIVITY, &mut eg)?;
+    backend::core_ops::tail::selectivity(&mut eg)?;
     Ok(card_ndv_multi(d, rows, 0.0).min(eg.d[0]))
 }
 
@@ -106,15 +103,15 @@ pub fn card_group_estimate_rs(
     let view: *const SiftCardStatsView = if ix.is_null() {
         ptr::null()
     } else {
-        let ii = pb_q1(PBQ_INDEX_INFO, ix.cast_mut());
-        if (ii.u[3] & 1) != 0 {
+        let ii = query::index_info(ix.cast_mut());
+        if (ii.flags & 1) != 0 {
             ptr::null()
         } else {
             let mut va = SiftPbLeafArgs::default();
             va.u[0] = 34; // sift_agg_rel_card_view(ix->indexoid, false)
-            va.u[1] = ii.u[0];
+            va.u[1] = ii.oid;
             va.u[2] = 0;
-            pb_op(PBO_SIFT_PLAN_CALL, &mut va)?;
+            backend::sift_range::op_sift_call(&mut va)?;
             va.p[0].cast()
         }
     };
@@ -127,7 +124,7 @@ pub fn card_group_estimate_rs(
     eg.p[0] = root;
     eg.p[1] = group_exprs;
     eg.d[0] = rows;
-    pb_op(PBO_SELECTIVITY, &mut eg)?;
+    backend::core_ops::tail::selectivity(&mut eg)?;
     Ok(eg.d[0])
 }
 
@@ -142,7 +139,7 @@ pub fn group_spill_cost_rs(
     need_bytes_out: *mut f64,
 ) -> Result<f64, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
-    let sp = pb_op1(PBO_SIFT_PLAN_CALL, 37, spec.cast_mut())?;
+    let sp = pb_op1(backend::sift_range::op_sift_call, 37, spec.cast_mut())?;
     let nkeys = sp.i[0] as i32;
     let naggs = sp.i[1] as i32;
     let slot64_bytes = sp.u[0] as usize;
@@ -157,7 +154,7 @@ pub fn group_spill_cost_rs(
         va.u[0] = 34;
         va.u[1] = relid as u64;
         va.u[2] = u64::from(is_table);
-        pb_op(PBO_SIFT_PLAN_CALL, &mut va)?;
+        backend::sift_range::op_sift_call(&mut va)?;
         let view = va.p[0].cast::<SiftCardStatsView>();
         let total = if let Some(sv) = unsafe { view.as_ref() } {
             (sv.total_live_rows as f64).max(1.0)
@@ -188,7 +185,7 @@ pub fn group_spill_cost_rs(
                     cl.u[0] = 39; // sift_agg_rel_card_leaf(relid, attno - 1)
                     cl.u[1] = relid as u64;
                     cl.i[0] = (attno - 1) as i64;
-                    pb_op(PBO_SIFT_PLAN_CALL, &mut cl)?;
+                    backend::sift_range::op_sift_call(&mut cl)?;
                     cl.i[0] as i32
                 }
             } else {
@@ -238,14 +235,14 @@ fn probe_qual_mut(node: *mut c_void, relid: u32) -> Result<*mut c_void, SiftErro
     }
     let tag = node_tag(node);
     if tag == TAG_VAR {
-        let vi = pb_q1(PBQ_VAR_INFO, node);
-        if vi.u[0] as u32 == relid && vi.u[2] == 0 {
-            let b = pb_op1(PBO_EXPR_BUILD, 3, node)?;
+        let vi = query::var_info(node);
+        if vi.varno as u32 == relid && vi.levelsup == 0 {
+            let b = pb_op1(backend::core_ops::expr_build, 3, node)?;
             return Ok(b.p[0]);
         }
     }
     if tag == crate::plan::consts::TAG_PARAM {
-        let b = pb_op1(PBO_EXPR_BUILD, 4, node)?;
+        let b = pb_op1(backend::core_ops::expr_build, 4, node)?;
         return Ok(b.p[0]);
     }
     pg_expr_mut(node, &mut |child| probe_qual_mut(child, relid))
@@ -263,20 +260,20 @@ pub fn preagg_answered_rs(
     ca.p[1] = rel.cast_mut();
     ca.p[2] = ix.cast_mut();
     ca.p[3] = spec.cast_mut();
-    pb_op(PBO_SIFT_PLAN_CALL, &mut ca)?;
+    backend::sift_range::op_sift_call(&mut ca)?;
     if ca.u[0] == 0 {
         return Ok(0.0);
     }
-    let ri = pb_q1(PBQ_REL_INFO, rel.cast_mut());
-    let relid = ri.u[1] as u32;
-    let rli = pb_q1(PBQ_REL_LISTS, rel.cast_mut());
+    let ri = query::rel_info(rel.cast_mut());
+    let relid = ri.relid as u32;
+    let rli = query::rel_lists(rel.cast_mut());
     let mut quals: *mut c_void = ptr::null_mut();
-    for i in 0..list_len(rli.p[0]) {
-        let rii = pb_q1(PBQ_RESTRICT_INFO, list_nth(rli.p[0], i));
-        quals = pg_lappend(quals, probe_qual_mut(rii.p[0], relid)?)?;
+    for i in 0..list_len(rli.restrictions) {
+        let rii = query::restrict_info(list_nth(rli.restrictions, i));
+        quals = pg_lappend(quals, probe_qual_mut(rii.clause, relid)?)?;
     }
     let ans = pb_op3(
-        PBO_SIFT_PLAN_CALL,
+        backend::sift_range::op_sift_call,
         41,
         ix.cast_mut(),
         spec.cast_mut(),
@@ -290,105 +287,100 @@ pub fn preagg_answered_rs(
 // ============================================================================
 
 pub fn cte_root_rs(root: *mut c_void, rte: *mut c_void) -> *mut c_void {
-    let rti = pb_q1(PBQ_RTE_INFO, rte);
-    let levelsup = rti.u[4];
-    let ctename_p = rti.p[5].cast::<c_char>();
+    let rti = query::rte_info(rte);
+    let levelsup = rti.levelsup;
+    let ctename_p = rti.cte_name.cast::<c_char>();
     let mut owner = root;
     for _ in 0..levelsup {
         if owner.is_null() {
             return ptr::null_mut();
         }
-        let pi = pb_q1(PBQ_PLANNER_INFO, owner);
-        owner = pi.p[6];
+        let pi = query::planner_info(owner);
+        owner = pi.parent_root;
     }
     if owner.is_null() || ctename_p.is_null() {
         return ptr::null_mut();
     }
     // SAFETY: `ctename_p` is NUL-terminated.
     let target = unsafe { CStr::from_ptr(ctename_p) }.to_bytes();
-    let pi = pb_q1(PBQ_PLANNER_INFO, owner);
-    let ql = pb_q1(PBQ_QUERY_LISTS, pi.p[0]);
-    let ctes = ql.p[5];
+    let pi = query::planner_info(owner);
+    let ql = query::query_lists(pi.parse);
+    let ctes = ql.ctes;
     for ndx in 0..list_len(ctes) {
         let cte = list_nth(ctes, ndx);
-        let ci = pb_q_sub(PBQ_MISC_NODE_INFO, cte, 14);
-        let nm = ci.p[0].cast::<c_char>();
+        let ci = query::node_fields::cte(cte);
+        let nm = ci.name.cast::<c_char>();
         if !nm.is_null() && unsafe { CStr::from_ptr(nm) }.to_bytes() == target {
-            if ci.u[0] != 0 {
+            if ci.recursive != 0 {
                 return ptr::null_mut();
             }
-            let mut sr = SiftPbLeafArgs::default();
-            sr.p[0] = root;
-            sr.p[1] = owner;
-            sr.i[0] = ndx as i64;
-            sr.u[0] = 15; // resolve cte_plan_ids[ndx] -> root->glob->subroots[id - 1]
-            pb_q(PBQ_MISC_NODE_INFO, &mut sr);
-            return sr.p[0];
+            let sr = query::node_fields::subroot(root, owner, ndx as i64);
+            return sr;
         }
     }
     ptr::null_mut()
 }
 
 fn filter_counted(root: *mut c_void, ri: *const c_void) -> Result<bool, SiftError> {
-    let rii = pb_q1(PBQ_RESTRICT_INFO, ri.cast_mut());
-    let cl = rii.p[0];
+    let rii = query::restrict_info(ri.cast_mut());
+    let cl = rii.clause;
     let tag = node_tag(cl);
     if tag != TAG_OPEXPR && tag != TAG_SAOP {
         return Ok(true);
     }
-    let oi = pb_q1(PBQ_OP_FUNC_INFO, cl);
-    let args = oi.p[0];
+    let oi = query::tail::op_func_info(cl);
+    let args = oi.args;
     if list_len(args) != 2 {
         return Ok(true);
     }
-    let sa = pb_op2(PBO_STATS, 1, root, args)?;
+    let sa = pb_op2(backend::core_ops::tail::stats, 1, root, args)?;
     if sa.u[0] == 0 {
-        return Ok(pg_pred(1, list_nth(args, 0), ptr::null(), 0)?
-            && pg_pred(1, list_nth(args, 1), ptr::null(), 0)?);
+        return Ok((pg_leaf::ast_has_vars(list_nth(args, 0))? != 0)
+            && (pg_leaf::ast_has_vars(list_nth(args, 1))? != 0));
     }
     Ok(sa.u[1] != 0)
 }
 
 fn lookup_counted(root: *mut c_void, lookup: *const c_void) -> Result<bool, SiftError> {
-    let ri = pb_q1(PBQ_REL_INFO, lookup.cast_mut());
-    if ri.u[0] == RELOPT_JOINREL {
+    let ri = query::rel_info(lookup.cast_mut());
+    if ri.kind == RELOPT_JOINREL {
         let mut all = true;
         let mut r = -1;
         loop {
-            r = bms_next_member(ri.p[0], r);
+            r = bms_next_member(ri.relids, r);
             if r < 0 {
                 break;
             }
-            let pr = pb_q_i0(PBQ_PLANNER_REL, root, r as i64);
-            if !pr.p[0].is_null() {
-                all &= lookup_counted(root, pr.p[0])?;
+            let pr = query::planner_rel(root, r as i64);
+            if !pr.is_null() {
+                all &= lookup_counted(root, pr)?;
             }
         }
         return Ok(all);
     }
-    let rta = pb_q_sub(PBQ_PLANNER_RT, root, ri.u[1]);
-    let rti = pb_q1(PBQ_RTE_INFO, rta.p[0]);
-    if rti.u[0] == RTE_VALUES {
+    let rta = query::planner_rt(root, ri.relid);
+    let rti = query::rte_info(rta);
+    if rti.kind == RTE_VALUES {
         return Ok(true);
     }
-    if rti.u[0] == RTE_FUNCTION && list_len(rti.p[3]) == 1 {
-        let mi = pb_q_sub(PBQ_MISC_NODE_INFO, list_nth(rti.p[3], 0), 5);
-        if node_tag(mi.p[0]) == TAG_FUNCEXPR {
-            let fi = pb_q1(PBQ_OP_FUNC_INFO, mi.p[0]);
-            for i in 0..list_len(fi.p[0]) {
-                if node_tag(list_nth(fi.p[0], i)) != TAG_CONST {
+    if rti.kind == RTE_FUNCTION && list_len(rti.functions) == 1 {
+        let mi = query::node_fields::range_function(list_nth(rti.functions, 0));
+        if node_tag(mi) == TAG_FUNCEXPR {
+            let fi = query::tail::op_func_info(mi);
+            for i in 0..list_len(fi.args) {
+                if node_tag(list_nth(fi.args, i)) != TAG_CONST {
                     return Ok(false);
                 }
             }
             return Ok(true);
         }
     }
-    if rti.u[0] != RTE_RELATION {
+    if rti.kind != RTE_RELATION {
         return Ok(false);
     }
-    let rli = pb_q1(PBQ_REL_LISTS, lookup.cast_mut());
-    for i in 0..list_len(rli.p[0]) {
-        if !filter_counted(root, list_nth(rli.p[0], i))? {
+    let rli = query::rel_lists(lookup.cast_mut());
+    for i in 0..list_len(rli.restrictions) {
+        if !filter_counted(root, list_nth(rli.restrictions, i))? {
             return Ok(false);
         }
     }
@@ -396,28 +388,28 @@ fn lookup_counted(root: *mut c_void, lookup: *const c_void) -> Result<bool, Sift
 }
 
 fn scan_filtered_bases(p: *const c_void, relids: *const c_void) -> (bool, f64) {
-    let pi = pb_q1(PBQ_PLANNER_INFO, p.cast_mut());
-    let size = pi.i[0] as i32;
+    let pi = query::planner_info(p.cast_mut());
+    let size = pi.array_size as i32;
     let (mut nrel, mut nfilt) = (0, 0);
     let mut min_rows = 0.0f64;
     for r in 1..size {
         if !relids.is_null() && !bms_is_member(r, relids) {
             continue;
         }
-        let pr = pb_q_i0(PBQ_PLANNER_REL, p.cast_mut(), r as i64);
-        if pr.p[0].is_null() {
+        let pr = query::planner_rel(p.cast_mut(), r as i64);
+        if pr.is_null() {
             continue;
         }
-        let ri = pb_q1(PBQ_REL_INFO, pr.p[0]);
-        if ri.u[0] != RELOPT_BASEREL {
+        let ri = query::rel_info(pr);
+        if ri.kind != RELOPT_BASEREL {
             continue;
         }
-        let rli = pb_q1(PBQ_REL_LISTS, pr.p[0]);
+        let rli = query::rel_lists(pr);
         nrel += 1;
-        if !rli.p[0].is_null() {
+        if !rli.restrictions.is_null() {
             nfilt += 1;
         }
-        let rmax = ri.d[1].max(1.0);
+        let rmax = ri.rows.max(1.0);
         min_rows = if nrel == 1 { rmax } else { min_rows.min(rmax) };
     }
     let is_corr = nrel >= 2 && nfilt >= 2;
@@ -425,25 +417,25 @@ fn scan_filtered_bases(p: *const c_void, relids: *const c_void) -> (bool, f64) {
 }
 
 fn correlated_join_cap(root: *mut c_void, lookup: *const c_void) -> (bool, f64) {
-    let ri = pb_q1(PBQ_REL_INFO, lookup.cast_mut());
-    if ri.u[0] == RELOPT_JOINREL {
-        return scan_filtered_bases(root, ri.p[0]);
+    let ri = query::rel_info(lookup.cast_mut());
+    if ri.kind == RELOPT_JOINREL {
+        return scan_filtered_bases(root, ri.relids);
     }
-    if ri.u[0] == RELOPT_BASEREL {
-        let rta = pb_q_sub(PBQ_PLANNER_RT, root, ri.u[1]);
-        let rti = pb_q1(PBQ_RTE_INFO, rta.p[0]);
-        let rli = pb_q1(PBQ_REL_LISTS, lookup.cast_mut());
-        let sub = if rti.u[0] == RTE_SUBQUERY {
-            rli.p[3]
-        } else if rti.u[0] == RTE_CTE {
-            cte_root_rs(root, rta.p[0])
+    if ri.kind == RELOPT_BASEREL {
+        let rta = query::planner_rt(root, ri.relid);
+        let rti = query::rte_info(rta);
+        let rli = query::rel_lists(lookup.cast_mut());
+        let sub = if rti.kind == RTE_SUBQUERY {
+            rli.subroot
+        } else if rti.kind == RTE_CTE {
+            cte_root_rs(root, rta)
         } else {
             ptr::null_mut()
         };
         if !sub.is_null() {
-            let spi = pb_q1(PBQ_PLANNER_INFO, sub);
-            let ql = pb_q1(PBQ_QUERY_LISTS, spi.p[0]);
-            if ql.p[7].is_null() {
+            let spi = query::planner_info(sub);
+            let ql = query::query_lists(spi.parse);
+            if ql.set_operations.is_null() {
                 return scan_filtered_bases(sub, ptr::null());
             }
         }
@@ -459,18 +451,18 @@ pub fn lookup_keys_guess_rs(
 ) -> Result<f64, SiftError> {
     let (is_corr, corr_cap) = correlated_join_cap(root, lookup);
     let counted = lookup_counted(root, lookup)?;
-    let lri = pb_q1(PBQ_REL_INFO, lookup.cast_mut());
-    let lrows = lri.d[1];
+    let lri = query::rel_info(lookup.cast_mut());
+    let lrows = lri.rows;
     let rows = lrows.max(1.0);
     let (mut has_stat, mut isdefault, mut nd) = (false, true, 0.0);
     if (is_corr && corr_cap > rows) || !counted {
-        let ri = pb_q1(PBQ_REL_INFO, rel);
+        let ri = query::rel_info(rel);
         let mut sa = SiftPbLeafArgs::default();
         sa.u[0] = 2; // examine var(rel->relid, att) -> (nd, isdefault)
         sa.p[0] = root;
-        sa.u[1] = ri.u[1];
+        sa.u[1] = ri.relid;
         sa.i[0] = att as i64;
-        pb_op(PBO_STATS, &mut sa)?;
+        backend::core_ops::tail::stats(&mut sa)?;
         nd = sa.d[0];
         isdefault = sa.u[0] != 0;
         has_stat = true;
@@ -503,8 +495,8 @@ pub fn lookups_guess_rs(
             1.0
         });
     }
-    let ri = pb_q1(PBQ_REL_INFO, rel);
+    let ri = query::rel_info(rel);
     Ok(unsafe {
-        sift_rs_f6_lookups_guess(att_s.as_ptr(), g.as_ptr(), n as u32, ri.d[1], input_rows)
+        sift_rs_f6_lookups_guess(att_s.as_ptr(), g.as_ptr(), n as u32, ri.rows, input_rows)
     })
 }

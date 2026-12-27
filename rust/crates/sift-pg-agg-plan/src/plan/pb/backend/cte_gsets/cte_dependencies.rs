@@ -25,24 +25,6 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 .with_u(&[fl])
                 .with_i(&[fn_ as i64, sk as i64, hs as i64]);
         }
-        10 => {
-            if fd_get(a.p[3], FD_CTEWALK_FULL_JOIN_ORDER_NEEDED) != 0 {
-                invoke::call!(
-                    sift_cte_tag_join_inputs,
-                    void_ptr_ptr,
-                    p2u(a.p[0]),
-                    fd_get(a.p[3], FD_CTEWALK_JOIN_ORIGINS)
-                )?;
-            }
-            invoke::call!(sift_cte_move_readers, void_ptr, p2u(a.p[0]))?;
-            a.p[0] = u2p(invoke::hybrid_plan(
-                ptr::null_mut(),
-                p2u(a.p[0]),
-                p2u(a.p[1]),
-                a.i[0] as u64,
-                p2u(a.p[2]),
-            )?);
-        }
         11 => {
             let h = u2p(invoke::call!(
                 sift_cte_hit_deferred_fences,
@@ -230,15 +212,6 @@ pub fn op_cte_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             )?;
             a.i[0] = i64::from(ma);
         }
-        27 => {
-            a.p[0] = u2p(invoke::hybrid_plan(
-                ptr::null_mut(),
-                p2u(a.p[0]),
-                p2u(a.p[1]),
-                a.i[0] as u64,
-                p2u(a.p[2]),
-            )?)
-        }
         28 => a.u[0] = u64::from(fd_get(a.p[0], FD_QUERY_ROWMARKS) != 0),
         29 => {
             let [ow, cte, wk] = [a.p[0], a.p[1], a.p[2]];
@@ -375,3 +348,20 @@ const CTE_MATERIALIZATION_FIELDS: [u16; 4] = [
     FD_CTEWALK_SCOPE_KEYS,
     FD_CTEWALK_HOISTED,
 ];
+
+pub fn plan_readers(
+    params: crate::plan::pb::cte::PlannerParams,
+    query: *mut c_void,
+    walk: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    if fd_get(walk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED) != 0 {
+        invoke::call!(
+            sift_cte_tag_join_inputs,
+            void_ptr_ptr,
+            p2u(query),
+            fd_get(walk, FD_CTEWALK_JOIN_ORIGINS)
+        )?;
+    }
+    invoke::call!(sift_cte_move_readers, void_ptr, p2u(query))?;
+    params.hybrid_plan(query)
+}

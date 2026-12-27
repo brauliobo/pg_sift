@@ -1,5 +1,6 @@
 //! CustomScan executor for ASOF Join.
 
+use crate::plan::host::join as join_host;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -13,9 +14,8 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::consts::{OID_DATE, OID_INT4};
 use crate::plan::join::asof::{CSiftAsofBatch, CSiftAsofStream, sift_asof_stats};
 use crate::plan::join::pg_leaf::{
-    cscan_end_owned, jpg, jpg_in, jpg4, list_len, list_make_ptrs, list_nth, list_nth_int,
-    mcxt_create_small, mcxt_delete, mcxt_reset, opt_cstr, p_u64, pc_u64, pg_cfi, pg_own_box, u64_p,
-    u64_pm,
+    cscan_end_owned, list_len, list_make_ptrs, list_nth, list_nth_int, mcxt_create_small,
+    mcxt_delete, mcxt_reset, opt_cstr, p_u64, pc_u64, pg_cfi, pg_own_box, u64_p, u64_pm,
 };
 use sift_abi::agg::SVEC_DATUM;
 use sift_pg_agg_abi::acc_win_carry::CSiftAggBatch;
@@ -92,7 +92,7 @@ pub fn cb_dim_next(ctx: *mut c_void, out_ptr: u64) -> Result<u64, SiftError> {
     let f = unsafe { &mut *ctx.cast::<DimFeed>() };
     loop {
         f.generation += 1;
-        if jpg(141, f.src, u64_pm(&mut f.b), 6)? == 0 {
+        if join_host::ext::group(f.src, u64_pm(&mut f.b), 6, &[])?[0] == 0 {
             return Ok(0);
         }
         let n_raw = f.b.n;
@@ -147,8 +147,7 @@ fn dim_values(
     for i in 0..f.nvalues {
         // SAFETY: `f.at[i] < f.b.ncols`.
         let v = unsafe { &*f.b.col.add(f.at[i]) };
-        let d = jpg4(
-            507,
+        let d = join_host::complex::tail::lookup(
             u64_p(v),
             u64::from(row),
             5,
@@ -157,8 +156,8 @@ fn dim_values(
         values[i] = d[0];
         nulls[i] = d[1] != 0;
         if retain && !nulls[i] && v.r#type == SVEC_DATUM {
-            let ti = jpg4(503, u64::from(f.col[i].typid), 0, 0, &[])?;
-            values[i] = jpg_in(103, values[i], ti[1], 0, &[ti[0]])?;
+            let ti = join_host::complex::type_info(u64::from(f.col[i].typid), 0, 0, &[])?;
+            values[i] = join_host::memory(values[i], ti[1], 0, &[ti[0]])?[0];
         }
     }
     Ok(())
@@ -169,13 +168,13 @@ pub fn cb_dim_retain(ctx: *mut c_void, tag: u64) -> Result<(), SiftError> {
     let f = unsafe { &mut *ctx.cast::<DimFeed>() };
     if f.nvalues > 0 {
         mcxt_reset(f.retained)?;
-        let old = jpg(103, f.retained, 0, 2)?;
+        let old = join_host::memory(f.retained, 0, 2, &[])?[0];
         let mut sv = [0u64; SIFT_AGG_MAX_COLS];
         let mut sn = [false; SIFT_AGG_MAX_COLS];
         dim_values(f, tag as u32, &mut sv, &mut sn, true)?;
         f.saved[..f.nvalues].copy_from_slice(&sv[..f.nvalues]);
         f.saved_null[..f.nvalues].copy_from_slice(&sn[..f.nvalues]);
-        jpg(103, old, 0, 2)?;
+        join_host::memory(old, 0, 2, &[])?[0];
     }
     Ok(())
 }
@@ -183,7 +182,7 @@ pub fn cb_dim_retain(ctx: *mut c_void, tag: u64) -> Result<(), SiftError> {
 fn extract_kt(st: &AggAsofState, slot: u64) -> Result<(i64, bool, i64, bool), SiftError> {
     let kt = st.hdr[10] as u32;
     let tt = st.hdr[11] as u32;
-    let sl = jpg4(506, slot, 1, 3, &[])?;
+    let sl = join_host::complex::tail::execute(slot, 1, 3, &[])?;
     let vals = pc_u64::<usize>(sl[0]);
     let nulls = pc_u64::<bool>(sl[1]);
     let ki = (st.hdr[8] - 1) as usize;
@@ -213,24 +212,24 @@ fn merge_open(st: &mut AggAsofState, estate: u64) -> Result<(), SiftError> {
     let mut inp: CSiftAggInput = unsafe { core::mem::zeroed() };
     let ioid = st.hdr[3] as u32;
     let ist = st.hdr[5] != 0;
-    let rel = jpg(104, u64::from(ioid), u64::from(!ist), 0)?;
-    let snap = jpg4(86, estate, 0, 0, &[])?[1];
-    jpg_in(149, rel, u64::from(ist), 0, &[snap])?;
-    jpg(149, u64_pm(&mut inp), rel, if ist { 1 } else { 3 })?;
-    jpg(108, rel, 0, 2)?;
+    let rel = join_host::open_relation(u64::from(ioid), u64::from(!ist), 0)?[0];
+    let snap = join_host::structs::tail::executor(estate, 0)?[1];
+    join_host::ext::tail::source(rel, u64::from(ist), 0, &[snap])?[0];
+    join_host::ext::tail::source(u64_pm(&mut inp), rel, if ist { 1 } else { 3 }, &[])?[0];
+    join_host::close_relation(rel, 0, 2)?[0];
     let make_dim_var = |att: i32, ty: i32| {
-        jpg_in(
-            501,
+        join_host::complex::ast(
             1,
             att as u64,
             2,
             &[ty as u32 as u64, (-1i32) as u32 as u64, 0, 0],
         )
+        .map(|v| v[0])
     };
     let kv = make_dim_var(st.hdr[6], st.hdr[10])?;
     let tv = make_dim_var(st.hdr[7], st.hdr[11])?;
-    let kslot = jpg_in(141, u64_pm(&mut inp), kv, 5, &[0])? as i64 as i32;
-    let tslot = jpg_in(141, u64_pm(&mut inp), tv, 5, &[0])? as i64 as i32;
+    let kslot = join_host::ext::group(u64_pm(&mut inp), kv, 5, &[0])?[0] as i64 as i32;
+    let tslot = join_host::ext::group(u64_pm(&mut inp), tv, 5, &[0])?[0] as i64 as i32;
     if kslot < 0 || tslot < 0 {
         return Err(SiftError::invariant(format!(
             "the asof join of relation {ioid} does not read its keys"
@@ -245,15 +244,16 @@ fn merge_open(st: &mut AggAsofState, estate: u64) -> Result<(), SiftError> {
         let dim_oid = if ist {
             u64::from(ioid)
         } else {
-            jpg(104, u64::from(ioid), 0, 1)?
+            join_host::open_relation(u64::from(ioid), 0, 1)?[0]
         };
-        let dim = jpg(104, dim_oid, 0, 0)?;
-        let desc = jpg4(87, dim, 0, 0, &[])?[1];
+        let dim = join_host::open_relation(dim_oid, 0, 0)?[0];
+        let desc = join_host::structs::tail::relation_info(dim)?[1];
         for i in 0..st.nfetch {
             let attno = st.fetch[i];
-            let a = jpg4(93, desc, (attno - 1) as u64, 0, &[])?;
-            let fv = jpg_in(501, 1, i64::from(attno) as u64, 2, &[a[0], a[1], a[2], 0])?;
-            let sl = jpg_in(141, u64_pm(&mut inp), fv, 5, &[1])? as i64 as i32;
+            let a = join_host::structs::tail::attribute(desc, (attno - 1) as u64)?;
+            let fv =
+                join_host::complex::ast(1, i64::from(attno) as u64, 2, &[a[0], a[1], a[2], 0])?[0];
+            let sl = join_host::ext::group(u64_pm(&mut inp), fv, 5, &[1])?[0] as i64 as i32;
             if sl < 0 {
                 return Err(SiftError::invariant(format!(
                     "the asof join of relation {dim_oid} does not read attribute {attno}"
@@ -262,18 +262,17 @@ fn merge_open(st: &mut AggAsofState, estate: u64) -> Result<(), SiftError> {
             feed.at[i] = sl as usize;
             feed.col[i] = inp.col[sl as usize];
         }
-        jpg(108, dim, 0, 0)?;
+        join_host::close_relation(dim, 0, 0)?[0];
         feed.retained = mcxt_create_small(st.cx, c"sift asof candidate")?;
     }
-    feed.src = jpg_in(141, estate, u64_pm(&mut inp), 4, &[1])?;
+    feed.src = join_host::ext::group(estate, u64_pm(&mut inp), 4, &[1])?[0];
     let fptr = u64_pm(&mut *feed);
-    st.stream = jpg_in(
-        142,
+    st.stream = join_host::ext::parallel_join(
         st.cx,
         st.hdr[0] as u32 as u64,
         0,
         &[u64::from(st.hdr[1] != 0), fptr],
-    )?;
+    )?[0];
     st.feed = Some(feed);
     Ok(())
 }
@@ -286,10 +285,10 @@ fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
     let sp = unsafe { sift_asof_stats(pc_u64::<CSiftAsofStream>(st.stream)) };
     // SAFETY: `sp` is valid for `st.stream`.
     st.drv.add_stats(unsafe { *sp });
-    jpg(149, st.stream, 0, 5)?;
+    join_host::ext::tail::source(st.stream, 0, 5, &[])?[0];
     st.stream = 0;
     if let Some(feed) = st.feed.take() {
-        jpg(149, feed.src, 0, 4)?;
+        join_host::ext::tail::source(feed.src, 0, 4, &[])?[0];
         mcxt_delete(feed.retained)?;
     }
     Ok(())
@@ -305,8 +304,7 @@ fn merge_row(
         merge_open(st, estate)?;
     }
     let (k, kn, ts, tn) = extract_kt(st, slot)?;
-    let hit = jpg4(
-        507,
+    let hit = join_host::complex::tail::lookup(
         st.stream,
         k as u64,
         6,
@@ -322,17 +320,17 @@ fn merge_row(
     if found && st.nfetch > 0 {
         if let Some(ref feed) = st.feed {
             if (hit[1] >> 32) == feed.generation {
-                let old = jpg(103, st.row_cx, 0, 2)?;
+                let old = join_host::memory(st.row_cx, 0, 2, &[])?[0];
                 dim_values(feed, hit[1] as u32, &mut st.dvals, &mut st.dnulls, false)?;
-                jpg(103, old, 0, 2)?;
+                join_host::memory(old, 0, 2, &[])?[0];
             } else {
                 use_saved = true;
             }
         }
     }
-    jpg(107, scan_slot, 0, 1)?;
-    let fsl = jpg4(506, slot, 0, 3, &[])?;
-    let osl = jpg4(506, scan_slot, 0, 3, &[])?;
+    join_host::finish_slot(scan_slot, 0, 1, &[])?[0];
+    let fsl = join_host::complex::tail::execute(slot, 0, 3, &[])?;
+    let osl = join_host::complex::tail::execute(scan_slot, 0, 3, &[])?;
     let nfact = fsl[3] as usize;
     let nout = st.hdr[12].max(0) as usize;
     let (dvals, dnulls): (&[u64], &[bool]) = if use_saved {
@@ -359,17 +357,17 @@ fn merge_row(
             opt_slice_mut(p_u64::<bool>(osl[1]), nout),
         );
     }
-    Ok(jpg(102, scan_slot, 0, 1)? != 0)
+    Ok(join_host::slot(scan_slot, 0, 1)?[0] != 0)
 }
 
 fn asof_release(st: &mut AggAsofState, scan_slot: u64, drop_slots: bool) -> Result<(), SiftError> {
     merge_close(st)?;
     if st.rest != 0 {
-        jpg(108, st.rest, 0, 5)?;
+        join_host::close_relation(st.rest, 0, 5)?[0];
         st.rest = 0;
     }
-    jpg(107, st.first, 0, 1)?;
-    jpg(107, scan_slot, 0, 1)?;
+    join_host::finish_slot(st.first, 0, 1, &[])?[0];
+    join_host::finish_slot(scan_slot, 0, 1, &[])?[0];
     if st.cx != 0 {
         mcxt_delete(st.cx)?;
         st.cx = 0;
@@ -378,9 +376,9 @@ fn asof_release(st: &mut AggAsofState, scan_slot: u64, drop_slots: bool) -> Resu
     st.cur_slot = 0;
     st.drv.reset();
     if drop_slots {
-        jpg(107, st.first, 0, 0)?;
-        jpg(107, st.fslot, 0, 0)?;
-        jpg(106, st.fps, 0, 0)?;
+        join_host::finish_slot(st.first, 0, 0, &[])?[0];
+        join_host::finish_slot(st.fslot, 0, 0, &[])?[0];
+        join_host::finish_node(st.fps, 0, 0, &[])?[0];
     }
     Ok(())
 }
@@ -389,8 +387,8 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
     match op {
         1 => {
             // asof_begin
-            let plan = jpg4(82, node, 0, 0, &[])?[1];
-            let p2 = jpg4(80, plan, 0, 0, &[])?;
+            let plan = join_host::structs::tail::plan_state(node)?[1];
+            let p2 = join_host::structs::tail::scan(plan)?;
             let ints = list_nth(p2[3], 0)?;
             let nints = list_len(ints)?;
             let mut ia = Vec::with_capacity(nints.max(13));
@@ -399,8 +397,9 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             }
             let mut hdr = [0i32; 13];
             hdr.copy_from_slice(&ia[..13]);
-            let fps = jpg_in(100, list_nth(p2[2], 0)?, a, 0, &[i64::from(flags) as u64])?;
-            jpg(94, node, list_make_ptrs(&[fps])?, 1)?;
+            let fps =
+                join_host::execute_node(list_nth(p2[2], 0)?, a, 0, &[i64::from(flags) as u64])?[0];
+            join_host::structs::tail::update_state(node, list_make_ptrs(&[fps])?, 1)?[0];
             let nout = hdr[12].max(0) as usize;
             let mut dim = vec![false; nout.max(1)];
             let mut col = vec![0i16; nout.max(1)];
@@ -415,10 +414,10 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 &mut fetch_at[..nout],
             );
             let nfetch = nfetch_i.max(0) as usize;
-            let rdesc = jpg(100, fps, 0, 1)?;
-            let fslot = jpg(102, rdesc, 1, 0)?;
-            let first = jpg(102, rdesc, 1, 0)?;
-            let qcx = jpg4(86, a, 0, 0, &[])?[0];
+            let rdesc = join_host::execute_node(fps, 0, 1, &[])?[0];
+            let fslot = join_host::slot(rdesc, 1, 0)?[0];
+            let first = join_host::slot(rdesc, 1, 0)?[0];
+            let qcx = join_host::structs::tail::executor(a, 0)?[0];
             let (raw, slot) = pg_own_box(
                 qcx,
                 AggAsofState {
@@ -445,13 +444,13 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             )?;
             // SAFETY: `raw` is freshly created by `pg_own_box`.
             unsafe { (*raw).own_slot = slot };
-            jpg(94, node, u64_pm(raw), 2)?;
+            join_host::structs::tail::update_state(node, u64_pm(raw), 2)?[0];
             Ok(0)
         }
         2 => {
             // asof_next
-            let cs = jpg4(94, node, 0, 0, &[])?;
-            let estate = jpg4(82, node, 0, 0, &[])?[2];
+            let cs = join_host::structs::tail::update_state(node, 0, 0)?;
+            let estate = join_host::structs::tail::plan_state(node)?[2];
             // SAFETY: `cs[2]` is our live `AggAsofState*`.
             let st = unsafe { &mut *p_u64::<AggAsofState>(cs[2]) };
             let mut act = st.drv.next_action();
@@ -459,18 +458,20 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 pg_cfi(false)?;
                 if (1..=3).contains(&act) {
                     if act == 3 {
-                        jpg(107, st.first, 0, 1)?;
+                        join_host::finish_slot(st.first, 0, 1, &[])?[0];
                     }
-                    let sr = jpg4(506, st.fps, 0, 0, &[])?;
+                    let sr = join_host::complex::tail::execute(st.fps, 0, 0, &[])?;
                     st.cur_slot = sr[0];
                     let eof = sr[1] != 0;
                     let (mut k, mut kn, mut ts, mut tn) = (0i64, false, 0i64, false);
                     if !eof {
                         if act == 1 {
-                            let qcx = jpg4(86, estate, 0, 0, &[])?[0];
-                            st.cx = jpg_in(103, qcx, u64_p(c"sift agg run".as_ptr()), 3, &[0])?;
+                            let qcx = join_host::structs::tail::executor(estate, 0)?[0];
+                            st.cx =
+                                join_host::memory(qcx, u64_p(c"sift agg run".as_ptr()), 3, &[0])?
+                                    [0];
                             st.row_cx = mcxt_create_small(st.cx, c"sift agg tuple")?;
-                            jpg(107, st.first, st.cur_slot, 2)?;
+                            join_host::finish_slot(st.first, st.cur_slot, 2, &[])?[0];
                         }
                         let src_slot = if act == 1 { st.first } else { st.cur_slot };
                         (k, kn, ts, tn) = extract_kt(st, src_slot)?;
@@ -481,9 +482,11 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                         let typs = [st.hdr[10] as u32, st.hdr[11] as u32];
                         let mut ops = [0u64; 2];
                         for i in 0..2 {
-                            ops[i] = jpg4(503, u64::from(typs[i]), 0, 1, &[])?[1];
+                            ops[i] =
+                                join_host::complex::type_info(u64::from(typs[i]), 0, 1, &[])?[1];
                             if ops[i] == 0 {
-                                let tn_ptr = jpg(18, u64::from(typs[i]), 0, 6)?;
+                                let tn_ptr =
+                                    join_host::operator_family(u64::from(typs[i]), 0, 6, &[])?[0];
                                 // SAFETY: `format_type_be` returns a valid C string.
                                 let tn =
                                     unsafe { opt_cstr(pc_u64::<c_char>(tn_ptr)) }.unwrap_or("?");
@@ -495,28 +498,27 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                                 ));
                             }
                         }
-                        let rdesc = jpg(100, st.fps, 0, 1)?;
-                        st.rest = jpg_in(
-                            506,
+                        let rdesc = join_host::execute_node(st.fps, 0, 1, &[])?[0];
+                        st.rest = join_host::complex::tail::execute(
                             rdesc,
                             0,
                             6,
                             &[st.hdr[8] as u64, st.hdr[9] as u64, ops[0], ops[1]],
-                        )?;
+                        )?[0];
                     }
                     let src_slot = if act == 4 { st.first } else { st.cur_slot };
-                    jpg(108, st.rest, src_slot, 3)?;
+                    join_host::close_relation(st.rest, src_slot, 3)?[0];
                     if act == 4 {
-                        jpg(107, st.first, 0, 1)?;
+                        join_host::finish_slot(st.first, 0, 1, &[])?[0];
                     }
                     act = st.drv.next_action();
                 } else if (6..=9).contains(&act) {
                     if act == 6 {
                         merge_close(st)?;
-                        jpg(108, st.rest, 0, 4)?;
+                        join_host::close_relation(st.rest, 0, 4)?[0];
                         merge_open(st, estate)?;
                     } else if act == 7 {
-                        if jpg(104, st.rest, st.fslot, 2)? == 0 {
+                        if join_host::open_relation(st.rest, st.fslot, 2)?[0] == 0 {
                             act = st.drv.on_event(3, true, 0, false, 0, false);
                         } else if merge_row(st, estate, cs[0], st.fslot)? {
                             return Ok(cs[0]);
@@ -544,44 +546,36 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
         }),
         4 => {
             // asof_rescan
-            let cs = jpg4(94, node, 0, 0, &[])?;
+            let cs = join_host::structs::tail::update_state(node, 0, 0)?;
             // SAFETY: `cs[2]` is our live `AggAsofState*`.
             let st = unsafe { &mut *p_u64::<AggAsofState>(cs[2]) };
             asof_release(st, cs[0], false)?;
-            jpg(148, node, 0, 8)?;
+            join_host::ext::tail::result(node, 0, 8, &[])?[0];
             Ok(0)
         }
         5 => {
             // asof_explain
-            let cs = jpg4(94, node, 0, 0, &[])?;
+            let cs = join_host::structs::tail::update_state(node, 0, 0)?;
             // SAFETY: `cs[2]` is our live `AggAsofState*`.
             let st = unsafe { &*pc_u64::<AggAsofState>(cs[2]) };
-            jpg_in(
-                151,
+            join_host::ext::tail::explain_join(
                 b,
                 st.hdr[3] as u32 as u64,
                 0,
                 &[u64::from(st.hdr[5] != 0)],
-            )?;
+            )?[0];
             let dir_c = if AsofExecDriver::dir_label(st.hdr[0] as u32) == "Backward" {
                 c"Backward".as_ptr()
             } else {
                 c"Forward".as_ptr()
             };
-            jpg_in(
-                109,
-                b,
-                u64_p(c"Match Direction".as_ptr()),
-                0,
-                &[u64_p(dir_c)],
-            )?;
-            jpg_in(
-                109,
+            join_host::explain(b, u64_p(c"Match Direction".as_ptr()), 0, &[u64_p(dir_c)])?[0];
+            join_host::explain(
                 b,
                 u64_p(c"Strict Match".as_ptr()),
                 1,
                 &[u64::from(st.hdr[1] != 0)],
-            )?;
+            )?[0];
             let live = if st.stream != 0 {
                 // SAFETY: `st.stream` is a live `CSiftAsofStream*`.
                 Some(unsafe { *sift_asof_stats(pc_u64::<CSiftAsofStream>(st.stream)) })
@@ -590,15 +584,9 @@ pub fn asof_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             };
             let (s, show) = st.drv.explain_stats(live);
             if show {
-                jpg_in(151, b, u64_p(c"Fact Rows".as_ptr()), 1, &[s.fact_rows])?;
-                jpg_in(
-                    151,
-                    b,
-                    u64_p(c"Lookup Rows Read".as_ptr()),
-                    1,
-                    &[s.dim_rows],
-                )?;
-                jpg_in(151, b, u64_p(c"Rows Matched".as_ptr()), 1, &[s.matched])?;
+                join_host::ext::tail::explain_count(b, c"Fact Rows", s.fact_rows)?;
+                join_host::ext::tail::explain_count(b, c"Lookup Rows Read", s.dim_rows)?;
+                join_host::ext::tail::explain_count(b, c"Rows Matched", s.matched)?;
             }
             Ok(0)
         }

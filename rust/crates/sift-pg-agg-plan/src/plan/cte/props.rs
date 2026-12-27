@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::pg_leaf;
 use sift_abi::pg::{INT4OID, INT8OID, INTERVALOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_plan_ir::cte_body_driver::run_calendar_endpoint;
@@ -28,8 +29,8 @@ use crate::plan::cte::leaf::{
     FD_RTF_EXPR, FD_RTF_PARAMS, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_VAR_LVLSUP,
     NK_AGGREF, NK_CONST, NK_FUNC, NK_GF, NK_NULLTEST, NK_OP, NK_PARAM, NK_PHV, NK_QUERY,
     NK_RELABEL, NK_SUBLINK, NK_VAR, NK_WINFUNC, PG_RTE_FUNCTION, PG_SL_EXISTS, cstr_u64, fd_get,
-    fd_set, leaf, node_tags, p_bms_empty, p_bms_free, p_lappend, p_list_free, p_list_len,
-    p_list_nth, p_list_vec, p_ptrs_to_list, pred, void_op,
+    fd_set, node_tags, p_bms_empty, p_bms_free, p_lappend, p_list_free, p_list_len, p_list_nth,
+    p_list_vec, p_ptrs_to_list, pred,
 };
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
@@ -42,12 +43,12 @@ pub fn trunc_unit_year_or_finer_rs(n: u64) -> Result<bool, SiftError> {
     if n == 0 || node_tags(n).1 != NK_CONST {
         return Ok(false);
     }
-    let ci = leaf(10, &[n, 1])?;
-    if ci[0] != 0 || ci[1] as u32 != TEXTOID || ci[2] == 0 {
+    let ci = pg_leaf::constant_value(n as *mut _, 1)?;
+    if ci.is_null != 0 || ci.ty as u32 != TEXTOID || ci.value == 0 {
         return Ok(false);
     }
-    let s = cstr_u64(ci[2]);
-    void_op(5, &[ci[2]])?;
+    let s = cstr_u64(ci.value);
+    pg_leaf::free(ci.value as *mut _)?;
     Ok(is_trunc_unit_year_or_finer(&s))
 }
 
@@ -58,8 +59,8 @@ impl CtePropsSeriesHost for PgCteHost {
             return Ok(None);
         }
         let fid = read::func_id(fe.0) as u32;
-        let info = leaf(12, &[0, u64::from(fid), 1])?;
-        let gs = (info[0] & 8) != 0 && info[2] != 0;
+        let info = pg_leaf::lookup_procedure(u64::from(fid))?;
+        let gs = info.found != 0 && (info.flags & 8) != 0 && info.series != 0;
         let args = read::func_args(fe.0);
         let na = p_list_len(args);
         if !gs || (na != 2 && na != 3) {
@@ -99,33 +100,33 @@ impl CtePropsSeriesHost for PgCteHost {
         if n.is_null() || node_tags(n.0).1 != NK_CONST {
             return Ok(out);
         }
-        let ci = leaf(10, &[n.0, 0])?;
-        if ci[0] != 0 {
+        let ci = pg_leaf::constant_value(n.0 as *mut _, 0)?;
+        if ci.is_null != 0 {
             out.kind = 1;
             return Ok(out);
         }
-        match ci[1] as u32 {
+        match ci.ty as u32 {
             INT4OID => {
                 out.kind = 2;
-                out.val = ci[2] as i64;
+                out.val = ci.value as i64;
             }
             INT8OID => {
                 out.kind = 3;
-                out.val = ci[2] as i64;
+                out.val = ci.value as i64;
             }
             TIMESTAMPOID | TIMESTAMPTZOID => {
-                out.kind = if ci[1] as u32 == TIMESTAMPOID { 4 } else { 5 };
-                out.val = ci[2] as i64;
-                out.finite = ci[3] != 0;
-                out.ts_date = ci[4] as i32;
+                out.kind = if ci.ty as u32 == TIMESTAMPOID { 4 } else { 5 };
+                out.val = ci.value as i64;
+                out.finite = ci.finite != 0;
+                out.ts_date = ci.date_or_sign as i32;
             }
             INTERVALOID => {
                 out.kind = 6;
-                out.finite = ci[3] != 0;
-                out.iv_sign = ci[4] as i32;
-                out.iv_month = (ci[5] >> 32) as i32;
-                out.iv_day = ci[5] as i32;
-                out.iv_time = ci[6] as i64;
+                out.finite = ci.finite != 0;
+                out.iv_sign = ci.date_or_sign as i32;
+                out.iv_month = (ci.months_days >> 32) as i32;
+                out.iv_day = ci.months_days as i32;
+                out.iv_time = ci.time as i64;
             }
             _ => out.kind = 7,
         }
@@ -149,8 +150,14 @@ impl CtePropsSeriesHost for PgCteHost {
         step_const: PgPtr,
     ) -> Result<Option<i64>, SiftError> {
         let fl = 1u64 | if is_tstz { 0 } else { 2 };
-        let o = leaf(11, &[4, ts_const.0, ts_const.0, step_const.0, fl])?;
-        Ok((o[0] != 0).then_some(o[3] as i64))
+        let o = pg_leaf::evaluate_step(
+            fl,
+            1,
+            ts_const.0 as *mut _,
+            ts_const.0 as *mut _,
+            step_const.0 as *mut _,
+        )?;
+        Ok((o.ok != 0).then_some(o.next as i64))
     }
 
     fn unwrap_date_trunc_arg(&mut self, n: PgPtr) -> Result<DateTruncArg, SiftError> {
@@ -179,8 +186,8 @@ impl CtePropsSeriesHost for PgCteHost {
         if node_tags(dc).1 != NK_CONST {
             return Ok(DateTruncArg::default());
         }
-        let ci = leaf(10, &[dc, 0])?;
-        if ci[0] != 0 || ci[1] as u32 != sift_abi::pg::DATEOID || ci[3] == 0 {
+        let ci = pg_leaf::constant_value(dc as *mut _, 0)?;
+        if ci.is_null != 0 || ci.ty as u32 != sift_abi::pg::DATEOID || ci.finite == 0 {
             return Ok(DateTruncArg::default());
         }
         Ok(DateTruncArg {
@@ -190,7 +197,7 @@ impl CtePropsSeriesHost for PgCteHost {
                 2
             },
             unit: PgPtr(p_list_nth(args, 0)),
-            date_adt: ci[2] as i32,
+            date_adt: ci.value as i32,
         })
     }
 
@@ -202,18 +209,14 @@ impl CtePropsSeriesHost for PgCteHost {
         d2_adt: i32,
         step_const: PgPtr,
     ) -> Result<(i64, i64, i64), SiftError> {
-        let o = leaf(
-            11,
-            &[
-                5,
-                u64::from(fn_kind),
-                unit.0,
-                d1_adt as i64 as u64,
-                d2_adt as i64 as u64,
-                step_const.0,
-            ],
+        let o = pg_leaf::timestamp_bounds(
+            u64::from(fn_kind),
+            unit.0 as *mut _,
+            step_const.0 as *mut _,
+            d1_adt as i64,
+            d2_adt as i64,
         )?;
-        Ok((o[0] as i64, o[1] as i64, o[2] as i64))
+        Ok((o.lo as i64, o.hi as i64, o.next as i64))
     }
 
     fn calendar_endpoint(&mut self, n: PgPtr) -> Result<Option<(i64, i64)>, SiftError> {
@@ -359,12 +362,12 @@ impl CtePropsHost for PgCteHost {
                 if node_tags(iv).1 == NK_CONST && read::const_type(iv) as u32 == INTERVALOID {
                     out.child = PgPtr(p_list_nth(args, if iv_first { 1 } else { 0 }));
                     out.kind = 4;
-                    let ci = leaf(10, &[iv, 0])?;
-                    out.iv_null = ci[0] != 0;
+                    let ci = pg_leaf::constant_value(iv as *mut _, 0)?;
+                    out.iv_null = ci.is_null != 0;
                     if !out.iv_null {
-                        out.iv_month = (ci[5] >> 32) as i32;
-                        out.iv_day = ci[5] as i32;
-                        out.iv_time = ci[6] as i64;
+                        out.iv_month = (ci.months_days >> 32) as i32;
+                        out.iv_day = ci.months_days as i32;
+                        out.iv_time = ci.time as i64;
                     }
                 }
             }
@@ -573,9 +576,10 @@ impl CtePropsHost for PgCteHost {
             return Ok(false);
         }
         let er_args = pred(63, er_args_raw, 0, 0)?;
-        void_op(
-            0,
-            &[er_args, (-er_depth) as i64 as u64, er_depth as i64 as u64],
+        pg_leaf::ast_increment_levels(
+            er_args as *mut _,
+            i64::from(-er_depth),
+            i64::from(er_depth),
         )?;
         let (eok, er_f) = run_fold_consts(self, PgPtr(er_args), 2, 0)?;
         Ok(eok && pg_equal(er_f, rem_f)?)

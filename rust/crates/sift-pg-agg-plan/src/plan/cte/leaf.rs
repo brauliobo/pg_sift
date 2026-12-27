@@ -4,6 +4,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -15,15 +17,6 @@ use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::bridge::pg_ast_host::{from_ptr, to_ptr};
 use crate::plan::host::client as ap_host;
-
-/// Calls unified `agg_plan_pg_{a,b,c,d}.c` leaves safely inside `SIFT_HOST_TRY`.
-#[inline]
-pub fn leaf(op: u16, a: &[u64]) -> Result<[u64; 8], SiftError> {
-    let mut args = [0u64; 8];
-    let n = a.len().min(8);
-    args[..n].copy_from_slice(&a[..n]);
-    crate::plan::host::cte_leaf::leaf_ap(op, &args)
-}
 
 #[inline]
 fn u2p(v: u64) -> *mut c_void {
@@ -66,7 +59,7 @@ pub fn node_tags(n: u64) -> (u32, u8, u8) {
 
 #[inline]
 pub fn pred(sub: u64, a1: u64, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    Ok(leaf(7, &[sub, a1, a2, a3])?[0])
+    Ok(pred_full(sub, &[a1, a2, a3])?[0])
 }
 
 #[inline]
@@ -75,16 +68,7 @@ pub fn pred_full(sub: u64, a: &[u64]) -> Result<[u64; 8], SiftError> {
     args[0] = sub;
     let n = a.len().min(7);
     args[1..=n].copy_from_slice(&a[..n]);
-    leaf(7, &args)
-}
-
-#[inline]
-pub fn void_op(sub: u64, a: &[u64]) -> Result<[u64; 8], SiftError> {
-    let mut args = [0u64; 8];
-    args[0] = sub;
-    let n = a.len().min(7);
-    args[1..=n].copy_from_slice(&a[..n]);
-    leaf(8, &args)
+    cte_leaf::predicate(&args)
 }
 
 /// Reads a nullable C string pointer into an owned Rust `String`.
@@ -756,14 +740,14 @@ pub fn p_list_member_ptr(l: u64, v: u64) -> bool {
 #[inline]
 pub fn p_list_free(l: u64) {
     if l != 0 {
-        let _ = void_op(9, &[l]);
+        let _ = pg_leaf::free_list(l as *mut _);
     }
 }
 
 #[inline]
 pub fn p_bms_free(b: u64) {
     if b != 0 {
-        let _ = void_op(10, &[b]);
+        let _ = pg_leaf::bms_free(b as *mut _);
     }
 }
 

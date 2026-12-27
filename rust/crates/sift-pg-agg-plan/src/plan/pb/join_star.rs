@@ -3,10 +3,10 @@
 //! distinct right-side paths, dimension raise-order proofs, unnest containment
 //! flag rewriting, and lazy star-dimension index matching.
 
+use super::backend;
+use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{
-    pb_op_run, pb_op1, pb_op2, pb_op3, pb_q_i0, pb_q_sub, pb_q0, pb_q1, set_b, set_u,
-};
+use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2, pb_op3, set_u};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::slice;
@@ -29,18 +29,8 @@ use sift_pg_agg_abi::plan_star::CSiftStarDim;
 
 use super::core_bridge::plan_fact_ok_rs;
 use super::{
-    PB_CALL_JOIN_DIM_ALWAYS_READ, PB_CALL_JOIN_DIM_QUALS_RAISE, PB_CALL_JOIN_DIM_RAISES,
-    PB_CALL_JOIN_ECLASSES_RAISE, PB_CALL_JOIN_FACT_PROBE_QUALS, PB_CALL_JOIN_MEMOIZE_RAISE,
-    PB_CALL_JOIN_PATH_READ_FIRST, PB_CALL_JOIN_REL_RAISES, PB_CALL_SEMI_PATHS,
-    PB_CALL_SERIES_COLUMN, PB_CALL_SERIES_QUALS, PB_CALL_SERIES_RTE, PB_CALL_SERIES_SEED,
-    PB_CALL_STAR_FIT_PUSH, PB_CALL_STAR_FIT_RAW_PUSH, PB_CALL_STAR_LAZY_MATCH_CONST,
-    PB_CALL_STAR_LAZY_MATCH_KEYS, PB_CALL_STAR_LAZY_RESOLVE_IOS, PB_CALL_STAR_LAZY_REWRITE_IOS,
-    PB_CALL_STAR_LAZY_SET_INDEX, PB_CALL_STAR_SCAN_KEYS, PB_CALL_TESTS_CONTAINS_QUALS,
-    PB_CALL_TESTS_SPLIT, PBO_EXPR_EXTRACT, PBO_JOIN_STAR_PG, PBO_SIFT_PLAN_CALL, PBQ_CONST_INFO,
-    PBQ_GUC_COSTS, PBQ_GUC_FLAGS, PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_PATH_INFO,
-    PBQ_PLANNER_INFO, PBQ_PLANNER_REL, PBQ_PLANNER_RT, PBQ_QUERY_INFO, PBQ_REL_INFO, PBQ_RTE_INFO,
-    PBQ_VAR_INFO, SiftPbLeafArgs, bms_membership, bms_next_member, list_len, list_nth, node_tag,
-    pb_op, pb_q, pg_cat_oid, pg_copy_object, pg_equal, pg_expr_mut, pg_pred,
+    SiftPbLeafArgs, bms_membership, bms_next_member, list_len, list_nth, node_tag, pg_cat_oid,
+    pg_copy_object, pg_equal, pg_expr_mut,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 
@@ -54,8 +44,8 @@ const F_GEN_SERIES_I8_3: u64 = 1068;
 
 /// Direct C-ABI replacement for `sift_agg_series_cost` (non-throwing).
 pub extern "C" fn sift_agg_series_cost(pairs: f64) -> f64 {
-    let gc = pb_q0(PBQ_GUC_COSTS);
-    series_cost(pairs, gc.d[0])
+    let gc = query::guc_costs();
+    series_cost(pairs, gc.operator_cost)
 }
 
 // ============================================================================
@@ -98,7 +88,7 @@ pub(super) fn star_fit_push_rs(
         let mut na = SiftPbLeafArgs::default();
         na.u[0] = 0; // sift_agg_type_native(typid) || get_typlen(typid) > 0
         na.u[1] = typid as u64;
-        pb_op(PBO_JOIN_STAR_PG, &mut na)?;
+        backend::jstar_fuse::op_jstar(&mut na)?;
         na.u[0] != 0
     } else {
         false
@@ -121,11 +111,8 @@ pub(super) fn star_fit_push_rs(
             _ => (i64::MIN, i64::MAX),
         };
         let nk = push.nkeys as usize;
-        let mut ma = SiftPbLeafArgs::default();
-        ma.u[0] = 3; // palloc
-        ma.u[1] = (nk.max(1) * core::mem::size_of::<i64>()) as u64;
-        pb_op(super::PBO_MEM, &mut ma)?;
-        let dst_keys = ma.p[0].cast::<i64>();
+        let dst_keys =
+            pg_leaf::alloc((nk.max(1) * core::mem::size_of::<i64>()) as u64)?.cast::<i64>();
         let tmp_vec: Vec<i64>;
         let src_slice: &[i64] = if nk == 0 {
             &[]
@@ -208,7 +195,7 @@ fn series_bound_ok(
     e: *const c_void,
 ) -> Result<bool, SiftError> {
     let ex = pb_op3(
-        PBO_EXPR_EXTRACT,
+        backend::core_ops::expr_extract,
         2,
         root,
         e.cast_mut(),
@@ -218,70 +205,67 @@ fn series_bound_ok(
         return Ok(false);
     }
     Ok(
-        !pg_pred(4, e, ptr::null(), 0)? // !contain_volatile_functions
-        && !pg_pred(6, e, ptr::null(), 0)? // !expression_returns_set
-        && !pg_pred(5, e, ptr::null(), 0)?,
+        !(pg_leaf::ast_volatile(e.cast_mut())? != 0) // !contain_volatile_functions
+        && !(pg_leaf::ast_returns_set(e.cast_mut())? != 0) // !expression_returns_set
+        && !(pg_leaf::ast_subplans(e.cast_mut())? != 0),
     ) // !contain_subplans
 }
 
 fn series_step_of(fn_expr: *const c_void) -> Option<i64> {
-    let fi = pb_q1(PBQ_OP_FUNC_INFO, fn_expr.cast_mut());
-    if list_len(fi.p[0]) != 3 {
+    let fi = query::tail::op_func_info(fn_expr.cast_mut());
+    if list_len(fi.args) != 3 {
         return Some(1);
     }
-    let c = list_nth(fi.p[0], 2);
+    let c = list_nth(fi.args, 2);
     if node_tag(c) != TAG_CONST {
         return None;
     }
-    let ci = pb_q1(PBQ_CONST_INFO, c);
-    if ci.u[1] != 0 || ci.i[0] == 0 {
+    let ci = query::const_info(c);
+    if ci.is_null != 0 || ci.integer == 0 {
         None
     } else {
-        Some(ci.i[0])
+        Some(ci.integer)
     }
 }
 
-fn series_rte_rs(
+pub(super) fn series_rte_rs(
     root: *mut c_void,
     fact: *const c_void,
     rel: *const c_void,
     fn_out: *mut *const c_void,
 ) -> Result<bool, SiftError> {
-    let (mut fri, mut ri) = (SiftPbLeafArgs::default(), SiftPbLeafArgs::default());
-    fri.p[0] = fact.cast_mut();
-    ri.p[0] = rel.cast_mut();
-    pb_q(PBQ_REL_INFO, &mut fri);
-    pb_q(PBQ_REL_INFO, &mut ri);
-    let rta = pb_q_sub(PBQ_PLANNER_RT, root, ri.u[1]);
-    let rti = pb_q1(PBQ_RTE_INFO, rta.p[0]);
-    if ri.u[0] != RELOPT_BASEREL
-        || rti.u[0] != RTE_FUNCTION
-        || (rti.u[2] & 8) != 0
-        || list_len(rti.p[3]) != 1
+    let fri = query::rel_info(fact.cast_mut());
+    let ri = query::rel_info(rel.cast_mut());
+    let rta = query::planner_rt(root, ri.relid);
+    let rti = query::rte_info(rta);
+    if ri.kind != RELOPT_BASEREL
+        || rti.kind != RTE_FUNCTION
+        || (rti.flags & 8) != 0
+        || list_len(rti.functions) != 1
     {
         return Ok(false);
     }
-    let mut eq = SiftPbLeafArgs::default();
-    eq.u[0] = 0; // bms_equal(rel->lateral_relids, fact->relids)
-    eq.p[0] = ri.p[2];
-    eq.p[1] = fri.p[0];
-    if pb_q(super::PBQ_BMS_REL, &mut eq) == 0 {
+    if u64::from(
+        crate::plan::host::client::bitmap(ri.lateral_relids)
+            .equals(crate::plan::host::client::bitmap(fri.relids)),
+    ) == 0
+    {
         return Ok(false);
     }
-    let mi = pb_q_sub(PBQ_MISC_NODE_INFO, list_nth(rti.p[3], 0), 5);
-    let f = mi.p[0];
+    let mi = query::node_fields::range_function(list_nth(rti.functions, 0));
+    let f = mi;
     if node_tag(f) != TAG_FUNCEXPR {
         return Ok(false);
     }
-    let fi = pb_q1(PBQ_OP_FUNC_INFO, f);
+    let fi = query::tail::op_func_info(f);
     if !matches!(
-        fi.u[1],
+        fi.function,
         F_GEN_SERIES_I4_2 | F_GEN_SERIES_I4_3 | F_GEN_SERIES_I8_2 | F_GEN_SERIES_I8_3
     ) {
         return Ok(false);
     }
-    if !series_bound_ok(root, fri.p[0], list_nth(fi.p[0], 0))?
-        || !series_bound_ok(root, fri.p[0], list_nth(fi.p[0], 1))?
+    if !series_bound_ok(root, fri.relids, list_nth(fi.args, 0))?
+        || !series_bound_ok(root, fri.relids, list_nth(fi.args, 1))?
         || series_step_of(f).is_none()
     {
         return Ok(false);
@@ -291,7 +275,7 @@ fn series_rte_rs(
     Ok(true)
 }
 
-fn semi_paths_rs(
+pub(super) fn semi_paths_rs(
     root: *mut c_void,
     joinrel: *mut c_void,
     outerrel: *mut c_void,
@@ -302,14 +286,14 @@ fn semi_paths_rs(
     if jointype != JOIN_UNIQUE_INNER && jointype != JOIN_UNIQUE_OUTER {
         return Ok(());
     }
-    let gf = pb_q0(PBQ_GUC_FLAGS);
-    if (gf.u[0] & 1) == 0 || (gf.u[0] & 2) != 0 {
+    let gf = query::guc_flags();
+    if (gf.flags & 1) == 0 || (gf.flags & 2) != 0 {
         return Ok(());
     }
-    let force = (gf.u[0] & (1 << 4)) != 0;
-    let pi = pb_q1(PBQ_PLANNER_INFO, root);
-    let qi = pb_q1(PBQ_QUERY_INFO, pi.p[0]);
-    if qi.u[0] != CMD_SELECT || !pi.p[3].is_null() {
+    let force = (gf.flags & (1 << 4)) != 0;
+    let pi = query::planner_info(root);
+    let qi = query::query_info(pi.parse);
+    if qi.command != CMD_SELECT || !pi.row_marks.is_null() {
         return Ok(());
     }
     let other = if jointype == JOIN_UNIQUE_INNER {
@@ -317,7 +301,7 @@ fn semi_paths_rs(
     } else {
         innerrel
     };
-    let chk = pb_op3(PBO_JOIN_STAR_PG, 6, root, other, extra)?;
+    let chk = pb_op3(backend::jstar_fuse::op_jstar, 6, root, other, extra)?;
     if chk.u[0] == 0 {
         return Ok(());
     }
@@ -325,8 +309,8 @@ fn semi_paths_rs(
     if !plan_fact_ok_rs(root, rel)? {
         return Ok(());
     }
-    let ri = pb_q1(PBQ_REL_INFO, rel);
-    if semi_rel_too_small(force, ri.u[3] as f64, ri.d[0]) {
+    let ri = query::rel_info(rel);
+    if semi_rel_too_small(force, ri.pages as f64, ri.tuples) {
         return Ok(());
     }
     let mut em = SiftPbLeafArgs::default();
@@ -337,14 +321,14 @@ fn semi_paths_rs(
     em.p[3] = rel;
     em.p[4] = extra;
     em.u[1] = jointype;
-    pb_op(PBO_JOIN_STAR_PG, &mut em)
+    backend::jstar_fuse::op_jstar(&mut em)
 }
 
 // ============================================================================
 // 4. Dimension Raise-Order Proofs
 // ============================================================================
 
-fn join_rel_raises_rs(
+pub(super) fn join_rel_raises_rs(
     root: *mut c_void,
     rel: *const c_void,
     rels: *mut c_void,
@@ -353,11 +337,14 @@ fn join_rel_raises_rs(
 }
 
 pub fn join_eclasses_raise_rs(root: *mut c_void, rels: *mut c_void) -> Result<bool, SiftError> {
-    let a = pb_op2(PBO_JOIN_STAR_PG, 9, root, rels)?;
+    let a = pb_op2(backend::jstar_fuse::op_jstar, 9, root, rels)?;
     Ok(a.u[0] != 0)
 }
 
-fn join_dim_quals_raise_rs(root: *mut c_void, rels: *mut c_void) -> Result<bool, SiftError> {
+pub(super) fn join_dim_quals_raise_rs(
+    root: *mut c_void,
+    rels: *mut c_void,
+) -> Result<bool, SiftError> {
     if join_eclasses_raise_rs(root, rels)? {
         return Ok(true);
     }
@@ -367,15 +354,15 @@ fn join_dim_quals_raise_rs(root: *mut c_void, rels: *mut c_void) -> Result<bool,
         if r < 0 {
             break;
         }
-        let pr = pb_q_i0(PBQ_PLANNER_REL, root, r as i64);
-        if !pr.p[0].is_null() && join_rel_raises_rs(root, pr.p[0], rels)? {
+        let pr = query::planner_rel(root, r as i64);
+        if !pr.is_null() && join_rel_raises_rs(root, pr, rels)? {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-fn join_path_always_read_first_rs(
+pub(super) fn join_path_always_read_first_rs(
     root: *mut c_void,
     p: *mut c_void,
     dim_rels: *mut c_void,
@@ -384,8 +371,8 @@ fn join_path_always_read_first_rs(
     if p.is_null() {
         return Ok(false);
     }
-    let pi = pb_q1(PBQ_PATH_INFO, p);
-    if !pi.p[1].is_null() {
+    let pi = query::tail::path_info(p);
+    if !pi.params.is_null() {
         return Ok(false);
     }
     let mut ca = SiftPbLeafArgs::default();
@@ -394,7 +381,7 @@ fn join_path_always_read_first_rs(
     ca.p[1] = p;
     ca.p[2] = dim_rels;
     ca.u[1] = u64::from(need_block);
-    pb_op(PBO_JOIN_STAR_PG, &mut ca)?;
+    backend::jstar_fuse::op_jstar(&mut ca)?;
     match ca.u[0] {
         0 => Ok(false),
         1 => Ok(true),
@@ -403,7 +390,7 @@ fn join_path_always_read_first_rs(
     }
 }
 
-fn join_dim_always_read_rs(
+pub(super) fn join_dim_always_read_rs(
     root: *mut c_void,
     out_rel: *mut c_void,
     dim_rels: *mut c_void,
@@ -411,7 +398,7 @@ fn join_dim_always_read_rs(
     if bms_membership(dim_rels) != BMS_SINGLETON {
         return Ok(false);
     }
-    let ca = pb_op2(PBO_JOIN_STAR_PG, 11, root, out_rel)?;
+    let ca = pb_op2(backend::jstar_fuse::op_jstar, 11, root, out_rel)?;
     let paths = ca.p[0];
     let need_block = ca.u[0] != 0;
     if paths.is_null() {
@@ -430,7 +417,7 @@ fn join_dim_always_read_rs(
 // ============================================================================
 
 fn truth_under(n: *const c_void, v: &mut [u8; 3]) -> Result<*const c_void, SiftError> {
-    let ta = pb_op1(PBO_JOIN_STAR_PG, 15, n.cast_mut())?;
+    let ta = pb_op1(backend::jstar_fuse::op_jstar, 15, n.cast_mut())?;
     if ta.p[0].is_null() {
         *v = [0, 1, 2];
         return Ok(n);
@@ -440,7 +427,7 @@ fn truth_under(n: *const c_void, v: &mut [u8; 3]) -> Result<*const c_void, SiftE
     Ok(c)
 }
 
-fn tests_contains_quals_rs(
+pub(super) fn tests_contains_quals_rs(
     p: *mut c_void,
     clause: *const c_void,
     rest_out: *mut *mut c_void,
@@ -454,11 +441,11 @@ fn tests_contains_quals_rs(
     qa.p[1] = c.cast_mut();
     qa.p[2] = rest_out.cast();
     qa.u[1] = passes as u64;
-    pb_op(PBO_JOIN_STAR_PG, &mut qa)?;
+    backend::jstar_fuse::op_jstar(&mut qa)?;
     Ok(qa.p[0])
 }
 
-fn star_lazy_rewrite_ios_mut(
+pub(super) fn star_lazy_rewrite_ios_mut(
     node: *mut c_void,
     ctx: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
@@ -466,17 +453,17 @@ fn star_lazy_rewrite_ios_mut(
         return Ok(ptr::null_mut());
     }
     if node_tag(node) == TAG_VAR {
-        let vi = pb_q1(PBQ_VAR_INFO, node);
-        if vi.u[0] == u64::from((-3i32) as u32) {
+        let vi = query::var_info(node);
+        if vi.varno == u64::from((-3i32) as u32) {
             // INDEX_VAR
             let mut ex = SiftPbLeafArgs::default();
             ex.u[0] = 16; // get_tle_by_resno(ctx, varattno)
             ex.p[0] = ctx;
-            ex.i[0] = vi.i[0];
-            pb_op(PBO_EXPR_EXTRACT, &mut ex)?;
+            ex.i[0] = vi.attno;
+            backend::core_ops::expr_extract(&mut ex)?;
             if !ex.p[0].is_null() {
-                let ti = pb_q1(super::PBQ_TLE_INFO, ex.p[0]);
-                return pg_copy_object(ti.p[0]);
+                let ti = query::tail::tle_info(ex.p[0]);
+                return pg_copy_object(ti.expr);
             }
             return pg_copy_object(node);
         }
@@ -484,7 +471,7 @@ fn star_lazy_rewrite_ios_mut(
     pg_expr_mut(node, &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
 }
 
-fn star_lazy_match_const_col_rs(
+pub(super) fn star_lazy_match_const_col_rs(
     ix: *mut c_void,
     col: i32,
     ix_expr: *const c_void,
@@ -496,7 +483,7 @@ fn star_lazy_match_const_col_rs(
     ii.u[0] = 18; // read attno, opfamily[col], indcollation[col] from Relation ix
     ii.p[0] = ix;
     ii.i[0] = col as i64;
-    pb_op(PBO_JOIN_STAR_PG, &mut ii)?;
+    backend::jstar_fuse::op_jstar(&mut ii)?;
     let attno = ii.i[0] as i16;
     let opfamily = ii.u[0] as u32;
     let indcoll = ii.u[1] as u32;
@@ -506,47 +493,47 @@ fn star_lazy_match_const_col_rs(
         if node_tag(q) != TAG_OPEXPR {
             continue;
         }
-        let oi = pb_q1(PBQ_OP_FUNC_INFO, q);
-        if list_len(oi.p[0]) != 2 {
+        let oi = query::tail::op_func_info(q);
+        if list_len(oi.args) != 2 {
             continue;
         }
         for side in 0..2 {
             let st = pb_op2(
-                PBO_SIFT_PLAN_CALL,
+                backend::sift_range::op_sift_call,
                 5,
-                list_nth(oi.p[0], side),
-                list_nth(oi.p[0], 1 - side),
+                list_nth(oi.args, side),
+                list_nth(oi.args, 1 - side),
             )?;
             let lhs = st.p[0];
             let rhs = st.p[1];
             if lhs.is_null() || rhs.is_null() || node_tag(rhs) != TAG_CONST {
                 continue;
             }
-            let ci = pb_q1(PBQ_CONST_INFO, rhs);
-            if ci.u[1] != 0 {
+            let ci = query::const_info(rhs);
+            if ci.is_null != 0 {
                 continue;
             }
             if attno > 0 {
                 if node_tag(lhs) != TAG_VAR {
                     continue;
                 }
-                let vi = pb_q1(PBQ_VAR_INFO, lhs);
-                if vi.u[0] as u32 != scanrelid || vi.i[0] as i16 != attno || vi.u[2] != 0 {
+                let vi = query::var_info(lhs);
+                if vi.varno as u32 != scanrelid || vi.attno as i16 != attno || vi.levelsup != 0 {
                     continue;
                 }
             } else {
                 if ix_expr.is_null() {
                     continue;
                 }
-                let sx = pb_op1(PBO_SIFT_PLAN_CALL, 5, ix_expr.cast_mut())?;
+                let sx = pb_op1(backend::sift_range::op_sift_call, 5, ix_expr.cast_mut())?;
                 if !pg_equal(lhs, sx.p[0])? {
                     continue;
                 }
             }
             let opno = if side == 0 {
-                oi.u[0] as u32
+                oi.op_or_result_type as u32
             } else {
-                pg_cat_oid(14, oi.u[0], 0, 0, 0)? as u32 // get_commutator
+                pg_cat_oid(14, oi.op_or_result_type, 0, 0, 0)? as u32 // get_commutator
             };
             let strat = if opno != 0 {
                 pg_cat_oid(2, opno as u64, opfamily as u64, 0, 0)? as c_int
@@ -563,7 +550,7 @@ fn star_lazy_match_const_col_rs(
                 strat,
                 BT_EQUAL_STRAT,
                 indcoll,
-                oi.u[2] as u32,
+                oi.collation as u32,
                 proc,
             ) {
                 continue;
@@ -576,7 +563,7 @@ fn star_lazy_match_const_col_rs(
                 sk.i[0] = (col + 1) as i64;
                 sk.u[1] = proc as u64;
                 sk.u[2] = indcoll as u64;
-                pb_op(PBO_JOIN_STAR_PG, &mut sk)?;
+                backend::jstar_fuse::op_jstar(&mut sk)?;
             }
             return Ok(true);
         }
@@ -584,154 +571,17 @@ fn star_lazy_match_const_col_rs(
     Ok(false)
 }
 
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match op {
-        PB_CALL_STAR_FIT_RAW_PUSH => {
-            a.u[0] = u64::from(star_fit_push_rs(
-                a.p[0],
-                a.p[1],
-                a.i[0] as i32,
-                a.p[2],
-                a.p[3],
-            )?);
-            Ok(())
-        }
-        PB_CALL_STAR_FIT_PUSH => {
-            a.u[0] = u64::from(star_fit_push_rs(
-                a.p[0],
-                a.p[1],
-                a.i[0] as i32,
-                ptr::null(),
-                a.p[2],
-            )?);
-            Ok(())
-        }
-        PB_CALL_STAR_SCAN_KEYS => {
-            let sk = pb_op_run(
-                PBO_JOIN_STAR_PG,
-                SiftPbLeafArgs::default()
-                    .with_u(&[3, a.u[0]])
-                    .with_p(&[a.p[0], a.p[1], a.p[2], a.p[3]])
-                    .with_i(&[a.i[0]]),
-            )?;
-            a.p[0] = sk.p[0];
-            Ok(())
-        }
-        PB_CALL_SERIES_RTE => set_b(a, series_rte_rs(a.p[0], a.p[1], a.p[2], a.p[3].cast())),
-        PB_CALL_SERIES_SEED => {
-            let ss = pb_op_run(
-                PBO_JOIN_STAR_PG,
-                SiftPbLeafArgs::default()
-                    .with_u(&[4, a.u[0]])
-                    .with_p(&[a.p[0], a.p[1], a.p[2]]),
-            )?;
-            a.u[0] = ss.u[0];
-            Ok(())
-        }
-        PB_CALL_SERIES_COLUMN | PB_CALL_SERIES_QUALS => {
-            let sub = if op == PB_CALL_SERIES_COLUMN { 5 } else { 14 };
-            set_u(
-                a,
-                pb_op3(PBO_JOIN_STAR_PG, sub, a.p[0], a.p[1], a.p[2]).map(|r| r.u[0]),
-            )
-        }
-        PB_CALL_SEMI_PATHS => semi_paths_rs(a.p[0], a.p[1], a.p[2], a.p[3], a.u[0], a.p[4]),
-        PB_CALL_JOIN_REL_RAISES => set_b(a, join_rel_raises_rs(a.p[0], a.p[1], a.p[2])),
-        PB_CALL_JOIN_ECLASSES_RAISE => set_b(a, join_eclasses_raise_rs(a.p[0], a.p[1])),
-        PB_CALL_JOIN_DIM_QUALS_RAISE => set_b(a, join_dim_quals_raise_rs(a.p[0], a.p[1])),
-        PB_CALL_JOIN_PATH_READ_FIRST => set_b(
-            a,
-            join_path_always_read_first_rs(a.p[0], a.p[1], a.p[2], a.u[0] != 0),
-        ),
-        PB_CALL_JOIN_DIM_ALWAYS_READ => set_b(a, join_dim_always_read_rs(a.p[0], a.p[1], a.p[2])),
-        PB_CALL_JOIN_FACT_PROBE_QUALS | PB_CALL_JOIN_DIM_RAISES => {
-            let ja = pb_op3(
-                PBO_JOIN_STAR_PG,
-                if op == PB_CALL_JOIN_FACT_PROBE_QUALS {
-                    12
-                } else {
-                    13
-                },
-                a.p[0],
-                a.p[1],
-                a.p[2],
-            )?;
-            a.p[0] = ja.p[0];
-            a.u[0] = ja.u[0];
-            Ok(())
-        }
-        PB_CALL_JOIN_MEMOIZE_RAISE => {
-            a.u[0] = u64::from(super::join_safety::join_memoize_params_may_raise_impl(
-                a.p[0], a.p[1],
-            )?);
-            Ok(())
-        }
-        PB_CALL_TESTS_SPLIT => {
-            a.p[0] = super::join_safety::tests_split_impl(a.p[0], a.p[1])?;
-            Ok(())
-        }
-        PB_CALL_TESTS_CONTAINS_QUALS => {
-            a.p[0] = tests_contains_quals_rs(a.p[0], a.p[1], a.p[2].cast())?;
-            Ok(())
-        }
-        PB_CALL_STAR_LAZY_RESOLVE_IOS => {
-            let ra = pb_op2(PBO_JOIN_STAR_PG, 20, a.p[0], a.p[1])?;
-            a.p[0] = ra.p[0];
-            Ok(())
-        }
-        PB_CALL_STAR_LAZY_REWRITE_IOS => {
-            a.p[0] = star_lazy_rewrite_ios_mut(a.p[0], a.p[1])?;
-            Ok(())
-        }
-        PB_CALL_STAR_LAZY_MATCH_KEYS => {
-            let ma = pb_op1(PBO_JOIN_STAR_PG, 21, a.p[0])?;
-            // SAFETY: caller pointers are valid for `nkeys` elements.
-            let ok = unsafe {
-                sift_rs_star_lazy_match_index_keys_at(
-                    ma.i[0] as c_int,
-                    a.i[0] as c_int,
-                    a.i[1] as c_int,
-                    ma.p[0].cast(),
-                    ma.p[1].cast(),
-                    a.p[1].cast(),
-                    a.p[2].cast(),
-                    a.p[3].cast(),
-                    a.p[4].cast(),
-                    a.p[5].cast(),
-                    Some(pb_lazy_resolve_eq_cb),
-                    a.p[0],
-                )
-            };
-            a.u[0] = u64::from(ok);
-            Ok(())
-        }
-        PB_CALL_STAR_LAZY_MATCH_CONST => {
-            a.u[0] = u64::from(star_lazy_match_const_col_rs(
-                a.p[0],
-                a.i[0] as i32,
-                a.p[1],
-                a.u[0] as u32,
-                a.p[2],
-                a.p[3],
-            )?);
-            Ok(())
-        }
-        PB_CALL_STAR_LAZY_SET_INDEX => {
-            let mut sa = SiftPbLeafArgs::default();
-            sa.u[0] = 23;
-            sa.p[0] = a.p[0];
-            sa.p[1] = a.p[1];
-            sa.p[2] = a.p[2];
-            sa.p[3] = a.p[3];
-            sa.p[4] = a.p[4];
-            sa.i[0] = a.i[0];
-            sa.i[1] = a.i[1];
-            pb_op(PBO_JOIN_STAR_PG, &mut sa)
-        }
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("unknown join_star op {op}"),
-        }),
-    }
+pub(super) fn series_column(a: &mut SiftPbLeafArgs, sub: u64) -> Result<(), SiftError> {
+    set_u(
+        a,
+        pb_op3(backend::jstar_fuse::op_jstar, sub, a.p[0], a.p[1], a.p[2]).map(|r| r.u[0]),
+    )
+}
+pub(super) fn join_fact_probe_quals(a: &mut SiftPbLeafArgs, sub: u64) -> Result<(), SiftError> {
+    let ja = pb_op3(backend::jstar_fuse::op_jstar, sub, a.p[0], a.p[1], a.p[2])?;
+    a.p[0] = ja.p[0];
+    a.u[0] = ja.u[0];
+    Ok(())
 }
 
 unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typid: u32) -> u32 {
@@ -767,4 +617,97 @@ unsafe extern "C" fn pb_lazy_resolve_eq_cb(ctx: *mut c_void, ic: c_int, key_typi
         return 0;
     }
     pg_leaf::operator_info(eq).map_or(0, |operator| operator.function as u32)
+}
+
+pub(super) fn export_star_scan_keys(
+    r: *mut c_void,
+    ix: *mut c_void,
+    ks: *mut c_void,
+    n: *mut c_void,
+    im: u32,
+    nk: c_int,
+) -> Result<*mut c_void, SiftError> {
+    let sk = pb_op_run(
+        backend::jstar_fuse::op_jstar,
+        SiftPbLeafArgs::default()
+            .with_u(&[3, u64::from(im)])
+            .with_p(&[r, ix, ks, n])
+            .with_i(&[i64::from(nk)]),
+    )?;
+    Ok(sk.p[0])
+}
+
+pub(super) fn export_series_seed(
+    p: *mut c_void,
+    l: *mut c_void,
+    fn_: *mut c_void,
+    lf: bool,
+) -> Result<u64, SiftError> {
+    let ss = pb_op_run(
+        backend::jstar_fuse::op_jstar,
+        SiftPbLeafArgs::default()
+            .with_u(&[4, u64::from(lf)])
+            .with_p(&[p, l, fn_]),
+    )?;
+    Ok(ss.u[0])
+}
+
+pub(super) fn export_star_lazy_resolve_ios(
+    ps: *mut c_void,
+    v: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let ra = pb_op2(backend::jstar_fuse::op_jstar, 20, ps, v)?;
+    Ok(ra.p[0])
+}
+
+pub(super) fn export_star_lazy_match_keys(
+    ix: *mut c_void,
+    ka: *mut c_void,
+    kt: *mut c_void,
+    kc: *mut c_void,
+    ic: *mut c_void,
+    ep: *mut c_void,
+    of: c_int,
+    nk: c_int,
+) -> Result<u64, SiftError> {
+    let ma = pb_op1(backend::jstar_fuse::op_jstar, 21, ix)?;
+    // SAFETY: caller pointers are valid for `nkeys` elements.
+    let ok = unsafe {
+        sift_rs_star_lazy_match_index_keys_at(
+            ma.i[0] as c_int,
+            of,
+            nk,
+            ma.p[0].cast(),
+            ma.p[1].cast(),
+            ka.cast(),
+            kt.cast(),
+            kc.cast(),
+            ic.cast(),
+            ep.cast(),
+            Some(pb_lazy_resolve_eq_cb),
+            ix,
+        )
+    };
+    Ok(u64::from(ok))
+}
+
+pub(super) fn export_star_lazy_set_index(
+    lz: *mut c_void,
+    ix: *mut c_void,
+    ic: *mut c_void,
+    ep: *mut c_void,
+    cs: *mut c_void,
+    nc: c_int,
+    dr: c_int,
+) -> Result<(), SiftError> {
+    let mut sa = SiftPbLeafArgs::default();
+    sa.u[0] = 23;
+    sa.p[0] = lz;
+    sa.p[1] = ix;
+    sa.p[2] = ic;
+    sa.p[3] = ep;
+    sa.p[4] = cs;
+    sa.i[0] = i64::from(nc);
+    sa.i[1] = i64::from(dr);
+    backend::jstar_fuse::op_jstar(&mut sa)
 }

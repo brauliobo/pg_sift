@@ -1,5 +1,6 @@
 //! CustomScan executor for Sift Batch Aggregate.
 
+use crate::plan::host::join as join_host;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -19,8 +20,8 @@ use crate::plan::join::batch_pipe::{
     pipe_batch_slot_cols, sift_batch_unregister,
 };
 use crate::plan::join::pg_leaf::{
-    CSiftBatchFilter, cscan_end_owned, jpg, jpg_in, jpg4, list_append, list_len, list_make_ptrs,
-    list_nth, list_nth_int, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_cfi, pg_equal, pg_expr_type,
+    CSiftBatchFilter, cscan_end_owned, list_append, list_len, list_make_ptrs, list_nth,
+    list_nth_int, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_cfi, pg_equal, pg_expr_type,
     pg_own_box, pump_pipe_batch, u64_p, u64_pm,
 };
 use sift_abi::agg::SVEC_DATUM;
@@ -87,9 +88,9 @@ fn setup_col(
     filt: u64,
     is_gen: bool,
 ) -> Result<(i16, i16), SiftError> {
-    let nat = typid != 0 && jpg4(124, u64::from(typid), 0, 0, &[])?[2] != 0;
+    let nat = typid != 0 && join_host::ext::aggregate_class(u64::from(typid), 0)?[2] != 0;
     let nvt = if nat {
-        jpg4(125, u64::from(typid), 0, 0, &[])?[0] as u32
+        join_host::ext::result_type(u64::from(typid), 0, 0)?[0] as u32
     } else {
         0
     };
@@ -115,12 +116,12 @@ fn setup_col(
     ce.filter_idx = -1;
     ce.is_count_filt = pl.is_count_filt;
     if typid != 0 {
-        let ti = jpg4(503, u64::from(typid), 0, 0, &[])?;
+        let ti = join_host::complex::type_info(u64::from(typid), 0, 0, &[])?;
         ce.typlen = ti[0] as i64 as i16;
         ce.typbyval = ti[1] != 0;
     }
     if dres == 0 && expr != 0 {
-        ce.expr = jpg(100, expr, st.node, 2)?;
+        ce.expr = join_host::execute_node(expr, st.node, 2, &[])?[0];
         ce.expr_cols = batch_outer_cols(expr)?;
     }
     if filt != 0 {
@@ -135,19 +136,22 @@ fn setup_col(
             st.nfilters += 1;
             ce.filter_idx = fi as i32;
             st.filters[fi].node = p_u64(filt);
-            st.filters[fi].state = p_u64(jpg(100, filt, st.node, 2)?);
-            st.filter_cols = jpg(5, st.filter_cols, batch_outer_cols(filt)?, 5)?;
+            st.filters[fi].state = p_u64(join_host::execute_node(filt, st.node, 2, &[])?[0]);
+            st.filter_cols =
+                join_host::change_bitmap(st.filter_cols, batch_outer_cols(filt)?, 5)?[0];
         }
     }
     if pl.need_buf {
-        ce.data = p_u64(jpg_in(
-            103,
-            cx,
-            (SIFT_VEC_LEN * pl.cell_size + SIFT_VEC_PAD) as u64,
-            4,
-            &[SIFT_VEC_ALIGN as u64],
-        )?);
-        ce.valid = p_u64(jpg(103, cx, (SIFT_VEC_WORDS * size_of::<u64>()) as u64, 5)?);
+        ce.data = p_u64(
+            join_host::memory(
+                cx,
+                (SIFT_VEC_LEN * pl.cell_size + SIFT_VEC_PAD) as u64,
+                4,
+                &[SIFT_VEC_ALIGN as u64],
+            )?[0],
+        );
+        ce.valid =
+            p_u64(join_host::memory(cx, (SIFT_VEC_WORDS * size_of::<u64>()) as u64, 5, &[])?[0]);
         ce.vec = CSiftVec {
             data: ce.data,
             valid: ce.valid,
@@ -172,7 +176,7 @@ fn eval_batch_col(
     is_agg: bool,
     idx: usize,
 ) -> Result<*mut CSiftVec, SiftError> {
-    let ecxt = jpg4(82, st.node, 0, 0, &[])?[3];
+    let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
     let ce = if is_agg {
         &mut st.aggs[idx]
     } else {
@@ -240,20 +244,19 @@ fn eval_batch_col(
             return Ok(&raw mut ce.vec);
         }
         nrows = bagg_extract_active_rows(n, mask_opt, dv, &mut st.row_buf[..usize::from(n)]);
-        let per_tuple = jpg(101, ecxt, 0, 2)?;
+        let per_tuple = join_host::executor_state(ecxt, 0, 2)?[0];
         for i in 0..usize::from(nrows) {
             let r = st.row_buf[i];
             let (val, isnull) = if ce.expr != 0 {
-                jpg(106, ecxt, 0, 2)?;
-                let old = jpg(103, per_tuple, 0, 2)?;
+                join_host::finish_node(ecxt, 0, 2, &[])?[0];
+                let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
                 pipe_batch_slot_cols(&st.in_batch, r, ce.expr_cols, st.in_slot)?;
-                jpg(106, ecxt, st.in_slot, 4)?;
-                let ev = jpg4(506, ce.expr, ecxt, 1, &[])?;
-                jpg(103, old, 0, 2)?;
+                join_host::finish_node(ecxt, st.in_slot, 4, &[])?[0];
+                let ev = join_host::complex::tail::execute(ce.expr, ecxt, 1, &[])?;
+                join_host::memory(old, 0, 2, &[])?[0];
                 (ev[0], ev[1] != 0)
             } else {
-                let d = jpg4(
-                    507,
+                let d = join_host::complex::tail::lookup(
                     u64_p(src_ptr),
                     u64::from(r),
                     5,
@@ -282,21 +285,15 @@ fn eval_batch_col(
 }
 
 fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
-    let estate = jpg4(82, st.node, 0, 0, &[])?[2];
-    let qcx = jpg4(86, estate, 0, 0, &[])?[0];
-    let scan_slot = jpg4(94, st.node, 0, 0, &[])?[0];
-    let desc = jpg4(506, scan_slot, 0, 3, &[])?[2];
-    let old = jpg(103, qcx, 0, 2)?;
-    st.run_cx = jpg_in(103, qcx, u64_p(c"sift batch agg run".as_ptr()), 3, &[0])?;
-    st.eval_cx = jpg_in(
-        103,
-        st.run_cx,
-        u64_p(c"sift batch agg eval".as_ptr()),
-        3,
-        &[0],
-    )?;
-    st.group = jpg_in(141, u64_p(&st.spec), st.run_cx, 0, &[0, desc, 0])?;
-    jpg(103, old, 0, 2)?;
+    let estate = join_host::structs::tail::plan_state(st.node)?[2];
+    let qcx = join_host::structs::tail::executor(estate, 0)?[0];
+    let scan_slot = join_host::structs::tail::update_state(st.node, 0, 0)?[0];
+    let desc = join_host::complex::tail::execute(scan_slot, 0, 3, &[])?[2];
+    let old = join_host::memory(qcx, 0, 2, &[])?[0];
+    st.run_cx = join_host::memory(qcx, u64_p(c"sift batch agg run".as_ptr()), 3, &[0])?[0];
+    st.eval_cx = join_host::memory(st.run_cx, u64_p(c"sift batch agg eval".as_ptr()), 3, &[0])?[0];
+    st.group = join_host::ext::group(u64_p(&st.spec), st.run_cx, 0, &[0, desc, 0])?[0];
+    join_host::memory(old, 0, 2, &[])?[0];
     while batch_pull(&mut st.puller, &mut st.in_batch)? {
         pg_cfi(false)?;
         // SAFETY: `st.in_batch.sel` is valid.
@@ -307,7 +304,7 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
         mcxt_reset(st.eval_cx)?;
         st.rows_in += u64::from(n_active);
         if st.nfilters > 0 {
-            let ecxt = jpg4(82, st.node, 0, 0, &[])?[3];
+            let ecxt = join_host::structs::tail::plan_state(st.node)?[3];
             pipe_batch_eval_filters(
                 &st.in_batch,
                 ecxt,
@@ -329,35 +326,34 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
             };
             st.argvec[st.naggs + j] = ptr::null_mut();
         }
-        jpg(103, st.run_cx, 0, 2)?;
-        jpg_in(
-            148,
+        join_host::memory(st.run_cx, 0, 2, &[])?[0];
+        join_host::ext::tail::result(
             st.group,
             u64_pm(st.in_batch.sel),
             1,
             &[u64_p(st.keyvec.as_ptr()), u64_p(st.argvec.as_ptr())],
-        )?;
-        jpg(103, old, 0, 2)?;
+        )?[0];
+        join_host::memory(old, 0, 2, &[])?[0];
     }
-    jpg(103, st.run_cx, 0, 2)?;
-    jpg(148, st.group, 0, 2)?;
+    join_host::memory(st.run_cx, 0, 2, &[])?[0];
+    join_host::ext::tail::result(st.group, 0, 2, &[])?[0];
     st.ran = true;
-    jpg(103, old, 0, 2)?;
+    join_host::memory(old, 0, 2, &[])?[0];
     Ok(())
 }
 
 fn bagg_next_group(st: &mut BaggState) -> Result<u64, SiftError> {
-    let slot = jpg4(94, st.node, 0, 0, &[])?[0];
+    let slot = join_host::structs::tail::update_state(st.node, 0, 0)?[0];
     if !st.ran {
         bagg_run(st)?;
     }
-    jpg(107, slot, 0, 1)?;
-    let sl = jpg4(506, slot, 0, 3, &[])?;
-    if jpg_in(141, st.group, sl[0], 1, &[sl[1]])? == 0 {
+    join_host::finish_slot(slot, 0, 1, &[])?[0];
+    let sl = join_host::complex::tail::execute(slot, 0, 3, &[])?;
+    if join_host::ext::group(st.group, sl[0], 1, &[sl[1]])?[0] == 0 {
         return Ok(0);
     }
     st.groups_out += 1;
-    jpg(102, slot, 0, 1)
+    join_host::slot(slot, 0, 1).map(|v| v[0])
 }
 
 pub fn cb_bagg_batch_next(ctx: *mut c_void, out_ptr: u64) -> Result<u64, SiftError> {
@@ -366,7 +362,7 @@ pub fn cb_bagg_batch_next(ctx: *mut c_void, out_ptr: u64) -> Result<u64, SiftErr
     let out = unsafe { &mut *p_u64::<CSiftPipeBatch>(out_ptr) };
     pump_pipe_batch(st.node, out, |ecxt| {
         pg_cfi(false)?;
-        jpg(106, ecxt, 0, 2)?;
+        join_host::finish_node(ecxt, 0, 2, &[])?[0];
         bagg_next_group(st)
     })
 }
@@ -375,7 +371,7 @@ pub fn cb_bagg_batch_reset(ctx: *mut c_void) -> Result<(), SiftError> {
     // SAFETY: `ctx` is a valid `*mut BaggState`.
     let st = unsafe { &mut *ctx.cast::<BaggState>() };
     if st.group != 0 {
-        jpg(148, st.group, 0, 3)?;
+        join_host::ext::tail::result(st.group, 0, 3, &[])?[0];
         st.group = 0;
     }
     if st.run_cx != 0 {
@@ -394,17 +390,20 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
     match op {
         1 => {
             // bagg_begin
-            let plan = jpg4(82, node, 0, 0, &[])?[1];
-            let p2 = jpg4(80, plan, 0, 0, &[])?;
+            let plan = join_host::structs::tail::plan_state(node)?[1];
+            let p2 = join_host::structs::tail::scan(plan)?;
             let priv_l = p2[3];
             let keys_in = list_nth(priv_l, 0)?;
             let aggs_in = list_nth(priv_l, 1)?;
-            let groups_est = (jpg(14, list_nth(priv_l, 2)?, 0, 3)? as i64 as i32).max(1) as u32;
-            let child = jpg_in(100, list_nth(p2[2], 0)?, a, 0, &[i64::from(flags) as u64])?;
-            jpg(94, node, list_make_ptrs(&[child])?, 1)?;
-            let rdesc = jpg(100, child, 0, 1)?;
-            let in_slot = jpg(102, rdesc, 0, 0)?;
-            let qcx = jpg4(86, a, 0, 0, &[])?[0];
+            let groups_est = (join_host::make_value(list_nth(priv_l, 2)?, 0, 3, &[])?[0] as i64
+                as i32)
+                .max(1) as u32;
+            let child =
+                join_host::execute_node(list_nth(p2[2], 0)?, a, 0, &[i64::from(flags) as u64])?[0];
+            join_host::structs::tail::update_state(node, list_make_ptrs(&[child])?, 1)?[0];
+            let rdesc = join_host::execute_node(child, 0, 1, &[])?[0];
+            let in_slot = join_host::slot(rdesc, 0, 0)?[0];
+            let qcx = join_host::structs::tail::executor(a, 0)?[0];
             let nkeys = list_len(keys_in)?;
             let naggs = list_len(aggs_in)?;
             // SAFETY: zero-initialized `BaggState` is valid.
@@ -422,24 +421,18 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             st.spec.nkeys = nkeys as c_int;
             st.spec.naggs = naggs as c_int;
             st.spec.groups_est = groups_est;
-            st.spec.key = p_u64(jpg(
-                103,
-                0,
-                (nkeys.max(1) * size_of::<CSiftAggCol>()) as u64,
-                5,
-            )?);
-            st.spec.agg = p_u64(jpg(
-                103,
-                0,
-                (naggs.max(1) * size_of::<CSiftAggCall>()) as u64,
-                5,
-            )?);
+            st.spec.key = p_u64(
+                join_host::memory(0, (nkeys.max(1) * size_of::<CSiftAggCol>()) as u64, 5, &[])?[0],
+            );
+            st.spec.agg = p_u64(
+                join_host::memory(0, (naggs.max(1) * size_of::<CSiftAggCall>()) as u64, 5, &[])?[0],
+            );
             for k in 0..nkeys {
                 let item = list_nth(keys_in, k)?;
                 let expr = list_nth(item, 2)?;
                 let typid = pg_expr_type(expr)?;
-                let dres = jpg(14, list_nth(item, 0)?, 0, 3)? as i64 as i32;
-                let coll = jpg(14, list_nth(item, 1)?, 0, 3)? as u32;
+                let dres = join_host::make_value(list_nth(item, 0)?, 0, 3, &[])?[0] as i64 as i32;
+                let coll = join_host::make_value(list_nth(item, 1)?, 0, 3, &[])?[0] as u32;
                 let (scale, attno) = setup_col(st, false, k, qcx, 0, typid, dres, expr, 0, false)?;
                 // SAFETY: `k < nkeys`.
                 unsafe {
@@ -459,7 +452,7 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                 let atyp = list_nth_int(meta, 1)? as u32;
                 let rtyp = list_nth_int(meta, 2)? as u32;
                 let is_gen = list_nth_int(meta, 3)? != 0;
-                let dres = jpg(14, list_nth(item, 1)?, 0, 3)? as i64 as i32;
+                let dres = join_host::make_value(list_nth(item, 1)?, 0, 3, &[])?[0] as i64 as i32;
                 let arg = list_nth(item, 2)?;
                 let filt = list_nth(item, 3)?;
                 let (scale, attno) =
@@ -483,19 +476,19 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                         p_u64(list_append(u64_pm(st.spec.genref), list_nth(item, 4)?)?);
                 }
             }
-            let cbs = jpg4(145, 0, 0, 2, &[])?;
+            let cbs = join_host::ext::tail::callback(0, 0, 2, &[])?;
             batch_register(a, node, c"SiftAgg".as_ptr(), cbs[2], cbs[3], u64_pm(raw))?;
-            jpg(94, node, u64_pm(raw), 2)?;
+            join_host::structs::tail::update_state(node, u64_pm(raw), 2)?[0];
             Ok(0)
         }
         2 => {
             // bagg_next
-            let cs = jpg4(94, node, 0, 0, &[])?;
+            let cs = join_host::structs::tail::update_state(node, 0, 0)?;
             // SAFETY: `cs[2]` is our live `BaggState*`.
             bagg_next_group(unsafe { &mut *p_u64::<BaggState>(cs[2]) })
         }
         3 => {
-            let estate = jpg4(82, node, 0, 0, &[])?[2];
+            let estate = join_host::structs::tail::plan_state(node)?[2];
             sift_batch_unregister(p_u64(estate), p_u64(node));
             cscan_end_owned::<BaggState, _>(node, |_, raw| {
                 cb_bagg_batch_reset(raw.cast())?;
@@ -507,23 +500,23 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
                     pipe_batch_free(&mut st.in_batch)?;
                     batch_emitter_free(&mut st.emitter)?;
                 }
-                jpg(107, st.in_slot, 0, 0)?;
-                jpg(106, st.child, 0, 0)?;
+                join_host::finish_slot(st.in_slot, 0, 0, &[])?[0];
+                join_host::finish_node(st.child, 0, 0, &[])?[0];
                 Ok(st.own_slot)
             })
         }
         4 => {
             // bagg_rescan
-            let cs = jpg4(94, node, 0, 0, &[])?;
+            let cs = join_host::structs::tail::update_state(node, 0, 0)?;
             // SAFETY: `cs[2]` is our live `BaggState*`.
             let child = unsafe { (&*pc_u64::<BaggState>(cs[2])).child };
-            jpg(148, node, child, 7)?;
+            join_host::ext::tail::result(node, child, 7, &[])?[0];
             cb_bagg_batch_reset(p_u64(cs[2]))?;
             Ok(0)
         }
         5 => {
             // bagg_explain
-            let cs = jpg4(94, node, 0, 0, &[])?;
+            let cs = join_host::structs::tail::update_state(node, 0, 0)?;
             // SAFETY: `cs[2]` is our live `BaggState*`.
             let st = unsafe { &*pc_u64::<BaggState>(cs[2]) };
             let kind_ptr = if !st.puller.prod.is_null() {
@@ -534,30 +527,22 @@ pub fn bagg_cscan_exec(op: u32, node: u64, a: u64, b: u64, flags: c_int) -> Resu
             } else {
                 c"Adapter".as_ptr()
             };
-            jpg_in(
-                109,
-                b,
-                u64_p(c"Batch Input".as_ptr()),
-                0,
-                &[u64_p(kind_ptr)],
-            )?;
-            if jpg(104, b, 0, 3)? != 0 && st.ran {
-                jpg_in(109, b, u64_p(c"Input Rows".as_ptr()), 2, &[0, st.rows_in])?;
-                jpg_in(
-                    109,
+            join_host::explain(b, u64_p(c"Batch Input".as_ptr()), 0, &[u64_p(kind_ptr)])?[0];
+            if join_host::open_relation(b, 0, 3)?[0] != 0 && st.ran {
+                join_host::explain(b, u64_p(c"Input Rows".as_ptr()), 2, &[0, st.rows_in])?[0];
+                join_host::explain(
                     b,
                     u64_p(c"Direct Batches".as_ptr()),
                     2,
                     &[0, st.puller.batches_direct],
-                )?;
+                )?[0];
                 if st.nfilters > 0 {
-                    jpg_in(
-                        109,
+                    join_host::explain(
                         b,
                         u64_p(c"Shared Filters".as_ptr()),
                         2,
                         &[0, st.nfilters as u64],
-                    )?;
+                    )?[0];
                 }
             }
             Ok(0)

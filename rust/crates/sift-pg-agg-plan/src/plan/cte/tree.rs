@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
 use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -28,9 +29,9 @@ use crate::plan::cte::leaf::{
     NK_FUNC, NK_JOIN, NK_LIST, NK_NULLIF, NK_OP, NK_PARAM, NK_QUERY, NK_SAOP, NK_SQLVAL,
     NK_SUBLINK, NK_TE, NK_VAR, PG_CMD_SELECT, PG_RTE_CTE, PG_RTE_JOIN, PG_RTE_RELATION,
     PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SL_ARRAY, PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, leaf, node_tags, p_bms_add, p_bms_member,
-    p_lappend, p_list_free, p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_vec, pred,
-    pred_full, void_op, with_cstr,
+    QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, node_tags, p_bms_add, p_bms_member, p_lappend,
+    p_list_free, p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_vec, pred, pred_full,
+    with_cstr,
 };
 use crate::plan::host::client::read;
 
@@ -86,7 +87,7 @@ where
     if node == 0 {
         return Ok(false);
     }
-    void_op(13, &[])?;
+    pg_leaf::ast_check_stack()?;
     if pred(44, node, 0, 0)? != 0 {
         return Ok(false);
     }
@@ -218,7 +219,7 @@ where
     if node == 0 {
         return Ok(0);
     }
-    void_op(13, &[])?;
+    pg_leaf::ast_check_stack()?;
     if let Some(repl) = f(node)? {
         return Ok(repl);
     }
@@ -237,7 +238,7 @@ where
     if q == 0 {
         return Ok(0);
     }
-    void_op(13, &[])?;
+    pg_leaf::ast_check_stack()?;
     let kids = mut_children(q, true, qtw_flags)?;
     let mut repls = Vec::with_capacity(kids.len());
     for c in kids {
@@ -261,7 +262,7 @@ where
     if p == 0 {
         return Ok(false);
     }
-    void_op(13, &[])?;
+    pg_leaf::ast_check_stack()?;
     match visit(p, in_nl_inner)? {
         PlanWalkAct::Stop => return Ok(true),
         PlanWalkAct::Skip => return Ok(false),
@@ -332,7 +333,7 @@ pub fn no_sql_func(n: u64) -> Result<bool, SiftError> {
         }
         if k == NK_FUNC {
             let fid = read::func_id(x);
-            let fl = leaf(12, &[0, fid, 0])?[0];
+            let fl = cte_leaf::procedure_flags(fid)?;
             if (fl & 4) != 0 {
                 return Ok(WalkCtrl::Stop);
             }
@@ -355,7 +356,7 @@ fn strip_sublinks_rec(node: u64, strip_sl: bool, depth: i32) -> Result<(), SiftE
     if node == 0 {
         return Ok(());
     }
-    void_op(13, &[])?;
+    pg_leaf::ast_check_stack()?;
     let (_, k, _) = node_tags(node);
     if strip_sl && depth == 0 && k == NK_SUBLINK {
         let sub = fd_get(node, FD_SL_SUBSELECT);
@@ -563,7 +564,7 @@ pub fn child_cols_read(
             col_refs_walk(c, &mut st)?;
         }
     }
-    void_op(5, &[rest])?;
+    pg_leaf::free(rest as *mut _)?;
     Ok((st.cols, st.all))
 }
 
@@ -679,7 +680,7 @@ pub fn postagg_raises(
 pub fn body_may_raise(chk: u64) -> Result<bool, SiftError> {
     let clean = if pred(33, chk, 0, 0)? != 0 {
         let c = pred(63, chk, 0, 0)?;
-        void_op(6, &[c, 0, 0, 0, 0])?;
+        crate::ile::jsonb::strip_srfs(c, 0, 0, 0, 0)?;
         c
     } else {
         chk
@@ -708,7 +709,7 @@ pub fn body_may_raise(chk: u64) -> Result<bool, SiftError> {
         fd_set(rest, f, 0)?;
     }
     let rr = pred(15, rest, 0, 0)? != 0;
-    void_op(5, &[rest])?;
+    pg_leaf::free(rest as *mut _)?;
     if rr {
         return Ok(true);
     }
@@ -817,7 +818,7 @@ pub fn fold_values_expr(n: u64) -> Result<Option<u64>, SiftError> {
                 if fid == 0 {
                     return Ok(WalkCtrl::Stop);
                 }
-                let fl = leaf(12, &[0, u64::from(fid), 0])?[0];
+                let fl = cte_leaf::procedure_flags(u64::from(fid))?;
                 if (fl & 2) == 0 && !is_tz_calendar_fn(fid) {
                     return Ok(WalkCtrl::Stop);
                 }
@@ -825,11 +826,11 @@ pub fn fold_values_expr(n: u64) -> Result<Option<u64>, SiftError> {
             Ok(WalkCtrl::Recurse)
         })?;
         if !bad {
-            let ev = leaf(11, &[1, folded.0])?;
-            if ev[0] == 0 {
+            let ev = pg_leaf::evaluate_node(1, folded.0 as *mut _)?;
+            if ev.ok == 0 {
                 return Ok(None);
             }
-            folded = PgPtr(ev[1]);
+            folded = PgPtr(ev.node as u64);
         }
     }
     Ok(Some(folded.0))

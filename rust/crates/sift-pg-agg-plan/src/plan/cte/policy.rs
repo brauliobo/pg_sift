@@ -3,6 +3,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use std::collections::HashSet;
 
 use sift_host::SiftError;
@@ -12,15 +14,15 @@ use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::bridge::pg_ast_host::PgCteHost;
 use crate::plan::cte::leaf::{
-    FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, leaf, node_tags, p_list_free,
-    p_list_len, p_list_nth, p_list_nth_oid, pred, void_op,
+    FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free,
+    p_list_len, p_list_nth, p_list_nth_oid, pred,
 };
 use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk, walk_expr};
 use crate::plan::host::client::read;
 
 impl CtePolicyHost for PgCteHost {
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
-        Ok((leaf(12, &[2, u64::from(relid), 0, 1])?[0] & 4) != 0)
+        crate::ile::keys_src::rel_scannable_impl(relid)
     }
 
     fn collect_agg_fact_oids(&mut self, stmt: PgPtr) -> Result<Vec<u32>, SiftError> {
@@ -31,7 +33,7 @@ impl CtePolicyHost for PgCteHost {
         stmt_walk(stmt.0, &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
-                let list = leaf(13, &[0, p])?[0];
+                let list = cte_leaf::plan(&[0, p, 0, 0, 0, 0, 0, 0])?[0];
                 if list != 0 {
                     let n = p_list_len(list);
                     for i in 0..n {
@@ -69,11 +71,10 @@ impl CtePolicyHost for PgCteHost {
             for i in 0..n {
                 let idxoid = p_list_nth_oid(idxs, i);
                 let ir = pred(144, u64::from(idxoid), 0, 0)?;
-                let info = leaf(12, &[3, ir]);
-                let _ = void_op(12, &[ir]);
-                let info = info?;
-                if info[0] != 0 {
-                    let lead = info[1] as i64 as i16;
+                let index = crate::plan::host::inspect::index_relation(ir as *const _);
+                pg_leaf::index_close(ir as *mut _, 0)?;
+                if index.valid_lead {
+                    let lead = index.first_key;
                     if lead == 0 {
                         has_expr_index = true;
                         break;
@@ -87,7 +88,7 @@ impl CtePolicyHost for PgCteHost {
                 lead_attnos,
             })
         })();
-        let _ = void_op(11, &[rel]);
+        let _ = pg_leaf::table_close(rel as *mut _, 0);
         res
     }
 

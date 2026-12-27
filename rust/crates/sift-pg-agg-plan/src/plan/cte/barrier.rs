@@ -3,6 +3,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use std::collections::BTreeSet;
 
 use sift_host::SiftError;
@@ -14,7 +16,7 @@ use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 use crate::plan::bridge::pg_ast_host::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
     FD_NTEST_ARG, FD_NTEST_ISROW, FD_OP_ARGS, FD_OP_NO, FD_SAOP_ARGS, FD_SAOP_OPNO, FD_SAOP_USEOR,
-    NK_CONST, NK_RELABEL, NK_SAOP, fd_get, leaf, node_tags, p_list_free, p_list_len, p_list_nth,
+    NK_CONST, NK_RELABEL, NK_SAOP, fd_get, node_tags, p_list_free, p_list_len, p_list_nth,
     p_list_vec, p_ptrs_to_list, pred,
 };
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
@@ -44,7 +46,7 @@ impl CteBarrierHost for PgCteHost {
         let u1 = unwrap_relabel(a1);
         let t0 = pred(71, a0, 0, 0)? as u32;
         let t1 = pred(71, a1, 0, 0)? as u32;
-        let op_fl = leaf(12, &[1, u64::from(opno), u64::from(t0)])?[0];
+        let op_fl = cte_leaf::operator_flags(u64::from(opno), u64::from(t0))?;
         let u0_const = node_tags(u0).1 == NK_CONST;
         let u1_const = node_tags(u1).1 == NK_CONST;
         let u0_null = u0_const && read::const_isnull(u0) != 0;
@@ -52,12 +54,12 @@ impl CteBarrierHost for PgCteHost {
         let (mut rhs_elem_valid, mut same_elem_type, mut rhs_array_nonempty) =
             (false, false, false);
         if u1_const && !u1_null && is_sa {
-            let ci = leaf(10, &[u1, 2])?;
-            let et = ci[2] as u32;
+            let ci = pg_leaf::constant_value(u1 as *mut _, 2)?;
+            let et = ci.value as u32;
             if et != 0 {
                 rhs_elem_valid = true;
                 same_elem_type = t0 == et;
-                rhs_array_nonempty = ci[3] != 0;
+                rhs_array_nonempty = ci.finite != 0;
             }
         }
         Ok(BarrierOpInfo {

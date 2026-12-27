@@ -49,8 +49,6 @@ use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
 use crate::plan::unnest::path::sift_agg_unnest_path_doc;
 use crate::plan::unnest::path::sift_agg_unnest_path_members;
 
-use crate::plan::pb::backend::jstar_fuse::fuse::op_qual_fuse;
-
 pub fn make_null_test(arg: *mut c_void, ntt: u64) -> Result<*mut c_void, SiftError> {
     let nt = new_node(
         9,
@@ -544,12 +542,4 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         _ => return join_inputs::op_jstar_part(a),
     }
     Ok(())
-}
-
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    if op == 1023 {
-        op_jstar(a)
-    } else {
-        op_qual_fuse(a)
-    }
 }

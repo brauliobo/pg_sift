@@ -2,6 +2,7 @@
 //! in `agg_plan_join_host.c`: query-scoped batch producer registry, columnar batch
 //! init/append/slot/filter/reset/finalize/free, and puller/emitter lifecycle.
 
+use crate::plan::host::join as join_host;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -15,8 +16,8 @@ use sift_host::SiftError;
 use crate::plan::bridge::pg_common::host_free_ptr;
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::join::pg_leaf::{
-    CSiftBatchFilter, ExprCbHeader, bms_add, bms_members, jpg, jpg_in, jpg4, mcxt_delete,
-    mcxt_reset, p_u64, pc_u64, pg_call, pg_cfi, pg_node_tag, pg_var_info, u64_p, u64_pm,
+    CSiftBatchFilter, ExprCbHeader, bms_add, bms_members, mcxt_delete, mcxt_reset, p_u64, pc_u64,
+    pg_call, pg_cfi, pg_node_tag, pg_var_info, u64_p, u64_pm,
 };
 use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
 use sift_pg_agg_abi::f1_abi_ws::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -172,8 +173,8 @@ pub fn batch_register(
         pc_u64(reset),
         p_u64(ctx),
     ) {
-        let qcx = jpg4(86, estate, 0, 0, &[])?[0];
-        jpg_in(506, qcx, estate, 8, &[0])?;
+        let qcx = join_host::structs::tail::executor(estate, 0)?[0];
+        join_host::complex::tail::execute(qcx, estate, 8, &[0])?[0];
     }
     Ok(())
 }
@@ -216,12 +217,12 @@ pub fn sift_batch_unregister(estate: *mut c_void, ps: *mut c_void) {
 
 fn unwrap_passthrough(mut ps: u64) -> Result<u64, SiftError> {
     while ps != 0 {
-        let ps0 = jpg4(82, ps, 0, 0, &[])?;
+        let ps0 = join_host::structs::tail::plan_state(ps)?;
         if ((ps0[0] >> 16) & 1) == 0 {
             break;
         }
-        let ps1 = jpg4(83, ps, 0, 0, &[])?;
-        let sub = jpg4(84, ps, 0, 0, &[])?[2];
+        let ps1 = join_host::structs::tail::state_exprs(ps, 0)?;
+        let sub = join_host::structs::tail::state_children(ps)?[2];
         if ps1[1] == 0 && ps1[2] == 0 && sub != 0 {
             ps = sub;
             continue;
@@ -240,7 +241,7 @@ pub fn pipe_batch_init(b: &mut CSiftPipeBatch, cx: u64, desc: u64) -> Result<(),
     // SAFETY: `b` is a valid mutable `CSiftPipeBatch`.
     unsafe { ptr::write_bytes(b as *mut CSiftPipeBatch, 0, 1) };
     let natts = if desc != 0 {
-        (jpg4(93, desc, 0, 0, &[])?[3] >> 32) as usize
+        (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize
     } else {
         0
     };
@@ -253,51 +254,42 @@ pub fn pipe_batch_init(b: &mut CSiftPipeBatch, cx: u64, desc: u64) -> Result<(),
     // If `natts == 0` that would read out of bounds! Good catch — let's check `natts` properly in op 93!
     b.desc = p_u64(desc);
     b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as c_int;
-    b.sel = p_u64(jpg_in(
-        103,
-        cx,
-        size_of::<CSiftBatchSel>() as u64,
-        4,
-        &[64],
-    )?);
-    b.batch_cx = p_u64(jpg_in(
-        103,
-        cx,
-        u64_p(c"sift pipe batch".as_ptr()),
-        3,
-        &[0],
-    )?);
+    b.sel = p_u64(join_host::memory(cx, size_of::<CSiftBatchSel>() as u64, 4, &[64])?[0]);
+    b.batch_cx = p_u64(join_host::memory(cx, u64_p(c"sift pipe batch".as_ptr()), 3, &[0])?[0]);
     if b.ncols == 0 {
         return Ok(());
     }
-    b.valid = p_u64(jpg(
-        103,
-        cx,
-        (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64,
-        5,
-    )?);
+    b.valid = p_u64(
+        join_host::memory(
+            cx,
+            (b.ncols as usize * SIFT_VEC_WORDS * size_of::<u64>()) as u64,
+            5,
+            &[],
+        )?[0],
+    );
     for c in 0..b.ncols as usize {
-        let a = jpg4(93, desc, c as u64, 0, &[])?;
+        let a = join_host::structs::tail::attribute(desc, c as u64)?;
         let typid = a[0] as u32;
         let attlen = (a[3] & 0xffff) as u16 as i16;
         let attbyval = ((a[3] >> 16) & 1) != 0;
-        let native = typid != 0 && jpg4(124, u64::from(typid), 0, 0, &[])?[2] != 0;
+        let native = typid != 0 && join_host::ext::aggregate_class(u64::from(typid), 0)?[2] != 0;
         let vt = if !native {
             SVEC_DATUM
         } else {
-            jpg4(125, u64::from(typid), 0, 0, &[])?[0] as u32
+            join_host::ext::result_type(u64::from(typid), 0, 0)?[0] as u32
         };
-        let csz = jpg4(125, 0, u64::from(vt), 0, &[])?[1] as usize;
+        let csz = join_host::ext::result_type(0, u64::from(vt), 0)?[1] as usize;
         b.typid[c] = typid;
         b.typlen[c] = attlen;
         b.typbyval[c] = attbyval;
-        b.data[c] = p_u64(jpg_in(
-            103,
-            cx,
-            (SIFT_VEC_LEN * csz + SIFT_VEC_PAD) as u64,
-            4,
-            &[SIFT_VEC_ALIGN as u64],
-        )?);
+        b.data[c] = p_u64(
+            join_host::memory(
+                cx,
+                (SIFT_VEC_LEN * csz + SIFT_VEC_PAD) as u64,
+                4,
+                &[SIFT_VEC_ALIGN as u64],
+            )?[0],
+        );
         // SAFETY: `b.valid` has `ncols * SIFT_VEC_WORDS` entries.
         let vptr = unsafe { b.valid.add(c * SIFT_VEC_WORDS) };
         b.col[c] = CSiftVec {
@@ -332,16 +324,16 @@ pub fn batch_put_value(
         let val = if typbyval {
             d
         } else {
-            let old = jpg(103, cx, 0, 2)?;
-            let copied = jpg_in(103, d, 0, 0, &[i64::from(typlen) as u64])?;
-            jpg(103, old, 0, 2)?;
+            let old = join_host::memory(cx, 0, 2, &[])?[0];
+            let copied = join_host::memory(d, 0, 0, &[i64::from(typlen) as u64])?[0];
+            join_host::memory(old, 0, 2, &[])?[0];
             copied
         };
         // SAFETY: `data` holds `SIFT_VEC_LEN` `usize` (`Datum`) entries.
         unsafe { *data.cast::<usize>().add(idx) = val as usize };
     } else if vtype == SVEC_STRVIEW {
-        let old = jpg(103, cx, 0, 2)?;
-        let dt = jpg4(506, d, 0, 5, &[])?;
+        let old = join_host::memory(cx, 0, 2, &[])?[0];
+        let dt = join_host::complex::tail::execute(d, 0, 5, &[])?;
         let src = pc_u64::<u8>(dt[0]);
         let len = dt[1] as u32;
         let mut sv = CSiftStrView {
@@ -362,7 +354,7 @@ pub fn batch_put_value(
                 }
             }
         } else {
-            let copy = p_u64::<u8>(jpg(103, 0, u64::from(len), 5)?);
+            let copy = p_u64::<u8>(join_host::memory(0, u64::from(len), 5, &[])?[0]);
             // SAFETY: `copy` and `src` hold `len` bytes.
             unsafe {
                 ptr::copy_nonoverlapping(src, copy, len as usize);
@@ -374,9 +366,9 @@ pub fn batch_put_value(
         }
         // SAFETY: `data` holds `SIFT_VEC_LEN` `CSiftStrView` entries.
         unsafe { *data.cast::<CSiftStrView>().add(idx) = sv };
-        jpg(103, old, 0, 2)?;
+        join_host::memory(old, 0, 2, &[])?[0];
     } else {
-        jpg_in(148, u64::from(typid), u64_pm(data), 0, &[u64::from(r), d])?;
+        join_host::ext::tail::result(u64::from(typid), u64_pm(data), 0, &[u64::from(r), d])?[0];
     }
     Ok(())
 }
@@ -386,7 +378,7 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: u64) -> Result<(), S
     if usize::from(r) >= SIFT_VEC_LEN {
         return Err(SiftError::invariant("pipe batch overflow"));
     }
-    let sl = jpg4(506, slot, 1, 3, &[])?;
+    let sl = join_host::complex::tail::execute(slot, 1, 3, &[])?;
     let vals = pc_u64::<usize>(sl[0]);
     let nulls = pc_u64::<bool>(sl[1]);
     let ri = usize::from(r);
@@ -433,8 +425,7 @@ fn fill_slot_col(
     vals: *mut usize,
     nulls: *mut bool,
 ) -> Result<(), SiftError> {
-    let d = jpg4(
-        507,
+    let d = join_host::complex::tail::lookup(
         u64_p(&b.col[c]),
         u64::from(row),
         5,
@@ -449,13 +440,13 @@ fn fill_slot_col(
 }
 
 pub fn pipe_batch_slot_at(b: &CSiftPipeBatch, row: u16, slot: u64) -> Result<(), SiftError> {
-    jpg(107, slot, 0, 1)?;
-    let sl = jpg4(506, slot, 0, 3, &[])?;
+    join_host::finish_slot(slot, 0, 1, &[])?[0];
+    let sl = join_host::complex::tail::execute(slot, 0, 3, &[])?;
     let (vals, nulls) = (p_u64::<usize>(sl[0]), p_u64::<bool>(sl[1]));
     for c in 0..b.ncols.max(0) as usize {
         fill_slot_col(b, row, c, vals, nulls)?;
     }
-    jpg(102, slot, 0, 1)?;
+    join_host::slot(slot, 0, 1)?[0];
     Ok(())
 }
 
@@ -465,8 +456,8 @@ pub fn pipe_batch_slot_cols(
     cols: u64,
     slot: u64,
 ) -> Result<(), SiftError> {
-    jpg(107, slot, 0, 1)?;
-    let sl = jpg4(506, slot, 0, 3, &[])?;
+    join_host::finish_slot(slot, 0, 1, &[])?[0];
+    let sl = join_host::complex::tail::execute(slot, 0, 3, &[])?;
     let (vals, nulls) = (p_u64::<usize>(sl[0]), p_u64::<bool>(sl[1]));
     if b.ncols > 0 {
         // SAFETY: `tts_isnull` covers `b.ncols` booleans.
@@ -475,7 +466,7 @@ pub fn pipe_batch_slot_cols(
     for ci in bms_members(cols)? {
         fill_slot_col(b, row, ci as usize, vals, nulls)?;
     }
-    jpg(102, slot, 0, 1)?;
+    join_host::slot(slot, 0, 1)?[0];
     Ok(())
 }
 
@@ -498,7 +489,7 @@ pub fn cb_walk_outer_cols(ctx: *mut c_void, node: u64) -> Result<bool, SiftError
         }
         return Ok(false);
     }
-    Ok(jpg(17, node, u64_pm(c), 1)? != 0)
+    Ok(join_host::mutate(node, u64_pm(c), 1, &[])?[0] != 0)
 }
 
 pub fn batch_outer_cols(expr: u64) -> Result<u64, SiftError> {
@@ -526,24 +517,24 @@ pub fn pipe_batch_eval_filters(
     }
     // SAFETY: `b.sel` is valid.
     let sel = unsafe { &*b.sel };
-    let per_tuple = jpg(101, ecxt, 0, 2)?;
+    let per_tuple = join_host::executor_state(ecxt, 0, 2)?[0];
     for w in 0..nwords {
         let mut bits = batch_active_word(sel.all_active, sel.mask[w], w as u32, nwords as u32, n);
         while bits != 0 {
             let tz = bits.trailing_zeros();
             let r = (w as u16) * 64 + tz as u16;
             bits &= bits - 1;
-            jpg(106, ecxt, 0, 2)?;
-            let old = jpg(103, per_tuple, 0, 2)?;
+            join_host::finish_node(ecxt, 0, 2, &[])?[0];
+            let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
             pipe_batch_slot_cols(b, r, cols, slot)?;
-            jpg(106, ecxt, slot, 4)?;
+            join_host::finish_node(ecxt, slot, 4, &[])?[0];
             for f in filters.iter_mut() {
-                let d = jpg4(506, u64_pm(f.state), ecxt, 1, &[])?;
+                let d = join_host::complex::tail::execute(u64_pm(f.state), ecxt, 1, &[])?;
                 if d[1] == 0 && d[0] != 0 {
                     f.mask[w] |= 1u64 << (r & 63);
                 }
             }
-            jpg(103, old, 0, 2)?;
+            join_host::memory(old, 0, 2, &[])?[0];
         }
     }
     Ok(())
@@ -564,22 +555,24 @@ pub fn batch_puller_init(
     if !p.prod.is_null() {
         return Ok(());
     }
-    if unwrapped != 0 && ((jpg4(82, unwrapped, 0, 0, &[])?[0] >> 19) & 1) != 0 {
-        let a = jpg4(85, unwrapped, 0, 0, &[])?;
-        let qual = jpg4(83, unwrapped, 0, 0, &[])?[1];
+    if unwrapped != 0 && ((join_host::structs::tail::plan_state(unwrapped)?[0] >> 19) & 1) != 0 {
+        let a = join_host::structs::tail::append_state(unwrapped)?;
+        let qual = join_host::structs::tail::state_exprs(unwrapped, 0)?[1];
         let nplans = a[0] as usize;
         if nplans > 0 && a[1] == 0 && a[2] == 0 && qual == 0 {
             p.narms = nplans as c_int;
             p.union_arms = p_u64(a[3]);
-            p.arm_pullers = p_u64(jpg(
-                103,
-                cx,
-                (nplans * size_of::<*mut CSiftBatchPuller>()) as u64,
-                5,
-            )?);
+            p.arm_pullers = p_u64(
+                join_host::memory(
+                    cx,
+                    (nplans * size_of::<*mut CSiftBatchPuller>()) as u64,
+                    5,
+                    &[],
+                )?[0],
+            );
             for i in 0..nplans {
                 let ap: *mut CSiftBatchPuller =
-                    p_u64(jpg(103, cx, size_of::<CSiftBatchPuller>() as u64, 5)?);
+                    p_u64(join_host::memory(cx, size_of::<CSiftBatchPuller>() as u64, 5, &[])?[0]);
                 // SAFETY: `i < nplans` in both `arm_pullers` and `union_arms`.
                 let arm_ps = unsafe {
                     *p.arm_pullers.add(i) = ap;
@@ -600,7 +593,9 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
     if !p.prod.is_null() {
         // SAFETY: `p.prod` is a valid registered `CSiftBatchProducer`.
         let prod = unsafe { &*p.prod };
-        if jpg_in(145, u64_p(prod.next), u64_pm(prod.ctx), 1, &[u64_pm(out)])? != 0 {
+        if join_host::ext::tail::callback(u64_p(prod.next), u64_pm(prod.ctx), 1, &[u64_pm(out)])?[0]
+            != 0
+        {
             p.batches_direct += 1;
             return Ok(true);
         }
@@ -628,7 +623,7 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
     unsafe { sift_pipe_batch_reset(out) };
     while usize::from(out.nrows) < SIFT_VEC_LEN {
         pg_cfi(false)?;
-        let s = jpg4(506, u64_pm(p.ps), 0, 0, &[])?;
+        let s = join_host::complex::tail::execute(u64_pm(p.ps), 0, 0, &[])?;
         if s[1] != 0 {
             p.eof = true;
             break;
@@ -651,7 +646,7 @@ pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
         // SAFETY: `p.prod` is valid.
         let prod = unsafe { &*p.prod };
         if !prod.reset.is_null() {
-            jpg(151, u64_p(prod.reset), u64_pm(prod.ctx), 9)?;
+            join_host::ext::tail::explain_join(u64_p(prod.reset), u64_pm(prod.ctx), 9, &[])?[0];
         }
     }
     if !p.arm_pullers.is_null() {

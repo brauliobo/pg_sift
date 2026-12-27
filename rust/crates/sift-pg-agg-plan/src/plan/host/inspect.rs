@@ -151,9 +151,25 @@ pub(crate) struct ApRelation {
     pub(crate) size: u64,
     pub(crate) oid: u64,
 }
+#[repr(C)]
+#[derive(Debug)]
+pub(crate) struct ApIndexRelation {
+    pub(crate) oid: u32,
+    pub(crate) am: u32,
+    pub(crate) index_relid: u32,
+    pub(crate) first_key: i16,
+    pub(crate) has_index: bool,
+    pub(crate) valid_lead: bool,
+}
 unsafe extern "C" {
+    fn sift_ap_index_metadata(rel: *const c_void) -> ApIndexRelation;
     fn sift_ap_relation_info(p: *const c_void) -> ApRelation;
 }
+pub(crate) fn index_relation(rel: *const c_void) -> ApIndexRelation {
+    // SAFETY: the relation stays open while the host reads its catalog fields.
+    unsafe { sift_ap_index_metadata(rel) }
+}
+
 pub(crate) fn relation_info(p: *const c_void) -> ApRelation {
     // SAFETY: the planner supplies a live RelationData for this read.
     unsafe { sift_ap_relation_info(p) }

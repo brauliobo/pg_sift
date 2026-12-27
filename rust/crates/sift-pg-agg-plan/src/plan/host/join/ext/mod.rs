@@ -1,5 +1,3 @@
-//! External Sift C-API leaf dispatch (`op 120..=156`) for `agg::plan::host::join`
-
 pub use crate::hooks::{sift_conn_probe_batch, sift_conn_probe_begin};
 pub use crate::hooks::{sift_jrnl_changed, sift_jrnl_inserted_rows, sift_jrnl_vouches};
 use crate::plan::host::inspect;
@@ -163,9 +161,6 @@ pub use crate::plan::pb::exports::sift_agg_arm_refused_rows;
 pub use crate::plan::pb::exports::sift_agg_group_exprs_of;
 pub use crate::plan::pb::exports::sift_agg_group_spill_cost;
 pub use crate::plan::pb::exports::sift_agg_lookup_keys_guess;
-pub use crate::plan::pb::exports::sift_agg_plan_base_relids;
-pub use crate::plan::pb::exports::sift_agg_plan_fact_ok;
-pub use crate::plan::pb::exports::sift_agg_plan_query_ok;
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
 pub use crate::plan::qual::filter::sift_agg_doc_present_var;
 pub use crate::plan::qual::filter::sift_agg_guarded_qual;
@@ -249,138 +244,170 @@ pub fn tupdesc_attr(td: u64, idx: u64) -> Result<[u64; 4], SiftError> {
     ])
 }
 
-pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+macro_rules! join_call {
+    ($target:path, $sig:ident, ($a:expr, $b:expr, $get:ident), [$($index:literal),+]) => {
+        invoke::call!($target, $sig, $a, $b, $($get($index)),+)
+    };
+}
+macro_rules! bind_join {
+    ($a:expr, $b:expr, $get:ident) => {
+        macro_rules! call {
+            ($target:path, $sig:ident, $indices:tt) => {
+                join_call!($target, $sig, ($a, $b, $get), $indices)
+            };
+        }
+    };
+}
+pub(super) use {bind_join, join_call};
+pub fn planned_errors(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| inp.get(i).copied().unwrap_or(0);
-    macro_rules! join_call {
-        ($target:path, $sig:ident, $($index:literal),+) => {
-            invoke::call!($target, $sig, a, b, $(g($index)),+)
-        };
-    }
-    let value = match (op, c) {
-        (120, 0) => invoke::call!(agg_planned_qual_may_raise, bool_ptr_ptr, a, b)?,
-        (120, 1) => invoke::call!(agg_planned_expr_may_raise, bool_ptr_ptr, a, b)?,
-        (120, 2) => invoke::call!(agg_planned_rinfos_may_raise, bool_ptr_ptr, a, b)?,
-        (120, 3) => join_call!(agg_planned_expr_may_raise_after, bool_ptr_ptr_ptr, 0)?,
-        (120, 4) => join_call!(
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => invoke::call!(agg_planned_qual_may_raise, bool_ptr_ptr, a, b)?,
+        1 => invoke::call!(agg_planned_expr_may_raise, bool_ptr_ptr, a, b)?,
+        2 => invoke::call!(agg_planned_rinfos_may_raise, bool_ptr_ptr, a, b)?,
+        3 => call!(agg_planned_expr_may_raise_after, bool_ptr_ptr_ptr, [0])?,
+        4 => call!(
             agg_planned_virtual_expr_may_raise_after,
             bool_ptr_ptr_ptr,
-            0
+            [0]
         )?,
-        (120, _) => join_call!(
+        _ => call!(
             agg_planned_support_call_may_raise,
             bool_ptr_u32_ptr_u32_u32,
-            0,
-            1,
-            2
+            [0, 1, 2]
         )?,
-        (121, 0) => invoke::call!(agg_node_may_raise, bool_ptr, a)?,
-        (121, 1) => invoke::call!(agg_node_nonstrict, bool_ptr, a)?,
-        (121, 2) => invoke::call!(agg_node_null_on_null, bool_ptr, a)?,
-        (121, 3) => invoke::call!(agg_rinfos_may_raise, bool_ptr, a)?,
-        (121, 4) => invoke::call!(agg_query_has_rls, bool_ptr, a)?,
-        (121, 5) => invoke::call!(agg_rte_has_rls, bool_ptr_ptr, a, b)?,
-        (121, _) => invoke::call!(agg_rel_security_ok, bool_ptr_ptr, a, b)?,
-        (122, 0) => invoke::call!(agg_query_sorts_raise, bool_ptr, a)?,
-        (122, 1) => invoke::call!(agg_query_aggs_may_raise, bool_ptr, a)?,
-        (122, 2) => invoke::call!(agg_sort_raises, bool_ptr_ptr, a, b)?,
-        (122, 3) => invoke::call!(agg_query_expr_may_raise, bool_ptr_ptr, a, b)?,
-        (122, 4) => invoke::call!(agg_planned_query_has_outer_refs, bool_ptr, a)?,
-        (122, 5) => invoke::call!(agg_type_user_compared, bool_u32, a)?,
-        (122, 6) => join_call!(agg_btree_pair_user_proc, bool_u32_u32_u32, 0)?,
-        (122, 7) => u64::from(crate::plan::host::inlines::agg_coll_det(a)?),
-        (122, _) => u64::from(crate::plan::host::inlines::agg_refused_at(
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn node_errors(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
+    let value = match c {
+        0 => invoke::call!(agg_node_may_raise, bool_ptr, a)?,
+        1 => invoke::call!(agg_node_nonstrict, bool_ptr, a)?,
+        2 => invoke::call!(agg_node_null_on_null, bool_ptr, a)?,
+        3 => invoke::call!(agg_rinfos_may_raise, bool_ptr, a)?,
+        4 => invoke::call!(agg_query_has_rls, bool_ptr, a)?,
+        5 => invoke::call!(agg_rte_has_rls, bool_ptr_ptr, a, b)?,
+        _ => invoke::call!(agg_rel_security_ok, bool_ptr_ptr, a, b)?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn query_errors(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => invoke::call!(agg_query_sorts_raise, bool_ptr, a)?,
+        1 => invoke::call!(agg_query_aggs_may_raise, bool_ptr, a)?,
+        2 => invoke::call!(agg_sort_raises, bool_ptr_ptr, a, b)?,
+        3 => invoke::call!(agg_query_expr_may_raise, bool_ptr_ptr, a, b)?,
+        4 => invoke::call!(agg_planned_query_has_outer_refs, bool_ptr, a)?,
+        5 => invoke::call!(agg_type_user_compared, bool_u32, a)?,
+        6 => call!(agg_btree_pair_user_proc, bool_u32_u32_u32, [0])?,
+        7 => u64::from(crate::plan::host::inlines::agg_coll_det(a)?),
+        _ => u64::from(crate::plan::host::inlines::agg_refused_at(
             u2p(a),
             b,
             u2p(g(0)),
         )),
-        (123, 0) => invoke::call!(sift_agg_plain_var, ptr_ptr, a)?,
-        (123, 1) => crate::plan::host::inlines::sift_strip_relabel_const(u2p(a)) as usize as u64,
-        (123, 2) => invoke::call!(sift_agg_pgexpr_plan_ok, bool_ptr_ptr, a, b)?,
-        (123, 3) => invoke::call!(sift_agg_session_dependent, bool_ptr, a)?,
-        (123, 4) => invoke::call!(sift_agg_piped_keeps_fact, bool_ptr, a)?,
-        (123, 5) => invoke::call!(sift_agg_ext_new, ptr)?,
-        (123, 6) => invoke::call!(sift_agg_spec_pack, ptr_ptr, a)?,
-        (123, 7) => invoke::call!(sift_agg_spec_unpack, ptr_ptr_ptr, a, b)?,
-        (123, _) => invoke::call!(sift_agg_has_numeric_paths, bool_ptr, a)?,
-        (124, _) => {
-            if c == 0 {
-                return Ok([
-                    crate::plan::host::inlines::sift_agg_class(a),
-                    0,
-                    invoke::call!(sift_agg_type_native, bool_u32, a)?,
-                    0,
-                ]);
-            } else {
-                return Ok([
-                    0,
-                    invoke::call!(sift_text_bytes_equal, bool_u32, a)?,
-                    0,
-                    invoke::call!(sift_distinct_collation_ok, bool_u32, a)?,
-                ]);
-            }
-        }
-        (125, _) => {
-            return Ok([
-                if a != 0 {
-                    invoke::call!(sift_agg_result_vec_type, u32_u32, a)?
-                } else {
-                    0
-                },
-                crate::plan::host::inlines::sift_vec_cell_size(b),
-                if c != 0 {
-                    invoke::call!(sift_agg_placeholder_strip, ptr_ptr, c)?
-                } else {
-                    0
-                },
-                if c != 0 {
-                    invoke::call!(sift_agg_placeholder_below_join, bool_ptr, c)?
-                } else {
-                    0
-                },
-            ]);
-        }
-        (126, _) => {
-            return Ok([
-                if a != 0 {
-                    invoke::call!(sift_agg_gen_raises, bool_ptr, a)?
-                } else {
-                    0
-                },
-                if b != 0 {
-                    invoke::call!(sift_agg_group_order_may_raise, bool_ptr, b)?
-                } else {
-                    0
-                },
-                if c != 0 {
-                    u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(c)))
-                } else {
-                    0
-                },
-                0,
-            ]);
-        }
-        (127, _) => {
-            let ap = scalar_op(operations::join_exec, &[18])?;
-            return Ok([ap.u[0], ap.u[1], ap.u[2], ap.u[3]]);
-        }
-        (128, _) => {
-            return Ok([
-                crate::plan::host::inlines::sift_hash_budget()?,
-                crate::plan::host::inlines::sift_work_budget(),
-                if a != 0 {
-                    invoke::call!(sift_agg_star_budget, u64_int, a)?
-                } else {
-                    0
-                },
-                0,
-            ]);
-        }
-        (129, 0) => crate::plan::host::inlines::sift_vn_rewrite_tlist(u2p(a))? as usize as u64,
-        (129, 1) => crate::plan::host::inlines::sift_vn_rewrite_aggs(u2p(a))? as usize as u64,
-        (129, 2) => crate::plan::host::inlines::sift_op_strategies(a)? as usize as u64,
-        (129, 3) => crate::plan::host::inlines::sift_int_key(a, b) as u64,
-        (129, 4) => crate::plan::host::inlines::sift_int_key_datum(a, b as i64),
-        (129, _) => invoke::call!(
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn plain_var(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
+    let value = match c {
+        0 => invoke::call!(sift_agg_plain_var, ptr_ptr, a)?,
+        1 => crate::plan::host::inlines::sift_strip_relabel_const(u2p(a)) as usize as u64,
+        2 => invoke::call!(sift_agg_pgexpr_plan_ok, bool_ptr_ptr, a, b)?,
+        3 => invoke::call!(sift_agg_session_dependent, bool_ptr, a)?,
+        4 => invoke::call!(sift_agg_piped_keeps_fact, bool_ptr, a)?,
+        5 => invoke::call!(sift_agg_ext_new, ptr)?,
+        6 => invoke::call!(sift_agg_spec_pack, ptr_ptr, a)?,
+        7 => invoke::call!(sift_agg_spec_unpack, ptr_ptr_ptr, a, b)?,
+        _ => invoke::call!(sift_agg_has_numeric_paths, bool_ptr, a)?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
+    if c == 0 {
+        return Ok([
+            crate::plan::host::inlines::sift_agg_class(a),
+            0,
+            invoke::call!(sift_agg_type_native, bool_u32, a)?,
+            0,
+        ]);
+    } else {
+        return Ok([
+            0,
+            invoke::call!(sift_text_bytes_equal, bool_u32, a)?,
+            0,
+            invoke::call!(sift_distinct_collation_ok, bool_u32, a)?,
+        ]);
+    }
+}
+pub fn result_type(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
+    return Ok([
+        if a != 0 {
+            invoke::call!(sift_agg_result_vec_type, u32_u32, a)?
+        } else {
+            0
+        },
+        crate::plan::host::inlines::sift_vec_cell_size(b),
+        if c != 0 {
+            invoke::call!(sift_agg_placeholder_strip, ptr_ptr, c)?
+        } else {
+            0
+        },
+        if c != 0 {
+            invoke::call!(sift_agg_placeholder_below_join, bool_ptr, c)?
+        } else {
+            0
+        },
+    ]);
+}
+pub fn aggregate_errors(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
+    return Ok([
+        if a != 0 {
+            invoke::call!(sift_agg_gen_raises, bool_ptr, a)?
+        } else {
+            0
+        },
+        if b != 0 {
+            invoke::call!(sift_agg_group_order_may_raise, bool_ptr, b)?
+        } else {
+            0
+        },
+        if c != 0 {
+            u64::from(crate::plan::host::inlines::sift_agg_ext_piped(u2p(c)))
+        } else {
+            0
+        },
+        0,
+    ]);
+}
+pub fn catalog() -> Result<[u64; 4], SiftError> {
+    let ap = scalar_op(operations::join_exec, &[18])?;
+    return Ok([ap.u[0], ap.u[1], ap.u[2], ap.u[3]]);
+}
+pub fn budgets(a: u64) -> Result<[u64; 4], SiftError> {
+    return Ok([
+        crate::plan::host::inlines::sift_hash_budget()?,
+        crate::plan::host::inlines::sift_work_budget(),
+        if a != 0 {
+            invoke::call!(sift_agg_star_budget, u64_int, a)?
+        } else {
+            0
+        },
+        0,
+    ]);
+}
+pub fn rewrite(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    let value = match c {
+        0 => crate::plan::host::inlines::sift_vn_rewrite_tlist(u2p(a))? as usize as u64,
+        1 => crate::plan::host::inlines::sift_vn_rewrite_aggs(u2p(a))? as usize as u64,
+        2 => crate::plan::host::inlines::sift_op_strategies(a)? as usize as u64,
+        3 => crate::plan::host::inlines::sift_int_key(a, b) as u64,
+        4 => crate::plan::host::inlines::sift_int_key_datum(a, b as i64),
+        _ => invoke::call!(
             sift_agg_star_dim_bytes,
             f64_u32_u32_ptr_int_f64_f64_f64_u64,
             a,
@@ -392,48 +419,62 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
             g(4),
             g(5)
         )?,
-        (130, 0) => invoke::call!(sift_agg_rel_owned, bool_u32_bool, a, b)?,
-        (130, 1) => invoke::call!(sift_agg_index_owned, bool_ptr, a)?,
-        (130, 2) => u64::from(crate::plan::host::inlines::sift_agg_rte_stored(u2p(a))),
-        (130, 3) => invoke::call!(sift_agg_rel_scannable, bool_u32, a)?,
-        (130, 4) => invoke::call!(sift_agg_rel_ordered, bool_u32_bool, a, b)?,
-        (130, 5) => join_call!(sift_agg_rel_sorted_by, bool_u32_bool_ptr_int, 0, 1)?,
-        (130, 6) => join_call!(sift_agg_rel_unique_on, bool_ptr_u32_ptr, 0)?,
-        (130, _) => invoke::call!(sift_agg_cte_root, ptr_ptr_ptr, a, b)?,
-        (131, _) => {
-            return Ok([
-                invoke::call!(sift_agg_att_not_null, bool_u32_int, a, b)?,
-                u64::from(crate::plan::host::inlines::sift_att_notnull_validated(
-                    a, b as i64,
-                )?),
-                0,
-                0,
-            ]);
-        }
-        (132, 0) => join_call!(
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn relation_checks(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => invoke::call!(sift_agg_rel_owned, bool_u32_bool, a, b)?,
+        1 => invoke::call!(sift_agg_index_owned, bool_ptr, a)?,
+        2 => u64::from(crate::plan::host::inlines::sift_agg_rte_stored(u2p(a))),
+        3 => invoke::call!(sift_agg_rel_scannable, bool_u32, a)?,
+        4 => invoke::call!(sift_agg_rel_ordered, bool_u32_bool, a, b)?,
+        5 => call!(sift_agg_rel_sorted_by, bool_u32_bool_ptr_int, [0, 1])?,
+        6 => call!(sift_agg_rel_unique_on, bool_ptr_u32_ptr, [0])?,
+        _ => invoke::call!(sift_agg_cte_root, ptr_ptr_ptr, a, b)?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn attribute_nulls(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    return Ok([
+        invoke::call!(sift_agg_att_not_null, bool_u32_int, a, b)?,
+        u64::from(crate::plan::host::inlines::sift_att_notnull_validated(
+            a, b as i64,
+        )?),
+        0,
+        0,
+    ]);
+}
+pub fn join_rules(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => call!(
             sift_agg_lookups_guess,
             f64_ptr_ptr_ptr_ptr_int_f64,
-            0,
-            1,
-            2,
-            3
+            [0, 1, 2, 3]
         )?,
-        (132, 1) => join_call!(sift_agg_lookup_keys_guess, f64_ptr_ptr_i16_ptr, 0, 1)?,
-        (132, 2) => join_call!(sift_agg_key_skew, f64_ptr_ptr_i16, 0)?,
-        (132, 3) => join_call!(sift_agg_dim_cost, f64_ptr_ptr_ptr, 0)?,
-        (132, _) => join_call!(sift_agg_read_cost, f64_ptr_ptr_ptr, 0)?,
-        (133, 0) => join_call!(sift_agg_dim_join_paths, ptr_ptr_ptr_ptr_ptr_bool, 0, 1, 2)?,
-        (133, 1) => join_call!(
+        1 => call!(sift_agg_lookup_keys_guess, f64_ptr_ptr_i16_ptr, [0, 1])?,
+        2 => call!(sift_agg_key_skew, f64_ptr_ptr_i16, [0])?,
+        3 => call!(sift_agg_dim_cost, f64_ptr_ptr_ptr, [0])?,
+        _ => call!(sift_agg_read_cost, f64_ptr_ptr_ptr, [0])?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn dimension_paths(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => call!(sift_agg_dim_join_paths, ptr_ptr_ptr_ptr_ptr_bool, [0, 1, 2])?,
+        1 => call!(
             sift_agg_dim_path,
             ptr_ptr_ptr_ptr_u32_int_ptr_ptr,
-            0,
-            1,
-            2,
-            3,
-            4
+            [0, 1, 2, 3, 4]
         )?,
-        (133, 2) => join_call!(sift_agg_dim_project_pexprs, ptr_ptr_int_ptr_ptr, 0, 1)?,
-        (133, 3) => invoke::call!(
+        2 => call!(sift_agg_dim_project_pexprs, ptr_ptr_int_ptr_ptr, [0, 1])?,
+        3 => invoke::call!(
             sift_agg_lateral_join_dim,
             bool_ptr_ptr_ptr_ptr_u32_ptr_int,
             a,
@@ -444,50 +485,76 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
             g(1),
             g(2)
         )?,
-        (133, _) => invoke::call!(sift_agg_is_lateral_arm_case, bool_ptr_ptr, a, b)?,
-        (134, 0) => invoke::call!(sift_agg_quals_in_order, ptr_ptr_ptr, a, b)?,
-        (134, 1) => join_call!(sift_agg_quals_sel, f64_ptr_ptr_int, 0)?,
-        (134, 2) => join_call!(sift_agg_guarded_qual, ptr_ptr_ptr_ptr, 0)?,
-        (134, 3) => invoke::call!(sift_agg_strip_safe_json_casts, ptr_ptr_ptr, a, b)?,
-        (134, 4) => invoke::call!(sift_agg_group_exprs_of, ptr_ptr, a)?,
-        (134, 5) => invoke::call!(sift_agg_reads_other_score, bool_ptr_u32, a, b)?,
-        (134, 6) => invoke::call!(sift_agg_two_dead_left_dim, int_ptr, a)?,
-        (134, 7) => invoke::call!(sift_agg_json_cast_order_ok, bool_ptr, a)?,
-        (134, _) => join_call!(
+        _ => invoke::call!(sift_agg_is_lateral_arm_case, bool_ptr_ptr, a, b)?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn ordered_quals(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => invoke::call!(sift_agg_quals_in_order, ptr_ptr_ptr, a, b)?,
+        1 => call!(sift_agg_quals_sel, f64_ptr_ptr_int, [0])?,
+        2 => call!(sift_agg_guarded_qual, ptr_ptr_ptr_ptr, [0])?,
+        3 => invoke::call!(sift_agg_strip_safe_json_casts, ptr_ptr_ptr, a, b)?,
+        4 => invoke::call!(sift_agg_group_exprs_of, ptr_ptr, a)?,
+        5 => invoke::call!(sift_agg_reads_other_score, bool_ptr_u32, a, b)?,
+        6 => invoke::call!(sift_agg_two_dead_left_dim, int_ptr, a)?,
+        7 => invoke::call!(sift_agg_json_cast_order_ok, bool_ptr, a)?,
+        _ => call!(
             sift_agg_jsonb_expr_typeof_checked,
             bool_ptr_ptr_u32_ptr_ptr,
-            0,
-            1,
-            2
+            [0, 1, 2]
         )?,
-        (135, 0) => join_call!(sift_agg_exists_join_clause, bool_ptr_ptr_ptr, 0)?,
-        (135, 1) => join_call!(sift_agg_exists_test_subplan, ptr_ptr_ptr_ptr, 0)?,
-        (135, 2) => join_call!(sift_agg_exists_join, bool_ptr_ptr_ptr, 0)?,
-        (135, 3) => join_call!(sift_agg_exists_test_dim, bool_ptr_ptr_ptr, 0)?,
-        (135, 4) => invoke::call!(sift_agg_exists_subplan, ptr_ptr, a)?,
-        (135, 5) => join_call!(sift_agg_exists_split, bool_ptr_ptr_ptr, 0)?,
-        (135, 6) => invoke::call!(sift_agg_exists_split_else, ptr_ptr, a)?,
-        (135, 7) => invoke::call!(sift_agg_exists_main_unique, bool_ptr_ptr, a, b)?,
-        (135, 8) => invoke::call!(sift_agg_exists_test_dim_of, ptr_ptr_ptr, a, b)?,
-        (135, _) => join_call!(sift_agg_exists_in_stmt, bool_ptr_ptr_ptr, 0)?,
-        (136, 0) => join_call!(sift_agg_unnest_rte_joined, bool_ptr_ptr_ptr_ptr, 0, 1)?,
-        (136, 1) => join_call!(sift_agg_series_rte, bool_ptr_ptr_ptr_ptr, 0, 1)?,
-        (136, 2) => invoke::call!(sift_agg_series_quals, bool_ptr, a)?,
-        (136, 3) => invoke::call!(sift_agg_series_cost, f64_f64, a)?,
-        (136, 4) => invoke::call!(sift_agg_unnest_pairs_cost, f64_ptr_ptr, a, b)?,
-        (136, 5) => join_call!(sift_agg_series_seed, bool_ptr_ptr_ptr_bool, 0, 1)?,
-        (136, 6) => join_call!(sift_agg_unnest_seed, bool_ptr_ptr_ptr_bool, 0, 1)?,
-        (136, 7) => join_call!(sift_agg_unnest_tests_seed, bool_ptr_ptr_ptr, 0)?,
-        (136, _) => invoke::call!(sift_agg_unnest_seed_test_dims, bool_ptr_ptr, a, b)?,
-        (137, 0) => invoke::call!(sift_agg_unnest_ready, bool_ptr, a)?,
-        (137, 1) => invoke::call!(sift_agg_unnest_test_ri, bool_ptr_ptr, a, b)?,
-        (137, 2) => invoke::call!(sift_agg_unnest_tests_exact_safe, bool_ptr, a)?,
-        (137, 3) => invoke::call!(sift_agg_unnest_where_order_unsafe, bool_ptr_ptr, a, b)?,
-        (137, 4) => invoke::call!(sift_agg_test_dim_keys_exact_safe, bool_ptr, a)?,
-        (137, 5) => join_call!(sift_agg_unnest_split_flag, int_ptr_ptr_ptr, 0)?,
-        (137, 6) => join_call!(sift_agg_unnest_column, bool_ptr_ptr_ptr, 0)?,
-        (137, 7) => join_call!(sift_agg_unnest_test_elem_col, bool_ptr_int_ptr_ptr, 0, 1)?,
-        (137, _) => invoke::call!(
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn exists(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => call!(sift_agg_exists_join_clause, bool_ptr_ptr_ptr, [0])?,
+        1 => call!(sift_agg_exists_test_subplan, ptr_ptr_ptr_ptr, [0])?,
+        2 => call!(sift_agg_exists_join, bool_ptr_ptr_ptr, [0])?,
+        3 => call!(sift_agg_exists_test_dim, bool_ptr_ptr_ptr, [0])?,
+        4 => invoke::call!(sift_agg_exists_subplan, ptr_ptr, a)?,
+        5 => call!(sift_agg_exists_split, bool_ptr_ptr_ptr, [0])?,
+        6 => invoke::call!(sift_agg_exists_split_else, ptr_ptr, a)?,
+        7 => invoke::call!(sift_agg_exists_main_unique, bool_ptr_ptr, a, b)?,
+        8 => invoke::call!(sift_agg_exists_test_dim_of, ptr_ptr_ptr, a, b)?,
+        _ => call!(sift_agg_exists_in_stmt, bool_ptr_ptr_ptr, [0])?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn unnest(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => call!(sift_agg_unnest_rte_joined, bool_ptr_ptr_ptr_ptr, [0, 1])?,
+        1 => call!(sift_agg_series_rte, bool_ptr_ptr_ptr_ptr, [0, 1])?,
+        2 => invoke::call!(sift_agg_series_quals, bool_ptr, a)?,
+        3 => invoke::call!(sift_agg_series_cost, f64_f64, a)?,
+        4 => invoke::call!(sift_agg_unnest_pairs_cost, f64_ptr_ptr, a, b)?,
+        5 => call!(sift_agg_series_seed, bool_ptr_ptr_ptr_bool, [0, 1])?,
+        6 => call!(sift_agg_unnest_seed, bool_ptr_ptr_ptr_bool, [0, 1])?,
+        7 => call!(sift_agg_unnest_tests_seed, bool_ptr_ptr_ptr, [0])?,
+        _ => invoke::call!(sift_agg_unnest_seed_test_dims, bool_ptr_ptr, a, b)?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn unnest_tests(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => invoke::call!(sift_agg_unnest_ready, bool_ptr, a)?,
+        1 => invoke::call!(sift_agg_unnest_test_ri, bool_ptr_ptr, a, b)?,
+        2 => invoke::call!(sift_agg_unnest_tests_exact_safe, bool_ptr, a)?,
+        3 => invoke::call!(sift_agg_unnest_where_order_unsafe, bool_ptr_ptr, a, b)?,
+        4 => invoke::call!(sift_agg_test_dim_keys_exact_safe, bool_ptr, a)?,
+        5 => call!(sift_agg_unnest_split_flag, int_ptr_ptr_ptr, [0])?,
+        6 => call!(sift_agg_unnest_column, bool_ptr_ptr_ptr, [0])?,
+        7 => call!(sift_agg_unnest_test_elem_col, bool_ptr_int_ptr_ptr, [0, 1])?,
+        _ => invoke::call!(
             sift_agg_unnest_test_info,
             bool_ptr_int_bool_ptr_ptr_ptr_ptr_ptr,
             a,
@@ -499,10 +566,17 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
             0,
             0
         )?,
-        (138, 0) => join_call!(sift_agg_plan_read_column, bool_ptr_ptr_bool_ptr, 0, 1)?,
-        (138, 1) => join_call!(sift_agg_plan_doc_column, bool_ptr_ptr_ptr, 0)?,
-        (138, 2) => join_call!(sift_agg_star_column, bool_ptr_ptr_ptr, 0)?,
-        (138, 3) => invoke::call!(
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn read_column(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => call!(sift_agg_plan_read_column, bool_ptr_ptr_bool_ptr, [0, 1])?,
+        1 => call!(sift_agg_plan_doc_column, bool_ptr_ptr_ptr, [0])?,
+        2 => call!(sift_agg_star_column, bool_ptr_ptr_ptr, [0])?,
+        3 => invoke::call!(
             sift_agg_pg_derived_col,
             bool_ptr_ptr_bool_ptr,
             a,
@@ -510,38 +584,64 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
             0,
             g(0)
         )?,
-        (138, 4) => invoke::call!(sift_agg_read_of, bool_ptr_ptr_bool_ptr, a, b, 0, g(0))?,
-        (138, 5) => invoke::call!(sift_agg_each_value_read, bool_ptr_ptr, a, b)?,
-        (138, 6) => invoke::call!(sift_agg_plan_unnest_keys, bool_ptr, a)?,
-        (138, _) => invoke::call!(sift_agg_plan_json_vars, ptr_ptr_ptr_bool, a, b, 0)?,
-        (139, 0) => invoke::call!(sift_agg_plan_base_relids, ptr_ptr_ptr, a, b)?,
-        (139, 1) => invoke::call!(sift_agg_plan_fact_ok, bool_ptr_ptr, a, b)?,
-        (139, 2) => invoke::call!(sift_agg_partitioned_rel_ok, bool_ptr_ptr, a, b)?,
-        (139, 3) => invoke::call!(sift_agg_plan_query_ok, bool_ptr_ptr, a, b)?,
-        (139, 4) => join_call!(sift_agg_compile_on, bool_ptr_ptr_ptr, 0)?,
-        (139, 5) => invoke::call!(sift_agg_rows_compile, bool_ptr_u32, a, b)?,
-        (139, 6) => join_call!(
+        4 => invoke::call!(sift_agg_read_of, bool_ptr_ptr_bool_ptr, a, b, 0, g(0))?,
+        5 => invoke::call!(sift_agg_each_value_read, bool_ptr_ptr, a, b)?,
+        6 => invoke::call!(sift_agg_plan_unnest_keys, bool_ptr, a)?,
+        _ => invoke::call!(sift_agg_plan_json_vars, ptr_ptr_ptr_bool, a, b, 0)?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn plan_inputs(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => p2u(crate::plan::pb::core_bridge::plan_base_relids_rs(
+            u2p(a),
+            u2p(b),
+        )?),
+        1 => u64::from(crate::plan::pb::core_bridge::plan_fact_ok_rs(
+            u2p(a),
+            u2p(b),
+        )?),
+        2 => invoke::call!(sift_agg_partitioned_rel_ok, bool_ptr_ptr, a, b)?,
+        3 => u64::from(crate::plan::pb::core_bridge::plan_query_ok_rs(
+            u2p(a),
+            u2p(b),
+        )?),
+        4 => call!(sift_agg_compile_on, bool_ptr_ptr_ptr, [0])?,
+        5 => invoke::call!(sift_agg_rows_compile, bool_ptr_u32, a, b)?,
+        6 => call!(
             sift_agg_compile_fact,
             bool_ptr_ptr_ptr_ptr_ptr_ptr_ptr,
-            0,
-            1,
-            2,
-            3,
-            4
+            [0, 1, 2, 3, 4]
         )?,
-        (139, _) => invoke::call!(sift_agg_aggs_row_cost, f64_ptr_ptr, a, b)?,
-        (140, 0) => invoke::call!(sift_cte_series_nonempty, bool_ptr_ptr, a, 0)?,
-        (140, 1) => invoke::call!(sift_cte_func_series_nonempty, bool_ptr, a)?,
-        (140, _) => join_call!(sift_agg_plan_scan_quals, bool_ptr_ptr_ptr, 0)?,
-        (141, 0) => {
+        _ => invoke::call!(sift_agg_aggs_row_cost, f64_ptr_ptr, a, b)?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn series(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => invoke::call!(sift_cte_series_nonempty, bool_ptr_ptr, a, 0)?,
+        1 => invoke::call!(sift_cte_func_series_nonempty, bool_ptr, a)?,
+        _ => call!(sift_agg_plan_scan_quals, bool_ptr_ptr_ptr, [0])?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn group(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => {
             if g(0) != 0 {
-                join_call!(sift_agg_group_new_within, ptr_ptr_ptr_ptr_u64, 1, 2)?
+                call!(sift_agg_group_new_within, ptr_ptr_ptr_ptr_u64, [1, 2])?
             } else {
-                join_call!(sift_agg_group_new, ptr_ptr_ptr_ptr, 1)?
+                call!(sift_agg_group_new, ptr_ptr_ptr_ptr, [1])?
             }
         }
-        (141, 1) => join_call!(sift_agg_group_next, bool_ptr_ptr_ptr, 0)?,
-        (141, 2) => {
+        1 => call!(sift_agg_group_next, bool_ptr_ptr_ptr, [0])?,
+        2 => {
             let cb = join_cb(6)?;
             invoke::call!(
                 sift_agg_order_run,
@@ -554,21 +654,28 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
                 g(1)
             )?
         }
-        (141, 3) => invoke::call!(sift_agg_order_next, bool_ptr_ptr, a, b)?,
-        (141, 4) => invoke::call!(sift_agg_rel_open, ptr_ptr_ptr_ptr_bool, a, b, 0, g(0))?,
-        (141, 5) => {
+        3 => invoke::call!(sift_agg_order_next, bool_ptr_ptr, a, b)?,
+        4 => invoke::call!(sift_agg_rel_open, ptr_ptr_ptr_ptr_bool, a, b, 0, g(0))?,
+        5 => {
             if g(0) == 0 {
                 invoke::call!(sift_agg_input_add_var, int_ptr_ptr, a, b)?
             } else {
                 invoke::call!(sift_agg_input_add_value, int_ptr_ptr, a, b)?
             }
         }
-        (141, _) => {
+        _ => {
             let mut ap = SiftApArgs::default();
             host_op!(ap, join_exec, u = [14], p = [u2p(a), u2p(b)])?;
             ap.u[0]
         }
-        (142, 0) => {
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn parallel_join(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => {
             let mut ap = SiftApArgs::default();
             ap.u[0] = 10;
             ap.u[1] = b;
@@ -579,22 +686,25 @@ pub fn jpg_ext(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4],
             operations::join_exec(&mut ap)?;
             p2u(ap.p[0])
         }
-        (142, 1) => join_call!(sift_gjoin_create, ptr_ptr_u32_u64_u64, 0, 1)?,
-        (142, 2) => invoke::call!(sift_gjoin_probe_next, bool_ptr_ptr, a, b)?,
-        (142, 3) => invoke::call!(sift_gjoin_next, bool_ptr_ptr, a, b)?,
-        (142, _) => invoke::call!(sift_gjoin_stats, ptr_ptr, a)?,
-        (143, 0) => invoke::call!(sift_jpar_worker_work_mem, u64_ptr, a)?,
-        (143, 1) => join_call!(
+        1 => call!(sift_gjoin_create, ptr_ptr_u32_u64_u64, [0, 1])?,
+        2 => invoke::call!(sift_gjoin_probe_next, bool_ptr_ptr, a, b)?,
+        3 => invoke::call!(sift_gjoin_next, bool_ptr_ptr, a, b)?,
+        _ => invoke::call!(sift_gjoin_stats, ptr_ptr, a)?,
+    };
+    Ok([value, 0, 0, 0])
+}
+pub fn worker(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+    let g = |i: usize| inp.get(i).copied().unwrap_or(0);
+    bind_join!(a, b, g);
+    let value = match c {
+        0 => invoke::call!(sift_jpar_worker_work_mem, u64_ptr, a)?,
+        1 => call!(
             sift_jpar_buf_append,
             bool_ptr_ptr_u32_bool_ptr_u32,
-            0,
-            1,
-            2,
-            3
+            [0, 1, 2, 3]
         )?,
-        (143, 2) => invoke::call!(sift_jpar_dsm_estimate, u64_u64_int, a, b)?,
-        (143, _) => invoke::call!(sift_jpar_worker_attach, ptr_ptr, a)?,
-        _ => return tail::jpg_ext_part(op, a, b, c, inp),
+        2 => invoke::call!(sift_jpar_dsm_estimate, u64_u64_int, a, b)?,
+        _ => invoke::call!(sift_jpar_worker_attach, ptr_ptr, a)?,
     };
     Ok([value, 0, 0, 0])
 }

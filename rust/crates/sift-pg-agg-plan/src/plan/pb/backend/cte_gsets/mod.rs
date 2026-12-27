@@ -91,8 +91,6 @@ pub struct AdviceCtx {
     valid: bool,
 }
 
-use crate::plan::pb::backend::cte_gsets::gsets::op_gsets;
-
 pub unsafe extern "C" fn advice_qual_mut(
     n: *mut c_void,
     ctx: *mut c_void,
@@ -527,10 +525,6 @@ pub fn op_cte(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         _ => return cte_dependencies::op_cte_part(a),
     }
     Ok(())
-}
-
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    if op == 1021 { op_cte(a) } else { op_gsets(a) }
 }
 
 const QUERY_SHAPE_FIELDS: [u16; 7] = [

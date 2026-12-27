@@ -1,5 +1,3 @@
-//! Struct-read / path-subpath ops (`30..=98`) for `agg::plan::host::join`.
-
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
@@ -70,402 +68,432 @@ pub fn jpg_plan_tag_code(plan_tag: u8) -> u64 {
     }
 }
 
-pub fn jpg_structs(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
+pub fn expression_type(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let ap = crate::plan::host::pg_leaf::expression_info(p)?;
+    Ok([ap.ty, ap.typmod as u64, ap.collation, 0])
+}
+pub fn variable(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    read_fields!(
+        p,
+        vno = FD_VAR_VARNO,
+        att = FD_VAR_VARATTNO,
+        ty = FD_VAR_VARTYPE,
+        lvl = FD_VAR_VARLEVELSUP,
+        tm = FD_VAR_VARTYPMOD,
+        co = FD_VAR_VARCOLLID,
+        nr = FD_VAR_VARNULLINGRELS
+    );
+    Ok([
+        (vno & 0xFFFF_FFFF) | ((att & 0xFFFF_FFFF) << 32),
+        ty | (lvl << 32),
+        (tm & 0xFFFF_FFFF) | (co << 32),
+        u64::from(nr != 0),
+    ])
+}
+pub fn constant(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    read_fields!(
+        p,
+        ty = FD_CONST_CONSTTYPE,
+        nl = FD_CONST_CONSTISNULL,
+        val = FD_CONST_CONSTVALUE
+    );
+    Ok([
+        ty | (u64::from(nl != 0) << 32),
+        val,
+        if nl != 0 {
+            0
+        } else {
+            datum_i64_leaf(ty as u32, val) as u64
+        },
+        0,
+    ])
+}
+pub fn operator(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    read_fields!(
+        p,
+        on = FD_OPEXPR_OPNO,
+        ic = FD_OPEXPR_INPUTCOLLID,
+        args = FD_OPEXPR_ARGS
+    );
+    let len = list_length(u2p(args));
+    let a0 = if len >= 1 { list_ptr(u2p(args), 0) } else { 0 };
+    let a1 = if len >= 2 { list_ptr(u2p(args), 1) } else { 0 };
+    Ok([on, (len & 0xFFFF_FFFF) | (ic << 32), a0, a1])
+}
+pub fn function(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    read_fields!(
+        p,
+        fid = FD_FUNCEXPR_FUNCID,
+        va = FD_FUNCEXPR_FUNCVARIADIC,
+        args = FD_FUNCEXPR_ARGS
+    );
+    let len = list_length(u2p(args));
+    let a0 = if args != 0 { list_ptr(u2p(args), 0) } else { 0 };
+    Ok([fid | (u64::from(va != 0) << 32), len, args, a0])
+}
+pub fn parameter(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [pk, pid, pty, pco] = if a != 0 {
+        fd_batch(
+            p,
+            [
+                FD_PARAM_PARAMKIND,
+                FD_PARAM_PARAMID,
+                FD_PARAM_PARAMTYPE,
+                FD_PARAM_PARAMCOLLID,
+            ],
+        )
+    } else {
+        [0; 4]
+    };
+    let [narg, nir] = if b != 0 {
+        fd_batch(u2p(b), [FD_NULLTEST_ARG, FD_NULLTEST_ARGISROW])
+    } else {
+        [0; 2]
+    };
+    Ok([
+        if a != 0 {
+            pk | ((pid & 0xFFFF_FFFF) << 32)
+        } else {
+            0
+        },
+        if a != 0 { pty | (pco << 32) } else { 0 },
+        narg,
+        nir,
+    ])
+}
+pub fn case_expr(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    read_fields!(
+        p,
+        args = FD_CASEEXPR_ARGS,
+        arg = FD_CASEEXPR_ARG,
+        def = FD_CASEEXPR_DEFRESULT,
+        ct = FD_CASEEXPR_CASETYPE,
+        cc = FD_CASEEXPR_CASECOLLID
+    );
+    Ok([args, arg, def, ct | (cc << 32)])
+}
+pub fn case_when(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [ce, cr] = if a != 0 {
+        fd_batch(p, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT])
+    } else {
+        [0; 2]
+    };
+    let [rl, rr] = if b != 0 {
+        fd_batch(u2p(b), [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS])
+    } else {
+        [0; 2]
+    };
+    Ok([ce, cr, rl, rr])
+}
+pub fn placeholder(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [ex, lvl] = fd_batch(p, [FD_PLACEHOLDERVAR_PHEXPR, FD_PLACEHOLDERVAR_PHLEVELSUP]);
+    let ev = if b != 0 {
+        let ap = pg_leaf::placeholder_eval(u2p(b), p)?;
+        p2u(ap)
+    } else {
+        0
+    };
+    Ok([ex, lvl, ev, 0])
+}
+pub fn operator_info(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let ap = pg_leaf::operator_info(a)?;
+    let (oc, cm, st) = (ap.function, ap.commutator, ap.strict);
+    let in_opf = if b != 0 {
+        let ap = pg_leaf::in_family(a, b)?;
+        ap
+    } else {
+        0
+    };
+    Ok([oc, cm, st, in_opf])
+}
+pub fn target(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(
+        p,
+        [
+            FD_TARGETENTRY_EXPR,
+            FD_TARGETENTRY_RESNO,
+            FD_TARGETENTRY_RESJUNK,
+            FD_TARGETENTRY_RESSORTGROUPREF,
+        ],
+    ))
+}
+pub fn sort_group(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let ap = pg_leaf::sort_expression(p, u2p(b))?;
+    let ex = p2u(ap);
+    let ap = pg_leaf::sort_tle(p, u2p(b))?;
+    let tle = p2u(ap);
+    let [so, rf] = fd_batch(
+        p,
+        [
+            FD_SORTGROUPCLAUSE_SORTOP,
+            FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
+        ],
+    );
+    Ok([ex, tle, so, rf])
+}
+pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [cmd, ha, hw, hs, hsl, hm, hdo, rm] = fd_batch(p, JOIN_QUERY_FLAGS_FIELDS);
+    let [lopt, rt, tl, jt] = fd_batch(p, JOIN_QUERY_CLAUSES_FIELDS);
+    Ok([
+        cmd | (u64::from(ha != 0) << 8)
+            | (u64::from(hw != 0) << 9)
+            | (u64::from(hs != 0) << 10)
+            | (u64::from(hsl != 0) << 11)
+            | (u64::from(hm != 0) << 12)
+            | (u64::from(hdo != 0) << 13)
+            | (u64::from(rm != 0) << 14)
+            | (lopt << 16),
+        rt,
+        tl,
+        jt,
+    ])
+}
+pub fn query_clauses(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(
+        p,
+        [
+            FD_QUERY_SORTCLAUSE,
+            FD_QUERY_GROUPCLAUSE,
+            FD_QUERY_DISTINCTCLAUSE,
+            FD_QUERY_GROUPINGSETS,
+        ],
+    ))
+}
+pub fn query_limits(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(
+        p,
+        [
+            FD_QUERY_HAVINGQUAL,
+            FD_QUERY_LIMITCOUNT,
+            FD_QUERY_LIMITOFFSET,
+            FD_QUERY_SETOPERATIONS,
+        ],
+    ))
+}
+pub fn query_tree(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [ct, jt] = fd_batch(p, [FD_QUERY_CTELIST, FD_QUERY_JOINTREE]);
+    let [fl, ql] = if jt != 0 {
+        fd_batch(u2p(jt), [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS])
+    } else {
+        [0; 2]
+    };
+    Ok([ct, fl, ql, 0])
+}
+pub fn set_operation(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    read_fields!(
+        p,
+        sop = FD_SETOPERATIONSTMT_OP,
+        all = FD_SETOPERATIONSTMT_ALL,
+        l = FD_SETOPERATIONSTMT_LARG,
+        r = FD_SETOPERATIONSTMT_RARG
+    );
+    Ok([u64::from(sop == 1 && all != 0), l, r, 0])
+}
+pub fn cte(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [cq, cn] = fd_batch(p, [FD_COMMONTABLEEXPR_CTEQUERY, FD_COMMONTABLEEXPR_CTENAME]);
+    let eq = if b != 0 && cn != 0 {
+        // SAFETY: both `cn` and `b` are valid NUL-terminated C strings.
+        unsafe {
+            CStr::from_ptr(u2p(cn).cast::<c_char>()) == CStr::from_ptr(u2p(b).cast::<c_char>())
+        }
+    } else {
+        false
+    };
+    Ok([cq, u64::from(eq), 0, 0])
+}
+pub fn restriction(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [cl, cj, hj, mop, ipd, pc, icl, cr] = fd_batch(p, JOIN_RESTRICTION_FIELDS);
+    let rr = fd_get(p, FD_RESTRICTINFO_REQUIRED_RELIDS);
+    let rpd = if b != 0 {
+        let ap = pg_leaf::pushed_down(p, u2p(b))?;
+        ap
+    } else {
+        0
+    };
+    Ok([
+        cl,
+        u64::from(cj != 0)
+            | (u64::from(hj != 0 || mop != 0) << 1)
+            | (u64::from(ipd != 0) << 2)
+            | (u64::from(pc != 0) << 3)
+            | (u64::from(icl != 0) << 4)
+            | (u64::from(rpd != 0) << 5),
+        cr,
+        rr,
+    ])
+}
+pub fn restriction_relids(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    read_fields!(
+        p,
+        or = FD_RESTRICTINFO_OUTER_RELIDS,
+        lr = FD_RESTRICTINFO_LEFT_RELIDS,
+        rr = FD_RESTRICTINFO_RIGHT_RELIDS
+    );
+    let o3 = fd_get(
+        p,
+        if b == 1 {
+            FD_RESTRICTINFO_HASHJOINOPERATOR
+        } else if b == 2 {
+            FD_RESTRICTINFO_MERGEOPFAMILIES
+        } else {
+            FD_RESTRICTINFO_PARENT_EC
+        },
+    );
+    Ok([or, lr, rr, o3])
+}
+pub fn equivalence(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [hc, hv, bk, co, ms, opf, src] = fd_batch(p, EQUIVALENCE_FIELDS);
+    Ok([
+        u64::from(hc != 0) | (u64::from(hv != 0) << 1) | (u64::from(bk != 0) << 2) | (co << 32),
+        ms,
+        opf,
+        src,
+    ])
+}
+pub fn member(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [ex, ic] = fd_batch(
+        p,
+        [
+            FD_EQUIVALENCEMEMBER_EM_EXPR,
+            FD_EQUIVALENCEMEMBER_EM_IS_CHILD,
+        ],
+    );
+    Ok([ex, ic, 0, 0])
+}
+pub fn planner(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    read_fields!(
+        p,
+        pr = FD_PLANNERINFO_PARSE,
+        par = FD_PLANNERINFO_PARENT_ROOT,
+        sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
+        hl = FD_PLANNERINFO_HASLATERALRTES,
+        hpc = FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS,
+        qsl = FD_PLANNERINFO_QUAL_SECURITY_LEVEL
+    );
+    Ok([
+        pr,
+        par,
+        sz,
+        u64::from(hl != 0) | (u64::from(hpc != 0) << 1) | (u64::from(qsl > 0) << 2),
+    ])
+}
+pub fn planner_relids(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(
+        p,
+        [
+            FD_PLANNERINFO_ALL_BASERELS,
+            FD_PLANNERINFO_OUTER_JOIN_RELS,
+            FD_PLANNERINFO_JOIN_INFO_LIST,
+            FD_PLANNERINFO_EQ_CLASSES,
+        ],
+    ))
+}
+pub fn planner_costs(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(
+        p,
+        [
+            FD_PLANNERINFO_TUPLE_FRACTION,
+            FD_PLANNERINFO_PLACEHOLDER_LIST,
+            FD_PLANNERINFO_PLANNER_CXT,
+            FD_PLANNERINFO_GLOB,
+        ],
+    ))
+}
+pub fn planner_keys(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(p, PLANNER_KEYS_FIELDS))
+}
+pub fn planner_params(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(p, PLANNER_PARAMS_FIELDS))
+}
+pub fn planner_relation(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
     let mut out = [0u64; 4];
-    match op {
-        30 => {
-            let ap = crate::plan::host::pg_leaf::expression_info(p)?;
-            out = [ap.ty, ap.typmod as u64, ap.collation, 0];
-        }
-        31 => {
-            read_fields!(
-                p,
-                vno = FD_VAR_VARNO,
-                att = FD_VAR_VARATTNO,
-                ty = FD_VAR_VARTYPE,
-                lvl = FD_VAR_VARLEVELSUP,
-                tm = FD_VAR_VARTYPMOD,
-                co = FD_VAR_VARCOLLID,
-                nr = FD_VAR_VARNULLINGRELS
-            );
-            out = [
-                (vno & 0xFFFF_FFFF) | ((att & 0xFFFF_FFFF) << 32),
-                ty | (lvl << 32),
-                (tm & 0xFFFF_FFFF) | (co << 32),
-                u64::from(nr != 0),
-            ];
-        }
-        32 => {
-            read_fields!(
-                p,
-                ty = FD_CONST_CONSTTYPE,
-                nl = FD_CONST_CONSTISNULL,
-                val = FD_CONST_CONSTVALUE
-            );
-            out = [
-                ty | (u64::from(nl != 0) << 32),
-                val,
-                if nl != 0 {
-                    0
-                } else {
-                    datum_i64_leaf(ty as u32, val) as u64
-                },
-                0,
-            ];
-        }
-        33 => {
-            read_fields!(
-                p,
-                on = FD_OPEXPR_OPNO,
-                ic = FD_OPEXPR_INPUTCOLLID,
-                args = FD_OPEXPR_ARGS
-            );
-            let len = list_length(u2p(args));
-            let a0 = if len >= 1 { list_ptr(u2p(args), 0) } else { 0 };
-            let a1 = if len >= 2 { list_ptr(u2p(args), 1) } else { 0 };
-            out = [on, (len & 0xFFFF_FFFF) | (ic << 32), a0, a1];
-        }
-        34 => {
-            read_fields!(
-                p,
-                fid = FD_FUNCEXPR_FUNCID,
-                va = FD_FUNCEXPR_FUNCVARIADIC,
-                args = FD_FUNCEXPR_ARGS
-            );
-            let len = list_length(u2p(args));
-            let a0 = if args != 0 { list_ptr(u2p(args), 0) } else { 0 };
-            out = [fid | (u64::from(va != 0) << 32), len, args, a0];
-        }
-        35 => {
-            let [pk, pid, pty, pco] = if a != 0 {
-                fd_batch(
-                    p,
-                    [
-                        FD_PARAM_PARAMKIND,
-                        FD_PARAM_PARAMID,
-                        FD_PARAM_PARAMTYPE,
-                        FD_PARAM_PARAMCOLLID,
-                    ],
-                )
-            } else {
-                [0; 4]
-            };
-            let [narg, nir] = if b != 0 {
-                fd_batch(u2p(b), [FD_NULLTEST_ARG, FD_NULLTEST_ARGISROW])
-            } else {
-                [0; 2]
-            };
-            out = [
-                if a != 0 {
-                    pk | ((pid & 0xFFFF_FFFF) << 32)
-                } else {
-                    0
-                },
-                if a != 0 { pty | (pco << 32) } else { 0 },
-                narg,
-                nir,
-            ];
-        }
-        36 => {
-            read_fields!(
-                p,
-                args = FD_CASEEXPR_ARGS,
-                arg = FD_CASEEXPR_ARG,
-                def = FD_CASEEXPR_DEFRESULT,
-                ct = FD_CASEEXPR_CASETYPE,
-                cc = FD_CASEEXPR_CASECOLLID
-            );
-            out = [args, arg, def, ct | (cc << 32)];
-        }
-        37 => {
-            let [ce, cr] = if a != 0 {
-                fd_batch(p, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT])
-            } else {
-                [0; 2]
-            };
-            let [rl, rr] = if b != 0 {
-                fd_batch(u2p(b), [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS])
-            } else {
-                [0; 2]
-            };
-            out = [ce, cr, rl, rr];
-        }
-        38 => {
-            let [ex, lvl] = fd_batch(p, [FD_PLACEHOLDERVAR_PHEXPR, FD_PLACEHOLDERVAR_PHLEVELSUP]);
-            let ev = if b != 0 {
-                let ap = pg_leaf::placeholder_eval(u2p(b), p)?;
-                p2u(ap)
-            } else {
-                0
-            };
-            out = [ex, lvl, ev, 0];
-        }
-        39 => {
-            let ap = pg_leaf::operator_info(a)?;
-            let (oc, cm, st) = (ap.function, ap.commutator, ap.strict);
-            let in_opf = if b != 0 {
-                let ap = pg_leaf::in_family(a, b)?;
-                ap
-            } else {
-                0
-            };
-            out = [oc, cm, st, in_opf];
-        }
-        40 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_TARGETENTRY_EXPR,
-                    FD_TARGETENTRY_RESNO,
-                    FD_TARGETENTRY_RESJUNK,
-                    FD_TARGETENTRY_RESSORTGROUPREF,
-                ],
-            )
-        }
-        41 => {
-            let ap = pg_leaf::sort_expression(p, u2p(b))?;
-            let ex = p2u(ap);
-            let ap = pg_leaf::sort_tle(p, u2p(b))?;
-            let tle = p2u(ap);
-            let [so, rf] = fd_batch(
-                p,
-                [
-                    FD_SORTGROUPCLAUSE_SORTOP,
-                    FD_SORTGROUPCLAUSE_TLESORTGROUPREF,
-                ],
-            );
-            out = [ex, tle, so, rf];
-        }
-        42 => {
-            let [cmd, ha, hw, hs, hsl, hm, hdo, rm] = fd_batch(p, JOIN_QUERY_FLAGS_FIELDS);
-            let [lopt, rt, tl, jt] = fd_batch(p, JOIN_QUERY_CLAUSES_FIELDS);
-            out = [
-                cmd | (u64::from(ha != 0) << 8)
-                    | (u64::from(hw != 0) << 9)
-                    | (u64::from(hs != 0) << 10)
-                    | (u64::from(hsl != 0) << 11)
-                    | (u64::from(hm != 0) << 12)
-                    | (u64::from(hdo != 0) << 13)
-                    | (u64::from(rm != 0) << 14)
-                    | (lopt << 16),
-                rt,
-                tl,
-                jt,
-            ];
-        }
-        43 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_QUERY_SORTCLAUSE,
-                    FD_QUERY_GROUPCLAUSE,
-                    FD_QUERY_DISTINCTCLAUSE,
-                    FD_QUERY_GROUPINGSETS,
-                ],
-            )
-        }
-        44 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_QUERY_HAVINGQUAL,
-                    FD_QUERY_LIMITCOUNT,
-                    FD_QUERY_LIMITOFFSET,
-                    FD_QUERY_SETOPERATIONS,
-                ],
-            )
-        }
-        45 => {
-            let [ct, jt] = fd_batch(p, [FD_QUERY_CTELIST, FD_QUERY_JOINTREE]);
-            let [fl, ql] = if jt != 0 {
-                fd_batch(u2p(jt), [FD_FROMEXPR_FROMLIST, FD_FROMEXPR_QUALS])
-            } else {
-                [0; 2]
-            };
-            out = [ct, fl, ql, 0];
-        }
-        46 => {
-            read_fields!(
-                p,
-                sop = FD_SETOPERATIONSTMT_OP,
-                all = FD_SETOPERATIONSTMT_ALL,
-                l = FD_SETOPERATIONSTMT_LARG,
-                r = FD_SETOPERATIONSTMT_RARG
-            );
-            out = [u64::from(sop == 1 && all != 0), l, r, 0];
-        }
-        47 => {
-            let [cq, cn] = fd_batch(p, [FD_COMMONTABLEEXPR_CTEQUERY, FD_COMMONTABLEEXPR_CTENAME]);
-            let eq = if b != 0 && cn != 0 {
-                // SAFETY: both `cn` and `b` are valid NUL-terminated C strings.
-                unsafe {
-                    CStr::from_ptr(u2p(cn).cast::<c_char>())
-                        == CStr::from_ptr(u2p(b).cast::<c_char>())
-                }
-            } else {
-                false
-            };
-            out = [cq, u64::from(eq), 0, 0];
-        }
-        48 => {
-            let [cl, cj, hj, mop, ipd, pc, icl, cr] = fd_batch(p, JOIN_RESTRICTION_FIELDS);
-            let rr = fd_get(p, FD_RESTRICTINFO_REQUIRED_RELIDS);
-            let rpd = if b != 0 {
-                let ap = pg_leaf::pushed_down(p, u2p(b))?;
-                ap
-            } else {
-                0
-            };
-            out = [
-                cl,
-                u64::from(cj != 0)
-                    | (u64::from(hj != 0 || mop != 0) << 1)
-                    | (u64::from(ipd != 0) << 2)
-                    | (u64::from(pc != 0) << 3)
-                    | (u64::from(icl != 0) << 4)
-                    | (u64::from(rpd != 0) << 5),
-                cr,
-                rr,
-            ];
-        }
-        49 => {
-            read_fields!(
-                p,
-                or = FD_RESTRICTINFO_OUTER_RELIDS,
-                lr = FD_RESTRICTINFO_LEFT_RELIDS,
-                rr = FD_RESTRICTINFO_RIGHT_RELIDS
-            );
-            let o3 = fd_get(
-                p,
-                if b == 1 {
-                    FD_RESTRICTINFO_HASHJOINOPERATOR
-                } else if b == 2 {
-                    FD_RESTRICTINFO_MERGEOPFAMILIES
-                } else {
-                    FD_RESTRICTINFO_PARENT_EC
-                },
-            );
-            out = [or, lr, rr, o3];
-        }
-        50 => {
-            let [hc, hv, bk, co, ms, opf, src] = fd_batch(p, EQUIVALENCE_FIELDS);
-            out = [
-                u64::from(hc != 0)
-                    | (u64::from(hv != 0) << 1)
-                    | (u64::from(bk != 0) << 2)
-                    | (co << 32),
-                ms,
-                opf,
-                src,
-            ];
-        }
-        51 => {
-            let [ex, ic] = fd_batch(
-                p,
-                [
-                    FD_EQUIVALENCEMEMBER_EM_EXPR,
-                    FD_EQUIVALENCEMEMBER_EM_IS_CHILD,
-                ],
-            );
-            out = [ex, ic, 0, 0];
-        }
-        52 => {
-            read_fields!(
-                p,
-                pr = FD_PLANNERINFO_PARSE,
-                par = FD_PLANNERINFO_PARENT_ROOT,
-                sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-                hl = FD_PLANNERINFO_HASLATERALRTES,
-                hpc = FD_PLANNERINFO_HASPSEUDOCONSTANTQUALS,
-                qsl = FD_PLANNERINFO_QUAL_SECURITY_LEVEL
-            );
-            out = [
-                pr,
-                par,
-                sz,
-                u64::from(hl != 0) | (u64::from(hpc != 0) << 1) | (u64::from(qsl > 0) << 2),
-            ];
-        }
-        53 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_PLANNERINFO_ALL_BASERELS,
-                    FD_PLANNERINFO_OUTER_JOIN_RELS,
-                    FD_PLANNERINFO_JOIN_INFO_LIST,
-                    FD_PLANNERINFO_EQ_CLASSES,
-                ],
-            )
-        }
-        54 => {
-            out = fd_batch(
-                p,
-                [
-                    FD_PLANNERINFO_TUPLE_FRACTION,
-                    FD_PLANNERINFO_PLACEHOLDER_LIST,
-                    FD_PLANNERINFO_PLANNER_CXT,
-                    FD_PLANNERINFO_GLOB,
-                ],
-            )
-        }
-        55 => out = fd_batch(p, PLANNER_KEYS_FIELDS),
-        56 => out = fd_batch(p, PLANNER_PARAMS_FIELDS),
-        57 => {
-            let [sra, srte, sz] = fd_batch(p, REL_ARRAYS_FIELDS);
-            let bi = b as i32;
-            if bi >= 0 && bi < sz as i32 {
-                out[0] = ap_host::arr_rw(u2p(sra), 8, b, false, 0);
-                out[1] = if srte != 0 {
-                    ap_host::arr_rw(u2p(srte), 8, b, false, 0)
-                } else {
-                    0
-                };
-            }
-        }
-        58 => {
-            let [rok, rk, lr, ctp, cp, rid, rids, bri] = fd_batch(p, REL_KIND_FIELDS);
-            let rt = fd_get(p, FD_RELOPTINFO_RELTARGET);
-            let rtex = fd_get(u2p(rt), FD_PATHTARGET_EXPRS);
-            let ctp_pi = fd_get(u2p(ctp), FD_PATH_PARAM_INFO);
-            let is_other = rok == 2 || rok == 3; // RELOPT_OTHER_MEMBER_REL / OTHER_JOINREL
-            out = [
-                rok | (rk << 8)
-                    | (u64::from(lr != 0) << 16)
-                    | (u64::from(ctp != 0) << 17)
-                    | (u64::from(ctp_pi != 0) << 18)
-                    | (u64::from(cp != 0) << 19)
-                    | (u64::from(is_other) << 20)
-                    | (rid << 32),
-                rids,
-                bri,
-                rtex,
-            ];
-        }
-        59 => {
-            let [rw, tp, rt, rok, tpr, rids] = fd_batch(p, JOIN_REL_SIZE_FIELDS);
-            let w = fd_get(u2p(rt), FD_PATHTARGET_WIDTH);
-            let is_other = rok == 2 || rok == 3;
-            out = [rw, tp, w, if is_other { tpr } else { rids }];
-        }
-        60 => out = fd_batch(p, JOIN_REL_PATHS_FIELDS),
-        61 => out = fd_batch(p, REL_SUBQUERY_FIELDS),
-        62 => {
-            let [pr, tp, av, rt] = fd_batch(p, REL_PARTITIONS_FIELDS);
-            out = [
-                if b > 0 && pr != 0 {
-                    ap_host::arr_rw(u2p(pr), 8, b - 1, false, 0)
-                } else {
-                    0
-                },
-                tp,
-                av,
-                rt,
-            ];
-        }
-        _ => return tail::jpg_structs_part(op, a, b, c, inp),
-    }
+    let [sra, srte, sz] = fd_batch(p, REL_ARRAYS_FIELDS);
+    let bi = b as i32;
+    if bi >= 0 && bi < sz as i32 {
+        out[0] = ap_host::arr_rw(u2p(sra), 8, b, false, 0);
+        out[1] = if srte != 0 {
+            ap_host::arr_rw(u2p(srte), 8, b, false, 0)
+        } else {
+            0
+        };
+    };
     Ok(out)
+}
+pub fn relation(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [rok, rk, lr, ctp, cp, rid, rids, bri] = fd_batch(p, REL_KIND_FIELDS);
+    let rt = fd_get(p, FD_RELOPTINFO_RELTARGET);
+    let rtex = fd_get(u2p(rt), FD_PATHTARGET_EXPRS);
+    let ctp_pi = fd_get(u2p(ctp), FD_PATH_PARAM_INFO);
+    let is_other = rok == 2 || rok == 3; // RELOPT_OTHER_MEMBER_REL / OTHER_JOINREL
+    Ok([
+        rok | (rk << 8)
+            | (u64::from(lr != 0) << 16)
+            | (u64::from(ctp != 0) << 17)
+            | (u64::from(ctp_pi != 0) << 18)
+            | (u64::from(cp != 0) << 19)
+            | (u64::from(is_other) << 20)
+            | (rid << 32),
+        rids,
+        bri,
+        rtex,
+    ])
+}
+pub fn relation_size(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [rw, tp, rt, rok, tpr, rids] = fd_batch(p, JOIN_REL_SIZE_FIELDS);
+    let w = fd_get(u2p(rt), FD_PATHTARGET_WIDTH);
+    let is_other = rok == 2 || rok == 3;
+    Ok([rw, tp, w, if is_other { tpr } else { rids }])
+}
+pub fn relation_paths(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(p, JOIN_REL_PATHS_FIELDS))
+}
+pub fn relation_subquery(a: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    Ok(fd_batch(p, REL_SUBQUERY_FIELDS))
+}
+pub fn relation_partitions(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
+    let p = u2p(a);
+    let [pr, tp, av, rt] = fd_batch(p, REL_PARTITIONS_FIELDS);
+    Ok([
+        if b > 0 && pr != 0 {
+            ap_host::arr_rw(u2p(pr), 8, b - 1, false, 0)
+        } else {
+            0
+        },
+        tp,
+        av,
+        rt,
+    ])
 }
 
 const JOIN_QUERY_FLAGS_FIELDS: [u16; 8] = [

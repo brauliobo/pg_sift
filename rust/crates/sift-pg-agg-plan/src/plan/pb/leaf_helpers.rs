@@ -1,12 +1,13 @@
 //! Compact 1-line `SiftPbLeafArgs` leaf query/op helpers shared across `pb/*.rs`
 //! to eliminate repetitive multi-line struct-init boilerplate.
 
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::slice;
 
 use sift_host::SiftError;
 
-use super::{PBO_LIST, PBQ_LIST_MEM_OID, SiftPbLeafArgs, pb_op, pb_q};
+use super::SiftPbLeafArgs;
 
 use crate::plan::consts::{
     F_FLOAT8_FLOAT4, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_INT4_INT2, F_INT8_INT2,
@@ -14,50 +15,21 @@ use crate::plan::consts::{
 };
 
 #[inline]
-pub fn pb_q0(op: u32) -> SiftPbLeafArgs {
-    let mut a = SiftPbLeafArgs::default();
-    pb_q(op, &mut a);
-    a
-}
-
-#[inline]
-pub fn pb_q1(op: u32, p0: *mut c_void) -> SiftPbLeafArgs {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = p0;
-    pb_q(op, &mut a);
-    a
-}
-
-#[inline]
-pub fn pb_q_sub(op: u32, p0: *mut c_void, u0: u64) -> SiftPbLeafArgs {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = p0;
-    a.u[0] = u0;
-    pb_q(op, &mut a);
-    a
-}
-
-#[inline]
-pub fn pb_q_i0(op: u32, p0: *mut c_void, i0: i64) -> SiftPbLeafArgs {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = p0;
-    a.i[0] = i0;
-    pb_q(op, &mut a);
-    a
-}
-
-#[inline]
-pub fn pb_op1(op: u32, sub: u64, p0: *mut c_void) -> Result<SiftPbLeafArgs, SiftError> {
+pub fn pb_op1(
+    op: impl FnOnce(&mut SiftPbLeafArgs) -> Result<(), SiftError>,
+    sub: u64,
+    p0: *mut c_void,
+) -> Result<SiftPbLeafArgs, SiftError> {
     let mut a = SiftPbLeafArgs::default();
     a.u[0] = sub;
     a.p[0] = p0;
-    pb_op(op, &mut a)?;
+    op(&mut a)?;
     Ok(a)
 }
 
 #[inline]
 pub fn pb_op2(
-    op: u32,
+    op: impl FnOnce(&mut SiftPbLeafArgs) -> Result<(), SiftError>,
     sub: u64,
     p0: *mut c_void,
     p1: *mut c_void,
@@ -66,13 +38,13 @@ pub fn pb_op2(
     a.u[0] = sub;
     a.p[0] = p0;
     a.p[1] = p1;
-    pb_op(op, &mut a)?;
+    op(&mut a)?;
     Ok(a)
 }
 
 #[inline]
 pub fn pb_op3(
-    op: u32,
+    op: impl FnOnce(&mut SiftPbLeafArgs) -> Result<(), SiftError>,
     sub: u64,
     p0: *mut c_void,
     p1: *mut c_void,
@@ -83,13 +55,16 @@ pub fn pb_op3(
     a.p[0] = p0;
     a.p[1] = p1;
     a.p[2] = p2;
-    pb_op(op, &mut a)?;
+    op(&mut a)?;
     Ok(a)
 }
 
 #[inline]
-pub fn pb_op_run(op: u32, mut a: SiftPbLeafArgs) -> Result<SiftPbLeafArgs, SiftError> {
-    pb_op(op, &mut a)?;
+pub fn pb_op_run(
+    op: impl FnOnce(&mut SiftPbLeafArgs) -> Result<(), SiftError>,
+    mut a: SiftPbLeafArgs,
+) -> Result<SiftPbLeafArgs, SiftError> {
+    op(&mut a)?;
     Ok(a)
 }
 
@@ -141,30 +116,17 @@ pub fn is_widening_int_cast(funcid: u64, include_float4: bool) -> bool {
 
 #[inline]
 pub fn pb_list_append_oid(list: *mut c_void, oid: u32) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 2;
-    a.p[0] = list;
-    a.u[1] = u64::from(oid);
-    pb_op(PBO_LIST, &mut a)?;
-    Ok(a.p[0])
+    pg_leaf::append_oid(list, u64::from(oid))
 }
 
 #[inline]
 pub fn pb_list_append_int(list: *mut c_void, val: i32) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 1;
-    a.p[0] = list;
-    a.i[0] = i64::from(val);
-    pb_op(PBO_LIST, &mut a)?;
-    Ok(a.p[0])
+    pg_leaf::append_int(list, i64::from(val))
 }
 
 #[inline]
 pub fn pb_list_member_oid(list: *mut c_void, oid: u32) -> bool {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = list;
-    a.u[0] = u64::from(oid);
-    pb_q(PBQ_LIST_MEM_OID, &mut a) != 0
+    crate::plan::host::client::contains_oid(list, u64::from(oid)) != 0
 }
 
 #[inline]

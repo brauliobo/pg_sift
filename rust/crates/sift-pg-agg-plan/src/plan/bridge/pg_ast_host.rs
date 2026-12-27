@@ -26,7 +26,7 @@ use crate::plan::cte::leaf::{
     PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SETOP_UNION, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, node_tags, p_bms_add, p_bms_empty, p_bms_member,
     p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_len, p_list_nth, p_list_nth_int,
-    p_list_nth_oid, pred, void_op,
+    p_list_nth_oid, pred,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::client::read;
@@ -144,7 +144,7 @@ pub unsafe fn cstr_to_string(p: *const c_char) -> String {
 }
 
 pub fn check_stack_and_int() -> Result<(), SiftError> {
-    void_op(13, &[])?;
+    crate::plan::host::pg_leaf::ast_check_stack()?;
     Ok(())
 }
 

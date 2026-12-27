@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::pg_leaf;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
@@ -25,9 +26,8 @@ use crate::plan::cte::leaf::{
     NK_OP, NK_QUERY, NK_RELABEL, NK_SUBLINK, NK_VAR, PG_JOIN_INNER, PG_JOIN_LEFT,
     PG_NTEST_IS_NOT_NULL, PL_DEFAULT_COLLATION_OID, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, arr_get, arr_set, fd_addr, fd_get, fd_set,
-    leaf, node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
-    p_list_free, p_list_len, p_list_make2, p_list_nth, p_list_vec, pred, pred_full, void_op,
-    with_cstr,
+    node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
+    p_list_free, p_list_len, p_list_make2, p_list_nth, p_list_vec, pred, pred_full, with_cstr,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, make_bool_const, make_null_const_like, make_tle, make_var, mutate_expr, mutate_query,
@@ -137,7 +137,7 @@ fn inline_mut_rec(
                     let sing = pred(99, u64::from(spec.rti), 0, 0)?;
                     pred(47, col, sing, vnull)?
                 };
-                void_op(0, &[r, depth as i64 as u64, 0])?;
+                pg_leaf::ast_increment_levels(r as *mut _, i64::from(depth), 0)?;
                 return Ok(Some(r));
             }
         }
@@ -160,7 +160,7 @@ fn cols_walk_rec(
     if node == 0 {
         return Ok(());
     }
-    void_op(13, &[])?;
+    pg_leaf::ast_check_stack()?;
     if pred(44, node, 0, 0)? != 0 {
         return Ok(());
     }
@@ -238,7 +238,7 @@ fn agg_args_walk(node: u64, rti: u32, always: &mut u64) -> Result<(), SiftError>
 
 fn lifted_expr(e: u64) -> Result<u64, SiftError> {
     let cp = pred(63, e, 0, 0)?;
-    void_op(0, &[cp, (-1i32) as i64 as u64, 1])?;
+    pg_leaf::ast_increment_levels(cp as *mut _, -1, 1)?;
     Ok(cp)
 }
 
@@ -368,10 +368,10 @@ impl PgAstHost for LatHost {
                 _ => {}
             },
             401 => {
-                let ev = leaf(11, &[0, fd_get(a, FD_Q_LIMIT_CNT)])?;
-                if ev[0] != 0 && ev[1] != 0 && node_tags(ev[1]).1 == NK_CONST {
-                    let ci = leaf(10, &[ev[1], 0])?;
-                    out[0] = u64::from(ci[0] == 0 && ci[1] as u32 == INT8OID && ci[2] == 1);
+                let ev = pg_leaf::evaluate_node(0, fd_get(a, FD_Q_LIMIT_CNT) as *mut _)?;
+                if ev.ok != 0 && !ev.node.is_null() && node_tags(ev.node as u64).1 == NK_CONST {
+                    let ci = pg_leaf::constant_value(ev.node, 0)?;
+                    out[0] = u64::from(ci.is_null == 0 && ci.ty as u32 == INT8OID && ci.value == 1);
                 }
             }
             402 | 411 => {
@@ -476,14 +476,13 @@ impl PgAstHost for LatHost {
             404 => {
                 let rls = pred(12, b, in_u64.first().copied().unwrap_or(0), 0)? != 0;
                 if !rls {
-                    let ur = void_op(
-                        7,
-                        &[
-                            in_u64.get(1).copied().unwrap_or(0),
-                            in_u64.get(2).copied().unwrap_or(0),
-                        ],
+                    let mut ur = crate::plan::abi::join::CSiftAggElemRte::zeroed();
+                    let valid = crate::plan::unnest::jsonb::unnest_rte_function_inner(
+                        in_u64.get(1).copied().unwrap_or(0) as *const _,
+                        in_u64.get(2).copied().unwrap_or(0) as *const _,
+                        &mut ur,
                     )?;
-                    if ur[0] != 0 {
+                    if valid {
                         let l2 = p_list_make2(read::query_target_list(a), fd_get(a, FD_Q_HAVING))?;
                         let cast = walk_expr(l2, false, &mut |n| {
                             if node_tags(n).1 == NK_FUNC {
@@ -502,7 +501,14 @@ impl PgAstHost for LatHost {
                         })?;
                         p_list_free(l2);
                         out[0] = u64::from(!cast);
-                        out[1] = u64::from(!cast && ur[1] != 0);
+                        out[1] = u64::from(
+                            !cast
+                                && matches!(
+                                    ur.r#fn,
+                                    crate::plan::consts::SAGG_E_EACH
+                                        | crate::plan::consts::SAGG_E_EACH_TEXT
+                                ),
+                        );
                     }
                 }
             }
@@ -510,8 +516,8 @@ impl PgAstHost for LatHost {
                 let outer = in_u64.first().copied().unwrap_or(0);
                 let s = pred(63, in_u64.get(1).copied().unwrap_or(0), 0, 0)?;
                 let nrt = p_list_len(read::query_rtable(a)) as i32;
-                void_op(1, &[s, nrt as i64 as u64, 0])?;
-                void_op(0, &[s, (-1i32) as i64 as u64, 1])?;
+                pg_leaf::ast_offset_vars(s as *mut _, i64::from(nrt), 0)?;
+                pg_leaf::ast_increment_levels(s as *mut _, -1, 1)?;
                 let map = p_list_nth(fd_get(fd_get(s, FD_Q_JOINTREE), FD_FROM_LIST), 0);
                 let elem_rti = fd_get(fd_get(map, FD_JOIN_LARG), FD_RTR_RTI) as u32;
                 let dim_rti = fd_get(fd_get(map, FD_JOIN_RARG), FD_RTR_RTI) as u32;
@@ -528,7 +534,7 @@ impl PgAstHost for LatHost {
                 fd_set(outer, FD_JOIN_RARG, fd_get(map, FD_JOIN_LARG))?;
                 fd_set(map, FD_JOIN_LARG, outer)?;
                 arr_set(b, 8, 0, map)?;
-                void_op(4, &[a, s])?;
+                pg_leaf::ast_combine_tables(a as *mut _, s as *mut _)?;
                 let erte = p_list_nth(read::query_rtable(a), (elem_rti - 1) as usize);
                 fd_set(erte, FD_RTE_LATERAL, 1)?;
                 let spec = InlineSpec {
@@ -571,7 +577,9 @@ impl PgAstHost for LatHost {
                 fd_set(j, FD_JOIN_LARG, arr_get(member, 8, 0, false))?;
                 arr_set(member, 8, 0, j)?;
                 if !p_bms_empty(crossed) {
-                    void_op(3, &[a, c as u64, crossed])?;
+                    crate::plan::bridge::ast_helpers::add_nulling_relids_impl(
+                        a, c as u32, crossed,
+                    )?;
                 }
             }
             408 => {

@@ -50,8 +50,6 @@ unsafe extern "C" {
     ) -> u64;
 }
 
-use crate::plan::pb::backend::win_scope::range_win::op_range_win;
-
 pub fn is_marker(n: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() || node_tags(n, false).1 != 10 {
         return Ok(false);
@@ -574,14 +572,6 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         _ => return scope_summary::op_scope_part(a),
     }
     Ok(())
-}
-
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    if op == 1026 {
-        op_range_win(a)
-    } else {
-        op_scope(a)
-    }
 }
 
 const SCOPE_AGGS_FIELDS: [u16; 8] = [

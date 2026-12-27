@@ -7,7 +7,7 @@ pub unsafe extern "C" fn sift_agg_join_fact_probe_quals(
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = r;
     _args.p[1] = sh;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1113, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::join_star::join_fact_probe_quals(&mut _args, 12)) };
     _args.p[0]
 }
 
@@ -20,7 +20,7 @@ pub unsafe extern "C" fn sift_agg_join_dim_raises(
     _args.p[0] = r;
     _args.p[1] = d;
     _args.p[2] = pq;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1114, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::join_star::join_fact_probe_quals(&mut _args, 13)) };
     _args.u[0] != 0
 }
 
@@ -28,19 +28,13 @@ pub unsafe extern "C" fn sift_agg_join_memoize_params_may_raise(
     r: *mut c_void,
     sh: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = r;
-    _args.p[1] = sh;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1115, &mut _args)) };
-    _args.u[0] != 0
+    unsafe {
+        planner_entry(|| crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(r, sh))
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_tests_split(p: *mut c_void, e: *mut c_void) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    _args.p[1] = e;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1116, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::join_safety::tests_split_impl(p, e)) }
 }
 
 pub unsafe extern "C" fn sift_agg_tests_contains_quals(
@@ -48,34 +42,23 @@ pub unsafe extern "C" fn sift_agg_tests_contains_quals(
     cl: *mut c_void,
     rs: *mut c_void,
 ) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    _args.p[1] = cl;
-    _args.p[2] = rs;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1117, &mut _args)) };
-    _args.p[0]
+    unsafe {
+        planner_entry(|| crate::plan::pb::join_star::tests_contains_quals_rs(p, cl, rs.cast()))
+    }
 }
 
 pub unsafe extern "C" fn sift_star_lazy_resolve_ios_var(
     ps: *mut c_void,
     v: *mut c_void,
 ) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = ps;
-    _args.p[1] = v;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1118, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::join_star::export_star_lazy_resolve_ios(ps, v)) }
 }
 
 pub unsafe extern "C" fn sift_star_lazy_rewrite_ios_expr(
     n: *mut c_void,
     cx: *mut c_void,
 ) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = n;
-    _args.p[1] = cx;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1119, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::join_star::star_lazy_rewrite_ios_mut(n, cx)) }
 }
 
 pub unsafe extern "C" fn sift_star_lazy_match_index_keys_at(
@@ -88,17 +71,11 @@ pub unsafe extern "C" fn sift_star_lazy_match_index_keys_at(
     ic: *mut c_void,
     ep: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = ix;
-    _args.p[1] = ka;
-    _args.p[2] = kt;
-    _args.p[3] = kc;
-    _args.p[4] = ic;
-    _args.p[5] = ep;
-    _args.i[0] = i64::from(of);
-    _args.i[1] = i64::from(nk);
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1120, &mut _args)) };
-    _args.u[0] != 0
+    (unsafe {
+        planner_entry(|| {
+            crate::plan::pb::join_star::export_star_lazy_match_keys(ix, ka, kt, kc, ic, ep, of, nk)
+        })
+    }) != 0
 }
 
 pub unsafe extern "C" fn sift_star_lazy_match_const_col(
@@ -109,15 +86,11 @@ pub unsafe extern "C" fn sift_star_lazy_match_const_col(
     sq: *mut c_void,
     sk: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = ix;
-    _args.p[1] = ie;
-    _args.p[2] = sq;
-    _args.p[3] = sk;
-    _args.u[0] = u64::from(sr);
-    _args.i[0] = i64::from(c);
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1121, &mut _args)) };
-    _args.u[0] != 0
+    unsafe {
+        planner_entry(|| {
+            crate::plan::pb::join_star::star_lazy_match_const_col_rs(ix, c, ie, sr, sq, sk)
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_star_lazy_set_index(
@@ -129,15 +102,11 @@ pub unsafe extern "C" fn sift_star_lazy_set_index(
     cs: *mut c_void,
     dr: c_int,
 ) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = lz;
-    _args.p[1] = ix;
-    _args.p[2] = ic;
-    _args.p[3] = ep;
-    _args.p[4] = cs;
-    _args.i[0] = i64::from(nc);
-    _args.i[1] = i64::from(dr);
-    unsafe { planner_entry(|| crate::plan::pb::join_star::dispatch(1122, &mut _args)) };
+    unsafe {
+        planner_entry(|| {
+            crate::plan::pb::join_star::export_star_lazy_set_index(lz, ix, ic, ep, cs, nc, dr)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -147,20 +116,12 @@ pub unsafe extern "C" fn sift_agg_fuse_describe(
     tb: bool,
     s: *mut c_void,
 ) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = ar;
-    _args.p[1] = rl;
-    _args.p[2] = s;
-    _args.u[0] = u64::from(tb);
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1200, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::fuse::fuse_describe_rs(ar, rl, tb, s)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fuse_gates_fit(c: *mut c_void) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = c;
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1201, &mut _args)) };
-    _args.u[0] != 0
+    unsafe { planner_entry(|| crate::plan::pb::fuse::fuse_gates_fit_rs(c)) }
 }
 
 #[unsafe(no_mangle)]
@@ -173,31 +134,18 @@ pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
     ip: bool,
     nk: *mut c_void,
 ) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = c;
-    _args.p[1] = ar;
-    _args.p[2] = ps;
-    _args.p[3] = cx;
-    _args.p[4] = sr;
-    _args.p[5] = nk;
-    _args.u[0] = u64::from(ip);
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1202, &mut _args)) };
-    _args.p[0]
+    unsafe {
+        planner_entry(|| crate::plan::pb::fuse::fuse_prep_pass_rs(c, ar, ps, cx, sr, ip, nk.cast()))
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_resolve_tz(nm: *mut c_void) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = nm;
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1203, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::export_resolve_tz(nm)) }
 }
 
 pub unsafe fn sift_agg_utc_zone(e: *mut c_void) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = e;
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1204, &mut _args)) };
-    _args.u[0] != 0
+    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::utc_zone_rs(e)) }
 }
 
 #[unsafe(no_mangle)]
@@ -212,7 +160,7 @@ pub unsafe extern "C" fn sift_agg_calendar_step(
     _args.p[1] = c;
     _args.p[2] = lc;
     _args.u[0] = u64::from(ri);
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1205, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::calendar_step(&mut _args)) };
     _args.i[0]
 }
 
@@ -223,14 +171,8 @@ pub unsafe extern "C" fn sift_agg_step_open(
     o: *mut c_void,
     c: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = cx;
-    _args.p[1] = e;
-    _args.p[2] = o;
-    _args.p[3] = c;
-    _args.u[0] = u64::from(ri);
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1206, &mut _args)) };
-    _args.u[0] != 0
+    (unsafe { planner_entry(|| crate::plan::pb::qual_fuse::export_step_open(cx, e, o, c, ri)) })
+        != 0
 }
 
 #[unsafe(no_mangle)]
@@ -241,21 +183,18 @@ pub unsafe extern "C" fn sift_agg_step_runs(
     hd: *mut c_void,
     ho: *mut c_void,
 ) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = st;
-    _args.p[1] = v;
-    _args.p[2] = bs;
-    _args.p[3] = hd;
-    _args.p[4] = ho;
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1207, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::step_runs_rs(st, v, bs, hd, ho.cast())) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_step_text(us: i64) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.i[0] = us;
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1208, &mut _args)) };
-    _args.p[0]
+    unsafe {
+        planner_entry(|| {
+            Ok(crate::plan::pb::qual_fuse::step_text_rs(us)?
+                .cast_mut()
+                .cast())
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -267,15 +206,11 @@ pub unsafe extern "C" fn sift_agg_json_exception_read(
     cx: *mut c_void,
     o: *mut c_void,
 ) -> u32 {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = pl;
-    _args.p[1] = cx;
-    _args.p[2] = o;
-    _args.u[0] = u64::from(ty);
-    _args.u[1] = u64::from(jc);
-    _args.u[2] = u64::from(ln);
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1209, &mut _args)) };
-    _args.u[0] as u32
+    (unsafe {
+        planner_entry(|| {
+            Ok(crate::plan::pb::fuse::json_exc_read_rs(ty, jc, pl.cast(), ln, cx, o)? as u64)
+        })
+    }) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -286,31 +221,23 @@ pub unsafe extern "C" fn sift_agg_json_exception_raise(
     ln: u32,
     cx: *mut c_void,
 ) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = pl;
-    _args.p[1] = cx;
-    _args.u[0] = u64::from(ty);
-    _args.u[1] = u64::from(jc);
-    _args.u[2] = u64::from(ln);
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1210, &mut _args)) };
+    unsafe {
+        planner_entry(|| crate::plan::pb::qual_fuse::export_json_exc_raise(pl, cx, ty, jc, ln))
+    }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut c_void) -> u32 {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = o;
-    _args.u[0] = u64::from(ty);
-    _args.d[0] = f;
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1211, &mut _args)) };
-    _args.u[0] as u32
+    (unsafe {
+        planner_entry(|| {
+            crate::plan::pb::qual_fuse::json_float_int_rs(ty, f, o.cast()).map(u64::from)
+        })
+    }) as u32
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.u[0] = u64::from(ty);
-    _args.d[0] = f;
-    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::dispatch(1212, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::qual_fuse::export_json_float_int_raise(ty, f)) }
 }
 
 #[unsafe(no_mangle)]
@@ -329,7 +256,7 @@ pub unsafe extern "C" fn sift_agg_range_join_prune(
     _args.p[3] = s;
     _args.p[4] = v;
     _args.d[0] = gr;
-    unsafe { planner_entry(|| crate::plan::pb::range::dispatch(1300, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::range::range_join_prune(&mut _args)) };
     _args.d[0]
 }
 
@@ -346,7 +273,7 @@ pub unsafe extern "C" fn sift_agg_range_join_list_vals(
     _args.p[2] = o;
     _args.u[0] = u64::from(an);
     _args.i[0] = i64::from(rs);
-    unsafe { planner_entry(|| crate::plan::pb::range::dispatch(1301, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::range::range_list_values(&mut _args)) };
     _args.u[0] != 0
 }
 
@@ -370,7 +297,7 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
     _args.p[5] = cx;
     _args.p[6] = wd;
     _args.p[7] = cs;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1400, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::range_win::range_join_periods(&mut _args)) };
     _args.u[0] != 0
 }
 
@@ -380,21 +307,20 @@ pub unsafe extern "C" fn sift_agg_win_frame(
     hf: *mut c_void,
     fr: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = wc;
-    _args.p[1] = rg;
-    _args.p[2] = hf;
-    _args.p[3] = fr;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1401, &mut _args)) };
-    _args.u[0] != 0
+    (unsafe {
+        planner_entry(|| {
+            Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(
+                wc,
+                rg.cast(),
+                hf.cast(),
+                fr,
+            )))
+        })
+    }) != 0
 }
 
 pub unsafe extern "C" fn sift_agg_win_rolling_frame(wc: *mut c_void, o: *mut c_void) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = wc;
-    _args.p[1] = o;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1402, &mut _args)) };
-    _args.u[0] != 0
+    unsafe { planner_entry(|| crate::plan::pb::range_win::win_rolling_frame_rs(wc, o)) }
 }
 
 pub unsafe extern "C" fn sift_agg_win_compatible_order(
@@ -402,12 +328,11 @@ pub unsafe extern "C" fn sift_agg_win_compatible_order(
     te: *mut c_void,
     bo: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = wcs;
-    _args.p[1] = te;
-    _args.p[2] = bo;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1403, &mut _args)) };
-    _args.u[0] != 0
+    (unsafe {
+        planner_entry(|| {
+            crate::plan::pb::range_win::win_compat_order_rs(wcs, te, bo.cast()).map(u64::from)
+        })
+    }) != 0
 }
 
 pub unsafe extern "C" fn sift_agg_window_alloc(sp: *mut c_void, np: c_int, no: c_int, nf: c_int) {
@@ -416,16 +341,11 @@ pub unsafe extern "C" fn sift_agg_window_alloc(sp: *mut c_void, np: c_int, no: c
     _args.i[0] = i64::from(np);
     _args.i[1] = i64::from(no);
     _args.i[2] = i64::from(nf);
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1404, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::range_win::window_alloc(&mut _args, 2)) };
 }
 
 pub unsafe extern "C" fn sift_agg_window_datum(s: *mut c_void, f: c_int, v: *mut c_void) -> u64 {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = s;
-    _args.p[1] = v;
-    _args.i[0] = i64::from(f);
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1405, &mut _args)) };
-    _args.u[0]
+    unsafe { planner_entry(|| crate::plan::pb::range_win::win_datum_rs(s, f, v)) }
 }
 
 pub unsafe extern "C" fn sift_agg_window_open(
@@ -443,96 +363,68 @@ pub unsafe extern "C" fn sift_agg_window_open(
     _args.p[3] = cy;
     _args.p[4] = em;
     _args.p[5] = ea;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1406, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::range_win::window_alloc(&mut _args, 4)) };
     _args.p[0]
 }
 
 pub unsafe extern "C" fn sift_agg_window_step(r: *mut c_void) -> bool {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = r;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1407, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::range_win::window_alloc(&mut _args, 13)) };
     _args.u[0] != 0
 }
 
 pub unsafe extern "C" fn sift_agg_scope_spec_pack(s: *mut c_void) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = s;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1408, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::range_win::scope_spec_pack_rs(s)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_spec_unpack(pk: *mut c_void) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = pk;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1409, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::range_win::scope_spec_unpack_rs(pk)) }
 }
 
 pub unsafe extern "C" fn sift_scope_read_indexes(hp: *mut c_void) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = hp;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1410, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::range_win::scope_read_indexes_rs(hp)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.u[0] = u64::from(s);
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1411, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s)) }
 }
 
 pub unsafe extern "C" fn sift_numavg_datum(a: *mut c_void) -> u64 {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = a;
-    unsafe { planner_entry(|| crate::plan::pb::range_win::dispatch(1412, &mut _args)) };
-    _args.u[0]
+    unsafe { planner_entry(|| crate::plan::pb::range_win::export_numavg_datum(a)) }
 }
 
 pub unsafe extern "C" fn sift_agg_scope_compile_member_rollup(
     p: *mut c_void,
     tl: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    _args.p[1] = tl;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1500, &mut _args)) };
-    _args.u[0] != 0
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_compile_member_rollup_rs(p, tl)) }
 }
 
 pub unsafe extern "C" fn sift_agg_scope_union_key_col(u: *mut c_void, lg: *mut c_void) -> i16 {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = u;
-    _args.p[1] = lg;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1501, &mut _args)) };
-    _args.i[0] as i16
+    (unsafe { planner_entry(|| crate::plan::pb::scope::export_scope_union_key_col(u, lg)) }) as i16
 }
 
 pub unsafe extern "C" fn sift_agg_scope_open(p: *mut c_void) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1502, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_open_rs(p)) }
 }
 
 pub unsafe extern "C" fn sift_agg_scope_index_usable(p: *mut c_void, ix: *mut c_void) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    _args.p[1] = ix;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1503, &mut _args)) };
-    _args.u[0] != 0
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_index_usable_rs(p, ix)) }
 }
 
 pub unsafe extern "C" fn sift_agg_scope_close(p: *mut c_void) {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1504, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_close(&mut _args, 14)) };
 }
 
 pub unsafe extern "C" fn sift_agg_scope_count(p: *mut c_void) -> c_int {
     let mut _args = SiftPbLeafArgs::default();
     _args.p[0] = p;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1505, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_close(&mut _args, 15)) };
     _args.i[0] as c_int
 }
 
@@ -541,53 +433,32 @@ pub unsafe extern "C" fn sift_agg_scope_candidate(
     l: *mut c_void,
     ix: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    _args.p[1] = l;
-    _args.p[2] = ix;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1506, &mut _args)) };
-    _args.u[0] != 0
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_candidate_rs(p, l, ix)) }
 }
 
 pub unsafe extern "C" fn sift_agg_scope_out_float_sum_has_nan(
     r: *mut c_void,
     o: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = r;
-    _args.p[1] = o;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1507, &mut _args)) };
-    _args.u[0] != 0
+    unsafe { planner_entry(|| crate::plan::pb::scope::scope_out_float_sum_has_nan_rs(r, o)) }
 }
 
 pub unsafe extern "C" fn sift_agg_marker_take(p: *mut c_void, ri: *mut c_void) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    _args.p[1] = ri;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1508, &mut _args)) };
-    _args.u[0] != 0
+    unsafe { planner_entry(|| crate::plan::pb::rollup_markers::marker_take_rs(p, ri)) }
 }
 
 pub unsafe extern "C" fn sift_agg_marker_joins(p: *mut c_void) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1509, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::scope::marker_joins_rs(p)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_marker_pack(m: *mut c_void) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = m;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1510, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::rollup_markers::marker_pack_rs(m)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_marker_unpack(l: *mut c_void) -> *mut c_void {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = l;
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1511, &mut _args)) };
-    _args.p[0]
+    unsafe { planner_entry(|| crate::plan::pb::rollup_markers::marker_unpack_rs(l)) }
 }
 
 #[unsafe(no_mangle)]
@@ -596,7 +467,7 @@ pub unsafe extern "C" fn sift_agg_marker_begin(s: *mut c_void, e: *mut c_void, e
     _args.p[0] = s;
     _args.p[1] = e;
     _args.i[0] = i64::from(ef);
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1512, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::scope::marker_begin(&mut _args, 21)) };
 }
 
 pub unsafe fn sift_agg_marker_explain(m: *mut c_void, ix: u32, es: *mut c_void) {
@@ -604,7 +475,7 @@ pub unsafe fn sift_agg_marker_explain(m: *mut c_void, ix: u32, es: *mut c_void) 
     _args.p[0] = m;
     _args.p[1] = es;
     _args.u[0] = u64::from(ix);
-    unsafe { planner_entry(|| crate::plan::pb::scope::dispatch(1513, &mut _args)) };
+    unsafe { planner_entry(|| crate::plan::pb::scope::marker_begin(&mut _args, 22)) };
 }
 
 pub unsafe extern "C" fn sift_agg_stat_int_span(
@@ -621,7 +492,7 @@ pub unsafe extern "C" fn sift_agg_stat_int_span(
     _args.p[1] = v.cast_mut();
     _args.u[0] = u64::from(ru);
     unsafe {
-        planner_entry(|| crate::plan::pb::cost_share::dispatch(607, &mut _args));
+        planner_entry(|| crate::plan::pb::cost_share::stat_int_span(&mut _args));
         *lo = _args.i[0];
         *hi = _args.i[1];
         if !ndv.is_null() {

@@ -6,7 +6,9 @@
 //! live in Rust; PG catalog, tuplestore, planner, and GUC calls go through
 //! `SIFT_HOST_TRY` leaf ops.
 
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_q1};
+use super::backend;
+use super::backend::query;
+use crate::plan::pb::leaf_helpers::pb_op1;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -18,15 +20,7 @@ use sift_plan_ir::{
 
 use crate::plan::cost::scope::sift_rs_refusal_arm_why;
 
-use super::{
-    PB_CALL_AGG_REFUSE, PB_CALL_ARM_CAND_PRICED, PB_CALL_ARM_CAND_REFUSED, PB_CALL_ARM_PRICED,
-    PB_CALL_ARM_PRICED_SPILL, PB_CALL_ARM_REFUSED_BY, PB_CALL_ARM_REFUSED_BY_SHAPE,
-    PB_CALL_ARM_REFUSED_CAT, PB_CALL_ARM_REFUSED_ROWS, PB_CALL_ARM_USED, PB_CALL_ARMS_RESTORE,
-    PB_CALL_ARMS_SAVE, PB_CALL_EXPLAIN_BEGIN, PB_CALL_EXPLAIN_PLANNED, PB_CALL_EXPLAIN_TAKE,
-    PB_CALL_EXPLAIN_WHY, PB_CALL_NOTE_PREAGG_USED, PB_CALL_REFUSAL_SLUGS, PB_CALL_REFUSALS_BEGIN,
-    PB_CALL_REFUSE_INIT, PBO_REFUSE_INIT_PG, PBO_REFUSE_PG, PBQ_REFUSE_CAND_INFO,
-    PBQ_SET_GLOBAL_BOOL, SiftPbLeafArgs, cstr_opt, pb_op, pb_q,
-};
+use super::{SiftPbLeafArgs, cstr_opt};
 
 use crate::plan::consts::{AGG_REFUSE_COST, AGG_REFUSE_NONE};
 use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
@@ -119,10 +113,7 @@ thread_local! {
 }
 
 pub fn sync_explain_flag(val: bool) {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 0; // sift_explain_refusals
-    a.u[1] = u64::from(val);
-    pb_q(PBQ_SET_GLOBAL_BOOL, &mut a);
+    query::explain_refusals(val);
 }
 
 pub fn set_explain_from_state(st: &RefuseState) {
@@ -228,7 +219,7 @@ pub extern "C" fn sift_agg_refuse_leave_level(prev: c_int) {
 
 fn watched_cx() -> Result<*mut c_void, SiftError> {
     let cur = REFUSE.with(|r| r.borrow().watched_cx);
-    let a = pb_op1(PBO_REFUSE_PG, 0, cur)?;
+    let a = pb_op1(backend::core_ops::path_properties::refuse_pg, 0, cur)?;
     let cx = a.p[0];
     REFUSE.with(|r| r.borrow_mut().watched_cx = cx);
     Ok(cx)
@@ -304,7 +295,7 @@ pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftErro
     }
     let mut xa = SiftPbLeafArgs::default();
     xa.u[0] = 5; // sift_xact_touch
-    pb_op(PBO_REFUSE_PG, &mut xa)?;
+    backend::core_ops::path_properties::refuse_pg(&mut xa)?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let idx = find_or_add_arm(&mut st, arm, 0);
@@ -339,16 +330,20 @@ pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {
     }
 }
 
-use super::refuse_why::{
-    explain_planned_rs, explain_take_rs, explain_why_rs, refusal_slugs_rs, report_arm,
-};
+use super::refuse_why::{explain_planned_rs, explain_take_rs, report_arm};
 
 fn read_cand(cand_ptr: *const c_void) -> (u32, u32, i32, f64, f64) {
     if cand_ptr.is_null() {
         return (0, 0, -1, -1.0, -1.0);
     }
-    let a = pb_q1(PBQ_REFUSE_CAND_INFO, cand_ptr.cast_mut());
-    (a.u[0] as u32, a.u[1] as u32, a.i[0] as i32, a.d[0], a.d[1])
+    let a = query::node_fields::refuse_cand_info(cand_ptr.cast_mut());
+    (
+        a.index_oid as u32,
+        a.am_oid as u32,
+        a.ordinal as i32,
+        a.coverage,
+        a.linked_ratio,
+    )
 }
 
 fn apply_cand(a: &mut ArmPrice, amoid: u32, cube_ordinal: i32, coverage: f64, linked_ratio: f64) {
@@ -384,7 +379,7 @@ pub fn arm_refused_rs(
     }
     let mut xa = SiftPbLeafArgs::default();
     xa.u[0] = 5;
-    pb_op(PBO_REFUSE_PG, &mut xa)?;
+    backend::core_ops::path_properties::refuse_pg(&mut xa)?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let idx = find_or_add_arm(&mut st, arm, 0);
@@ -404,7 +399,11 @@ fn touch_arms() -> Result<bool, SiftError> {
     if !arms_noted() {
         return Ok(false);
     }
-    let _ = pb_op1(PBO_REFUSE_PG, 5, ptr::null_mut())?;
+    let _ = pb_op1(
+        backend::core_ops::path_properties::refuse_pg,
+        5,
+        ptr::null_mut(),
+    )?;
     Ok(true)
 }
 
@@ -468,7 +467,7 @@ pub fn arms_restore_rs(
     }
     let mut xa = SiftPbLeafArgs::default();
     xa.u[0] = 5;
-    pb_op(PBO_REFUSE_PG, &mut xa)?;
+    backend::core_ops::path_properties::refuse_pg(&mut xa)?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let trial = core::mem::take(&mut st.arms);
@@ -586,220 +585,243 @@ pub fn agg_refuse_rs(
     report_arm(arm, why, detail, false, scan, normal, None, None)
 }
 
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match op {
-        PB_CALL_EXPLAIN_BEGIN => {
-            let cx = watched_cx()?;
-            REFUSE.with(|r| {
-                let mut st = r.borrow_mut();
-                st.explaining = true;
-                st.explained = ptr::null_mut();
-                reset_arms_state(&mut st);
-                st.explain_cx = cx;
-                st.arms_cx = cx;
-                st.executed_preagg_oids.clear();
-                st.executed_preagg_cx = cx;
-                set_explain_from_state(&st);
-            });
-            Ok(())
-        }
-        PB_CALL_REFUSALS_BEGIN => {
-            let skip = REFUSE.with(|r| {
-                let st = r.borrow();
-                st.explaining || !st.why_store.is_null() || !(st.notice || st.count)
-            });
-            if !skip {
-                let cx = watched_cx()?;
-                REFUSE.with(|r| {
-                    let mut st = r.borrow_mut();
-                    st.noticing = true;
-                    reset_arms_state(&mut st);
-                    st.arms_cx = cx;
-                });
-            }
-            Ok(())
-        }
-        PB_CALL_EXPLAIN_PLANNED => explain_planned_rs(a.p[0]),
-        PB_CALL_EXPLAIN_TAKE => {
-            a.p[0] = explain_take_rs()?;
-            Ok(())
-        }
-        PB_CALL_AGG_REFUSE => {
-            // SAFETY: C caller passes valid C strings.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            // SAFETY: C caller passes null or valid C string.
-            let detail = unsafe { cstr_opt(a.p[1].cast()) };
-            agg_refuse_rs(arm, a.u[0] as u32, detail, a.d[0], a.d[1])
-        }
-        PB_CALL_ARM_CAND_PRICED => {
-            if !touch_arms()? {
-                return Ok(());
-            }
-            // SAFETY: C caller passes valid arm string.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            let (oid, amoid, cube_ord, cov, lr) = read_cand(a.p[1]);
-            REFUSE.with(|r| {
-                let mut st = r.borrow_mut();
-                let idx = find_or_add_arm(&mut st, arm, oid);
-                let ap = &mut st.arms[idx];
-                apply_cand(ap, amoid, cube_ord, cov, lr);
-                if a.d[0] < ap.scan {
-                    ap.scan = a.d[0];
-                }
-                if a.d[1] >= 0.0 {
-                    ap.normal = if ap.normal < 0.0 {
-                        a.d[1]
-                    } else {
-                        ap.normal.min(a.d[1])
-                    };
-                }
-            });
-            Ok(())
-        }
-        PB_CALL_ARM_CAND_REFUSED => {
-            // SAFETY: C caller passes valid arm string.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            let (oid, amoid, cube_ord, cov, lr) = read_cand(a.p[1]);
-            // SAFETY: C caller passes null or valid detail string.
-            let detail = unsafe { cstr_opt(a.p[2].cast()) };
-            arm_candidate_refused_rs(
-                arm,
-                oid,
-                amoid,
-                cube_ord,
-                cov,
-                lr,
-                a.u[0] as u32,
-                detail,
-                a.u[1] != 0,
-            )
-        }
-        PB_CALL_ARM_PRICED_SPILL | PB_CALL_ARM_PRICED => {
-            if !arms_noted() {
-                return Ok(());
-            }
-            let mut xa = SiftPbLeafArgs::default();
-            xa.u[0] = 5;
-            pb_op(PBO_REFUSE_PG, &mut xa)?;
-            // SAFETY: C caller passes valid arm string.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            let is_spill = op == PB_CALL_ARM_PRICED_SPILL;
-            let (rows, scan, normal, spill, detail) = if is_spill {
-                // SAFETY: C caller passes null or valid detail string.
-                (a.d[0], a.d[1], a.d[2], a.d[3], unsafe {
-                    cstr_opt(a.p[1].cast())
-                })
-            } else {
-                (0.0, a.d[0], a.d[1], 0.0, None)
-            };
-            REFUSE.with(|r| {
-                let mut st = r.borrow_mut();
-                let idx = find_or_add_arm(&mut st, arm, 0);
-                let ap = &mut st.arms[idx];
-                ap.scan_rows = ap.scan_rows.max(rows);
-                if scan < ap.scan {
-                    ap.scan = scan;
-                    ap.spill = spill;
-                    ap.spill_detail = detail.map(ToOwned::to_owned);
-                }
-                if normal >= 0.0 {
-                    ap.normal = if ap.normal < 0.0 {
-                        normal
-                    } else {
-                        ap.normal.min(normal)
-                    };
-                }
-            });
-            Ok(())
-        }
-        PB_CALL_ARM_USED => {
-            if !touch_arms()? {
-                return Ok(());
-            }
-            // SAFETY: C caller passes valid arm string.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            let prev = sift_agg_refuse_enter_level(a.i[0] as c_int);
-            REFUSE.with(|r| {
-                let mut st = r.borrow_mut();
-                let idx = find_or_add_arm(&mut st, arm, 0);
-                st.arms[idx].used = true;
-            });
-            sift_agg_refuse_leave_level(prev);
-            Ok(())
-        }
-        PB_CALL_ARM_REFUSED_BY => {
-            // SAFETY: C caller passes valid strings.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            let detail = unsafe { cstr_opt(a.p[1].cast()) };
-            arm_refused_rs(arm, a.u[0] as u32, detail, false, 0.0)
-        }
-        PB_CALL_ARM_REFUSED_ROWS => {
-            // SAFETY: C caller passes valid strings.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            let detail = unsafe { cstr_opt(a.p[1].cast()) };
-            arm_refused_rs(arm, a.u[0] as u32, detail, false, a.d[0])
-        }
-        PB_CALL_ARM_REFUSED_BY_SHAPE => {
-            // SAFETY: C caller passes valid strings.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            let detail = unsafe { cstr_opt(a.p[1].cast()) };
-            arm_refused_rs(arm, a.u[0] as u32, detail, true, 0.0)
-        }
-        PB_CALL_ARM_REFUSED_CAT => {
-            if !touch_arms()? {
-                return Ok(());
-            }
-            // SAFETY: C caller passes valid strings.
-            let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-            let detail = unsafe { cstr_opt(a.p[1].cast()) };
-            let cat_name = refusal_cat_name(a.u[1] as u32);
-            let combined = match detail {
-                Some(d) => format!("{cat_name}: {d}"),
-                None => cat_name.to_string(),
-            };
-            REFUSE.with(|r| {
-                let mut st = r.borrow_mut();
-                let idx = find_or_add_arm(&mut st, arm, 0);
-                let ap = &mut st.arms[idx];
-                if ap.why != AGG_REFUSE_NONE && ap.detail.is_some() {
-                    return;
-                }
-                ap.why = a.u[0] as u32;
-                ap.detail = Some(combined);
-                ap.of_shape = false;
-                ap.why_rows = f64::INFINITY;
-            });
-            Ok(())
-        }
-        PB_CALL_ARMS_SAVE => {
-            a.p[0] = arms_save_rs();
-            Ok(())
-        }
-        PB_CALL_ARMS_RESTORE => {
-            // SAFETY: C caller passes null or valid cost_arm string.
-            let cost_arm = unsafe { cstr_opt(a.p[1].cast()) };
-            arms_restore_rs(a.p[0], cost_arm, a.u[0] as u32, a.d[0], a.d[1])
-        }
-        PB_CALL_EXPLAIN_WHY => explain_why_rs(a.p[0]),
-        PB_CALL_REFUSAL_SLUGS => refusal_slugs_rs(a.p[0]),
-        PB_CALL_REFUSE_INIT => {
-            let mut ia = SiftPbLeafArgs::default();
-            pb_op(PBO_REFUSE_INIT_PG, &mut ia)
-        }
-        PB_CALL_NOTE_PREAGG_USED => {
-            let oid = a.u[0] as u32;
-            if oid != 0 {
-                REFUSE.with(|r| {
-                    let mut st = r.borrow_mut();
-                    if !st.executed_preagg_cx.is_null() && !st.executed_preagg_oids.contains(&oid) {
-                        st.executed_preagg_oids.push(oid);
-                    }
-                });
-            }
-            Ok(())
-        }
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("unknown refuse op {op}"),
-        }),
+pub(super) fn arm_priced_spill(a: &mut SiftPbLeafArgs, is_spill: bool) -> Result<(), SiftError> {
+    if !arms_noted() {
+        return Ok(());
     }
+    let mut xa = SiftPbLeafArgs::default();
+    xa.u[0] = 5;
+    backend::core_ops::path_properties::refuse_pg(&mut xa)?;
+    // SAFETY: C caller passes valid arm string.
+    let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
+
+    let (rows, scan, normal, spill, detail) = if is_spill {
+        // SAFETY: C caller passes null or valid detail string.
+        (a.d[0], a.d[1], a.d[2], a.d[3], unsafe {
+            cstr_opt(a.p[1].cast())
+        })
+    } else {
+        (0.0, a.d[0], a.d[1], 0.0, None)
+    };
+    REFUSE.with(|r| {
+        let mut st = r.borrow_mut();
+        let idx = find_or_add_arm(&mut st, arm, 0);
+        let ap = &mut st.arms[idx];
+        ap.scan_rows = ap.scan_rows.max(rows);
+        if scan < ap.scan {
+            ap.scan = scan;
+            ap.spill = spill;
+            ap.spill_detail = detail.map(ToOwned::to_owned);
+        }
+        if normal >= 0.0 {
+            ap.normal = if ap.normal < 0.0 {
+                normal
+            } else {
+                ap.normal.min(normal)
+            };
+        }
+    });
+    Ok(())
+}
+
+pub(super) fn export_explain_begin() -> Result<(), SiftError> {
+    let cx = watched_cx()?;
+    REFUSE.with(|r| {
+        let mut st = r.borrow_mut();
+        st.explaining = true;
+        st.explained = ptr::null_mut();
+        reset_arms_state(&mut st);
+        st.explain_cx = cx;
+        st.arms_cx = cx;
+        st.executed_preagg_oids.clear();
+        st.executed_preagg_cx = cx;
+        set_explain_from_state(&st);
+    });
+    Ok(())
+}
+
+pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
+    let skip = REFUSE.with(|r| {
+        let st = r.borrow();
+        st.explaining || !st.why_store.is_null() || !(st.notice || st.count)
+    });
+    if !skip {
+        let cx = watched_cx()?;
+        REFUSE.with(|r| {
+            let mut st = r.borrow_mut();
+            st.noticing = true;
+            reset_arms_state(&mut st);
+            st.arms_cx = cx;
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn export_explain_planned(ps: *mut c_void) -> Result<(), SiftError> {
+    explain_planned_rs(ps)
+}
+
+pub(super) fn export_explain_take() -> Result<*mut c_void, SiftError> {
+    Ok(explain_take_rs()?)
+}
+
+pub(super) fn export_agg_refuse(
+    ar: *mut c_void,
+    dt: *mut c_void,
+    w: u32,
+    sc: f64,
+    nm: f64,
+) -> Result<(), SiftError> {
+    // SAFETY: C caller passes valid C strings.
+    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
+    // SAFETY: C caller passes null or valid C string.
+    let detail = unsafe { cstr_opt(dt.cast()) };
+    agg_refuse_rs(arm, w, detail, sc, nm)
+}
+
+pub(super) fn export_arm_cand_priced(
+    ar: *mut c_void,
+    c: *mut c_void,
+    sc: f64,
+    nm: f64,
+) -> Result<(), SiftError> {
+    if !touch_arms()? {
+        return Ok(());
+    }
+    // SAFETY: C caller passes valid arm string.
+    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
+    let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
+    REFUSE.with(|r| {
+        let mut st = r.borrow_mut();
+        let idx = find_or_add_arm(&mut st, arm, oid);
+        let ap = &mut st.arms[idx];
+        apply_cand(ap, amoid, cube_ord, cov, lr);
+        if sc < ap.scan {
+            ap.scan = sc;
+        }
+        if nm >= 0.0 {
+            ap.normal = if ap.normal < 0.0 {
+                nm
+            } else {
+                ap.normal.min(nm)
+            };
+        }
+    });
+    Ok(())
+}
+
+pub(super) fn export_arm_cand_refused(
+    ar: *mut c_void,
+    c: *mut c_void,
+    dt: *mut c_void,
+    w: u32,
+    os: bool,
+) -> Result<(), SiftError> {
+    // SAFETY: C caller passes valid arm string.
+    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
+    let (oid, amoid, cube_ord, cov, lr) = read_cand(c);
+    // SAFETY: C caller passes null or valid detail string.
+    let detail = unsafe { cstr_opt(dt.cast()) };
+    arm_candidate_refused_rs(arm, oid, amoid, cube_ord, cov, lr, w, detail, os)
+}
+
+pub(super) fn export_arm_used(ar: *mut c_void, lv: c_int) -> Result<(), SiftError> {
+    if !touch_arms()? {
+        return Ok(());
+    }
+    // SAFETY: C caller passes valid arm string.
+    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
+    let prev = sift_agg_refuse_enter_level(lv);
+    REFUSE.with(|r| {
+        let mut st = r.borrow_mut();
+        let idx = find_or_add_arm(&mut st, arm, 0);
+        st.arms[idx].used = true;
+    });
+    sift_agg_refuse_leave_level(prev);
+    Ok(())
+}
+
+pub(super) fn export_arm_refused_by(
+    ar: *mut c_void,
+    dt: *mut c_void,
+    w: u32,
+) -> Result<(), SiftError> {
+    // SAFETY: C caller passes valid strings.
+    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
+    let detail = unsafe { cstr_opt(dt.cast()) };
+    arm_refused_rs(arm, w, detail, false, 0.0)
+}
+
+pub(super) fn export_arm_refused_rows(
+    ar: *mut c_void,
+    dt: *mut c_void,
+    w: u32,
+    rw: f64,
+) -> Result<(), SiftError> {
+    // SAFETY: C caller passes valid strings.
+    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
+    let detail = unsafe { cstr_opt(dt.cast()) };
+    arm_refused_rs(arm, w, detail, false, rw)
+}
+
+pub(super) fn export_arm_refused_cat(
+    ar: *mut c_void,
+    dt: *mut c_void,
+    w: u32,
+    ct: u32,
+) -> Result<(), SiftError> {
+    if !touch_arms()? {
+        return Ok(());
+    }
+    // SAFETY: C caller passes valid strings.
+    let arm = unsafe { cstr_opt(ar.cast()) }.unwrap_or("");
+    let detail = unsafe { cstr_opt(dt.cast()) };
+    let cat_name = refusal_cat_name(ct);
+    let combined = match detail {
+        Some(d) => format!("{cat_name}: {d}"),
+        None => cat_name.to_string(),
+    };
+    REFUSE.with(|r| {
+        let mut st = r.borrow_mut();
+        let idx = find_or_add_arm(&mut st, arm, 0);
+        let ap = &mut st.arms[idx];
+        if ap.why != AGG_REFUSE_NONE && ap.detail.is_some() {
+            return;
+        }
+        ap.why = w;
+        ap.detail = Some(combined);
+        ap.of_shape = false;
+        ap.why_rows = f64::INFINITY;
+    });
+    Ok(())
+}
+
+pub(super) fn export_arms_restore(
+    sv: *mut c_void,
+    ca: *mut c_void,
+    pm: u32,
+    sc: f64,
+    nm: f64,
+) -> Result<(), SiftError> {
+    // SAFETY: C caller passes null or valid cost_arm string.
+    let cost_arm = unsafe { cstr_opt(ca.cast()) };
+    arms_restore_rs(sv, cost_arm, pm, sc, nm)
+}
+
+pub(super) fn export_refuse_init() -> Result<(), SiftError> {
+    let mut ia = SiftPbLeafArgs::default();
+    backend::core_ops::path_properties::refuse_init_pg(&mut ia)
+}
+
+pub(super) fn export_note_preagg_used(oid: u32) -> Result<(), SiftError> {
+    let oid = oid;
+    if oid != 0 {
+        REFUSE.with(|r| {
+            let mut st = r.borrow_mut();
+            if !st.executed_preagg_cx.is_null() && !st.executed_preagg_oids.contains(&oid) {
+                st.executed_preagg_oids.push(oid);
+            }
+        });
+    }
+    Ok(())
 }

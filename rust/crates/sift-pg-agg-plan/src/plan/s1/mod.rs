@@ -4,19 +4,12 @@
 #![allow(dead_code)]
 
 pub use crate::plan::host::join::{p2u, u2p};
-#[cfg(feature = "host-pg")]
 pub mod ast;
-#[cfg(feature = "host-pg")]
 pub mod exec;
-#[cfg(feature = "host-pg")]
 pub mod exports;
-#[cfg(feature = "host-pg")]
 pub mod host;
-#[cfg(feature = "host-pg")]
 pub mod hybrid;
-#[cfg(feature = "host-pg")]
 pub mod qual;
-#[cfg(feature = "host-pg")]
 pub mod star_plan;
 
 use crate::plan::host::operations;

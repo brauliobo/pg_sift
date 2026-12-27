@@ -2,7 +2,9 @@
 //! fuse lead-key extraction/union & qual sets, calendar step & run grouping,
 //! timezone resolution, and JSONB exception reading / float-to-int casts.
 
-use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2, pb_q_sub, pb_q1, set_u};
+use super::backend;
+use super::backend::query;
+use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::slice;
@@ -16,12 +18,8 @@ use sift_plan_ir::{
 };
 
 use super::{
-    PB_CALL_CALENDAR_STEP, PB_CALL_FUSE_DESCRIBE, PB_CALL_FUSE_GATES_FIT, PB_CALL_FUSE_PREP_PASS,
-    PB_CALL_JSON_EXC_RAISE, PB_CALL_JSON_EXC_READ, PB_CALL_JSON_FLOAT_INT,
-    PB_CALL_JSON_FLOAT_INT_RAISE, PB_CALL_RESOLVE_TZ, PB_CALL_STEP_OPEN, PB_CALL_STEP_RUNS,
-    PB_CALL_STEP_TEXT, PB_CALL_UTC_ZONE, PB_TAG_RELABEL as TAG_RELABEL, PBO_DATUM_OP,
-    PBO_QUAL_FUSE_PG, PBQ_CONST_INFO, PBQ_OP_FUNC_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, list_len,
-    list_nth, node_tag, pb_op, pg_expr_walk, pg_pstrdup,
+    PB_TAG_RELABEL as TAG_RELABEL, SiftPbLeafArgs, list_len, list_nth, node_tag, pg_expr_walk,
+    pg_pstrdup,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 
@@ -72,19 +70,19 @@ struct StepCtx {
 }
 
 fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftError> {
-    let fi = pb_q1(PBQ_OP_FUNC_INFO, f.cast_mut());
-    if fi.p[0].is_null() {
+    let fi = query::tail::op_func_info(f.cast_mut());
+    if fi.args.is_null() {
         return Ok(None);
     }
-    let k = list_nth(fi.p[0], 0);
+    let k = list_nth(fi.args, 0);
     if node_tag(k) != TAG_CONST {
         return Ok(None);
     }
-    let ci = pb_q1(PBQ_CONST_INFO, k);
-    if ci.u[1] != 0 || ci.u[0] as u32 != TEXTOID {
+    let ci = query::const_info(k);
+    if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(None);
     }
-    let da = pb_op1(PBO_DATUM_OP, 5, k)?;
+    let da = pb_op1(backend::core_ops::tail::datum_op, 5, k)?;
     // SAFETY: `TextDatumGetCString` returns NUL-terminated string.
     let s = unsafe { CStr::from_ptr(da.p[0].cast::<c_char>()) }
         .to_str()
@@ -97,13 +95,13 @@ fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftErr
 }
 
 fn bin_step(f: *const c_void) -> Result<i64, SiftError> {
-    let fi = pb_q1(PBQ_OP_FUNC_INFO, f.cast_mut());
-    let s = list_nth(fi.p[0], 0);
-    let o = list_nth(fi.p[0], 2);
+    let fi = query::tail::op_func_info(f.cast_mut());
+    let s = list_nth(fi.args, 0);
+    let o = list_nth(fi.args, 2);
     if node_tag(s) != TAG_CONST || node_tag(o) != TAG_CONST {
         return Ok(0);
     }
-    let da = pb_op2(PBO_DATUM_OP, 6, s, o)?;
+    let da = pb_op2(backend::core_ops::tail::datum_op, 6, s, o)?;
     if da.u[0] == 0 {
         return Ok(0);
     }
@@ -119,11 +117,11 @@ pub fn utc_zone_rs(e: *const c_void) -> Result<bool, SiftError> {
     if e.is_null() || node_tag(e) != TAG_CONST {
         return Ok(false);
     }
-    let ci = pb_q1(PBQ_CONST_INFO, e.cast_mut());
-    if ci.u[1] != 0 || ci.u[0] as u32 != TEXTOID {
+    let ci = query::const_info(e.cast_mut());
+    if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(false);
     }
-    let qa = pb_op1(PBO_QUAL_FUSE_PG, 4, e.cast_mut())?;
+    let qa = pb_op1(backend::jstar_fuse::fuse::op_qual_fuse, 4, e.cast_mut())?;
     Ok(qa.u[0] != 0)
 }
 
@@ -131,20 +129,20 @@ fn call_step(n: *const c_void) -> Result<(i64, *const c_void, bool, bool), SiftE
     if n.is_null() || node_tag(n) != TAG_FUNCEXPR {
         return Ok((0, ptr::null(), false, false));
     }
-    let fi = pb_q1(PBQ_OP_FUNC_INFO, n.cast_mut());
-    let nargs = list_len(fi.p[0]);
+    let fi = query::tail::op_func_info(n.cast_mut());
+    let nargs = list_len(fi.args);
     if nargs == 0 {
         return Ok((0, ptr::null(), false, false));
     }
-    let last = list_nth(fi.p[0], nargs - 1);
-    match fi.u[1] {
+    let last = list_nth(fi.args, nargs - 1);
+    match fi.function {
         F_DATE_TRUNC_TS | F_DATE_TRUNC_TSTZ => {
             let us = unit_of(n, false)?.map_or(0, |u| u.us);
             Ok((us, last, false, false))
         }
         F_DATE_TRUNC_TSTZ_TZ => {
-            let arg = list_nth(fi.p[0], 1);
-            let us = if utc_zone_rs(list_nth(fi.p[0], 2))? {
+            let arg = list_nth(fi.args, 1);
+            let us = if utc_zone_rs(list_nth(fi.args, 2))? {
                 unit_of(n, false)?.map_or(0, |u| u.us)
             } else {
                 0
@@ -157,7 +155,7 @@ fn call_step(n: *const c_void) -> Result<(i64, *const c_void, bool, bool), SiftE
         }
         F_DATE_TS | F_DATE_TSTZ => Ok((USECS_PER_DAY, last, false, false)),
         F_DATE_BIN_TS | F_DATE_BIN_TSTZ => {
-            let arg = list_nth(fi.p[0], 1);
+            let arg = list_nth(fi.args, 1);
             Ok((bin_step(n)?, arg, true, true))
         }
         _ => Ok((0, last, false, false)),
@@ -170,24 +168,27 @@ fn column_of(
 ) -> Result<(Option<(*const c_void, i16, u32)>, bool), SiftError> {
     let mut instant = false;
     if !n.is_null() && node_tag(n) == TAG_FUNCEXPR {
-        let fi = pb_q1(PBQ_OP_FUNC_INFO, n.cast_mut());
-        if fi.u[1] == F_TIMEZONE_TEXT_TSTZ
-            && list_len(fi.p[0]) == 2
-            && utc_zone_rs(list_nth(fi.p[0], 0))?
+        let fi = query::tail::op_func_info(n.cast_mut());
+        if fi.function == F_TIMEZONE_TEXT_TSTZ
+            && list_len(fi.args) == 2
+            && utc_zone_rs(list_nth(fi.args, 0))?
         {
             instant = true;
-            n = list_nth(fi.p[0], 1);
+            n = list_nth(fi.args, 1);
         }
     }
     while !n.is_null() && node_tag(n) == TAG_RELABEL {
-        let mi = pb_q_sub(super::PBQ_MISC_NODE_INFO, n.cast_mut(), 16);
-        n = mi.p[0];
+        let mi = query::node_fields::relabel_arg(n.cast_mut());
+        n = mi;
     }
     if !n.is_null() && node_tag(n) == TAG_VAR {
-        let vi = pb_q1(PBQ_VAR_INFO, n.cast_mut());
-        let ty = vi.u[1] as u32;
-        if vi.u[0] as u32 == relid && vi.u[2] == 0 && (ty == TIMESTAMPOID || ty == TIMESTAMPTZOID) {
-            return Ok((Some((n, vi.i[0] as i16, ty)), instant));
+        let vi = query::var_info(n.cast_mut());
+        let ty = vi.typid as u32;
+        if vi.varno as u32 == relid
+            && vi.levelsup == 0
+            && (ty == TIMESTAMPOID || ty == TIMESTAMPTZOID)
+        {
+            return Ok((Some((n, vi.attno as i16, ty)), instant));
         }
     }
     Ok((None, instant))
@@ -222,7 +223,7 @@ fn chain_step(c: &mut StepCtx, n: *const c_void) -> Result<i64, SiftError> {
     if inner == 0 {
         return Ok(0);
     }
-    let et = pb_op1(super::PBO_EXPR_EXTRACT, 19, arg.cast_mut())?;
+    let et = pb_op1(backend::core_ops::expr_extract, 19, arg.cast_mut())?;
     let want_clk = if instant {
         StepClock::Instant
     } else {
@@ -286,10 +287,10 @@ fn call_unit(n: *const c_void) -> Result<Option<StepUnit>, SiftError> {
     if n.is_null() || node_tag(n) != TAG_FUNCEXPR {
         return Ok(None);
     }
-    let fi = pb_q1(PBQ_OP_FUNC_INFO, n.cast_mut());
-    match fi.u[1] {
+    let fi = query::tail::op_func_info(n.cast_mut());
+    match fi.function {
         F_DATE_TS | F_DATE_TSTZ => {
-            if let Some(inner) = call_unit(list_nth(fi.p[0], 0))?
+            if let Some(inner) = call_unit(list_nth(fi.args, 0))?
                 && inner.len > USECS_PER_DAY as f64
             {
                 return Ok(Some(inner));
@@ -344,7 +345,7 @@ pub fn calendar_values_rs(e: *const c_void, span_us: f64) -> Result<f64, SiftErr
     Ok(calendar_values_count(span_us, f.len, f.cycle, cu.calls))
 }
 
-fn step_runs_rs(
+pub(super) fn step_runs_rs(
     st: *const c_void,
     v: *const c_void,
     bs: *const c_void,
@@ -357,7 +358,7 @@ fn step_runs_rs(
     qa.p[1] = v.cast_mut();
     qa.p[2] = bs.cast_mut();
     qa.p[3] = heads;
-    pb_op(PBO_QUAL_FUSE_PG, &mut qa)?;
+    backend::jstar_fuse::fuse::op_qual_fuse(&mut qa)?;
     let n_raw = qa.u[0] as u16;
     let us = qa.i[0];
     let data = qa.p[0].cast::<i64>();
@@ -366,7 +367,7 @@ fn step_runs_rs(
     let offsets = qa.p[3].cast::<i64>();
     let heads_mask = qa.p[4].cast::<u64>();
     let nwords = ((n_raw as usize) + 63) / 64;
-    // SAFETY: `PBO_QUAL_FUSE_PG` op 6 guarantees all pointers match `n_raw` / `nwords`.
+    // SAFETY: `backend::jstar_fuse::fuse::op_qual_fuse` op 6 guarantees all pointers match `n_raw` / `nwords`.
     let data_s = unsafe { slice::from_raw_parts(data, n_raw as usize) };
     let valid_opt = if valid.is_null() {
         None
@@ -387,10 +388,10 @@ fn step_runs_rs(
     fin.p[0] = heads;
     fin.u[1] = n_active as u64;
     fin.u[2] = n_raw as u64;
-    pb_op(PBO_QUAL_FUSE_PG, &mut fin)
+    backend::jstar_fuse::fuse::op_qual_fuse(&mut fin)
 }
 
-fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
+pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
     match us {
         USECS_PER_SEC => Ok(c" (per second)".as_ptr()),
         USECS_PER_MINUTE => Ok(c" (per minute)".as_ptr()),
@@ -407,7 +408,7 @@ fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
 // 3. JSONB Float->Int Casts & Exception Reading
 // ============================================================================
 
-fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32, SiftError> {
+pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32, SiftError> {
     if typid != INT2OID && typid != INT4OID && typid != INT8OID {
         return Err(SiftError::InvalidParam {
             msg: "the float8 cast to an integer reads an integer type".to_string(),
@@ -438,98 +439,68 @@ fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32, SiftError
     Ok(crate::plan::consts::SAGG_JX_VALUE_ID)
 }
 
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match op {
-        PB_CALL_FUSE_DESCRIBE => super::fuse::fuse_describe_rs(a.p[0], a.p[1], a.u[0] != 0, a.p[2]),
-        PB_CALL_FUSE_GATES_FIT => {
-            a.u[0] = u64::from(super::fuse::fuse_gates_fit_rs(a.p[0])?);
-            Ok(())
+pub(super) fn calendar_step(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
+    let (step, col, local) = calendar_step_rs(a.p[0], a.u[0] as u32)?;
+    a.i[0] = step;
+    if step > 0 {
+        // SAFETY: caller provides valid `col` and `local` pointers.
+        unsafe {
+            *a.p[1].cast::<*const c_void>() = col;
+            *a.p[2].cast::<bool>() = local;
         }
-        PB_CALL_FUSE_PREP_PASS => {
-            a.p[0] = super::fuse::fuse_prep_pass_rs(
-                a.p[0],
-                a.p[1],
-                a.p[2],
-                a.p[3],
-                a.p[4],
-                a.u[0] != 0,
-                a.p[5].cast(),
-            )?;
-            Ok(())
-        }
-        PB_CALL_RESOLVE_TZ => {
-            let qa = pb_op1(PBO_QUAL_FUSE_PG, 3, a.p[0])?;
-            a.p[0] = qa.p[0];
-            Ok(())
-        }
-        PB_CALL_UTC_ZONE => {
-            a.u[0] = u64::from(utc_zone_rs(a.p[0])?);
-            Ok(())
-        }
-        PB_CALL_CALENDAR_STEP => {
-            let (step, col, local) = calendar_step_rs(a.p[0], a.u[0] as u32)?;
-            a.i[0] = step;
-            if step > 0 {
-                // SAFETY: caller provides valid `col` and `local` pointers.
-                unsafe {
-                    *a.p[1].cast::<*const c_void>() = col;
-                    *a.p[2].cast::<bool>() = local;
-                }
-            }
-            Ok(())
-        }
-        PB_CALL_STEP_OPEN => {
-            let (us, col, local) = calendar_step_rs(a.p[1], a.u[0] as u32)?;
-            if us > 0 {
-                // SAFETY: caller provides valid `col` pointer.
-                unsafe { *a.p[3].cast::<*const c_void>() = col };
-            }
-            let mut qa = SiftPbLeafArgs::default();
-            qa.u[0] = 5; // set out->us = us, out->zone = us > 0 && local ? zone_open(cx, session_tz) : NULL
-            qa.p[0] = a.p[0]; // cx
-            qa.p[1] = a.p[2]; // out
-            qa.i[0] = us;
-            qa.u[1] = u64::from(local);
-            pb_op(PBO_QUAL_FUSE_PG, &mut qa)?;
-            a.u[0] = u64::from(us > 0);
-            Ok(())
-        }
-        PB_CALL_STEP_RUNS => step_runs_rs(a.p[0], a.p[1], a.p[2], a.p[3], a.p[4].cast()),
-        PB_CALL_STEP_TEXT => {
-            a.p[0] = step_text_rs(a.i[0])?.cast_mut().cast();
-            Ok(())
-        }
-        PB_CALL_JSON_EXC_READ => {
-            a.u[0] = super::fuse::json_exc_read_rs(
-                a.u[0] as u32,
-                a.u[1] != 0,
-                a.p[0].cast(),
-                a.u[2] as u32,
-                a.p[1],
-                a.p[2],
-            )? as u64;
-            Ok(())
-        }
-        PB_CALL_JSON_EXC_RAISE => pb_op_run(
-            PBO_QUAL_FUSE_PG,
-            SiftPbLeafArgs::default()
-                .with_u(&[9, a.u[0], a.u[1], a.u[2]])
-                .with_p(&[a.p[0], a.p[1]]),
-        )
-        .map(|_| ()),
-        PB_CALL_JSON_FLOAT_INT => set_u(
-            a,
-            json_float_int_rs(a.u[0] as u32, a.d[0], a.p[0].cast()).map(u64::from),
-        ),
-        PB_CALL_JSON_FLOAT_INT_RAISE => pb_op_run(
-            PBO_QUAL_FUSE_PG,
-            SiftPbLeafArgs::default()
-                .with_u(&[10, a.u[0]])
-                .with_d(&[a.d[0]]),
-        )
-        .map(|_| ()),
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("unknown qual_fuse op {op}"),
-        }),
     }
+    Ok(())
+}
+
+pub(super) fn export_resolve_tz(nm: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let qa = pb_op1(backend::jstar_fuse::fuse::op_qual_fuse, 3, nm)?;
+    Ok(qa.p[0])
+}
+
+pub(super) fn export_step_open(
+    cx: *mut c_void,
+    e: *mut c_void,
+    o: *mut c_void,
+    c: *mut c_void,
+    ri: u32,
+) -> Result<u64, SiftError> {
+    let (us, col, local) = calendar_step_rs(e, ri)?;
+    if us > 0 {
+        // SAFETY: caller provides valid `col` pointer.
+        unsafe { *c.cast::<*const c_void>() = col };
+    }
+    let mut qa = SiftPbLeafArgs::default();
+    qa.u[0] = 5; // set out->us = us, out->zone = us > 0 && local ? zone_open(cx, session_tz) : NULL
+    qa.p[0] = cx; // cx
+    qa.p[1] = o; // out
+    qa.i[0] = us;
+    qa.u[1] = u64::from(local);
+    backend::jstar_fuse::fuse::op_qual_fuse(&mut qa)?;
+    Ok(u64::from(us > 0))
+}
+
+pub(super) fn export_json_exc_raise(
+    pl: *mut c_void,
+    cx: *mut c_void,
+    ty: u32,
+    jc: bool,
+    ln: u32,
+) -> Result<(), SiftError> {
+    pb_op_run(
+        backend::jstar_fuse::fuse::op_qual_fuse,
+        SiftPbLeafArgs::default()
+            .with_u(&[9, u64::from(ty), u64::from(jc), u64::from(ln)])
+            .with_p(&[pl, cx]),
+    )
+    .map(|_| ())
+}
+
+pub(super) fn export_json_float_int_raise(ty: u32, f: f64) -> Result<(), SiftError> {
+    pb_op_run(
+        backend::jstar_fuse::fuse::op_qual_fuse,
+        SiftPbLeafArgs::default()
+            .with_u(&[10, u64::from(ty)])
+            .with_d(&[f]),
+    )
+    .map(|_| ())
 }

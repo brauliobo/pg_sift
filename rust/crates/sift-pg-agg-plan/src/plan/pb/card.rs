@@ -2,7 +2,9 @@
 //! relation clause -> `SiftCardQuery` lowering, cardinality replacement,
 //! granule pruning, undecided column decoding, and `sift_agg_rel_paths`.
 
-use crate::plan::pb::leaf_helpers::{is_widening_int_cast, pb_op1, pb_op2, pb_q_sub, pb_q1};
+use super::backend;
+use super::backend::query;
+use crate::plan::pb::leaf_helpers::{is_widening_int_cast, pb_op1, pb_op2};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use core::slice;
@@ -19,10 +21,8 @@ use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
 
 use super::cost::{card_leaf_rs, card_leaf_value_rs};
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, PBO_DATUM_OP, PBO_SIFT_PLAN_CALL, PBQ_CONST_INFO, PBQ_MISC_NODE_INFO,
-    PBQ_OP_FUNC_INFO, PBQ_PLANNER_INFO, PBQ_PLANNER_RT, PBQ_QUERY_INFO, PBQ_REL_INFO,
-    PBQ_RESTRICT_INFO, PBQ_VAR_INFO, SiftPbLeafArgs, list_len, list_nth, node_tag, pb_op, pb_q,
-    pg_cat_oid, pg_cat_str, pg_lappend, pg_pfree,
+    PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, list_len, list_nth, node_tag, pg_cat_oid, pg_cat_str,
+    pg_lappend, pg_pfree,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR};
 
@@ -168,15 +168,15 @@ fn leaf_units(typid: u32) -> i32 {
 }
 
 pub fn strip_relabel(e: *const c_void) -> Result<*mut c_void, SiftError> {
-    let a = pb_op1(PBO_SIFT_PLAN_CALL, 5, e.cast_mut())?;
+    let a = pb_op1(backend::sift_range::op_sift_call, 5, e.cast_mut())?;
     Ok(a.p[0])
 }
 
 pub fn int_order_kept(e: *const c_void) -> Result<*const c_void, SiftError> {
     if !e.is_null() && node_tag(e) == TAG_FUNCEXPR {
-        let fi = pb_q1(PBQ_OP_FUNC_INFO, e.cast_mut());
-        if list_len(fi.p[0]) == 1 && is_widening_int_cast(fi.u[1], false) {
-            return Ok(strip_relabel(list_nth(fi.p[0], 0))?);
+        let fi = query::tail::op_func_info(e.cast_mut());
+        if list_len(fi.args) == 1 && is_widening_int_cast(fi.function, false) {
+            return Ok(strip_relabel(list_nth(fi.args, 0))?);
         }
     }
     Ok(strip_relabel(e)?)
@@ -186,12 +186,12 @@ pub fn leaf_of(ix: *const c_void, relid: u32, e: *const c_void) -> Result<i32, S
     if e.is_null() || node_tag(e) != TAG_VAR {
         return Ok(-1);
     }
-    let vi = pb_q1(PBQ_VAR_INFO, e.cast_mut());
-    if vi.u[0] as u32 != relid || vi.u[2] != 0 {
+    let vi = query::var_info(e.cast_mut());
+    if vi.varno as u32 != relid || vi.levelsup != 0 {
         return Ok(-1);
     }
-    let vartype = vi.u[1] as u32;
-    let varattno = vi.i[0] as i16;
+    let vartype = vi.typid as u32;
+    let varattno = vi.attno as i16;
     if vartype == NUMERICOID {
         return Ok(-1);
     }
@@ -200,7 +200,7 @@ pub fn leaf_of(ix: *const c_void, relid: u32, e: *const c_void) -> Result<i32, S
     ca.u[1] = vartype as u64;
     ca.p[0] = ix.cast_mut();
     ca.i[0] = varattno as i64;
-    pb_op(PBO_SIFT_PLAN_CALL, &mut ca)?;
+    backend::sift_range::op_sift_call(&mut ca)?;
     let cls = ca.u[0] as u32;
     let icol = ca.i[0] as i32;
     if (cls == SAGG_C_I32 || cls == SAGG_C_I64) && icol >= 0 {
@@ -228,11 +228,11 @@ fn real_pred(
     k: *const c_void,
     swapped: bool,
 ) -> Result<bool, SiftError> {
-    let ci = pb_q1(PBQ_CONST_INFO, k.cast_mut());
-    let c = match ci.u[0] as u32 {
-        FLOAT8OID | FLOAT4OID => ci.d[0],
+    let ci = query::const_info(k.cast_mut());
+    let c = match ci.typid as u32 {
+        FLOAT8OID | FLOAT4OID => ci.float,
         NUMERICOID => {
-            let da = pb_op1(PBO_DATUM_OP, 1, k.cast_mut())?;
+            let da = pb_op1(backend::core_ops::tail::datum_op, 1, k.cast_mut())?;
             da.d[0]
         }
         _ => return Ok(false),
@@ -249,16 +249,16 @@ fn op_pred(
     relid: u32,
     ix: *const c_void,
 ) -> Result<bool, SiftError> {
-    let oi = pb_q1(PBQ_OP_FUNC_INFO, op.cast_mut());
-    if list_len(oi.p[0]) != 2 {
+    let oi = query::tail::op_func_info(op.cast_mut());
+    if list_len(oi.args) != 2 {
         return Ok(false);
     }
-    let opcode = pg_cat_oid(0, oi.u[0], 0, 0, 0)?;
+    let opcode = pg_cat_oid(0, oi.op_or_result_type, 0, 0, 0)?;
     let ns = pg_cat_oid(10, opcode, 0, 0, 0)? as u32;
     if ns != PG_CATALOG_NAMESPACE {
         return Ok(false);
     }
-    let name_p = pg_cat_str(0, oi.u[0], 0, ptr::null())?; // get_opname
+    let name_p = pg_cat_str(0, oi.op_or_result_type, 0, ptr::null())?; // get_opname
     if name_p.is_null() {
         return Ok(false);
     }
@@ -267,8 +267,8 @@ fn op_pred(
     if op_code == 255 {
         return Ok(false);
     }
-    let mut l: *const c_void = list_nth(oi.p[0], 0);
-    let mut r: *const c_void = list_nth(oi.p[0], 1);
+    let mut l: *const c_void = list_nth(oi.args, 0);
+    let mut r: *const c_void = list_nth(oi.args, 1);
     let swapped = node_tag(l) == TAG_CONST;
     if swapped {
         core::mem::swap(&mut l, &mut r);
@@ -277,30 +277,33 @@ fn op_pred(
     if node_tag(r) != TAG_CONST {
         return Ok(false);
     }
-    let rci = pb_q1(PBQ_CONST_INFO, r.cast_mut());
-    if rci.u[1] != 0 {
+    let rci = query::const_info(r.cast_mut());
+    if rci.is_null != 0 {
         return Ok(false);
     }
-    let rtype = rci.u[0] as u32;
+    let rtype = rci.typid as u32;
     let leaf = leaf_of(ix, relid, l)?;
     if leaf >= 0 {
-        let lvi = pb_q1(PBQ_VAR_INFO, l.cast_mut());
-        if let Some(c) = card_leaf_value_rs(rtype, rci.i[0]) {
-            return Ok(leaf_units(rtype) == leaf_units(lvi.u[1] as u32)
+        let lvi = query::var_info(l.cast_mut());
+        if let Some(c) = card_leaf_value_rs(rtype, rci.integer) {
+            return Ok(leaf_units(rtype) == leaf_units(lvi.typid as u32)
                 && o.compare_pred_code(op_code, leaf, c, swapped));
         }
         return real_pred(o, op_code, leaf, r, swapped);
     }
     if op_code == 0 && node_tag(l) == TAG_VAR && (rtype == TEXTOID || rtype == VARCHAROID) {
-        let lvi = pb_q1(PBQ_VAR_INFO, l.cast_mut());
-        let ltype = lvi.u[1] as u32;
-        if lvi.u[0] as u32 == relid && lvi.u[2] == 0 && (ltype == TEXTOID || ltype == VARCHAROID) {
+        let lvi = query::var_info(l.cast_mut());
+        let ltype = lvi.typid as u32;
+        if lvi.varno as u32 == relid
+            && lvi.levelsup == 0
+            && (ltype == TEXTOID || ltype == VARCHAROID)
+        {
             let mut ca = SiftPbLeafArgs::default();
             ca.u[0] = 27; // text mstats eq hash check
             ca.p[0] = ix.cast_mut();
             ca.p[1] = r.cast_mut();
-            ca.i[0] = lvi.i[0];
-            pb_op(PBO_SIFT_PLAN_CALL, &mut ca)?;
+            ca.i[0] = lvi.attno;
+            backend::sift_range::op_sift_call(&mut ca)?;
             if ca.u[0] != 0 {
                 let tleaf = ca.i[0] as i32;
                 let hash = ca.u[1];
@@ -321,11 +324,11 @@ fn is_param_list(e: *const c_void) -> Result<bool, SiftError> {
     if node_tag(e) != TAG_SAOP {
         return Ok(false);
     }
-    let oi = pb_q1(PBQ_OP_FUNC_INFO, e.cast_mut());
-    if node_tag(list_nth(oi.p[0], 1)) != TAG_PARAM {
+    let oi = query::tail::op_func_info(e.cast_mut());
+    if node_tag(list_nth(oi.args, 1)) != TAG_PARAM {
         return Ok(false);
     }
-    let ca = pb_op1(PBO_SIFT_PLAN_CALL, 28, list_nth(oi.p[0], 0))?;
+    let ca = pb_op1(backend::sift_range::op_sift_call, 28, list_nth(oi.args, 0))?;
     Ok(ca.u[0] == 0)
 }
 
@@ -335,15 +338,15 @@ fn in_pred(
     relid: u32,
     ix: *const c_void,
 ) -> Result<bool, SiftError> {
-    let oi = pb_q1(PBQ_OP_FUNC_INFO, sa.cast_mut());
-    if oi.u[3] == 0 || list_len(oi.p[0]) != 2 {
+    let oi = query::tail::op_func_info(sa.cast_mut());
+    if oi.use_or == 0 || list_len(oi.args) != 2 {
         return Ok(false);
     }
-    let leaf = leaf_of(ix, relid, list_nth(oi.p[0], 0))?;
+    let leaf = leaf_of(ix, relid, list_nth(oi.args, 0))?;
     if leaf < 0 {
         return Ok(false);
     }
-    let name_p = pg_cat_str(0, oi.u[0], 0, ptr::null())?;
+    let name_p = pg_cat_str(0, oi.op_or_result_type, 0, ptr::null())?;
     if name_p.is_null() {
         return Ok(false);
     }
@@ -351,12 +354,9 @@ fn in_pred(
     if unsafe { CStr::from_ptr(name_p) }.to_str().unwrap_or("") != "=" {
         return Ok(false);
     }
-    let arr = list_nth(oi.p[0], 1);
+    let arr = list_nth(oi.args, 1);
     if node_tag(arr) == TAG_PARAM {
-        let mut mi = SiftPbLeafArgs::default();
-        mi.p[0] = arr;
-        mi.u[0] = 10; // Param.paramkind
-        if pb_q(PBQ_MISC_NODE_INFO, &mut mi) == PARAM_EXTERN {
+        if query::node_fields::param_kind(arr) == PARAM_EXTERN {
             if let Some(idx) = o.add_pred(SCP_IN, leaf) {
                 o.preds[idx].unknown_len = true;
                 return Ok(true);
@@ -365,9 +365,9 @@ fn in_pred(
         }
     }
     if node_tag(arr) == TAG_CONST {
-        let ci = pb_q1(PBQ_CONST_INFO, arr);
-        if ci.u[1] == 0 {
-            let da = pb_op1(PBO_DATUM_OP, 2, arr)?;
+        let ci = query::const_info(arr);
+        if ci.is_null == 0 {
+            let da = pb_op1(backend::core_ops::tail::datum_op, 2, arr)?;
             if da.u[0] != 0 {
                 let n = da.u[1] as usize;
                 let buf = da.p[0].cast::<u64>();
@@ -397,15 +397,15 @@ fn null_pred(
     relid: u32,
     ix: *const c_void,
 ) -> Result<bool, SiftError> {
-    let mi = pb_q_sub(PBQ_MISC_NODE_INFO, nt.cast_mut(), 11);
-    if mi.u[0] != 0 {
+    let mi = query::node_fields::null_test(nt.cast_mut());
+    if mi.row != 0 {
         return Ok(false);
     }
-    let leaf = leaf_of(ix, relid, mi.p[0])?;
+    let leaf = leaf_of(ix, relid, mi.arg)?;
     if leaf < 0 {
         return Ok(false);
     }
-    let kind = if mi.u[1] == IS_NULL {
+    let kind = if mi.kind == IS_NULL {
         SCP_IS_NULL
     } else {
         SCP_IS_NOT_NULL
@@ -424,7 +424,7 @@ fn key_pred(
     ka.p[0] = e.cast_mut();
     ka.p[1] = ix.cast_mut();
     ka.u[1] = relid as u64;
-    pb_op(PBO_SIFT_PLAN_CALL, &mut ka)?;
+    backend::sift_range::op_sift_call(&mut ka)?;
     if ka.u[0] == 0 {
         return Ok(false);
     }
@@ -446,11 +446,11 @@ pub fn const_array_len_rs(e: *const c_void) -> Result<u32, SiftError> {
     if e.is_null() || node_tag(e) != TAG_CONST {
         return Ok(0);
     }
-    let ci = pb_q1(PBQ_CONST_INFO, e.cast_mut());
-    if ci.u[1] != 0 {
+    let ci = query::const_info(e.cast_mut());
+    if ci.is_null != 0 {
         return Ok(0);
     }
-    let da = pb_op1(PBO_DATUM_OP, 3, e.cast_mut())?;
+    let da = pb_op1(backend::core_ops::tail::datum_op, 3, e.cast_mut())?;
     Ok(da.u[0] as u32)
 }
 
@@ -460,7 +460,7 @@ pub fn card_expr_pred(
     relid: u32,
     ix: *const c_void,
 ) -> Result<bool, SiftError> {
-    let ep = pb_op1(PBO_SIFT_PLAN_CALL, 28, e.cast_mut())?;
+    let ep = pb_op1(backend::sift_range::op_sift_call, 28, e.cast_mut())?;
     if ep.u[0] != 0 && !is_param_list(e)? {
         return Ok(false);
     }
@@ -488,8 +488,8 @@ pub fn build_card_query(
     let mut out = CardQueryBuf::new(n.max(1) as usize);
     for i in 0..n {
         let ri = list_nth(clauses, i);
-        let rii = pb_q1(PBQ_RESTRICT_INFO, ri);
-        if !card_expr_pred(&mut out, rii.p[0], relid, ix)? {
+        let rii = query::restrict_info(ri);
+        if !card_expr_pred(&mut out, rii.clause, relid, ix)? {
             out.rest = pg_lappend(out.rest, ri)?;
         }
     }
@@ -507,17 +507,17 @@ pub fn fill_c_card_query(buf: &CardQueryBuf, out_c: *mut c_void) -> Result<(), S
     a.p[5] = buf.val_offsets.as_ptr().cast_mut().cast();
     a.u[1] = buf.npreds as u64;
     a.u[2] = buf.vals.len() as u64;
-    pb_op(PBO_SIFT_PLAN_CALL, &mut a)
+    backend::sift_range::op_sift_call(&mut a)
 }
 
 pub fn may_leak(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
-    let pi = pb_q1(PBQ_PLANNER_INFO, root);
-    let qi = pb_q1(PBQ_QUERY_INFO, pi.p[0]);
-    if (qi.u[1] & (1 << 5)) != 0 {
+    let pi = query::planner_info(root);
+    let qi = query::query_info(pi.parse);
+    if (qi.flags & (1 << 5)) != 0 {
         return Ok(true);
     }
-    let ri = pb_q1(PBQ_REL_INFO, rel);
-    let rta = pb_q_sub(PBQ_PLANNER_RT, root, ri.u[1]);
-    let ca = pb_op2(PBO_SIFT_PLAN_CALL, 31, root, rta.p[0])?;
+    let ri = query::rel_info(rel);
+    let rta = query::planner_rt(root, ri.relid);
+    let ca = pb_op2(backend::sift_range::op_sift_call, 31, root, rta)?;
     Ok(ca.u[0] != 0)
 }

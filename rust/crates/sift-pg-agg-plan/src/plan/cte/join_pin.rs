@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::pg_leaf;
 use sift_host::SiftError;
 use sift_plan_ir::cte_join_pin_driver::{
     CteJoinPinHost, PinOriginSnap, PinRteAliasInfo, PinSublinkInfo, parse_scan_origin_id,
@@ -19,7 +20,7 @@ use crate::plan::cte::leaf::{
     FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS,
     FD_RTE_EREF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_u64,
     fd_get, fd_set, join_origins_new, join_origins_ref, p_list_free, p_list_vec, p_ptrs_to_list,
-    pred, pred_full, void_op, with_cstr, with_join_origins_mut,
+    pred, pred_full, with_cstr, with_join_origins_mut,
 };
 use crate::plan::cte::tree::body_may_raise;
 
@@ -57,7 +58,7 @@ impl CteJoinPinHost for PgCteHost {
         pred(150, shell, q.0, q_sz)?;
         fd_set(shell, FD_Q_RTABLE, 0)?;
         let r = pred(15, shell, 0, 0)? != 0;
-        void_op(5, &[shell])?;
+        pg_leaf::free(shell as *mut _)?;
         Ok(r)
     }
 

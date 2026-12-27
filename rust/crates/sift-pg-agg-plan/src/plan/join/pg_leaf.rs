@@ -2,7 +2,9 @@
 //! `#[repr(C)]` mirrors for join planning/execution structs, and `pg_rs_call`
 //! boundary helpers guaranteeing zero `siglongjmp` across Rust stack frames.
 
+pub use super::runtime::{jpg, jpg_in, jpg4};
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
+use crate::plan::host::join as join_host;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -152,8 +154,8 @@ pub fn pump_pipe_batch<F>(
 where
     F: FnMut(u64) -> Result<u64, SiftError>,
 {
-    let ecxt = jpg4(82, node, 0, 0, &[])?[3];
-    let ps1 = jpg4(83, node, 0, 0, &[])?;
+    let ecxt = join_host::structs::tail::plan_state(node)?[3];
+    let ps1 = join_host::structs::tail::state_exprs(node, 0)?;
     // SAFETY: `out` is initialized.
     unsafe { crate::plan::join::batch_pipe::sift_pipe_batch_reset(out) };
     while usize::from(out.nrows) < sift_abi::agg::SIFT_VEC_LEN {
@@ -161,12 +163,12 @@ where
         if slot == 0 {
             break;
         }
-        jpg(106, ecxt, slot, 3)?;
-        if ps1[1] != 0 && jpg(100, ps1[1], ecxt, 5)? == 0 {
+        join_host::finish_node(ecxt, slot, 3, &[])?[0];
+        if ps1[1] != 0 && join_host::execute_node(ps1[1], ecxt, 5, &[])?[0] == 0 {
             continue;
         }
         let proj = if ps1[2] != 0 {
-            jpg(100, ps1[2], 0, 6)?
+            join_host::execute_node(ps1[2], 0, 6, &[])?[0]
         } else {
             slot
         };
@@ -204,22 +206,6 @@ pub fn pg_call_ret<T: Copy>(default: T, f: impl FnOnce() -> Result<T, SiftError>
     ret
 }
 
-/// Invokes a `SIFT_HOST_TRY`-guarded PG leaf op via unified `agg_plan_pg_{a..e}.c`.
-#[inline]
-pub fn jpg4(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError> {
-    crate::plan::host::join::jpg4_ap(op, a, b, c, inp)
-}
-
-#[inline]
-pub fn jpg_in(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<u64, SiftError> {
-    Ok(jpg4(op, a, b, c, inp)?[0])
-}
-
-#[inline]
-pub fn jpg(op: u32, a: u64, b: u64, c: u64) -> Result<u64, SiftError> {
-    Ok(jpg4(op, a, b, c, &[])?[0])
-}
-
 #[inline]
 pub fn u64_p<T>(p: *const T) -> u64 {
     p as usize as u64
@@ -246,75 +232,75 @@ pub fn list_len(l: u64) -> Result<usize, SiftError> {
     if l == 0 {
         return Ok(0);
     }
-    Ok(jpg(1, l, 0, 0)? as usize)
+    Ok(join_host::list_item(l, 0, 0)?[0] as usize)
 }
 
 pub fn list_nth(l: u64, idx: usize) -> Result<u64, SiftError> {
-    jpg(1, l, idx as u64, 1)
+    join_host::list_item(l, idx as u64, 1).map(|v| v[0])
 }
 
 pub fn list_nth_oid(l: u64, idx: usize) -> Result<u32, SiftError> {
-    Ok(jpg(1, l, idx as u64, 2)? as u32)
+    Ok(join_host::list_item(l, idx as u64, 2)?[0] as u32)
 }
 
 pub fn list_nth_int(l: u64, idx: usize) -> Result<i32, SiftError> {
-    Ok(jpg(1, l, idx as u64, 3)? as i64 as i32)
+    Ok(join_host::list_item(l, idx as u64, 3)?[0] as i64 as i32)
 }
 
 pub fn list_append(l: u64, item: u64) -> Result<u64, SiftError> {
-    jpg(2, l, item, 0)
+    join_host::append_list(l, item, 0).map(|v| v[0])
 }
 
 pub fn list_append_int(l: u64, val: i32) -> Result<u64, SiftError> {
-    jpg(2, l, val as i64 as u64, 1)
+    join_host::append_list(l, val as i64 as u64, 1).map(|v| v[0])
 }
 
 pub fn list_append_unique_ptr(l: u64, item: u64) -> Result<u64, SiftError> {
-    jpg(2, l, item, 3)
+    join_host::append_list(l, item, 3).map(|v| v[0])
 }
 
 pub fn list_concat_copy(a: u64, b: u64) -> Result<u64, SiftError> {
-    jpg(3, a, b, 0)
+    join_host::combine_lists(a, b, 0).map(|v| v[0])
 }
 
 pub fn list_concat_unique_ptr(a: u64, b: u64) -> Result<u64, SiftError> {
-    jpg(3, a, b, 1)
+    join_host::combine_lists(a, b, 1).map(|v| v[0])
 }
 
 pub fn list_concat(a: u64, b: u64) -> Result<u64, SiftError> {
-    jpg(3, a, b, 2)
+    join_host::combine_lists(a, b, 2).map(|v| v[0])
 }
 
 pub fn list_copy(a: u64) -> Result<u64, SiftError> {
-    jpg(3, a, 0, 3)
+    join_host::combine_lists(a, 0, 3).map(|v| v[0])
 }
 
 pub fn list_member_ptr(l: u64, item: u64) -> Result<bool, SiftError> {
-    Ok(jpg(4, l, item, 0)? != 0)
+    Ok(join_host::list_contains(l, item, 0)?[0] != 0)
 }
 
 pub fn list_member_oid(l: u64, oid: u32) -> Result<bool, SiftError> {
-    Ok(jpg(4, l, u64::from(oid), 1)? != 0)
+    Ok(join_host::list_contains(l, u64::from(oid), 1)?[0] != 0)
 }
 
 pub fn list_member(l: u64, item: u64) -> Result<bool, SiftError> {
-    Ok(jpg(4, l, item, 2)? != 0)
+    Ok(join_host::list_contains(l, item, 2)?[0] != 0)
 }
 
 pub fn list_free(l: u64) -> Result<(), SiftError> {
     if l != 0 {
-        jpg(7, l, 0, 0)?;
+        join_host::release_list(l, 0)?[0];
     }
     Ok(())
 }
 
 pub fn list_make_ptrs(items: &[u64]) -> Result<u64, SiftError> {
-    jpg_in(500, 0, 0, 0, items)
+    join_host::complex::bitmap(0, 0, 0, items).map(|v| v[0])
 }
 
 pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = items.iter().map(|&x| x as i64 as u64).collect();
-    jpg_in(500, 0, 0, 1, &vals)
+    join_host::complex::bitmap(0, 0, 1, &vals).map(|v| v[0])
 }
 
 pub fn bms_members(bms: u64) -> Result<Vec<u32>, SiftError> {
@@ -324,7 +310,7 @@ pub fn bms_members(bms: u64) -> Result<Vec<u32>, SiftError> {
     }
     let mut base = 0u32;
     loop {
-        let ch = jpg4(500, bms, u64::from(base), 3, &[])?;
+        let ch = join_host::complex::bitmap(bms, u64::from(base), 3, &[])?;
         for (wi, &w) in ch[..3].iter().enumerate() {
             let mut bits = w;
             while bits != 0 {
@@ -343,56 +329,56 @@ pub fn bms_members(bms: u64) -> Result<Vec<u32>, SiftError> {
 
 pub fn bms_from_u32s(ids: &[u32]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
-    jpg_in(500, 0, 0, 2, &vals)
+    join_host::complex::bitmap(0, 0, 2, &vals).map(|v| v[0])
 }
 
 pub fn bms_add(bms: u64, m: i32) -> Result<u64, SiftError> {
-    jpg(5, bms, m as u64, 0)
+    join_host::change_bitmap(bms, m as u64, 0).map(|v| v[0])
 }
 
 pub fn bms_del(bms: u64, m: i32) -> Result<u64, SiftError> {
-    jpg(5, bms, m as u64, 1)
+    join_host::change_bitmap(bms, m as u64, 1).map(|v| v[0])
 }
 
 pub fn bms_copy(bms: u64) -> Result<u64, SiftError> {
-    jpg(5, bms, 0, 2)
+    join_host::change_bitmap(bms, 0, 2).map(|v| v[0])
 }
 
 pub fn bms_union(a: u64, b: u64) -> Result<u64, SiftError> {
-    jpg(5, a, b, 3)
+    join_host::change_bitmap(a, b, 3).map(|v| v[0])
 }
 
 pub fn bms_intersect(a: u64, b: u64) -> Result<u64, SiftError> {
-    jpg(5, a, b, 4)
+    join_host::change_bitmap(a, b, 4).map(|v| v[0])
 }
 
 pub fn bms_singleton(m: u32) -> Result<u64, SiftError> {
-    jpg(5, u64::from(m), 0, 6)
+    join_host::change_bitmap(u64::from(m), 0, 6).map(|v| v[0])
 }
 
 pub fn bms_overlap(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(jpg(6, a, b, 0)? != 0)
+    Ok(join_host::test_bitmap(a, b, 0)?[0] != 0)
 }
 
 pub fn bms_is_subset(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(jpg(6, a, b, 1)? != 0)
+    Ok(join_host::test_bitmap(a, b, 1)?[0] != 0)
 }
 
 pub fn bms_equal(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(jpg(6, a, b, 2)? != 0)
+    Ok(join_host::test_bitmap(a, b, 2)?[0] != 0)
 }
 
 pub fn bms_is_member(bms: u64, m: u32) -> Result<bool, SiftError> {
-    Ok(jpg(6, bms, u64::from(m), 3)? != 0)
+    Ok(join_host::test_bitmap(bms, u64::from(m), 3)?[0] != 0)
 }
 
 pub fn bms_num_members(bms: u64) -> Result<usize, SiftError> {
-    Ok(jpg(6, bms, 0, 4)? as usize)
+    Ok(join_host::test_bitmap(bms, 0, 4)?[0] as usize)
 }
 
 pub fn bms_free(bms: u64) -> Result<(), SiftError> {
     if bms != 0 {
-        jpg(7, bms, 0, 1)?;
+        join_host::release_list(bms, 1)?[0];
     }
     Ok(())
 }
@@ -408,22 +394,22 @@ pub fn bms_mask_u64x4(bms: u64) -> Result<[u64; 4], SiftError> {
 }
 
 pub fn pg_node_tag(n: u64) -> Result<u32, SiftError> {
-    Ok(jpg(10, n, 0, 0)? as u32)
+    Ok(join_host::node_kind(n)?[0] as u32)
 }
 
 pub fn pg_equal(a: u64, b: u64) -> Result<bool, SiftError> {
-    Ok(jpg(11, a, b, 0)? != 0)
+    Ok(join_host::expression(a, b, 0)?[0] != 0)
 }
 
 pub fn pg_copy_object(n: u64) -> Result<u64, SiftError> {
     if n == 0 {
         return Ok(0);
     }
-    jpg(11, n, 0, 1)
+    join_host::expression(n, 0, 1).map(|v| v[0])
 }
 
 pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
-    let p = jpg(11, n, 0, 2)?;
+    let p = join_host::expression(n, 0, 2)?[0];
     if p == 0 {
         return Ok(String::new());
     }
@@ -431,21 +417,21 @@ pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
     let s = unsafe { CStr::from_ptr(pc_u64::<c_char>(p)) }
         .to_string_lossy()
         .into_owned();
-    jpg(107, p, 0, 6)?;
+    join_host::finish_slot(p, 0, 6, &[])?[0];
     Ok(s)
 }
 
 pub fn pg_expr_type(n: u64) -> Result<u32, SiftError> {
-    Ok(jpg4(30, n, 0, 0, &[])?[0] as u32)
+    Ok(join_host::structs::expression_type(n)?[0] as u32)
 }
 
 pub fn pg_expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
-    let o = jpg4(30, n, 0, 0, &[])?;
+    let o = join_host::structs::expression_type(n)?;
     Ok((o[0] as u32, o[1] as i64 as i32, o[2] as u32))
 }
 
 pub fn pg_var_info(v: u64) -> Result<(u32, i16, u32, u32, i32, u32, bool), SiftError> {
-    let o = jpg4(31, v, 0, 0, &[])?;
+    let o = join_host::structs::variable(v)?;
     Ok((
         o[0] as u32,
         (o[0] >> 32) as i32 as i16,
@@ -458,23 +444,23 @@ pub fn pg_var_info(v: u64) -> Result<(u32, i16, u32, u32, i32, u32, bool), SiftE
 }
 
 pub fn pg_pull_varnos(root: u64, n: u64) -> Result<u64, SiftError> {
-    jpg(13, root, n, 0)
+    join_host::variables(root, n, 0).map(|v| v[0])
 }
 
 pub fn pg_pull_var_clause(n: u64) -> Result<u64, SiftError> {
-    jpg(13, n, 0, 1)
+    join_host::variables(n, 0, 1).map(|v| v[0])
 }
 
 pub fn pg_plain_var(n: u64) -> Result<u64, SiftError> {
-    jpg(123, n, 0, 0)
+    join_host::ext::plain_var(n, 0, 0).map(|v| v[0])
 }
 
 pub fn pg_strip_relabel(n: u64) -> Result<u64, SiftError> {
-    jpg(123, n, 0, 1)
+    join_host::ext::plain_var(n, 0, 1).map(|v| v[0])
 }
 
 pub fn pg_cfi(check_stack: bool) -> Result<(), SiftError> {
-    jpg(154, u64::from(check_stack), 0, 0)?;
+    join_host::ext::tail::count(u64::from(check_stack))?[0];
     Ok(())
 }
 
@@ -510,8 +496,8 @@ pub struct PgCostGucs {
 }
 
 pub fn pg_cost_gucs() -> Result<PgCostGucs, SiftError> {
-    let a = jpg4(74, 0, 0, 0, &[])?;
-    let b = jpg4(75, 0, 0, 0, &[])?;
+    let a = join_host::structs::tail::costs()?;
+    let b = join_host::structs::tail::settings()?;
     let fl = b[2];
     Ok(PgCostGucs {
         seq_page_cost: f64::from_bits(a[0]),
@@ -542,7 +528,7 @@ pub fn pg_own_box<T>(cx: u64, val: T) -> Result<(*mut T, *mut c_void), SiftError
     }
     let raw = Box::into_raw(Box::new(val));
     let drop_fn: unsafe extern "C" fn(*mut c_void) = drop_t::<T>;
-    match jpg_in(155, cx, u64_pm(raw), 0, &[drop_fn as usize as u64]) {
+    match join_host::ext::tail::own(cx, u64_pm(raw), 0, &[drop_fn as usize as u64]).map(|v| v[0]) {
         Ok(slot) => Ok((raw, p_u64(slot))),
         Err(e) => {
             // SAFETY: `sift_rs_own` failed (e.g. OOM); reclaim `raw` before propagating error.
@@ -555,7 +541,7 @@ pub fn pg_own_box<T>(cx: u64, val: T) -> Result<(*mut T, *mut c_void), SiftError
 /// Drops a `pg_own_box` slot immediately (e.g. in `EndCustomScan`), disarming the context callback.
 pub fn pg_drop_owned_slot(slot: *mut c_void) -> Result<(), SiftError> {
     if !slot.is_null() {
-        jpg(155, u64_pm(slot), 0, 1)?;
+        join_host::ext::tail::own(u64_pm(slot), 0, 1, &[])?[0];
     }
     Ok(())
 }
@@ -566,10 +552,10 @@ pub fn cscan_end_owned<T, F>(node: u64, cleanup: F) -> Result<u64, SiftError>
 where
     F: FnOnce(u64, *mut T) -> Result<*mut c_void, SiftError>,
 {
-    let cs = jpg4(94, node, 0, 0, &[])?;
+    let cs = join_host::structs::tail::update_state(node, 0, 0)?;
     if cs[2] != 0 {
         let slot = cleanup(cs[0], p_u64::<T>(cs[2]))?;
-        jpg(94, node, 0, 2)?;
+        join_host::structs::tail::update_state(node, 0, 2)?[0];
         pg_drop_owned_slot(slot)?;
     }
     Ok(0)

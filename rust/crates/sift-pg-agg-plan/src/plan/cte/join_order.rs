@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::pg_leaf;
 use std::collections::BTreeSet;
 
 use sift_host::SiftError;
@@ -23,8 +24,8 @@ use crate::plan::cte::leaf::{
     FD_WIN_START, NK_ALTSUBPLAN, NK_COALESCE, NK_CONST, NK_RELABEL, NK_SUBPLAN, NK_VAR,
     PG_AGG_PLAIN, PG_AGG_SORTED, PG_BTREE_AM_OID, PG_HEAP_AM_OID, PG_JOIN_ANTI, PG_JOIN_FULL,
     PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_SL_ANY, PG_SL_CTE,
-    PL_FIRST_NORMAL_OID, arr_get, fd_addr, fd_get, join_origins_ref, leaf, node_tags, p_bms_empty,
-    p_list_nth, p_list_vec, pred, void_op,
+    PL_FIRST_NORMAL_OID, arr_get, fd_addr, fd_get, join_origins_ref, node_tags, p_bms_empty,
+    p_list_nth, p_list_vec, pred,
 };
 use crate::plan::cte::tree::{WalkCtrl, walk_expr};
 use crate::plan::host::client::read;
@@ -76,7 +77,7 @@ fn expr_nonnull_rs(n: u64, input: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);
     }
-    void_op(13, &[])?;
+    pg_leaf::ast_check_stack()?;
     let (_, k, _) = node_tags(n);
     if k == NK_CONST {
         return Ok(read::const_isnull(n) == 0);
@@ -353,12 +354,12 @@ impl CteJoinOrderHost for PgCteHost {
     ) -> Result<bool, SiftError> {
         let rte = p_list_nth(rtable.0, (rti as usize).saturating_sub(1));
         let relid = read::rte_relid(rte);
-        let relam = leaf(12, &[2, relid, 0, 2])?[1];
+        let relam = pg_leaf::relation_am(relid)?;
         if relam != PG_HEAP_AM_OID || pred(21, rte, 0, 0)? != 0 {
             return Ok(false);
         }
         if index_oid != 0 {
-            let iam = leaf(12, &[2, u64::from(index_oid), 0, 2])?[1];
+            let iam = pg_leaf::relation_am(u64::from(index_oid))?;
             if iam != PG_BTREE_AM_OID {
                 return Ok(false);
             }

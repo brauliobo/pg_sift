@@ -2,9 +2,10 @@
 //! scope bin-band histograms & member rollup, scope shape refusal explanations,
 //! scope candidate readiness & float NaN check, and scope marker conjuncts.
 
+use super::backend;
+use super::backend::query;
 use crate::plan::pb::leaf_helpers::{
-    pb_op_run, pb_op1, pb_op2, pb_op3, pb_q_sub, pb_q0, pb_q1, pb_slice_mut, pb_slice_ro, set_b,
-    set_i, set_p,
+    pb_op_run, pb_op1, pb_op2, pb_op3, pb_slice_mut, pb_slice_ro, set_i,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -16,15 +17,8 @@ use sift_scope_plan::{bin_band_arm_eff, bin_band_finalize, bin_band_remainder};
 
 use super::refuse::{arm_candidate_refused_rs, arms_noted};
 use super::{
-    PB_CALL_MARKER_BEGIN, PB_CALL_MARKER_EXPLAIN, PB_CALL_MARKER_JOINS, PB_CALL_MARKER_PACK,
-    PB_CALL_MARKER_TAKE, PB_CALL_MARKER_UNPACK, PB_CALL_SCOPE_CANDIDATE, PB_CALL_SCOPE_CLOSE,
-    PB_CALL_SCOPE_COMPILE_ROLLUP, PB_CALL_SCOPE_COUNT, PB_CALL_SCOPE_INDEX_USABLE,
-    PB_CALL_SCOPE_OPEN, PB_CALL_SCOPE_OUT_NAN, PB_CALL_SCOPE_UNION_KEY_COL,
-    PB_TAG_AGGREF as TAG_AGGREF, PBO_EXPR_BUILD, PBO_SCOPE_PG, PBO_SIFT_PLAN_CALL, PBO_SYSCACHE,
-    PBQ_AGGREF_INFO, PBQ_CATALOG_OIDS, PBQ_GUC_FLAGS, PBQ_INDEX_INFO, PBQ_PLANNER_INFO,
-    PBQ_PLANNER_RT, PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_TLE_INFO,
-    PBQ_VAR_INFO, SiftPbLeafArgs, list_len, list_nth, node_tag, pb_op, pg_cat_str, pg_copy_object,
-    pg_expr_walk, pg_lappend, pg_list_make1,
+    PB_TAG_AGGREF as TAG_AGGREF, SiftPbLeafArgs, list_len, list_nth, node_tag, pg_cat_str,
+    pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1,
 };
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
 
@@ -42,12 +36,12 @@ use crate::plan::consts::{
 // ============================================================================
 
 pub fn scope_compile_bin_qual_rs(p: *mut c_void, clause: *const c_void) -> Result<bool, SiftError> {
-    let sa = pb_op2(PBO_SCOPE_PG, 0, p, clause.cast_mut())?;
+    let sa = pb_op2(backend::win_scope::op_scope, 0, p, clause.cast_mut())?;
     Ok(sa.u[0] != 0)
 }
 
 pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool, SiftError> {
-    let sa = pb_op2(PBO_SCOPE_PG, 1, p, g)?;
+    let sa = pb_op2(backend::win_scope::op_scope, 1, p, g)?;
     if sa.u[0] == 0 {
         return Ok(false);
     }
@@ -74,7 +68,12 @@ pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool,
         }
         let one = pg_list_make1(c)?;
         for i in 0..*nbands {
-            let eq = pb_op2(PBO_SCOPE_PG, 2, list_nth(*vals, i as i32), one)?;
+            let eq = pb_op2(
+                backend::win_scope::op_scope,
+                2,
+                list_nth(*vals, i as i32),
+                one,
+            )?;
             if eq.u[0] != 0 {
                 masks[i] |= eff;
                 return Ok(true);
@@ -95,7 +94,7 @@ pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool,
         wa.p[0] = p;
         wa.p[1] = list_nth(args, i);
         wa.u[1] = u64::from(map_mode);
-        pb_op(PBO_SCOPE_PG, &mut wa)?;
+        backend::win_scope::op_scope(&mut wa)?;
         if wa.u[0] == 0 {
             return Ok(false);
         }
@@ -128,7 +127,7 @@ pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool,
             b.u[1] = casetype as u64;
             b.i[0] = -1;
             b.u[2] = casecollid as u64;
-            pb_op(PBO_EXPR_BUILD, &mut b)?;
+            backend::core_ops::expr_build(&mut b)?;
             b.p[0]
         };
         if !add_band(&mut vals, &mut masks, &mut nbands, dc, rem)? {
@@ -139,7 +138,7 @@ pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool,
         return Ok(false);
     }
     let _fin = pb_op_run(
-        PBO_SCOPE_PG,
+        backend::win_scope::op_scope,
         SiftPbLeafArgs::default()
             .with_u(&[4])
             .with_p(&[p, vals, g, masks.as_ptr().cast_mut().cast()])
@@ -149,7 +148,7 @@ pub fn scope_compile_bin_band_rs(p: *mut c_void, g: *mut c_void) -> Result<bool,
 }
 
 pub fn scope_finalize_bin_bands_rs(p: *mut c_void) -> Result<bool, SiftError> {
-    let sa = pb_op1(PBO_SCOPE_PG, 5, p)?;
+    let sa = pb_op1(backend::win_scope::op_scope, 5, p)?;
     let nbin_bands = sa.u[0] as usize;
     let na = sa.u[1] as usize;
     let flags = sa.u[2];
@@ -158,7 +157,7 @@ pub fn scope_finalize_bin_bands_rs(p: *mut c_void) -> Result<bool, SiftError> {
     let bin_qual_meas = sa.i[0] as i32;
     let bin_band_meas = sa.i[1] as i32;
     let nlookups = sa.i[2] as i32;
-    // SAFETY: `PBO_SCOPE_PG` op 7 populates `na` entries in p[0..3] and `nbin_bands` in p[3].
+    // SAFETY: `backend::win_scope::op_scope` op 7 populates `na` entries in p[0..3] and `nbin_bands` in p[3].
     let kinds = unsafe { pb_slice_ro::<u32>(sa.p[0], na) };
     let fclauses = unsafe { pb_slice_ro::<i32>(sa.p[1], na) };
     let attnos = unsafe { pb_slice_ro::<i32>(sa.p[2], na) };
@@ -181,7 +180,10 @@ pub fn scope_finalize_bin_bands_rs(p: *mut c_void) -> Result<bool, SiftError> {
     ))
 }
 
-fn scope_compile_member_rollup_rs(p: *mut c_void, tlist: *mut c_void) -> Result<bool, SiftError> {
+pub(super) fn scope_compile_member_rollup_rs(
+    p: *mut c_void,
+    tlist: *mut c_void,
+) -> Result<bool, SiftError> {
     super::rollup_markers::scope_compile_member_rollup_rs(p, tlist)
 }
 
@@ -204,16 +206,16 @@ pub fn scope_open_rs(p: *mut c_void) -> Result<(), SiftError> {
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 8; // sift_agg_scope_open(p)
     sa.p[0] = p;
-    pb_op(PBO_SCOPE_PG, &mut sa)
+    backend::win_scope::op_scope(&mut sa)
 }
 
 pub fn scope_table_usable_rs(p: *mut c_void) -> Result<bool, SiftError> {
-    let sa = pb_op1(PBO_SCOPE_PG, 9, p)?;
+    let sa = pb_op1(backend::win_scope::op_scope, 9, p)?;
     Ok(sa.u[0] != 0)
 }
 
-fn scope_index_usable_rs(p: *mut c_void, ix: *const c_void) -> Result<bool, SiftError> {
-    let sa = pb_op2(PBO_SCOPE_PG, 10, p, ix.cast_mut())?;
+pub(super) fn scope_index_usable_rs(p: *mut c_void, ix: *const c_void) -> Result<bool, SiftError> {
+    let sa = pb_op2(backend::win_scope::op_scope, 10, p, ix.cast_mut())?;
     Ok(sa.u[0] != 0)
 }
 
@@ -237,19 +239,19 @@ fn refuse_scope_index(ix_oid: u32, ix_relam: u32, why: u32) -> Result<bool, Sift
     Ok(false)
 }
 
-fn scope_candidate_rs(
+pub(super) fn scope_candidate_rs(
     p: *mut c_void,
     rel: *mut c_void,
     ix: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let ii = pb_q1(PBQ_INDEX_INFO, ix);
-    let ix_oid = ii.u[0] as u32;
-    let ix_relam = ii.u[1] as u32;
-    let cat = pb_q0(PBQ_CATALOG_OIDS);
-    let is_scope_am = ix_relam == cat.u[1] as u32;
+    let ii = query::index_info(ix);
+    let ix_oid = ii.oid as u32;
+    let ix_relam = ii.am as u32;
+    let cat = query::catalog_oids();
+    let is_scope_am = ix_relam == cat.scope_am as u32;
 
     if is_scope_am {
-        let ca = pb_op3(PBO_SCOPE_PG, 11, p, rel, ix)?;
+        let ca = pb_op3(backend::win_scope::op_scope, 11, p, rel, ix)?;
         match ca.u[0] {
             0 => return Ok(false),
             1 => return refuse_scope_index(ix_oid, ix_relam, AGG_REFUSE_PREDICATE),
@@ -264,7 +266,7 @@ fn scope_candidate_rs(
                 fin.p[0] = p;
                 fin.p[1] = ca.p[0]; // base
                 fin.p[2] = ix;
-                pb_op(PBO_SCOPE_PG, &mut fin)?;
+                backend::win_scope::op_scope(&mut fin)?;
                 return Ok(fin.u[0] != 0);
             }
             _ => return Ok(false),
@@ -273,7 +275,7 @@ fn scope_candidate_rs(
     if !scope_index_usable_rs(p, ix)? {
         return Ok(false);
     }
-    let fin = pb_op3(PBO_SCOPE_PG, 12, p, ix, ptr::null_mut())?;
+    let fin = pb_op3(backend::win_scope::op_scope, 12, p, ix, ptr::null_mut())?;
     Ok(fin.u[0] != 0)
 }
 
@@ -286,29 +288,33 @@ fn scope_float_nan_walk(
         return Ok(*found);
     }
     if node_tag(node) == TAG_AGGREF {
-        let ai = pb_q1(PBQ_AGGREF_INFO, node);
+        let ai = query::tail::aggref_info(node);
         if matches!(
-            ai.u[0],
+            ai.function,
             F_SUM_FLOAT4 | F_SUM_FLOAT8 | F_AVG_FLOAT4 | F_AVG_FLOAT8
-        ) && list_len(ai.p[0]) == 1
+        ) && list_len(ai.args) == 1
         {
-            let ti = pb_q1(PBQ_TLE_INFO, list_nth(ai.p[0], 0));
-            let st = pb_op1(PBO_SIFT_PLAN_CALL, 5, ti.p[0])?;
+            let ti = query::tail::tle_info(list_nth(ai.args, 0));
+            let st = pb_op1(backend::sift_range::op_sift_call, 5, ti.expr)?;
             let arg = st.p[0];
             if !arg.is_null() && node_tag(arg) == TAG_VAR {
-                let vi = pb_q1(PBQ_VAR_INFO, arg);
-                let pi = pb_q1(PBQ_PLANNER_INFO, root.cast_mut());
-                if vi.u[2] == 0 && vi.u[0] > 0 && (vi.u[0] as i64) < pi.i[0] && vi.i[0] > 0 {
-                    let rta = pb_q_sub(PBQ_PLANNER_RT, root.cast_mut(), vi.u[0]);
-                    if !rta.p[0].is_null() {
-                        let rti = pb_q1(PBQ_RTE_INFO, rta.p[0]);
-                        if rti.u[0] == RTE_RELATION {
+                let vi = query::var_info(arg);
+                let pi = query::planner_info(root.cast_mut());
+                if vi.levelsup == 0
+                    && vi.varno > 0
+                    && (vi.varno as i64) < pi.array_size
+                    && vi.attno > 0
+                {
+                    let rta = query::planner_rt(root.cast_mut(), vi.varno);
+                    if !rta.is_null() {
+                        let rti = query::rte_info(rta);
+                        if rti.kind == RTE_RELATION {
                             let mut na = SiftPbLeafArgs::default();
                             na.u[0] = 6; // check STATRELATTINH MCV+HISTOGRAM for NaN
-                            na.u[1] = rti.u[3];
-                            na.u[2] = vi.u[1];
-                            na.i[0] = vi.i[0];
-                            pb_op(PBO_SYSCACHE, &mut na)?;
+                            na.u[1] = rti.relid;
+                            na.u[2] = vi.typid;
+                            na.i[0] = vi.attno;
+                            backend::core_ops::tail::syscache(&mut na)?;
                             if na.u[0] != 0 {
                                 *found = true;
                                 return Ok(true);
@@ -322,19 +328,19 @@ fn scope_float_nan_walk(
     pg_expr_walk(node, &mut |child| scope_float_nan_walk(child, root, found))
 }
 
-fn scope_out_float_sum_has_nan_rs(
+pub(super) fn scope_out_float_sum_has_nan_rs(
     root: *const c_void,
     out: *const c_void,
 ) -> Result<bool, SiftError> {
     if root.is_null() || out.is_null() {
         return Ok(false);
     }
-    let ri = pb_q1(PBQ_REL_INFO, out.cast_mut());
-    if ri.p[1].is_null() {
+    let ri = query::rel_info(out.cast_mut());
+    if ri.target.is_null() {
         return Ok(false);
     }
     let mut found = false;
-    let _ = scope_float_nan_walk(ri.p[7], root, &mut found)?;
+    let _ = scope_float_nan_walk(ri.target_exprs, root, &mut found)?;
     Ok(found)
 }
 
@@ -342,64 +348,44 @@ fn scope_out_float_sum_has_nan_rs(
 // 4. Scope Marker Conjuncts
 // ============================================================================
 
-fn marker_joins_rs(p: *mut c_void) -> Result<(), SiftError> {
-    let gf = pb_q0(PBQ_GUC_FLAGS);
-    let scope_en = (gf.u[0] & (1 << 3)) != 0;
-    let api = pb_q1(super::PBQ_AGGPLAN_INFO, p);
-    let rli = pb_q1(PBQ_REL_LISTS, api.p[1]);
-    for i in 0..list_len(rli.p[1]) {
-        let ri = list_nth(rli.p[1], i);
-        let rii = pb_q1(PBQ_RESTRICT_INFO, ri);
-        let hm = pb_op1(PBO_SCOPE_PG, 16, rii.p[0])?;
+pub(super) fn marker_joins_rs(p: *mut c_void) -> Result<(), SiftError> {
+    let gf = query::guc_flags();
+    let scope_en = (gf.flags & (1 << 3)) != 0;
+    let api = query::node_fields::aggplan_info(p);
+    let rli = query::rel_lists(api.rel);
+    for i in 0..list_len(rli.joins) {
+        let ri = list_nth(rli.joins, i);
+        let rii = query::restrict_info(ri);
+        let hm = pb_op1(backend::win_scope::op_scope, 16, rii.clause)?;
         if hm.u[0] != 0 {
-            let why = sift_rs_f6_marker_join_reason(scope_en, (rii.u[0] & 2) != 0);
-            let _ms = pb_op2(PBO_SCOPE_PG, 17, p, why.cast_mut().cast())?;
+            let why = sift_rs_f6_marker_join_reason(scope_en, (rii.flags & 2) != 0);
+            let _ms = pb_op2(backend::win_scope::op_scope, 17, p, why.cast_mut().cast())?;
         }
     }
     Ok(())
 }
 
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match op {
-        PB_CALL_SCOPE_COMPILE_ROLLUP => {
-            a.u[0] = u64::from(scope_compile_member_rollup_rs(a.p[0], a.p[1])?);
-            Ok(())
-        }
-        PB_CALL_SCOPE_UNION_KEY_COL => {
-            let sa = pb_op2(PBO_SCOPE_PG, 13, a.p[0], a.p[1])?;
-            a.i[0] = sa.i[0];
-            Ok(())
-        }
-        PB_CALL_SCOPE_OPEN => scope_open_rs(a.p[0]),
-        PB_CALL_SCOPE_INDEX_USABLE => {
-            a.u[0] = u64::from(scope_index_usable_rs(a.p[0], a.p[1])?);
-            Ok(())
-        }
-        PB_CALL_SCOPE_CLOSE | PB_CALL_SCOPE_COUNT => {
-            let sub = if op == PB_CALL_SCOPE_CLOSE { 14 } else { 15 };
-            set_i(a, pb_op1(PBO_SCOPE_PG, sub, a.p[0]).map(|r| r.i[0]))
-        }
-        PB_CALL_SCOPE_CANDIDATE => set_b(a, scope_candidate_rs(a.p[0], a.p[1], a.p[2])),
-        PB_CALL_SCOPE_OUT_NAN => set_b(a, scope_out_float_sum_has_nan_rs(a.p[0], a.p[1])),
-        PB_CALL_MARKER_TAKE => set_b(a, super::rollup_markers::marker_take_rs(a.p[0], a.p[1])),
-        PB_CALL_MARKER_JOINS => marker_joins_rs(a.p[0]),
-        PB_CALL_MARKER_PACK => set_p(a, super::rollup_markers::marker_pack_rs(a.p[0])),
-        PB_CALL_MARKER_UNPACK => {
-            a.p[0] = super::rollup_markers::marker_unpack_rs(a.p[0])?;
-            Ok(())
-        }
-        PB_CALL_MARKER_BEGIN | PB_CALL_MARKER_EXPLAIN => {
-            let mut sa = SiftPbLeafArgs::default();
-            sa.u[0] = if op == PB_CALL_MARKER_BEGIN { 21 } else { 22 };
-            sa.p = a.p;
-            sa.u[1] = a.u[0];
-            sa.i = a.i;
-            pb_op(PBO_SCOPE_PG, &mut sa)?;
-            a.p[0] = sa.p[0];
-            Ok(())
-        }
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("unknown scope op {op}"),
-        }),
-    }
+pub(super) fn scope_close(a: &mut SiftPbLeafArgs, sub: u64) -> Result<(), SiftError> {
+    set_i(
+        a,
+        pb_op1(backend::win_scope::op_scope, sub, a.p[0]).map(|r| r.i[0]),
+    )
+}
+pub(super) fn marker_begin(a: &mut SiftPbLeafArgs, sub: u64) -> Result<(), SiftError> {
+    let mut sa = SiftPbLeafArgs::default();
+    sa.u[0] = sub;
+    sa.p = a.p;
+    sa.u[1] = a.u[0];
+    sa.i = a.i;
+    backend::win_scope::op_scope(&mut sa)?;
+    a.p[0] = sa.p[0];
+    Ok(())
+}
+
+pub(super) fn export_scope_union_key_col(
+    u: *mut c_void,
+    lg: *mut c_void,
+) -> Result<i64, SiftError> {
+    let sa = pb_op2(backend::win_scope::op_scope, 13, u, lg)?;
+    Ok(sa.i[0])
 }

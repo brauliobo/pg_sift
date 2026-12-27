@@ -669,12 +669,27 @@ pub unsafe extern "C" fn sift_agg_strip_checked_jsonb_srfs(
     cte_name: *const c_char,
 ) {
     ile_pg_entry!((), {
-        let mut h = PgAstBridge;
-        let cx = StripCheckedCtx {
-            owner: ptr_u64(owner),
-            body: ptr_u64(body),
-            cte_name: ptr_u64(cte_name),
-        };
-        strip_checked_srfs_query(&mut h, ptr_u64(q), ptr_u64(stack), &cx)
+        strip_srfs(
+            ptr_u64(q),
+            ptr_u64(stack),
+            ptr_u64(owner),
+            ptr_u64(body),
+            ptr_u64(cte_name),
+        )
     })
+}
+
+pub(crate) fn strip_srfs(
+    q: u64,
+    stack: u64,
+    owner: u64,
+    body: u64,
+    cte_name: u64,
+) -> Result<(), sift_host::SiftError> {
+    let cx = StripCheckedCtx {
+        owner,
+        body,
+        cte_name,
+    };
+    strip_checked_srfs_query(&mut PgAstBridge, q, stack, &cx)
 }

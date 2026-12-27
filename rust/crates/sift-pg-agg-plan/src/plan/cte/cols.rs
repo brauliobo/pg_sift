@@ -7,6 +7,8 @@
 
 use crate::plan::bridge::pt_bridge::PlanRestHost;
 use crate::plan::host::client::read;
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::pg::{
@@ -41,9 +43,9 @@ use crate::plan::cte::leaf::{
     FD_VAR_LVLSUP, FD_VAR_NO, FD_VAR_TYPE, FD_XDIM_FIRST_ROW, FD_XDIM_MODE, FD_XDIM_PROBED,
     NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_VAR, PG_AGGKIND_NORMAL, PL_IXPR_VATT,
     PL_JMEMBER_VATT, PL_JVIRT_VATT, PL_MAX_JMEMBERS, PL_MAX_TUPLE_ATTR, PL_SAGG_E_EACH,
-    PL_SCALE_DATUM, PL_SVD_NUM_EXPR, arr_get, arr_set, fd_addr, fd_get, fd_set, leaf, node_tags,
+    PL_SCALE_DATUM, PL_SVD_NUM_EXPR, arr_get, arr_set, fd_addr, fd_get, fd_set, node_tags,
     p_bms_add, p_bms_members, p_lappend, p_list_len, p_list_make2, p_list_make3, p_list_nth,
-    p_list_vec, pred, pred_full, void_op, with_cstr,
+    p_list_vec, pred, pred_full, with_cstr,
 };
 use crate::plan::cte::tree::{WalkCtrl, make_var, mutate_expr, walk_expr};
 
@@ -115,7 +117,7 @@ pub fn col_mut_rs(p: u64, node: u64, mode: i32) -> Result<u64, SiftError> {
         return Ok(0);
     }
     if mode == 3 {
-        return Ok(leaf(14, &[6, p, node])?[0]);
+        return Ok(cte_leaf::columns(&[6, p, node, 0, 0, 0, 0, 0])?[0]);
     }
     mutate_expr(node, &mut |n| {
         let (_, k, _) = node_tags(n);
@@ -169,7 +171,7 @@ pub fn col_mut_rs(p: u64, node: u64, mode: i32) -> Result<u64, SiftError> {
                 }
             }
         } else if mode == 2 && k == NK_NULLTEST && fd_get(n, FD_NTEST_ISROW) == 0 {
-            let pr = leaf(14, &[4, p, 0, fd_get(n, FD_NTEST_ARG), 9])?[0];
+            let pr = cte_leaf::columns(&[4, p, 0, fd_get(n, FD_NTEST_ARG), 9, 0, 0, 0])?[0];
             if pr != 0 {
                 let nt = pred(63, n, 0, 0)?;
                 fd_set(nt, FD_NTEST_ARG, pr)?;
@@ -186,7 +188,7 @@ fn doc_check_rs(p: u64, node: u64, mode: i32) -> Result<bool, SiftError> {
     let jflags = pred(157, p, 0, 0)?;
     walk_expr(node, false, &mut |n| {
         if mode == 0 {
-            let dc = leaf(14, &[4, p, 0, n, 8])?;
+            let dc = cte_leaf::columns(&[4, p, 0, n, 8, 0, 0, 0])?;
             let doc = dc[0];
             let path = dc[1];
             if doc == 0 || read::var_no(doc) as u32 != relid || read::var_levelsup(doc) != 0 {
@@ -219,7 +221,7 @@ fn doc_check_rs(p: u64, node: u64, mode: i32) -> Result<bool, SiftError> {
             let args = read::func_args(n);
             if p_list_len(args) == 1
                 && pred(49, read::func_id(n), 0, 0)? != 0
-                && leaf(14, &[4, p, 0, p_list_nth(args, 0), 8])?[0] != 0
+                && cte_leaf::columns(&[4, p, 0, p_list_nth(args, 0), 8, 0, 0, 0])?[0] != 0
             {
                 return Ok(WalkCtrl::Stop);
             }
@@ -240,7 +242,7 @@ pub fn load_generated_cols_rs(p: u64) -> Result<u64, SiftError> {
     let relid = fd_get(p, FD_AP_RELID);
     let rel = pred(142, relid, 0, 0)?; // NoLock = 0
     let res = (|| -> Result<u64, SiftError> {
-        let natts = leaf(12, &[6, rel, 0])?[0] as usize;
+        let natts = crate::plan::host::inspect::relation_info(rel as *const _).natts as usize;
         let mp = pred(145, natts as u64, 0, 0)?;
         let attnums = pred(160, mp, 0, 0)?;
         let tab_att = fd_get(p, FD_AP_TAB_ATT);
@@ -269,14 +271,13 @@ pub fn load_generated_cols_rs(p: u64) -> Result<u64, SiftError> {
             if mapped_att == 0 {
                 continue;
             }
-            let ai = leaf(12, &[6, rel, i as u64])?;
-            if ai[0] == 0 {
+            let ai = crate::plan::host::inspect::relation_attr(rel as *const _, i as i64);
+            if ai.flags & 4 == 0 {
                 continue;
             }
             let ex = pred(146, rel, i as u64, 0)?;
-            let pv = leaf(12, &[7, ex])?;
-            let ats = pv[0];
-            let first_low = pv[1] as i64 as i32;
+            let ats = pg_leaf::ast_varattnos(ex as *mut _, 1)? as u64;
+            let first_low = crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
             let mut ok = true;
             for k in p_bms_members(ats) {
                 let att = (k as i32) + first_low;
@@ -288,16 +289,23 @@ pub fn load_generated_cols_rs(p: u64) -> Result<u64, SiftError> {
             if !ok {
                 continue;
             }
-            let me = leaf(12, &[8, ex, mp])?[0];
-            void_op(2, &[me, 1, u64::from(rti), 0])?;
-            let v = make_var(rti, mapped_att, ai[1] as u32, ai[2] as i32, ai[3] as u32, 0)?;
+            let me = pg_leaf::ast_map_attnos(ex as *mut _, mp as *mut _, 0, 1, 0)? as u64;
+            pg_leaf::ast_change_vars(me as *mut _, 1, u64::from(rti), 0)?;
+            let v = make_var(
+                rti,
+                mapped_att,
+                ai.ty as u32,
+                ai.typmod as i32,
+                ai.collation as u32,
+                0,
+            )?;
             gen_list = p_lappend(gen_list, p_list_make2(me, v)?)?;
         }
         fd_set(p, FD_AP_GEN, gen_list)?;
         fd_set(p, FD_AP_GEN_LOADED, 1)?;
         Ok(gen_list)
     })();
-    let _ = void_op(11, &[rel]);
+    let _ = pg_leaf::table_close(rel as *mut _, 0);
     res
 }
 
@@ -385,22 +393,22 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                 if c == 0 {
                     let vatt = read::var_attno(b) as i32;
                     if vatt >= PL_JMEMBER_VATT {
-                        leaf(14, &[3, p, co, vatt as u64])?;
+                        cte_leaf::columns(&[3, p, co, vatt as u64, 0, 0, 0, 0])?;
                         out[0] = 1;
                         out[1] = 1;
                     } else if vatt >= PL_JVIRT_VATT {
                         out[0] = 1;
-                        out[1] = leaf(14, &[4, p, co, b, 0])?[0];
+                        out[1] = cte_leaf::columns(&[4, p, co, b, 0, 0, 0, 0])?[0];
                     }
                 } else if c == 1 {
-                    out[0] = leaf(14, &[4, p, co, b, 1])?[0];
+                    out[0] = cte_leaf::columns(&[4, p, co, b, 1, 0, 0, 0])?[0];
                 } else {
                     let ex = if fd_get(p, FD_AP_COLREL) == 0 {
                         b
                     } else {
                         col_mut_rs(p, b, 0)?
                     };
-                    out[0] = leaf(14, &[4, p, co, ex, 2, 0])?[0];
+                    out[0] = cte_leaf::columns(&[4, p, co, ex, 2, 0, 0, 0])?[0];
                 }
             }
             804 => {
@@ -416,7 +424,7 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                 } else {
                     let mut d = zero_derive();
                     let dp = core::ptr::from_mut(&mut d) as usize as u64;
-                    let r = leaf(14, &[5, p, dp, b, 0, u64::from(c != 0)])?;
+                    let r = cte_leaf::columns(&[5, p, dp, b, 0, u64::from(c != 0), 0, 0])?;
                     if r[0] != 0 {
                         let scale = if u64::from(d.kind) == PL_SVD_NUM_EXPR {
                             d.aux as i32
@@ -463,12 +471,12 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                     let mut len = false;
                     if c == 1 && (jfl & 4) != 0 {
                         let a0 = p_list_nth(read::func_args(b), 0);
-                        let dc = leaf(14, &[4, p, 0, a0, 8])?;
+                        let dc = cte_leaf::columns(&[4, p, 0, a0, 8, 0, 0, 0])?;
                         let doc = dc[0];
                         path = dc[1];
                         if doc != 0 && p_list_len(path) <= 1 {
                             let s0 = if path != 0 { p_list_nth(path, 0) } else { 0 };
-                            let dg = leaf(14, &[4, p, 0, doc, 5, s0])?;
+                            let dg = cte_leaf::columns(&[4, p, 0, doc, 5, s0, 0, 0])?;
                             let grp = dg[2] as i64 as i32;
                             if dg[0] != 0 && grp >= 0 {
                                 // SAFETY: `co` points to a valid caller-provided `CSiftAggCol`.
@@ -485,13 +493,13 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                     }
                     let matched = len
                         || ((fd_get(p, FD_AP_MEMBERS) != 0 || (jfl & 2) != 0) && {
-                            let mm = leaf(14, &[4, p, co, b, 4, 0])?;
+                            let mm = cte_leaf::columns(&[4, p, co, b, 4, 0, 0, 0])?;
                             path = mm[1];
                             mm[0] != 0
                         });
                     if matched {
                         let (lp, sk) = if !len {
-                            let li = leaf(14, &[4, p, co, 0, 6])?;
+                            let li = cte_leaf::columns(&[4, p, co, 0, 6, 0, 0, 0])?;
                             (li[0] as u32, li[1])
                         } else {
                             ((-1i32) as u32, 0u64)
@@ -574,7 +582,7 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                 }
                 if pred(60, 0, 0, 0)? == 0 || !doc_check_rs(p, e, 1)? {
                     let sp = pred(58, p, e, 0)?;
-                    let jv = leaf(14, &[4, p, 0, sp, 7, 1, 0])?[0];
+                    let jv = cte_leaf::columns(&[4, p, 0, sp, 7, 1, 0, 0])?[0];
                     let ev = pred(57, p, jv, 0)?;
                     e = col_mut_rs(p, ev, 2)?;
                     out[0] = u64::from(!doc_check_rs(p, e, 0)?);
@@ -585,7 +593,7 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                 if c >= 2 {
                     let ok = fd_get(p, FD_AP_UNMATCHED_NULL) == 0
                         && pred(52, b, 0, 0)? == 0
-                        && leaf(14, &[4, p, co, b, 3, u64::from(c == 3)])?[0] != 0;
+                        && cte_leaf::columns(&[4, p, co, b, 3, u64::from(c == 3), 0, 0])?[0] != 0;
                     out[0] = u64::from(ok);
                 } else {
                     let key = c != 0;
@@ -594,7 +602,7 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                     let mut d = zero_derive();
                     let dp = core::ptr::from_mut(&mut d) as usize as u64;
                     let allow = !below && (key || fd_get(p, FD_AP_XSEED) != 0);
-                    let r = leaf(14, &[5, p, dp, ex, 1, u64::from(allow)])?;
+                    let r = cte_leaf::columns(&[5, p, dp, ex, 1, u64::from(allow), 0, 0])?;
                     if r[0] != 0 {
                         let rt = r[1] as u32;
                         let tf = pred(116, u64::from(rt), 0, 0)?;
@@ -633,10 +641,10 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                         let vn = pred(104, wa, 0, 0)?;
                         let relids = fd_get(fd_get(p, FD_AP_REL), FD_REL_RELIDS);
                         if pred(92, vn, relids, 0)? != 0 {
-                            dt = leaf(14, &[7, p, 1])?[0];
+                            dt = cte_leaf::columns(&[7, p, 1, 0, 0, 0, 0, 0])?[0];
                         }
                     }
-                    leaf(14, &[7, p, 2, dt])?;
+                    cte_leaf::columns(&[7, p, 2, dt, 0, 0, 0, 0])?;
                 }
             },
             811 => {
@@ -661,18 +669,16 @@ pub fn cols_host(co: u64) -> impl PlanHost<Error = SiftError> {
                     } else {
                         col_mut_rs(p, e, 0)?
                     };
-                    out[0] = leaf(
-                        14,
-                        &[
-                            4,
-                            p,
-                            0,
-                            ex,
-                            7,
-                            u64::from((c & 1) != 0),
-                            u64::from((c & 2) != 0),
-                        ],
-                    )?[0];
+                    out[0] = cte_leaf::columns(&[
+                        4,
+                        p,
+                        0,
+                        ex,
+                        7,
+                        u64::from((c & 1) != 0),
+                        u64::from((c & 2) != 0),
+                        0,
+                    ])?[0];
                 }
             }
             812 => {

@@ -1,7 +1,10 @@
 //! Replaces `scope_compile_member_rollup`, `scope_shape_why`, `scope_index_usable`,
 //! `scope_candidate`, and `sift_agg_marker_*` orchestration from `src/host_pg/plan_bridge_scope.c`.
 
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_q_i0, pb_q_sub, pb_q0, pb_q1};
+use super::backend;
+use super::backend::query;
+use crate::plan::host::pg_leaf;
+use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
@@ -10,10 +13,7 @@ use sift_host::SiftError;
 use crate::plan::cte::decisions::sift_rs_f6_scope_shape_reason;
 
 use super::{
-    PBO_SCOPE_PG, PBQ_CATALOG_OIDS, PBQ_GUC_FLAGS, PBQ_INDEX_INFO, PBQ_PLANNER_INFO,
-    PBQ_PLANNER_REL, PBQ_PLANNER_RT, PBQ_QUERY_INFO, PBQ_QUERY_LISTS, PBQ_REL_INFO, PBQ_REL_LISTS,
-    PBQ_RESTRICT_INFO, PBQ_RTE_INFO, PBQ_SGC_INFO, SiftPbLeafArgs, bms_is_member, bms_next_member,
-    list_len, list_nth, list_nth_int, pb_op, pg_pred, pg_pstrdup,
+    SiftPbLeafArgs, bms_is_member, bms_next_member, list_len, list_nth, list_nth_int, pg_pstrdup,
 };
 
 use crate::plan::consts::RELKIND_MATVIEW_WORD as RELKIND_MATVIEW;
@@ -27,31 +27,31 @@ pub fn scope_compile_member_rollup_rs(
     p: *mut c_void,
     tlist: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let info = pb_op1(PBO_SCOPE_PG, 6, p)?;
+    let info = pb_op1(backend::win_scope::op_scope, 6, p)?;
     if info.u[0] == 0 {
         return Ok(false);
     }
     let root = info.p[0];
     let member_col = info.i[0] as i32;
-    let pi = pb_q1(PBQ_PLANNER_INFO, root);
-    let ql = pb_q1(PBQ_QUERY_LISTS, pi.p[0]);
-    let gsets = ql.p[2];
+    let pi = query::planner_info(root);
+    let ql = query::query_lists(pi.parse);
+    let gsets = ql.grouping_sets;
     if list_len(gsets) != 2 {
         return Ok(false);
     }
-    let proc_gc = pi.p[2];
+    let proc_gc = pi.group_clause;
     let mut member_ref = 0u32;
     let mut period_refs: Vec<i32> = Vec::new();
     for i in 0..list_len(proc_gc) {
         let sgc = list_nth(proc_gc, i);
-        let si = pb_q1(PBQ_SGC_INFO, sgc);
-        let ge = pb_op2(super::PBO_EXPR_EXTRACT, 15, sgc, tlist)?;
+        let si = query::tail::sgc_info(sgc);
+        let ge = pb_op2(backend::core_ops::expr_extract, 15, sgc, tlist)?;
         let g = ge.p[0];
-        let chk = pb_op2(PBO_SCOPE_PG, 23, p, g)?;
+        let chk = pb_op2(backend::win_scope::op_scope, 23, p, g)?;
         if chk.u[0] != 0 && chk.i[0] as i32 == member_col {
-            member_ref = si.u[0] as u32;
+            member_ref = si.sort_ref as u32;
         } else if chk.i[1] != 0 {
-            let r = si.u[0] as i32;
+            let r = si.sort_ref as i32;
             if !period_refs.contains(&r) {
                 period_refs.push(r);
             }
@@ -81,20 +81,20 @@ pub fn scope_compile_member_rollup_rs(
     if !has_member || !has_total {
         return Ok(false);
     }
-    let _set_m = pb_op1(PBO_SCOPE_PG, 24, p)?;
+    let _set_m = pb_op1(backend::win_scope::op_scope, 24, p)?;
     Ok(true)
 }
 
 fn read_through_view(root: *mut c_void, relid: u32) -> bool {
-    let pi = pb_q1(PBQ_PLANNER_INFO, root);
-    let qi = pb_q1(PBQ_QUERY_INFO, pi.p[0]);
-    for i in 0..list_len(qi.p[0]) {
-        let rti = pb_q1(PBQ_RTE_INFO, list_nth(qi.p[0], i));
-        if rti.u[0] == RTE_SUBQUERY && rti.u[1] == RELKIND_VIEW && !rti.p[2].is_null() {
-            let sqi = pb_q1(PBQ_QUERY_INFO, rti.p[2]);
-            for j in 0..list_len(sqi.p[0]) {
-                let irti = pb_q1(PBQ_RTE_INFO, list_nth(sqi.p[0], j));
-                if irti.u[0] == RTE_RELATION && irti.u[3] as u32 == relid {
+    let pi = query::planner_info(root);
+    let qi = query::query_info(pi.parse);
+    for i in 0..list_len(qi.rtable) {
+        let rti = query::rte_info(list_nth(qi.rtable, i));
+        if rti.kind == RTE_SUBQUERY && rti.relkind == RELKIND_VIEW && !rti.subquery.is_null() {
+            let sqi = query::query_info(rti.subquery);
+            for j in 0..list_len(sqi.rtable) {
+                let irti = query::rte_info(list_nth(sqi.rtable, j));
+                if irti.kind == RTE_RELATION && irti.relid as u32 == relid {
                     return true;
                 }
             }
@@ -107,8 +107,8 @@ pub fn scope_shape_why_rs(
     root: *mut c_void,
     rels: *mut c_void,
 ) -> Result<*const c_char, SiftError> {
-    let cat = pb_q0(PBQ_CATALOG_OIDS);
-    let (col_am, scope_am) = (cat.u[0] as u32, cat.u[1] as u32);
+    let cat = query::catalog_oids();
+    let (col_am, scope_am) = (cat.col_am as u32, cat.scope_am as u32);
 
     // Collect (rel_oid, via_rel_oid, key_att) for all scope legs across rels
     let mut legs: Vec<(u32, u32, i16)> = Vec::new();
@@ -119,23 +119,23 @@ pub fn scope_shape_why_rs(
         if r < 0 {
             break;
         }
-        let pr = pb_q_i0(PBQ_PLANNER_REL, root, r as i64);
-        if pr.p[0].is_null() {
+        let pr = query::planner_rel(root, r as i64);
+        if pr.is_null() {
             continue;
         }
-        let ri = pb_q1(PBQ_REL_INFO, pr.p[0]);
-        for i in 0..list_len(ri.p[4]) {
-            let ix = list_nth(ri.p[4], i);
-            let ii = pb_q1(PBQ_INDEX_INFO, ix);
-            let relam = ii.u[1] as u32;
-            let pred_ok = (ii.u[3] & 2) != 0;
+        let ri = query::rel_info(pr);
+        for i in 0..list_len(ri.indexes) {
+            let ix = list_nth(ri.indexes, i);
+            let ii = query::index_info(ix);
+            let relam = ii.am as u32;
+            let pred_ok = (ii.flags & 2) != 0;
             if relam != col_am && (relam != scope_am || !pred_ok) {
                 continue;
             }
             let mut io = SiftPbLeafArgs::default();
             io.u[0] = 25; // index_open + collect scope legs into scratch buffer + index_close
-            io.u[1] = ii.u[0];
-            pb_op(PBO_SCOPE_PG, &mut io)?;
+            io.u[1] = ii.oid;
+            backend::win_scope::op_scope(&mut io)?;
             if io.u[0] != 0 && !facts.contains(&r) {
                 facts.push(r);
             }
@@ -155,12 +155,12 @@ pub fn scope_shape_why_rs(
     }
 
     let leg_of = |rt_idx: i32| -> Option<(u32, u32, i16)> {
-        let rta = pb_q_sub(PBQ_PLANNER_RT, root, rt_idx as u64);
-        let rti = pb_q1(PBQ_RTE_INFO, rta.p[0]);
-        if rti.u[0] != RTE_RELATION {
+        let rta = query::planner_rt(root, rt_idx as u64);
+        let rti = query::rte_info(rta);
+        if rti.kind != RTE_RELATION {
             return None;
         }
-        let oid = rti.u[3] as u32;
+        let oid = rti.relid as u32;
         legs.iter()
             .copied()
             .find(|&(lr, vr, _)| oid == lr || oid == vr)
@@ -178,12 +178,12 @@ pub fn scope_shape_why_rs(
         if leg_of(r).is_some() {
             scoped.push(r);
         }
-        let pr = pb_q_i0(PBQ_PLANNER_REL, root, r as i64);
-        if !pr.p[0].is_null() {
-            let rli = pb_q1(PBQ_REL_LISTS, pr.p[0]);
-            for i in 0..list_len(rli.p[0]) {
-                let rii = pb_q1(PBQ_RESTRICT_INFO, list_nth(rli.p[0], i));
-                if pg_pred(4, rii.p[0], ptr::null(), 0)? {
+        let pr = query::planner_rel(root, r as i64);
+        if !pr.is_null() {
+            let rli = query::rel_lists(pr);
+            for i in 0..list_len(rli.restrictions) {
+                let rii = query::restrict_info(list_nth(rli.restrictions, i));
+                if pg_leaf::ast_volatile(rii.clause)? != 0 {
                     return Ok(ptr::null());
                 }
             }
@@ -197,37 +197,37 @@ pub fn scope_shape_why_rs(
                          s: i32,
                          k: i32|
      -> Result<*const c_char, SiftError> {
-        let rta = pb_q_sub(PBQ_PLANNER_RT, root, k as u64);
-        let rti = pb_q1(PBQ_RTE_INFO, rta.p[0]);
-        if rti.u[0] != RTE_RELATION {
+        let rta = query::planner_rt(root, k as u64);
+        let rti = query::rte_info(rta);
+        if rti.kind != RTE_RELATION {
             return Ok(sift_rs_f6_scope_shape_reason(1));
         }
-        if rti.u[1] == RELKIND_MATVIEW || rti.u[1] == RELKIND_FOREIGN_TABLE {
+        if rti.relkind == RELKIND_MATVIEW || rti.relkind == RELKIND_FOREIGN_TABLE {
             return Ok(sift_rs_f6_scope_shape_reason(2));
         }
-        let inh = (rti.u[2] & 1) != 0;
-        if !rti.p[0].is_null()
-            || (inh && rti.u[1] == RELKIND_RELATION && {
+        let inh = (rti.flags & 1) != 0;
+        if !rti.sample.is_null()
+            || (inh && rti.relkind == RELKIND_RELATION && {
                 let mut hs = SiftPbLeafArgs::default();
                 hs.u[0] = 26; // has_subclass(relid)
-                hs.u[1] = rti.u[3];
-                pb_op(PBO_SCOPE_PG, &mut hs)?;
+                hs.u[1] = rti.relid;
+                backend::win_scope::op_scope(&mut hs)?;
                 hs.u[0] != 0
             })
         {
             return Ok(sift_rs_f6_scope_shape_reason(3));
         }
-        if read_through_view(root, rti.u[3] as u32) {
+        if read_through_view(root, rti.relid as u32) {
             return Ok(sift_rs_f6_scope_shape_reason(4));
         }
-        let pr = pb_q_i0(PBQ_PLANNER_REL, root, k as i64);
-        let rli = pb_q1(PBQ_REL_LISTS, pr.p[0]);
-        for i in 0..list_len(rli.p[0]) {
-            let rii = pb_q1(PBQ_RESTRICT_INFO, list_nth(rli.p[0], i));
-            if pg_pred(5, rii.p[0], ptr::null(), 0)? {
+        let pr = query::planner_rel(root, k as i64);
+        let rli = query::rel_lists(pr);
+        for i in 0..list_len(rli.restrictions) {
+            let rii = query::restrict_info(list_nth(rli.restrictions, i));
+            if pg_leaf::ast_subplans(rii.clause)? != 0 {
                 return Ok(sift_rs_f6_scope_shape_reason(5));
             }
-            let mr = pb_op1(super::PBO_GSETS_PG, 9, rii.p[0])?;
+            let mr = pb_op1(backend::cte_gsets::gsets::op_gsets, 9, rii.clause)?;
             if mr.u[0] != 0 {
                 return Ok(sift_rs_f6_scope_shape_reason(5));
             }
@@ -238,7 +238,7 @@ pub fn scope_shape_why_rs(
         ke.i[0] = leg.2 as i64;
         ke.i[1] = s as i64;
         ke.i[2] = k as i64;
-        pb_op(PBO_SCOPE_PG, &mut ke)?;
+        backend::win_scope::op_scope(&mut ke)?;
         if !ke.p[0].is_null() {
             let expr = unsafe { super::cstr_opt(ke.p[0].cast()) }.unwrap_or("");
             return Ok(pg_pstrdup(&format!(
@@ -262,11 +262,11 @@ pub fn scope_shape_why_rs(
         Ok(ptr::null())
     };
 
-    let sj_a = pb_op1(PBO_SCOPE_PG, 28, root)?;
+    let sj_a = pb_op1(backend::win_scope::op_scope, 28, root)?;
     let jlist = sj_a.p[0];
     let all_base = sj_a.p[1];
     for i in 0..list_len(jlist) {
-        let sji = pb_op1(PBO_SCOPE_PG, 29, list_nth(jlist, i))?;
+        let sji = pb_op1(backend::win_scope::op_scope, 29, list_nth(jlist, i))?;
         if sji.u[0] != JOIN_SEMI {
             continue;
         }
@@ -319,15 +319,15 @@ pub fn scope_shape_why_rs(
     if !w.is_null() {
         return Ok(w);
     }
-    let rta = pb_q_sub(PBQ_PLANNER_RT, root, s as u64);
-    let rti = pb_q1(PBQ_RTE_INFO, rta.p[0]);
-    if rti.u[3] as u32 == leg.0 {
+    let rta = query::planner_rt(root, s as u64);
+    let rti = query::rte_info(rta);
+    if rti.relid as u32 == leg.0 {
         let mut kj = SiftPbLeafArgs::default();
         kj.u[0] = 30; // key_joined(root, leg.2, s)
         kj.p[0] = root;
         kj.i[0] = leg.2 as i64;
         kj.i[1] = s as i64;
-        pb_op(PBO_SCOPE_PG, &mut kj)?;
+        backend::win_scope::op_scope(&mut kj)?;
         if kj.u[0] != 0 {
             return Ok(sift_rs_f6_scope_shape_reason(9));
         }
@@ -336,14 +336,14 @@ pub fn scope_shape_why_rs(
 }
 
 pub fn marker_take_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftError> {
-    let rii = pb_q1(PBQ_RESTRICT_INFO, ri.cast_mut());
-    let cl = rii.p[0];
-    let hm = pb_op1(PBO_SCOPE_PG, 16, cl)?;
+    let rii = query::restrict_info(ri.cast_mut());
+    let cl = rii.clause;
+    let hm = pb_op1(backend::win_scope::op_scope, 16, cl)?;
     if hm.u[0] == 0 {
         return Ok(false);
     }
-    let gf = pb_q0(PBQ_GUC_FLAGS);
-    let scope_en = (gf.u[0] & (1 << 3)) != 0;
+    let gf = query::guc_flags();
+    let scope_en = (gf.flags & (1 << 3)) != 0;
     let why: *const c_char = if !scope_en {
         c"disabled".as_ptr()
     } else {
@@ -352,7 +352,7 @@ pub fn marker_take_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftErr
         tc.p[0] = p;
         tc.p[1] = cl;
         tc.u[1] = hm.u[1];
-        pb_op(PBO_SCOPE_PG, &mut tc)?;
+        backend::win_scope::op_scope(&mut tc)?;
         if tc.u[0] != 0 {
             return Ok(true);
         }
@@ -362,7 +362,7 @@ pub fn marker_take_rs(p: *mut c_void, ri: *const c_void) -> Result<bool, SiftErr
         }
         w
     };
-    let _ms = pb_op2(PBO_SCOPE_PG, 17, p, why.cast_mut().cast())?;
+    let _ms = pb_op2(backend::win_scope::op_scope, 17, p, why.cast_mut().cast())?;
     Ok(false)
 }
 
@@ -370,7 +370,7 @@ pub fn marker_pack_rs(m: *const c_void) -> Result<*mut c_void, SiftError> {
     if m.is_null() {
         return Ok(ptr::null_mut());
     }
-    let pa = pb_op1(PBO_SCOPE_PG, 19, m.cast_mut())?;
+    let pa = pb_op1(backend::win_scope::op_scope, 19, m.cast_mut())?;
     Ok(pa.p[0])
 }
 
@@ -378,6 +378,6 @@ pub fn marker_unpack_rs(l: *const c_void) -> Result<*mut c_void, SiftError> {
     if l.is_null() {
         return Ok(ptr::null_mut());
     }
-    let ua = pb_op1(PBO_SCOPE_PG, 20, l.cast_mut())?;
+    let ua = pb_op1(backend::win_scope::op_scope, 20, l.cast_mut())?;
     Ok(ua.p[0])
 }

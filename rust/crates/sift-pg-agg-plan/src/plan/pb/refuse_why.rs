@@ -1,7 +1,9 @@
 //! Split from `pb/refuse.rs`: `plan_has`, `why_arms`, `sift.explain_why`,
 //! `sift.refusal_slugs`, and EXPLAIN (SIFT) note reconciliation.
 
-use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2, pb_q0, pb_q1};
+use super::backend;
+use super::backend::query;
+use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -20,11 +22,9 @@ use super::refuse::{
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
     PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN,
-    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PBO_CAT_OID, PBO_PLAN_RUN, PBO_REFUSE_PG,
-    PBO_REL_OPEN_CLOSE, PBQ_CATALOG_OIDS, PBQ_GUC_FLAGS, PBQ_PLAN_EXTRA, PBQ_PLAN_INFO,
-    PBQ_PSTMT_INFO, PBQ_RTE_INFO, PBQ_WHY_DESC_NATTS, SiftPbLeafArgs, TAG_BITMAP_INDEX_SCAN,
-    TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_len, list_nth, list_nth_oid, node_tag, pb_op, pb_q,
-    pg_cat_oid, pg_cat_str, pg_copy_object, pg_lappend, pg_mcxt_switch,
+    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, SiftPbLeafArgs, TAG_BITMAP_INDEX_SCAN,
+    TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_len, list_nth, list_nth_oid, node_tag, pg_cat_oid,
+    pg_cat_str, pg_copy_object, pg_lappend, pg_mcxt_switch,
 };
 
 use crate::plan::consts::{
@@ -44,18 +44,22 @@ pub fn plan_has_rs(
         return Ok(true);
     }
     let tag = node_tag(p);
-    let pi = pb_q1(PBQ_PLAN_INFO, p.cast_mut());
-    let lefttree = pi.p[0];
-    let righttree = pi.p[1];
-    let init_plan = pi.p[4];
+    let pi = query::tail::plan_info(p.cast_mut());
+    let lefttree = pi.left;
+    let righttree = pi.right;
+    let init_plan = pi.init_plan;
 
     if tag == TAG_SUBQUERY_SCAN {
-        let pe = pb_q1(PBQ_PLAN_EXTRA, p.cast_mut());
-        if plan_has_rs(pe.p[0], subplans, test)? {
+        let pe = query::tail::plan_extra(p.cast_mut());
+        if plan_has_rs(pe.children, subplans, test)? {
             return Ok(true);
         }
     } else {
-        let ec = pb_op1(PBO_REFUSE_PG, 6, p.cast_mut())?;
+        let ec = pb_op1(
+            backend::core_ops::path_properties::refuse_pg,
+            6,
+            p.cast_mut(),
+        )?;
         let kids = ec.p[0];
         for i in 0..list_len(kids) {
             if plan_has_rs(list_nth(kids, i), subplans, test)? {
@@ -65,10 +69,7 @@ pub fn plan_has_rs(
     }
     for i in 0..list_len(init_plan) {
         let sp = list_nth(init_plan, i);
-        let mut mi = SiftPbLeafArgs::default();
-        mi.p[0] = sp;
-        mi.u[0] = 4; // SubPlan.plan_id
-        let plan_id = pb_q(super::PBQ_MISC_NODE_INFO, &mut mi) as i32;
+        let plan_id = query::node_fields::subplan_id(sp) as i32;
         if plan_id > 0 && plan_has_rs(list_nth(subplans, plan_id - 1), subplans, test)? {
             return Ok(true);
         }
@@ -101,14 +102,14 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
     let mut winners: Vec<ArmPrice> = Vec::new();
 
     if !ps.is_null() {
-        let psi = pb_q1(PBQ_PSTMT_INFO, ps.cast_mut());
-        let plan_tree = psi.p[0];
-        let subplans = psi.p[1];
+        let psi = query::tail::pstmt_info(ps.cast_mut());
+        let plan_tree = psi.plan;
+        let subplans = psi.subplans;
 
         for a in &mut top {
             if a.name == "scope" {
                 let ca = pb_op1(
-                    PBO_REFUSE_PG,
+                    backend::core_ops::path_properties::refuse_pg,
                     if a.scan.is_infinite() { 7 } else { 8 },
                     ps.cast_mut(),
                 )?;
@@ -127,7 +128,7 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
                     ga.u[0] = 17; // get_index_am_oid(name, true)
                     ga.p[0] = a.name.as_ptr().cast_mut().cast();
                     ga.u[1] = a.name.len() as u64;
-                    pb_op(PBO_CAT_OID, &mut ga)?;
+                    backend::core_ops::tail::cat_oid(&mut ga)?;
                     used_ams.contains(&(ga.u[0] as u32))
                 };
                 if a.used && a.candidate_oid != 0 && !winners.iter().any(|w| w.name == a.name) {
@@ -172,22 +173,22 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
 }
 
 fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> {
-    let cat = pb_q0(PBQ_CATALOG_OIDS);
-    let tbl_am = cat.u[2] as u32;
+    let cat = query::catalog_oids();
+    let tbl_am = cat.table_am as u32;
 
-    let psi = pb_q1(PBQ_PSTMT_INFO, ps.cast_mut());
-    let rtable = psi.p[2];
+    let psi = query::tail::pstmt_info(ps.cast_mut());
+    let rtable = psi.rtable;
     for i in 0..list_len(rtable) {
         let rte = list_nth(rtable, i);
-        let rti = pb_q1(PBQ_RTE_INFO, rte);
-        if rti.u[0] != RTE_RELATION {
+        let rti = query::rte_info(rte);
+        if rti.kind != RTE_RELATION {
             continue;
         }
-        let relid = rti.u[3];
+        let relid = rti.relid;
         let mut oa = SiftPbLeafArgs::default();
         oa.u[0] = 0; // table_open(relid, AccessShareLock)
         oa.u[1] = relid;
-        pb_op(PBO_REL_OPEN_CLOSE, &mut oa)?;
+        backend::core_ops::tail::rel_open_close(&mut oa)?;
         let rel = oa.p[0];
         let rel_am = oa.u[0] as u32;
         let idx_list = oa.p[1];
@@ -207,7 +208,7 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
                 }
             }
         }
-        let _ca = pb_op1(PBO_REL_OPEN_CLOSE, 1, rel)?;
+        let _ca = pb_op1(backend::core_ops::tail::rel_open_close, 1, rel)?;
         close_err?;
         if found {
             return Ok(true);
@@ -222,8 +223,8 @@ fn reads_index(p: *const c_void, amoid: u32) -> Result<bool, SiftError> {
         return Ok(is_agg_scan_rs(p));
     }
     if tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN || tag == TAG_BITMAP_INDEX_SCAN {
-        let pe = pb_q1(PBQ_PLAN_EXTRA, p.cast_mut());
-        let ix = pe.u[0];
+        let pe = query::tail::plan_extra(p.cast_mut());
+        let ix = pe.index_or_join;
         let am = pg_cat_oid(7, ix, 0, 0, 0)? as u32;
         return Ok(am == amoid);
     }
@@ -238,12 +239,12 @@ fn why_index_arm(
     nparams: i32,
     params: *mut c_void,
 ) -> Result<(), SiftError> {
-    let cat = pb_q0(PBQ_CATALOG_OIDS);
-    let amoid = cat.u[0] as u32;
-    let psi = pb_q1(PBQ_PSTMT_INFO, ps.cast_mut());
-    let plan_tree = psi.p[0];
-    let subplans = psi.p[1];
-    let cmd_type = psi.u[0];
+    let cat = query::catalog_oids();
+    let amoid = cat.col_am as u32;
+    let psi = query::tail::pstmt_info(ps.cast_mut());
+    let plan_tree = psi.plan;
+    let subplans = psi.subplans;
+    let cmd_type = psi.command;
     if amoid == 0 || cmd_type != CMD_SELECT {
         return Ok(());
     }
@@ -258,8 +259,8 @@ fn why_index_arm(
     } else {
         plan_has_rs(plan_tree, subplans, &|n| reads_index(n, amoid))?
     };
-    let pti = pb_q1(PBQ_PLAN_INFO, plan_tree);
-    let ps_cost = pti.d[1];
+    let pti = query::tail::plan_info(plan_tree);
+    let ps_cost = pti.total;
     if used {
         return report_arm(
             "index",
@@ -304,18 +305,18 @@ fn why_index_arm(
     pa.p[2] = ptypes.cast_mut();
     pa.p[3] = params;
     pa.i[0] = nparams as i64;
-    pb_op(PBO_PLAN_RUN, &mut pa)?;
+    backend::core_ops::tail::plan_run(&mut pa)?;
     let again = pa.p[0];
     if !again.is_null() {
-        let apsi = pb_q1(PBQ_PSTMT_INFO, again);
-        if plan_has_rs(apsi.p[0], apsi.p[1], &|n| reads_index(n, amoid))? {
-            let apti = pb_q1(PBQ_PLAN_INFO, apsi.p[0]);
+        let apsi = query::tail::pstmt_info(again);
+        if plan_has_rs(apsi.plan, apsi.subplans, &|n| reads_index(n, amoid))? {
+            let apti = query::tail::plan_info(apsi.plan);
             return report_arm(
                 "index",
                 AGG_REFUSE_COST,
                 None,
                 false,
-                apti.d[1],
+                apti.total,
                 ps_cost,
                 None,
                 None,
@@ -342,7 +343,11 @@ fn why_select(
     nparams: i32,
     params: *mut c_void,
 ) -> Result<(), SiftError> {
-    let pa = pb_op1(PBO_REFUSE_PG, 9, ps.cast_mut())?;
+    let pa = pb_op1(
+        backend::core_ops::path_properties::refuse_pg,
+        9,
+        ps.cast_mut(),
+    )?;
     let placed_why = pa.p[0].cast::<c_char>();
     if !placed_why.is_null() {
         // SAFETY: `sift_agg_scope_placed` returns a NUL-terminated string.
@@ -357,13 +362,17 @@ fn why_select(
     }
     let had_arms = why_arms_rs(ps)?;
     let why_store = REFUSE.with(|r| r.borrow().why_store);
-    let tc = pb_op1(PBO_REFUSE_PG, 10, why_store)?;
+    let tc = pb_op1(backend::core_ops::path_properties::refuse_pg, 10, why_store)?;
     if !had_arms && tc.u[0] == 0 {
         why_index_arm(raw, sql, ps, ptypes, nparams, params)?;
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
-        let sa = pb_op1(PBO_REFUSE_PG, 11, ps.cast_mut())?;
+        let sa = pb_op1(
+            backend::core_ops::path_properties::refuse_pg,
+            11,
+            ps.cast_mut(),
+        )?;
         let unread_p = sa.p[0].cast::<c_char>();
         if !unread_p.is_null() {
             // SAFETY: NUL-terminated string from `sift_agg_scope_unread`.
@@ -386,7 +395,7 @@ fn why_select(
 }
 
 pub fn explain_why_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    let pa = pb_op1(PBO_PLAN_RUN, 1, fcinfo)?;
+    let pa = pb_op1(backend::core_ops::tail::plan_run, 1, fcinfo)?;
     let raw = pa.p[0];
     let sql = pa.p[1].cast::<c_char>();
     let stmt = pa.p[2];
@@ -395,8 +404,8 @@ pub fn explain_why_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
     let cur_cx = pa.p[5];
 
     let saved_explain = {
-        let gf = pb_q0(PBQ_GUC_FLAGS);
-        (gf.u[0] & (1 << 8)) != 0
+        let gf = query::guc_flags();
+        (gf.flags & (1 << 8)) != 0
     };
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -409,7 +418,7 @@ pub fn explain_why_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
 
     let run_res = (|| -> Result<(), SiftError> {
         if node_tag(stmt) == TAG_EXECUTESTMT {
-            let ex = pb_op2(PBO_PLAN_RUN, 2, stmt, sql.cast())?;
+            let ex = pb_op2(backend::core_ops::tail::plan_run, 2, stmt, sql.cast())?;
             let eraw = ex.p[0];
             let qstr = ex.p[1].cast::<c_char>();
             let stmt_list = ex.p[2];
@@ -421,8 +430,8 @@ pub fn explain_why_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
             let mut inner_res = Ok(());
             for i in 0..list_len(stmt_list) {
                 let ps = list_nth(stmt_list, i);
-                let psi = pb_q1(PBQ_PSTMT_INFO, ps);
-                if psi.u[0] == CMD_SELECT {
+                let psi = query::tail::pstmt_info(ps);
+                if psi.command == CMD_SELECT {
                     if let Err(e) = why_select(eraw, qstr, ps, ptypes, nparams, params) {
                         inner_res = Err(e);
                         break;
@@ -433,16 +442,16 @@ pub fn explain_why_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
             rel.u[0] = 3; // ReleaseCachedPlan + FreeExecutorState
             rel.p[0] = cplan;
             rel.p[1] = estate;
-            let _ = pb_op(PBO_PLAN_RUN, &mut rel);
+            let _ = backend::core_ops::tail::plan_run(&mut rel);
             inner_res
         } else {
             let again_raw = pg_copy_object(raw)?;
-            let pl = pb_op2(PBO_PLAN_RUN, 4, raw, sql.cast())?;
+            let pl = pb_op2(backend::core_ops::tail::plan_run, 4, raw, sql.cast())?;
             let stmts = pl.p[0];
             for i in 0..list_len(stmts) {
                 let ps = list_nth(stmts, i);
-                let psi = pb_q1(PBQ_PSTMT_INFO, ps);
-                if psi.u[0] == CMD_SELECT {
+                let psi = query::tail::pstmt_info(ps);
+                if psi.command == CMD_SELECT {
                     why_select(again_raw, sql, ps, ptr::null(), 0, ptr::null_mut())?;
                 }
             }
@@ -460,7 +469,7 @@ pub fn explain_why_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub fn refusal_slugs_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
-    let init = pb_op1(PBO_REFUSE_PG, 12, fcinfo)?;
+    let init = pb_op1(backend::core_ops::path_properties::refuse_pg, 12, fcinfo)?;
     let store = init.p[0];
     let desc = init.p[1];
     let mut i: c_int = 1;
@@ -482,7 +491,7 @@ pub fn refusal_slugs_rs(fcinfo: *mut c_void) -> Result<(), SiftError> {
             break;
         }
         let _ = pb_op_run(
-            PBO_REFUSE_PG,
+            backend::core_ops::path_properties::refuse_pg,
             SiftPbLeafArgs::default()
                 .with_u(&[13, u64::from(limit)])
                 .with_p(&[
@@ -518,7 +527,7 @@ pub fn explain_take_rs() -> Result<*mut c_void, SiftError> {
     let res = (|| -> Result<*mut c_void, SiftError> {
         for i in 0..list_len(notes) {
             let note = list_nth(notes, i);
-            let ni = pb_op1(PBO_REFUSE_PG, 14, note)?;
+            let ni = pb_op1(backend::core_ops::path_properties::refuse_pg, 14, note)?;
             let slug_p = ni.p[0].cast::<c_char>();
             let coid = ni.u[0] as u32;
             // SAFETY: `slug_p` is null or NUL-terminated.
@@ -640,9 +649,7 @@ fn emit_arm(
     };
 
     if !why_store.is_null() {
-        let mut na = SiftPbLeafArgs::default();
-        na.p[0] = why_desc;
-        let natts = pb_q(PBQ_WHY_DESC_NATTS, &mut na) as i32;
+        let natts = query::node_fields::why_desc_natts(why_desc) as i32;
         let (cost_col, index_col) = match natts {
             6 => (4, -1),
             7 => (5, -1),
@@ -674,7 +681,7 @@ fn emit_arm(
         pa.i[1] = index_col;
         pa.d[0] = scan;
         pa.d[1] = normal;
-        pb_op(PBO_REFUSE_PG, &mut pa)?;
+        backend::core_ops::path_properties::refuse_pg(&mut pa)?;
     } else if !used
         && slug.is_some()
         && let Some(ref rsn) = reason
@@ -702,7 +709,7 @@ fn emit_arm(
         ea.d[1] = normal;
         ea.d[2] = arm.map_or(-1.0, |a| a.coverage);
         ea.d[3] = arm.map_or(-1.0, |a| a.linked_ratio);
-        pb_op(PBO_REFUSE_PG, &mut ea)?;
+        backend::core_ops::path_properties::refuse_pg(&mut ea)?;
         let new_list = ea.p[0];
         REFUSE.with(|r| r.borrow_mut().explained = new_list);
     } else if !used
@@ -718,7 +725,7 @@ fn emit_arm(
         na.p[3] = action.map_or(c"".as_ptr(), |_| action_p).cast_mut().cast();
         na.u[1] = rsn.len() as u64;
         na.u[2] = name.len() as u64;
-        pb_op(PBO_REFUSE_PG, &mut na)?;
+        backend::core_ops::path_properties::refuse_pg(&mut na)?;
     }
     Ok(())
 }
@@ -733,8 +740,8 @@ pub fn report_arm(
     arm: Option<&ArmPrice>,
     winner: Option<&ArmPrice>,
 ) -> Result<(), SiftError> {
-    let gf = pb_q0(PBQ_GUC_FLAGS);
-    let explain_refusals = (gf.u[0] & (1 << 8)) != 0;
+    let gf = query::guc_flags();
+    let explain_refusals = (gf.flags & (1 << 8)) != 0;
     if !explain_refusals {
         return Ok(());
     }
@@ -742,7 +749,7 @@ pub fn report_arm(
         let mut sa = SiftPbLeafArgs::default();
         sa.u[0] = 4; // sift_stats_refusal(why, -1)
         sa.i[0] = why as i64;
-        pb_op(PBO_REFUSE_PG, &mut sa)?;
+        backend::core_ops::path_properties::refuse_pg(&mut sa)?;
     }
     emit_arm(name, why, detail, used, scan, normal, arm, winner)
 }

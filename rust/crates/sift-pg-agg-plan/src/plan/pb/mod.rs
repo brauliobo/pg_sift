@@ -1,69 +1,38 @@
-#[cfg(feature = "host-pg")]
 pub mod backend;
 mod callbacks;
-#[cfg(feature = "host-pg")]
 pub mod card;
-#[cfg(feature = "host-pg")]
 pub mod card_groups;
-#[cfg(feature = "host-pg")]
 pub mod card_prune;
-#[cfg(feature = "host-pg")]
 pub mod core_bridge;
-#[cfg(feature = "host-pg")]
 pub mod cost;
-#[cfg(feature = "host-pg")]
 pub mod cost_scan;
-#[cfg(feature = "host-pg")]
 pub mod cost_share;
-#[cfg(feature = "host-pg")]
 pub mod cte;
-#[cfg(feature = "host-pg")]
 pub mod cte_alt;
-#[cfg(feature = "host-pg")]
 pub mod cte_inline;
-#[cfg(feature = "host-pg")]
 pub mod exports;
-#[cfg(feature = "host-pg")]
 pub mod fuse;
-#[cfg(feature = "host-pg")]
 pub mod gsets;
-#[cfg(feature = "host-pg")]
 pub mod join_safety;
-#[cfg(feature = "host-pg")]
 pub mod join_star;
-#[cfg(feature = "host-pg")]
 pub mod leaf_helpers;
-#[cfg(feature = "host-pg")]
 pub mod misc;
-#[cfg(feature = "host-pg")]
 pub mod misc_plan;
-#[cfg(feature = "host-pg")]
 pub mod price;
-#[cfg(feature = "host-pg")]
 pub mod price_bytes;
-#[cfg(feature = "host-pg")]
 pub mod qual_fuse;
-#[cfg(feature = "host-pg")]
 pub mod range;
-#[cfg(feature = "host-pg")]
 pub mod range_win;
-#[cfg(feature = "host-pg")]
 pub mod read;
-#[cfg(feature = "host-pg")]
 pub mod read_plan;
-#[cfg(feature = "host-pg")]
 pub mod refuse;
-#[cfg(feature = "host-pg")]
 pub mod refuse_why;
-#[cfg(feature = "host-pg")]
 pub mod rollup_markers;
-#[cfg(feature = "host-pg")]
 pub mod rules;
-#[cfg(feature = "host-pg")]
 pub mod rules_cte;
-#[cfg(feature = "host-pg")]
 pub mod scope;
 
+use crate::plan::host::pg_leaf;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
@@ -74,331 +43,6 @@ use crate::ffi_guard;
 
 pub use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 
-// ============================================================================
-// Leaf Query Op Codes (`PBQ_*`) — non-throwing PG struct / GUC / List / BMS
-// ============================================================================
-
-pub const PBQ_NODE_TAG: u32 = 1;
-pub const PBQ_LIST_LEN: u32 = 2;
-pub const PBQ_LIST_NTH: u32 = 3;
-pub const PBQ_LIST_NTH_INT: u32 = 4;
-pub const PBQ_LIST_NTH_OID: u32 = 5;
-pub const PBQ_LIST_SET_NTH: u32 = 6;
-pub const PBQ_LIST_MEM_PTR: u32 = 7;
-pub const PBQ_LIST_MEM_INT: u32 = 8;
-pub const PBQ_LIST_MEM_OID: u32 = 9;
-pub const PBQ_BMS_INFO: u32 = 10;
-pub const PBQ_BMS_NEXT: u32 = 11;
-pub const PBQ_BMS_MEMBER: u32 = 12;
-pub const PBQ_BMS_REL: u32 = 13;
-pub const PBQ_GUC_SNAPSHOT: u32 = 14;
-pub const PBQ_GUC_FLAGS: u32 = 15;
-pub const PBQ_GUC_COSTS: u32 = 16;
-pub const PBQ_SET_GLOBAL_BOOL: u32 = 18;
-pub const PBQ_LIMIT_VAL: u32 = 19;
-pub const PBQ_CATALOG_OIDS: u32 = 20;
-pub const PBQ_PLANNER_INFO: u32 = 21;
-pub const PBQ_PLANNER_RT: u32 = 22;
-pub const PBQ_PLANNER_REL: u32 = 23;
-pub const PBQ_QUERY_INFO: u32 = 24;
-pub const PBQ_QUERY_LISTS: u32 = 25;
-pub const PBQ_REL_INFO: u32 = 26;
-pub const PBQ_REL_LISTS: u32 = 27;
-pub const PBQ_RTE_INFO: u32 = 28;
-pub const PBQ_INDEX_INFO: u32 = 29;
-pub const PBQ_RESTRICT_INFO: u32 = 30;
-pub const PBQ_VAR_INFO: u32 = 31;
-pub const PBQ_CONST_INFO: u32 = 32;
-pub const PBQ_OP_FUNC_INFO: u32 = 33;
-pub const PBQ_AGGREF_INFO: u32 = 34;
-pub const PBQ_AGGREF_SET_LOC: u32 = 35;
-pub const PBQ_SUBSCR_INFO: u32 = 36;
-pub const PBQ_TLE_INFO: u32 = 37;
-pub const PBQ_SGC_INFO: u32 = 38;
-pub const PBQ_PATH_INFO: u32 = 39;
-pub const PBQ_PATH_EXTRA: u32 = 40;
-pub const PBQ_PLAN_INFO: u32 = 41;
-pub const PBQ_PLAN_EXTRA: u32 = 42;
-pub const PBQ_PSTMT_INFO: u32 = 43;
-pub const PBQ_MISC_NODE_INFO: u32 = 44;
-pub const PBQ_REL_META: u32 = 45;
-pub const PBQ_SIFT_ID_CHECK: u32 = 48;
-pub const PBQ_PLAN_COUNT: u32 = 50;
-pub const PBQ_MEMO_SLOT_INFO: u32 = 51;
-pub const PBQ_AGGPLAN_INFO: u32 = 52;
-pub const PBQ_SPEC_INFO: u32 = 53;
-pub const PBQ_SPEC_WRITE: u32 = 54;
-pub const PBQ_REFUSE_CAND_INFO: u32 = 55;
-pub const PBQ_WHY_DESC_NATTS: u32 = 56;
-pub const PBQ_TEXT_QUAL_INFO: u32 = 57;
-pub const PBQ_AGG_CALL_INFO: u32 = 60;
-pub const PBQ_MEM_CONTEXT_INFO: u32 = 61;
-pub const PBQ_NODE_SET_PTR: u32 = 62;
-pub const PBQ_RTE_IS_GROUP: u32 = 63;
-
-// ============================================================================
-// Throwing Leaf Op Codes (`PBO_*`) — single `SIFT_HOST_TRY` boundary
-// ============================================================================
-
-pub const PBO_MEM: u32 = 1;
-pub const PBO_LIST: u32 = 2;
-pub const PBO_BMS: u32 = 3;
-pub const PBO_PRED: u32 = 4;
-pub const PBO_EXPR_EXTRACT: u32 = 5;
-pub const PBO_EXPR_BUILD: u32 = 6;
-pub const PBO_WALK_MUT: u32 = 7;
-pub const PBO_STR: u32 = 8;
-pub const PBO_CHECK_INT: u32 = 9;
-pub const PBO_EREPORT: u32 = 10;
-
-pub const PBO_CAT_STR: u32 = 1001;
-pub const PBO_CAT_OID: u32 = 1002;
-pub const PBO_SYSCACHE: u32 = 1003;
-pub const PBO_SELECTIVITY: u32 = 1004;
-pub const PBO_STATS: u32 = 1005;
-pub const PBO_REL_OPEN_CLOSE: u32 = 1006;
-pub const PBO_DATUM_OP: u32 = 1007;
-pub const PBO_PLAN_RUN: u32 = 1008;
-pub const PBO_REFUSE_PG: u32 = 1009;
-pub const PBO_SCOPE_MEMO_PG: u32 = 1010;
-pub const PBO_HYBRID_PAR: u32 = 1011;
-pub const PBO_SIFT_PLAN_CALL: u32 = 1012;
-pub const PBO_REWRITE_PASS: u32 = 1013;
-pub const PBO_WIN_PG_OP: u32 = 1014;
-pub const PBO_DATE_SHIFT_EXT: u32 = 1015;
-pub const PBO_FREG_OWN: u32 = 1017;
-pub const PBO_CARD_ENSURE_COL: u32 = 1018;
-pub const PBO_REFUSE_INIT_PG: u32 = 1019;
-pub const PBO_PLAN_QUAL_SEL: u32 = 1020;
-pub const PBO_CTE_PG: u32 = 1021;
-pub const PBO_GSETS_PG: u32 = 1022;
-pub const PBO_JOIN_STAR_PG: u32 = 1023;
-pub const PBO_QUAL_FUSE_PG: u32 = 1024;
-pub const PBO_RANGE_PG: u32 = 1025;
-pub const PBO_RANGE_WIN_PG: u32 = 1026;
-pub const PBO_SCOPE_PG: u32 = 1027;
-
-// ============================================================================
-// C -> Rust Entrypoint Call Codes (`PB_CALL_*`)
-// ============================================================================
-
-// core_bridge (100..199)
-pub const PB_CALL_CARD_ESTIMATE: u32 = 100;
-pub const PB_CALL_FREG_CREATE: u32 = 101;
-pub const PB_CALL_PLAN_QUERY_OK: u32 = 102;
-pub const PB_CALL_PLAN_FACT_OK: u32 = 103;
-pub const PB_CALL_PLAN_BASE_RELIDS: u32 = 104;
-pub const PB_CALL_PLAN_SHAPE: u32 = 105;
-pub const PB_CALL_GROUP_EXPRS_OF: u32 = 106;
-pub const PB_CALL_SCOPE_PARSE: u32 = 107;
-pub const PB_CALL_SCOPE_SPECS: u32 = 108;
-pub const PB_CALL_SCOPE_LEGS: u32 = 109;
-
-// refuse (200..299)
-pub const PB_CALL_EXPLAIN_BEGIN: u32 = 200;
-pub const PB_CALL_REFUSALS_BEGIN: u32 = 201;
-pub const PB_CALL_EXPLAIN_PLANNED: u32 = 202;
-pub const PB_CALL_EXPLAIN_TAKE: u32 = 203;
-pub const PB_CALL_AGG_REFUSE: u32 = 204;
-pub const PB_CALL_ARM_CAND_PRICED: u32 = 205;
-pub const PB_CALL_ARM_CAND_REFUSED: u32 = 206;
-pub const PB_CALL_ARM_PRICED_SPILL: u32 = 207;
-pub const PB_CALL_ARM_PRICED: u32 = 208;
-pub const PB_CALL_ARM_USED: u32 = 209;
-pub const PB_CALL_ARM_REFUSED_BY: u32 = 210;
-pub const PB_CALL_ARM_REFUSED_ROWS: u32 = 211;
-pub const PB_CALL_ARM_REFUSED_BY_SHAPE: u32 = 212;
-pub const PB_CALL_ARM_REFUSED_CAT: u32 = 213;
-pub const PB_CALL_ARMS_SAVE: u32 = 214;
-pub const PB_CALL_ARMS_RESTORE: u32 = 215;
-pub const PB_CALL_EXPLAIN_WHY: u32 = 216;
-pub const PB_CALL_REFUSAL_SLUGS: u32 = 217;
-pub const PB_CALL_REFUSE_INIT: u32 = 218;
-pub const PB_CALL_NOTE_PREAGG_USED: u32 = 219;
-
-// misc (300..399)
-pub const PB_CALL_SLICE_CUTS: u32 = 300;
-pub const PB_CALL_CUT_FIND: u32 = 301;
-pub const PB_CALL_CUT_DESC: u32 = 302;
-pub const PB_CALL_HYBRID_PAR_SHAPE_OK: u32 = 303;
-pub const PB_CALL_HYBRID_PAR_CAN_PAR: u32 = 304;
-pub const PB_CALL_HYBRID_PAR_ADD_PARTIAL: u32 = 305;
-pub const PB_CALL_TEXT_QUAL_OF: u32 = 306;
-pub const PB_CALL_SCOPE_MEMO_PUBLISH: u32 = 307;
-pub const PB_CALL_SCOPE_MEMO_OLDEST: u32 = 308;
-pub const PB_CALL_SCOPE_MEMO_EVICT: u32 = 309;
-pub const PB_CALL_SCOPE_MEMO_REGISTER: u32 = 310;
-pub const PB_CALL_MAKE_DATE_PLI: u32 = 311;
-pub const PB_CALL_UNION_DAY_SHIFTS: u32 = 312;
-pub const PB_CALL_PLACE_DATE_SHIFT_KEY: u32 = 313;
-pub const PB_CALL_CTE_WINDOW_SUBQ_PROPS: u32 = 314;
-
-// rules (400..499)
-pub const PB_CALL_NOTE_NORMAL: u32 = 400;
-pub const PB_CALL_NORMAL_COST: u32 = 401;
-pub const PB_CALL_ARM_PLAN_NOTE: u32 = 402;
-pub const PB_CALL_TID_QUAL: u32 = 403;
-pub const PB_CALL_FLOAT_FACTOR_SUM: u32 = 404;
-pub const PB_CALL_AGG_KIND: u32 = 405;
-pub const PB_CALL_AGG_KIND_CONST: u32 = 406;
-pub const PB_CALL_AGG_KIND_TAKES: u32 = 407;
-pub const PB_CALL_AGG_KIND_TAKES_COL: u32 = 408;
-pub const PB_CALL_CONST_KEYS_AS_WRITTEN: u32 = 409;
-pub const PB_CALL_CONST_GROUPING_OK: u32 = 410;
-pub const PB_CALL_CONST_KEY_GROUPINGS: u32 = 411;
-pub const PB_CALL_CONST_KEYS_OUTPUT: u32 = 412;
-pub const PB_CALL_PT_LIST_DISPATCH: u32 = 413;
-pub const PB_CALL_SHARED_FLATTEN_VARS: u32 = 414;
-
-// card (500..599)
-pub const PB_CALL_CONST_ARRAY_LEN: u32 = 500;
-pub const PB_CALL_CARD_QUERY: u32 = 501;
-pub const PB_CALL_CARD_REL: u32 = 502;
-pub const PB_CALL_CARD_GROUPS: u32 = 503;
-pub const PB_CALL_REL_PATHS: u32 = 504;
-
-// cost (600..699)
-pub const PB_CALL_GROUP_SPILL_COST: u32 = 600;
-pub const PB_CALL_LOOKUP_KEYS_GUESS: u32 = 601;
-pub const PB_CALL_LOOKUPS_GUESS: u32 = 602;
-pub const PB_CALL_CTE_ROOT: u32 = 603;
-pub const PB_CALL_BASE_LEAD_ATT: u32 = 604;
-pub const PB_CALL_JOIN_KEY_SHARE: u32 = 605;
-pub const PB_CALL_OFF_KEY_SEL: u32 = 606;
-pub const PB_CALL_STAT_INT_SPAN: u32 = 607;
-pub const PB_CALL_CARD_LEAF: u32 = 608;
-pub const PB_CALL_CARD_GROUP_EST: u32 = 609;
-pub const PB_CALL_SPEC_NCOLS_READ: u32 = 610;
-pub const PB_CALL_QUALS_SEL: u32 = 611;
-pub const PB_CALL_AGGS_ROW_COST: u32 = 612;
-pub const PB_CALL_DISTINCT_SORT_COST: u32 = 613;
-pub const PB_CALL_OPEN_COST: u32 = 614;
-pub const PB_CALL_TWO_SHARED_SAVINGS: u32 = 615;
-pub const PB_CALL_TWO_DIM_COST: u32 = 616;
-
-// price (700..799)
-pub const PB_CALL_VAR_CLUSTERED: u32 = 700;
-pub const PB_CALL_KEY_SKEW: u32 = 701;
-pub const PB_CALL_KEY_TOP_EXCESS: u32 = 702;
-pub const PB_CALL_SETS_GROUPS: u32 = 703;
-pub const PB_CALL_REPORTED_GROUPS: u32 = 704;
-pub const PB_CALL_CLAUSE_PRUNE: u32 = 705;
-pub const PB_CALL_TABLE_PRUNE: u32 = 706;
-pub const PB_CALL_LEAD_HEAP_ATT: u32 = 707;
-pub const PB_CALL_INDEX_PRUNE: u32 = 708;
-pub const PB_CALL_PARTS_OPEN_COST: u32 = 709;
-pub const PB_CALL_INDEX_PARTS: u32 = 710;
-pub const PB_CALL_IN_LISTS_COST: u32 = 711;
-pub const PB_CALL_AGG_PRICE: u32 = 712;
-pub const PB_CALL_AGG_COST: u32 = 713;
-pub const PB_CALL_SCAN_PRICE: u32 = 714;
-
-// read (800..899)
-pub const PB_CALL_REL_READ_COST: u32 = 800;
-pub const PB_CALL_NATIVE_READ_COST: u32 = 801;
-pub const PB_CALL_PROBE_RUN_COST: u32 = 802;
-pub const PB_CALL_DIM_COST: u32 = 803;
-pub const PB_CALL_READ_COST: u32 = 804;
-pub const PB_CALL_SCOPE_JOIN_COST: u32 = 805;
-
-// cte (900..999)
-pub const PB_CALL_CTE_RUNS_AGG_SCAN: u32 = 900;
-pub const PB_CALL_CTE_PLAN_QUERY: u32 = 901;
-pub const PB_CALL_CTE_PLAN_PLAIN_IN: u32 = 902;
-pub const PB_CALL_CTE_PREPARE_VARIANT: u32 = 903;
-pub const PB_CALL_CTE_PLAN_CTE_ALT: u32 = 904;
-pub const PB_CALL_CTE_PLAN_DIM_ALT: u32 = 905;
-pub const PB_CALL_CTE_PLAN_LATERAL_ALT: u32 = 906;
-pub const PB_CALL_CTE_PLAN_UNION_ALT: u32 = 907;
-pub const PB_CALL_CTE_RESOLVE_VALUES: u32 = 908;
-
-// gsets (1000..1099)
-pub const PB_CALL_GSET_HAVING_SAFE: u32 = 1000;
-pub const PB_CALL_GSET_STRIP_ARITH: u32 = 1001;
-pub const PB_CALL_INDEX_ADVICE: u32 = 1002;
-pub const PB_CALL_SCOPE_INDEX_ADVICE: u32 = 1003;
-pub const PB_CALL_SCORE_COL: u32 = 1004;
-pub const PB_CALL_READS_OTHER_SCORE: u32 = 1005;
-pub const PB_CALL_SOURCE_GROUP_PATH: u32 = 1006;
-pub const PB_CALL_COMPILE_AGGREGATE: u32 = 1007;
-pub const PB_CALL_TEXT_QUAL: u32 = 1008;
-pub const PB_CALL_COMPILE_TEXT: u32 = 1009;
-
-// join_star (1100..1199)
-pub const PB_CALL_STAR_FIT_RAW_PUSH: u32 = 1100;
-pub const PB_CALL_STAR_FIT_PUSH: u32 = 1101;
-pub const PB_CALL_STAR_SCAN_KEYS: u32 = 1102;
-pub const PB_CALL_SERIES_RTE: u32 = 1103;
-pub const PB_CALL_SERIES_SEED: u32 = 1104;
-pub const PB_CALL_SERIES_COLUMN: u32 = 1105;
-pub const PB_CALL_SERIES_QUALS: u32 = 1106;
-pub const PB_CALL_SEMI_PATHS: u32 = 1107;
-pub const PB_CALL_JOIN_REL_RAISES: u32 = 1108;
-pub const PB_CALL_JOIN_ECLASSES_RAISE: u32 = 1109;
-pub const PB_CALL_JOIN_DIM_QUALS_RAISE: u32 = 1110;
-pub const PB_CALL_JOIN_PATH_READ_FIRST: u32 = 1111;
-pub const PB_CALL_JOIN_DIM_ALWAYS_READ: u32 = 1112;
-pub const PB_CALL_JOIN_FACT_PROBE_QUALS: u32 = 1113;
-pub const PB_CALL_JOIN_DIM_RAISES: u32 = 1114;
-pub const PB_CALL_JOIN_MEMOIZE_RAISE: u32 = 1115;
-pub const PB_CALL_TESTS_SPLIT: u32 = 1116;
-pub const PB_CALL_TESTS_CONTAINS_QUALS: u32 = 1117;
-pub const PB_CALL_STAR_LAZY_RESOLVE_IOS: u32 = 1118;
-pub const PB_CALL_STAR_LAZY_REWRITE_IOS: u32 = 1119;
-pub const PB_CALL_STAR_LAZY_MATCH_KEYS: u32 = 1120;
-pub const PB_CALL_STAR_LAZY_MATCH_CONST: u32 = 1121;
-pub const PB_CALL_STAR_LAZY_SET_INDEX: u32 = 1122;
-
-// qual_fuse (1200..1299)
-pub const PB_CALL_FUSE_DESCRIBE: u32 = 1200;
-pub const PB_CALL_FUSE_GATES_FIT: u32 = 1201;
-pub const PB_CALL_FUSE_PREP_PASS: u32 = 1202;
-pub const PB_CALL_RESOLVE_TZ: u32 = 1203;
-pub const PB_CALL_UTC_ZONE: u32 = 1204;
-pub const PB_CALL_CALENDAR_STEP: u32 = 1205;
-pub const PB_CALL_STEP_OPEN: u32 = 1206;
-pub const PB_CALL_STEP_RUNS: u32 = 1207;
-pub const PB_CALL_STEP_TEXT: u32 = 1208;
-pub const PB_CALL_JSON_EXC_READ: u32 = 1209;
-pub const PB_CALL_JSON_EXC_RAISE: u32 = 1210;
-pub const PB_CALL_JSON_FLOAT_INT: u32 = 1211;
-pub const PB_CALL_JSON_FLOAT_INT_RAISE: u32 = 1212;
-
-// range (1300..1399)
-pub const PB_CALL_RANGE_JOIN_PRUNE: u32 = 1300;
-
-// range_win (1400..1499)
-pub const PB_CALL_RANGE_JOIN_PERIODS: u32 = 1400;
-pub const PB_CALL_WIN_FRAME: u32 = 1401;
-pub const PB_CALL_WIN_ROLLING_FRAME: u32 = 1402;
-pub const PB_CALL_WIN_COMPAT_ORDER: u32 = 1403;
-pub const PB_CALL_WINDOW_ALLOC: u32 = 1404;
-pub const PB_CALL_WIN_DATUM: u32 = 1405;
-pub const PB_CALL_WIN_OPEN: u32 = 1406;
-pub const PB_CALL_WIN_STEP: u32 = 1407;
-pub const PB_CALL_SCOPE_SPEC_PACK: u32 = 1408;
-pub const PB_CALL_SCOPE_SPEC_UNPACK: u32 = 1409;
-pub const PB_CALL_SCOPE_READ_INDEXES: u32 = 1410;
-pub const PB_CALL_DATEBIN_RAISE: u32 = 1411;
-pub const PB_CALL_NUMAVG_DATUM: u32 = 1412;
-
-// scope (1500..1599)
-pub const PB_CALL_SCOPE_COMPILE_ROLLUP: u32 = 1500;
-pub const PB_CALL_SCOPE_UNION_KEY_COL: u32 = 1501;
-pub const PB_CALL_SCOPE_OPEN: u32 = 1502;
-pub const PB_CALL_SCOPE_INDEX_USABLE: u32 = 1503;
-pub const PB_CALL_SCOPE_CLOSE: u32 = 1504;
-pub const PB_CALL_SCOPE_COUNT: u32 = 1505;
-pub const PB_CALL_SCOPE_CANDIDATE: u32 = 1506;
-pub const PB_CALL_SCOPE_OUT_NAN: u32 = 1507;
-pub const PB_CALL_MARKER_TAKE: u32 = 1508;
-pub const PB_CALL_MARKER_JOINS: u32 = 1509;
-pub const PB_CALL_MARKER_PACK: u32 = 1510;
-pub const PB_CALL_MARKER_UNPACK: u32 = 1511;
-pub const PB_CALL_MARKER_BEGIN: u32 = 1512;
-pub const PB_CALL_MARKER_EXPLAIN: u32 = 1513;
-
-// Dense NodeTag codes mapped by `PBQ_NODE_TAG`
 pub const TAG_OTHER: u64 = 0;
 pub const PB_TAG_SAOP: u64 = 6;
 pub const PB_TAG_BOOLEXPR: u64 = 8;
@@ -468,216 +112,59 @@ pub const PB_TAG_SEQ_SCAN: u64 = 79;
 // Typed Helper Wrappers
 // ============================================================================
 
-#[inline]
-pub fn pb_op(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    #[cfg(feature = "host-pg")]
-    {
-        backend::pb_op_ap(op, a)
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (op, a);
-        Ok(())
-    }
-}
-
-#[inline]
-pub fn pb_q(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
-    #[cfg(feature = "host-pg")]
-    {
-        backend::pb_query_ap(op, a)
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let _ = (op, a);
-        0
-    }
-}
-
-#[inline]
-pub fn pb_q_ptr(op: u32, p0: *const c_void) -> u64 {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = p0.cast_mut();
-    pb_q(op, &mut a)
-}
-
-#[inline]
-pub fn node_tag(node: *const c_void) -> u64 {
-    if node.is_null() {
-        TAG_OTHER
-    } else {
-        pb_q_ptr(PBQ_NODE_TAG, node)
-    }
-}
-
-#[inline]
+use crate::plan::host::client;
+pub use backend::query::map_pb_tag as node_tag;
 pub fn list_len(list: *const c_void) -> i32 {
-    if list.is_null() {
-        0
-    } else {
-        pb_q_ptr(PBQ_LIST_LEN, list) as i32
-    }
+    client::list_length(list) as i32
 }
-
-#[inline]
 pub fn list_nth(list: *const c_void, idx: i32) -> *mut c_void {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = list.cast_mut();
-    a.i[0] = idx as i64;
-    pb_q(PBQ_LIST_NTH, &mut a);
-    a.p[0]
+    backend::u2p(client::list_ptr(list, idx as i64))
 }
-
-#[inline]
 pub fn list_nth_int(list: *const c_void, idx: i32) -> i32 {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = list.cast_mut();
-    a.i[0] = idx as i64;
-    pb_q(PBQ_LIST_NTH_INT, &mut a) as i32
+    client::list_int(list, idx as i64) as i32
 }
-
-#[inline]
 pub fn list_nth_oid(list: *const c_void, idx: i32) -> u32 {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = list.cast_mut();
-    a.i[0] = idx as i64;
-    pb_q(PBQ_LIST_NTH_OID, &mut a) as u32
+    client::list_oid(list, idx as i64) as u32
 }
-
-#[inline]
 pub fn list_member_ptr(list: *const c_void, ptr: *const c_void) -> bool {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = list.cast_mut();
-    a.p[1] = ptr.cast_mut();
-    pb_q(PBQ_LIST_MEM_PTR, &mut a) != 0
+    client::contains_ptr(list, ptr.cast_mut()) != 0
 }
-
-#[inline]
 pub fn list_member_int(list: *const c_void, v: i32) -> bool {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = list.cast_mut();
-    a.i[0] = v as i64;
-    pb_q(PBQ_LIST_MEM_INT, &mut a) != 0
+    client::contains_int(list, v as i64) != 0
 }
-
-#[inline]
 pub fn bms_next_member(bms: *const c_void, prev: i32) -> i32 {
     if bms.is_null() {
         return -2;
     }
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = bms.cast_mut();
-    a.i[0] = prev as i64;
-    pb_q(PBQ_BMS_NEXT, &mut a) as i32
+    client::bitmap(bms).next(prev)
 }
-
-#[inline]
 pub fn bms_is_empty(bms: *const c_void) -> bool {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = bms.cast_mut();
-    a.u[0] = 0;
-    pb_q(PBQ_BMS_INFO, &mut a) != 0
+    bms.is_null()
 }
-
-#[inline]
 pub fn bms_membership(bms: *const c_void) -> u64 {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = bms.cast_mut();
-    a.u[0] = 2;
-    pb_q(PBQ_BMS_INFO, &mut a)
+    client::bitmap(bms).membership()
 }
-
-#[inline]
 pub fn bms_is_member(x: i32, bms: *const c_void) -> bool {
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = bms.cast_mut();
-    a.i[0] = x as i64;
-    pb_q(PBQ_BMS_MEMBER, &mut a) != 0
+    client::bitmap(bms).member(x)
 }
-
-#[inline]
-pub fn pg_list_op(sub: u64, p0: *mut c_void, p1: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = sub;
-    a.p[0] = p0;
-    a.p[1] = p1;
-    pb_op(PBO_LIST, &mut a)?;
-    Ok(a.p[0])
-}
-
-#[inline]
-pub fn pg_lappend(list: *mut c_void, item: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg_list_op(0, list, item)
-}
-
-#[inline]
+pub(crate) use crate::plan::host::pg_leaf::{
+    append as pg_lappend, list1 as pg_list_make1, list2 as pg_list_make2, list3 as pg_list_make3,
+};
 pub fn pg_list_free(list: *mut c_void) -> Result<(), SiftError> {
     if !list.is_null() {
-        let _ = pg_list_op(9, list, ptr::null_mut())?;
+        pg_leaf::free_list(list)?;
     }
     Ok(())
 }
-
-#[inline]
-pub fn pg_list_make1(x: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg_list_op(10, x, ptr::null_mut())
-}
-
-#[inline]
-pub fn pg_list_make2(x: *mut c_void, y: *mut c_void) -> Result<*mut c_void, SiftError> {
-    pg_list_op(11, x, y)
-}
-
-#[inline]
-pub fn pg_list_make3(
-    x: *mut c_void,
-    y: *mut c_void,
-    z: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 12;
-    a.p[0] = x;
-    a.p[1] = y;
-    a.p[2] = z;
-    pb_op(PBO_LIST, &mut a)?;
-    Ok(a.p[0])
-}
-
-#[inline]
 pub fn pg_copy_object(node: *const c_void) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 10;
-    a.p[0] = node.cast_mut();
-    pb_op(PBO_EXPR_EXTRACT, &mut a)?;
-    Ok(a.p[0])
+    pg_leaf::ast_copy(node.cast_mut())
 }
-
-#[inline]
 pub fn pg_equal(x: *const c_void, y: *const c_void) -> Result<bool, SiftError> {
-    pg_pred(0, x, y, 0)
+    Ok(pg_leaf::ast_equal(x.cast_mut(), y.cast_mut())? != 0)
 }
-
-#[inline]
-pub fn pg_pred(sub: u64, p0: *const c_void, p1: *const c_void, i0: i64) -> Result<bool, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = sub;
-    a.p[0] = p0.cast_mut();
-    a.p[1] = p1.cast_mut();
-    a.i[0] = i0;
-    pb_op(PBO_PRED, &mut a)?;
-    Ok(a.u[0] != 0)
-}
-
-#[inline]
 pub fn pg_pstrdup(s: &str) -> Result<*mut c_char, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 0;
-    a.p[0] = s.as_ptr().cast_mut().cast();
-    a.u[1] = s.len() as u64;
-    pb_op(PBO_STR, &mut a)?;
-    Ok(a.p[0].cast())
+    Ok(pg_leaf::duplicate_n(s.as_ptr().cast_mut().cast(), s.len() as u64)?.cast())
 }
-
 #[inline]
 pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
     if p.is_null() {
@@ -690,53 +177,39 @@ pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
 
 #[inline]
 pub fn pg_mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 0;
-    a.p[0] = cx;
-    pb_op(PBO_MEM, &mut a)?;
-    Ok(a.p[0])
+    Ok(pg_leaf::switch(cx))
 }
 
 #[inline]
 pub fn pg_mcxt_reset(cx: *mut c_void) -> Result<(), SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 1;
-    a.p[0] = cx;
-    pb_op(PBO_MEM, &mut a)
+    pg_leaf::reset_context(cx).map(|_| ())
 }
 
 #[inline]
 pub fn pg_mcxt_delete(cx: *mut c_void) -> Result<(), SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 2;
-    a.p[0] = cx;
-    pb_op(PBO_MEM, &mut a)
+    pg_leaf::delete_context(cx).map(|_| ())
 }
 
 #[inline]
 pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = if zero { 4 } else { 3 };
-    a.u[1] = sz as u64;
-    pb_op(PBO_MEM, &mut a)?;
-    Ok(a.p[0])
+    if zero {
+        pg_leaf::alloc_zero(sz as u64)
+    } else {
+        pg_leaf::alloc(sz as u64)
+    }
 }
 
 #[inline]
 pub fn pg_pfree(p: *mut c_void) -> Result<(), SiftError> {
-    if p.is_null() {
-        return Ok(());
+    if !p.is_null() {
+        pg_leaf::free(p)?;
     }
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 5;
-    a.p[0] = p;
-    pb_op(PBO_MEM, &mut a)
+    Ok(())
 }
 
 #[inline]
 pub fn pg_check_interrupts() -> Result<(), SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    pb_op(PBO_CHECK_INT, &mut a)
+    crate::plan::host::pg_leaf::ast_check_stack().map(|_| ())
 }
 
 #[inline]
@@ -747,7 +220,7 @@ pub fn pg_cat_oid(sub: u64, u1: u64, u2: u64, u3: u64, i0: i64) -> Result<u64, S
     a.u[2] = u2;
     a.u[3] = u3;
     a.i[0] = i0;
-    pb_op(PBO_CAT_OID, &mut a)?;
+    backend::core_ops::tail::cat_oid(&mut a)?;
     Ok(a.u[0])
 }
 
@@ -758,7 +231,7 @@ pub fn pg_cat_str(sub: u64, u1: u64, i0: i64, p0: *const c_void) -> Result<*mut 
     a.u[1] = u1;
     a.i[0] = i0;
     a.p[0] = p0.cast_mut();
-    pb_op(PBO_CAT_STR, &mut a)?;
+    backend::core_ops::cat_str(&mut a)?;
     Ok(a.p[0].cast())
 }
 
@@ -793,7 +266,7 @@ pub fn pg_expr_walk(
     a.u[0] = 0;
     a.p[0] = node;
     a.p[1] = (&raw mut ctx).cast();
-    pb_op(PBO_WALK_MUT, &mut a)?;
+    backend::core_ops::walk_mut(&mut a)?;
     Ok(a.u[0] != 0)
 }
 
@@ -808,7 +281,7 @@ pub fn pg_query_walk(
     a.p[0] = q;
     a.p[1] = (&raw mut ctx).cast();
     a.i[0] = flags as i64;
-    pb_op(PBO_WALK_MUT, &mut a)?;
+    backend::core_ops::walk_mut(&mut a)?;
     Ok(a.u[0] != 0)
 }
 
@@ -821,7 +294,7 @@ pub fn pg_expr_mut(
     a.u[0] = 2;
     a.p[0] = node;
     a.p[1] = (&raw mut ctx).cast();
-    pb_op(PBO_WALK_MUT, &mut a)?;
+    backend::core_ops::walk_mut(&mut a)?;
     Ok(a.p[0])
 }
 

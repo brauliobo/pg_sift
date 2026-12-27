@@ -20,7 +20,6 @@ use core::ffi::c_void;
 
 use sift_host::SiftError;
 
-use super::SiftPbLeafArgs;
 use crate::plan::host::client::SiftApArgs;
 
 unsafe extern "C" {
@@ -57,21 +56,4 @@ pub fn op_e(sub: u64, k: u64, mut a: SiftApArgs) -> Result<SiftApArgs, SiftError
     a.u[1] = k;
     operations::bridge_exec(&mut a)?;
     Ok(a)
-}
-
-/// Pure non-throwing query dispatcher (`PBQ_*`, ops 1..63).
-pub fn pb_query_ap(op: u32, a: &mut SiftPbLeafArgs) -> u64 {
-    query::dispatch(op, a)
-}
-
-/// Throwing PG leaf dispatcher (`PBO_*`, ops 1..10, 1001..1027).
-pub fn pb_op_ap(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match op {
-        1..=10 | 1001..=1011 | 1013..=1020 => core_ops::dispatch(op, a),
-        1012 | 1025 => sift_range::dispatch(op, a),
-        1021 | 1022 => cte_gsets::dispatch(op, a),
-        1023 | 1024 => jstar_fuse::dispatch(op, a),
-        1026 | 1027 => win_scope::dispatch(op, a),
-        _ => Ok(()),
-    }
 }

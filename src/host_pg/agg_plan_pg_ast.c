@@ -2,8 +2,10 @@
 #include "postgres.h"
 
 #include "access/attmap.h"
+#include "access/transam.h"
 
 #include "catalog/pg_aggregate.h"
+#include "catalog/pg_index.h"
 #include "catalog/pg_proc.h"
 #include "optimizer/appendinfo.h"
 #include "optimizer/pathnode.h"
@@ -421,6 +423,25 @@ ApPartKey
 sift_ap_part_key(const RelOptInfo *p, int64 idx)
 {
 	return (ApPartKey) {SIFT_U64_PTR(p->partexprs[idx]), p->part_scheme->partopfamily[idx], p->part_scheme->partcollation[idx]};
+}
+
+ApIndexRelation
+sift_ap_index_metadata(const RelationData *rel)
+{
+	Form_pg_index ix = rel->rd_index;
+	ApIndexRelation info = {.oid = RelationGetRelid(rel), .am = rel->rd_rel->relam};
+
+	if (ix != NULL)
+	{
+		info.has_index = true;
+		info.index_relid = ix->indrelid;
+		if (ix->indnatts > 0)
+		{
+			info.first_key = ix->indkey.values[0];
+			info.valid_lead = ix->indisvalid && info.am < FirstNormalObjectId;
+		}
+	}
+	return info;
 }
 
 ApRelation

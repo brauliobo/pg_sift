@@ -1,6 +1,3 @@
-//! Unified `agg_plan_pg_{a,b,c,d}.c` backend for `agg::plan::cte::leaf::leaf`.
-//! Replaces `sift_pg_pl_cte_leaf` from the retired `src/host_pg/agg_plan_pg_pl_cte.c`.
-
 #![cfg(feature = "host-pg")]
 
 use crate::plan::host::inlines::{copy_string, host_op};
@@ -316,306 +313,126 @@ fn eval_pred(sub: u64, a: &[u64; 8], out: &mut [u64; 8]) -> Result<(), SiftError
     Ok(())
 }
 
-pub fn leaf_ap(op: u16, a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
+pub fn predicate(a: &[u64; 8]) -> Result<[u64; 8], SiftError> {
+    let mut out = [0u64; 8];
+    eval_pred(a[0], a, &mut out)?;
+    Ok(out)
+}
+pub fn is_true(node: u64) -> bool {
+    use ap_host::read;
+    read::const_isnull(node) == 0
+        && read::const_type(node) as u32 == sift_abi::pg::BOOLOID
+        && read::const_value(node) != 0
+}
+
+pub fn procedure_flags(oid: u64) -> Result<u64, SiftError> {
+    let proc = pg_leaf::lookup_procedure(oid)?;
+    Ok(if proc.found == 0 {
+        0
+    } else {
+        (proc.flags & 15) | ((proc.flags & 32) >> 1)
+    })
+}
+
+pub fn operator_flags(oid: u64, ty: u64) -> Result<u64, SiftError> {
+    if oid == 0 {
+        return Ok(0);
+    }
+    let info = pg_leaf::operator_info(oid)?;
+    let immutable =
+        oid < u64::from(sift_abi::pg::FIRST_NORMAL_OID) && info.volatility == u64::from(b'i');
+    Ok(u64::from(immutable) | ((pg_leaf::join_support(oid, ty)?.flags & 3) << 1))
+}
+
+pub fn plan(a: &[u64]) -> Result<[u64; 8], SiftError> {
     let mut out = [0u64; 8];
     let mut ap = SiftApArgs::default();
-    match op {
-        7 => eval_pred(a[0], a, &mut out)?,
-        8 => match a[0] {
-            0 | 1 => {
-                if a[0] == 0 {
-                    pg_leaf::ast_increment_levels(
-                        u2p(a[1]),
-                        i64::from(a[2] as i32),
-                        i64::from(a[3] as i32),
-                    )?
-                } else {
-                    pg_leaf::ast_offset_vars(
-                        u2p(a[1]),
-                        i64::from(a[2] as i32),
-                        i64::from(a[3] as i32),
-                    )?
-                };
-            }
-            2 => {
-                pg_leaf::ast_change_vars(u2p(a[1]), a[2], a[3], i64::from(a[4] as i32))?;
-            }
-            3 => {
-                host_op!(
-                    ap,
-                    cte_predicate,
-                    u = [163, a[2]],
-                    p = [u2p(a[1]), u2p(a[3])]
-                )?;
-            }
+    if a[0] == 11 {
+        pg_leaf::attribute_statistics(u2p(a[1]), u2p(a[2]), a[3] as i64)?;
+    } else {
+        ap.u[0] = a[0];
+        ap.p[0] = u2p(a[1]);
+        ap.p[1] = u2p(a[2]);
+        ap.p[2] = u2p(a[3]);
+        ap.p[3] = u2p(a[4]);
+        ap.u[1] = a[2];
+        ap.i[0] = a[3] as i64;
+        if a[0] == 6 {
+            ap.p[1] = u2p(a[3]);
+            ap.p[2] = u2p(a[4]);
+            ap.p[3] = u2p(a[5]);
+        } else if a[0] == 9 {
+            ap.u[1] = a[1];
+            ap.p[1] = u2p(a[2]);
+        }
+        operations::cte_host(&mut ap)?;
+        match a[0] {
+            0 | 2 | 3 | 9 => out[0] = ap.p[0] as usize as u64,
             4 => {
-                pg_leaf::ast_combine_tables(u2p(a[1]), u2p(a[2]))?;
+                out[0] = ap.p[0] as usize as u64;
+                out[1] = ap.p[1] as usize as u64;
             }
-            5 => {
-                pg_leaf::free(u2p(a[1]))?;
-            }
+            5 => out[0] = ap.u[0],
             6 => {
-                host_op!(
-                    ap,
-                    cte_predicate,
-                    u = [164],
-                    p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[4]), u2p(a[5])]
-                )?;
+                if a[2] == 2 {
+                    out[0] = ap.u[0];
+                    out[1] = ap.p[0] as usize as u64;
+                } else if a[2] == 3 {
+                    out[0] = ap.p[0] as usize as u64;
+                    out[1] = ap.u[0];
+                    out[2] = ap.p[1] as usize as u64;
+                }
             }
-            7 => {
-                host_op!(ap, cte_predicate, u = [165], p = [u2p(a[1]), u2p(a[2])])?;
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+pub fn columns(a: &[u64]) -> Result<[u64; 8], SiftError> {
+    let mut out = [0u64; 8];
+    let mut ap = SiftApArgs::default();
+    if a[0] == 4 {
+        host_op!(
+            ap,
+            cte_columns,
+            u = [a[4], a[5], a[6]],
+            p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[5])]
+        )?;
+        out[0..3].copy_from_slice(&ap.u[0..3]);
+    } else {
+        ap.u[0] = a[0] + 10;
+        ap.p[0] = u2p(a[1]);
+        ap.p[1] = u2p(a[2]);
+        ap.p[2] = u2p(a[3]);
+        ap.p[3] = u2p(a[4]);
+        ap.p[4] = u2p(a[5]);
+        if a[0] == 3 {
+            ap.i[0] = a[3] as i64;
+        } else if a[0] == 5 {
+            ap.u[1] = a[4];
+            ap.u[2] = a[5];
+        } else if a[0] == 7 {
+            ap.u[1] = a[2];
+            ap.p[1] = u2p(a[3]);
+        } else if a[0] == 8 {
+            ap.u[1] = a[2];
+            ap.p[1] = u2p(a[3]);
+            ap.p[2] = u2p(a[4]);
+            ap.p[3] = u2p(a[5]);
+            ap.p[4] = u2p(a[6]);
+            ap.i[0] = a[5] as i64;
+            ap.i[1] = a[6] as i64;
+            ap.u[2] = a[3];
+        }
+        operations::cte_host(&mut ap)?;
+        match a[0] {
+            5 => {
                 out[0] = ap.u[0];
                 out[1] = ap.u[1];
             }
-            8 => {
-                pg_leaf::ast_set_op(u2p(a[1]))?;
-            }
-            9 => {
-                pg_leaf::free_list(u2p(a[1]))?;
-            }
-            10 => {
-                pg_leaf::bms_free(u2p(a[1]))?;
-            }
-            11 => {
-                pg_leaf::table_close(u2p(a[1]), 0)?;
-            }
-            12 => {
-                pg_leaf::index_close(u2p(a[1]), 0)?;
-            }
-            13 => {
-                pg_leaf::ast_check_stack()?;
-            }
+            6 | 7 => out[0] = ap.p[0] as usize as u64,
             _ => {}
-        },
-        10 => {
-            let ap = pg_leaf::constant_value(u2p(a[0]), a[1] as i64)?;
-            out[0..7].copy_from_slice(&[
-                ap.is_null,
-                ap.ty,
-                ap.value,
-                ap.finite,
-                ap.date_or_sign,
-                ap.months_days,
-                ap.time,
-            ]);
         }
-        11 => match a[0] {
-            0 | 1 => {
-                let ap = pg_leaf::evaluate_node(a[0] as i64, u2p(a[1]))?;
-                out[0] = ap.ok;
-                out[1] = ap.node as usize as u64;
-            }
-            2 => {
-                let c1 = ap_host::fd_get(u2p(a[1]), crate::plan::host::fields::FD_CONST_CONSTVALUE);
-                let c2 = ap_host::fd_get(u2p(a[2]), crate::plan::host::fields::FD_CONST_CONSTVALUE);
-                out[0] = if a[3] != 0 {
-                    let c3 =
-                        ap_host::fd_get(u2p(a[3]), crate::plan::host::fields::FD_CONST_CONSTVALUE);
-                    let ap = pg_leaf::numeric_compare(c3, 0, 0)?;
-                    ap as u64
-                } else {
-                    1
-                };
-                let ap = pg_leaf::numeric_compare(c1, c2, 0)?;
-                out[1] = ap as u64;
-            }
-            3 | 4 => {
-                let ap = pg_leaf::evaluate_step(
-                    a[4],
-                    i64::from(a[0] == 4),
-                    u2p(a[1]),
-                    u2p(a[2]),
-                    u2p(a[3]),
-                )?;
-                out[0] = ap.ok;
-                out[1] = ap.comparison;
-                out[2] = ap.node as usize as u64;
-                out[3] = ap.next;
-            }
-            5 => {
-                let ap = pg_leaf::timestamp_bounds(
-                    a[1],
-                    u2p(a[2]),
-                    u2p(a[5]),
-                    a[3] as i64,
-                    a[4] as i64,
-                )?;
-                out[0..3].copy_from_slice(&[ap.lo, ap.hi, ap.next]);
-            }
-            _ => {}
-        },
-        12 => match a[0] {
-            0 => {
-                let ap = pg_leaf::lookup_procedure(a[1])?;
-                let pf = ap.flags;
-                out[0] = if ap.found != 0 {
-                    (pf & 15) | (((pf >> 5) & 1) << 4)
-                } else {
-                    0
-                };
-                out[1] = ap.json_builder;
-                if a[2] != 0 && ap.found != 0 {
-                    out[2] = ap.series;
-                }
-            }
-            1 => {
-                if a[1] != 0 {
-                    let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
-                    let ap = pg_leaf::operator_info(a[1])?;
-                    let imm = a[1] < fno && ap.volatility == u64::from(b'i');
-                    let ap = pg_leaf::join_support(a[1], a[2])?;
-                    let hm = ap.flags;
-                    out[0] = u64::from(imm) | ((hm & 1) << 1) | (((hm >> 1) & 1) << 2);
-                }
-            }
-            2 => {
-                if a[3] == 1 {
-                    host_op!(ap, cte_predicate, u = [166, a[1]])?;
-                    out[0] = if (ap.u[0] & 1) != 0 { 4 } else { 0 };
-                } else if a[2] == 0 && a[3] == 0 {
-                    let hs = pg_leaf::has_subclass(a[1])?;
-                    ap = SiftApArgs::default();
-                    host_op!(ap, cte_predicate, u = [166, a[1]])?;
-                    out[0] = u64::from(hs != 0) | if (ap.u[0] & 2) != 0 { 2 } else { 0 };
-                }
-                if a[3] == 2 {
-                    let ap = pg_leaf::relation_am(a[1])?;
-                    out[1] = ap;
-                }
-                if a[2] != 0 {
-                    let ap = pg_leaf::attribute_type(a[1], a[2] as i64)?;
-                    out[2] = ap;
-                }
-            }
-            3 => {
-                host_op!(ap, cte_host, u = [19], p = [u2p(a[1])])?;
-                out[0] = ap.u[0];
-                out[1] = ap.i[0] as u64;
-            }
-            4 => {
-                let ap = pg_leaf::interval_bounds(u2p(a[1]))?;
-                out[0] = ap.ok;
-                out[1] = ap.lo as u64;
-                out[2] = ap.hi as u64;
-            }
-            5 => {
-                let settings = crate::plan::host::snapshot::planner_settings();
-                out[0] = settings.tuple_cost.to_bits();
-                out[1] = settings.seq_cost.to_bits();
-                out[2] = (settings.work_mem as f64).to_bits();
-                out[3] = ((settings.block_size & 0xFFFF_FFFF) as f64).to_bits();
-            }
-            6 => {
-                let rel = u2p(a[1]);
-                if a[2] == 0 {
-                    out[0] = inspect::relation_info(rel).natts;
-                } else {
-                    let attr = inspect::relation_attr(rel, a[2] as i64);
-                    out[..4].copy_from_slice(&[
-                        (attr.flags >> 2) & 1,
-                        attr.ty,
-                        attr.typmod,
-                        attr.collation,
-                    ]);
-                }
-            }
-            7 => {
-                let vars = pg_leaf::ast_varattnos(u2p(a[1]), 1)?;
-                out[0] = vars as usize as u64;
-                out[1] = crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT as u64;
-            }
-            8 => {
-                out[0] = pg_leaf::ast_map_attnos(u2p(a[1]), u2p(a[2]), 0, 1, 0)? as usize as u64;
-            }
-            _ => {}
-        },
-        13 => {
-            if a[0] == 11 {
-                pg_leaf::attribute_statistics(u2p(a[1]), u2p(a[2]), a[3] as i64)?;
-            } else {
-                ap.u[0] = a[0];
-                ap.p[0] = u2p(a[1]);
-                ap.p[1] = u2p(a[2]);
-                ap.p[2] = u2p(a[3]);
-                ap.p[3] = u2p(a[4]);
-                ap.u[1] = a[2];
-                ap.i[0] = a[3] as i64;
-                if a[0] == 6 {
-                    ap.p[1] = u2p(a[3]);
-                    ap.p[2] = u2p(a[4]);
-                    ap.p[3] = u2p(a[5]);
-                } else if a[0] == 9 {
-                    ap.u[1] = a[1];
-                    ap.p[1] = u2p(a[2]);
-                }
-                operations::cte_host(&mut ap)?;
-                match a[0] {
-                    0 | 2 | 3 | 9 => out[0] = ap.p[0] as usize as u64,
-                    4 => {
-                        out[0] = ap.p[0] as usize as u64;
-                        out[1] = ap.p[1] as usize as u64;
-                    }
-                    5 => out[0] = ap.u[0],
-                    6 => {
-                        if a[2] == 2 {
-                            out[0] = ap.u[0];
-                            out[1] = ap.p[0] as usize as u64;
-                        } else if a[2] == 3 {
-                            out[0] = ap.p[0] as usize as u64;
-                            out[1] = ap.u[0];
-                            out[2] = ap.p[1] as usize as u64;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        14 => {
-            if a[0] == 4 {
-                host_op!(
-                    ap,
-                    cte_columns,
-                    u = [a[4], a[5], a[6]],
-                    p = [u2p(a[1]), u2p(a[2]), u2p(a[3]), u2p(a[5])]
-                )?;
-                out[0..3].copy_from_slice(&ap.u[0..3]);
-            } else {
-                ap.u[0] = a[0] + 10;
-                ap.p[0] = u2p(a[1]);
-                ap.p[1] = u2p(a[2]);
-                ap.p[2] = u2p(a[3]);
-                ap.p[3] = u2p(a[4]);
-                ap.p[4] = u2p(a[5]);
-                if a[0] == 3 {
-                    ap.i[0] = a[3] as i64;
-                } else if a[0] == 5 {
-                    ap.u[1] = a[4];
-                    ap.u[2] = a[5];
-                } else if a[0] == 7 {
-                    ap.u[1] = a[2];
-                    ap.p[1] = u2p(a[3]);
-                } else if a[0] == 8 {
-                    ap.u[1] = a[2];
-                    ap.p[1] = u2p(a[3]);
-                    ap.p[2] = u2p(a[4]);
-                    ap.p[3] = u2p(a[5]);
-                    ap.p[4] = u2p(a[6]);
-                    ap.i[0] = a[5] as i64;
-                    ap.i[1] = a[6] as i64;
-                    ap.u[2] = a[3];
-                }
-                operations::cte_host(&mut ap)?;
-                match a[0] {
-                    5 => {
-                        out[0] = ap.u[0];
-                        out[1] = ap.u[1];
-                    }
-                    6 | 7 => out[0] = ap.p[0] as usize as u64,
-                    _ => {}
-                }
-            }
-        }
-        _ => {}
     }
     Ok(out)
 }

@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
 use std::collections::BTreeSet;
 
 use sift_host::SiftError;
@@ -20,8 +21,7 @@ use crate::plan::cte::leaf::{
     NK_JOIN, NK_OP, NK_QUERY, NK_SUBLINK, NK_VAR, PG_RTE_GROUP, PG_RTE_NAMEDTUPLESTORE,
     PG_RTE_RESULT, PG_RTE_TABLEFUNC, PG_SETOP_UNION, PG_SL_ANY, PL_FIRST_NORMAL_OID,
     QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, fd_get, fd_set,
-    leaf, node_tags, p_bms_free, p_bms_member, p_list_len, p_list_nth, p_list_vec, pg_is_18_plus,
-    pred,
+    node_tags, p_bms_free, p_bms_member, p_list_len, p_list_nth, p_list_vec, pg_is_18_plus, pred,
 };
 use crate::plan::cte::left::{
     run_left_column_nonconstant_rs, run_projection_source_rs, run_right_grouped_barrier_rs,
@@ -121,7 +121,7 @@ impl CteProjectionHost for PgCteHost {
         let mut hbv = false;
         if opno < PL_FIRST_NORMAL_OID && node_tags(a0).1 == NK_VAR && node_tags(a1).1 == NK_VAR {
             let t0 = pred(71, a0, 0, 0)?;
-            hbv = (leaf(12, &[1, u64::from(opno), t0])?[0] & 2) != 0;
+            hbv = (cte_leaf::operator_flags(u64::from(opno), t0)? & 2) != 0;
         }
         Ok(ProjJoinEqInfo {
             is_eq_op: true,

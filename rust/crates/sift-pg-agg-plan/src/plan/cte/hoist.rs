@@ -4,6 +4,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_plan_ir::cte_hoist::deferred_fence_hit_index;
@@ -28,8 +30,8 @@ use crate::plan::cte::leaf::{
     NK_QUERY, NK_RTE, NK_SUBLINK, NK_VAR, PG_CTE_MAT_ALWAYS, PG_RTE_CTE, PG_RTE_SUBQUERY,
     PG_SL_ANY, QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
     QTW_IGNORE_RT_SUBQUERIES, cstr_u64, deferred_fence_new, deferred_fence_ref, fd_get, fd_set,
-    leaf, node_tags, p_bms_add, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_nth_int,
-    p_list_nth_oid, p_list_vec, p_ptrs_to_list, pred, pred_full, void_op, with_cstr,
+    node_tags, p_bms_add, p_lappend, p_list_free, p_list_len, p_list_nth, p_list_nth_int,
+    p_list_nth_oid, p_list_vec, p_ptrs_to_list, pred, pred_full, with_cstr,
 };
 use crate::plan::cte::tree::{
     PlanWalkAct, WalkCtrl, make_int_const, make_tle, make_var, stmt_walk, walk_expr, walk_query,
@@ -37,7 +39,7 @@ use crate::plan::cte::tree::{
 use crate::plan::host::client::read;
 
 pub fn is_jsonb_srf_oid_rs(fid: u32) -> Result<bool, SiftError> {
-    let want = (leaf(12, &[0, u64::from(fid), 0])?[0] & 16) != 0;
+    let want = (cte_leaf::procedure_flags(u64::from(fid))? & 16) != 0;
     Ok(is_jsonb_srf_oid(fid, want))
 }
 
@@ -257,7 +259,7 @@ impl CteHoistHost for PgCteHost {
         } else {
             false
         };
-        void_op(5, &[chk])?;
+        pg_leaf::free(chk as *mut _)?;
         p_list_free(dp);
         if da != ancestors.0 {
             p_list_free(da);
@@ -307,7 +309,7 @@ impl CteHoistHost for PgCteHost {
         fd_set(chk, FD_Q_JOINTREE, jt)?;
         let r = pred_full(17, &[parents_tf.0, chk, chk, safe_queries.0, 0])?[0] != 0;
         p_list_free(kl);
-        void_op(5, &[chk])?;
+        pg_leaf::free(chk as *mut _)?;
         Ok(r)
     }
 
@@ -319,7 +321,7 @@ impl CteHoistHost for PgCteHost {
         let cte = pred(121, 0, 0, 0)?;
         let sub = fd_get(sl.0, FD_SL_SUBSELECT);
         let rte = pred(120, 0, 0, 0)?;
-        void_op(0, &[sub, (-1i32) as i64 as u64, 1])?;
+        pg_leaf::ast_increment_levels(sub as *mut _, -1, 1)?;
         let name_str = format!("sift_hoisted_{id}");
         let name_pg = with_cstr(&name_str, |s| pred(65, s, 0, 0))?;
         fd_set(cte, FD_CTE_NAME, name_pg)?;

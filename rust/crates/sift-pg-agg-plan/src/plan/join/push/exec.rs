@@ -1,5 +1,6 @@
 //! PlanCustomPath & CustomExecMethods for Sift Join Key Aggregate.
 
+use crate::plan::host::join as join_host;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -14,9 +15,8 @@ use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
 use crate::plan::join::lookup_found::explain_lookup_reads;
 use crate::plan::join::pg_leaf::{
-    jpg, jpg_in, jpg4, list_append, list_copy, list_len, list_make_ptrs, list_nth, mcxt_delete,
-    mcxt_reset, p_u64, pc_u64, pg_copy_object, pg_drop_owned_slot, pg_own_box, pg_var_info, u64_p,
-    u64_pm,
+    list_append, list_copy, list_len, list_make_ptrs, list_nth, mcxt_delete, mcxt_reset, p_u64,
+    pc_u64, pg_copy_object, pg_drop_owned_slot, pg_own_box, pg_var_info, u64_p, u64_pm,
 };
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use sift_pg_agg_abi::acc::CSiftAggCol;
@@ -35,36 +35,35 @@ pub fn push_plan_path(
     _clauses: u64,
     custom_plans: u64,
 ) -> Result<u64, SiftError> {
-    let bp = jpg4(153, best, 0, 0, &[])?;
+    let bp = join_host::ext::tail::custom_path(best)?;
     let cpriv = bp[2];
     let flags = bp[3];
     let spec_pack = list_nth(cpriv, 0)?;
     let scan_tlist = list_nth(cpriv, 1)?;
     let having = list_nth(cpriv, 2)?;
     let join = list_nth(cpriv, 3)?;
-    let spec_ptr = jpg(123, spec_pack, 0, 7)?;
+    let spec_ptr = join_host::ext::plain_var(spec_pack, 0, 7)?[0];
     let dim_var = list_nth(join, 1)?;
     let child_plan = list_nth(custom_plans, 0)?;
-    let child_tl = jpg4(78, child_plan, 0, 0, &[])?[1];
+    let child_tl = join_host::structs::tail::plan(child_plan)?[1];
     let resno = child_resno(child_tl, dim_var)?;
     if resno == 0 {
         return Err(SiftError::Invariant {
             msg: "sift: the small side of the join does not give its join column".into(),
         });
     }
-    let rw_tl = jpg(129, tlist, 0, 0)?;
-    let rw_qual = jpg(129, having, 0, 1)?;
+    let rw_tl = join_host::ext::rewrite(tlist, 0, 0, &[])?[0];
+    let rw_qual = join_host::ext::rewrite(having, 0, 1, &[])?[0];
     let dv = pg_var_info(dim_var)?;
     let join_meta = list_make_ptrs(&[
         list_nth(join, 0)?,
-        jpg(14, resno as i64 as u64, 0, 2)?,
-        jpg(14, u64::from(dv.2), 0, 2)?,
+        join_host::make_value(resno as i64 as u64, 0, 2, &[])?[0],
+        join_host::make_value(u64::from(dv.2), 0, 2, &[])?[0],
     ])?;
     let cs_priv = list_make_ptrs(&[spec_pack, join_meta, list_nth(join, 2)?])?;
     let mut custom_exprs = 0u64;
-    jpg(146, spec_ptr, u64_pm(&raw mut custom_exprs), 2)?;
-    let plan = jpg_in(
-        505,
+    join_host::ext::tail::pg_expression(spec_ptr, u64_pm(&raw mut custom_exprs), 2, &[])?[0];
+    let plan = join_host::complex::tail::cost(
         0,
         3,
         6,
@@ -77,15 +76,15 @@ pub fn push_plan_path(
             cs_priv,
             custom_exprs,
         ],
-    )?;
+    )?[0];
     // SAFETY: `spec_ptr` was unpacked by `sift_agg_spec_unpack`.
     let sp = unsafe { &*pc_u64::<CSiftAggSpec>(spec_ptr) };
-    jpg(504, root, u64::from(sp.relid), 2)?;
+    join_host::complex::tail::range_table(root, u64::from(sp.relid), 2, &[])?[0];
     if !sp.route.is_null() {
         // SAFETY: `sp.route` is a valid `CSiftAggScopeRoute*`.
         let summary_oid = unsafe { (*sp.route.cast::<CSiftAggScopeRoute>()).summary_oid };
         if summary_oid != 0 {
-            jpg(504, root, u64::from(summary_oid), 2)?;
+            join_host::complex::tail::range_table(root, u64::from(summary_oid), 2, &[])?[0];
         }
     }
     Ok(plan)
@@ -111,7 +110,7 @@ struct PushState {
 }
 
 fn push_state_ptr(node: u64) -> Result<*mut PushState, SiftError> {
-    let raw = jpg4(94, node, 0, 0, &[])?[2];
+    let raw = join_host::structs::tail::update_state(node, 0, 0)?[2];
     if raw == 0 {
         return Err(SiftError::Invariant {
             msg: "sift: missing PushState".into(),
@@ -121,22 +120,22 @@ fn push_state_ptr(node: u64) -> Result<*mut PushState, SiftError> {
 }
 
 fn push_begin(node: u64, estate: u64, eflags: c_int) -> Result<(), SiftError> {
-    let cs = jpg4(82, node, 0, 0, &[])?[1];
-    let cs80 = jpg4(80, cs, 0, 0, &[])?;
+    let cs = join_host::structs::tail::plan_state(node)?[1];
+    let cs80 = join_host::structs::tail::scan(cs)?;
     let custom_plans = cs80[2];
     let cpriv = cs80[3];
-    let e86 = jpg4(86, estate, 0, 0, &[])?;
+    let e86 = join_host::structs::tail::executor(estate, 0)?;
     let qcx = e86[0];
     let snap = e86[1];
     let param_info = e86[2];
 
-    let spec = jpg(123, list_nth(cpriv, 0)?, param_info, 7)?;
-    jpg(148, spec, node, 5)?;
+    let spec = join_host::ext::plain_var(list_nth(cpriv, 0)?, param_info, 7)?[0];
+    join_host::ext::tail::result(spec, node, 5, &[])?[0];
     let join = list_nth(cpriv, 1)?;
     let key = list_nth(join, 0)?;
-    let resno = jpg(14, list_nth(join, 1)?, 0, 3)? as i64 as i32;
-    let elemtype = jpg(14, list_nth(join, 2)?, 0, 3)? as u32;
-    let semi = jpg(14, list_nth(cpriv, 2)?, 1, 3)? != 0;
+    let resno = join_host::make_value(list_nth(join, 1)?, 0, 3, &[])?[0] as i64 as i32;
+    let elemtype = join_host::make_value(list_nth(join, 2)?, 0, 3, &[])?[0] as u32;
+    let semi = join_host::make_value(list_nth(cpriv, 2)?, 1, 3, &[])?[0] != 0;
 
     // SAFETY: `spec` was unpacked by `sift_agg_spec_unpack`.
     let (relid, is_table, route_keys) = unsafe {
@@ -149,39 +148,38 @@ fn push_begin(node: u64, estate: u64, eflags: c_int) -> Result<(), SiftError> {
         (sp.relid, sp.is_table, rk)
     };
     let scope_key = if route_keys != 0 {
-        jpg(100, route_keys, node, 2)?
+        join_host::execute_node(route_keys, node, 2, &[])?[0]
     } else {
         0
     };
-    let ops = jpg4(507, u64::from(relid), u64::from(is_table), 7, &[1])?[0];
+    let ops = join_host::complex::tail::lookup(u64::from(relid), u64::from(is_table), 7, &[1])?[0];
     let index = if is_table {
         0
     } else {
-        jpg(104, u64::from(relid), 1, 0)?
+        join_host::open_relation(u64::from(relid), 1, 0)?[0]
     };
     let heap_oid = if is_table {
         u64::from(relid)
     } else {
-        jpg4(87, index, 0, 0, &[])?[2]
+        join_host::structs::tail::relation_info(index)?[2]
     };
-    let heap = jpg(104, heap_oid, 0, 0)?;
+    let heap = join_host::open_relation(heap_oid, 0, 0)?[0];
     if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
-        jpg_in(
-            149,
+        join_host::ext::tail::source(
             if is_table { heap } else { index },
             u64::from(is_table),
             0,
             &[snap],
-        )?;
+        )?[0];
     }
     let mut cps = 0u64;
     let ncp = list_len(custom_plans)?;
     for i in 0..ncp {
         let child = list_nth(custom_plans, i)?;
-        let ps = jpg_in(100, child, estate, 0, &[eflags as i64 as u64])?;
+        let ps = join_host::execute_node(child, estate, 0, &[eflags as i64 as u64])?[0];
         cps = list_append(cps, ps)?;
     }
-    jpg(94, node, cps, 1)?;
+    join_host::structs::tail::update_state(node, cps, 1)?[0];
 
     // SAFETY: `CSiftAggScanStats` is a C POD struct zero-initialized here.
     let stats: CSiftAggScanStats = unsafe { core::mem::zeroed() };
@@ -208,7 +206,7 @@ fn push_begin(node: u64, estate: u64, eflags: c_int) -> Result<(), SiftError> {
     )?;
     // SAFETY: `raw` is freshly created by `pg_own_box`.
     unsafe { (*raw).own_slot = own_slot };
-    jpg(94, node, u64_pm(raw), 2)?;
+    join_host::structs::tail::update_state(node, u64_pm(raw), 2)?[0];
     Ok(())
 }
 
@@ -218,19 +216,19 @@ fn small_side(
     mt: &mut CMemTracker,
     budget: u64,
 ) -> Result<(u64, i32, u64), SiftError> {
-    let cps = jpg4(94, node, 0, 0, &[])?[1];
+    let cps = join_host::structs::tail::update_state(node, 0, 0)?[1];
     let child = list_nth(cps, 0)?;
     let mut coll = PushKeyCollector::new(budget);
-    jpg(151, 0, 0, 8)?;
+    join_host::ext::tail::explain_join(0, 0, 8, &[])?[0];
     loop {
-        let s = jpg4(506, child, 0, 0, &[])?;
-        jpg(154, 0, 0, 0)?;
+        let s = join_host::complex::tail::execute(child, 0, 0, &[])?;
+        join_host::ext::tail::count(0)?[0];
         if s[1] != 0 {
             break;
         }
-        let g = jpg4(506, s[0], st.resno as u64, 2, &[])?;
+        let g = join_host::complex::tail::execute(s[0], st.resno as u64, 2, &[])?;
         if g[1] == 0 {
-            let k = jpg(129, u64::from(st.elemtype), g[0], 3)? as i64;
+            let k = join_host::ext::rewrite(u64::from(st.elemtype), g[0], 3, &[])?[0] as i64;
             if !coll.insert(k) {
                 return Err(SiftError::Limit {
                     msg: "the join keys of the small side of a push exceed half of hash memory"
@@ -245,7 +243,8 @@ fn small_side(
     let n = vals.len() as i32;
     let v = if n > 0 {
         let bytes = (n as usize) * size_of::<i64>();
-        let dst = jpg_in(144, u64_pm(mt), u64_pm(mt.root_cx), 4, &[bytes as u64])?;
+        let dst =
+            join_host::ext::tail::route(u64_pm(mt), u64_pm(mt.root_cx), 4, &[bytes as u64])?[0];
         // SAFETY: `dst` has `n` writable `i64` elements from `sift_mem_alloc`.
         unsafe {
             ptr::copy_nonoverlapping(vals.as_ptr(), p_u64::<i64>(dst), n as usize);
@@ -266,7 +265,7 @@ fn push_scan(
     n: i32,
     array: bool,
 ) -> Result<(), SiftError> {
-    let fvar = jpg(15, st.key, 0, 6)?;
+    let fvar = join_host::expression_args(st.key, 6)?[0];
     let fv = pg_var_info(fvar)?;
     // SAFETY: `CSiftScopeWeights` is a C POD struct zero-initialized before setting fields.
     let mut weights: CSiftScopeWeights = unsafe { core::mem::zeroed() };
@@ -289,30 +288,28 @@ fn push_scan(
         for i in 0..n_us {
             // SAFETY: `v` points to `n_us` valid `i64` elements.
             let val = unsafe { *pc_u64::<i64>(v).add(i) };
-            datums.push(jpg(129, u64::from(st.elemtype), val as u64, 4)?);
+            datums.push(join_host::ext::rewrite(u64::from(st.elemtype), val as u64, 4, &[])?[0]);
         }
-        let ty = jpg4(503, u64::from(st.elemtype), 0, 0, &[])?;
-        let ids = jpg_in(
-            103,
+        let ty = join_host::complex::type_info(u64::from(st.elemtype), 0, 0, &[])?;
+        let ids = join_host::memory(
             u64_pm(datums.as_mut_ptr()),
             n as u64,
             1,
             &[u64::from(st.elemtype), ty[0], ty[1], ty[2]],
-        )?;
-        let arr_ty = jpg4(503, u64::from(st.elemtype), 0, 4, &[])?[0];
-        let cnode = jpg_in(14, arr_ty, 0, 1, &[(-1i32) as i64 as u64, ids, 0, 0])?;
-        jpg(110, q, cnode, 1)?;
+        )?[0];
+        let arr_ty = join_host::complex::type_info(u64::from(st.elemtype), 0, 4, &[])?[0];
+        let cnode = join_host::make_value(arr_ty, 0, 1, &[(-1i32) as i64 as u64, ids, 0, 0])?[0];
+        join_host::update_expression(q, cnode, 1)?[0];
         let iql = list_append(list_copy(u64_pm(spec.indexqual))?, q)?;
         spec.indexqual = p_u64(iql);
     } else {
         spec.scope_weights = (&raw const weights).cast();
     }
-    jpg(151, u64_pm(mt), 0, 7)?;
-    let ecxt = jpg4(82, node, 0, 0, &[])?[3];
-    let snap = jpg4(86, estate, 0, 0, &[])?[1];
+    join_host::ext::tail::explain_join(u64_pm(mt), 0, 7, &[])?[0];
+    let ecxt = join_host::structs::tail::plan_state(node)?[3];
+    let snap = join_host::structs::tail::executor(estate, 0)?[1];
     if spec.is_table {
-        jpg_in(
-            507,
+        join_host::complex::tail::lookup(
             st.ops,
             3,
             8,
@@ -324,10 +321,9 @@ fn push_scan(
                 snap,
                 u64_pm(&raw mut st.stats),
             ],
-        )?;
+        )?[0];
     } else {
-        jpg_in(
-            507,
+        join_host::complex::tail::lookup(
             st.ops,
             4,
             8,
@@ -341,23 +337,23 @@ fn push_scan(
                 snap,
                 u64_pm(&raw mut st.stats),
             ],
-        )?;
+        )?[0];
     }
     Ok(())
 }
 
 fn push_run(node: u64, st: &mut PushState, estate: u64) -> Result<(), SiftError> {
-    let e86 = jpg4(86, estate, 0, 0, &[])?;
+    let e86 = join_host::structs::tail::executor(estate, 0)?;
     let qcx = e86[0];
     let snap = e86[1];
-    let old = jpg(103, qcx, 0, 2)?;
-    let slot = jpg4(94, node, 0, 0, &[])?[0];
-    let desc = jpg4(506, slot, 0, 3, &[])?[2];
-    let budgets = jpg4(128, 0, 0, 0, &[])?;
+    let old = join_host::memory(qcx, 0, 2, &[])?[0];
+    let slot = join_host::structs::tail::update_state(node, 0, 0)?[0];
+    let desc = join_host::complex::tail::execute(slot, 0, 3, &[])?[2];
+    let budgets = join_host::ext::budgets(0)?;
     let budget = budgets[0] / 2;
     let work_budget = budgets[1];
 
-    st.gcx = jpg_in(103, qcx, u64_p(c"sift agg push groups".as_ptr()), 3, &[1])?;
+    st.gcx = join_host::memory(qcx, u64_p(c"sift agg push groups".as_ptr()), 3, &[1])?[0];
     st.ran = true;
 
     // SAFETY: `st.spec` is valid.
@@ -373,9 +369,8 @@ fn push_run(node: u64, st: &mut PushState, estate: u64) -> Result<(), SiftError>
             (!r.keys.is_null(), r.summary_oid, r.ord)
         };
         if has_keys {
-            let ecxt = jpg4(82, node, 0, 0, &[])?[3];
-            let router = jpg_in(
-                144,
+            let ecxt = join_host::structs::tail::plan_state(node)?[3];
+            let router = join_host::ext::tail::route(
                 st.ops,
                 st.index,
                 0,
@@ -387,7 +382,7 @@ fn push_run(node: u64, st: &mut PushState, estate: u64) -> Result<(), SiftError>
                     snap,
                     st.gcx,
                 ],
-            )?;
+            )?[0];
             // SAFETY: `route_ptr` is mutable and live for the statement.
             unsafe {
                 (*route_ptr).router = pc_u64(router);
@@ -400,12 +395,12 @@ fn push_run(node: u64, st: &mut PushState, estate: u64) -> Result<(), SiftError>
                         u64_pm(&raw mut (*route_ptr).total),
                     )
                 };
-                jpg_in(507, st.ops, 2, 8, &[router, kept_p, total_p])?;
+                join_host::complex::tail::lookup(st.ops, 2, 8, &[router, kept_p, total_p])?[0];
             }
         }
     }
 
-    let keys_cx = jpg_in(103, qcx, u64_p(c"sift agg push keys".as_ptr()), 3, &[1])?;
+    let keys_cx = join_host::memory(qcx, u64_p(c"sift agg push keys".as_ptr()), 3, &[1])?[0];
     // SAFETY: `CMemTracker` is initialized by `sift_mem_init_sub`.
     let mut mt: CMemTracker = unsafe { core::mem::zeroed() };
     // SAFETY: `keys_cx` is a valid newly created `MemoryContext`.
@@ -426,21 +421,20 @@ fn push_run(node: u64, st: &mut PushState, estate: u64) -> Result<(), SiftError>
         let (use_array, chunk) =
             push_scan_chunk_plan(n, budget, mt_used.max(used_keys), work_budget, is_unnest);
         st.nvalues = n;
-        st.group = jpg_in(141, st.spec, st.gcx, 0, &[1, desc, budget])?;
-        let chunk_cx = jpg_in(
-            103,
+        st.group = join_host::ext::group(st.spec, st.gcx, 0, &[1, desc, budget])?[0];
+        let chunk_cx = join_host::memory(
             u64_pm(mt.root_cx),
             u64_p(c"sift agg push chunk".as_ptr()),
             3,
             &[1],
-        )?;
-        jpg(103, chunk_cx, 0, 2)?;
+        )?[0];
+        join_host::memory(chunk_cx, 0, 2, &[])?[0];
         if !use_array {
             push_scan(node, st, estate, &mut mt, v, n, false)?;
         } else {
             let mut from = 0i32;
             while from < n {
-                jpg(154, 0, 0, 0)?;
+                join_host::ext::tail::count(0)?[0];
                 mcxt_reset(chunk_cx)?;
                 let take = chunk.min(n - from);
                 let slice_ptr = v + (from as u64) * (size_of::<i64>() as u64);
@@ -451,29 +445,29 @@ fn push_run(node: u64, st: &mut PushState, estate: u64) -> Result<(), SiftError>
         Ok(())
     })();
 
-    let _ = jpg(103, qcx, 0, 2);
+    let _ = join_host::memory(qcx, 0, 2, &[]).map(|v| v[0]);
     // SAFETY: `mt` was initialized by `sift_mem_init_sub`; `CurrentMemoryContext` is no longer inside `mt.root_cx`.
     unsafe { sift_mem_end(&raw mut mt) };
     if res.is_ok() {
-        jpg(148, st.group, 0, 2)?;
+        join_host::ext::tail::result(st.group, 0, 2, &[])?[0];
     }
-    let _ = jpg(103, old, 0, 2);
+    let _ = join_host::memory(old, 0, 2, &[]).map(|v| v[0]);
     res
 }
 
 pub fn cb_push_group_next(ctx: *mut c_void, slot: u64) -> Result<u64, SiftError> {
     // SAFETY: `ctx` is a valid `*mut PushState`.
     let st = unsafe { &*ctx.cast::<PushState>() };
-    let s3 = jpg4(506, slot, 0, 3, &[])?;
-    jpg_in(141, st.group, s3[0], 1, &[s3[1]])
+    let s3 = join_host::complex::tail::execute(slot, 0, 3, &[])?;
+    join_host::ext::group(st.group, s3[0], 1, &[s3[1]]).map(|v| v[0])
 }
 
 fn push_next(node: u64) -> Result<u64, SiftError> {
     let st_ptr = push_state_ptr(node)?;
     // SAFETY: `st_ptr` is a live boxed `PushState` owned by `es_query_cxt`.
     let st = unsafe { &mut *st_ptr };
-    let slot = jpg4(94, node, 0, 0, &[])?[0];
-    let ps82 = jpg4(82, node, 0, 0, &[])?;
+    let slot = join_host::structs::tail::update_state(node, 0, 0)?[0];
+    let ps82 = join_host::structs::tail::plan_state(node)?;
     let estate = ps82[2];
     let ecxt = ps82[3];
     if !st.ran {
@@ -482,29 +476,29 @@ fn push_next(node: u64) -> Result<u64, SiftError> {
     // SAFETY: `st.spec` is a valid `CSiftAggSpec*`.
     let nord = unsafe { (*pc_u64::<CSiftAggSpec>(st.spec)).nord };
     if nord > 0 && st.order == 0 {
-        st.order = jpg_in(141, st.gcx, st.spec, 2, &[slot, u64_pm(st)])?;
+        st.order = join_host::ext::group(st.gcx, st.spec, 2, &[slot, u64_pm(st)])?[0];
     }
-    jpg(107, slot, 0, 1)?;
-    let per_tup = jpg(101, ecxt, 0, 2)?;
-    jpg(103, per_tup, 0, 2)?;
+    join_host::finish_slot(slot, 0, 1, &[])?[0];
+    let per_tup = join_host::executor_state(ecxt, 0, 2)?[0];
+    join_host::memory(per_tup, 0, 2, &[])?[0];
     let has_row = if st.order != 0 {
-        jpg(141, st.order, slot, 3)? != 0
+        join_host::ext::group(st.order, slot, 3, &[])?[0] != 0
     } else {
         cb_push_group_next((st as *mut PushState).cast(), slot)? != 0
     };
     if !has_row {
         return Ok(0);
     }
-    jpg(102, slot, 0, 1)
+    join_host::slot(slot, 0, 1).map(|v| v[0])
 }
 
 fn push_release(st: &mut PushState) -> Result<(), SiftError> {
     if st.order != 0 {
-        jpg(148, st.order, 0, 4)?;
+        join_host::ext::tail::result(st.order, 0, 4, &[])?[0];
         st.order = 0;
     }
     if st.group != 0 {
-        jpg(148, st.group, 0, 3)?;
+        join_host::ext::tail::result(st.group, 0, 3, &[])?[0];
         st.group = 0;
     }
     if st.gcx != 0 {
@@ -522,7 +516,7 @@ fn push_release(st: &mut PushState) -> Result<(), SiftError> {
 }
 
 fn push_end(node: u64) -> Result<(), SiftError> {
-    let raw = jpg4(94, node, 0, 0, &[])?[2];
+    let raw = join_host::structs::tail::update_state(node, 0, 0)?[2];
     if raw == 0 {
         return Ok(());
     }
@@ -530,22 +524,22 @@ fn push_end(node: u64) -> Result<(), SiftError> {
         // SAFETY: `raw` is a live boxed `PushState` owned by `es_query_cxt`.
         let st = unsafe { &mut *p_u64::<PushState>(raw) };
         push_release(st)?;
-        let cps = jpg4(94, node, 0, 0, &[])?[1];
+        let cps = join_host::structs::tail::update_state(node, 0, 0)?[1];
         let ncp = list_len(cps)?;
         for i in 0..ncp {
-            jpg(106, list_nth(cps, i)?, 0, 0)?;
+            join_host::finish_node(list_nth(cps, i)?, 0, 0, &[])?[0];
         }
         if st.heap != 0 {
-            jpg(108, st.heap, 1, 0)?;
+            join_host::close_relation(st.heap, 1, 0)?[0];
             st.heap = 0;
         }
         if st.index != 0 {
-            jpg(108, st.index, 1, 1)?;
+            join_host::close_relation(st.index, 1, 1)?[0];
             st.index = 0;
         }
         st.own_slot
     };
-    jpg(94, node, 0, 2)?;
+    join_host::structs::tail::update_state(node, 0, 2)?[0];
     pg_drop_owned_slot(own_slot)
 }
 
@@ -554,22 +548,22 @@ fn push_rescan(node: u64) -> Result<(), SiftError> {
     // SAFETY: `st_ptr` is a live boxed `PushState` owned by `es_query_cxt`.
     let st = unsafe { &mut *st_ptr };
     push_release(st)?;
-    jpg(148, st.spec, 0, 6)?;
+    join_host::ext::tail::result(st.spec, 0, 6, &[])?[0];
     st.ran = false;
     st.nvalues = 0;
     // SAFETY: `CSiftAggScanStats` is POD.
     st.stats = unsafe { core::mem::zeroed() };
-    jpg(148, node, 0, 8)?;
+    join_host::ext::tail::result(node, 0, 8, &[])?[0];
     Ok(())
 }
 
 fn explain_text(es: u64, k: &CStr, v: &CStr) -> Result<(), SiftError> {
-    jpg_in(109, es, u64_p(k.as_ptr()), 0, &[u64_p(v.as_ptr())])?;
+    join_host::explain(es, u64_p(k.as_ptr()), 0, &[u64_p(v.as_ptr())])?[0];
     Ok(())
 }
 
 fn explain_int(es: u64, k: &CStr, val: i64) -> Result<(), SiftError> {
-    jpg_in(109, es, u64_p(k.as_ptr()), 2, &[0, val as u64])?;
+    join_host::explain(es, u64_p(k.as_ptr()), 2, &[0, val as u64])?[0];
     Ok(())
 }
 
@@ -582,29 +576,30 @@ fn push_explain(node: u64, es: u64) -> Result<(), SiftError> {
         let sp = &*pc_u64::<CSiftAggSpec>(st.spec);
         (sp.is_table, sp.relid, sp.route as usize as u64)
     };
-    let src_oid = jpg4(87, if is_table { st.heap } else { st.index }, 0, 0, &[])?[0];
-    jpg_in(151, es, src_oid, 0, &[u64::from(is_table)])?;
+    let src_oid =
+        join_host::structs::tail::relation_info(if is_table { st.heap } else { st.index })?[0];
+    join_host::ext::tail::explain_join(es, src_oid, 0, &[u64::from(is_table)])?[0];
     explain_text(es, c"Join Key Filter", c"Pushed into source scan")?;
-    let cps = jpg4(94, node, 0, 0, &[])?[1];
+    let cps = join_host::structs::tail::update_state(node, 0, 0)?[1];
     let mode = u64::from(if st.semi {
         SAGG_J_SEMI_EQUI
     } else {
         SAGG_J_INNER_EQUI
     });
-    jpg_in(151, cps, mode, 2, &[es])?;
+    join_host::ext::tail::explain_join(cps, mode, 2, &[es])?[0];
     if st.ran {
         explain_int(es, c"Join Key Values Pushed", i64::from(st.nvalues))?;
         explain_int(es, c"Join Key Filters", 1)?;
     }
-    jpg_in(151, st.spec, st.order, 3, &[es])?;
+    join_host::ext::tail::explain_join(st.spec, st.order, 3, &[es])?[0];
     explain_lookup_reads(cps, es)?;
-    jpg_in(151, route_ptr, u64::from(relid), 4, &[es])?;
-    if jpg(104, es, 0, 3)? != 0 && st.ran {
+    join_host::ext::tail::explain_join(route_ptr, u64::from(relid), 4, &[es])?[0];
+    if join_host::open_relation(es, 0, 3)?[0] != 0 && st.ran {
         // SAFETY: `CSiftAggExplainStats` is a C POD struct zero-initialized here.
         let mut ex: CSiftAggExplainStats = unsafe { core::mem::zeroed() };
         // SAFETY: `st.stats` and `ex` are valid.
         unsafe { sift_agg_explain_scan_stats(&raw const st.stats, &raw mut ex) };
-        jpg(151, es, u64_p(&raw const ex), 5)?;
+        join_host::ext::tail::explain_join(es, u64_p(&raw const ex), 5, &[])?[0];
     }
     Ok(())
 }

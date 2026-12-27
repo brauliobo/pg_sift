@@ -518,13 +518,13 @@ sift_agg_try_adaptive_key_plan(SIFT_PLANNER_PARAMS, const Query *alt, MemoryCont
 {
 	ApCteAdaptiveCx ac = {SIFT_PLANNER_SAVE, .cx = cx, .caller = cal, .runs_agg = ra};
 
-	return (PlannedStmt *) (uintptr_t) PL_CALL(2, SIFT_U64(&ac), SIFT_U64(parse), SIFT_U64(alt), SIFT_U64(pl), SIFT_U64(rw));
+	return (PlannedStmt *) (uintptr_t) PL_CALL(2, SIFT_U64_PTR(&ac), SIFT_U64_PTR(parse), SIFT_U64_PTR(alt), SIFT_U64_PTR(pl), SIFT_U64_PTR(rw));
 }
 
-bool sift_cte_discover_scans(Node *n, ScanDiscovery *d) { return PL_CALL(43, SIFT_U64(n), SIFT_U64(d->memo), SIFT_U64(&d->has_cte), SIFT_U64(&d->scannable)) != 0; }
-bool sift_cte_keep_shared_non_scope_dim(const CommonTableExpr *c, const CteRead *r, const CteWalk *w) { return PL_CALL(55, SIFT_U64(c), SIFT_U64(w->top), w->scope_only, r->raises, r->raises_below) != 0; }
-bool sift_cte_lateral_share_eligible(const CommonTableExpr *c, const Query *ow, const Query *t, const CteRead *r) { return PL_CALL(56, SIFT_U64(c), SIFT_U64(ow), SIFT_U64(t), r->raises, r->raises_below) != 0; }
-bool sift_cte_reads_scannable_walker(Node *n, ScanWalk *w) { return PL_CALL(71, SIFT_U64(n), SIFT_U64(w->memo), SIFT_U64(w), SIFT_U64(&w->scannable), SIFT_U64(&w->mat_agg_producer), SIFT_U64(&w->copies), SIFT_U64(&w->raises)) != 0; }
+bool sift_cte_discover_scans(Node *n, ScanDiscovery *d) { return PL_CALL(43, SIFT_U64_PTR(n), SIFT_U64_PTR(d->memo), SIFT_U64_PTR(&d->has_cte), SIFT_U64_PTR(&d->scannable)) != 0; }
+bool sift_cte_keep_shared_non_scope_dim(const CommonTableExpr *c, const CteRead *r, const CteWalk *w) { return PL_CALL(55, SIFT_U64_PTR(c), SIFT_U64_PTR(w->top), w->scope_only, r->raises, r->raises_below) != 0; }
+bool sift_cte_lateral_share_eligible(const CommonTableExpr *c, const Query *ow, const Query *t, const CteRead *r) { return PL_CALL(56, SIFT_U64_PTR(c), SIFT_U64_PTR(ow), SIFT_U64_PTR(t), r->raises, r->raises_below) != 0; }
+bool sift_cte_reads_scannable_walker(Node *n, ScanWalk *w) { return PL_CALL(71, SIFT_U64_PTR(n), SIFT_U64_PTR(w->memo), SIFT_U64_PTR(w), SIFT_U64_PTR(&w->scannable), SIFT_U64_PTR(&w->mat_agg_producer), SIFT_U64_PTR(&w->copies), SIFT_U64_PTR(&w->raises)) != 0; }
 HTAB *sift_cte_scan_memo_table(const char *nm, Size k, Size e) { return hash_create(nm, 16, &(HASHCTL) {.keysize = k, .entrysize = e, .hcxt = CurrentMemoryContext}, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT); }
 
 #ifdef SIFT_TESTING
@@ -538,7 +538,7 @@ sift_test_unmapped_cte_scan(PG_FUNCTION_ARGS)
 	sc->scan.scanrelid = sc->ctePlanId = 1;
 	st->rtable = list_make1(makeNode(RangeTblEntry));
 	st->subplans = list_make1(makeNode(Result));
-	PG_RETURN_BOOL(PL_CALL(90, SIFT_U64(&sc->scan.plan), SIFT_U64(st)) != 0);
+	PG_RETURN_BOOL(PL_CALL(90, SIFT_U64_PTR(&sc->scan.plan), SIFT_U64_PTR(st)) != 0);
 }
 #endif
 

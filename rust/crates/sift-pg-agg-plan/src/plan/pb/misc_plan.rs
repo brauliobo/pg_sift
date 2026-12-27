@@ -1,7 +1,10 @@
 //! Split from `pb/misc.rs`: plan & arm identity helpers, derived OID collection,
 //! date-shift helpers, window-subquery primitives, and misc dispatcher.
 
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_q0, pb_q1, set_b, set_p};
+use super::backend;
+use super::backend::query;
+use crate::plan::host::pg_leaf;
+use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -18,19 +21,13 @@ use super::misc::{
     scope_memo_publish_rs, scope_memo_register_rs, slice_cuts_rs, text_qual_of_rs,
 };
 use super::{
-    PB_CALL_CTE_WINDOW_SUBQ_PROPS, PB_CALL_CUT_DESC, PB_CALL_CUT_FIND,
-    PB_CALL_HYBRID_PAR_ADD_PARTIAL, PB_CALL_HYBRID_PAR_CAN_PAR, PB_CALL_HYBRID_PAR_SHAPE_OK,
-    PB_CALL_MAKE_DATE_PLI, PB_CALL_PLACE_DATE_SHIFT_KEY, PB_CALL_SCOPE_MEMO_EVICT,
-    PB_CALL_SCOPE_MEMO_OLDEST, PB_CALL_SCOPE_MEMO_PUBLISH, PB_CALL_SCOPE_MEMO_REGISTER,
-    PB_CALL_SLICE_CUTS, PB_CALL_TEXT_QUAL_OF, PB_CALL_UNION_DAY_SHIFTS, PB_TAG_AGG as TAG_AGG,
-    PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN, PB_TAG_LIMIT as TAG_LIMIT,
-    PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
-    PB_TAG_SORT as TAG_SORT, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN,
-    PB_TAG_UNIQUE as TAG_UNIQUE, PBO_DATE_SHIFT_EXT, PBO_MEM, PBO_SIFT_PLAN_CALL, PBO_WIN_PG_OP,
-    PBQ_CATALOG_OIDS, PBQ_PLAN_EXTRA, PBQ_PLAN_INFO, PBQ_PSTMT_INFO, PBQ_SIFT_ID_CHECK,
-    SiftPbLeafArgs, TAG_BITMAP_AND, TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP,
-    TAG_INCSORT, TAG_PROJECTSET, TAG_RESULT, TAG_WINDOWAGG, list_len, list_nth, list_nth_oid,
-    node_tag, pb_op, pb_q, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
+    PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
+    PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL,
+    PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND, PB_TAG_SORT as TAG_SORT,
+    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, SiftPbLeafArgs,
+    TAG_BITMAP_AND, TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT,
+    TAG_PROJECTSET, TAG_RESULT, TAG_WINDOWAGG, list_len, list_nth, list_nth_oid, node_tag,
+    pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
 };
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
 
@@ -40,10 +37,7 @@ use crate::plan::consts::{TAG_CONST, TAG_VAR};
 
 #[inline]
 fn id_check(kind: u64, ptr: *const c_void) -> u64 {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = kind;
-    a.p[0] = ptr.cast_mut();
-    pb_q(PBQ_SIFT_ID_CHECK, &mut a)
+    query::node_fields::sift_id_check(ptr.cast_mut(), kind)
 }
 
 pub fn is_agg_path_rs(cp: *const c_void) -> bool {
@@ -110,8 +104,8 @@ pub fn plan_top_arm_used_rs(p: *const c_void, arm: u32) -> bool {
         return false;
     }
     let tag = node_tag(p);
-    let pi = pb_q1(PBQ_PLAN_INFO, p.cast_mut());
-    let lefttree = pi.p[0];
+    let pi = query::tail::plan_info(p.cast_mut());
+    let lefttree = pi.left;
     let kids: *mut c_void = if tag == TAG_CUSTOM_SCAN {
         if plan_arm_rs(p) == arm {
             return true;
@@ -123,16 +117,16 @@ pub fn plan_top_arm_used_rs(p: *const c_void, arm: u32) -> bool {
         if !is_scope_scan_rs(p) {
             return false;
         }
-        let pe = pb_q1(PBQ_PLAN_EXTRA, p.cast_mut());
-        pe.p[0]
+        let pe = query::tail::plan_extra(p.cast_mut());
+        pe.children
     } else {
         match tag {
             TAG_AGG | TAG_GROUP | TAG_SORT | TAG_INCSORT | TAG_LIMIT | TAG_RESULT
             | TAG_WINDOWAGG | TAG_PROJECTSET | TAG_UNIQUE | TAG_MATERIAL | TAG_GATHER
             | TAG_GATHER_MERGE => return plan_top_arm_used_rs(lefttree, arm),
             TAG_APPEND | TAG_MERGE_APPEND => {
-                let pe = pb_q1(PBQ_PLAN_EXTRA, p.cast_mut());
-                pe.p[0]
+                let pe = query::tail::plan_extra(p.cast_mut());
+                pe.children
             }
             _ => return false,
         }
@@ -156,12 +150,12 @@ fn collect_derived_scan(
     oids: &mut Vec<u32>,
     ams: &mut Vec<u32>,
 ) -> Result<(), SiftError> {
-    let cat = pb_q0(PBQ_CATALOG_OIDS);
-    let scope_am = cat.u[1] as u32;
-    let preagg_am = cat.u[3] as u32;
-    let proj_am = cat.u[4] as u32;
+    let cat = query::catalog_oids();
+    let scope_am = cat.scope_am as u32;
+    let preagg_am = cat.preagg_am as u32;
+    let proj_am = cat.proj_am as u32;
 
-    let da = pb_op1(PBO_SIFT_PLAN_CALL, 7, scan.cast_mut())?;
+    let da = pb_op1(backend::sift_range::op_sift_call, 7, scan.cast_mut())?;
     let proj_oid = da.u[0] as u32;
     let der_preagg = da.u[1] as u32;
     let der_list = da.u[2] as u32;
@@ -205,10 +199,10 @@ fn collect_derived_node(
         return Ok(());
     }
     let tag = node_tag(plan);
-    let pi = pb_q1(PBQ_PLAN_INFO, plan.cast_mut());
-    let lefttree = pi.p[0];
-    let righttree = pi.p[1];
-    let init_plan = pi.p[4];
+    let pi = query::tail::plan_info(plan.cast_mut());
+    let lefttree = pi.left;
+    let righttree = pi.right;
+    let init_plan = pi.init_plan;
 
     let mut kids: *mut c_void = ptr::null_mut();
     if tag == TAG_CUSTOM_SCAN {
@@ -217,28 +211,25 @@ fn collect_derived_node(
         let _ = pg_mcxt_switch(old);
         let _ = pg_mcxt_reset(scratch);
         res?;
-        let pe = pb_q1(PBQ_PLAN_EXTRA, plan.cast_mut());
-        kids = pe.p[0];
+        let pe = query::tail::plan_extra(plan.cast_mut());
+        kids = pe.children;
     } else if tag == TAG_SUBQUERY_SCAN {
-        let pe = pb_q1(PBQ_PLAN_EXTRA, plan.cast_mut());
-        collect_derived_node(pe.p[0], subplans, scratch, oids, ams)?;
+        let pe = query::tail::plan_extra(plan.cast_mut());
+        collect_derived_node(pe.children, subplans, scratch, oids, ams)?;
     } else if tag == TAG_APPEND
         || tag == TAG_MERGE_APPEND
         || tag == TAG_BITMAP_AND
         || tag == TAG_BITMAP_OR
     {
-        let pe = pb_q1(PBQ_PLAN_EXTRA, plan.cast_mut());
-        kids = pe.p[0];
+        let pe = query::tail::plan_extra(plan.cast_mut());
+        kids = pe.children;
     }
     for i in 0..list_len(kids) {
         collect_derived_node(list_nth(kids, i), subplans, scratch, oids, ams)?;
     }
     for i in 0..list_len(init_plan) {
         let sp = list_nth(init_plan, i);
-        let mut mi = SiftPbLeafArgs::default();
-        mi.p[0] = sp;
-        mi.u[0] = 4;
-        let plan_id = pb_q(super::PBQ_MISC_NODE_INFO, &mut mi) as i32;
+        let plan_id = query::node_fields::subplan_id(sp) as i32;
         if plan_id > 0 {
             collect_derived_node(
                 list_nth(subplans, plan_id - 1),
@@ -254,16 +245,16 @@ fn collect_derived_node(
 }
 
 pub fn stmt_collect_derived_rs(ps: *const c_void) -> Result<(Vec<u32>, Vec<u32>), SiftError> {
-    let mut ma = SiftPbLeafArgs::default();
-    ma.u[0] = 6; // sift_mem_allocset_create(CurrentMemoryContext, "sift explain derived")
-    pb_op(PBO_MEM, &mut ma)?;
-    let scratch = ma.p[0];
+    let scratch = pg_leaf::create_context(
+        core::ptr::null_mut(),
+        c"sift explain derived".as_ptr().cast_mut().cast(),
+    )?;
     let mut oids = Vec::new();
     let mut ams = Vec::new();
 
-    let psi = pb_q1(PBQ_PSTMT_INFO, ps.cast_mut());
-    let plan_tree = psi.p[0];
-    let subplans = psi.p[1];
+    let psi = query::tail::pstmt_info(ps.cast_mut());
+    let plan_tree = psi.plan;
+    let subplans = psi.subplans;
 
     let res = (|| -> Result<(), SiftError> {
         collect_derived_node(plan_tree, subplans, scratch, &mut oids, &mut ams)?;
@@ -287,12 +278,20 @@ pub fn stmt_collect_derived_rs(ps: *const c_void) -> Result<(Vec<u32>, Vec<u32>)
 // 6. Date-Shift & Window-Subquery CTE Primitives
 // ============================================================================
 
-fn make_date_pli_rs(base: *mut c_void, shift: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let a = pb_op2(PBO_DATE_SHIFT_EXT, 0, base, shift)?;
+pub(super) fn make_date_pli_rs(
+    base: *mut c_void,
+    shift: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let a = pb_op2(
+        backend::core_ops::path_properties::date_shift_ext,
+        0,
+        base,
+        shift,
+    )?;
     Ok(a.p[0])
 }
 
-fn union_day_shifts_rs(
+pub(super) fn union_day_shifts_rs(
     exprs: *mut *mut c_void,
     narms: i32,
     shifts: *mut *mut c_void,
@@ -327,7 +326,7 @@ pub fn date_shift_ext_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         da.p[0] = a.p[0]; // DateShiftCx*
         da.p[1] = a.u[1] as usize as *mut c_void; // base
         da.p[2] = a.u[2] as usize as *mut c_void; // shift
-        pb_op(PBO_DATE_SHIFT_EXT, &mut da)?;
+        backend::core_ops::path_properties::date_shift_ext(&mut da)?;
         if da.u[0] == 0 {
             return Ok(());
         }
@@ -338,7 +337,7 @@ pub fn date_shift_ext_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         let has_shift = (da.u[1] & 2) != 0;
         let mut add_base = false;
         let mut add_shift = false;
-        // SAFETY: pointers from `PBO_DATE_SHIFT_EXT` are valid.
+        // SAFETY: pointers from `backend::core_ops::path_properties::date_shift_ext` are valid.
         let ok = unsafe {
             sift_rs_pt_date_shift_place_keys(
                 spec.cast(),
@@ -359,16 +358,16 @@ pub fn date_shift_ext_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         ad.p[1] = a.u[1] as usize as *mut c_void;
         ad.p[2] = a.u[2] as usize as *mut c_void;
         ad.u[1] = u64::from(add_base) | (u64::from(add_shift) << 1);
-        pb_op(PBO_DATE_SHIFT_EXT, &mut ad)?;
+        backend::core_ops::path_properties::date_shift_ext(&mut ad)?;
         // SAFETY: `out` points to caller's output buffer.
         unsafe { *out = 1 };
         return Ok(());
     }
     // Ops 1, 2, 3 delegate straight to PG helpers
-    pb_op(PBO_DATE_SHIFT_EXT, a)
+    backend::core_ops::path_properties::date_shift_ext(a)
 }
 
-fn place_date_shift_key_rs(
+pub(super) fn place_date_shift_key_rs(
     p: *mut c_void,
     out_e: *mut c_void,
     group_exprs: *const c_void,
@@ -412,7 +411,7 @@ pub fn pg_win_op_rs(
     a.p[0] = a_ptr;
     a.p[1] = b_ptr;
     a.i[0] = i1 as i64;
-    pb_op(PBO_WIN_PG_OP, &mut a)?;
+    backend::core_ops::path_properties::win_pg_op(&mut a)?;
     Ok(((a.u[0] & 1) != 0, (a.u[0] & 2) != 0, a.u[1] as u32, a.p[0]))
 }
 
@@ -441,79 +440,80 @@ fn cte_window_subq_props_rs(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match op {
-        PB_CALL_SLICE_CUTS => {
-            a.p[0] = slice_cuts_rs(a.p[0], a.p[1])?;
-            Ok(())
-        }
-        PB_CALL_CUT_FIND => set_p(a, cut_find_rs(a.p[0], a.p[1])),
-        PB_CALL_CUT_DESC => cut_desc_rs(a.p[0], a.p[1]),
-        PB_CALL_HYBRID_PAR_SHAPE_OK => set_b(
-            a,
-            hybrid_par_shape_ok_rs(a.p[0], a.p[1], a.p[2], a.u[0] != 0),
-        ),
-        PB_CALL_HYBRID_PAR_CAN_PAR => set_b(
-            a,
-            hybrid_par_can_parallel_rs(
-                a.p[0],
-                a.p[1],
-                (a.u[0] & 1) != 0,
-                (a.u[0] & 2) != 0,
-                a.i[0],
-                a.p[2],
-                a.p[3],
-                a.p[4],
-                a.p[5],
-            ),
-        ),
-        PB_CALL_HYBRID_PAR_ADD_PARTIAL => {
-            hybrid_par_add_partial_rs(a.p[0], a.p[1], a.p[2], a.p[3], a.d[0], a.d[1])
-        }
-        PB_CALL_TEXT_QUAL_OF => {
-            a.u[0] = u64::from(text_qual_of_rs(
-                a.p[0],
-                a.u[0] as u32,
-                a.p[1],
-                a.p[2].cast(),
-            )?);
-            Ok(())
-        }
-        PB_CALL_SCOPE_MEMO_PUBLISH => {
-            a.u[0] = u64::from(scope_memo_publish_rs(a.p[0], a.p[1])?);
-            Ok(())
-        }
-        PB_CALL_SCOPE_MEMO_OLDEST => {
-            a.u[0] = scope_memo_oldest_rs(a.p[0])?;
-            Ok(())
-        }
-        PB_CALL_SCOPE_MEMO_EVICT => {
-            a.u[0] = u64::from(scope_memo_evict_oldest_rs(a.p[0])?);
-            Ok(())
-        }
-        PB_CALL_SCOPE_MEMO_REGISTER => scope_memo_register_rs(a.p[0].cast(), a.p[1]),
-        PB_CALL_MAKE_DATE_PLI => {
-            a.p[0] = make_date_pli_rs(a.p[0], a.p[1])?;
-            Ok(())
-        }
-        PB_CALL_UNION_DAY_SHIFTS => {
-            a.u[0] = u64::from(union_day_shifts_rs(
-                a.p[0].cast(),
-                a.i[0] as i32,
-                a.p[1].cast(),
-                a.p[2].cast(),
-            )?);
-            Ok(())
-        }
-        PB_CALL_PLACE_DATE_SHIFT_KEY => {
-            a.u[0] = u64::from(place_date_shift_key_rs(
-                a.p[0], a.p[1], a.p[2], a.p[3], a.p[4],
-            )?);
-            Ok(())
-        }
-        PB_CALL_CTE_WINDOW_SUBQ_PROPS => cte_window_subq_props_rs(a),
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("unknown misc op {op}"),
-        }),
-    }
+pub(super) fn cte_window_subq_props(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
+    cte_window_subq_props_rs(a)
+}
+
+pub(super) fn export_slice_cuts(e: *mut c_void, h: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(slice_cuts_rs(e, h)?)
+}
+
+pub(super) fn export_cut_find(c: *mut c_void, a: *mut c_void) -> Result<*mut c_void, SiftError> {
+    cut_find_rs(c, a)
+}
+
+pub(super) fn export_cut_desc(b: *mut c_void, a: *mut c_void) -> Result<(), SiftError> {
+    cut_desc_rs(b, a)
+}
+
+pub(super) fn export_hybrid_par_shape_ok(
+    r: *mut c_void,
+    l: *mut c_void,
+    t: *mut c_void,
+    fa: bool,
+) -> Result<u64, SiftError> {
+    hybrid_par_shape_ok_rs(r, l, t, fa).map(u64::from)
+}
+
+pub(super) fn export_hybrid_par_can_par(
+    r: *mut c_void,
+    l: *mut c_void,
+    ks: *mut c_void,
+    qs: *mut c_void,
+    ql: *mut c_void,
+    cl: *mut c_void,
+    dj: bool,
+    rk: bool,
+    k: i64,
+) -> Result<u64, SiftError> {
+    hybrid_par_can_parallel_rs(r, l, dj, rk, k, ks, qs, ql, cl).map(u64::from)
+}
+
+pub(super) fn export_hybrid_par_add_partial(
+    r: *mut c_void,
+    l: *mut c_void,
+    t: *mut c_void,
+    s: *mut c_void,
+    c: f64,
+    w: f64,
+) -> Result<(), SiftError> {
+    hybrid_par_add_partial_rs(r, l, t, s, c, w)
+}
+
+pub(super) fn export_text_qual_of(
+    cl: *mut c_void,
+    q: *mut c_void,
+    co: *mut c_void,
+    ri: u32,
+) -> Result<u64, SiftError> {
+    Ok(u64::from(text_qual_of_rs(cl, ri, q, co.cast())?))
+}
+
+pub(super) fn export_scope_memo_publish(s: *mut c_void, cx: *mut c_void) -> Result<u64, SiftError> {
+    Ok(u64::from(scope_memo_publish_rs(s, cx)?))
+}
+
+pub(super) fn export_scope_memo_oldest(ctx: *mut c_void) -> Result<u64, SiftError> {
+    Ok(scope_memo_oldest_rs(ctx)?)
+}
+
+pub(super) fn export_scope_memo_evict(ctx: *mut c_void) -> Result<u64, SiftError> {
+    Ok(u64::from(scope_memo_evict_oldest_rs(ctx)?))
+}
+
+pub(super) fn export_scope_memo_register(
+    reg: *mut c_void,
+    k: *mut c_void,
+) -> Result<(), SiftError> {
+    scope_memo_register_rs(reg.cast(), k)
 }

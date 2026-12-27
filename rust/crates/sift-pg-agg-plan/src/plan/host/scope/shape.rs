@@ -31,7 +31,6 @@ use crate::ile::exists_split::sift_agg_exists_test_dim_of;
 use crate::ile::exists_split::sift_agg_exists_test_dim_of_sp;
 use crate::ile::jsonb::sift_agg_has_jsonb_srf;
 use crate::ile::jsonb::sift_agg_quiet_param;
-use crate::ile::jsonb::sift_agg_strip_checked_jsonb_srfs;
 use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::keys_src::sift_agg_plan_bind;
@@ -47,7 +46,6 @@ use crate::ile::unique_key::sift_agg_rel_unique_on;
 use crate::ile::unique_key::sift_agg_unique_key;
 use crate::ile::util::sift_agg_rel_card_leaf;
 use crate::ile::util::sift_agg_rel_card_view;
-use crate::plan::bridge::ast_helpers::sift_agg_add_nulling_relids;
 use crate::plan::bridge::ast_helpers::sift_agg_collect_sublinks;
 use crate::plan::bridge::ast_helpers::sift_agg_ptrs_to_list;
 use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
@@ -482,13 +480,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
 }
 
 pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
-    let [p1, p2, p3, p4, p5] = [
-        p2u(a.p[0]),
-        p2u(a.p[1]),
-        p2u(a.p[2]),
-        p2u(a.p[3]),
-        p2u(a.p[4]),
-    ];
+    let [p1, p2, p3, p4] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
     a.u[0] = match a.u[0] {
         7 => invoke::call!(agg_query_sorts_raise, bool_ptr, p1)?,
         8 => invoke::call!(agg_query_derives_raising, bool_ptr, p1)?,
@@ -579,32 +571,6 @@ pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             u64::from(a.u[2] != 0)
         )?,
         162 => invoke::call!(sift_cte_resolve_values_rtes, ptr_ptr_ptr, p1, p2)?,
-        163 => {
-            invoke::call!(
-                sift_agg_add_nulling_relids,
-                void_ptr_u32_ptr,
-                p1,
-                a.u[1],
-                p2
-            )?;
-            0
-        }
-        164 => {
-            invoke::call!(
-                sift_agg_strip_checked_jsonb_srfs,
-                void_ptr_ptr_ptr_ptr_ptr,
-                p1,
-                p2,
-                p3,
-                p4,
-                p5
-            )?;
-            0
-        }
-        166 => {
-            u64::from(crate::ile::keys_src::rel_scannable_impl(a.u[1] as u32)?)
-                | (u64::from(crate::ile::safety::relid_has_rls_impl(a.u[1] as u32)?) << 1)
-        }
         _ => return Ok(false),
     };
     Ok(true)

@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::pg_leaf;
 use sift_host::SiftError;
 use sift_plan_ir::cte_hoist_driver::run_find_ancestors;
 use sift_plan_ir::cte_read_eval_driver::{run_cte_inlined, run_cte_union_all};
@@ -18,7 +19,7 @@ use crate::plan::cte::leaf::{
     NK_CASETEST, NK_CTE, NK_FROM, NK_JOIN, NK_LIST, NK_PARAM, NK_PHV, NK_QUERY, NK_RTE, NK_RTF,
     NK_SUBLINK, NK_TE, NK_VAR, PG_RELKIND_RELATION, PG_SETOP_UNION, PG_SL_ANY, PG_SL_EXISTS,
     QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
-    QTW_IGNORE_RANGE_TABLE, fd_get, leaf, node_tags, p_list_free, p_list_vec, p_ptrs_to_list, pred,
+    QTW_IGNORE_RANGE_TABLE, fd_get, node_tags, p_list_free, p_list_vec, p_ptrs_to_list, pred,
 };
 use crate::plan::cte::read::{ReadersRaiseOut, run_cte_readers_raise_alike_rs};
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
@@ -48,14 +49,13 @@ impl CteScopeHost for PgCteHost {
             return Ok(false);
         }
         let relid = read::rte_relid(r);
-        let flags = leaf(12, &[2, relid, 0])?[0];
-        let has_sub = (flags & 1) != 0;
-        let has_rls = (flags & 2) != 0;
+        let has_sub = pg_leaf::has_subclass(relid)? != 0;
+        let has_rls = crate::ile::safety::relid_has_rls_impl(relid as u32)?;
         Ok(!(fd_get(r, FD_RTE_INH) != 0 && has_sub) && !has_rls)
     }
 
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
-        Ok((leaf(12, &[2, u64::from(relid), 0, 1])?[0] & 4) != 0)
+        crate::ile::keys_src::rel_scannable_impl(relid)
     }
 
     fn query_has_outer_refs(&mut self, q: PgPtr) -> Result<bool, SiftError> {

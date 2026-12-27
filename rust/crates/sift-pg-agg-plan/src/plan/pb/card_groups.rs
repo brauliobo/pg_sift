@@ -2,7 +2,9 @@
 //! `own_quals_sel`, `leaf_values`, `span_groups`, `calendar_groups`,
 //! `modulo_groups`, `key_groups`, `mstats_pg_fresh`, and `sift_agg_card_groups`.
 
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_q_i0, pb_q1};
+use super::backend;
+use super::backend::query;
+use crate::plan::pb::leaf_helpers::pb_op1;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
@@ -18,10 +20,8 @@ use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats
 use super::cost_share::stat_int_span_rs;
 use super::qual_fuse::calendar_values_rs;
 use super::{
-    PBO_BMS, PBO_EXPR_BUILD, PBO_EXPR_EXTRACT, PBO_SELECTIVITY, PBQ_CONST_INFO, PBQ_OP_FUNC_INFO,
-    PBQ_PLANNER_INFO, PBQ_PLANNER_REL, PBQ_REL_INFO, PBQ_REL_LISTS, PBQ_RESTRICT_INFO,
-    PBQ_VAR_INFO, SiftPbLeafArgs, bms_is_member, list_len, list_nth, node_tag, pb_op,
-    pg_copy_object, pg_equal, pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
+    SiftPbLeafArgs, bms_is_member, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
+    pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
@@ -33,17 +33,17 @@ const F_INT4MOD: u64 = 156;
 const F_INT8MOD: u64 = 945;
 
 fn own_quals_sel(root: *mut c_void, rel: *mut c_void, v_attno: i16) -> Result<f64, SiftError> {
-    let rli = pb_q1(PBQ_REL_LISTS, rel);
-    let baserestrict = rli.p[0];
+    let rli = query::rel_lists(rel);
+    let baserestrict = rli.restrictions;
     let mut own: *mut c_void = ptr::null_mut();
     for i in 0..list_len(baserestrict) {
         let ri = list_nth(baserestrict, i);
-        let rii = pb_q1(PBQ_RESTRICT_INFO, ri);
-        let ex = pb_op1(PBO_EXPR_EXTRACT, 0, rii.p[0])?;
+        let rii = query::restrict_info(ri);
+        let ex = pb_op1(backend::core_ops::expr_extract, 0, rii.clause)?;
         let vars = ex.p[0];
         if list_len(vars) == 1 {
-            let vi = pb_q1(PBQ_VAR_INFO, list_nth(vars, 0));
-            if vi.i[0] as i16 == v_attno {
+            let vi = query::var_info(list_nth(vars, 0));
+            if vi.attno as i16 == v_attno {
                 own = pg_lappend(own, ri)?;
             }
         }
@@ -54,7 +54,7 @@ fn own_quals_sel(root: *mut c_void, rel: *mut c_void, v_attno: i16) -> Result<f6
     sa.p[0] = root;
     sa.p[1] = own;
     sa.i[0] = 0;
-    let res = pb_op(PBO_SELECTIVITY, &mut sa);
+    let res = backend::core_ops::tail::selectivity(&mut sa);
     let _ = pg_list_free(own);
     res?;
     Ok(sa.d[0])
@@ -130,20 +130,20 @@ fn strip_other_vars(
         return Ok(node);
     }
     if node_tag(node) == TAG_VAR {
-        let vi = pb_q1(PBQ_VAR_INFO, node);
-        if vi.u[2] != 0 {
+        let vi = query::var_info(node);
+        if vi.levelsup != 0 {
             *ok = false;
             return Ok(node);
         }
-        if vi.u[0] as u32 == relid {
+        if vi.varno as u32 == relid {
             return pg_copy_object(node);
         }
         let mut b = SiftPbLeafArgs::default();
         b.u[0] = 2; // makeNullConst(vartype, vartypmod, varcollid)
-        b.u[1] = vi.u[1];
-        b.i[0] = vi.i[1];
-        b.u[2] = vi.u[3];
-        pb_op(PBO_EXPR_BUILD, &mut b)?;
+        b.u[1] = vi.typid;
+        b.i[0] = vi.typmod;
+        b.u[2] = vi.collation;
+        backend::core_ops::expr_build(&mut b)?;
         return Ok(b.p[0]);
     }
     pg_expr_mut(node, &mut |child| strip_other_vars(child, relid, ok))
@@ -157,10 +157,10 @@ fn calendar_groups(
     e: *const c_void,
     dim_key_rels: *const c_void,
 ) -> Result<f64, SiftError> {
-    let ri = pb_q1(PBQ_REL_INFO, rel);
-    let relid = ri.u[1] as u32;
+    let ri = query::rel_info(rel);
+    let relid = ri.relid as u32;
 
-    let ex = pb_op1(PBO_EXPR_EXTRACT, 0, e.cast_mut())?;
+    let ex = pb_op1(backend::core_ops::expr_extract, 0, e.cast_mut())?;
     let vars = ex.p[0];
 
     let mut v: *const c_void = ptr::null();
@@ -168,19 +168,19 @@ fn calendar_groups(
     let mut ok = true;
     for i in 0..list_len(vars) {
         let x = list_nth(vars, i);
-        let vi = pb_q1(PBQ_VAR_INFO, x);
-        if vi.u[2] != 0 {
+        let vi = query::var_info(x);
+        if vi.levelsup != 0 {
             ok = false;
             break;
         }
-        if vi.u[0] as u32 == relid {
+        if vi.varno as u32 == relid {
             if !v.is_null() && !pg_equal(v, x)? {
                 ok = false;
                 break;
             }
             v = x;
         } else {
-            let r = vi.u[0] as i32;
+            let r = vi.varno as i32;
             if !other_rels.contains(&r) {
                 other_rels.push(r);
             }
@@ -190,9 +190,9 @@ fn calendar_groups(
     if !ok || v.is_null() {
         return Ok(-1.0);
     }
-    let vi = pb_q1(PBQ_VAR_INFO, v.cast_mut());
-    let vtype = vi.u[1] as u32;
-    let vattno = vi.i[0] as i16;
+    let vi = query::var_info(v.cast_mut());
+    let vtype = vi.typid as u32;
+    let vattno = vi.attno as i16;
     if vtype != DATEOID && vtype != TIMESTAMPOID && vtype != TIMESTAMPTZOID {
         return Ok(-1.0);
     }
@@ -200,19 +200,19 @@ fn calendar_groups(
     let mut scale = 1.0f64;
     let mut cal_e = e;
     if !other_rels.is_empty() {
-        let pi = pb_q1(PBQ_PLANNER_INFO, root);
-        let simple_size = pi.i[0] as i32;
+        let pi = query::planner_info(root);
+        let simple_size = pi.array_size as i32;
         for &r in &other_rels {
             if r >= simple_size {
                 return Ok(-1.0);
             }
-            let pr = pb_q_i0(PBQ_PLANNER_REL, root, r as i64);
-            if pr.p[0].is_null() {
+            let pr = query::planner_rel(root, r as i64);
+            if pr.is_null() {
                 return Ok(-1.0);
             }
             if !bms_is_member(r, dim_key_rels) {
-                let ori = pb_q1(PBQ_REL_INFO, pr.p[0]);
-                scale *= ori.d[1].max(1.0);
+                let ori = query::rel_info(pr);
+                scale *= ori.rows.max(1.0);
             }
         }
         let mut strip_ok = true;
@@ -281,26 +281,26 @@ fn modulo_groups(
     if node_tag(e) != TAG_OPEXPR {
         return Ok(-1.0);
     }
-    let oi = pb_q1(PBQ_OP_FUNC_INFO, e.cast_mut());
-    if list_len(oi.p[0]) != 2 || !matches!(oi.u[1], F_INT2MOD | F_INT4MOD | F_INT8MOD) {
+    let oi = query::tail::op_func_info(e.cast_mut());
+    if list_len(oi.args) != 2 || !matches!(oi.function, F_INT2MOD | F_INT4MOD | F_INT8MOD) {
         return Ok(-1.0);
     }
-    let c = list_nth(oi.p[0], 1);
+    let c = list_nth(oi.args, 1);
     if node_tag(c) != TAG_CONST {
         return Ok(-1.0);
     }
-    let ci = pb_q1(PBQ_CONST_INFO, c);
-    if ci.u[1] != 0 {
+    let ci = query::const_info(c);
+    if ci.is_null != 0 {
         return Ok(-1.0);
     }
-    let Some(m) = card_leaf_value_rs(ci.u[0] as u32, ci.i[0]) else {
+    let Some(m) = card_leaf_value_rs(ci.typid as u32, ci.integer) else {
         return Ok(-1.0);
     };
     if m == 0 {
         return Ok(-1.0);
     }
-    let ri = pb_q1(PBQ_REL_INFO, rel.cast_mut());
-    let leaf = leaf_of(ix, ri.u[1] as u32, list_nth(oi.p[0], 0))?;
+    let ri = query::rel_info(rel.cast_mut());
+    let leaf = leaf_of(ix, ri.relid as u32, list_nth(oi.args, 0))?;
     // SAFETY: `view` is non-null from caller.
     let sv = unsafe { &*view };
     if leaf < 0 || (leaf as u32) >= sv.ncols || sv.cols.is_null() {
@@ -333,8 +333,8 @@ fn key_groups(
     rows: f64,
     dim_key_rels: *const c_void,
 ) -> Result<f64, SiftError> {
-    let ri = pb_q1(PBQ_REL_INFO, rel);
-    let relid = ri.u[1] as u32;
+    let ri = query::rel_info(rel);
+    let relid = ri.relid as u32;
     let leaf = if !view.is_null() {
         leaf_of(ix, relid, e)?
     } else {
@@ -347,8 +347,8 @@ fn key_groups(
             // SAFETY: `leaf < sv.ncols`.
             let cs = unsafe { &*sv.cols.add(leaf as usize) };
             if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
-                let vi = pb_q1(PBQ_VAR_INFO, e.cast_mut());
-                let sel = own_quals_sel(root, rel, vi.i[0] as i16)?;
+                let vi = query::var_info(e.cast_mut());
+                let sel = own_quals_sel(root, rel, vi.attno as i16)?;
                 return Ok(card_ndv(
                     leaf_values(cq, cs, leaf),
                     ((sv.total_live_rows as f64) * sel).max(1.0),
@@ -383,8 +383,8 @@ fn mstats_pg_fresh(
     }
     // SAFETY: `view` is non-null.
     let sv = unsafe { &*view };
-    let ri = pb_q1(PBQ_REL_INFO, rel.cast_mut());
-    let relid = ri.u[1] as u32;
+    let ri = query::rel_info(rel.cast_mut());
+    let relid = ri.relid as u32;
     let mut pg_est = Vec::with_capacity(d.len());
     for i in 0..d.len() {
         let expr = list_nth(group_exprs, i as i32);
@@ -404,13 +404,13 @@ fn mstats_pg_fresh(
         eg.p[0] = root;
         eg.p[1] = one;
         eg.d[0] = rows;
-        let res = pb_op(PBO_SELECTIVITY, &mut eg);
+        let res = backend::core_ops::tail::selectivity(&mut eg);
         let _ = pg_list_free(one);
         res?;
         pg_est.push(eg.d[0]);
     }
     Ok(card_mstats_pg_fresh(
-        ri.d[0],
+        ri.tuples,
         sv.total_live_rows,
         d,
         &pg_est,
@@ -429,38 +429,42 @@ pub fn card_groups_rs(
     if may_leak(root, rel)? || nge > CARD_MAX_PREDS {
         return Ok(-1.0);
     }
-    let ri = pb_q1(PBQ_REL_INFO, rel);
-    let relid = ri.u[1] as u32;
+    let ri = query::rel_info(rel);
+    let relid = ri.relid as u32;
 
     let mut dim_key_rels: *mut c_void = ptr::null_mut();
     for i in 0..nge {
-        let ex = pb_op1(PBO_EXPR_EXTRACT, 0, list_nth(group_exprs, i as i32))?;
+        let ex = pb_op1(
+            backend::core_ops::expr_extract,
+            0,
+            list_nth(group_exprs, i as i32),
+        )?;
         let vars = ex.p[0];
         let mut dim_only = !vars.is_null();
         for j in 0..list_len(vars) {
-            let vi = pb_q1(PBQ_VAR_INFO, list_nth(vars, j));
-            if vi.u[2] != 0 || vi.u[0] as u32 == relid {
+            let vi = query::var_info(list_nth(vars, j));
+            if vi.levelsup != 0 || vi.varno as u32 == relid {
                 dim_only = false;
                 break;
             }
         }
         if dim_only {
             for j in 0..list_len(vars) {
-                let vi = pb_q1(PBQ_VAR_INFO, list_nth(vars, j));
+                let vi = query::var_info(list_nth(vars, j));
                 let mut ba = SiftPbLeafArgs::default();
                 ba.u[0] = 0; // bms_add_member
                 ba.p[0] = dim_key_rels;
-                ba.i[0] = vi.u[0] as i64;
-                pb_op(PBO_BMS, &mut ba)?;
+                ba.i[0] = vi.varno as i64;
+                backend::core_ops::bms(&mut ba)?;
                 dim_key_rels = ba.p[0];
             }
         }
         let _ = pg_list_free(vars);
     }
 
-    let rli = pb_q1(PBQ_REL_LISTS, rel);
+    let rli = query::rel_lists(rel);
     let cq = if !view.is_null() {
-        build_card_query(rli.p[0], relid, ix)?
+        build_card_query(rli.restrictions, relid, ix)?
     } else {
         CardQueryBuf::new(1)
     };
@@ -481,7 +485,7 @@ pub fn card_groups_rs(
         let mut bf = SiftPbLeafArgs::default();
         bf.u[0] = 7; // bms_free
         bf.p[0] = dim_key_rels;
-        let _ = pb_op(PBO_BMS, &mut bf);
+        let _ = backend::core_ops::bms(&mut bf);
     }
     let _ = pg_list_free(cq.rest);
     res?;
@@ -501,7 +505,7 @@ pub fn card_groups_rs(
         eg.p[0] = root;
         eg.p[1] = group_exprs.cast_mut();
         eg.d[0] = rows;
-        pb_op(PBO_SELECTIVITY, &mut eg)?;
+        backend::core_ops::tail::selectivity(&mut eg)?;
         return Ok(card_ndv_multi(&d, rows, 0.0).min(eg.d[0]));
     }
     Ok(if nge == 0 {

@@ -2,9 +2,10 @@
 //! grouping-sets bounded arithmetic soundness, index advice generation,
 //! constant-factor hoisting, and hybrid aggregate compilation & score/text quals.
 
-use crate::plan::pb::leaf_helpers::{
-    is_widening_int_cast, pb_op_run, pb_op1, pb_op3, pb_q_sub, pb_q0, pb_q1, set_b,
-};
+use super::backend;
+use super::backend::query;
+use crate::plan::host::pg_leaf;
+use crate::plan::pb::leaf_helpers::{is_widening_int_cast, pb_op_run, pb_op1, pb_op3};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::pg::{
@@ -22,16 +23,10 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use super::core_bridge::group_exprs_of_rs;
 use super::rules_cte::const_keys_as_written_rs;
 use super::{
-    PB_CALL_COMPILE_AGGREGATE, PB_CALL_COMPILE_TEXT, PB_CALL_GSET_HAVING_SAFE,
-    PB_CALL_GSET_STRIP_ARITH, PB_CALL_INDEX_ADVICE, PB_CALL_READS_OTHER_SCORE,
-    PB_CALL_SCOPE_INDEX_ADVICE, PB_CALL_SCORE_COL, PB_CALL_SOURCE_GROUP_PATH, PB_CALL_TEXT_QUAL,
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF,
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RELABEL as TAG_RELABEL, PB_TAG_SUBPLAN as TAG_SUBPLAN,
-    PBO_DATUM_OP, PBO_EXPR_BUILD, PBO_EXPR_EXTRACT, PBO_GSETS_PG, PBQ_AGGREF_INFO, PBQ_CONST_INFO,
-    PBQ_GUC_FLAGS, PBQ_LIMIT_VAL, PBQ_MISC_NODE_INFO, PBQ_OP_FUNC_INFO, PBQ_QUERY_INFO,
-    PBQ_QUERY_LISTS, PBQ_TLE_INFO, SiftPbLeafArgs, list_len, list_nth, node_tag, pb_op, pb_q,
-    pg_cat_oid, pg_cat_str, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make2,
-    pg_list_make3, pg_pred, pg_pstrdup,
+    SiftPbLeafArgs, list_len, list_nth, node_tag, pg_cat_oid, pg_cat_str, pg_check_interrupts,
+    pg_expr_mut, pg_expr_walk, pg_list_make2, pg_list_make3, pg_pstrdup,
 };
 use crate::plan::consts::{
     TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC,
@@ -83,23 +78,23 @@ fn having_disallowed_walk(n: *mut c_void) -> Result<bool, SiftError> {
     pg_expr_walk(n, &mut having_disallowed_walk)
 }
 
-fn gset_having_safe_rs(q: *const c_void) -> Result<bool, SiftError> {
-    let ql = pb_q1(PBQ_QUERY_LISTS, q.cast_mut());
-    let hq = ql.p[4];
+pub(super) fn gset_having_safe_rs(q: *const c_void) -> Result<bool, SiftError> {
+    let ql = query::query_lists(q.cast_mut());
+    let hq = ql.having;
     if hq.is_null() {
         return Ok(true);
     }
     Ok(
-        !pg_pred(4, hq, ptr::null(), 0)? // !contain_volatile_functions
-        && !pg_pred(6, hq, ptr::null(), 0)? // !expression_returns_set
+        !(pg_leaf::ast_volatile(hq)? != 0) // !contain_volatile_functions
+        && !(pg_leaf::ast_returns_set(hq)? != 0) // !expression_returns_set
         && !having_disallowed_walk(hq)?,
     )
 }
 
 fn unwrap_relabel(mut n: *const c_void) -> *const c_void {
     while !n.is_null() && node_tag(n) == TAG_RELABEL {
-        let mi = pb_q_sub(PBQ_MISC_NODE_INFO, n.cast_mut(), 16);
-        n = mi.p[0];
+        let mi = query::node_fields::relabel_arg(n.cast_mut());
+        n = mi;
     }
     n
 }
@@ -111,15 +106,15 @@ fn const_finite_bound(n: *const c_void) -> Result<Option<(ArithBound, f64)>, Sif
     }
     let tag = node_tag(n);
     if tag == TAG_CONST {
-        let ci = pb_q1(PBQ_CONST_INFO, n.cast_mut());
-        if ci.u[1] != 0 {
+        let ci = query::const_info(n.cast_mut());
+        if ci.is_null != 0 {
             return Ok(None);
         }
-        let v = match ci.u[0] as u32 {
-            INT2OID | INT4OID | INT8OID => ci.i[0] as f64,
-            FLOAT4OID | FLOAT8OID => ci.d[0],
+        let v = match ci.typid as u32 {
+            INT2OID | INT4OID | INT8OID => ci.integer as f64,
+            FLOAT4OID | FLOAT8OID => ci.float,
             NUMERICOID => {
-                let da = pb_op1(PBO_DATUM_OP, 4, n.cast_mut())?;
+                let da = pb_op1(backend::core_ops::tail::datum_op, 4, n.cast_mut())?;
                 if da.u[0] == 0 {
                     return Ok(None);
                 }
@@ -130,9 +125,9 @@ fn const_finite_bound(n: *const c_void) -> Result<Option<(ArithBound, f64)>, Sif
         return Ok(arith_const_bound(v).map(|b| (b, v)));
     }
     if tag == TAG_FUNCEXPR {
-        let fi = pb_q1(PBQ_OP_FUNC_INFO, n.cast_mut());
-        if list_len(fi.p[0]) == 1 && is_widening_int_cast(fi.u[1], true) {
-            return const_finite_bound(list_nth(fi.p[0], 0));
+        let fi = query::tail::op_func_info(n.cast_mut());
+        if list_len(fi.args) == 1 && is_widening_int_cast(fi.function, true) {
+            return const_finite_bound(list_nth(fi.args, 0));
         }
     }
     Ok(None)
@@ -143,11 +138,11 @@ fn nullif_zero_arg(
     int_mode: bool,
     want_type: u32,
 ) -> Result<*const c_void, SiftError> {
-    let oi = pb_q1(PBQ_OP_FUNC_INFO, n.cast_mut());
-    if list_len(oi.p[0]) != 2 {
+    let oi = query::tail::op_func_info(n.cast_mut());
+    if list_len(oi.args) != 2 {
         return Ok(ptr::null());
     }
-    let f = pg_cat_oid(0, oi.u[0], 0, 0, 0)?;
+    let f = pg_cat_oid(0, oi.op_or_result_type, 0, 0, 0)?;
     let fn_ok = if int_mode {
         matches!(
             f,
@@ -171,8 +166,8 @@ fn nullif_zero_arg(
     if !fn_ok {
         return Ok(ptr::null());
     }
-    match const_finite_bound(list_nth(oi.p[0], 1))? {
-        Some((_, v)) if v == 0.0 => Ok(list_nth(oi.p[0], 0)),
+    match const_finite_bound(list_nth(oi.args, 1))? {
+        Some((_, v)) if v == 0.0 => Ok(list_nth(oi.args, 0)),
         _ => Ok(ptr::null()),
     }
 }
@@ -182,7 +177,7 @@ fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBoun
     if n.is_null() {
         return Ok(None);
     }
-    let et = pb_op1(PBO_EXPR_EXTRACT, 19, n.cast_mut())?;
+    let et = pb_op1(backend::core_ops::expr_extract, 19, n.cast_mut())?;
     let typid = et.u[0] as u32;
     let bits: u8 = match typid {
         INT2OID => 16,
@@ -196,12 +191,18 @@ fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBoun
     let tag = node_tag(n);
     if tag == TAG_VAR || tag == TAG_AGGREF {
         if tag == TAG_AGGREF {
-            let ai = pb_q1(PBQ_AGGREF_INFO, n.cast_mut());
-            if ai.u[2] != 0 {
+            let ai = query::tail::aggref_info(n.cast_mut());
+            if ai.levelsup != 0 {
                 return Ok(None);
             }
-            let triple = pg_list_make3(ai.p[5], ai.p[0], ai.p[3])?;
-            let ra = pb_op3(PBO_GSETS_PG, 0, q, n.cast_mut(), triple)?;
+            let triple = pg_list_make3(ai.direct_args, ai.args, ai.filter)?;
+            let ra = pb_op3(
+                backend::cte_gsets::gsets::op_gsets,
+                0,
+                q,
+                n.cast_mut(),
+                triple,
+            )?;
             if ra.u[0] != 0 {
                 return Ok(None);
             }
@@ -223,9 +224,10 @@ fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBoun
         return Ok(None);
     }
     if tag == TAG_FUNCEXPR {
-        let fi = pb_q1(PBQ_OP_FUNC_INFO, n.cast_mut());
-        if list_len(fi.p[0]) == 1 && matches!(fi.u[1], F_INT4_INT2 | F_INT8_INT2 | F_INT8_INT4) {
-            return bounded_int_expr(q, list_nth(fi.p[0], 0));
+        let fi = query::tail::op_func_info(n.cast_mut());
+        if list_len(fi.args) == 1 && matches!(fi.function, F_INT4_INT2 | F_INT8_INT2 | F_INT8_INT4)
+        {
+            return bounded_int_expr(q, list_nth(fi.args, 0));
         }
     }
     Ok(None)
@@ -241,7 +243,7 @@ fn bounded_real_expr(
         return Ok(None);
     }
     let is_f8 = want_type == FLOAT8OID;
-    let et = pb_op1(PBO_EXPR_EXTRACT, 19, n.cast_mut())?;
+    let et = pb_op1(backend::core_ops::expr_extract, 19, n.cast_mut())?;
     if (et.u[0] as u32) != want_type {
         return Ok(None);
     }
@@ -250,14 +252,17 @@ fn bounded_real_expr(
     }
     let tag = node_tag(n);
     if tag == TAG_FUNCEXPR {
-        let fi = pb_q1(PBQ_OP_FUNC_INFO, n.cast_mut());
+        let fi = query::tail::op_func_info(n.cast_mut());
         let ok_cast = if is_f8 {
-            matches!(fi.u[1], F_FLOAT8_INT2 | F_FLOAT8_INT4 | F_FLOAT8_INT8)
+            matches!(fi.function, F_FLOAT8_INT2 | F_FLOAT8_INT4 | F_FLOAT8_INT8)
         } else {
-            matches!(fi.u[1], F_NUMERIC_INT2 | F_NUMERIC_INT4 | F_NUMERIC_INT8)
+            matches!(
+                fi.function,
+                F_NUMERIC_INT2 | F_NUMERIC_INT4 | F_NUMERIC_INT8
+            )
         };
-        if list_len(fi.p[0]) == 1 && ok_cast {
-            return bounded_int_expr(q, list_nth(fi.p[0], 0));
+        if list_len(fi.args) == 1 && ok_cast {
+            return bounded_int_expr(q, list_nth(fi.args, 0));
         }
         return Ok(None);
     }
@@ -272,23 +277,23 @@ fn bounded_real_expr(
         return Ok(None);
     }
     if tag == TAG_OPEXPR {
-        let oi = pb_q1(PBQ_OP_FUNC_INFO, n.cast_mut());
-        let fn_oid = if oi.u[1] != 0 {
-            oi.u[1]
+        let oi = query::tail::op_func_info(n.cast_mut());
+        let fn_oid = if oi.function != 0 {
+            oi.function
         } else {
-            pg_cat_oid(0, oi.u[0], 0, 0, 0)?
+            pg_cat_oid(0, oi.op_or_result_type, 0, 0, 0)?
         };
         let um = if is_f8 { F_FLOAT8UM } else { F_NUMERIC_UMINUS };
-        if fn_oid == um && list_len(oi.p[0]) == 1 {
-            return bounded_real_expr(q, list_nth(oi.p[0], 0), want_type);
+        if fn_oid == um && list_len(oi.args) == 1 {
+            return bounded_real_expr(q, list_nth(oi.args, 0), want_type);
         }
-        if list_len(oi.p[0]) != 2 {
+        if list_len(oi.args) != 2 {
             return Ok(None);
         }
-        let Some(a) = bounded_real_expr(q, list_nth(oi.p[0], 0), want_type)? else {
+        let Some(a) = bounded_real_expr(q, list_nth(oi.args, 0), want_type)? else {
             return Ok(None);
         };
-        let Some(b) = bounded_real_expr(q, list_nth(oi.p[0], 1), want_type)? else {
+        let Some(b) = bounded_real_expr(q, list_nth(oi.args, 1), want_type)? else {
             return Ok(None);
         };
         let (add_f, sub_f, mul_f, div_f) = if is_f8 {
@@ -314,13 +319,16 @@ fn bounded_real_expr(
     Ok(None)
 }
 
-fn strip_bounded_arith_mut(n: *mut c_void, q: *mut c_void) -> Result<*mut c_void, SiftError> {
+pub(super) fn strip_bounded_arith_mut(
+    n: *mut c_void,
+    q: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
     pg_check_interrupts()?;
     if node_tag(n) == TAG_OPEXPR {
-        let et = pb_op1(PBO_EXPR_EXTRACT, 19, n)?;
+        let et = pb_op1(backend::core_ops::expr_extract, 19, n)?;
         let ty = et.u[0] as u32;
         if (ty == FLOAT8OID || ty == NUMERICOID) && bounded_real_expr(q, n, ty)?.is_some() {
             let mut b = SiftPbLeafArgs::default();
@@ -328,7 +336,7 @@ fn strip_bounded_arith_mut(n: *mut c_void, q: *mut c_void) -> Result<*mut c_void
             b.u[1] = ty as u64;
             b.i[0] = -1;
             b.u[2] = 0;
-            pb_op(PBO_EXPR_BUILD, &mut b)?;
+            backend::core_ops::expr_build(&mut b)?;
             return Ok(b.p[0]);
         }
     }
@@ -339,24 +347,27 @@ fn strip_bounded_arith_mut(n: *mut c_void, q: *mut c_void) -> Result<*mut c_void
 // 2. Index Advice (`sift_agg_index_advice` & `sift_agg_scope_index_advice`)
 // ============================================================================
 
-fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char, SiftError> {
+pub(super) fn index_advice_rs(
+    base: *mut c_void,
+    spec: *const c_void,
+) -> Result<*mut c_char, SiftError> {
     // SAFETY: caller provides a valid `SiftAggSpec *`.
     let sp = unsafe { &*spec.cast::<CSiftAggSpec>() };
     if !sp.ext.is_null() {
         return Ok(ptr::null_mut());
     }
-    let rmeta = pb_q1(super::PBQ_REL_META, base);
-    let base_oid = rmeta.u[0] as u32;
-    let is_index = rmeta.u[2] != 0;
+    let rmeta = crate::plan::host::inspect::index_relation(base);
+    let base_oid = rmeta.oid;
+    let is_index = rmeta.has_index;
     let heapoid = if is_index {
-        rmeta.u[3] as u32
+        rmeta.index_relid
     } else {
         base_oid
     };
     let mut ga = SiftPbLeafArgs::default();
     ga.u[0] = 1; // deparse_context_for(get_rel_name(heapoid), heapoid)
     ga.u[1] = heapoid as u64;
-    pb_op(PBO_GSETS_PG, &mut ga)?;
+    backend::cte_gsets::gsets::op_gsets(&mut ga)?;
     let ctx = ga.p[0];
     let nkeys = sp.nkeys;
     let naggs = sp.naggs;
@@ -380,7 +391,7 @@ fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char
         ka.u[0] = 2; // advice_column(base, att) -> (p[0]=name, u[1]=atttypid)
         ka.p[0] = base;
         ka.i[0] = col.attno as i64;
-        pb_op(PBO_GSETS_PG, &mut ka)?;
+        backend::cte_gsets::gsets::op_gsets(&mut ka)?;
         if ka.p[0].is_null() {
             return Ok(ptr::null_mut());
         }
@@ -432,7 +443,7 @@ fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char
             ka.u[0] = 2;
             ka.p[0] = base;
             ka.i[0] = agg.arg.attno as i64;
-            pb_op(PBO_GSETS_PG, &mut ka)?;
+            backend::cte_gsets::gsets::op_gsets(&mut ka)?;
             if ka.p[0].is_null() {
                 return Ok(ptr::null_mut());
             }
@@ -448,7 +459,7 @@ fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char
             da.p[1] = list_nth(sp.filter, agg.fclause - 1);
             da.p[2] = ctx;
             da.u[1] = 1;
-            pb_op(PBO_GSETS_PG, &mut da)?;
+            backend::cte_gsets::gsets::op_gsets(&mut da)?;
             if da.p[0].is_null() {
                 return Ok(ptr::null_mut());
             }
@@ -463,7 +474,7 @@ fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char
     let mut where_clause = String::new();
     if !fact_quals.is_null() {
         let fa = pb_op_run(
-            PBO_GSETS_PG,
+            backend::cte_gsets::gsets::op_gsets,
             SiftPbLeafArgs::default()
                 .with_u(&[4, u64::from(heapoid)])
                 .with_p(&[base, fact_quals, ctx]),
@@ -485,7 +496,7 @@ fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char
         let mut qr = SiftPbLeafArgs::default();
         qr.u[0] = 5; // qualified_relation(oid)
         qr.u[1] = heapoid as u64;
-        pb_op(PBO_GSETS_PG, &mut qr)?;
+        backend::cte_gsets::gsets::op_gsets(&mut qr)?;
         unsafe { super::cstr_opt(qr.p[0].cast()) }
             .unwrap_or("")
             .to_string()
@@ -500,7 +511,7 @@ fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char
         ql.u[0] = 6; // quote_literal_cstr
         ql.p[0] = meas_s.as_ptr().cast_mut().cast();
         ql.u[1] = meas_s.len() as u64;
-        pb_op(PBO_GSETS_PG, &mut ql)?;
+        backend::cte_gsets::gsets::op_gsets(&mut ql)?;
         unsafe { super::cstr_opt(ql.p[0].cast()) }
             .unwrap_or("")
             .to_string()
@@ -509,13 +520,13 @@ fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char
         let mut qr = SiftPbLeafArgs::default();
         qr.u[0] = 5;
         qr.u[1] = base_oid as u64;
-        pb_op(PBO_GSETS_PG, &mut qr)?;
+        backend::cte_gsets::gsets::op_gsets(&mut qr)?;
         let qbase = unsafe { super::cstr_opt(qr.p[0].cast()) }.unwrap_or("");
         let mut ql = SiftPbLeafArgs::default();
         ql.u[0] = 6;
         ql.p[0] = qbase.as_ptr().cast_mut().cast();
         ql.u[1] = qbase.len() as u64;
-        pb_op(PBO_GSETS_PG, &mut ql)?;
+        backend::cte_gsets::gsets::op_gsets(&mut ql)?;
         format!(
             ", base = {}",
             unsafe { super::cstr_opt(ql.p[0].cast()) }.unwrap_or("")
@@ -529,7 +540,7 @@ fn index_advice_rs(base: *mut c_void, spec: *const c_void) -> Result<*mut c_char
     pg_pstrdup(&full)
 }
 
-fn scope_index_advice_rs(
+pub(super) fn scope_index_advice_rs(
     p: *const c_void,
     dim: *mut c_void,
     fact: i16,
@@ -541,7 +552,7 @@ fn scope_index_advice_rs(
     a.p[1] = dim;
     a.i[0] = fact as i64;
     a.i[1] = member as i64;
-    pb_op(PBO_GSETS_PG, &mut a)
+    backend::cte_gsets::gsets::op_gsets(&mut a)
 }
 
 // ============================================================================
@@ -557,21 +568,18 @@ fn asked_walk(n: *mut c_void, asked: &mut i32) -> Result<bool, SiftError> {
         return Ok(false);
     }
     if tag == TAG_SUBLINK {
-        let mi = pb_q_sub(PBQ_MISC_NODE_INFO, n, 22);
-        if mi.u[0] != EXPR_SUBLINK {
+        let mi = query::node_fields::sublink(n);
+        if mi.kind != EXPR_SUBLINK {
             return Ok(true);
         }
-        let or = pb_op1(PBO_GSETS_PG, 8, mi.p[0])?;
+        let or = pb_op1(backend::cte_gsets::gsets::op_gsets, 8, mi.query)?;
         if or.u[0] == 0 {
             return Ok(true);
         }
         *asked += 1;
     }
     if tag == TAG_PARAM {
-        let mut mi = SiftPbLeafArgs::default();
-        mi.p[0] = n;
-        mi.u[0] = 10;
-        if pb_q(PBQ_MISC_NODE_INFO, &mut mi) == PARAM_EXTERN {
+        if query::node_fields::param_kind(n) == PARAM_EXTERN {
             *asked += 1;
         }
     }
@@ -583,14 +591,14 @@ fn same_for_every_row(n: *mut c_void) -> Result<bool, SiftError> {
     if asked_walk(n, &mut asked)? || asked <= 0 {
         return Ok(false);
     }
-    if pg_pred(2, n, ptr::null(), 0)? // contain_vars_of_level(n, 0)
-        || pg_pred(3, n, ptr::null(), 0)? // contain_aggs_of_level(n, 0)
-        || pg_pred(4, n, ptr::null(), 0)?
+    if (pg_leaf::ast_vars_at_level(n,0)? != 0) // contain_vars_of_level(n, 0)
+        || (pg_leaf::ast_aggs_at_level(n,0)? != 0) // contain_aggs_of_level(n, 0)
+        || (pg_leaf::ast_volatile(n)? != 0)
     // contain_volatile_functions(n)
     {
         return Ok(false);
     }
-    let mr = pb_op1(PBO_GSETS_PG, 9, n)?;
+    let mr = pb_op1(backend::cte_gsets::gsets::op_gsets, 9, n)?;
     Ok(mr.u[0] == 0)
 }
 
@@ -598,36 +606,36 @@ fn bounded_column(n: *mut c_void) -> Result<bool, SiftError> {
     if node_tag(n) != TAG_VAR {
         return Ok(false);
     }
-    let et = pb_op1(PBO_EXPR_EXTRACT, 19, n)?;
+    let et = pb_op1(backend::core_ops::expr_extract, 19, n)?;
     if (et.u[0] as u32) != NUMERICOID {
         return Ok(false);
     }
-    let tm = pb_op1(PBO_EXPR_EXTRACT, 20, n)?;
+    let tm = pb_op1(backend::core_ops::expr_extract, 20, n)?;
     Ok(tm.i[0] >= i64::from(VARHDRSZ))
 }
 
 fn bounded_numeric(n: *mut c_void) -> Result<bool, SiftError> {
     let tag = node_tag(n);
     if tag == TAG_FUNCEXPR {
-        let fi = pb_q1(PBQ_OP_FUNC_INFO, n);
+        let fi = query::tail::op_func_info(n);
         return Ok(matches!(
-            fi.u[1],
+            fi.function,
             F_NUMERIC_INT2 | F_NUMERIC_INT4 | F_NUMERIC_INT8
         ));
     }
     if tag == TAG_SUBLINK {
-        let mi = pb_q_sub(PBQ_MISC_NODE_INFO, n, 22);
-        if mi.u[0] == EXPR_SUBLINK {
-            let ql = pb_q1(PBQ_QUERY_LISTS, mi.p[0]);
-            let ti = pb_q1(PBQ_TLE_INFO, list_nth(ql.p[0], 0));
-            return bounded_numeric(ti.p[0]);
+        let mi = query::node_fields::sublink(n);
+        if mi.kind == EXPR_SUBLINK {
+            let ql = query::query_lists(mi.query);
+            let ti = query::tail::tle_info(list_nth(ql.targets, 0));
+            return bounded_numeric(ti.expr);
         }
     }
     if tag == TAG_AGGREF {
-        let ai = pb_q1(PBQ_AGGREF_INFO, n);
-        if ai.u[0] == F_SUM_NUMERIC {
-            let ti = pb_q1(PBQ_TLE_INFO, list_nth(ai.p[0], 0));
-            return bounded_column(ti.p[0]);
+        let ai = query::tail::aggref_info(n);
+        if ai.function == F_SUM_NUMERIC {
+            let ti = query::tail::tle_info(list_nth(ai.args, 0));
+            return bounded_column(ti.expr);
         }
     }
     bounded_column(n)
@@ -638,25 +646,28 @@ fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftErr
         return Ok(n);
     }
     if node_tag(n) == TAG_AGGREF {
-        let ai = pb_q1(PBQ_AGGREF_INFO, n);
-        if ai.u[0] == F_SUM_NUMERIC
-            && ai.u[2] == 0
-            && ai.p[2].is_null()
-            && ai.p[1].is_null()
-            && ai.u[1] == AGGKIND_NORMAL
+        let ai = query::tail::aggref_info(n);
+        if ai.function == F_SUM_NUMERIC
+            && ai.levelsup == 0
+            && ai.distinct.is_null()
+            && ai.order.is_null()
+            && ai.kind == AGGKIND_NORMAL
         {
-            let ti = pb_q1(PBQ_TLE_INFO, list_nth(ai.p[0], 0));
-            let mul = ti.p[0];
+            let ti = query::tail::tle_info(list_nth(ai.args, 0));
+            let mul = ti.expr;
             if node_tag(mul) == TAG_OPEXPR {
-                let _ex = pb_op1(PBO_EXPR_EXTRACT, 12, mul)?;
-                let oi = pb_q1(PBQ_OP_FUNC_INFO, mul);
-                if oi.u[1] == F_NUMERIC_MUL {
-                    let l = list_nth(oi.p[0], 0);
-                    let r = list_nth(oi.p[0], 1);
+                let _ex = pb_op1(backend::core_ops::expr_extract, 12, mul)?;
+                let oi = query::tail::op_func_info(mul);
+                if oi.function == F_NUMERIC_MUL {
+                    let l = list_nth(oi.args, 0);
+                    let r = list_nth(oi.args, 1);
                     if bounded_numeric(l)? && bounded_numeric(r)? {
-                        let col = if same_for_every_row(r)? && pg_pred(2, l, ptr::null(), 0)? {
+                        let col = if same_for_every_row(r)?
+                            && (pg_leaf::ast_vars_at_level(l, 0)? != 0)
+                        {
                             l
-                        } else if same_for_every_row(l)? && pg_pred(2, r, ptr::null(), 0)? {
+                        } else if same_for_every_row(l)? && (pg_leaf::ast_vars_at_level(r, 0)? != 0)
+                        {
                             r
                         } else {
                             ptr::null_mut()
@@ -671,7 +682,7 @@ fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftErr
                             fb.p[2] = col;
                             fb.p[3] = fac;
                             fb.u[1] = u64::from(col == l);
-                            pb_op(PBO_GSETS_PG, &mut fb)?;
+                            backend::cte_gsets::gsets::op_gsets(&mut fb)?;
                             return Ok(fb.p[0]);
                         }
                     }
@@ -683,20 +694,15 @@ fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftErr
 }
 
 pub fn factor_constants_rs(q: *mut c_void) -> Result<bool, SiftError> {
-    let qi = pb_q1(PBQ_QUERY_INFO, q);
-    if qi.u[0] != CMD_SELECT || (qi.u[1] & 1) == 0 {
+    let qi = query::query_info(q);
+    if qi.command != CMD_SELECT || (qi.flags & 1) == 0 {
         return Ok(false);
     }
-    let ql = pb_q1(PBQ_QUERY_LISTS, q);
+    let ql = query::query_lists(q);
     let mut changed = false;
-    let new_tl = factor_mut(ql.p[0], &mut changed)?;
-    let new_hq = factor_mut(ql.p[4], &mut changed)?;
-    let mut sn = SiftPbLeafArgs::default();
-    sn.u[0] = 4; // Query.targetList = p[1], havingQual = p[2]
-    sn.p[0] = q;
-    sn.p[1] = new_tl;
-    sn.p[2] = new_hq;
-    pb_q(super::PBQ_NODE_SET_PTR, &mut sn);
+    let new_tl = factor_mut(ql.targets, &mut changed)?;
+    let new_hq = factor_mut(ql.having, &mut changed)?;
+    query::node_fields::set_targets(q, new_tl, new_hq);
     Ok(changed)
 }
 
@@ -714,13 +720,13 @@ fn other_score_walk(
         return Ok(false);
     }
     if node_tag(n) == TAG_FUNCEXPR {
-        let fi = pb_q1(PBQ_OP_FUNC_INFO, n);
-        if fi.u[1] == score_fn || fi.u[1] == max_score_fn {
+        let fi = query::tail::op_func_info(n);
+        if fi.function == score_fn || fi.function == max_score_fn {
             let mut is = SiftPbLeafArgs::default();
             is.u[0] = 11; // sift_is_score_expr(n, relid, NULL)
             is.p[0] = n;
             is.u[1] = relid as u64;
-            pb_op(PBO_GSETS_PG, &mut is)?;
+            backend::cte_gsets::gsets::op_gsets(&mut is)?;
             return Ok(is.u[0] == 0);
         }
     }
@@ -730,12 +736,12 @@ fn other_score_walk(
 }
 
 pub fn reads_other_score_rs(root: *mut c_void, relid: u32) -> Result<bool, SiftError> {
-    let pi = pb_q_sub(PBQ_MISC_NODE_INFO, root, 23);
-    let pair = pg_list_make2(pi.p[0], pi.p[1])?;
-    other_score_walk(pair, relid, pi.u[0], pi.u[1])
+    let pi = query::node_fields::scores(root);
+    let pair = pg_list_make2(pi.targets, pi.having)?;
+    other_score_walk(pair, relid, pi.score, pi.max_score)
 }
 
-fn source_group_path_rs(
+pub(super) fn source_group_path_rs(
     root: *mut c_void,
     input_rel: *mut c_void,
     output_rel: *mut c_void,
@@ -743,15 +749,15 @@ fn source_group_path_rs(
     extra: *mut c_void,
     group_exprs: *mut c_void,
 ) -> Result<(), SiftError> {
-    let oa = pb_op1(PBO_GSETS_PG, 12, source.cast_mut())?;
+    let oa = pb_op1(backend::cte_gsets::gsets::op_gsets, 12, source.cast_mut())?;
     let rel = oa.p[0];
-    let gf = pb_q0(PBQ_GUC_FLAGS);
-    let max_par = gf.i[0] as i32;
+    let gf = query::guc_flags();
+    let max_par = gf.max_workers as i32;
 
     let res = (|| -> Result<(), SiftError> {
         for attempt in 0..2 {
             let ca = pb_op_run(
-                PBO_GSETS_PG,
+                backend::cte_gsets::gsets::op_gsets,
                 SiftPbLeafArgs::default()
                     .with_u(&[13, u64::from(attempt == 0)])
                     .with_p(&[
@@ -790,7 +796,7 @@ fn source_group_path_rs(
                 add.p[4] = source.cast_mut();
                 add.p[5] = rel;
                 add.u[1] = u64::from(max_par > 0 && const_keys_as_written_rs(ca.p[0])?);
-                pb_op(PBO_GSETS_PG, &mut add)?;
+                backend::cte_gsets::gsets::op_gsets(&mut add)?;
             }
             break;
         }
@@ -800,7 +806,7 @@ fn source_group_path_rs(
     cl.u[0] = 15; // sift_agg_source_close
     cl.p[0] = rel;
     cl.p[1] = source.cast_mut();
-    let _ = pb_op(PBO_GSETS_PG, &mut cl);
+    let _ = backend::cte_gsets::gsets::op_gsets(&mut cl);
     res
 }
 
@@ -822,7 +828,7 @@ fn compile_aggregate_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
         ca.p[6] = ex[6]; // extra
         ca.p[7] = group_exprs;
         ca.u[1] = u64::from(attempt == 0);
-        pb_op(PBO_GSETS_PG, &mut ca)?;
+        backend::cte_gsets::gsets::op_gsets(&mut ca)?;
         if (ca.u[0] & 1) == 0 {
             return Ok(false);
         }
@@ -844,65 +850,39 @@ fn compile_aggregate_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
         wr.p[0] = ca.p[0];
         wr.p[1] = ex[7]; // spec_out
         wr.p[2] = a.p[0]; // scan_tlist_out
-        pb_op(PBO_GSETS_PG, &mut wr)?;
+        backend::cte_gsets::gsets::op_gsets(&mut wr)?;
         return Ok(true);
     }
     Ok(false)
 }
 
-fn text_qual_rs(p: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
-    let mut lim_a = SiftPbLeafArgs::default();
-    lim_a.u[0] = 1; // agg_text_arms
-    let lim = pb_q(PBQ_LIMIT_VAL, &mut lim_a) as i32;
+pub(super) fn text_qual_rs(p: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
+    let lim = query::text_arms() as i32;
     let mut ta = SiftPbLeafArgs::default();
     ta.u[0] = 18; // text_qual(p, ri, lim)
     ta.p[0] = p;
     ta.p[1] = ri;
     ta.i[0] = lim as i64;
-    pb_op(PBO_GSETS_PG, &mut ta)?;
+    backend::cte_gsets::gsets::op_gsets(&mut ta)?;
     Ok(ta.u[0] != 0)
 }
 
-fn compile_text_rs(p: *mut c_void) -> Result<bool, SiftError> {
-    let ta = pb_op1(PBO_GSETS_PG, 19, p)?;
+pub(super) fn compile_text_rs(p: *mut c_void) -> Result<bool, SiftError> {
+    let ta = pb_op1(backend::cte_gsets::gsets::op_gsets, 19, p)?;
     Ok(ta.u[0] != 0)
 }
 
-pub fn dispatch(op: u32, a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match op {
-        PB_CALL_GSET_HAVING_SAFE => {
-            a.u[0] = u64::from(gset_having_safe_rs(a.p[0])?);
-            Ok(())
-        }
-        PB_CALL_GSET_STRIP_ARITH => {
-            a.p[0] = strip_bounded_arith_mut(a.p[1], a.p[0])?;
-            Ok(())
-        }
-        PB_CALL_INDEX_ADVICE => {
-            a.p[0] = index_advice_rs(a.p[0], a.p[1])?.cast();
-            Ok(())
-        }
-        PB_CALL_SCOPE_INDEX_ADVICE => {
-            scope_index_advice_rs(a.p[0], a.p[1], a.i[0] as i16, a.i[1] as i16)
-        }
-        PB_CALL_SCORE_COL => {
-            let sc = pb_op3(PBO_GSETS_PG, 20, a.p[0], a.p[1], a.p[2])?;
-            a.u[0] = sc.u[0];
-            Ok(())
-        }
-        PB_CALL_READS_OTHER_SCORE => set_b(a, reads_other_score_rs(a.p[0], a.u[0] as u32)),
-        PB_CALL_SOURCE_GROUP_PATH => {
-            source_group_path_rs(a.p[0], a.p[1], a.p[2], a.p[3], a.p[4], a.p[5])
-        }
-        PB_CALL_COMPILE_AGGREGATE => {
-            let ok = compile_aggregate_rs(a)?;
-            a.u[0] = u64::from(ok);
-            Ok(())
-        }
-        PB_CALL_TEXT_QUAL => set_b(a, text_qual_rs(a.p[0], a.p[1])),
-        PB_CALL_COMPILE_TEXT => set_b(a, compile_text_rs(a.p[0])),
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("unknown gsets op {op}"),
-        }),
-    }
+pub(super) fn compile_aggregate(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
+    let ok = compile_aggregate_rs(a)?;
+    a.u[0] = u64::from(ok);
+    Ok(())
+}
+
+pub(super) fn export_score_col(
+    p: *mut c_void,
+    e: *mut c_void,
+    o: *mut c_void,
+) -> Result<u64, SiftError> {
+    let sc = pb_op3(backend::cte_gsets::gsets::op_gsets, 20, p, e, o)?;
+    Ok(sc.u[0])
 }

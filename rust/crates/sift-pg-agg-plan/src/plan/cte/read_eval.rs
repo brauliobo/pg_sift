@@ -3,9 +3,10 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use std::collections::BTreeSet;
 
-use sift_abi::pg::BOOLOID;
 use sift_host::SiftError;
 use sift_plan_ir::cte_body_driver::run_grouped_bounds_ok;
 use sift_plan_ir::cte_fold_driver::run_fold_consts;
@@ -24,9 +25,9 @@ use crate::plan::cte::leaf::{
     FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE,
     NK_AGGREF, NK_COALESCE, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL,
     NK_SUBLINK, NK_VAR, PG_AGGKIND_NORMAL, PG_NTEST_IS_NOT_NULL, PG_RTE_CTE, PG_RTE_SUBQUERY,
-    PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR, QTW_IGNORE_JOINALIASES, fd_get, fd_set, leaf,
+    PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR, QTW_IGNORE_JOINALIASES, fd_get, fd_set,
     node_tags, p_bms_add, p_bms_empty, p_bms_free, p_list_free, p_list_make3, p_list_make4,
-    p_list_vec, p_ptrs_to_list, pred, pred_full, void_op,
+    p_list_vec, p_ptrs_to_list, pred, pred_full,
 };
 use crate::plan::cte::left::{run_lateral_fn_after_body_ok_rs, run_rte_subquery_rs};
 use crate::plan::cte::tree::{
@@ -137,7 +138,7 @@ fn expr_has_preagg_raise_rs(
     if node == 0 {
         return Ok(false);
     }
-    void_op(13, &[])?;
+    pg_leaf::ast_check_stack()?;
     if pred(44, node, 0, 0)? != 0 {
         return Ok(false);
     }
@@ -211,12 +212,7 @@ impl CteReadEvalHost for PgCteHost {
         let p = c.0;
         let (_, k, _) = node_tags(p);
         if k == NK_CONST {
-            let ci = leaf(10, &[p, 0]).unwrap_or([1; 8]);
-            return (
-                ci[0] == 0 && ci[1] as u32 == BOOLOID && ci[2] != 0,
-                false,
-                PgPtr::default(),
-            );
+            return (cte_leaf::is_true(p), false, PgPtr::default());
         }
         if k == NK_NULLTEST
             && fd_get(p, FD_NTEST_TYPE) == PG_NTEST_IS_NOT_NULL
@@ -388,7 +384,7 @@ impl CteReadEvalHost for PgCteHost {
 
     fn expr_op_or_func_info(&mut self, n: PgPtr) -> Result<(u32, PgPtr), SiftError> {
         if node_tags(n.0).1 == NK_OP {
-            void_op(8, &[n.0])?;
+            pg_leaf::ast_set_op(n.0 as *mut _)?;
             Ok((fd_get(n.0, FD_OP_FUNCID) as u32, PgPtr(read::op_args(n.0))))
         } else {
             Ok((read::func_id(n.0) as u32, PgPtr(read::func_args(n.0))))
@@ -427,7 +423,7 @@ impl CteReadEvalHost for PgCteHost {
     ) -> Result<(PgPtr, PgPtr, PgPtr, bool), SiftError> {
         let chk = pred(63, f.0, 0, 0)?;
         let tail = pred(80, stack.0, 1, 0)?;
-        void_op(6, &[chk, tail, owner.0, body.0, name.0])?;
+        crate::ile::jsonb::strip_srfs(chk, tail, owner.0, body.0, name.0)?;
         strip_sublinks(chk, true)?;
         let raw_tlist = read::query_target_list(chk);
         let raw_having = fd_get(chk, FD_Q_HAVING);
@@ -453,7 +449,7 @@ impl CteReadEvalHost for PgCteHost {
         pred(150, nq, chk.0, q_sz)?;
         fd_set(nq, FD_Q_JOINTREE, 0)?;
         let r = pred(5, nq, fd_get(rte.0, FD_RTE_FUNCS), 0)? != 0;
-        void_op(5, &[nq])?;
+        pg_leaf::free(nq as *mut _)?;
         Ok(r)
     }
 
@@ -501,7 +497,7 @@ impl CteReadEvalHost for PgCteHost {
         )?;
         let mut r = pred(5, nq, l4, 0)? != 0;
         p_list_free(l4);
-        void_op(5, &[nq])?;
+        pg_leaf::free(nq as *mut _)?;
         if !r {
             let ge = fd_get(rte.0, FD_RTE_GROUPEXPRS);
             if ge != 0 && pred(6, chk.0, ge, 0)? != 0 {

@@ -32,13 +32,13 @@ use crate::abi::consts::MAX_ALLOC_SIZE;
 #[derive(Copy, Clone, Debug)]
 pub struct CRankKeyInit {
     pub att: i16,
-    pub typlen: i16,
     pub sortop: u32,
     pub collation: u32,
-    pub init_kind: u32,
     pub nulls_first: bool,
     pub reverse: bool,
+    pub typlen: i16,
     pub byval: bool,
+    pub init_kind: u32,
     pub ssup: *mut c_void,
 }
 

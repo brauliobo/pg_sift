@@ -5,6 +5,8 @@
 #![allow(unused_imports)]
 
 mod rewrite_ast;
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use core::cell::RefCell;
 
 use sift_abi::pg::BOOLOID;
@@ -71,7 +73,7 @@ use crate::plan::cte::leaf::{
     PG_NTEST_IS_NOT_NULL, PG_NTEST_IS_NULL, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP,
     PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SETOP_UNION, PG_SL_EXISTS,
     PL_FIRST_NORMAL_OID, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES,
-    QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, fd_set, leaf, node_tags, p_bms_add, p_bms_empty,
+    QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, fd_set, node_tags, p_bms_add, p_bms_empty,
     p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_free,
     p_list_len, p_list_make5, p_list_member_ptr, p_list_nth, p_list_nth_int, p_list_nth_oid,
     p_list_vec, p_ptrs_to_list, pg_is_18_plus, pred,
@@ -223,7 +225,7 @@ pub(super) fn rewrite_const(a: u64) -> Result<[u64; 4], SiftError> {
     let ty = read::const_type(a);
     let val = read::const_value(a);
     let is_true = if isnull == 0 && ty as u32 == BOOLOID {
-        leaf(10, &[a, 0])?[2]
+        crate::plan::host::client::read::const_value(a)
     } else {
         0
     };
@@ -234,7 +236,7 @@ pub(super) fn rewrite_operator(a: u64) -> Result<[u64; 4], SiftError> {
     let opno = read::op_no(a) as u32;
     let hj = if p_list_len(args) == 2 {
         let t0 = pred(71, p_list_nth(args, 0), 0, 0)?;
-        u64::from((leaf(12, &[1, u64::from(opno), t0])?[0] & 2) != 0)
+        u64::from((cte_leaf::operator_flags(u64::from(opno), t0)? & 2) != 0)
     } else {
         0
     };
@@ -532,45 +534,52 @@ impl PgAstHost for SeriesHost {
                 } else {
                     0
                 };
-                let f0 = leaf(10, &[a, 0])?[3] != 0;
-                let f1 = leaf(10, &[b, 0])?[3] != 0;
-                let f2 = c2 == 0 || leaf(10, &[c2, 0])?[3] != 0;
+                let f0 = pg_leaf::constant_value(a as *mut _, 0)?.finite != 0;
+                let f1 = pg_leaf::constant_value(b as *mut _, 0)?.finite != 0;
+                let f2 = c2 == 0 || pg_leaf::constant_value(c2 as *mut _, 0)?.finite != 0;
                 let bad = !(f0 && f1 && f2);
                 out[0] = u64::from(bad);
                 if !bad {
-                    let cmp = leaf(11, &[2, a, b, c2])?;
-                    out[1] = cmp[0];
-                    out[2] = cmp[1];
+                    use crate::plan::host::client::read::const_value;
+                    out[1] = if c2 == 0 {
+                        1
+                    } else {
+                        pg_leaf::numeric_compare(const_value(c2), 0, 0)? as u64
+                    };
+                    out[2] = pg_leaf::numeric_compare(const_value(a), const_value(b), 0)? as u64;
                 } else {
                     out[1] = 1;
                 }
             }
             307 => {
                 let c2 = in_u64.first().copied().unwrap_or(0);
-                let r = leaf(11, &[3, a, b, c2, u64::from(c != 0)])?;
-                out[0] = r[0];
-                out[1] = r[1];
-                out[2] = r[2];
+                let r = pg_leaf::evaluate_step(
+                    u64::from(c != 0),
+                    0,
+                    a as *mut _,
+                    b as *mut _,
+                    c2 as *mut _,
+                )?;
+                out[..3].copy_from_slice(&[r.ok, r.comparison, r.node as u64]);
             }
             308 => {
                 let c2 = in_u64.first().copied().unwrap_or(0);
-                let i0 = leaf(10, &[a, 0])?;
-                let i1 = leaf(10, &[b, 0])?;
-                let i2 = leaf(10, &[c2, 0])?;
-                let bad = i0[3] == 0 || i1[3] == 0 || i2[3] == 0;
-                let month = (i2[5] >> 32) as u32;
-                let day = i2[5] as u32;
-                let sc = if !bad { i2[4] as u32 } else { 0 };
+                let i0 = pg_leaf::constant_value(a as *mut _, 0)?;
+                let i1 = pg_leaf::constant_value(b as *mut _, 0)?;
+                let i2 = pg_leaf::constant_value(c2 as *mut _, 0)?;
+                let bad = i0.finite == 0 || i1.finite == 0 || i2.finite == 0;
+                let month = (i2.months_days >> 32) as u32;
+                let day = i2.months_days as u32;
+                let sc = if !bad { i2.date_or_sign as u32 } else { 0 };
                 out[0] = u64::from(bad) | (u64::from(month) << 32);
                 out[1] = u64::from(day) | (u64::from(sc) << 32);
-                out[2] = i2[6];
+                out[2] = i2.time;
             }
             309 => {
                 let c2 = in_u64.first().copied().unwrap_or(0);
-                let r = leaf(11, &[4, a, b, c2, c as u64])?;
-                out[0] = r[0];
-                out[1] = r[1];
-                out[2] = r[2];
+                let r =
+                    pg_leaf::evaluate_step(c as u64, 1, a as *mut _, b as *mut _, c2 as *mut _)?;
+                out[..3].copy_from_slice(&[r.ok, r.comparison, r.node as u64]);
             }
             310 => {
                 out[0] = make_int_const(a as u32, c == 1, b as i64)?;

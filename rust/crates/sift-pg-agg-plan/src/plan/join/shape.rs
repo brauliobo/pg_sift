@@ -1,6 +1,7 @@
 //! Live Rust implementation of join shape analysis (`agg_plan_join_shape.c`),
 //! backed directly by `#![forbid(unsafe_code)]` `sift_planner::{join_shape_plan, join_shape_cost}`.
 
+use crate::plan::host::join as join_host;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -20,9 +21,9 @@ use crate::plan::abi::join::{
 use crate::plan::consts::OID_BOOL;
 use crate::plan::join::pg_leaf::{
     bms_copy, bms_del, bms_from_u32s, bms_is_member, bms_is_subset, bms_members, bms_num_members,
-    bms_overlap, bms_singleton, bms_union, jpg, jpg_in, jpg4, list_append, list_concat_copy,
-    list_len, list_member_ptr, list_nth, p_u64, pc_u64, pg_call_ret, pg_copy_object, pg_cost_gucs,
-    pg_equal, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info, u64_p, u64_pm,
+    bms_overlap, bms_singleton, bms_union, list_append, list_concat_copy, list_len,
+    list_member_ptr, list_nth, p_u64, pc_u64, pg_call_ret, pg_copy_object, pg_cost_gucs, pg_equal,
+    pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info, u64_p, u64_pm,
 };
 
 const ROLE_NONE: i32 = -3;
@@ -93,15 +94,15 @@ pub unsafe extern "C" fn sift_agg_join_add_dim(
 }
 
 pub fn join_make_dims(root: u64, base: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
-    let r1 = jpg4(53, root, 0, 0, &[])?;
+    let r1 = join_host::structs::planner_relids(root)?;
     let sj_list = r1[2];
     let nsj = list_len(sj_list)?;
     let mut sjs = Vec::with_capacity(nsj);
     for i in 0..nsj {
         let sj = list_nth(sj_list, i)?;
-        let s0 = jpg4(65, sj, 0, 0, &[])?;
-        let s1 = jpg4(66, sj, 0, 0, &[])?;
-        let cb_r = jpg4(66, sj, 1, 0, &[])?[3];
+        let s0 = join_host::structs::tail::special_join(sj)?;
+        let s1 = join_host::structs::tail::join_sides(sj, 0)?;
+        let cb_r = join_host::structs::tail::join_sides(sj, 1)?[3];
         sjs.push(SpecialJoinDesc {
             jointype: s0[0] as i32,
             ojrelid: s0[1] as u32,
@@ -117,10 +118,10 @@ pub fn join_make_dims(root: u64, base: u64, sh: &mut CSiftAggJoinShape) -> Resul
     let base_ids = bms_members(base)?;
     let mut rels = Vec::with_capacity(base_ids.len());
     for &r in &base_ids {
-        let rel = jpg4(57, root, u64::from(r), 0, &[])?[0];
-        let is_func = rel != 0 && ((jpg4(58, rel, 0, 0, &[])?[0] >> 8) & 0xff) == 3;
+        let rel = join_host::structs::planner_relation(root, u64::from(r))?[0];
+        let is_func = rel != 0 && ((join_host::structs::relation(rel)?[0] >> 8) & 0xff) == 3;
         let lat_bms = if rel != 0 {
-            jpg4(61, rel, 0, 0, &[])?[1]
+            join_host::structs::relation_subquery(rel)?[1]
         } else {
             0
         };
@@ -128,8 +129,8 @@ pub fn join_make_dims(root: u64, base: u64, sh: &mut CSiftAggJoinShape) -> Resul
         if rel != 0 {
             for &m in &base_ids {
                 if m != r {
-                    let other = jpg4(57, root, u64::from(m), 0, &[])?[0];
-                    if other != 0 && jpg_in(20, root, rel, 2, &[other])? != 0 {
+                    let other = join_host::structs::planner_relation(root, u64::from(m))?[0];
+                    if other != 0 && join_host::base_relation(root, rel, 2, &[other])?[0] != 0 {
                         jt.push(m);
                     }
                 }
@@ -142,11 +143,11 @@ pub fn join_make_dims(root: u64, base: u64, sh: &mut CSiftAggJoinShape) -> Resul
             joined_to: RelSet::from_slice(&jt),
         });
     }
-    let fact_relid = (jpg4(58, u64_pm(sh.fact), 0, 0, &[])?[0] >> 32) as u32;
+    let fact_relid = (join_host::structs::relation(u64_pm(sh.fact))?[0] >> 32) as u32;
     let elem_relid = if sh.elem.is_null() {
         0
     } else {
-        (jpg4(58, u64_pm(sh.elem), 0, 0, &[])?[0] >> 32) as u32
+        (join_host::structs::relation(u64_pm(sh.elem))?[0] >> 32) as u32
     };
     let inp = MakeDimsInput {
         fact_relid,
@@ -167,23 +168,23 @@ pub fn join_make_dims(root: u64, base: u64, sh: &mut CSiftAggJoinShape) -> Resul
         let dim_ids = st.pre_rels.as_slice();
         let dim = bms_from_u32s(dim_ids)?;
         let sj = list_nth(sj_list, st.sj_idx as usize)?;
-        let s0 = jpg4(65, sj, 0, 0, &[])?;
+        let s0 = join_host::structs::tail::special_join(sj)?;
         let outer = if dim_ids.len() == 1 {
-            jpg4(57, root, u64::from(dim_ids[0]), 0, &[])?[0]
+            join_host::structs::planner_relation(root, u64::from(dim_ids[0]))?[0]
         } else {
-            jpg(20, root, dim, 1)?
+            join_host::base_relation(root, dim, 1, &[])?[0]
         };
         if outer == 0 {
             return Ok(false);
         }
         let mr = bms_members(s0[3])?;
-        let inner = jpg4(57, root, u64::from(mr[0]), 0, &[])?[0];
-        let inner_relids = jpg4(58, inner, 0, 0, &[])?[1];
-        let jids = jpg(5, bms_union(dim, inner_relids)?, s0[1], 0)?;
-        if jpg(20, root, jids, 1)? != 0 {
+        let inner = join_host::structs::planner_relation(root, u64::from(mr[0]))?[0];
+        let inner_relids = join_host::structs::relation(inner)?[1];
+        let jids = join_host::change_bitmap(bms_union(dim, inner_relids)?, s0[1], 0)?[0];
+        if join_host::base_relation(root, jids, 1, &[])?[0] != 0 {
             continue;
         }
-        jpg_in(505, root, outer, 4, &[inner, sj, jids])?;
+        join_host::complex::tail::cost(root, outer, 4, &[inner, sj, jids])?[0];
     }
     sh.nd = res.dims.len() as c_int;
     sh.elem_left = res.elem_left;
@@ -202,14 +203,14 @@ pub fn join_make_dims(root: u64, base: u64, sh: &mut CSiftAggJoinShape) -> Resul
 }
 
 pub fn join_one_dim(root: u64, rels: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
-    let sj_list = jpg4(53, root, 0, 0, &[])?[2];
+    let sj_list = join_host::structs::planner_relids(root)?[2];
     if !sh.elem.is_null() || sj_list == 0 {
         return Ok(false);
     }
-    let frelid = (jpg4(58, u64_pm(sh.fact), 0, 0, &[])?[0] >> 32) as u32;
+    let frelid = (join_host::structs::relation(u64_pm(sh.fact))?[0] >> 32) as u32;
     let nsj = list_len(sj_list)?;
     for i in 0..nsj {
-        let s0 = jpg4(65, list_nth(sj_list, i)?, 0, 0, &[])?;
+        let s0 = join_host::structs::tail::special_join(list_nth(sj_list, i)?)?;
         if bms_is_member(s0[2], frelid)? || bms_is_member(s0[3], frelid)? {
             return Ok(false);
         }
@@ -225,7 +226,7 @@ fn fill_probe_atts(
     rels: Option<&mut [*mut c_void; SIFT_STAR_MAX_DIMS]>,
 ) -> Result<(), SiftError> {
     let nd = sh.nd.max(0) as usize;
-    let frelid = (jpg4(58, u64_pm(sh.fact), 0, 0, &[])?[0] >> 32) as u32;
+    let frelid = (join_host::structs::relation(u64_pm(sh.fact))?[0] >> 32) as u32;
     let mut modes = [0u32; SIFT_STAR_MAX_DIMS];
     let mut nkeys = [0i32; SIFT_STAR_MAX_DIMS];
     let mut fl = [0u8; SIFT_STAR_MAX_DIMS];
@@ -284,8 +285,7 @@ pub fn join_guessed_keys(
     let mut atts = [0i16; SIFT_STAR_MAX_DIMS];
     let mut rels = [ptr::null_mut(); SIFT_STAR_MAX_DIMS];
     fill_probe_atts(sh, true, &mut atts, Some(&mut rels))?;
-    let bits = jpg_in(
-        132,
+    let bits = join_host::ext::join_rules(
         root,
         u64_pm(sh.fact),
         0,
@@ -295,7 +295,7 @@ pub fn join_guessed_keys(
             sh.nd as u64,
             input_rows.to_bits(),
         ],
-    )?;
+    )?[0];
     Ok(f64::from_bits(bits))
 }
 
@@ -327,7 +327,7 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     let erelid = if sh.elem.is_null() {
         0
     } else {
-        (jpg4(58, u64_pm(sh.elem), 0, 0, &[])?[0] >> 32) as u32
+        (join_host::structs::relation(u64_pm(sh.elem))?[0] >> 32) as u32
     };
     for d in 0..sh.nd.max(0) as usize {
         let jd = &sh.dim[d];
@@ -338,17 +338,17 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
         for k in 0..jd.nkeys.max(0) as usize {
             let mut pr = u64_p(jd.probe[k]);
             if pg_node_tag(pr)? == 16 {
-                let cx = jpg4(36, pr, 0, 0, &[])?;
+                let cx = join_host::structs::case_expr(pr)?;
                 if list_len(cx[0])? == 1
                     && cx[1] == 0
                     && pg_node_tag(cx[2])? == 2
-                    && (jpg4(32, cx[2], 0, 0, &[])?[0] >> 32) != 0
+                    && (join_host::structs::constant(cx[2])?[0] >> 32) != 0
                 {
-                    pr = jpg4(37, list_nth(cx[0], 0)?, 0, 0, &[])?[1];
+                    pr = join_host::structs::case_when(list_nth(cx[0], 0)?, 0)?[1];
                 }
             }
             keyed |= !jd.null_safe[k]
-                && jpg(121, pr, 0, 1)? == 0
+                && join_host::ext::node_errors(pr, 0, 1)?[0] == 0
                 && bms_is_member(pg_pull_varnos(0, pr)?, erelid)?;
         }
         if !keyed || !jd.on.is_null() {
@@ -358,7 +358,7 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     let nr = list_len(u64_pm(sh.resid))?;
     for i in 0..nr {
         let ri = list_nth(u64_pm(sh.resid), i)?;
-        let cr = jpg4(48, ri, 0, 0, &[])?[2];
+        let cr = join_host::structs::restriction(ri, 0)?[2];
         if bms_overlap(cr, en)? {
             return Ok(false);
         }
@@ -374,12 +374,14 @@ pub fn join_dim_lookup_cost(
 ) -> Result<(f64, f64), SiftError> {
     let jd = &sh.dim[d];
     let gucs = pg_cost_gucs()?;
-    let startup = f64::from_bits(jpg_in(132, root, u64_pm(jd.path), 3, &[u64_pm(sh.fact)])?);
-    let fact_rows = f64::from_bits(jpg4(59, u64_pm(sh.fact), 0, 0, &[])?[0]);
-    let in_rows = f64::from_bits(jpg4(59, input_rel, 0, 0, &[])?[0]);
-    let path_rows = f64::from_bits(jpg4(67, u64_pm(jd.path), 0, 0, &[])?[0]);
+    let startup = f64::from_bits(
+        join_host::ext::join_rules(root, u64_pm(jd.path), 3, &[u64_pm(sh.fact)])?[0],
+    );
+    let fact_rows = f64::from_bits(join_host::structs::relation_size(u64_pm(sh.fact))?[0]);
+    let in_rows = f64::from_bits(join_host::structs::relation_size(input_rel)?[0]);
+    let path_rows = f64::from_bits(join_host::structs::tail::path_costs(u64_pm(jd.path))?[0]);
     let elem_tuples = if !sh.elem.is_null() {
-        f64::from_bits(jpg4(59, u64_pm(sh.elem), 0, 0, &[])?[1])
+        f64::from_bits(join_host::structs::relation_size(u64_pm(sh.elem))?[1])
     } else {
         1.0
     };
@@ -391,7 +393,7 @@ pub fn join_dim_lookup_cost(
         for i in 0..shape_nmain(sh) {
             let di = &sh.dim[i];
             let is_in = di.mode == SAGG_J_INNER_EQUI && !di.lateral;
-            let pr = f64::from_bits(jpg4(67, u64_pm(di.path), 0, 0, &[])?[0]);
+            let pr = f64::from_bits(join_host::structs::tail::path_costs(u64_pm(di.path))?[0]);
             most *= pr.max(1.0);
             if is_in {
                 conds = list_concat_copy(conds, u64_pm(di.on))?;
@@ -403,12 +405,13 @@ pub fn join_dim_lookup_cost(
         } else if !sh.elem_resid.is_null() {
             conds = list_concat_copy(conds, u64_pm(sh.elem_resid))?;
         }
-        sel = f64::from_bits(jpg(24, root, conds, 0)?);
+        sel = f64::from_bits(join_host::estimate(root, conds, 0, &[])?[0]);
     }
     let (mut on_pt, mut resid_pt) = (0.0f64, 0.0f64);
     if !jd.on.is_null() || !sh.resid.is_null() || !sh.splits.is_null() {
-        on_pt = f64::from_bits(jpg4(505, root, u64_pm(jd.on), 0, &[0])?[1]);
-        resid_pt = f64::from_bits(jpg4(505, root, u64_pm(sh.resid), 0, &[0])?[1]);
+        on_pt = f64::from_bits(join_host::complex::tail::cost(root, u64_pm(jd.on), 0, &[0])?[1]);
+        resid_pt =
+            f64::from_bits(join_host::complex::tail::cost(root, u64_pm(sh.resid), 0, &[0])?[1]);
     }
     let total = dim_lookup_cost(
         jd.mode,
@@ -455,12 +458,12 @@ fn dim_load_at(
     rows: bool,
     cpu_op: f64,
 ) -> Result<f64, SiftError> {
-    let fact_rows = f64::from_bits(jpg4(59, u64_pm(sh.fact), 0, 0, &[])?[0]);
-    let p1 = jpg4(67, path, 0, 0, &[])?;
+    let fact_rows = f64::from_bits(join_host::structs::relation_size(u64_pm(sh.fact))?[0]);
+    let p1 = join_host::structs::tail::path_costs(path)?;
     let read_cost = if rows {
         f64::from_bits(p1[2])
     } else {
-        f64::from_bits(jpg_in(132, root, path, 4, &[u64_pm(sh.fact)])?)
+        f64::from_bits(join_host::ext::join_rules(root, path, 4, &[u64_pm(sh.fact)])?[0])
     };
     Ok(dim_load_cost(
         d.mode,
@@ -482,7 +485,8 @@ pub fn join_chain_dims(root: u64, sh: &mut CSiftAggJoinShape, rows: bool) -> Res
         if has_raising {
             break;
         }
-        has_raising = jpg(156, root, u64_pm(sh.dim[r].rels), 0)? != 0;
+        has_raising =
+            join_host::ext::tail::dimension_quals(root, u64_pm(sh.dim[r].rels), 0, &[])?[0] != 0;
     }
     let mut progress = true;
     while progress {
@@ -497,9 +501,10 @@ pub fn join_chain_dims(root: u64, sh: &mut CSiftAggJoinShape, rows: bool) -> Res
             let mut unp = false;
             if d.nkeys == 0 && bms_num_members(u64_pm(d.rels))? == 1 {
                 let id = bms_members(u64_pm(d.rels))?[0];
-                let r = jpg4(57, root, u64::from(id), 0, &[])?[0];
-                unp = jpg_in(20, root, r, 2, &[u64_pm(sh.fact)])? != 0
-                    || (!sh.elem.is_null() && jpg_in(20, root, r, 2, &[u64_pm(sh.elem)])? != 0);
+                let r = join_host::structs::planner_relation(root, u64::from(id))?[0];
+                unp = join_host::base_relation(root, r, 2, &[u64_pm(sh.fact)])?[0] != 0
+                    || (!sh.elem.is_null()
+                        && join_host::base_relation(root, r, 2, &[u64_pm(sh.elem)])?[0] != 0);
             }
             fl[i] = u8::from(d.lateral)
                 | (u8::from(!d.on.is_null()) << 1)
@@ -548,9 +553,14 @@ pub fn join_chain_dims(root: u64, sh: &mut CSiftAggJoinShape, rows: bool) -> Res
                 if !ok {
                     continue;
                 }
-                let rel = jpg(20, root, bms_union(u64_pm(de.rels), u64_pm(dd.rels))?, 1)?;
+                let rel = join_host::base_relation(
+                    root,
+                    bms_union(u64_pm(de.rels), u64_pm(dd.rels))?,
+                    1,
+                    &[],
+                )?[0];
                 if rel == 0
-                    || jpg4(61, rel, 0, 0, &[])?[1] != 0
+                    || join_host::structs::relation_subquery(rel)?[1] != 0
                     || !join_dim_rel_readable(root, rel)?
                 {
                     continue;
@@ -558,31 +568,37 @@ pub fn join_chain_dims(root: u64, sh: &mut CSiftAggJoinShape, rows: bool) -> Res
                 let pe = if !de.path.is_null() {
                     u64_pm(de.path)
                 } else {
-                    jpg4(60, u64_pm(de.rel), 0, 0, &[])?[2]
+                    join_host::structs::relation_paths(u64_pm(de.rel))?[2]
                 };
                 let pd = if !dd.path.is_null() {
                     u64_pm(dd.path)
                 } else {
-                    jpg4(60, u64_pm(dd.rel), 0, 0, &[])?[2]
+                    join_host::structs::relation_paths(u64_pm(dd.rel))?[2]
                 };
-                let rel_pl = jpg4(60, rel, 0, 0, &[])?[0];
+                let rel_pl = join_host::structs::relation_paths(rel)?[0];
                 let npl = list_len(rel_pl)?;
                 let mut pgp = Vec::with_capacity(npl);
                 for i in 0..npl {
                     let p = list_nth(rel_pl, i)?;
-                    if jpg4(504, p, 0, 3, &[])?[3] == 0 {
+                    if join_host::complex::tail::range_table(p, 0, 3, &[])?[3] == 0 {
                         pgp.push(dim_load_at(root, sh, dd, p, rows, cpu_op)?);
                     }
                 }
                 let is_semi_pure = de.mode == SAGG_J_SEMI_EQUI && (fl[e] & 3) == 0 && de.nkeys > 0;
-                let cands = jpg_in(133, root, rel, 0, &[pe, pd, u64::from(!is_semi_pure)])?;
+                let cands = join_host::ext::dimension_paths(
+                    root,
+                    rel,
+                    0,
+                    &[pe, pd, u64::from(!is_semi_pure)],
+                )?[0];
                 let nc = list_len(cands)?;
                 let mut cp = Vec::with_capacity(nc);
                 let mut cn = Vec::with_capacity(nc);
                 for i in 0..nc {
                     let p = list_nth(cands, i)?;
                     cp.push(dim_load_at(root, sh, dd, p, rows, cpu_op)?);
-                    let is_nest = (jpg4(504, p, 0, 3, &[])?[0] & 0xff) == 2;
+                    let is_nest =
+                        (join_host::complex::tail::range_table(p, 0, 3, &[])?[0] & 0xff) == 2;
                     cn.push(is_nest && !list_member_ptr(rel_pl, p)?);
                 }
                 let base_cost = dim_load_at(root, sh, de, pe, rows, cpu_op)?
@@ -598,10 +614,10 @@ pub fn join_chain_dims(root: u64, sh: &mut CSiftAggJoinShape, rows: bool) -> Res
                     sh.dim[d].key_relid = 0;
                 }
                 let chosen = list_nth(cands, pick as usize)?;
-                let parent = jpg4(504, chosen, 0, 3, &[])?[2];
+                let parent = join_host::complex::tail::range_table(chosen, 0, 3, &[])?[2];
                 sh.dim[d].path = p_u64(chosen);
                 sh.dim[d].rel = p_u64(parent);
-                sh.dim[d].rels = p_u64(jpg4(58, parent, 0, 0, &[])?[1]);
+                sh.dim[d].rels = p_u64(join_host::structs::relation(parent)?[1]);
                 joined[e] = true;
                 progress = true;
                 break 'outer;
@@ -623,9 +639,10 @@ pub fn join_elem_keys_late(root: u64, sh: &mut CSiftAggJoinShape) -> Result<(), 
     if sh.elem.is_null() || sh.semi {
         return Ok(());
     }
-    let erelid = (jpg4(58, u64_pm(sh.elem), 0, 0, &[])?[0] >> 32) as u32;
+    let erelid = (join_host::structs::relation(u64_pm(sh.elem))?[0] >> 32) as u32;
     let elem = bms_singleton(erelid)?;
-    let elem_raises = jpg_in(156, root, u64_pm(sh.elem), 5, &[elem])? != 0;
+    let elem_raises =
+        join_host::ext::tail::dimension_quals(root, u64_pm(sh.elem), 5, &[elem])?[0] != 0;
     let nd = sh.nd.max(0) as usize;
     for i in 0..nd {
         let mut non_elem = false;
@@ -638,7 +655,7 @@ pub fn join_elem_keys_late(root: u64, sh: &mut CSiftAggJoinShape) -> Result<(), 
             let nl = list_len(lst)?;
             for j in 0..nl {
                 let ri = list_nth(lst, j)?;
-                let cl = jpg4(48, ri, 0, 0, &[])?[0];
+                let cl = join_host::structs::restriction(ri, 0)?[0];
                 let vn = pg_pull_varnos(root, cl)?;
                 non_elem |= bms_overlap(vn, drels)? && !bms_overlap(vn, elem)?;
             }
@@ -672,8 +689,7 @@ pub fn join_elem_keys_late(root: u64, sh: &mut CSiftAggJoinShape) -> Result<(), 
                 };
                 let rhs = pg_copy_object(rhs_src)?;
                 let tag_mode = if sh.dim[i].null_safe[k] { 2u64 } else { 0u64 };
-                let mut e = jpg_in(
-                    502,
+                let mut e = join_host::complex::build_expr(
                     u64::from(sh.dim[i].kopno[k]),
                     pr,
                     0,
@@ -684,12 +700,12 @@ pub fn join_elem_keys_late(root: u64, sh: &mut CSiftAggJoinShape) -> Result<(), 
                         tag_mode,
                         0,
                     ],
-                )?;
-                jpg(105, e, 0, 0)?;
+                )?[0];
+                join_host::prepare_expression(e, 0, 0)?[0];
                 if sh.dim[i].null_safe[k] {
-                    e = jpg(16, e, 0, 1)?;
+                    e = join_host::make_boolean(e, 0, 1, &[])?[0];
                 }
-                let ri = jpg(16, root, e, 3)?;
+                let ri = join_host::make_boolean(root, e, 3, &[])?[0];
                 sh.resid = p_u64(list_append(u64_pm(sh.resid), ri)?);
                 sh.elem_resid = p_u64(list_append(u64_pm(sh.elem_resid), ri)?);
                 continue;
@@ -709,35 +725,35 @@ pub fn join_elem_keys_late(root: u64, sh: &mut CSiftAggJoinShape) -> Result<(), 
 }
 
 pub fn join_demotes_lateral_fact(root: u64, base: u64, fact: u64) -> Result<bool, SiftError> {
-    if (jpg4(52, root, 0, 0, &[])?[3] & 1) == 0 {
+    if (join_host::structs::planner(root)?[3] & 1) == 0 {
         return Ok(false);
     }
-    let fact_tuples = f64::from_bits(jpg4(59, fact, 0, 0, &[])?[1]);
+    let fact_tuples = f64::from_bits(join_host::structs::relation_size(fact)?[1]);
     let ids = bms_members(base)?;
     for &o in &ids {
-        let other = jpg4(57, root, u64::from(o), 0, &[])?[0];
+        let other = join_host::structs::planner_relation(root, u64::from(o))?[0];
         if other == 0 || other == fact {
             continue;
         }
-        let otup = f64::from_bits(jpg4(59, other, 0, 0, &[])?[1]);
+        let otup = f64::from_bits(join_host::structs::relation_size(other)?[1]);
         if otup <= fact_tuples * 4.0 {
             continue;
         }
-        let orelid = jpg4(58, other, 0, 0, &[])?[0] >> 32;
-        let rte0 = jpg4(504, root, orelid, 0, &[0])?;
-        if (rte0[0] & 0xff) != 0 || jpg(130, rte0[1], 0, 3)? == 0 {
+        let orelid = join_host::structs::relation(other)?[0] >> 32;
+        let rte0 = join_host::complex::tail::range_table(root, orelid, 0, &[0])?;
+        if (rte0[0] & 0xff) != 0 || join_host::ext::relation_checks(rte0[1], 0, 3, &[])?[0] == 0 {
             continue;
         }
         for &r in &ids {
-            let elem = jpg4(57, root, u64::from(r), 0, &[])?[0];
+            let elem = join_host::structs::planner_relation(root, u64::from(r))?[0];
             if elem == 0 || elem == other {
                 continue;
             }
             // SAFETY: zero-initialized `CSiftAggElemRte` is valid.
             let mut dummy: CSiftAggElemRte = unsafe { core::mem::zeroed() };
             let mut fn_ptr: u64 = 0;
-            if jpg_in(136, root, other, 0, &[elem, u64_pm(&mut dummy)])? != 0
-                || jpg_in(136, root, other, 1, &[elem, u64_pm(&mut fn_ptr)])? != 0
+            if join_host::ext::unnest(root, other, 0, &[elem, u64_pm(&mut dummy)])?[0] != 0
+                || join_host::ext::unnest(root, other, 1, &[elem, u64_pm(&mut fn_ptr)])?[0] != 0
             {
                 return Ok(true);
             }

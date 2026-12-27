@@ -87,7 +87,7 @@ ap_member_vatt_cb(void *arg, const Expr *e, Oid *typid)
 {
 	uint64_t	o[8] = {0};
 
-	ap_pl_cte_cb(83, (const uint64_t[]) {SIFT_U64(arg), SIFT_U64(e)}, 2, o);
+	ap_pl_cte_cb(83, (const uint64_t[]) {SIFT_U64_PTR(arg), SIFT_U64_PTR(e)}, 2, o);
 	if ((int32_t) o[0] != InvalidAttrNumber)
 		*typid = (Oid) o[1];
 	return (int) (int32_t) o[0];
@@ -98,7 +98,7 @@ ap_probe_once_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumber a, Variabl
 {
 	uint64_t	o[8] = {0};
 
-	return ap_pl_cte_cb(84, (const uint64_t[]) {SIFT_U64(r), SIFT_U64(e), (uint64_t) (int64_t) a, SIFT_U64(v)}, 4, o) != 0;
+	return ap_pl_cte_cb(84, (const uint64_t[]) {SIFT_U64_PTR(r), SIFT_U64_PTR(e), (uint64_t) (int64_t) a, SIFT_U64_PTR(v)}, 4, o) != 0;
 }
 
 static bool
@@ -106,7 +106,7 @@ ap_resolve_datum_col_c(void *c, const Expr *e, bool n, SiftAggCol *o)
 {
 	uint64_t	out[8] = {0};
 
-	return ap_pl_cte_cb(88, (const uint64_t[]) {SIFT_U64(c), SIFT_U64(e), n, SIFT_U64(o)}, 4, out) != 0;
+	return ap_pl_cte_cb(88, (const uint64_t[]) {SIFT_U64_PTR(c), SIFT_U64_PTR(e), n, SIFT_U64_PTR(o)}, 4, out) != 0;
 }
 
 /* op 300: Irreducible Unnest & AggPlan leaves (rest handled in Rust ap_host_d) */
@@ -157,14 +157,6 @@ ap_d_pl_cte_pred(SiftApArgs *a)
 		case 153: return ((ApAdaptiveCx *) p1)->runs_agg((const PlannedStmt *) p2);
 		case 154: return ((get_relation_stats_hook_type) p1)((PlannerInfo *) p2, (RangeTblEntry *) p3, (AttrNumber) a->i[0], (VariableStatData *) p4);
 		case 159: return (uint64) (uint32) (((AggPlan *) p1)->sch.leaves != NULL ? ((AggPlan *) p1)->sch.leaves->cols[((AggPlan *) p1)->sch.att_first[a->i[0]]].scale : ((AggPlan *) p1)->sch.atts[a->i[0] - 1].scale);
-		case 165:
-			{
-				SiftAggElemRte ex;
-				bool		ok = sift_agg_unnest_rte_function((const RangeTblFunction *) p1, (const Expr *) p2, &ex);
-
-				a->u[1] = ex.fn == SAGG_E_EACH || ex.fn == SAGG_E_EACH_TEXT;
-				return ok;
-			}
 		default: return 0;
 	}
 }

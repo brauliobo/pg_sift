@@ -1,6 +1,7 @@
 //! Live Rust implementation of `agg/join/lookup.c`, `agg/join/found.c`, and
 //! residual/lookup/found portions of `agg_plan_join_host.c`.
 
+use crate::plan::host::join as join_host;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -24,8 +25,8 @@ use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
 use crate::plan::bridge::pg_common::host_alloc_in;
 use crate::plan::consts::OID_BOOL;
 use crate::plan::join::pg_leaf::{
-    CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, jpg, jpg_in,
-    jpg4, list_len, list_nth, p_u64, pc_u64, pg_call, pg_call_ret, u64_p, u64_pm,
+    CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, list_len,
+    list_nth, p_u64, pc_u64, pg_call, pg_call_ret, u64_p, u64_pm,
 };
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -265,7 +266,7 @@ pub unsafe extern "C" fn sift_agg_found_apply(
 // ---- Residual qual filter (formerly agg_plan_join_host.c) ----
 
 fn columns_of(quals: u64) -> Result<u64, SiftError> {
-    let vars = jpg(501, quals, 1, 0)?;
+    let vars = join_host::complex::ast(quals, 1, 0, &[])?[0];
     let mut cols = 0u64;
     for a in bms_members(vars)? {
         cols = bms_add(cols, a as i32 + FIRST_LOW_INVALID_ATTNO - 1)?;
@@ -275,7 +276,7 @@ fn columns_of(quals: u64) -> Result<u64, SiftError> {
 
 fn prepare_resid_qual(estate: u64, quals: u64) -> Result<ResidQual, SiftError> {
     Ok(ResidQual {
-        qual: jpg(100, quals, estate, 4)?,
+        qual: join_host::execute_node(quals, estate, 4, &[])?[0],
         used: columns_of(quals)?,
     })
 }
@@ -295,15 +296,15 @@ pub extern "C" fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> 
         if !any {
             return Ok(ptr::null_mut());
         }
-        let r_ptr = jpg(103, u64_pm(cx), size_of::<CSiftAggResid>() as u64, 5)?;
+        let r_ptr = join_host::memory(u64_pm(cx), size_of::<CSiftAggResid>() as u64, 5, &[])?[0];
         // SAFETY: `r_ptr` is newly zero-allocated `CSiftAggResid`.
         let r = unsafe { &mut *p_u64::<CSiftAggResid>(r_ptr) };
         r.ncols = ext.nrcol;
         r.col = ext.rcol.as_ptr();
-        let old = jpg(103, u64_pm(cx), 0, 2)?;
-        r.estate = jpg(101, 0, 0, 0)?;
-        let qcx = jpg4(86, r.estate, 0, 0, &[])?[0];
-        jpg(103, qcx, 0, 2)?;
+        let old = join_host::memory(u64_pm(cx), 0, 2, &[])?[0];
+        r.estate = join_host::executor_state(0, 0, 0)?[0];
+        let qcx = join_host::structs::tail::executor(r.estate, 0)?[0];
+        join_host::memory(qcx, 0, 2, &[])?[0];
         r.quals[0] = u64_pm(ext.resid);
         for d in 0..ndims {
             r.quals[1 + d] = u64_pm(ext.on[d]);
@@ -313,22 +314,22 @@ pub extern "C" fn sift_agg_resid_new(cx: *mut c_void, x: *const CSiftAggExt) -> 
                 r.all[i] = prepare_resid_qual(r.estate, r.quals[i])?;
             }
         }
-        r.econtext = jpg(101, r.estate, 0, 1)?;
-        let desc = jpg(102, r.ncols as u64, 0, 3)?;
+        r.econtext = join_host::executor_state(r.estate, 0, 1)?[0];
+        let desc = join_host::slot(r.ncols as u64, 0, 3)?[0];
         for i in 0..r.ncols.max(0) as usize {
             // SAFETY: `i < r.ncols`.
             let typid = unsafe { (*r.col.add(i)).typid };
-            jpg_in(107, desc, (i + 1) as u64, 4, &[u64::from(typid)])?;
+            join_host::finish_slot(desc, (i + 1) as u64, 4, &[u64::from(typid)])?[0];
         }
-        jpg(107, desc, 0, 5)?;
-        r.slot = jpg(102, desc, 0, 0)?;
-        let sl = jpg4(506, r.slot, 0, 3, &[])?;
+        join_host::finish_slot(desc, 0, 5, &[])?[0];
+        r.slot = join_host::slot(desc, 0, 0)?[0];
+        let sl = join_host::complex::tail::execute(r.slot, 0, 3, &[])?;
         if r.ncols > 0 && sl[1] != 0 {
             // SAFETY: `tts_isnull` holds `r.ncols` booleans.
             unsafe { ptr::write_bytes(p_u64::<bool>(sl[1]), 1, r.ncols as usize) };
         }
-        jpg(106, r.econtext, r.slot, 3)?;
-        jpg(103, old, 0, 2)?;
+        join_host::finish_node(r.econtext, r.slot, 3, &[])?[0];
+        join_host::memory(old, 0, 2, &[])?[0];
         Ok(r as *mut CSiftAggResid)
     })
 }
@@ -340,8 +341,8 @@ pub extern "C" fn sift_agg_resid_free(r: *mut CSiftAggResid) {
         }
         // SAFETY: `r` is a valid `CSiftAggResid*`.
         let res = unsafe { &*r };
-        jpg(107, res.slot, 0, 0)?;
-        jpg(106, res.estate, 0, 1)?;
+        join_host::finish_slot(res.slot, 0, 0, &[])?[0];
+        join_host::finish_node(res.estate, 0, 1, &[])?[0];
         Ok(())
     });
 }
@@ -354,8 +355,8 @@ fn run_resid_filter(
 ) -> Result<(), SiftError> {
     let used_cols = bms_members(q.used)?;
     let nwords = usize::from(bs.n_raw).div_ceil(64);
-    let per_tuple = jpg(101, r.econtext, 0, 2)?;
-    let sl = jpg4(506, r.slot, 0, 3, &[])?;
+    let per_tuple = join_host::executor_state(r.econtext, 0, 2)?[0];
+    let sl = join_host::complex::tail::execute(r.slot, 0, 3, &[])?;
     let vals = p_u64::<usize>(sl[0]);
     let nulls = p_u64::<bool>(sl[1]);
     for w in 0..nwords {
@@ -364,9 +365,9 @@ fn run_resid_filter(
             let tz = bits.trailing_zeros();
             let row = (w as u32) * 64 + tz;
             bits &= bits - 1;
-            jpg(106, r.econtext, 0, 2)?;
-            let old = jpg(103, per_tuple, 0, 2)?;
-            jpg(107, r.slot, 0, 1)?;
+            join_host::finish_node(r.econtext, 0, 2, &[])?[0];
+            let old = join_host::memory(per_tuple, 0, 2, &[])?[0];
+            join_host::finish_slot(r.slot, 0, 1, &[])?[0];
             for &ci in &used_cols {
                 let idx = ci as usize;
                 // SAFETY: `idx` is a valid column index from `q.used`.
@@ -374,8 +375,7 @@ fn run_resid_filter(
                     let c = &*r.col.add(idx);
                     (*cols.add(idx), c.typid, c.scale)
                 };
-                let d = jpg4(
-                    507,
+                let d = join_host::complex::tail::lookup(
                     u64_p(vptr),
                     u64::from(row),
                     5,
@@ -387,9 +387,9 @@ fn run_resid_filter(
                     *nulls.add(idx) = d[1] != 0;
                 }
             }
-            jpg(102, r.slot, 0, 1)?;
-            let keep = jpg(100, q.qual, r.econtext, 5)? != 0;
-            jpg(103, old, 0, 2)?;
+            join_host::slot(r.slot, 0, 1)?[0];
+            let keep = join_host::execute_node(q.qual, r.econtext, 5, &[])?[0] != 0;
+            join_host::memory(old, 0, 2, &[])?[0];
             if !keep {
                 bs.mask[w] &= !(1u64 << (row & 63));
             }
@@ -445,18 +445,19 @@ pub unsafe extern "C" fn sift_agg_resid_filter_head(
         // SAFETY: caller guarantees valid pointers.
         let res = unsafe { &mut *r };
         let idx = (1 + dim) as usize;
-        let qcx = jpg4(86, res.estate, 0, 0, &[])?[0];
+        let qcx = join_host::structs::tail::executor(res.estate, 0)?[0];
         if res.head[idx].is_null() {
             let len = list_len(res.quals[idx])?;
-            res.head[idx] = p_u64(jpg(103, qcx, (len * size_of::<ResidQual>()) as u64, 5)?);
+            res.head[idx] =
+                p_u64(join_host::memory(qcx, (len * size_of::<ResidQual>()) as u64, 5, &[])?[0]);
         }
         // SAFETY: `n >= 1` and `res.head[idx]` covers `list_len(res.quals[idx])` entries.
         let slot_q = unsafe { &mut *res.head[idx].add((n - 1) as usize) };
         if slot_q.qual == 0 {
-            let old = jpg(103, qcx, 0, 2)?;
-            let head_l = jpg(3, res.quals[idx], n as u64, 4)?;
+            let old = join_host::memory(qcx, 0, 2, &[])?[0];
+            let head_l = join_host::combine_lists(res.quals[idx], n as u64, 4)?[0];
             *slot_q = prepare_resid_qual(res.estate, head_l)?;
-            jpg(103, old, 0, 2)?;
+            join_host::memory(old, 0, 2, &[])?[0];
         }
         let q = *slot_q;
         // SAFETY: caller guarantees valid mutable `bs`.
@@ -467,13 +468,13 @@ pub unsafe extern "C" fn sift_agg_resid_filter_head(
 // ---- Lookup read instrumentation walk & EXPLAIN ----
 
 pub fn cb_lookup_reads_walk(ctx: *mut c_void, ps: u64) -> Result<u64, SiftError> {
-    let ps0 = jpg4(82, ps, 0, 0, &[])?;
-    let ps1 = jpg4(83, ps, 0, 0, &[])?;
+    let ps0 = join_host::structs::tail::plan_state(ps)?;
+    let ps1 = join_host::structs::tail::state_exprs(ps, 0)?;
     if ps1[3] != 0 {
-        let ptag = (jpg4(78, ps0[1], 0, 0, &[])?[0] & 0xffff) as u32;
+        let ptag = (join_host::structs::tail::plan(ps0[1])?[0] & 0xffff) as u32;
         let is_scan = matches!(ptag, 1..=4);
         let is_ix = matches!(ptag, 2 | 3 | 5);
-        let ins = jpg4(506, ps1[3], 0, 7, &[])?;
+        let ins = join_host::complex::tail::execute(ps1[3], 0, 7, &[])?;
         // SAFETY: `ctx` is a valid `*mut CSiftLookupReads`.
         let r = unsafe { &mut *ctx.cast::<CSiftLookupReads>() };
         accum_lookup_reads(
@@ -488,7 +489,7 @@ pub fn cb_lookup_reads_walk(ctx: *mut c_void, ps: u64) -> Result<u64, SiftError>
             &mut r.index_scans,
         );
     }
-    jpg(101, ps, ctx as usize as u64, 4)
+    join_host::executor_state(ps, ctx as usize as u64, 4).map(|v| v[0])
 }
 
 #[unsafe(no_mangle)]
@@ -499,7 +500,7 @@ pub extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupReads) -
 }
 
 pub fn explain_lookup_reads(dims: u64, es: u64) -> Result<(), SiftError> {
-    if jpg(104, es, 0, 3)? == 0 {
+    if join_host::open_relation(es, 0, 3)?[0] == 0 {
         return Ok(());
     }
     let mut r = CSiftLookupReads::default();
@@ -582,7 +583,7 @@ pub extern "C" fn sift_agg_found_serves(
             // Wait: `sift_store_ops_for_oid`? No, we have `ops` pointer directly!
             // Let's inspect `SiftStoreOps`: wait, `agg_plan_pg_join.c` case 507 c==8 checks ops,
             // let's make sure we have a leaf check for `ops->conn != NULL`!
-            jpg4(507, u64_p(f.ops), 10, 8, &[])?[0] != 0
+            join_host::complex::tail::lookup(u64_p(f.ops), 10, 8, &[])?[0] != 0
         };
         // SAFETY: `sp.ext` is valid when `sift_agg_found_serves` is called.
         let (unnest, has_resid) = unsafe {
@@ -614,12 +615,14 @@ pub extern "C" fn sift_agg_found_planned(
         // SAFETY: `x` is valid.
         let ext = unsafe { &*x };
         let di = d as usize;
-        if jpg4(507, u64_p(ops), 10, 8, &[])?[0] == 0 || !found_shape(ext, di) {
+        if join_host::complex::tail::lookup(u64_p(ops), 10, 8, &[])?[0] == 0
+            || !found_shape(ext, di)
+        {
             return Ok(false);
         }
         let xd = &ext.dim[di];
-        let parent = jpg4(504, u64_p(child), 0, 3, &[])?[2];
-        let r0 = jpg4(58, parent, 0, 0, &[])?;
+        let parent = join_host::complex::tail::range_table(u64_p(child), 0, 3, &[])?[2];
+        let r0 = join_host::structs::relation(parent)?;
         let npay = (xd.npay.max(0) as usize).min(xd.pcol.len());
         if (r0[0] & 0xff) != 0
             || ((r0[0] >> 8) & 0xff) != 0
@@ -628,13 +631,13 @@ pub extern "C" fn sift_agg_found_planned(
         {
             return Ok(false);
         }
-        let index = jpg(104, u64::from(fact_index), 1, 0)?;
-        let heap_oid = jpg4(87, index, 0, 0, &[])?[2];
-        let heap = jpg(104, heap_oid, 0, 0)?;
+        let index = join_host::open_relation(u64::from(fact_index), 1, 0)?[0];
+        let heap_oid = join_host::structs::tail::relation_info(index)?[2];
+        let heap = join_host::open_relation(heap_oid, 0, 0)?[0];
         let child_relid = r0[0] >> 32;
-        let parent_oid = jpg4(504, u64_pm(root), child_relid, 0, &[0])?[1];
-        let conn = jpg4(
-            507,
+        let parent_oid =
+            join_host::complex::tail::range_table(u64_pm(root), child_relid, 0, &[0])?[1];
+        let conn = join_host::complex::tail::lookup(
             u64_p(ops),
             0,
             8,
@@ -646,8 +649,8 @@ pub extern "C" fn sift_agg_found_planned(
                 i64::from(xd.kcol[0]) as u64,
             ],
         )?[0] as i64 as i32;
-        jpg(108, heap, 0, 0)?;
-        jpg(108, index, 0, 1)?;
+        join_host::close_relation(heap, 0, 0)?[0];
+        join_host::close_relation(index, 0, 1)?[0];
         Ok(conn >= 0)
     })
 }
@@ -668,21 +671,22 @@ pub extern "C" fn sift_agg_found_open(
             return Ok(ptr::null_mut());
         }
         let xd = &ext.dim[di];
-        let wt = jpg4(507, u64_pm(ps), i64::from(xd.kcol[0]) as u64, 9, &[])?;
+        let wt =
+            join_host::complex::tail::lookup(u64_pm(ps), i64::from(xd.kcol[0]) as u64, 9, &[])?;
         let parent = wt[0];
         let key = wt[1] as i64 as i16;
         if parent == 0 {
             return Ok(ptr::null_mut());
         }
         for c in 0..xd.npay.max(0) as usize {
-            let pw = jpg4(507, u64_pm(ps), i64::from(xd.pcol[c]) as u64, 9, &[])?;
+            let pw =
+                join_host::complex::tail::lookup(u64_pm(ps), i64::from(xd.pcol[c]) as u64, 9, &[])?;
             if pw[0] == 0 || (pw[1] as i64 as i16) != key || xd.ptype[c] != xd.ktype[0] {
                 return Ok(ptr::null_mut());
             }
         }
-        let parent_oid = jpg4(87, parent, 0, 0, &[])?[0];
-        let cr = jpg4(
-            507,
+        let parent_oid = join_host::structs::tail::relation_info(parent)?[0];
+        let cr = join_host::complex::tail::lookup(
             u64_p(f_in.ops),
             0,
             8,
@@ -699,16 +703,15 @@ pub extern "C" fn sift_agg_found_open(
             return Ok(ptr::null_mut());
         }
         let pidx_oid = cr[1];
-        let f_ptr = jpg(103, u64_pm(cx), size_of::<CSiftAggFound>() as u64, 5)?;
+        let f_ptr = join_host::memory(u64_pm(cx), size_of::<CSiftAggFound>() as u64, 5, &[])?[0];
         // SAFETY: `f_ptr` is newly zero-allocated `CSiftAggFound`.
         let found = unsafe { &mut *p_u64::<CSiftAggFound>(f_ptr) };
         found.conn = conn;
         found.mode = xd.mode;
-        let pidx = jpg(104, pidx_oid, 1, 0)?;
+        let pidx = join_host::open_relation(pidx_oid, 1, 0)?[0];
         // SAFETY: zero-initialized `CSiftConnStamp` is valid.
         let mut stamp: CSiftConnStamp = unsafe { core::mem::zeroed() };
-        let pr = jpg4(
-            507,
+        let pr = join_host::complex::tail::lookup(
             u64_p(f_in.ops),
             1,
             8,
@@ -717,20 +720,22 @@ pub extern "C" fn sift_agg_found_open(
         let mut why: *const c_char = pc_u64(pr[0]);
         let clean = pr[1] != 0;
         if why.is_null() {
-            let v = jpg_in(144, parent, pidx, 1, &[u64_p(&stamp), u64_pm(f_in.snap)])? as u32;
+            let v =
+                join_host::ext::tail::route(parent, pidx, 1, &[u64_p(&stamp), u64_pm(f_in.snap)])?
+                    [0] as u32;
             if v != 0 {
                 why = sift_conn_why_name(v as c_int);
             }
         }
         if why.is_null()
             && !clean
-            && jpg_in(144, parent, pidx, 2, &[u64_p(&stamp), u64_pm(f_in.snap)])? > 0
+            && join_host::ext::tail::route(parent, pidx, 2, &[u64_p(&stamp), u64_pm(f_in.snap)])?[0]
+                > 0
         {
             why = c"parent rows inserted since the stamp".as_ptr();
         }
         if why.is_null() {
-            let v = jpg_in(
-                144,
+            let v = join_host::ext::tail::route(
                 parent,
                 pidx,
                 3,
@@ -740,7 +745,7 @@ pub extern "C" fn sift_agg_found_open(
                     FOUND_MAX_KEYS,
                     u64_pm(&mut found.changed),
                 ],
-            )? as u32;
+            )?[0] as u32;
             if v != 0 {
                 why = sift_conn_why_name(v as c_int);
             }
@@ -758,7 +763,7 @@ pub extern "C" fn sift_agg_found_open(
                 why = c"too many keys deleted or changed".as_ptr();
             }
         }
-        jpg(108, pidx, 0, 1)?;
+        join_host::close_relation(pidx, 0, 1)?[0];
         if !why.is_null() {
             if st.why.is_null() {
                 st.why = why;
@@ -767,18 +772,14 @@ pub extern "C" fn sift_agg_found_open(
             unsafe {
                 sift_conn_keys_free((&raw mut found.changed).cast());
             }
-            jpg(107, f_ptr, 0, 6)?;
+            join_host::finish_slot(f_ptr, 0, 6, &[])?[0];
             return Ok(ptr::null_mut());
         }
         let alloc_n = ch_n.max(1);
-        let probe = jpg(103, u64_pm(cx), (alloc_n * size_of::<i64>()) as u64, 5)?;
-        let one = jpg(103, u64_pm(cx), (alloc_n * size_of::<bool>()) as u64, 5)?;
-        found.present.keys = p_u64(jpg(
-            103,
-            u64_pm(cx),
-            (alloc_n * size_of::<i64>()) as u64,
-            5,
-        )?);
+        let probe = join_host::memory(u64_pm(cx), (alloc_n * size_of::<i64>()) as u64, 5, &[])?[0];
+        let one = join_host::memory(u64_pm(cx), (alloc_n * size_of::<bool>()) as u64, 5, &[])?[0];
+        found.present.keys =
+            p_u64(join_host::memory(u64_pm(cx), (alloc_n * size_of::<i64>()) as u64, 5, &[])?[0]);
         let np = {
             // SAFETY: all slices match `ch_n` / `alloc_n`.
             let (ks, kps, po) = unsafe {
@@ -791,8 +792,7 @@ pub extern "C" fn sift_agg_found_open(
             found_collect_probes(ks, kps, po).unwrap_or(0)
         };
         if np > 0 {
-            jpg_in(
-                151,
+            join_host::ext::tail::explain_join(
                 u64_pm(cx),
                 parent,
                 6,
@@ -803,7 +803,7 @@ pub extern "C" fn sift_agg_found_open(
                     u64::from(np),
                     one,
                 ],
-            )?;
+            )?[0];
         }
         found.present.n = {
             // SAFETY: slices match `ch_n` / `np` / `alloc_n`.
@@ -843,36 +843,32 @@ pub extern "C" fn sift_agg_found_explain(s: *const CSiftAggFoundStats, es: *mut 
         let st = unsafe { &*s };
         let e = u64_pm(es);
         if st.proofs > 0 {
-            jpg_in(
-                109,
+            join_host::explain(
                 e,
                 u64_p(c"Lookup Existence Proofs".as_ptr()),
                 2,
                 &[0, i64::from(st.proofs) as u64],
-            )?;
-            jpg_in(
-                109,
+            )?[0];
+            join_host::explain(
                 e,
                 u64_p(c"Lookup Keys Requiring Verification".as_ptr()),
                 2,
                 &[0, st.keys],
-            )?;
-            jpg_in(
-                109,
+            )?[0];
+            join_host::explain(
                 e,
                 u64_p(c"Parent Heap Fetches".as_ptr()),
                 2,
                 &[0, st.probes],
-            )?;
+            )?[0];
         }
         if !st.why.is_null() {
-            jpg_in(
-                109,
+            join_host::explain(
                 e,
                 u64_p(c"Lookup Proof Fallback".as_ptr()),
                 0,
                 &[u64_p(st.why)],
-            )?;
+            )?[0];
         }
         Ok(())
     });

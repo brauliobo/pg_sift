@@ -4,6 +4,8 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::host::cte_leaf;
+use crate::plan::host::pg_leaf;
 use sift_host::SiftError;
 use sift_plan_ir::cte_body_driver::run_groups_raise;
 use sift_plan_ir::cte_fold_driver::{CteFoldHost, run_folded_query};
@@ -16,8 +18,8 @@ use crate::plan::cte::leaf::{
     FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC, FD_RTE_TABLESAMPLE, FD_RTE_VALUES,
     FD_RTF_EXPR, FD_SAOP_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT, NK_FUNC, NK_NULLIF,
     NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE, PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, fd_get,
-    fd_set, leaf, node_tags, p_lappend, p_list_free, p_list_len, p_list_make3, p_list_make5,
-    p_list_nth, p_list_nth_oid, p_list_vec, p_ptrs_to_list, pred, void_op, with_folded_cache_mut,
+    fd_set, node_tags, p_lappend, p_list_free, p_list_len, p_list_make3, p_list_make5, p_list_nth,
+    p_list_nth_oid, p_list_vec, p_ptrs_to_list, pred, with_folded_cache_mut,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, dummy_cte_rte, no_sql_func, planner_replaces, postagg_raises, strip_sublinks,
@@ -64,7 +66,7 @@ impl CteFoldHost for PgCteHost {
     }
 
     fn has_user_func(&mut self, n: PgPtr, stop_at_query: bool) -> Result<bool, SiftError> {
-        let jbo = leaf(12, &[0, 0, 0])?[1] as u32;
+        let jbo = pg_leaf::lookup_procedure(0)?.json_builder as u32;
         walk_expr(n.0, true, &mut |x| {
             let (_, k, _) = node_tags(x);
             match k {
@@ -115,8 +117,8 @@ impl CteFoldHost for PgCteHost {
     }
 
     fn eval_consts_caught(&mut self, n: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-        let o = leaf(11, &[0, n.0])?;
-        Ok((o[0] != 0).then_some(PgPtr(o[1])))
+        let o = pg_leaf::evaluate_node(0, n.0 as *mut _)?;
+        Ok((o.ok != 0).then_some(PgPtr(o.node as u64)))
     }
 
     fn query_fold_list3(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
@@ -179,7 +181,7 @@ impl CteFoldHost for PgCteHost {
             return Ok(false);
         }
         let fid = read::func_id(fe);
-        Ok((leaf(12, &[0, fid, 0])?[0] & 16) != 0)
+        Ok((cte_leaf::procedure_flags(fid)? & 16) != 0)
     }
 
     fn own_raises_lookup(
@@ -240,7 +242,7 @@ impl CteFoldHost for PgCteHost {
             // SAFETY: `rw` points to a valid `OwnRaisesCxRs` on the Rust stack.
             let ctx = unsafe { &*(rw.0 as usize as *const OwnRaisesCxRs) };
             let tail = pred(80, ctx.stack_list, 1, 0)?;
-            void_op(6, &[c, tail, ctx.owner, ctx.body, ctx.name_ptr])?;
+            crate::ile::jsonb::strip_srfs(c, tail, ctx.owner, ctx.body, ctx.name_ptr)?;
             fd_set(c, FD_Q_CTES, 0)?;
             strip_sublinks(c, true)?;
             c
@@ -348,9 +350,9 @@ impl CteFoldHost for PgCteHost {
             p_list_free(read::query_rtable(chk.0));
         }
         if !needs_copy {
-            void_op(5, &[chk.0])?;
+            pg_leaf::free(chk.0 as *mut _)?;
         }
-        void_op(5, &[no_quals.0])?;
+        pg_leaf::free(no_quals.0 as *mut _)?;
         Ok(())
     }
 }

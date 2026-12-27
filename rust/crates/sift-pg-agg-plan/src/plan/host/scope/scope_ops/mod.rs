@@ -624,31 +624,6 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             let _ = (dst, src);
             Ok(false)
         }
-        19 => {
-            let ix = a.p[0];
-            let [rrel, rix] = fd_batch(ix, [FD_RELATIONDATA_RD_REL, FD_RELATIONDATA_RD_INDEX]);
-            let [val, natt] = fd_batch(
-                u2p(rix),
-                [
-                    FD_FORMDATA_PG_INDEX_INDISVALID,
-                    FD_FORMDATA_PG_INDEX_INDNATTS,
-                ],
-            );
-            let am = fd_get(u2p(rrel), FD_FORMDATA_PG_CLASS_RELAM);
-            let settings = crate::plan::host::snapshot::plan_limits();
-            let mut r1 = SiftApArgs::default();
-            r1.u[0] = 1;
-            r1.p[0] = ix;
-            r1.i[0] = 1;
-            operations::pg_scope_catalog(&mut r1)?;
-            a.u[0] = u64::from(val != 0 && am < settings.first_oid && (natt as i64) > 0);
-            a.i[0] = if !r1.p[0].is_null() {
-                arr_rw(r1.p[0], 2, 0, false, 1) as i64
-            } else {
-                0
-            };
-            Ok(true)
-        }
         _ => Ok(false),
     }
 }

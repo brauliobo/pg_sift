@@ -72,6 +72,13 @@ extern uint64 sift_ap_part_count(const RelOptInfo *p);
 typedef struct ApPartKey { uint64 exprs, family, collation; } ApPartKey;
 extern ApPartKey sift_ap_part_key(const RelOptInfo *p, int64 idx);
 typedef struct ApRelation { uint64 natts, generated, options, size, oid; } ApRelation;
+typedef struct ApIndexRelation
+{
+	uint32 oid, am, index_relid;
+	int16 first_key;
+	bool has_index, valid_lead;
+} ApIndexRelation;
+extern ApIndexRelation sift_ap_index_metadata(const RelationData *rel);
 extern ApRelation sift_ap_relation_info(const RelationData *p);
 typedef struct ApStoreFeatures { uint64 zone, order, json, scope; } ApStoreFeatures;
 extern ApStoreFeatures sift_ap_features(const SiftStoreOps *p);
