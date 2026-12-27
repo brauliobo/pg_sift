@@ -895,6 +895,7 @@ __attribute__((weak)) BlockNumber RelationGetNumberOfBlocksInFork(Relation relat
 __attribute__((weak)) uint32 GetSysCacheHashValue(int cacheId, Datum key1, Datum key2, Datum key3, Datum key4) { return (uint32) key1; }
 __attribute__((weak)) int pg_database_encoding_max_length(void) { return 4; }
 __attribute__((weak)) void check_stack_depth(void) {}
+__attribute__((weak)) bool stack_is_too_deep(void) { return false; }
 
 /* Stand-in for libpgport's pg_strong_random so standalone harnesses never pull in OpenSSL (-lcrypto). */
 __attribute__((weak)) bool
