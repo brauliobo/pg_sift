@@ -662,7 +662,6 @@ pub struct TupleAttr {
     pub typid: u64,
     pub length: u64,
     pub byval: u64,
-    pub base: u64,
 }
 pub fn tuple_attr(number: i64, desc: *mut c_void) -> Result<TupleAttr, SiftError> {
     unsafe {
@@ -672,21 +671,12 @@ pub fn tuple_attr(number: i64, desc: *mut c_void) -> Result<TupleAttr, SiftError
         let att = sys::pg_tupdesc_full_attr(d.cast(), (number - 1) as usize);
         let dropped = sys::pg_att_isdropped(att);
         let typid = sys::pg_att_type(att);
-        let base = if dropped || typid == 0 {
-            0
-        } else {
-            match crate::f2::pg::base_type(typid) {
-                Ok(r) => u64::from(r),
-                Err(e) => return Err(e),
-            }
-        };
         output.dropped = u64::from(dropped);
         output.typid = u64::from(typid);
         output.length = i64::from(sys::pg_att_len(att)) as u64;
         output.byval = u64::from(sys::pg_att_byval(att));
         output.name = att.byte_add(pg_layout().att_name).cast_mut().cast();
         output.attr = att.cast_mut().cast();
-        output.base = base;
         output.natts = u64::from(natts as u32);
         Ok(output)
     }

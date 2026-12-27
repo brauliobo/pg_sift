@@ -3,6 +3,8 @@ use crate::dml::c_prims::{col_off, rd_at, wr_at};
 use crate::dml::leaf::CSiftTblLayout;
 use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
 use crate::table::common::pg_alloc_in;
+use crate::table::f2::leaf_fast::TupleAttr;
+use crate::table::f2::pg::base_type;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -36,6 +38,10 @@ fn f8_from_key_rs(k: i64) -> f64 {
     f64::from_bits(u ^ (((u as i64) >> 63) as u64 >> 1))
 }
 #[inline]
+/// Whether the attribute holds a uuid or a domain over it; only a type of its length needs the catalog.
+fn is_uuid(att: &TupleAttr) -> Result<bool, SiftError> {
+    Ok(att.length == UUID_LEN as u64 && base_type(att.typid as u32)? == UUIDOID)
+}
 pub(crate) fn att_store_rs(
     att_ptr: *const c_void,
     base_typid: u32,
@@ -117,7 +123,6 @@ pub(crate) fn value_out_rs(
         let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?;
         let attlen = ai.length as i16;
         let attbyval = ai.byval != 0;
-        let base_oid = ai.base as u32;
         let store: u8 = rd_at(def, col_off::DEF_STORE);
         let dtype: u8 = rd_at(def, col_off::DEF_TYPE);
         let scale: u8 = rd_at(def, col_off::DEF_SCALE);
@@ -152,7 +157,7 @@ pub(crate) fn value_out_rs(
                 let o0 = (*offs.add(code)) as usize;
                 let o1 = (*offs.add(code + 1)) as usize;
                 let sp = bytes.add(o0);
-                if base_oid == UUIDOID {
+                if is_uuid(&ai)? {
                     return image_datum_rs(attbyval, attlen, sp, UUID_LEN as u32);
                 }
                 let len = o1 - o0;
@@ -216,7 +221,6 @@ pub(crate) fn row_in_rs(
             let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc)?;
             let attlen = ai.length as i16;
             let attbyval = ai.byval != 0;
-            let base_oid = ai.base as u32;
             let d = (*values.add((a - 1) as usize)) as u64;
             let mut fits = true;
             match store {
@@ -249,7 +253,7 @@ pub(crate) fn row_in_rs(
                     fits = fv.to_bits() == rt.to_bits();
                 }
                 SIFT_COLS_STR => {
-                    if base_oid == UUIDOID {
+                    if is_uuid(&ai)? {
                         wr_at::<u64>(v_p, col_off::VAL_V, d);
                         wr_at::<u32>(v_p, VAL_LEN_OFF, UUID_LEN as u32);
                     } else {

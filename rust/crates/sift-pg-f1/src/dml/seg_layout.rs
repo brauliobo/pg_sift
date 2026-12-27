@@ -196,7 +196,7 @@ pub(crate) fn layout_build_rs(
         if ai.dropped != 0 {
             continue;
         }
-        let base_oid = ai.base as u32;
+        let base_oid = crate::table::f2::pg::base_type(ai.typid as u32)?;
         let (store, scale) =
             crate::dml::datum_io::att_store_rs(ai.attr, base_oid, ai.byval != 0, ai.length as i16);
         let ty = sift_col_type_of_oid(base_oid);
