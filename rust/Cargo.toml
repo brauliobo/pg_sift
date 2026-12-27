@@ -286,8 +286,6 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.sift-pg-col]
 opt-level = "s"
-[profile.release.package.sift-granule]
-opt-level = "s"
 
 # Hardened profile (SIFT_HARDEN=1: overflow checks + line tables)
 [profile.sift-harden]
