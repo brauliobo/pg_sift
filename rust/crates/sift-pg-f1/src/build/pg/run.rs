@@ -323,7 +323,7 @@ unsafe fn colb_alloc(
             budget_in.max((env.maintenance_work_mem as usize) * 1024 * 11 / 16 / parts as usize);
         #[cfg(feature = "testing")]
         let (budget, run_cap) = {
-            let skb = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
+            let skb = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(Ordering::Relaxed);
             if skb > 0 {
                 let bytes = skb as usize * 1024;
                 (bytes, bytes)
@@ -338,7 +338,7 @@ unsafe fn colb_alloc(
                 maxruns = ((SIFT_COL_BUILD_RUNS as c_int) / parts).max(3);
                 #[cfg(feature = "testing")]
                 {
-                    let br = crate::build::sift_test_col_build_runs.load(Ordering::Relaxed);
+                    let br = crate::build::SIFT_TEST_COL_BUILD_RUNS.load(Ordering::Relaxed);
                     if br > 0 {
                         maxruns = (br / (1 + nscope)).max(3);
                     }

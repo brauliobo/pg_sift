@@ -157,7 +157,6 @@ postgres/exec/agg/proj.c	loop	f2s_find_var_walk leaf_c_expr_mut sift_proj_merge_
 postgres/exec/agg/proj.c	read write	sift_cd_pg_tmp_read
 postgres/exec/scan/delta.c	allocate	sift_store_build sift_store_indexes
 postgres/exec/scan/delta.c	allocate*2	sift_cd_pg_restore_open_try sift_f2_bare_datum_of
-postgres/exec/scan/delta.c	allocate*3 loop	sift_scan_pg_op_try
 postgres/exec/scan/delta.c	allocate*3 loop*3	sift_store_shred
 postgres/exec/scan/delta.c	loop	relation_invalidated sift_f2_invalidator_register sift_store_attributes sift_store_bitmap sift_store_index_att sift_store_join_stats sift_store_windows
 postgres/exec/scan/scope.c	loop*4	SIFT_PG_LEAF
@@ -187,7 +186,7 @@ postgres/exec/scan/explain.c	allocate	sift_ca_sources
 postgres/exec/scan/explain.c	allocate loop*2	sift_ca_runtime
 postgres/exec/scan/explain.c	loop	sift_agg_spec_rows_dim_fetch sift_agg_spec_rows_fetch
 postgres/exec/agg/state.c	allocate loop*2	sift_ca_shape
-postgres/exec/agg/state.c	callback	ca_shape_init sip_exec
+postgres/exec/agg/state.c	callback	ca_shape_init
 postgres/exec/agg/state.c	loop	sift_ca_expression
 postgres/exec/agg/state.c	sql	sift_approx_combine sift_approx_final
 postgres/exec/store/mem.c	allocate	sift_ile_alloc

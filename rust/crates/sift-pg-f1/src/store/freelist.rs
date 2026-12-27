@@ -2,7 +2,7 @@ pub(crate) use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
 use crate::abi::consts::{FIRST_DATA_BLKNO, MAX_BLOCK_NUMBER};
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::{invariant_err, limit_err};
-use crate::core::freelist_profile::{space_exclusive, space_limit, space_written};
+use crate::core::freelist_profile::{SPACE_EXCLUSIVE, SPACE_LIMIT, SPACE_WRITTEN};
 pub(crate) use crate::store::shims::{
     sift_f1c_apply_free_page, sift_f1c_extend_try, sift_f1c_fl_walk_try, sift_f1c_horizon_try,
     sift_f1c_init_new_pages_try, sift_f1c_lock_meta_try, sift_f1c_meta_hwm_head,
@@ -41,21 +41,21 @@ pub(crate) struct CFreePageView {
 pub(crate) use sift_pg_base::pg::externs::sift_in_vacuum;
 #[inline]
 pub(crate) fn is_space_exclusive() -> bool {
-    space_exclusive.load(core::sync::atomic::Ordering::Relaxed)
+    SPACE_EXCLUSIVE.load(core::sync::atomic::Ordering::Relaxed)
 }
 #[inline]
 pub(crate) fn get_space_limit() -> u32 {
-    space_limit.load(core::sync::atomic::Ordering::Relaxed)
+    SPACE_LIMIT.load(core::sync::atomic::Ordering::Relaxed)
 }
 #[allow(dead_code)]
 #[inline]
 pub(crate) fn set_space_limit(lim: u32) {
-    space_limit.store(lim, core::sync::atomic::Ordering::Relaxed);
+    SPACE_LIMIT.store(lim, core::sync::atomic::Ordering::Relaxed);
 }
 #[allow(dead_code)]
 #[inline]
 pub(crate) fn add_space_written(delta: u64) {
-    space_written.fetch_add(delta, core::sync::atomic::Ordering::Relaxed);
+    SPACE_WRITTEN.fetch_add(delta, core::sync::atomic::Ordering::Relaxed);
 }
 #[inline]
 fn space_fits(e: &CSiftFreeExtent, min: u32, limit: u32) -> bool {

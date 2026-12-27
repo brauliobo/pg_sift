@@ -225,9 +225,9 @@ pub unsafe extern "C" fn sift_store_free_stats(index: *mut sift_abi::HostRel) ->
 }
 pub unsafe fn sift_store_space_exclusive(index: *mut sift_abi::HostRel, on: bool) {
     let _ = index;
-    space_exclusive.store(on, Ordering::Relaxed);
+    SPACE_EXCLUSIVE.store(on, Ordering::Relaxed);
     if !on {
-        space_limit.store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
+        SPACE_LIMIT.store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
     }
 }
 pub unsafe extern "C" fn sift_store_removable(index: *mut sift_abi::HostRel, xid: u64) -> bool {

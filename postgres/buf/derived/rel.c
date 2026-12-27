@@ -103,15 +103,12 @@
 static SiftCatMemo pdl_derived_deps_ring = SIFT_CATMEMO_SYSCACHES(RELOID, INDEXRELID);
 static MemoryContextCallback pdl_demand_cleanup;
 static bool pdl_demand_subxact_reg = false;
-extern bool sift_preagg_reuse_part(Relation index, const SiftDerivedSourcePart *source, const SiftDerivedRecord *old);
 extern IndexBulkDeleteResult *sift_rs_pdl_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
 extern IndexBulkDeleteResult *sift_rs_pdl_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
 extern IndexBuildResult *sift_rs_pdl_ambuild(Relation heap, Relation index, IndexInfo *info);
 extern void sift_rs_pdl_ambuildempty(Relation index);
 #define sift_rs_pdl_validate_base ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[158])
 extern void sift_rs_pdl_validate_list_lookup(const char *value);
-extern void sift_rs_pdl_preagg_hash(Relation index, StringInfo out);
-extern uint64 sift_rs_pdl_preagg_col_delta_bloom(const void *spec);
 #define sift_rs_pdl_derived_build_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_scope_host_pg[151])
 extern void sift_rs_pdl_preagg_span_worker(dsm_segment *seg, shm_toc *toc);
 #define sift_rs_pdl_owed_refresh ((void (*)(Oid indexoid)) sift_vtbl_f2_scope_host_pg[155])

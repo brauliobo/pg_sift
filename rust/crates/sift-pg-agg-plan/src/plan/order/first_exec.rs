@@ -35,7 +35,6 @@ pub unsafe extern "C" fn sift_ca_first_plan_path(
         Ok(a.arg3)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_begin(
     node: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -209,7 +208,6 @@ fn first_run(node: *mut c_void, st: &mut FirstExecState) -> Result<(), SiftError
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_next(ss: *mut c_void) -> *mut c_void {
     unsafe {
         rs_out(|| {
@@ -260,7 +258,6 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut c_void) -> *mut c_void {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_exec(node: *mut c_void) -> *mut c_void {
     rs_out(|| {
         let a = ca::Scan {
@@ -273,7 +270,6 @@ pub unsafe extern "C" fn sift_ca_first_exec(node: *mut c_void) -> *mut c_void {
         Ok(a.arg1)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_end(node: *mut c_void) {
     rs_void(|| {
         let Some(mut st) = FIRST_STATES.with(|m| m.borrow_mut().remove(&(node as usize))) else {
@@ -287,7 +283,6 @@ pub unsafe extern "C" fn sift_ca_first_end(node: *mut c_void) {
         ea.execute()
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_rescan(node: *mut c_void) {
     rs_void(|| {
         FIRST_STATES.with(|m| {
@@ -302,7 +297,6 @@ pub unsafe extern "C" fn sift_ca_first_rescan(node: *mut c_void) {
         ra.execute()
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_explain(
     node: *mut c_void,
     _ancestors: *mut c_void,

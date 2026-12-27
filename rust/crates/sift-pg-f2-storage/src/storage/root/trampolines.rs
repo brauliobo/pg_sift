@@ -203,7 +203,6 @@ pub unsafe extern "C" fn sift_f2_pin_daymask(rel: *mut HostRel, pin: *mut c_void
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_blocked_dir_open(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -216,7 +215,6 @@ pub unsafe extern "C" fn sift_part_blocked_dir_open(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_blocked_decompress_all(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -242,7 +240,6 @@ pub unsafe fn sift_part_decoded_size(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_decompress_section(
     rel: *mut HostRel,
     _part: *const sift_pg_col::host::types::CSiftPart,

@@ -8,7 +8,7 @@ use crate::table::common::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPA
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::sync::atomic::Ordering;
-pub use sift_pg_table::types::sift_tbl_vm_idle_leases;
+pub use sift_pg_table::types::SIFT_TBL_VM_IDLE_LEASES;
 use sift_shm::RelFileLocator;
 use std::collections::{HashMap, VecDeque};
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
@@ -114,7 +114,7 @@ use crate::table::leaf::vm::{
 #[inline]
 fn sync_idle() {
     let n = VM_LEASES.with(|cell| cell.borrow().idle_count);
-    sift_tbl_vm_idle_leases.store(n, Ordering::Relaxed);
+    SIFT_TBL_VM_IDLE_LEASES.store(n, Ordering::Relaxed);
 }
 fn release_shm(l: &VmLease) {
     if l.slot >= 0 {

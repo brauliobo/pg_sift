@@ -80,7 +80,6 @@ pub(crate) fn l0_scan_impl(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_page_is_dir(pg: *const c_char) -> bool {
     let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>() };
     (unsafe { (*sl).flags } & SIFT_L0_SLAB_SHARD_DIR) != 0

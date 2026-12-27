@@ -343,13 +343,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             90 => {
                 let fw = native::rel_info_raw(b as *mut _)?;
                 let sel = native::selectivity_f64(a as *mut _, (fw[6]) as *mut _, 0)?;
-                let rows = native::page_cost_f64(
-                    0,
-                    (f64::from_bits(fw[4]) * sel).to_bits(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                )?;
+                let rows = native::clamp_rows(f64::from_bits(fw[4]) * sel);
                 out[0] = rows.to_bits();
             }
             91 => {

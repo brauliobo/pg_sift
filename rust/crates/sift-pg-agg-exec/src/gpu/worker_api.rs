@@ -506,7 +506,6 @@ fn worker_loop(w: &mut WorkerState, extra: &WorkerExtra) {
         sift_vk_seat_close(&mut w.seat);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
     unsafe {
         if !sift_tgv_gpu_built() {

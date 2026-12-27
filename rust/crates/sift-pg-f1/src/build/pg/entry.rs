@@ -102,7 +102,7 @@ impl F1IndexBuild {
         }
         #[cfg(feature = "testing")]
         {
-            crate::build::sift_test_col_merge_slices.store(0, Ordering::Relaxed);
+            crate::build::SIFT_TEST_COL_MERGE_SLICES.store(0, Ordering::Relaxed);
             peak_begin();
         }
         let mut chosen = false;
@@ -170,7 +170,7 @@ impl F1IndexBuild {
         #[cfg(feature = "testing")]
         {
             let rh = unsafe { pg::get_heapam_table_am_routine(heap) };
-            crate::build::sift_test_col_build_table_buffers
+            crate::build::SIFT_TEST_COL_BUILD_TABLE_BUFFERS
                 .store((rh.0 - self.initial_buffers) as i32, Ordering::Relaxed);
         }
         Ok(())

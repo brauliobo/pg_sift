@@ -433,7 +433,6 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_del_route(
     p_0: *mut HostRel,
     p_1: u64,

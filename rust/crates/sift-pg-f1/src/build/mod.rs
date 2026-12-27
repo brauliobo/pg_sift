@@ -116,12 +116,12 @@ pub static sift_vtbl_f1_build: sift_pg_base::FnTable<5> = sift_pg_base::FnTable(
 
 #[cfg(feature = "testing")]
 pub use sift_pg_col::test::gucs::{
-    sift_test_col_build_peak_kb, sift_test_col_build_peak_log, sift_test_col_build_runs,
-    sift_test_col_build_runs_overlap, sift_test_col_build_table_buffers, sift_test_col_fail_sb,
-    sift_test_col_from_index_forced, sift_test_col_from_index_mutant, sift_test_col_from_index_off,
-    sift_test_col_from_index_used, sift_test_col_gap_blocks, sift_test_col_merge_par_kb,
-    sift_test_col_merge_slices, sift_test_col_merge_workers, sift_test_col_open,
-    sift_test_col_open_kb, sift_test_col_open_mutant, sift_test_col_open_single,
-    sift_test_col_parallel_always, sift_test_col_segment_kb, sift_test_col_spill_bytes,
-    sift_test_col_spill_rows, sift_test_col_spill_run_kb, sift_test_col_temp_free_kb,
+    SIFT_TEST_COL_BUILD_PEAK_KB, SIFT_TEST_COL_BUILD_PEAK_LOG, SIFT_TEST_COL_BUILD_RUNS,
+    SIFT_TEST_COL_BUILD_RUNS_OVERLAP, SIFT_TEST_COL_BUILD_TABLE_BUFFERS, SIFT_TEST_COL_FAIL_SB,
+    SIFT_TEST_COL_FROM_INDEX_FORCED, SIFT_TEST_COL_FROM_INDEX_MUTANT, SIFT_TEST_COL_FROM_INDEX_OFF,
+    SIFT_TEST_COL_FROM_INDEX_USED, SIFT_TEST_COL_GAP_BLOCKS, SIFT_TEST_COL_MERGE_PAR_KB,
+    SIFT_TEST_COL_MERGE_SLICES, SIFT_TEST_COL_OPEN, SIFT_TEST_COL_OPEN_KB,
+    SIFT_TEST_COL_OPEN_MUTANT, SIFT_TEST_COL_OPEN_SINGLE, SIFT_TEST_COL_PARALLEL_ALWAYS,
+    SIFT_TEST_COL_SEGMENT_KB, SIFT_TEST_COL_SPILL_BYTES, SIFT_TEST_COL_SPILL_ROWS,
+    SIFT_TEST_COL_SPILL_RUN_KB, SIFT_TEST_COL_TEMP_FREE_KB, sift_test_col_merge_workers,
 };

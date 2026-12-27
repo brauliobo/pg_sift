@@ -11,7 +11,7 @@ use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{
     sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
-use crate::maint::maint_part_kb;
+use crate::maint::MAINT_PART_KB;
 use crate::maint::maintenance_hooks::{DirMutArg, RefillArg};
 use crate::maint::merge::driver::{
     sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_read_due_idx,
@@ -167,7 +167,7 @@ pub(crate) unsafe fn view_open_rs(
     }
     let units = alloc_z!(u32, room);
     let (mut entries, mut part, mut nrec) = (ptr::null_mut(), ptr::null_mut(), 0);
-    if maint_part_kb.load(Ordering::Relaxed) > 0 && kc {
+    if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && kc {
         let old = unsafe { sift_cpg_mcxt_switch(cx) };
         let (st, pc) = unsafe { pg::raw::dir_parts_read(index.cast(), snap.cast_mut(), eb) };
         if st == SiftStatus::Ok {

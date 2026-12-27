@@ -164,7 +164,7 @@ unsafe fn participate(
             let (mut reltuples, mut sb) = (0.0f64, slot as u32);
             while sb < nsbs {
                 #[cfg(feature = "testing")]
-                if crate::build::sift_test_col_fail_sb.load(Ordering::Relaxed) == (sb + 1) as i32 {
+                if crate::build::SIFT_TEST_COL_FAIL_SB.load(Ordering::Relaxed) == (sb + 1) as i32 {
                     return (pg_error(
                         ERRCODE_INTERNAL_ERROR,
                         &format!("sift test: the participant of superblock {sb} fails"),
@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         let mut nworkers = rii.2.min(max_w);
         let cr = col_rel_info(index, ptr::null_mut())?;
         #[cfg(feature = "testing")]
-        let par_always = crate::build::sift_test_col_parallel_always.load(Ordering::Relaxed);
+        let par_always = crate::build::SIFT_TEST_COL_PARALLEL_ALWAYS.load(Ordering::Relaxed);
         #[cfg(not(feature = "testing"))]
         let par_always = false;
         if cr.key_cut && !par_always {
@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         };
         #[cfg(feature = "testing")]
         let gapn = {
-            let ov = crate::build::sift_test_col_gap_blocks.load(Ordering::Relaxed);
+            let ov = crate::build::SIFT_TEST_COL_GAP_BLOCKS.load(Ordering::Relaxed);
             if ov >= 0 { ov as u32 } else { gapn }
         };
         let mut gap = 0u32;

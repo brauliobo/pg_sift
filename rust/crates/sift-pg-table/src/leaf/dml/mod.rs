@@ -45,7 +45,7 @@ use crate::lock::tier1::{
     sift_tbl_rowlock_is_escalated, sift_tbl_rowlock_mark_col_delta, sift_tbl_rowlock_set_staged,
     sift_tbl_rowlock_set_staged_range,
 };
-use crate::types::{CSiftF2Loc, CSiftF2Store, CStageBy, sift_tbl_vm_idle_leases};
+use crate::types::{CSiftF2Loc, CSiftF2Store, CStageBy, SIFT_TBL_VM_IDLE_LEASES};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
@@ -358,7 +358,7 @@ pub unsafe fn dml_tid_next_try(
     unsafe {
         let p = &mut (*tbl_extra(store)).pool;
         *exh = false;
-        if sift_tbl_vm_idle_leases.load(Ordering::Relaxed) > 0 {
+        if SIFT_TBL_VM_IDLE_LEASES.load(Ordering::Relaxed) > 0 {
             sift_tbl_vm_lease_wake(rel, store);
         }
         if p.next_vblock >= p.end_vblock {
@@ -405,7 +405,7 @@ pub unsafe fn dml_tid_ensure_try(
     unsafe {
         let p = &mut (*tbl_extra(store)).pool;
         *exh = false;
-        if sift_tbl_vm_idle_leases.load(Ordering::Relaxed) > 0 {
+        if SIFT_TBL_VM_IDLE_LEASES.load(Ordering::Relaxed) > 0 {
             sift_tbl_vm_lease_wake(rel, store);
         }
         let left = if p.end_vblock > p.next_vblock {

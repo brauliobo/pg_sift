@@ -285,7 +285,6 @@ pub unsafe fn sift_rs_rank_explain_info(st: *const RankState, out: &mut CRankExp
         *out = info;
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_begin(
     node: *mut c_void,
     estate: *mut PgExecutorState,
@@ -329,7 +328,6 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut c_void) -> *mut c_void {
     let mut slot = ptr::null_mut();
     unsafe {
@@ -340,7 +338,6 @@ pub unsafe extern "C" fn sift_tgv_rank_exec(node: *mut c_void) -> *mut c_void {
     }
     slot.cast()
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut c_void) {
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
@@ -349,7 +346,6 @@ pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut c_void) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut c_void) {
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
@@ -369,11 +365,9 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut c_void) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut c_void) {
     unsafe { sift_rs_rank_mark(sift_rank_state(node).cast()) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut c_void) {
     unsafe { sift_rs_rank_restore(sift_rank_state(node).cast()) };
 }
@@ -522,7 +516,6 @@ unsafe fn rank_explain_inner(
         )
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_rank_explain(
     node: *mut c_void,
     ancestors: *mut c_void,

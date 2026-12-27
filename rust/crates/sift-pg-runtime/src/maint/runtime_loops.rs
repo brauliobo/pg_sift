@@ -133,7 +133,6 @@ pub fn sift_maint_set_phase(phase: u32) {
 pub extern "C" fn sift_maint_written(bytes: u64) {
     sift_rs_maint_acct_note_written(bytes);
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_maint_step_note_cut() {
     sift_rs_maint_acct_note_cut();
 }

@@ -3,7 +3,6 @@ use sift_f2_l0::stage_slice::{
     stage_del_hash_fill, stage_del_hash_probe, stage_del_hash_size, stage_find_split_perm,
 };
 use sift_pg_base::host_result;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_del_hash_find(
     dh: *const CStageDelHash,
     tid: u64,
@@ -20,7 +19,6 @@ pub unsafe extern "C" fn sift_stage_del_hash_find(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_find_split_perm(
     rb: *const CRowBuf,
     perm: *const c_int,

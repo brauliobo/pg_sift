@@ -288,7 +288,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
     fn over_share(&self, cap: usize) -> bool {
         #[cfg(feature = "testing")]
         {
-            if gucs::sift_test_col_spool_unbounded.load(Ordering::Relaxed) != 0 {
+            if gucs::SIFT_TEST_COL_SPOOL_UNBOUNDED.load(Ordering::Relaxed) != 0 {
                 return false;
             }
         }
@@ -575,12 +575,12 @@ pub unsafe fn sift_rs_chunkplan_make(
         sift_pg_base::host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast()))?;
         #[cfg(feature = "testing")]
         let (share, tlayer, tunb, tchunk) = {
-            let kb = gucs::sift_test_col_spool_share_kb.load(Ordering::Relaxed);
+            let kb = gucs::SIFT_TEST_COL_SPOOL_SHARE_KB.load(Ordering::Relaxed);
             (
                 if kb > 0 { (kb as usize) * 1024 } else { share },
-                gucs::sift_test_col_spool_layer.load(Ordering::Relaxed),
-                gucs::sift_test_col_spool_unbounded.load(Ordering::Relaxed) != 0,
-                gucs::sift_test_col_spool_chunk_rows.load(Ordering::Relaxed),
+                gucs::SIFT_TEST_COL_SPOOL_LAYER.load(Ordering::Relaxed),
+                gucs::SIFT_TEST_COL_SPOOL_UNBOUNDED.load(Ordering::Relaxed) != 0,
+                gucs::SIFT_TEST_COL_SPOOL_CHUNK_ROWS.load(Ordering::Relaxed),
             )
         };
         #[cfg(not(feature = "testing"))]
@@ -640,7 +640,7 @@ pub unsafe fn sift_rs_chunkplan_make(
                 (*plan_box).state = st;
                 #[cfg(feature = "testing")]
                 {
-                    gucs::sift_test_col_spool_used_rows
+                    gucs::SIFT_TEST_COL_SPOOL_USED_ROWS
                         .store((*plan_box).chunk_rows as c_int, Ordering::Relaxed);
                 }
                 let mut slot = ptr::null_mut();
@@ -660,7 +660,7 @@ pub unsafe fn sift_rs_chunkplan_make(
             None => {
                 #[cfg(feature = "testing")]
                 {
-                    gucs::sift_test_col_spool_used_rows.store(0, Ordering::Relaxed);
+                    gucs::SIFT_TEST_COL_SPOOL_USED_ROWS.store(0, Ordering::Relaxed);
                 }
                 drop(Box::from_raw(plan_box));
                 *out = ptr::null_mut();

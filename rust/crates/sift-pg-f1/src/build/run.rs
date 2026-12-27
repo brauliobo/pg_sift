@@ -40,7 +40,7 @@ pub unsafe fn sift_rs_col_ambuild(
 pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
     #[cfg(feature = "testing")]
     {
-        let kb = crate::build::sift_test_col_segment_kb.load(core::sync::atomic::Ordering::Relaxed);
+        let kb = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(core::sync::atomic::Ordering::Relaxed);
         if kb > 0 {
             return (kb as usize) * 1024;
         }

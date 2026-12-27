@@ -190,7 +190,6 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_bitmap_next_tuple(
     }
 }
 /* ---- ddl ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_f2_schema_identities(
     schema: *const c_char,
     len: u64,

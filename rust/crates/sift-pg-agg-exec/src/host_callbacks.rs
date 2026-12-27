@@ -33,7 +33,7 @@ pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<30> = sift_pg_base::Fn
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<235> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<258> = sift_pg_base::FnTable([
     crate::abi::safety::agg_eflags_rescannable as *const core::ffi::c_void,
     crate::generic::exports::agg_gen_datum as *const core::ffi::c_void,
     crate::generic::exports::agg_gen_fold as *const core::ffi::c_void,
@@ -269,4 +269,27 @@ pub static sift_vtbl_agg_exec_host_pg: sift_pg_base::FnTable<235> = sift_pg_base
     crate::gpu::vk::mem::sift_vk_usable as *const core::ffi::c_void,
     crate::abi::handles::sift_win_carry_put as *const core::ffi::c_void,
     crate::abi::entry::sift_window_create as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_stats_rows as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_stats_reset as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_col_rollup_misses as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_suggest_indexes as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_approx_trans as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_approx_combine as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_approx_serial as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_approx_deserial as *const core::ffi::c_void,
+    crate::pipe::sql::sift_rs_sql_approx_final as *const core::ffi::c_void,
+    crate::par::scope::sift_rs_pwt_scope_worker as *const core::ffi::c_void,
+    crate::gpu::worker_api::sift_tgv_gpu_worker_main as *const core::ffi::c_void,
+    crate::win::plan::sift_rs_pwt_win_plan_path as *const core::ffi::c_void,
+    crate::win::node::sift_rs_pwt_win_begin as *const core::ffi::c_void,
+    crate::win::node::sift_rs_pwt_win_next as *const core::ffi::c_void,
+    crate::win::node::sift_rs_pwt_win_end as *const core::ffi::c_void,
+    crate::win::node::sift_rs_pwt_win_rescan as *const core::ffi::c_void,
+    crate::win::node::sift_rs_pwt_win_explain as *const core::ffi::c_void,
+    crate::topn::plan_cost::sift_rs_pwt_topn_plan_path as *const core::ffi::c_void,
+    crate::topn::node_exec::sift_rs_pwt_topn_begin as *const core::ffi::c_void,
+    crate::topn::node_exec::sift_rs_pwt_topn_next as *const core::ffi::c_void,
+    crate::topn::node_exec::sift_rs_pwt_topn_end as *const core::ffi::c_void,
+    crate::topn::node_exec::sift_rs_pwt_topn_rescan as *const core::ffi::c_void,
+    crate::topn::node_exec::sift_rs_pwt_topn_explain as *const core::ffi::c_void,
 ]);

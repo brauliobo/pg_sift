@@ -70,15 +70,11 @@
 #include "nodes/pg_list.h"
 #undef corrupt
 #include "col/f1/portable.h"
-#include "col/pg.h"
 #include "core/cachebudget.h"
 #include "core/f1/lane.h"
 #undef corrupt
 #include "core/limits.h"
 #include "core/maint/ffi.h"
-#include "core/scan_types.h"
-#include "postgres/ffi.h"
-#include "table/f1/ffi.h"
 #include "postgres/callbacks/am.h"
 static inline int64 sift_crun_key(const SiftColDef *def, int64 key) { return (def->store == SIFT_COLS_F4 || def->store == SIFT_COLS_F8) && key == -1 ? 0 : key; }
 static inline uint32 sift_pjdir_init_bytes(bool v2) { return v2 ? SIFT_PJDIR_V2_INIT : SIFT_PJDIR_INIT; }

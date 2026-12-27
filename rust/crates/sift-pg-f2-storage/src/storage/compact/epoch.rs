@@ -171,7 +171,6 @@ pub unsafe extern "C" fn sift_epoch_parse(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_epoch_cut_splits(
     cut: *const SiftCompactCut,
     spec: *const SiftPartSpecView,

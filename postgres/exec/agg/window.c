@@ -576,8 +576,6 @@ SiftStatus sift_two_pg_estate(TwoState *arg0, void **arg1) {
 #include "agg/two/ffi.h"
 #include "col/hll.h"
 #include "core/ffi.h"
-#include "postgres/ffi.h"
-#include "postgres/pg_exec_group.h"
 #include "postgres/callbacks/exec.h"
 static inline void sift_fused_drain(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
 {

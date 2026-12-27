@@ -442,9 +442,9 @@ pub unsafe fn sift_rs_colw_finish(
                         #[cfg(feature = "testing")]
                         {
                             use core::sync::atomic::Ordering;
-                            !(crate::seg_write::points::sift_test_col_dict_unpacked
+                            !(crate::seg_write::points::SIFT_TEST_COL_DICT_UNPACKED
                                 .load(Ordering::Relaxed)
-                                || crate::seg_write::points::sift_test_col_point_unrooted
+                                || crate::seg_write::points::SIFT_TEST_COL_POINT_UNROOTED
                                     .load(Ordering::Relaxed))
                         }
                         #[cfg(not(feature = "testing"))]

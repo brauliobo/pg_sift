@@ -4,14 +4,11 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use core::{ptr, slice};
-#[unsafe(no_mangle)]
-pub static space_written: AtomicU64 = AtomicU64::new(0);
-#[unsafe(no_mangle)]
-pub static space_exclusive: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
-pub static space_limit: AtomicU32 = AtomicU32::new(u32::MAX);
+pub static SPACE_WRITTEN: AtomicU64 = AtomicU64::new(0);
+pub static SPACE_EXCLUSIVE: AtomicBool = AtomicBool::new(false);
+pub static SPACE_LIMIT: AtomicU32 = AtomicU32::new(u32::MAX);
 pub fn sift_store_space_written() -> u64 {
-    space_written.load(Ordering::Relaxed)
+    SPACE_WRITTEN.load(Ordering::Relaxed)
 }
 /// C-ABI mirror of `SiftFreeProfile` in `src/core/f1/freelist/freelist.c`.
 #[repr(C)]

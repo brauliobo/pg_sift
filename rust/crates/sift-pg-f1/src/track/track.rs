@@ -28,7 +28,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_col::settings::sift_catalog_memo_hits;
+use sift_pg_col::settings::SIFT_CATALOG_MEMO_HITS;
 const TRACKED_RELATION_SLOTS: usize = 8;
 #[derive(Copy, Clone)]
 struct RelationTrackMemo {
@@ -144,7 +144,7 @@ fn track_state(
         let idx_oid = sift_r3_trk_relid(index);
         for e in &g.memo {
             if e.heap == heap_oid && e.index == idx_oid && e.memo_gen == memo_gen {
-                sift_catalog_memo_hits.fetch_add(1, Ordering::Relaxed);
+                SIFT_CATALOG_MEMO_HITS.fetch_add(1, Ordering::Relaxed);
                 return Ok((e.trackable, e.ok, e.witness));
             }
         }

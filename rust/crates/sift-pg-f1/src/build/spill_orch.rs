@@ -662,9 +662,9 @@ hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or 
     unsafe { host_mcxt_reset(heldcxt) }?;
     #[cfg(feature = "testing")]
     {
-        gucs::sift_test_col_spool_est_bytes
+        gucs::SIFT_TEST_COL_SPOOL_EST_BYTES
             .store(need.min(c_int::MAX as f64) as c_int, Ordering::Relaxed);
-        gucs::sift_test_col_spool_ranges.store(gn as c_int, Ordering::Relaxed);
+        gucs::SIFT_TEST_COL_SPOOL_RANGES.store(gn as c_int, Ordering::Relaxed);
     }
     let msg = if !plan.is_null() {
         let layer = unsafe { CStr::from_ptr(sift_rs_chunkplan_layer(plan)) }

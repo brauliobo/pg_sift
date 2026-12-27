@@ -1,6 +1,6 @@
 pub(super) use super::types::{
-    CScanOp, CScanPgInfo, CSiftF2Spans, FLG_TIDS_UNNEEDED, SIFT_COLS_STR, pg_op_c,
-    sift_scan_pg_misc_cb_c, sift_scan_pg_set,
+    CScanOp, CScanPgInfo, CSiftF2Spans, FLG_TIDS_UNNEEDED, SIFT_COLS_STR, sift_scan_pg_misc_cb_c,
+    sift_scan_pg_set,
 };
 pub(super) use crate::f2::consts::{PG_INVALID_BLOCK, SIFT_DICT_KIND_STR};
 pub(super) use crate::f2::storage::abi::base::CGranuleDesc;
@@ -439,8 +439,12 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
 }
 pub(crate) fn dispatch_scan_pg_op(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
     match op {
-        1 | 3 | 16 | 36 | 38 => pg_op_c(op, a),
-        9 if a.b0 => pg_op_c(op, a),
+        1 => super::filters::put(a),
+        3 => super::filters::compile(a),
+        9 if a.b0 => super::filters::load(a),
+        16 => super::filters::take(a),
+        36 => super::filters::count(a),
+        38 => super::filters::finish(a),
         39 => dispatch_op39(a),
         44 if a.b0 => dispatch_op44_read(a),
         53 => dispatch_op53(a),

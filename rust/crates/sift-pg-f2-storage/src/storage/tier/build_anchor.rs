@@ -217,7 +217,6 @@ pub unsafe fn sift_rs_loser_tree_advance(
     }
 }
 /* ---- 2. build/stage_validate.c ---- */
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_check_unique(
     st_ptr: *mut c_void,
     bs: *mut sift_abi::HostF2Build,

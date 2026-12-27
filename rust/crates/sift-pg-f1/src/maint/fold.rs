@@ -123,7 +123,7 @@ fn fold_due(index: *mut HostRel) -> Result<bool, SiftError> {
             return Ok(false);
         }
         #[cfg(feature = "testing")]
-        super::sift_col_fold_counts.fetch_add(1, Ordering::Relaxed);
+        super::SIFT_COL_FOLD_COUNTS.fetch_add(1, Ordering::Relaxed);
         let (mut marks, mut horizon) = (null_mut(), 0);
         host(|eb| sift_r3_fold_due_marks(log, &mut marks, &mut horizon, eb))?;
         let (foldable, foldable_dv) = count_foldable(&mut Marks(marks), horizon)?;

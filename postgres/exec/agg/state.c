@@ -72,13 +72,9 @@
 /* check-memory: allow-allocs statement-scoped leaf primitives only */
 #ifdef SIFT_VULKAN
 #endif
-#include "col/ffi.h"
-#include "core/scan_types.h"
-#include "core/ffi.h"
 #include "col/hll.h"
 #include "core/runtime.h"
 #include "core/pg.h"
-#include "core/store/ops.h"
 #include "postgres/pg_exec_group.h"
 #include "postgres/ffi.h"
 
@@ -93,18 +89,8 @@ typedef struct FirstWrapState {
 	void *rs;
 } FirstWrapState;
 bool sift_agg_defer_route_init = false;
-extern void sift_ca_agg_begin(CustomScanState *n, EState *e, int f);
-extern void sift_ca_agg_end(CustomScanState *n);
-extern void sift_ca_agg_rescan(CustomScanState *n);
-extern void sift_ca_first_begin(CustomScanState *n, EState *e, int f);
-extern void sift_ca_first_end(CustomScanState *n);
-extern void sift_ca_first_rescan(CustomScanState *n);
-extern void sift_ca_first_explain(CustomScanState *n, List *a, ExplainState *e);
 #define sift_ca_shape_merge ((void (*)(const SiftRadixShape *sh, SiftAggSlot64 *d, uint8 *de, const SiftAggSlot64 *s, const uint8 *se)) sift_vtbl_agg_plan_host_pg[332])
 #define sift_ca_osa_hold_pair ((void (*)(void *a, uint32 sid, Datum v, int64 cnt)) sift_vtbl_agg_plan_host_pg[331])
-extern TupleTableSlot *sift_ca_agg_exec(CustomScanState *n), *sift_ca_agg_next(ScanState *s),
-	*sift_ca_first_exec(CustomScanState *n), *sift_ca_first_next(ScanState *s);
-extern Size sift_ca_agg_par_estimate(CustomScanState *n, ParallelContext *p);
 extern Plan *sift_ca_first_plan_path(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *t, List *c, List *p);
 void * sift_agg_state_tail(void *st) { return (void *)&((SiftAggState *)st)->spec; }
 StaticAssertDecl(offsetof(SiftAggState, sources) - offsetof(SiftAggState, spec) == 48 &&
@@ -116,27 +102,24 @@ static void
 ca_shape_init(const SiftRadixShape *sh, SiftAggSlot64 *s, uint8 *e)
 {
 }
-static const CustomExecMethods agg_exec_methods = {.CustomName = "Sift Aggregate",
-												   .BeginCustomScan = sift_ca_agg_begin,
-												   .ExecCustomScan = sift_ca_agg_exec,
-												   .EndCustomScan = sift_ca_agg_end,
-												   .ReScanCustomScan = sift_ca_agg_rescan,
-												   .ExplainCustomScan = exec_agg_explain,
-												   .EstimateDSMCustomScan = sift_ca_agg_par_estimate,
-												   .InitializeDSMCustomScan = exec_agg_par_initialize,
-												   .ReInitializeDSMCustomScan = exec_agg_par_reinitialize,
-												   .InitializeWorkerCustomScan = exec_agg_par_worker,
-												   .ShutdownCustomScan = exec_agg_shutdown};
-SIFT_CSCAN_CREATE_STATE(agg_create_state, SiftAggState, agg_exec_methods, NULL)
+typedef struct SiftScanMethods {
+	CustomExecMethods methods;
+	ExecScanAccessMtd next;
+} SiftScanMethods;
+StaticAssertDecl(sizeof(CustomExecMethods) == 13 * sizeof(void *), "CustomExecMethods ABI");
+StaticAssertDecl(offsetof(CustomExecMethods, ExplainCustomScan) == 12 * sizeof(void *), "CustomExecMethods explain ABI");
+extern const struct {
+	SiftScanMethods aggregate, first, sip, column, stream, rank, two;
+} sift_pg_scan_methods;
+TupleTableSlot *sift_pg_exec_custom_scan(CustomScanState *node)
+{
+	const SiftScanMethods *methods = (const SiftScanMethods *) node->methods;
+	return ExecScan(&node->ss, methods->next, ca_recheck);
+}
+SIFT_CSCAN_CREATE_STATE(agg_create_state, SiftAggState, sift_pg_scan_methods.aggregate.methods, NULL)
 const CustomScanMethods sift_agg_plan_methods = {"Sift Aggregate", agg_create_state},
 						sift_agg_ordered_plan_methods = {"Sift Ordered Scan", agg_create_state};
-static const CustomExecMethods first_exec_methods = {.CustomName = "Sift Distinct On",
-													 .BeginCustomScan = sift_ca_first_begin,
-													 .ExecCustomScan = sift_ca_first_exec,
-													 .EndCustomScan = sift_ca_first_end,
-													 .ReScanCustomScan = sift_ca_first_rescan,
-													 .ExplainCustomScan = sift_ca_first_explain};
-SIFT_CSCAN_CREATE_STATE(first_create_state, FirstWrapState, first_exec_methods, &TTSOpsMinimalTuple)
+SIFT_CSCAN_CREATE_STATE(first_create_state, FirstWrapState, sift_pg_scan_methods.first.methods, &TTSOpsMinimalTuple)
 const CustomScanMethods sift_agg_first_plan_methods = {"Sift Distinct On", first_create_state};
 const CustomPathMethods sift_agg_first_path_methods = {"Sift Distinct On", sift_ca_first_plan_path, NULL};
 const uint32_t * sift_vk_spv_shader(int idx, size_t *bytes_out) {
@@ -157,44 +140,34 @@ const uint32_t * sift_vk_spv_shader(int idx, size_t *bytes_out) {
 	(void)idx;
 	return (bytes_out ? (void)(*bytes_out = 0) : (void)0), (const uint32_t *)NULL;
 }
-extern SiftStatus sift_rs_pwt_scope_worker(void *seg, void *toc, SiftErrBuf *err),
-	sift_rs_sql_stats_rows(void *fc, bool local, SiftErrBuf *err), sift_rs_sql_stats_reset(SiftErrBuf *err),
-	sift_rs_sql_col_rollup_misses(void *fc, SiftErrBuf *err),
-	sift_rs_sql_suggest_indexes(void *fc, SiftErrBuf *err),
-	sift_rs_sql_approx_combine(void *fc, uint64 *o, bool *nl, SiftErrBuf *err),
-	sift_rs_sql_approx_final(void *fc, int64 *o, SiftErrBuf *err),
-	sift_pwt_try_call(void (*fn)(void *), void *arg, SiftErrBuf *err);
-extern void sift_ile_sip_begin(CustomScanState *n, EState *e, int f), sift_ile_sip_end(CustomScanState *n),
-	sift_ile_sip_rescan(CustomScanState *n),
-	sift_ile_sip_par_init(CustomScanState *n, ParallelContext *p, void *c),
-	sift_ile_sip_par_reinit(CustomScanState *n, ParallelContext *p, void *c),
-	sift_ile_sip_par_worker(CustomScanState *n, shm_toc *t, void *c),
-	sift_ile_sip_par_shutdown(CustomScanState *n),
-	sift_ile_sip_explain(CustomScanState *n, List *a, ExplainState *e),
-	sift_col_scan_begin_rs(CustomScanState *n, EState *e, int f), sift_col_scan_end_rs(CustomScanState *n),
-	sift_col_scan_rescan_rs(CustomScanState *n),
-	sift_col_scan_explain_rs(CustomScanState *n, List *a, ExplainState *e),
-	sift_stream_begin_rs(CustomScanState *n, EState *e, int f), sift_stream_end_rs(CustomScanState *n),
-	sift_stream_rescan_rs(CustomScanState *n),
-	sift_stream_explain_rs(CustomScanState *n, List *a, ExplainState *e),
-	sift_tgv_rank_begin(CustomScanState *n, EState *e, int f), sift_tgv_rank_end(CustomScanState *n),
-	sift_tgv_rank_rescan(CustomScanState *n), sift_tgv_rank_mark(CustomScanState *n),
-	sift_tgv_rank_restore(CustomScanState *n),
-	sift_tgv_rank_explain(CustomScanState *n, List *a, ExplainState *e),
-	sift_tgv_two_begin(CustomScanState *n, EState *e, int f), sift_tgv_two_end(CustomScanState *n),
-	sift_tgv_two_rescan(CustomScanState *n),
-	sift_tgv_two_explain(CustomScanState *n, List *a, ExplainState *e),
-	sift_tgv_two_shutdown(CustomScanState *n), sift_tgv_gpu_worker_main(void),
-	sift_agg_explain_count(ExplainState *es, const char *l, int64 n);
+#define sift_rs_sql_stats_rows ((SiftStatus (*)(void *, bool, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[235])
+#define sift_rs_sql_stats_reset ((SiftStatus (*)(SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[236])
+#define sift_rs_sql_col_rollup_misses ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[237])
+#define sift_rs_sql_suggest_indexes ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[238])
+#define sift_rs_sql_approx_trans ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[239])
+#define sift_rs_sql_approx_combine ((SiftStatus (*)(void *, uint64 *, bool *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[240])
+#define sift_rs_sql_approx_serial ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[241])
+#define sift_rs_sql_approx_deserial ((SiftStatus (*)(void *, uint64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[242])
+#define sift_rs_sql_approx_final ((SiftStatus (*)(void *, int64 *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[243])
+#define sift_rs_pwt_scope_worker ((SiftStatus (*)(void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[244])
+#define sift_tgv_gpu_worker_main ((void (*)(void)) sift_vtbl_agg_exec_host_pg[245])
+#define sift_rs_pwt_win_plan_path ((SiftStatus (*)(void *, void *, void *, void *, void *, void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[246])
+#define sift_rs_pwt_win_begin ((SiftStatus (*)(void *, void *, int, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[247])
+#define sift_rs_pwt_win_next ((SiftStatus (*)(void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[248])
+#define sift_rs_pwt_win_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[249])
+#define sift_rs_pwt_win_rescan ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[250])
+#define sift_rs_pwt_win_explain ((SiftStatus (*)(void *, void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[251])
+#define sift_rs_pwt_topn_plan_path ((SiftStatus (*)(void *, void *, void *, void *, void *, void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[252])
+#define sift_rs_pwt_topn_begin ((SiftStatus (*)(void *, void *, int, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[253])
+#define sift_rs_pwt_topn_next ((SiftStatus (*)(void *, void **, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[254])
+#define sift_rs_pwt_topn_end ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[255])
+#define sift_rs_pwt_topn_rescan ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[256])
+#define sift_rs_pwt_topn_explain ((SiftStatus (*)(void *, void *, void *, SiftErrBuf *)) sift_vtbl_agg_exec_host_pg[257])
 #include "postgres/callbacks/exec.h"
-extern TupleTableSlot *sift_ile_sip_next(ScanState *s), *sift_col_scan_next_rs(ScanState *s),
-	*sift_stream_next_rs(ScanState *s), *sift_tgv_rank_exec(CustomScanState *n),
-	*sift_tgv_two_exec(CustomScanState *n);
 extern Plan *sift_col_scan_plan_path_rs(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *t, List *c,
 										List *p),
 	*sift_agg_stream_plan_path_rs(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *t, List *c, List *p),
 	*sift_tgv_two_plan_path(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *t, List *c, List *p);
-extern Size sift_ile_sip_par_estimate(CustomScanState *n, ParallelContext *p);
 extern Datum sift_approx_trans(PG_FUNCTION_ARGS);
 extern const CustomScanMethods sift_agg_rank_plan_methods, sift_agg_two_plan_methods,
 	sift_agg_sip_plan_methods, sift_agg_col_scan_plan_methods, sift_agg_stream_plan_methods,
@@ -210,11 +183,6 @@ typedef struct RankPgState {
 PGDLLEXPORT void sift_agg_scope_worker(dsm_segment *seg, shm_toc *toc) { SIFT_RS_CALL(NULL, sift_rs_pwt_scope_worker(seg, toc, &_sift_eb)); }
 PGDLLEXPORT void sift_gpu_worker_main(pg_attribute_unused() Datum main_arg) { sift_tgv_gpu_worker_main(); }
 #define AE_PWT_CSCAN(p, rs, nm, ops, path_sym, plan_sym)                                                     \
-	extern SiftStatus rs##_plan_path(void *r, void *rel, void *b, void *tl, void *cl, void *cp, void **out,  \
-									 SiftErrBuf *err),                                                       \
-		rs##_begin(void *n, void *es, int fl, SiftErrBuf *err),                                              \
-		rs##_next(void *ss, void **sl, SiftErrBuf *err), rs##_end(void *n, SiftErrBuf *err),                 \
-		rs##_rescan(void *n, SiftErrBuf *err), rs##_explain(void *n, void *anc, void *es, SiftErrBuf *err);  \
 	static Plan *p##_plan(PlannerInfo *r, RelOptInfo *l, CustomPath *b, List *tl, List *cl, List *cp)        \
 	{                                                                                                        \
 		void *o = NULL;                                                                                      \
@@ -260,70 +228,11 @@ AE_PWT_CSCAN(pwt_win, sift_rs_pwt_win, "Sift Window", &TTSOpsVirtual, sift_agg_w
 			 sift_agg_window_plan_methods)
 AE_PWT_CSCAN(pwt_topn, sift_rs_pwt_topn, "Sift Top-N", NULL, sift_agg_topn_path_methods,
 			 sift_agg_topn_plan_methods)
-static TupleTableSlot *
-sip_exec(CustomScanState *n)
-{
-	return ExecScan(&n->ss, sift_ile_sip_next, ca_recheck);
-}
-static TupleTableSlot * col_scan_exec(CustomScanState *n) { return ExecScan(&n->ss, sift_col_scan_next_rs, ca_recheck); }
-static TupleTableSlot * stream_exec(CustomScanState *n) { return ExecScan(&n->ss, sift_stream_next_rs, ca_recheck); }
-static const CustomExecMethods sip_em = {.CustomName = "Sift Join Filter",
-										 .BeginCustomScan = sift_ile_sip_begin,
-										 .ExecCustomScan = sip_exec,
-										 .EndCustomScan = sift_ile_sip_end,
-										 .ReScanCustomScan = sift_ile_sip_rescan,
-										 .ExplainCustomScan = sift_ile_sip_explain,
-										 .EstimateDSMCustomScan = sift_ile_sip_par_estimate,
-										 .InitializeDSMCustomScan = sift_ile_sip_par_init,
-										 .ReInitializeDSMCustomScan = sift_ile_sip_par_reinit,
-										 .InitializeWorkerCustomScan = sift_ile_sip_par_worker,
-										 .ShutdownCustomScan = sift_ile_sip_par_shutdown};
-static const CustomExecMethods col_scan_em = {"Sift Scan",
-											  sift_col_scan_begin_rs,
-											  col_scan_exec,
-											  sift_col_scan_end_rs,
-											  sift_col_scan_rescan_rs,
-											  NULL,
-											  NULL,
-											  NULL,
-											  NULL,
-											  NULL,
-											  NULL,
-											  NULL,
-											  sift_col_scan_explain_rs};
-static const CustomExecMethods stream_em = {"Sift Streaming Aggregate",
-											sift_stream_begin_rs,
-											stream_exec,
-											sift_stream_end_rs,
-											sift_stream_rescan_rs,
-											NULL,
-											NULL,
-											NULL,
-											NULL,
-											NULL,
-											NULL,
-											NULL,
-											sift_stream_explain_rs};
-static const CustomExecMethods rank_em = {.CustomName = "Sift Sort",
-										  .BeginCustomScan = sift_tgv_rank_begin,
-										  .ExecCustomScan = sift_tgv_rank_exec,
-										  .EndCustomScan = sift_tgv_rank_end,
-										  .ReScanCustomScan = sift_tgv_rank_rescan,
-										  .MarkPosCustomScan = sift_tgv_rank_mark,
-										  .RestrPosCustomScan = sift_tgv_rank_restore,
-										  .ExplainCustomScan = sift_tgv_rank_explain};
-static const CustomExecMethods two_em = {.CustomName = "Sift Two-Level Aggregate",
-										 .BeginCustomScan = sift_tgv_two_begin,
-										 .ExecCustomScan = sift_tgv_two_exec,
-										 .EndCustomScan = sift_tgv_two_end,
-										 .ReScanCustomScan = sift_tgv_two_rescan,
-										 .ExplainCustomScan = sift_tgv_two_explain,
-										 .ShutdownCustomScan = sift_tgv_two_shutdown};
-SIFT_CSCAN_CREATE_STATE(sip_cs, FirstWrapState, sip_em, &TTSOpsVirtual)
-SIFT_CSCAN_CREATE_STATE(col_scan_cs, FirstWrapState, col_scan_em, &TTSOpsVirtual)
-SIFT_CSCAN_CREATE_STATE(stream_cs, FirstWrapState, stream_em, &TTSOpsMinimalTuple)
-SIFT_CSCAN_CREATE_STATE(rank_cs, RankPgState, rank_em, &TTSOpsMinimalTuple)
-SIFT_CSCAN_CREATE_STATE(two_cs, TwoState, two_em, NULL)
+SIFT_CSCAN_CREATE_STATE(sip_cs, FirstWrapState, sift_pg_scan_methods.sip.methods, &TTSOpsVirtual)
+SIFT_CSCAN_CREATE_STATE(col_scan_cs, FirstWrapState, sift_pg_scan_methods.column.methods, &TTSOpsVirtual)
+SIFT_CSCAN_CREATE_STATE(stream_cs, FirstWrapState, sift_pg_scan_methods.stream.methods, &TTSOpsMinimalTuple)
+SIFT_CSCAN_CREATE_STATE(rank_cs, RankPgState, sift_pg_scan_methods.rank.methods, &TTSOpsMinimalTuple)
+SIFT_CSCAN_CREATE_STATE(two_cs, TwoState, sift_pg_scan_methods.two.methods, NULL)
 const CustomScanMethods sift_agg_sip_plan_methods = {"Sift Join Filter", sip_cs},
 						sift_agg_col_scan_plan_methods = {"Sift Scan", col_scan_cs},
 						sift_agg_stream_plan_methods = {"Sift Streaming Aggregate", stream_cs},
@@ -336,7 +245,6 @@ const CustomPathMethods sift_agg_sip_path_methods = {"Sift Join Filter", sift_ag
 						sift_agg_two_path_methods = {"Sift Two-Level Aggregate", sift_tgv_two_plan_path,
 													 NULL};
 #define CB_SQL_D(fn, rs)                                                                                     \
-	extern SiftStatus rs(void *fc, uint64 *o, SiftErrBuf *err);                                              \
 	PG_FUNCTION_INFO_V1(fn);                                                                                 \
 	Datum fn(PG_FUNCTION_ARGS)                                                                               \
 	{                                                                                                        \
@@ -539,7 +447,7 @@ SiftStatus sift_ca_scan(bool flag0, ScanState *arg0, void **arg1, int32 index0, 
 		(void)((*arg1) = index0 == 0
 							 ? (void *)MakeSingleTupleTableSlot((TupleDesc)arg0, &TTSOpsMinimalTuple)
 							 : (void *)ExecScan((ScanState *)arg0,
-												flag0 ? sift_ca_first_next : sift_ca_agg_next, ca_recheck));
+												flag0 ? sift_pg_scan_methods.first.next : sift_pg_scan_methods.aggregate.next, ca_recheck));
 	); }
 
 SiftStatus sift_ca_rescan(bool *flag0, int64 num0, CustomScanState *arg0, void *arg1, const SiftAggFirstKeys *arg2, void **arg3, int32 index0, uint64 value0, SiftErrBuf *err) { SIFT_LEAF_TRY(

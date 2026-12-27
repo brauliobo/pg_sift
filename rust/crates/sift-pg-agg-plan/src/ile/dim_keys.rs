@@ -287,13 +287,9 @@ pub unsafe extern "C" fn sift_agg_dim_path(
                         let per_tup = f64::from_bits(ipw[1]);
                         let pinfo = native::join_path_raw(2, ptr_u64(ip), 0, 0, 0, 0, 0, 0, 0)?;
                         let ix_rel_pages = native::rel_info_raw((ix5[6]) as *mut _)?[1] as u32;
-                        let cold = native::page_cost_f64(
-                            2,
-                            u64::from(ix_rel_pages + (ix3[2] as u32)),
-                            core::ptr::null_mut(),
-                            core::ptr::null_mut(),
-                            core::ptr::null_mut(),
-                        )?;
+                        let cold = crate::plan::pb::core::sift_agg_cold_share(f64::from(
+                            ix_rel_pages + (ix3[2] as u32),
+                        ));
                         let new_tot = sift_rs_dim_key_path_cost(
                             f64::from_bits(pinfo[1]),
                             f64::from_bits(pinfo[4]),
@@ -576,13 +572,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(
             )?;
             let rr = native::copy_index_ptr(ptr_u64(jd.rel), 3, ptr_u64(cond), ptr_u64(root), 0)?;
             let jd_rows = f64::from_bits(native::rel_info_raw(jd.rel as *mut _)?[5]);
-            let est = native::page_cost_f64(
-                0,
-                jd_rows.min(kp_rows * jd_rows / ndist).to_bits(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-            )?;
+            let est = native::clamp_rows(jd_rows.min(kp_rows * jd_rows / ndist));
             leaf::set_rows(rr, est)?;
             let p = cheapest_index_path(root, rr, jd.path, kp_tot)?;
             if p != jd.path {

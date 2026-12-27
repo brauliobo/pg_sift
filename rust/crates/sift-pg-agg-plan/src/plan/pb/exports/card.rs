@@ -100,15 +100,6 @@ pub unsafe extern "C" fn sift_agg_key_skew(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, None))
 }
-pub unsafe extern "C" fn sift_agg_key_top_excess(
-    r: *mut c_void,
-    l: *mut sift_abi::HostRelOptInfo,
-    at: i16,
-    k: f64,
-    sh: f64,
-) -> f64 {
-    planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, Some((k, sh))))
-}
 pub unsafe extern "C" fn sift_agg_sets_groups(
     p: *mut c_void,
     g: *mut c_void,
@@ -199,9 +190,6 @@ pub unsafe extern "C" fn sift_agg_scan_price(
             Ok(())
         })
     }
-}
-pub unsafe extern "C" fn sift_agg_rel_read_cost(l: *mut sift_abi::HostRelOptInfo) -> f64 {
-    planner_entry(|| crate::plan::pb::read_plan::export_rel_read_cost(l))
 }
 pub unsafe extern "C" fn sift_agg_native_read_cost(
     r: *mut c_void,
@@ -444,14 +432,10 @@ pub unsafe extern "C" fn sift_agg_join_dim_always_read(
     })) != 0
 }
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_4_part2: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+pub static sift_fn_tbl_4_part2: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     sift_agg_off_key_sel as *const core::ffi::c_void,
     sift_agg_spec_ncols_read as *const core::ffi::c_void,
-    sift_agg_key_top_excess as *const core::ffi::c_void,
-    sift_agg_lead_heap_att as *const core::ffi::c_void,
-    sift_agg_index_prune as *const core::ffi::c_void,
     sift_agg_in_lists_cost as *const core::ffi::c_void,
-    sift_agg_rel_read_cost as *const core::ffi::c_void,
     sift_agg_probe_run_cost as *const core::ffi::c_void,
     sift_agg_read_cost as *const core::ffi::c_void,
 ]);

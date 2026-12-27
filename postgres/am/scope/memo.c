@@ -39,16 +39,11 @@
 #include "col/f1/portable.h"
 #include "col/pg.h"
 #include "core/sift.h"
-#include "core/cachebudget.h"
 #include "core/runtime.h"
-#include "core/ffi.h"
 #include "core/f1/lane.h"
 #undef corrupt
 #include "core/maint/ffi.h"
-#include "core/scan_types.h"
 #include "core/span.h"
-#include "postgres/ffi.h"
-#include "table/f1/ffi.h"
 #include "storage/lmgr.h"
 #include "postgres/callbacks/am.h"
 static inline void sift_errctx_whole(SiftErrCtx *ctx) { ctx->segmented = false; }

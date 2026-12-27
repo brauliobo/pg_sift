@@ -123,10 +123,6 @@ leaf!(
 leaf!(sift_ile_eligible(arg0: u64, arg1: u64, arg2: u64), err; eligible_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_equivalence(arg0: Ptr); equivalence_raw -> LeafOutput = |out| out);
 leaf!(
-    sift_ile_excess(arg0: Ptr, arg1: Ptr, arg2: u64, arg3: u64, arg4: u64), err;
-    excess_f64 -> f64 = |out| f64::from_bits(out[0])
-);
-leaf!(
     sift_ile_explain(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
     explain -> u64 = |out| out[0];
     explain_bool -> bool = |out| out[0] != 0;
@@ -225,10 +221,6 @@ leaf!(
     owned_ptr -> Ptr = |out| out[0] as Ptr
 );
 leaf!(sift_ile_packed(arg0: u64), err; packed_raw -> LeafOutput = |out| out);
-leaf!(
-    sift_ile_page_cost(arg0: u64, arg1: u64, arg2: Ptr, arg3: Ptr, arg4: Ptr), err;
-    page_cost_f64 -> f64 = |out| f64::from_bits(out[0])
-);
 leaf!(sift_ile_param(arg0: Ptr, arg1: u64, arg2: u64), err; param_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_parameter(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
@@ -305,13 +297,6 @@ leaf!(
     slot_ptr -> Ptr = |out| out[0] as Ptr;
     slot_raw -> LeafOutput = |out| out
 );
-leaf!(sift_ile_source(arg0: Ptr, arg1: u64), err; source_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_source_at(arg0: Ptr, arg1: u64); source_at_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(
-    sift_ile_source_cost(arg0: u64, arg1: Ptr, arg2: Ptr, arg3: Ptr, arg4: u64), err;
-    source_cost_raw -> LeafOutput = |out| out
-);
-leaf!(sift_ile_sources(arg0: Ptr, arg1: Ptr), err; sources_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_state(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
     state -> u64 = |out| out[0];
@@ -394,3 +379,7 @@ scalar!(levels_up(node: u64) -> u64, sift_ile_levels_up(node as Ptr => *const c_
 scalar!(nulling_rels(node: u64) -> u64, sift_ile_nulling_rels(node as Ptr => *const c_void) -> *const c_void, |p| p as u64);
 scalar!(rebase_var(node: u64) -> u64, sift_ile_rebase_var(node as Ptr => Ptr) -> (), |_done| 0);
 scalar!(rte_alias(node: u64) -> Ptr, sift_ile_rte_alias(node as Ptr => *const c_void) -> *const core::ffi::c_char, |p| p as Ptr);
+
+pub(super) fn clamp_rows(rows: f64) -> f64 {
+    unsafe { sift_pg_base::pg::externs::clamp_row_est(rows) }
+}

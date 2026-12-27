@@ -129,7 +129,7 @@ unsafe fn par_leaf_of(first: *const c_int, c: &CSiftAggCol) -> c_int {
         unsafe { *first.add(c.attno as usize) }
     }
 }
-/* ---- 3. par_kind_distinct ---- */
+/* ---- 3. PAR_KIND_DISTINCT ---- */
 unsafe extern "C" fn dist_shape(
     sp: *const CSiftAggSpec,
     first: *const c_int,
@@ -335,8 +335,7 @@ unsafe extern "C" fn dist_val(
 unsafe extern "C" fn dist_partial(p: *mut CSiftAggParScan) {
     unsafe { sift_par_distinct_each_input((*p).op, dist_emit, dist_val, p.cast()) };
 }
-#[unsafe(no_mangle)]
-pub static par_kind_distinct: CParKind = CParKind {
+pub static PAR_KIND_DISTINCT: CParKind = CParKind {
     shape: Some(dist_shape),
     sizes: Some(dist_sizes),
     create: Some(dist_create),
@@ -348,7 +347,7 @@ pub static par_kind_distinct: CParKind = CParKind {
     drains: false,
     merges: false,
 };
-/* ---- 4. par_kind_rows ---- */
+/* ---- 4. PAR_KIND_ROWS ---- */
 unsafe extern "C" fn rows_shape(
     sp: *const CSiftAggSpec,
     first: *const c_int,
@@ -497,8 +496,7 @@ unsafe extern "C" fn rows_create(
         sift_par_rows_create(ar.cast(), &(*p).sh.rs, &hk, err)
     }
 }
-#[unsafe(no_mangle)]
-pub static par_kind_rows: CParKind = CParKind {
+pub static PAR_KIND_ROWS: CParKind = CParKind {
     shape: Some(rows_shape),
     sizes: Some(rows_sizes),
     create: Some(rows_create),

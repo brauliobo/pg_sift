@@ -86,14 +86,14 @@ pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError>
 }
 pub(crate) fn segw_rooted_ok(w: &ColSegWriter) -> bool {
     #[cfg(feature = "testing")]
-    if sift_test_col_point_unrooted.load(Ordering::Relaxed) {
+    if SIFT_TEST_COL_POINT_UNROOTED.load(Ordering::Relaxed) {
         return false;
     }
     (w.anypoints || w.wantends || w.wantord) && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
 }
 fn gord_dense_ok(w: &ColSegWriter) -> bool {
     #[cfg(feature = "testing")]
-    if sift_test_col_gorder_unpacked.load(Ordering::Relaxed) {
+    if SIFT_TEST_COL_GORDER_UNPACKED.load(Ordering::Relaxed) {
         return false;
     }
     w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
@@ -103,7 +103,7 @@ fn gord_dense_ok(w: &ColSegWriter) -> bool {
 fn packed_ok() -> bool {
     #[cfg(feature = "testing")]
     {
-        !sift_test_col_point_unpacked.load(Ordering::Relaxed)
+        !SIFT_TEST_COL_POINT_UNPACKED.load(Ordering::Relaxed)
     }
     #[cfg(not(feature = "testing"))]
     {
@@ -272,7 +272,7 @@ fn build_order(
                 w.anytextord = true;
                 let tperm_base = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !w.inexact;
                 #[cfg(feature = "testing")]
-                let tperm = tperm_base && !sift_test_col_gorder_strings.load(Ordering::Relaxed);
+                let tperm = tperm_base && !SIFT_TEST_COL_GORDER_STRINGS.load(Ordering::Relaxed);
                 #[cfg(not(feature = "testing"))]
                 let tperm = tperm_base;
                 a.tperm = tperm;
@@ -689,6 +689,6 @@ pub(crate) fn segw_write_points(
 
 #[cfg(feature = "testing")]
 pub use sift_pg_col::test::gucs::{
-    sift_test_col_dict_unpacked, sift_test_col_gorder_strings, sift_test_col_gorder_unpacked,
-    sift_test_col_point_unpacked, sift_test_col_point_unrooted,
+    SIFT_TEST_COL_DICT_UNPACKED, SIFT_TEST_COL_GORDER_STRINGS, SIFT_TEST_COL_GORDER_UNPACKED,
+    SIFT_TEST_COL_POINT_UNPACKED, SIFT_TEST_COL_POINT_UNROOTED,
 };

@@ -311,7 +311,6 @@ pub unsafe extern "C" fn sift_par_wait(ldr: *mut HostParallelLeader) {
 pub unsafe fn sift_par_terminate(ldr: *mut HostParallelLeader) {
     unsafe { crate::crt::host::leaf::q_rt::terminate_workers(ldr, false) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_stop(ldr: *mut HostParallelLeader) {
     unsafe {
         super::pg::sift_crt_pg_hold_interrupts();

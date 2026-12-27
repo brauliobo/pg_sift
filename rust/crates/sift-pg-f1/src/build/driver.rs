@@ -11,9 +11,9 @@ use crate::build::{
 };
 #[cfg(feature = "testing")]
 use crate::build::{
-    sift_test_col_btree_blocks, sift_test_col_btree_entries, sift_test_col_btree_visible,
-    sift_test_col_build_btree, sift_test_col_build_source_used, sift_test_col_build_spill_said,
-    sift_test_col_from_index_used, sift_test_col_pick_blocks, sift_test_col_pick_entries,
+    SIFT_TEST_COL_FROM_INDEX_USED, sift_test_col_btree_blocks, sift_test_col_btree_entries,
+    sift_test_col_btree_visible, sift_test_col_build_btree, sift_test_col_build_source_used,
+    sift_test_col_build_spill_said, sift_test_col_pick_blocks, sift_test_col_pick_entries,
     sift_test_col_pick_random, sift_test_col_pick_reads, sift_test_col_pick_spool_bytes,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -38,7 +38,7 @@ fn choose_plan(
 ) -> Result<ChosenPlan, SiftError> {
     #[cfg(feature = "testing")]
     {
-        sift_test_col_from_index_used.store(0, Ordering::Relaxed);
+        SIFT_TEST_COL_FROM_INDEX_USED.store(0, Ordering::Relaxed);
         sift_test_col_build_source_used.store(0, Ordering::Relaxed);
         sift_test_col_build_spill_said.store(0, Ordering::Relaxed);
         sift_test_col_btree_entries.store(0, Ordering::Relaxed);

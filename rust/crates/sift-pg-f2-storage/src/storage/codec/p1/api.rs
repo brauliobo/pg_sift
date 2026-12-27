@@ -115,7 +115,6 @@ pub unsafe extern "C" fn sift_shared_dict_code(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_append_slice_perm(
     rb: *const CRowBuf,
     perm: *const c_int,
@@ -131,7 +130,6 @@ pub unsafe extern "C" fn sift_f2_stage_append_slice_perm(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_del_hash_build(
     ended: *const CPendDelRec,
     nended: c_int,

@@ -57,7 +57,7 @@ fn temp_room() -> (f64, i32) {
     let n = r.1.max(1);
     #[cfg(feature = "testing")]
     let room = {
-        let ov = crate::build::sift_test_col_temp_free_kb.load(Ordering::Relaxed);
+        let ov = crate::build::SIFT_TEST_COL_TEMP_FREE_KB.load(Ordering::Relaxed);
         if ov >= 0 {
             f64::from(ov) * 1024.0
         } else {
@@ -97,7 +97,7 @@ pub(crate) fn colb_spill_fits(need: f64, allowed: &mut f64) -> bool {
 fn spill_run_cap(run_cap: usize) -> usize {
     #[cfg(feature = "testing")]
     {
-        let ov = crate::build::sift_test_col_spill_run_kb.load(Ordering::Relaxed);
+        let ov = crate::build::SIFT_TEST_COL_SPILL_RUN_KB.load(Ordering::Relaxed);
         if ov > 0 {
             return ov as usize * 1024;
         }
@@ -297,7 +297,7 @@ pub(crate) fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
         return Ok(false);
     }
     #[cfg(feature = "testing")]
-    if crate::build::sift_test_col_build_runs_overlap.load(Ordering::Relaxed) {
+    if crate::build::SIFT_TEST_COL_BUILD_RUNS_OVERLAP.load(Ordering::Relaxed) {
         return Ok(false);
     }
     let fname = unsafe { col_final_name_impl(b.index)? };

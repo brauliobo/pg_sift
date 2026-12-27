@@ -20,8 +20,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg_leaf;
-#[unsafe(no_mangle)]
-pub static sift_cluster_advice: AtomicBool = AtomicBool::new(true);
+pub static SIFT_CLUSTER_ADVICE: AtomicBool = AtomicBool::new(true);
 fn leaf_clustering_impl(
     segs: &[*mut SiftColSegmentC],
     c: c_int,
@@ -191,7 +190,7 @@ pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallI
 }
 pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c_char, SiftError> {
     unsafe {
-        if !sift_cluster_advice.load(Ordering::Relaxed) {
+        if !SIFT_CLUSTER_ADVICE.load(Ordering::Relaxed) {
             return Ok(ptr::null_mut());
         }
         let r_opt = pg_leaf!(RootOptions; i32s_0: 0, p0: index).try_run()?;

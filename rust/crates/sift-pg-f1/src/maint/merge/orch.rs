@@ -16,7 +16,7 @@ use crate::maint::orch::sift_rs_maint_view_match_parts;
 use crate::maint::pick::SbSpansC;
 use crate::maint::pick_orch::{RewriteViewC, RollStepC, sift_rs_maint_seg_key_range};
 use crate::maint::{
-    maint_after_build, maint_part_kb, sift_rs_maint_is_partition, sift_rs_maint_part_count,
+    MAINT_PART_KB, maint_after_build, sift_rs_maint_is_partition, sift_rs_maint_part_count,
     sift_rs_maint_part_kb_for,
 };
 use crate::order::sift_rs_colk_write;
@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_maint_use_partitions(
             }
         }
         let kb = sift_rs_maint_part_kb_for(bytes, vac_cap, vac_limit_mb, maint_mem_bytes);
-        maint_part_kb.store(kb, Ordering::Relaxed);
+        MAINT_PART_KB.store(kb, Ordering::Relaxed);
     }
 }
 pub(crate) unsafe fn sift_rs_maint_out_full(
@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
             vr.n += 1;
         }
         sift_rs_col_view_overlays(vr.imm, units, vr.span, vr.n, vr.over);
-        if maint_part_kb.load(Ordering::Relaxed) > 0 && key_cut {
+        if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && key_cut {
             let mut bad_lin = 0u64;
             if !(sift_rs_maint_view_match_parts(v, entries, parts, nrec, &mut bad_lin)) {
                 return Err(SiftError::CorruptIndex {

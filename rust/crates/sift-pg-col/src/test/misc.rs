@@ -3,7 +3,7 @@ pub(super) use crate::host::sys::sift_shred_spec_parse;
 use crate::host::types::{SiftColGroupPredC, SiftColPredC};
 use crate::leaves::{pg_leaf, testing};
 use crate::settings::{
-    sift_catalog_memo_hits, sift_col_dead_segments, sift_col_fold_counts, sift_col_hf_block_hits,
+    SIFT_CATALOG_MEMO_HITS, SIFT_COL_DEAD_SEGMENTS, SIFT_COL_FOLD_COUNTS, SIFT_COL_HF_BLOCK_HITS,
 };
 pub use crate::test::store::dispatch_extra_test;
 use crate::{
@@ -258,8 +258,8 @@ pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
     unsafe {
         let counter = match id {
             0 => Some(&super::gucs::sift_test_eq_sel_cnt),
-            9 => Some(&sift_col_dead_segments),
-            11 => Some(&sift_col_hf_block_hits),
+            9 => Some(&SIFT_COL_DEAD_SEGMENTS),
+            11 => Some(&SIFT_COL_HF_BLOCK_HITS),
             _ => None,
         };
         if let Some(counter) = counter {
@@ -279,12 +279,12 @@ pub(super) fn read_counter(id: i32, reset: bool) -> i64 {
             7 => &raw mut sift_col_hf_asked,
             8 => &raw mut sift_col_segments_opened,
             10 => &raw mut sift_col_probe_dead,
-            12 => return sift_catalog_memo_hits.load(Ordering::Relaxed) as i64,
+            12 => return SIFT_CATALOG_MEMO_HITS.load(Ordering::Relaxed) as i64,
             13 => return sift_test_cut_probes,
             14 => return sift_test_cut_sort_rows,
             15 => return sift_test_cut_sort_disk_kb,
             16 => return sift_test_cut_sort_cut,
-            17 => return sift_col_fold_counts.load(Ordering::Relaxed),
+            17 => return SIFT_COL_FOLD_COUNTS.load(Ordering::Relaxed),
             _ => return sift_col_mem_encodes as i64,
         };
         let value = *ptr;

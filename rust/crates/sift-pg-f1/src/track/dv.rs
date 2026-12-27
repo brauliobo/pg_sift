@@ -14,7 +14,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_col::settings::sift_col_dead_segments;
+use sift_pg_col::settings::SIFT_COL_DEAD_SEGMENTS;
 const DV_ROW_INSTR: u64 = 31;
 const DV_GAIN_INSTR: u64 = 6200;
 const DV_MIN_ROWS: u32 = 64;
@@ -250,7 +250,7 @@ impl SiftColDeadRs {
                     let seg: *mut SiftColSegmentC = unsafe {
                         cseg_open_impl(self.index, s.entry_ptr.cast::<SiftSegEntry>(), tmp_mcxt)?
                     };
-                    sift_col_dead_segments.fetch_add(1, Ordering::Relaxed);
+                    SIFT_COL_DEAD_SEGMENTS.fetch_add(1, Ordering::Relaxed);
                     found.seg_gen = s.seg_gen;
                     let mut eb_fl = SiftErrBuf::default();
                     let fl_st = unsafe {

@@ -494,7 +494,7 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
         }
         #[cfg(feature = "testing")]
         {
-            sift_pg_col::test::gucs::sift_cseg_dict_blocks
+            sift_pg_col::test::gucs::SIFT_CSEG_DICT_BLOCKS
                 .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         }
         if l.kept.is_null() {

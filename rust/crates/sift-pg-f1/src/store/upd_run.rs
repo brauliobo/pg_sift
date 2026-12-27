@@ -36,7 +36,7 @@ pub fn store_update_rs(
         ba.read();
         let peek_chained = dir_is_chained(dir_ptr(pin_p));
         crate::store::host::ReleaseBuffer(pin);
-        let sp_excl = space_exclusive.load(Ordering::Relaxed);
+        let sp_excl = SPACE_EXCLUSIVE.load(Ordering::Relaxed);
         let pending = publish && !chg.immediate && !sp_excl && (chg.nrelease > 0 || peek_chained);
         let mut qa = InspectLimits::default();
         qa.read();

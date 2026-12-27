@@ -10,27 +10,23 @@ use crate::f2::storage::build::core::{CBuildRangeOut, CStageSliceCursor};
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_use_range_out(
     bs: *mut sift_abi::HostF2Build,
     out: *mut CBuildRangeOut,
 ) {
     unsafe { sift_r3_f2_build_use_range_out(bs, out) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_stage_p1_summary(
     bs: *const sift_abi::HostF2Build,
 ) -> *mut c_void {
     unsafe { sift_r3_f2_build_stage_p1_summary(bs) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_stage_set_shared_codecs(
     bs: *mut sift_abi::HostF2Build,
     sc: *mut c_void,
 ) {
     unsafe { sift_r3_f2_build_stage_set_shared_codecs(bs, sc) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_stage_plan_claims(
     bs: *const sift_abi::HostF2Build,
     claims: *mut c_void,
@@ -41,7 +37,6 @@ pub unsafe extern "C" fn sift_f2_build_stage_plan_claims(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_stage_merge(
     bs: *mut sift_abi::HostF2Build,
     claims: *mut c_void,
@@ -56,7 +51,6 @@ pub unsafe extern "C" fn sift_f2_build_stage_merge(
 pub unsafe extern "C" fn sift_f2_build_rel(bs: *const sift_abi::HostF2Build) -> *const c_void {
     unsafe { sift_r3_f2_build_rel(bs) }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_fuse_decide(
     bs: *mut sift_abi::HostF2Build,
     sc: *const c_void,
@@ -71,11 +65,9 @@ pub unsafe extern "C" fn sift_f2_build_fuse_decide(
 pub unsafe extern "C" fn sift_f2_build_drop(bs: *mut sift_abi::HostF2Build, unwind: bool) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_f2_build_drop(bs, unwind, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_abort_ranged(bs: *mut sift_abi::HostF2Build) {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_f2_build_abort_ranged(bs, eb)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_build_commit_ranged(bs: *mut sift_abi::HostF2Build) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |any, eb| {

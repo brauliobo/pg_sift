@@ -136,7 +136,7 @@ fn clause_share(
     let sa = pg::clause_selectivity(root.cast(), ri, 0, 0, core::ptr::null_mut())?;
     Ok(clause_share_exact(sa, c, gran_rows))
 }
-pub(super) fn key_skew_or_excess(
+pub(crate) fn key_skew_or_excess(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     att: i16,

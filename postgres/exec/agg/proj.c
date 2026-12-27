@@ -252,7 +252,6 @@ static void leaf_c_raise_jexpr(const void *arg, SiftAggPipe *p, SiftAggPipeBatch
 static void leaf_c_gate_tramp(void *arg) { SIFT_RS_CALL(NULL, ((UGateRun *) arg)->fn(((UGateRun *) arg)->arg, &_sift_eb)); }
 static double leaf_c_wmd_cb(double lo, double hi, void *c) { return c != (void *) 1 ? sift_rs_two_whole_month_days(lo, hi) : 0.0; }
 static void leaf_c_scope_read(void *arg) { SIFT_RS_CALL(((ScopeState *) arg)->rel, sift_rs_scope_run((ScopeState *) arg, ((ScopeState *) arg)->css.ss.ps.state, &_sift_eb)); }
-#include "postgres/ffi.h"
 #include "postgres/callbacks/exec.h"
 SiftStatus sift_pg_f2exec_limit_or(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, uint64 *u_0,
 						uint32 *w_0, uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, int32 *s_0, bool *b_0,

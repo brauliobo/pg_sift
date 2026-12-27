@@ -20,7 +20,7 @@ use crate::consts::{SIFT_DIR_WIDE_MAX, SIFT_SEG_ROOTS};
 use core::ffi::{CStr, c_char, c_int};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 #[cfg(feature = "testing")]
-pub use sift_pg_col::settings::sift_col_fold_counts;
+pub use sift_pg_col::settings::SIFT_COL_FOLD_COUNTS;
 const MAINT_MEM_RATIO: f64 = 2.1;
 use crate::consts::MAINT_HALF;
 const MAINT_BLOCK_READ: f64 = 20000.0;
@@ -28,22 +28,16 @@ const ROW_PRICE: f64 = 9000.0;
 const UNIT_PRICE: f64 = 26000.0 + MAINT_BLOCK_READ;
 const UNIT_ROW_PRICE: f64 = 20.0;
 const SEG_PRICE: f64 = 15600.0;
-#[unsafe(no_mangle)]
-pub static maint_part_kb: AtomicI32 = AtomicI32::new(0);
+pub static MAINT_PART_KB: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static maint_merge_workers: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static maint_after_build: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
-pub static maint_redecided: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
-pub static maint_overlay_asked: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
-pub static maint_force_bounded: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
-pub static maint_pass_bytes: AtomicU64 = AtomicU64::new(0);
-#[unsafe(no_mangle)]
-pub static maint_pass_gen: AtomicU64 = AtomicU64::new(0);
+pub static MAINT_REDECIDED: AtomicBool = AtomicBool::new(false);
+pub static MAINT_OVERLAY_ASKED: AtomicBool = AtomicBool::new(false);
+pub static MAINT_FORCE_BOUNDED: AtomicBool = AtomicBool::new(false);
+pub static MAINT_PASS_BYTES: AtomicU64 = AtomicU64::new(0);
+pub static MAINT_PASS_GEN: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_rollup_panic_armed: AtomicI32 = AtomicI32::new(0);
@@ -58,7 +52,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_part_kb_for(
 ) -> c_int {
     #[cfg(feature = "testing")]
     {
-        let tkb = sift_test_col_partition_kb.load(Ordering::Relaxed);
+        let tkb = SIFT_TEST_COL_PARTITION_KB.load(Ordering::Relaxed);
         if tkb > 0 {
             return tkb;
         }
@@ -75,7 +69,7 @@ pub(crate) unsafe extern "C" fn sift_rs_maint_part_kb_for(
     kb
 }
 pub(crate) unsafe fn sift_rs_maint_is_partition(e: *const SiftSegEntry) -> bool {
-    let kb = maint_part_kb.load(Ordering::Relaxed);
+    let kb = MAINT_PART_KB.load(Ordering::Relaxed);
     kb > 0 && unsafe { (*e).bytes } >= (kb as u64) * 512
 }
 pub unsafe fn sift_rs_maint_overlay_rows(
@@ -153,7 +147,7 @@ pub fn sift_rs_maint_unit_floor_applies(unit: u32, rows: u64, sbs: u64) -> bool 
     let mut least = 16u64;
     #[cfg(feature = "testing")]
     {
-        let f = sift_test_col_floor_sbs.load(Ordering::Relaxed);
+        let f = SIFT_TEST_COL_FLOOR_SBS.load(Ordering::Relaxed);
         if f > 0 {
             least = f as u64;
         }
@@ -224,12 +218,12 @@ pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<21> = sift_pg_base::FnTable
 ]);
 
 pub use sift_pg_col::settings::{
-    sift_col_auto_merge_buffer_pct, sift_col_auto_merge_fragmentation, sift_col_auto_merge_wal_pct,
-    sift_col_unit_floor,
+    SIFT_COL_AUTO_MERGE_BUFFER_PCT, SIFT_COL_AUTO_MERGE_FRAGMENTATION, SIFT_COL_AUTO_MERGE_WAL_PCT,
+    SIFT_COL_UNIT_FLOOR,
 };
 #[cfg(feature = "testing")]
 pub use sift_pg_col::test::gucs::{
-    sift_test_col_floor_sbs, sift_test_col_merge_error, sift_test_col_merge_panic,
-    sift_test_col_partition_kb, sift_test_col_pass_kb, sift_test_col_record_partitions,
-    sift_test_col_scope_merge_limit, sift_test_col_scope_merges,
+    SIFT_TEST_COL_FLOOR_SBS, SIFT_TEST_COL_PARTITION_KB, SIFT_TEST_COL_PASS_KB,
+    SIFT_TEST_COL_SCOPE_MERGE_LIMIT, SIFT_TEST_COL_SCOPE_MERGES, sift_test_col_merge_error,
+    sift_test_col_merge_panic, sift_test_col_record_partitions,
 };

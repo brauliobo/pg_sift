@@ -20,7 +20,7 @@ pub use sift_pg_col::host::types::SiftColShredAdapter;
 use sift_pg_col::host::types::{LeafKind, ShredAttr, ShredLeaf};
 pub(crate) use sift_pg_col::host::types::{SlotData, SpecColInfo, SpecGroupInfo};
 #[cfg(feature = "testing")]
-use sift_pg_col::test::gucs::sift_test_col_no_present;
+use sift_pg_col::test::gucs::SIFT_TEST_COL_NO_PRESENT;
 use sift_pg_table::host_helpers::host_strdup_bytes;
 unsafe fn sift_shred_reset_keys(sh: *mut c_void) {
     unsafe { crate::col::shred::exports::sift_shred_reset_keys(sh.cast()) }
@@ -331,7 +331,7 @@ pub unsafe fn sift_col_shred_drop_present(a: *mut SiftColShredAdapter, attno: c_
 }
 pub unsafe fn sift_col_present_attrs(index: *const c_void, which: c_int) -> u32 {
     #[cfg(feature = "testing")]
-    let no_present = sift_test_col_no_present.load(Ordering::Relaxed);
+    let no_present = SIFT_TEST_COL_NO_PRESENT.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let no_present = false;
     unsafe { sift_flip7_jsonb_present_mask(index, which, no_present) }

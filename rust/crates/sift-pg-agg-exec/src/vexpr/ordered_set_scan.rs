@@ -266,7 +266,6 @@ unsafe fn explain_preagg_inner(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_explain(
     node: *mut c_void,
     ancestors: *mut c_void,

@@ -431,7 +431,6 @@ pub unsafe extern "C" fn sift_col_scan_plan_path_rs(
     });
     out
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_begin_rs(
     node: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -561,7 +560,6 @@ struct SipEmitReq {
     fetches: *mut u64,
     nattrs: c_int,
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_next_rs(ss: *mut c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
@@ -668,15 +666,12 @@ unsafe fn col_scan_release_rs(node: *mut c_void, rescan: bool) {
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_end_rs(node: *mut c_void) {
     unsafe { col_scan_release_rs(node, false) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_rescan_rs(node: *mut c_void) {
     unsafe { col_scan_release_rs(node, true) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_explain_rs(
     node: *mut c_void,
     _ancestors: *mut c_void,

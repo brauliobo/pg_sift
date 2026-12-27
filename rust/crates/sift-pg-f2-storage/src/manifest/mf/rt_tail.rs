@@ -89,7 +89,6 @@ pub fn part_tail_page_check_inner(
         Ok(sift_rs_part_tail_validate_payload(page.as_ptr()))
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_page_check(
     rel: *mut sift_abi::HostRel,
     page: *const c_char,

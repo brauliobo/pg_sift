@@ -384,7 +384,6 @@ pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftSt
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_begin_rs(
     node: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -559,7 +558,6 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
@@ -627,15 +625,12 @@ unsafe fn stream_release_rs(node: *mut c_void, kind: u64) -> Result<(), SiftErro
     };
     cb_sql_stream(StreamExecOp::ExecEndRescanExplain as u32, &mut a2)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_end_rs(node: *mut c_void) {
     pg_run_void(|| unsafe { stream_release_rs(node, 2) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_rescan_rs(node: *mut c_void) {
     pg_run_void(|| unsafe { stream_release_rs(node, 3) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stream_explain_rs(
     node: *mut c_void,
     _ancestors: *mut c_void,

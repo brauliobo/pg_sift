@@ -20,7 +20,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
     node: *mut c_void,
     _estate: *mut c_void,
@@ -94,7 +93,6 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_next(
     ss: *mut c_void,
     slot_out: *mut *mut c_void,
@@ -135,7 +133,6 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_next(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_end(
     node: *mut c_void,
     err: *mut SiftErrBuf,
@@ -152,7 +149,6 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_end(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_rescan(
     node: *mut c_void,
     err: *mut SiftErrBuf,
@@ -195,7 +191,6 @@ pub unsafe fn sift_agg_topn_explain_fetches(es: *mut PgExplainState, n: u64) {
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_topn_explain(
     node: *mut c_void,
     _anc: *mut c_void,

@@ -601,7 +601,6 @@ pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel, err: &mut SiftErrBuf) 
 }
 /* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
 use crate::f2::consts::SIFT_WALK_EAGER;
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_walk_grow(w: *mut CWalk, blk: u32) {
     unsafe {
         let rel = if w.is_null() {

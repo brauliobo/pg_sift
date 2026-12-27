@@ -14,13 +14,12 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub static sift_test_fsst_len_decoded: AtomicU64 = AtomicU64::new(0);
+pub static SIFT_TEST_FSST_LEN_DECODED: AtomicU64 = AtomicU64::new(0);
 #[inline]
 fn bump_fsst_len_decoded(delta: u64) {
     #[cfg(feature = "testing")]
     {
-        sift_test_fsst_len_decoded.fetch_add(delta, Ordering::Relaxed);
+        SIFT_TEST_FSST_LEN_DECODED.fetch_add(delta, Ordering::Relaxed);
     }
     #[cfg(not(feature = "testing"))]
     let _ = delta;

@@ -465,7 +465,6 @@ unsafe fn validate_parallel(
         Ok(launched)
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_concurrent_build_scan(
     p_0: *mut HostRel,
     p_1: *mut c_void,

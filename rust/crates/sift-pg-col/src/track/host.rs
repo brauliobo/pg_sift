@@ -411,7 +411,6 @@ pub unsafe extern "C" fn sift_col_hear_may_make(
 pub unsafe extern "C" fn sift_col_hear_remove(index: *mut HostRel) {
     unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_col_hear_remove(index)) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_hear_defer_swap(origin: u32, copy: *mut c_void) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(copy.cast(), || {

@@ -25,7 +25,7 @@ use crate::host::{sift_rs_par_arenas_size, sift_rs_par_group_sizes};
 use crate::par::group::CSiftParGroupBatch as CParGroupBatch;
 use crate::par::group_key::{CSiftParGroupRow, pgk_word_rec_size, sift_par_group_spec_holds};
 use crate::par::group_p2::{sift_par_group_create, sift_par_group_ops, sift_par_group_records};
-use crate::par::kinds::{CParKind, CSiftAggParScan, par_kind_distinct, par_kind_rows};
+use crate::par::kinds::{CParKind, CSiftAggParScan, PAR_KIND_DISTINCT, PAR_KIND_ROWS};
 use crate::par::pin::par_quals_of;
 use crate::par::rows::CSiftParOps;
 use crate::par::run::{CParShape, sift_rs_par_grp_shape_core};
@@ -81,9 +81,9 @@ unsafe fn shape_of(
             return false;
         }
         let kinds: [*const CParKind; 3] = [
-            &raw const par_kind_group,
-            &raw const par_kind_distinct,
-            &raw const par_kind_rows,
+            &raw const PAR_KIND_GROUP,
+            &raw const PAR_KIND_DISTINCT,
+            &raw const PAR_KIND_ROWS,
         ];
         for kind in kinds {
             ptr::copy_nonoverlapping(base, sh, 1);
@@ -250,7 +250,7 @@ unsafe extern "C" fn op_fin(vp: *mut c_void) {
             }
             return;
         }
-        let is_group = ptr::eq(k as *const CParKind, &raw const par_kind_group);
+        let is_group = ptr::eq(k as *const CParKind, &raw const PAR_KIND_GROUP);
         if is_group
             && (*p).sh.gs.topk == 0
             && (*p).sh.gs.strs == 0
@@ -530,7 +530,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
         });
     }
 }
-/* ---- 2. par_kind_group ---- */
+/* ---- 2. PAR_KIND_GROUP ---- */
 fn grp_agg_words(a: &CSiftAggCall) -> i32 {
     {
         sift_rs_par_grp_agg_words(
@@ -781,8 +781,7 @@ unsafe extern "C" fn grp_create(
         )
     }
 }
-#[unsafe(no_mangle)]
-pub static par_kind_group: CParKind = CParKind {
+pub static PAR_KIND_GROUP: CParKind = CParKind {
     shape: Some(grp_shape),
     sizes: Some(grp_sizes),
     create: Some(grp_create),

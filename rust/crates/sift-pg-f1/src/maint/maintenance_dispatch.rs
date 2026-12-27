@@ -10,8 +10,8 @@ use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_rekey_slots};
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::sift_r3_dir_segs;
+use crate::maint::MAINT_PART_KB;
 use crate::maint::fold::{sift_rs_col_fold_due, sift_rs_col_fold_marks};
-use crate::maint::maint_part_kb;
 use crate::maint::merge::driver::{
     sift_rs_maint_wbuf_read_due_idx, sift_rs_maint_wbuf_share_due_idx,
 };
@@ -90,7 +90,7 @@ crate::col::maintenance_request!(AdoptPrep { flag0: bool, number0: i64, arg0: *m
         crate::try_status!(unsafe { maint_use_partitions_rs(snap.cast(), eb) });
         let ver = unsafe { (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).version };
         let myoid = unsafe { sift_cpg_rel_oid(index.cast()) };
-        if maint_part_kb.load(core::sync::atomic::Ordering::Relaxed) != 0
+        if MAINT_PART_KB.load(core::sync::atomic::Ordering::Relaxed) != 0
             && !(cr.value0 as u32 == myoid && cr.value1 == u64::from(ver))
         {
             let pc = crate::pg_value!(unsafe { pg::raw::dir_parts_read(index, snap.cast(), eb) });

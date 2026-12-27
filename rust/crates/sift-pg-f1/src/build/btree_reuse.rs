@@ -111,8 +111,8 @@ unsafe fn colb_old_open(
 ) -> Result<Option<Box<ColOld>>, SiftError> {
     #[cfg(feature = "testing")]
     {
-        crate::build::sift_test_col_from_index_used.store(0, Ordering::Relaxed);
-        if crate::build::sift_test_col_from_index_off.load(Ordering::Relaxed) {
+        crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(0, Ordering::Relaxed);
+        if crate::build::SIFT_TEST_COL_FROM_INDEX_OFF.load(Ordering::Relaxed) {
             return Ok(None);
         }
     }
@@ -291,7 +291,7 @@ unsafe fn colb_old_build(
             pg_mem_init_sub(&mut mt, c"col_from_index", cx, pg_mem_budget(1))?;
             let cr = col_rel_info(index, cx)?;
             #[cfg(feature = "testing")]
-            if crate::build::sift_test_col_from_index_mutant.load(Ordering::Relaxed) == 1 {
+            if crate::build::SIFT_TEST_COL_FROM_INDEX_MUTANT.load(Ordering::Relaxed) == 1 {
                 o.buffers.clear();
             }
             let (n_base, n_bufs) = (o.in_segs.len(), o.buffers.len());
@@ -352,7 +352,7 @@ unsafe fn colb_old_build(
             mcxt_switch(caller);
             let rres = pg::build_alloc(heap_tuples, rows)?;
             #[cfg(feature = "testing")]
-            crate::build::sift_test_col_from_index_used.store(1, Ordering::Relaxed);
+            crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(1, Ordering::Relaxed);
             Ok(rres)
         })();
         mcxt_switch(caller);

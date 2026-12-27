@@ -68,14 +68,7 @@ static Size w6a_bridge_total = 0;
 static bool w6a_exit_registered = false;
 static bool w6a_xact_registered = false;
 static bool w6b_par_exit_reg = false;
-extern bool sift_rs_f2b_am_covers(Relation index, const SiftDerivedBase *base);
-extern bool sift_rs_f2b_am_validate(Relation index, const SiftDerivedBase *base, bool creating);
 extern void sift_rs_f2b_am_prepare(Relation heap, Relation index, const IndexInfo *info);
-extern void sift_rs_f2b_am_prepare_concurrent(Relation heap, Relation index);
-extern bool sift_rs_f2b_am_refresh_needed(Relation base, Relation index, const SiftDerivedLedger *previous, bool for_refresh);
-extern SiftMaintStep sift_rs_f2b_am_build(Relation heap, Relation index, const SiftDerivedBase *base,
-										  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
-										  SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
 extern void sift_rs_f2b_bridge_exit_cb(void);
 extern void sift_rs_f2b_bridge_xact_cb(bool is_end);
 extern void sift_rs_f2b_bridge_subxact_cb(bool is_abort, uint32 my_subid, uint32 parent_subid);

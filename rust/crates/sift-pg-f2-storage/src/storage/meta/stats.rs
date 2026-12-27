@@ -6,6 +6,12 @@ use crate::f2::storage::meta::mstats::{
 };
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
+use sift_abi::col::{
+    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
+    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
+    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
+    SIFT_COL_CMP_SUFFIX,
+};
 pub const SIFT_COL_STATS_MAGIC: u32 = 0x4154_5343; // "CSTA"
 pub const SIFT_COL_STATS_VERSION: u16 = 1;
 pub const SIFT_COLSTATS_HAS_NULLS: u32 = 1;
@@ -487,11 +493,34 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
 fn clamp_pass(p: f64) -> f64 {
     p.clamp(0.001, 0.99)
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PredicateShape {
+    Equality,
+    Range,
+    IsNull,
+    NotNull,
+    Substring,
+    Other,
+}
+pub fn predicate_prior(op: i32) -> (PredicateShape, f64) {
+    use PredicateShape::*;
+    match op as u32 {
+        SIFT_COL_CMP_EQ => (Equality, 0.1),
+        SIFT_COL_CMP_IN => (Equality, 0.2),
+        SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => (Range, 0.5),
+        SIFT_COL_CMP_PREFIX => (Range, 0.2),
+        SIFT_COL_CMP_ISNULL => (IsNull, 0.5),
+        SIFT_COL_CMP_NOTNULL => (NotNull, 0.5),
+        SIFT_COL_CMP_CONTAINS | SIFT_COL_CMP_ICONTAINS | SIFT_COL_CMP_SUFFIX => (Substring, 0.2),
+        SIFT_COL_CMP_NE | SIFT_COL_CMP_NOTIN => (Other, 0.9),
+        _ => (Other, 0.5),
+    }
+}
 pub fn sift_col_stats_pass_prior(
     s: &SiftPartColStat,
     nrows: u64,
     nnull: u64,
-    shape: i32,
+    shape: PredicateShape,
     nvals: i32,
 ) -> f64 {
     let null_frac = if nrows > 0 {
@@ -501,15 +530,19 @@ pub fn sift_col_stats_pass_prior(
     };
     let ndv = f64::from(s.est_ndv).max(1.0);
     if (s.flags & SIFT_COLSTAT_ALL_NULL) != 0 {
-        return if shape == 2 { 0.99 } else { 0.001 };
+        return if shape == PredicateShape::IsNull {
+            0.99
+        } else {
+            0.001
+        };
     }
     match shape {
-        0 => clamp_pass(f64::from(nvals.max(1)) / ndv * (1.0 - null_frac)),
-        1 => clamp_pass((1.0 / 3.0) * (1.0 - null_frac)),
-        2 => clamp_pass(null_frac),
-        3 => clamp_pass(1.0 - null_frac),
-        4 => clamp_pass(0.1 * (1.0 - null_frac)),
-        _ => 0.5,
+        PredicateShape::Equality => clamp_pass(f64::from(nvals.max(1)) / ndv * (1.0 - null_frac)),
+        PredicateShape::Range => clamp_pass((1.0 / 3.0) * (1.0 - null_frac)),
+        PredicateShape::IsNull => clamp_pass(null_frac),
+        PredicateShape::NotNull => clamp_pass(1.0 - null_frac),
+        PredicateShape::Substring => clamp_pass(0.1 * (1.0 - null_frac)),
+        PredicateShape::Other => 0.5,
     }
 }
 pub fn sift_col_stats_bytes_per_row(s: &SiftPartColStat, nrows: u64) -> f64 {

@@ -102,7 +102,6 @@ pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
     };
     let _ = cb_sql_stream(PipeSqlOp::StatsRefusal as u32, &mut a);
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_stats_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
     local: bool,
@@ -226,7 +225,6 @@ fn put_stat_row(fcinfo: *mut c_void, label: &str, val: i64) -> Result<(), SiftEr
     };
     cb_sql_stream(PipeSqlOp::StatsPutRow as u32, &mut put)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_stats_reset(err: *mut SiftErrBuf) -> SiftStatus {
     {
         let _f = || {
@@ -282,7 +280,6 @@ fn fetch_miss_row(
     };
     ok.then_some(r)
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -321,7 +318,6 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
@@ -445,7 +441,6 @@ fn fcinfo_arg_rs(fcinfo: *mut sift_abi::HostCallInfo, idx: i64) -> Result<(bool,
     cb_sql_stream(PipeSqlOp::ApproxFcinfoArg as u32, &mut a)?;
     Ok((a.b0, a.u0))
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_trans(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
@@ -503,7 +498,6 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_combine(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
@@ -540,7 +534,6 @@ pub unsafe extern "C" fn sift_rs_sql_approx_combine(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_serial(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
@@ -559,7 +552,6 @@ pub unsafe extern "C" fn sift_rs_sql_approx_serial(
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut u64,
@@ -592,7 +584,6 @@ pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_sql_approx_final(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut i64,

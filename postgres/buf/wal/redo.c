@@ -30,12 +30,6 @@ static uint64 plan_tail_hydrations;
 #define sift_rs_manifest_read_range_impl ((SiftManifestRead (*)(Relation rel, const uint8 *lo, const uint8 *hi)) sift_vtbl_f2_storage_host_pg[339])
 #define sift_rs_manifest_read_parts_impl ((SiftPartDesc *(*)(Relation rel, const SiftPartitionEntry *entry, int *nparts)) sift_vtbl_f2_storage_host_pg[338])
 #define sift_rs_manifest_new_gen_impl ((uint64 (*)(Relation rel, uint32 n)) sift_vtbl_f2_storage_host_pg[337])
-extern void sift_rs_f2_space(const SiftApiRel *r, SiftApiSpace *s);
-extern void sift_rs_f2_parts(PartRow *row, Relation rel);
-extern void sift_rs_f2_fill(StatusRow *row, const SiftApiRel *r, const SiftApiSpace *sp);
-extern void sift_rs_f2_maintain(const SiftApiRel *r, MaintainResult *res, bool force);
-extern int64 sift_rs_f2_progress_total(Relation rel, bool promote);
-extern void sift_rs_f2_quarantine_mark(Relation rel, bool already_flagged, int sqlerrcode, const char *reason);
 extern const char *sift_rs_vm_identify(uint8_t info);
 #define sift_rs_cf2_vm_redo ((void (*)(XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[326])
 #define sift_rs_cf2_vm_desc ((void (*)(StringInfo buf, XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[325])

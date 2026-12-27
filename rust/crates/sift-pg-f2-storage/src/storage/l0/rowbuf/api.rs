@@ -158,7 +158,6 @@ pub unsafe fn sift_rowbuf_add_granule_cols(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_cluster(
     rb: *mut CRowBuf,
     spec: *const CPartSpec,

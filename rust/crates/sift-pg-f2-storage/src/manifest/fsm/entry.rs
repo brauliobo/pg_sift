@@ -119,7 +119,6 @@ pub unsafe fn sift_fsm_slab_room_below(rel: *mut sift_abi::HostRel, from: u32) -
     };
     ok
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsm_rehome_list_page(
     c: *mut c_void,
     cls: c_int,

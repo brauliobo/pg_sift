@@ -24,81 +24,13 @@
 #include "core/sift.h"
 #include "postgres/ffi.h"
 #include "postgres/callbacks/exec.h"
-typedef struct SiftPredPrior {
-	SiftPredShape shape;
-	double		pass;
-} SiftPredPrior;
-static inline SiftPredPrior sift_pred_prior(SiftColOp op) {
-	switch (op) {
-		case SIFT_COLOP_EQ:
-		case SIFT_COLOP_IN:
-			return (SiftPredPrior) {SIFT_PS_EQ, op == SIFT_COLOP_EQ ? 0.1 : 0.2};
-		case SIFT_COLOP_LT:
-		case SIFT_COLOP_LE:
-		case SIFT_COLOP_GT:
-		case SIFT_COLOP_GE:
-		case SIFT_COLOP_PREFIX:
-			return (SiftPredPrior) {SIFT_PS_RANGE, op == SIFT_COLOP_PREFIX ? 0.2 : 0.5};
-		case SIFT_COLOP_ISNULL:
-			return (SiftPredPrior) {SIFT_PS_ISNULL, 0};
-		case SIFT_COLOP_NOTNULL:
-			return (SiftPredPrior) {SIFT_PS_NOTNULL, 0};
-		case SIFT_COLOP_CONTAINS:
-		case SIFT_COLOP_ICONTAINS:
-		case SIFT_COLOP_SUFFIX:
-			return (SiftPredPrior) {SIFT_PS_SUBSTRING, 0.2};
-		case SIFT_COLOP_NE:
-		case SIFT_COLOP_NOTIN:
-			return (SiftPredPrior) {SIFT_PS_OTHER, 0.9};
-		default:
-			return (SiftPredPrior) {SIFT_PS_OTHER, 0.5};
-	}
-}
-static inline void sift_colop_prior(SiftColOp op, double unit, double null_pass, double *pass, double *cost) {
-	SiftPredPrior p = sift_pred_prior(op);
-	bool		null_test = p.shape == SIFT_PS_ISNULL || p.shape == SIFT_PS_NOTNULL;
-	*pass = null_test ? (p.shape == SIFT_PS_ISNULL ? null_pass : 1.0 - null_pass) : p.pass;
-	*cost = null_test ? 0.1 : p.shape == SIFT_PS_SUBSTRING ? 15.0 : unit;
-}
 static inline bool sift_f2_bridge_needs_tix(bool pending_deletes, const SiftTidBridge *br, bool tid_range) { return pending_deletes || br != NULL || tid_range; }
 #define sift_rs_store_invalidate ((void (*)(uint32 hv)) sift_vtbl_f2_storage_host_pg[344])
 extern uint64 sift_rs_store_oldest(void *ctx);
 extern bool sift_rs_store_evict_one(void *ctx);
 #define sift_rs_store_att_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[342])
 #define sift_rs_store_idx_bump ((void (*)(Datum a, int c, uint32 h)) sift_vtbl_f2_storage_host_pg[343])
-extern int sift_rs_order_lead_att(Oid relid, bool is_table);
-extern bool sift_rs_preagg_keeps_cubes(Oid relid, bool is_table);
-extern double sift_rs_preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *quals);
-extern double sift_rs_preagg_stored_share(const SiftAggSpec *spec);
-extern Cost sift_rs_preagg_stored_read_cost(const SiftAggSpec *spec, double rows, double stored, Oid *summary_oid_out);
-extern bool sift_f2_preagg_cohort_worth_stored(const SiftAggSpec *const *specs, int nspecs, double star_sel, double dead_probe_cost);
 extern bool sift_rs_dict_has_dict32(Oid relid, bool is_table, int att);
-extern int sift_rs_jsonb_key_leaf(Oid relid, bool is_table, int att, const List *path);
-extern bool sift_rs_scope_readable(Relation rel);
-extern bool sift_rs_scope_layout(Relation rel, int ord, SiftScopeLayout *out);
-extern bool sift_rs_scope_derived_layout(Relation base, Relation summary, SiftScopeLayout *out);
-extern bool sift_rs_scope_key_codes(Oid key_type, Oid typid);
-extern void sift_rs_scope_key_members(Relation heap, Relation rel, int ord, Snapshot snap, Oid key_type,
-									  const Datum *keys, int nkeys, Oid member_type, const ScanKeyData *quals,
-									  int nquals, MemoryContext cx, bool by_key, SiftScopeMembers *out,
-									  const struct SiftScopeRouter **router);
-extern void sift_rs_scope_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-extern void sift_rs_scope_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
-extern bool sift_rs_scope_route_key(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord, Expr **keys, Oid *summary);
-extern bool sift_rs_scope_route_member(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *dim, IndexOptInfo *ix, AttrNumber fact_att, int *ord, Oid *summary);
-extern bool sift_rs_scope_key_rows(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, uint64 *rows);
-extern bool sift_rs_scope_topk_window_in_reach(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, int64 hi, int want);
-extern bool sift_rs_scope_key_summary_state(Oid base_oid, Oid summary_oid, int ord, const int64 *keys, int nkeys, bool *published, int *dirty_members, double *dirty_lookup_pages);
-extern bool sift_rs_scope_route_share_est(Oid summary_oid, int ord, const int64 *keys, int nkeys, double *share_out);
-extern const struct SiftScopeRouter *sift_rs_scope_build_router(Relation index, Relation summary, int ord, Snapshot snap, const int64 *keys, int nkeys, MemoryContext cx);
-extern const struct SiftScopeRouter *sift_rs_scope_build_member_router(Relation index, Relation summary, int ord, Snapshot snap, const int64 *members, int nmembers, MemoryContext cx);
-extern bool sift_rs_scope_probe_members(Relation index, Relation summary, int ord, Snapshot snap, const int64 *keys, int nkeys, const int64 *members, int nmembers, bool *keep);
-extern void sift_rs_scope_router_counts(const struct SiftScopeRouter *r, int64 *kept, int64 *total);
-extern uint16 sift_rs_cd_host_filter_vis(void *vis_ctx, const SiftTidIndexEntry *tidx, const uint64 *tids, uint16 nrows, uint64 *sel_mask);
-extern bool sift_rs_cd_host_needs_vet(const SiftF2Store *store, const SiftColMetaPageData *meta);
-extern void sift_rs_cd_host_load_options(Relation rel, SiftF2Store *s, MemoryContext cx);
-extern void sift_rs_cd_host_reset_shred(Relation rel, const SiftF2Store *store);
-extern int sift_rs_cd_host_key_leaf(const SiftF2Store *s, int attno, const char *key, int len);
 #define sift_rs_cd_remap_builds_take ((void (*)(int64 *misses_out, int64 *builds_out)) sift_vtbl_f2_storage_host_pg[324])
 const SiftDictOps sift_f2_dict_ops = {.has_dict32 = sift_rs_dict_has_dict32};
 static const SiftCacheKind store_cache_kind = {"f2_store_cache", sift_rs_store_oldest, sift_rs_store_evict_one};
@@ -671,47 +603,52 @@ void sift_scan_pg_misc_cb(int op, SiftScanOp *a) {
 	else if (op == 15)
 		s->survey_granules += a->u0;
 }
-SiftStatus sift_scan_pg_op_try(int op, SiftScanOp *a, SiftErrBuf *err)
+SiftStatus sift_scan_put(F2Scan *s, const SiftColSchema *schema, uint64 tid, bool maybe, const ColView *views, int row, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		F2Scan *s = (F2Scan *) a->p[1];
-		if (op == 1) {
-			if (s->tbm != NULL) {
-				F2TbmSink *k = s->tbm;
-				sift_f2_tid_set(a->b0 ? &k->maybe[k->nm++] : &k->exact[k->ne++], a->u0);
-				if (k->ne == F2_TID_BATCH || k->nm == F2_TID_BATCH)
-					tbm_flush(k);
-			} else
-				sift_f2_scan_sort_put(s, (const SiftColSchema *) a->p[2], a->u0, a->b0, (const ColView *) a->p[16], a->k);
-		} else if (op == 3) {
-			MemoryContext old = MemoryContextSwitchTo(s->cx);
-			SiftConjunctInit *init = palloc(Max(s->npreds, 1) * sizeof(*init));
-			s->cf = MemoryContextAllocZero(s->cx, Max(s->npreds, 1) * sizeof(SiftCfiltPred));
-			s->cf_ok = MemoryContextAllocZero(s->cx, Max(s->npreds, 1));
-			s->psets = sift_f2_pred_sets_new(s->cx, s->npreds);
-			for (int k = 0; k < s->npreds; k++) {
-				const SiftColDef *d = &((const SiftColSchema *) a->p[2])->cols[s->preds[k].col];
-				s->cf_ok[k] = sift_cfilt_compile(&s->cf[k], d, &s->preds[k]);
-				init[k] = (SiftConjunctInit) {.col = s->preds[k].col};
-				sift_colop_prior(s->preds[k].op, d->store == SIFT_COLS_STR ? 1.5 : 0.8, 0.5, &init[k].pass_prior, &init[k].cpu_ns_row);
-			}
-			sift_lf_init(&s->lf, &sift_f2_granule_filter_ops, NULL, init, s->npreds, false);
-			pfree(init);
-			s->compiled = true;
-			MemoryContextSwitchTo(old);
-		} else if (op == 9)
-			sift_lazy_granule_load_framed((Relation) a->p[0], (SiftLazyGranule *) a->p[10], (const int *) a->p[16], a->n, (const uint16 *) a->p[17], a->k, s->grans ? &s->grans->sparse_decodes : NULL);
-		else if (op == 16)
-			a->b0 = sift_pin_win_take(s->pinwin, (Relation) a->p[0], s, (const SiftColSchema *) a->p[2], (SiftF2PartPin *) a->p[4], (PartPreds *) a->p[9], a->g, (bool *) a->p[16], (const SiftPendDelIndex *) a->p[13], (Snapshot) a->p[14]);
-		else if (op == 36) {
-			pgstat_count_index_scan(((IndexScanDesc) a->p[16])->indexRelation);
-			sift_count_search((IndexScanDesc) a->p[16]);
-		} else if (op == 38) {
-			if (s->tbm != NULL)
-				tbm_flush(s->tbm);
-			else if (s->stream != NULL)
-				sift_f2_stream_finish(s);
-			else if (s->sort != NULL)
-				tuplesort_performsort(s->sort);
-		}
-	); }
+		if (s->tbm != NULL) {
+			F2TbmSink *k = s->tbm;
+			sift_f2_tid_set(maybe ? &k->maybe[k->nm++] : &k->exact[k->ne++], tid);
+			if (k->ne == F2_TID_BATCH || k->nm == F2_TID_BATCH)
+				tbm_flush(k);
+		} else
+			sift_f2_scan_sort_put(s, schema, tid, maybe, views, row);
+	);
+}
+SiftStatus sift_scan_bind_filter(F2Scan *s, SiftCfiltPred *preds, bool *valid, const SiftConjunctInit *init, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY(
+		s->cf = preds;
+		s->cf_ok = valid;
+		s->psets = sift_f2_pred_sets_new(s->cx, s->npreds);
+		sift_lf_init(&s->lf, &sift_f2_granule_filter_ops, NULL, init, s->npreds, false);
+		s->compiled = true;
+	);
+}
+SiftStatus sift_scan_load(F2Scan *s, Relation rel, SiftLazyGranule *lg, const int *chunks, int n, const uint16 *rows, int nrows, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY(sift_lazy_granule_load_framed(rel, lg, chunks, n, rows, nrows, s->grans ? &s->grans->sparse_decodes : NULL));
+}
+SiftStatus sift_scan_take(F2Scan *s, Relation rel, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp,
+						  uint32 g, const bool *decided, const SiftPendDelIndex *px, Snapshot snap, bool *taken, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY(*taken = sift_pin_win_take(s->pinwin, rel, s, schema, pin, pp, g, decided, px, snap));
+}
+SiftStatus sift_scan_count(IndexScanDesc scan, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY(
+		pgstat_count_index_scan(scan->indexRelation);
+		sift_count_search(scan)
+	);
+}
+SiftStatus sift_scan_finish(F2Scan *s, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY(
+		if (s->tbm != NULL)
+			tbm_flush(s->tbm);
+		else if (s->stream != NULL)
+			sift_f2_stream_finish(s);
+		else if (s->sort != NULL)
+			tuplesort_performsort(s->sort);
+	);
+}

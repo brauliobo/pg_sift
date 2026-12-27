@@ -59,7 +59,6 @@ pub unsafe extern "C" fn sift_f2_unique_insert(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_build_begin(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -72,7 +71,6 @@ pub unsafe extern "C" fn sift_f2_unique_build_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_build_add(
     u: *mut c_void,
     values: *const usize,
@@ -84,7 +82,6 @@ pub unsafe extern "C" fn sift_f2_unique_build_add(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_unique_build_end(u: *mut c_void, partial: bool) {
     unsafe { pg_result(ptr::null_mut(), || sift_r3_f2_unique_build_end(u, partial)) };
 }

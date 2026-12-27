@@ -241,10 +241,6 @@ SiftStatus sift_ile_placeholder(const PlaceHolderVar *arg0, uint64 *out) {
 	out[0] = (U(arg0->phexpr));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_source_at(const SiftAggRelSource *arg0, uint64 arg1, uint64 *out) {
-	out[0] = (U(&arg0[(int)arg1]));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ile_current(uint64 *out) {
 	out[0] = (U(CurrentMemoryContext));
 	return SIFT_STATUS_OK;

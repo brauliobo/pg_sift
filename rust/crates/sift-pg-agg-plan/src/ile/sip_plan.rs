@@ -1,3 +1,4 @@
+use super::keys_src::{self, CSiftAggRelSource};
 use super::native;
 use super::util::rel_par_ok_impl;
 use crate::abi::consts::NO_LOCK;
@@ -62,18 +63,18 @@ fn sip_to_fact(n: *mut c_void, j: &SipJoin) -> Result<*mut c_void, SiftError> {
 fn sip_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
-    srcs: *mut c_void,
-    src_idx: i32,
+    source: &CSiftAggRelSource,
     j: &SipJoin,
 ) -> Result<bool, SiftError> {
-    let sw = native::source_raw(srcs as *mut _, src_idx as u64)?;
-    let reloid = sw[0] as u32;
-    let heapoid = sw[1] as u32;
-    let is_table = (sw[2] & 1) != 0;
-    let ix = u64_ptr::<c_void>(sw[3]);
-    let src_in_ptr = u64_ptr::<SiftAggInputC>(sw[4]);
-    let lead_att = sw[5] as i64 as i16;
-    let mut inp = unsafe { *src_in_ptr };
+    let CSiftAggRelSource {
+        reloid,
+        heapoid,
+        is_table,
+        ix,
+        ..
+    } = *source;
+    let lead_att = crate::plan::pb::price::lead_heap_att_rs(ix)?;
+    let mut inp = source.input;
     let slot = sip_add_key_col_impl(&mut inp, j.fact_key)?;
     if slot < 0 {
         return Ok(false);
@@ -95,13 +96,7 @@ fn sip_path(
     let rel_tuples = f64::from_bits(rw[4]);
     let rel_rows = f64::from_bits(rw[5]);
     let br = u64_ptr::<c_void>(rw[6]);
-    let rows = native::page_cost_f64(
-        0,
-        (rel_rows * j.kept).to_bits(),
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-    )?;
+    let rows = native::clamp_rows(rel_rows * j.kept);
     let mut sys: *mut sift_abi::PgBitmapset = ptr::null_mut();
     for i in 0..list_len(br)? {
         let cl = native::restriction_raw((ptr_u64(list_nth(br, i)?)) as *mut _)?[0];
@@ -120,7 +115,7 @@ fn sip_path(
     let hnatts = (native::close_raw(4, ptr_u64(heap), 0)?[1] as i32).max(1) as usize;
     let mut atts = vec![0i16; hnatts];
     let mut cslots = vec![0i32; hnatts];
-    let mut cin = unsafe { *src_in_ptr };
+    let mut cin = source.input;
     let actual_br = native::clauses_ptr(br as *mut _)?;
     let mut read_l = list_append(ptr::null_mut(), rt_exprs)?;
     read_l = list_append(read_l, actual_br)?;
@@ -135,20 +130,10 @@ fn sip_path(
         cslots.as_mut_ptr(),
     )?;
     let fk_att = ((pg_op(10, ptr_u64(j.fact_key), 0, 0)? >> 16) & 0xffff) as i16;
-    let src_elem_ptr = native::source_at_ptr(srcs as *mut _, src_idx as u64)?;
-    let price = |mode: u64| -> Result<(f64, f64), SiftError> {
-        let pw = native::source_cost_raw(
-            mode,
-            root as *mut _,
-            rel as *mut _,
-            src_elem_ptr as *mut _,
-            i64::from(fk_att) as u64,
-        )?;
-        Ok((f64::from_bits(pw[0]), f64::from_bits(pw[1])))
-    };
-    let (cover_open, mut cover_scan) = if cover { price(0)? } else { (0.0, 0.0) };
+    let price = |filter_only| keys_src::source_price(root, rel, source, fk_att, filter_only);
+    let (cover_open, mut cover_scan) = if cover { price(false)? } else { (0.0, 0.0) };
     let (mut open, mut scan) = if !cover || is_table {
-        price(1)?
+        price(true)?
     } else {
         (0.0, 0.0)
     };
@@ -158,15 +143,9 @@ fn sip_path(
         let prune = if br.is_null() {
             1.0
         } else {
-            native::page_cost_f64(1, ptr_u64(root), rel as *mut _, ix as *mut _, br as *mut _)?
+            crate::plan::pb::price::index_prune_rs(root, rel.cast(), ix.cast(), br.cast())?
         };
-        let cs = native::page_cost_f64(
-            2,
-            u64::from(ix_pages),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-        )?;
+        let cs = crate::plan::pb::core::sift_agg_cold_share(f64::from(ix_pages));
         let floor = (if cover { cover_open } else { open }).max(
             prune
                 * (cs * f64::from(ix_pages).max(1.0) * g.seq_page_cost
@@ -180,28 +159,10 @@ fn sip_path(
     }
     if !cover || is_table {
         if is_table {
-            scan += native::page_cost_f64(
-                3,
-                1,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-            )? * rows;
+            scan += crate::plan::pb::read::sift_agg_fetch_cost(true) * rows;
         } else {
-            let spc_r = native::page_cost_f64(
-                5,
-                u64::from(rel_spc),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-            )?;
-            let cs_rel = native::page_cost_f64(
-                2,
-                u64::from(rel_pages),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-            )?;
+            let spc_r = crate::plan::host::pg::page_costs(u64::from(rel_spc))?.random;
+            let cs_rel = crate::plan::pb::core::sift_agg_cold_share(f64::from(rel_pages));
             let mut nto = 0i32;
             let mut io = 0.0f64;
             if !cover && !rt_ptr.is_null() && heapoid != 0 {
@@ -224,13 +185,7 @@ fn sip_path(
                     }
                 }
             }
-            let fetch_c = native::page_cost_f64(
-                3,
-                0,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-            )?;
+            let fetch_c = crate::plan::pb::read::sift_agg_fetch_cost(false);
             scan += rows * (fetch_c + SIFT_HEAP_VISIT_OPS * g.cpu_operator_cost)
                 + cs_rel * rows.min(f64::from(rel_pages).max(1.0)) * spc_r
                 + if nto != 0 {
@@ -276,7 +231,7 @@ fn sip_path(
         if (riw[6] & 1) != 0 {
             continue;
         }
-        let mut pin = unsafe { *src_in_ptr };
+        let mut pin = source.input;
         let one = list_append(ptr::null_mut(), u64_ptr(riw[0]))?;
         if native::bind_bool(
             4,
@@ -297,13 +252,7 @@ fn sip_path(
         );
         dcl = list_append(dcl, sip_scan_expr(cl)?)?;
     }
-    let dim_cost = native::page_cost_f64(
-        4,
-        ptr_u64(j.dim),
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-    )?;
+    let dim_cost = crate::plan::pb::read::rel_read_cost_rs(j.dim.cast())?;
     let total = scan + dim_cost + g.cpu_operator_cost * rel_rows;
     let mut priv_l = list_append(ptr::null_mut(), ints)?;
     priv_l = list_append(priv_l, pushed.cast())?;
@@ -475,23 +424,19 @@ fn sip_try_join(
         let osel = native::selectivity_f64(root as *mut _, others as *mut _, u64::from(dim_relid))?;
         let mut share = 0.0f64;
         let _ = sift_rs_sip_kept_share(dim_tuples, keys, kept, osel, !others.is_null(), &mut share);
-        let exc = native::excess_f64(
-            root as *mut _,
-            rel as *mut _,
-            i64::from(fk_att) as u64,
-            (keys * share).to_bits(),
-            share.to_bits(),
+        let exc = crate::plan::pb::price::key_skew_or_excess(
+            root,
+            rel.cast(),
+            fk_att,
+            Some((keys * share, share)),
         )?;
         j.kept = kept * (share + exc).min(1.0);
         if j.kept > SIFT_AGG_SIP_DIM_KEEP {
             return Ok(false);
         }
-        let sw = native::sources_raw(root as *mut _, rel as *mut _)?;
-        let srcs = u64_ptr::<c_void>(sw[0]);
-        let nsrc = sw[1] as i32;
-        for i in 0..nsrc {
-            let meta = native::source_raw(srcs as *mut _, i as u64)?;
-            if (meta[2] & 2) != 0 && sip_path(root, rel, srcs, i, &j)? {
+        let (sources, count) = keys_src::rel_sources(root, rel.cast())?;
+        for source in core::slice::from_raw_parts(sources, count) {
+            if keys_src::source_usable(source)? && sip_path(root, rel, source, &j)? {
                 return Ok(true);
             }
         }

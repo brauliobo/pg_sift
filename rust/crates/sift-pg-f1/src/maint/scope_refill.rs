@@ -421,7 +421,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             let ob = merge_writer_budget(1);
             #[cfg(feature = "testing")]
             let ob = {
-                let skb_t = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
+                let skb_t = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(Ordering::Relaxed);
                 if skb_t > 0 {
                     (skb_t as usize) * 1024
                 } else {

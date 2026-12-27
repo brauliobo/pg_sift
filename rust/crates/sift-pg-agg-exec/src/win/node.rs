@@ -395,7 +395,6 @@ unsafe fn window_start(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_begin(
     node: *mut c_void,
     _estate: *mut c_void,
@@ -475,7 +474,6 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_next(
     ss: *mut c_void,
     slot_out: *mut *mut c_void,
@@ -514,7 +512,6 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_end(
     node: *mut c_void,
     err: *mut SiftErrBuf,
@@ -534,7 +531,6 @@ pub unsafe extern "C" fn sift_rs_pwt_win_end(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_rescan(
     node: *mut c_void,
     err: *mut SiftErrBuf,
@@ -549,7 +545,6 @@ pub unsafe extern "C" fn sift_rs_pwt_win_rescan(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_explain(
     node: *mut c_void,
     _anc: *mut c_void,

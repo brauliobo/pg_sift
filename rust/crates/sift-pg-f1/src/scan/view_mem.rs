@@ -28,7 +28,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_col::settings::sift_col_hf_block_hits;
+use sift_pg_col::settings::SIFT_COL_HF_BLOCK_HITS;
 const COLVIEW_DIR_OFF: usize = size_of::<ColViewHdrC>();
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -437,7 +437,7 @@ pub(crate) unsafe fn col_hf_block_any_impl(
             br.any = col_hf_deleted_impl(src, blk, 1, ptr::null_mut())?;
             br.have |= HF_ANY;
         } else {
-            sift_col_hf_block_hits.fetch_add(1, Ordering::Relaxed);
+            SIFT_COL_HF_BLOCK_HITS.fetch_add(1, Ordering::Relaxed);
         }
         Ok(br.any)
     }
@@ -453,7 +453,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
         if !b.is_null() {
             let br = &*b;
             if (br.have & HF_GONE) != 0 {
-                sift_col_hf_block_hits.fetch_add(1, Ordering::Relaxed);
+                SIFT_COL_HF_BLOCK_HITS.fetch_add(1, Ordering::Relaxed);
                 ptr::copy_nonoverlapping(br.gone.as_ptr(), gone, SIFT_OFFMASK_WORDS);
                 return Ok(br.ok);
             }

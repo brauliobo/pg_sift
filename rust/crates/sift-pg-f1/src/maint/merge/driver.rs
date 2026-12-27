@@ -23,10 +23,10 @@ use crate::maint::pick_orch::{
     sift_rs_maint_pick_rewrite_view,
 };
 use crate::maint::{
-    maint_after_build, maint_force_bounded, maint_merge_workers, maint_overlay_asked,
-    maint_part_kb, maint_pass_bytes, maint_pass_gen, maint_redecided,
-    sift_col_auto_merge_buffer_pct, sift_col_auto_merge_fragmentation, sift_rs_maint_is_partition,
-    sift_rs_maint_merge_parts, sift_rs_maint_overlay_worth,
+    MAINT_FORCE_BOUNDED, MAINT_OVERLAY_ASKED, MAINT_PART_KB, MAINT_PASS_BYTES, MAINT_PASS_GEN,
+    MAINT_REDECIDED, SIFT_COL_AUTO_MERGE_BUFFER_PCT, SIFT_COL_AUTO_MERGE_FRAGMENTATION,
+    maint_after_build, maint_merge_workers, sift_rs_maint_is_partition, sift_rs_maint_merge_parts,
+    sift_rs_maint_overlay_worth,
 };
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::root::verify_orch::SiftDirPartC;
@@ -86,7 +86,7 @@ fn use_partitions(segs: *const SiftSegEntry, nsegs: c_int, env: &MrgEnv) {
 pub(crate) fn par_bytes() -> u64 {
     #[cfg(feature = "testing")]
     {
-        (crate::build::sift_test_col_merge_par_kb.load(Ordering::Relaxed) as u64) * 1024
+        (crate::build::SIFT_TEST_COL_MERGE_PAR_KB.load(Ordering::Relaxed) as u64) * 1024
     }
     #[cfg(not(feature = "testing"))]
     {
@@ -96,7 +96,7 @@ pub(crate) fn par_bytes() -> u64 {
 pub(crate) fn pass_limit(env: &MrgEnv) -> u64 {
     #[cfg(feature = "testing")]
     {
-        let pkb = crate::maint::sift_test_col_pass_kb.load(Ordering::Relaxed);
+        let pkb = crate::maint::SIFT_TEST_COL_PASS_KB.load(Ordering::Relaxed);
         if pkb > 0 {
             return (pkb as u64) * 1024;
         }
@@ -111,7 +111,7 @@ fn buf_share_due(
 ) -> Result<bool, SiftError> {
     let mut buf = 0u64;
     unsafe { sift_rs_maint_buf_rows(index, segs, nsegs, &mut buf) }?;
-    let pct = f64::from_bits(sift_col_auto_merge_buffer_pct.load(Ordering::Relaxed));
+    let pct = f64::from_bits(SIFT_COL_AUTO_MERGE_BUFFER_PCT.load(Ordering::Relaxed));
     Ok(buf > 0 && (buf as f64) * 100.0 > pct * ((rows + buf) as f64))
 }
 fn is_ov_entry(e: &SiftSegEntry) -> bool {
@@ -166,7 +166,7 @@ fn pick_big_overlays_impl(
     sel: *mut SiftSegEntry,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        if maint_part_kb.load(Ordering::Relaxed) == 0
+        if MAINT_PART_KB.load(Ordering::Relaxed) == 0
             || maint_after_build.load(Ordering::Relaxed)
             || !env.is_index
             || !env.key_cut
@@ -275,7 +275,7 @@ pub(crate) fn pick_merge_impl(
             .max(2)
             .min(env.fanin_limit)) as c_int;
         use_partitions(segs, nsegs, env);
-        maint_force_bounded.store(false, Ordering::Relaxed);
+        MAINT_FORCE_BOUNDED.store(false, Ordering::Relaxed);
         let wm_kb = (env.maint_mem / 1024) as c_int;
         let merge_pick = |s_ptr: *mut c_void, frc: bool, dead: bool| -> Result<c_int, SiftError> {
             Ok(merge::pick(index, s_ptr, frc, sel.cast(), dead)? as c_int)
@@ -284,10 +284,10 @@ pub(crate) fn pick_merge_impl(
             let mut n = merge_pick(snap.cast(), true, false)?;
             if n > 0 {
                 let kc = env.is_index && env.key_cut;
-                let kb = maint_part_kb.load(Ordering::Relaxed) as u64;
+                let kb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
                 #[cfg(feature = "testing")]
                 let kb = {
-                    let skb = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
+                    let skb = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(Ordering::Relaxed);
                     if kb == 0 && kc && skb > 0 && !maint_after_build.load(Ordering::Relaxed) {
                         skb as u64
                     } else {
@@ -322,7 +322,7 @@ pub(crate) fn pick_merge_impl(
             }
             if n > fan {
                 n = sift_rs_maint_cheapest_window(sel, n, fan);
-                maint_force_bounded.store(true, Ordering::Relaxed);
+                MAINT_FORCE_BOUNDED.store(true, Ordering::Relaxed);
             }
             if n > 0 && sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n) {
                 return Ok(0);
@@ -330,7 +330,7 @@ pub(crate) fn pick_merge_impl(
             return Ok(n);
         }
         let mut n;
-        if maint_part_kb.load(Ordering::Relaxed) == 0 {
+        if MAINT_PART_KB.load(Ordering::Relaxed) == 0 {
             n = merge_pick(snap.cast(), false, false)?;
             if n > 0
                 && (sift_rs_maint_merge_settled(env.relid, wm_kb, sel, n)
@@ -480,7 +480,7 @@ fn scope_pick_impl(
             if !ap {
                 let (ch, bytes, rows, runs) = scope_chained_impl(index, sel, n, leaf)?;
                 if ch {
-                    let pkb = maint_part_kb.load(Ordering::Relaxed);
+                    let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
                     let pb = if pkb > 0 { (pkb as u64) * 1024 } else { 0 };
                     ap = !runs || n <= sift_rs_maint_merge_parts(bytes, rows, pb, true);
                 }
@@ -554,8 +554,8 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
             prog = !ch;
             #[cfg(feature = "testing")]
             {
-                let lim = crate::maint::sift_test_col_scope_merge_limit.load(Ordering::Relaxed);
-                let cur = crate::maint::sift_test_col_scope_merges.fetch_add(1, Ordering::Relaxed);
+                let lim = crate::maint::SIFT_TEST_COL_SCOPE_MERGE_LIMIT.load(Ordering::Relaxed);
+                let cur = crate::maint::SIFT_TEST_COL_SCOPE_MERGES.fetch_add(1, Ordering::Relaxed);
                 if lim > 0 && cur >= lim {
                     return Err(SiftError::Limit {
                         msg: format!("sift test: more than {lim} merges of scope segments"),
@@ -564,7 +564,7 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
                     });
                 }
             }
-            let pkb = maint_part_kb.load(Ordering::Relaxed);
+            let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
             let nout = merge_segments_simple(
                 index,
                 sel.as_ptr(),
@@ -637,10 +637,10 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
 ) -> Result<(), SiftError> {
     unsafe {
         let env = read_env(index)?;
-        maint_pass_bytes.store(0, Ordering::Relaxed);
-        maint_pass_gen.store(0, Ordering::Relaxed);
-        maint_overlay_asked.store(false, Ordering::Relaxed);
-        maint_redecided.store(false, Ordering::Relaxed);
+        MAINT_PASS_BYTES.store(0, Ordering::Relaxed);
+        MAINT_PASS_GEN.store(0, Ordering::Relaxed);
+        MAINT_OVERLAY_ASKED.store(false, Ordering::Relaxed);
+        MAINT_REDECIDED.store(false, Ordering::Relaxed);
         let ac = merge::allocate(
             c"sift_col rewrite due".as_ptr().cast_mut().cast(),
             env.maint_mem as u64,
@@ -651,7 +651,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
         let mt = ac.tracker;
         let (snap, segs, nsegs, _) = dir_read(index, true)?;
         use_partitions(segs, nsegs, &env);
-        let part = maint_part_kb.load(Ordering::Relaxed) > 0;
+        let part = MAINT_PART_KB.load(Ordering::Relaxed) > 0;
         let res = (|| -> Result<*const c_char, SiftError> {
             let vc = merge::open_view(index, snap, cx.cast())?;
             let v = vc.view.cast::<RewriteViewC>();
@@ -702,7 +702,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
                 &mut stale,
             )?;
             let buf_due = buf_share_due(index, segs, nsegs, rows)?;
-            let frag = f64::from_bits(sift_col_auto_merge_fragmentation.load(Ordering::Relaxed));
+            let frag = f64::from_bits(SIFT_COL_AUTO_MERGE_FRAGMENTATION.load(Ordering::Relaxed));
             let after_b = maint_after_build.load(Ordering::Relaxed);
             let why = if dirty > 0 {
                 c"dirty units".as_ptr()
@@ -720,7 +720,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
             {
                 c"fragmented units".as_ptr()
             } else if ov_due {
-                maint_overlay_asked.store(true, Ordering::Relaxed);
+                MAINT_OVERLAY_ASKED.store(true, Ordering::Relaxed);
                 c"overlay units".as_ptr()
             } else if conn_stale {
                 c"stale connection".as_ptr()

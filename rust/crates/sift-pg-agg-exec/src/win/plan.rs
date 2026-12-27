@@ -816,7 +816,6 @@ pub unsafe extern "C" fn sift_agg_window_upper_paths(
         });
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_win_plan_path(
     root: *mut HostPlannerInfo,
     _rel: *mut c_void,

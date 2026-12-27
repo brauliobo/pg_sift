@@ -81,7 +81,7 @@ where
 }
 #[inline]
 pub fn store_removable_rs(index: *mut sift_abi::HostRel, xid: u64) -> bool {
-    space_exclusive.load(Ordering::Relaxed)
+    SPACE_EXCLUSIVE.load(Ordering::Relaxed)
         || unsafe { crate::store::host::sift_horizon_removable(index, xid) }
 }
 pub fn store_free_stats_rs(

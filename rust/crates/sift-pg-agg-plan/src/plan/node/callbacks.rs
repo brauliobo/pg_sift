@@ -23,7 +23,6 @@ use sift_pg_agg_abi::group::CSiftAggGroup;
 pub unsafe extern "C" fn exec_agg_bind_params(st: *mut c_void) {
     rs_void(|| exec_bind_params_run(st));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_begin(
     node: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -62,7 +61,6 @@ pub unsafe extern "C" fn sift_ca_agg_group_next(arg: *mut c_void, slot: *mut c_v
         Ok(true)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
     unsafe {
         rs_out(|| {
@@ -130,7 +128,6 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut c_void) -> *mut c_void {
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut c_void) -> *mut c_void {
     unsafe {
         rs_out(|| {
@@ -201,18 +198,15 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_end(node: *mut c_void) {
     rs_void(|| {
         let st = crate::plan::node::snapshot::run_stats(node)?;
         unsafe { exec_end_run(node, st.stats.cast::<CSiftAggScanStats>(), st.ran) }
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_rescan(node: *mut c_void) {
     rs_void(|| exec_rescan_run(node));
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_agg_par_estimate(node: *mut c_void, pcxt: *mut c_void) -> usize {
     rs_out(|| exec_par_estimate_run(node, pcxt))
 }

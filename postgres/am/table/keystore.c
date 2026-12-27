@@ -451,29 +451,7 @@ extern TM_Result sift_tbl_f1_tuple_update_rs(Relation r, ItemPointer t, TupleTab
 extern TM_Result sift_tbl_f1_tuple_lock_rs(Relation r, ItemPointer t, Snapshot s, TupleTableSlot *sl, CommandId c, LockTupleMode m, LockWaitPolicy wp, uint8 fl, TM_FailureData *f);
 SIFT_TAM_DELETE_ADAPTER(sift_tbl_f1_tuple_delete_rs)
 SIFT_TAM_UPDATE_ADAPTER(sift_tbl_f1_tuple_update_rs)
-extern void *sift_rs_f1_rdr_open(Relation heap, Relation index, Snapshot snapshot, MemoryContext mcxt, const void *view);
-extern Size sift_rs_f1_rdr_view_size(void *impl);
-extern void sift_rs_f1_rdr_view_export(void *impl, void *buf);
-extern void sift_rs_f1_rdr_close(void *impl);
-extern void sift_rs_f1_rdr_pruned(void *impl, SiftAggGranCounts *out);
-extern const SiftSrcLayout *sift_rs_f1_rdr_source_layout(const void *impl);
-extern uint32 sift_rs_f1_rdr_nsb(void *impl);
-extern void sift_rs_f1_rdr_begin(void *impl, uint32 lo, uint32 hi, const SiftSrcPrune *p, int np);
-extern bool sift_rs_f1_rdr_next(void *impl, SiftSrcUnit *unit);
-extern void sift_rs_f1_rdr_select(void *impl, const SiftFilter *keep);
-extern void sift_rs_f1_rdr_live(void *impl, const SiftSrcUnit *unit, uint64 *bits);
 extern void sift_rs_f1_rdr_vet(void *impl, const SiftSrcUnit *unit, uint64 *bits);
-extern bool sift_rs_f1_rdr_vet_needed(void *impl, const SiftSrcUnit *unit);
-extern void sift_rs_f1_rdr_tids(void *impl, const SiftSrcUnit *unit, const uint32 *rows, int n, ItemPointerData *tids);
-extern bool sift_rs_f1_rdr_filter_types(void *impl, const SiftSrcUnit *unit, int leaf, uint32 types, uint64 *bits, bool *known);
-extern int sift_rs_f1_rdr_unit_rows(void *impl, const SiftSrcUnit *unit);
-extern bool sift_rs_f1_rdr_unit_head(void *impl, const SiftSrcUnit *unit, int leaf, bool desc, uint32 want, SiftCHeadEnt *out);
-extern bool sift_rs_f1_rdr_unit_agg(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcUnitAgg *agg);
-extern bool sift_rs_f1_rdr_unit_hist(void *impl, const SiftSrcUnit *unit, int dim, const SiftSrcRollupNeed *need, SiftSrcHist *h);
-extern bool sift_rs_f1_rdr_unit_rollup(void *impl, const SiftSrcUnit *unit, int list, const SiftSrcRollupNeed *need, SiftSrcRollup *r);
-extern bool sift_rs_f1_rdr_unit_presence(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcPresence *p);
-extern const void *sift_rs_f1_rdr_unit_seg(void *impl, const SiftSrcUnit *unit);
-extern bool sift_rs_f1_rdr_seg_hist(void *impl, const SiftSrcUnit *unit, int dim, SiftSrcHist *h);
 static TupleTableSlotOps sift_slot_ops;
 const SiftCacheKind sift_f1_tbl_cache_kind = {"table_f1_store", sift_f1_tbl_cache_oldest_cb, sift_f1_tbl_cache_evict_cb, NULL};
 const TupleTableSlotOps *sift_tbl_slot_ops(void) { return &sift_slot_ops; }

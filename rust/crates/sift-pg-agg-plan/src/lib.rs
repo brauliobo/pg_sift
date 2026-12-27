@@ -9,3 +9,5 @@ mod host_callbacks;
 pub mod ile;
 pub mod pg;
 pub mod plan;
+#[cfg(feature = "host-pg")]
+mod scan_methods;

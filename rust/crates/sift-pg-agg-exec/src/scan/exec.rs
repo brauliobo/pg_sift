@@ -433,7 +433,6 @@ unsafe fn exec_agg_par_dispatch(
         cb_scan(ScanExecOp::ParHook as u32, &mut a)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_par_initialize(
     node: *mut c_void,
     pcxt: *mut c_void,
@@ -441,7 +440,6 @@ pub unsafe extern "C" fn exec_agg_par_initialize(
 ) {
     unsafe { exec_agg_par_dispatch(1, node, pcxt, coordinate) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_par_reinitialize(
     node: *mut c_void,
     pcxt: *mut c_void,
@@ -449,7 +447,6 @@ pub unsafe extern "C" fn exec_agg_par_reinitialize(
 ) {
     unsafe { exec_agg_par_dispatch(2, node, pcxt, coordinate) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_par_worker(
     node: *mut c_void,
     toc: *mut c_void,
@@ -457,7 +454,6 @@ pub unsafe extern "C" fn exec_agg_par_worker(
 ) {
     unsafe { exec_agg_par_dispatch(3, node, toc, coordinate) };
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn exec_agg_shutdown(node: *mut c_void) {
     pg_run_void(|| {
         let mut a = SiftCoreBArgs {

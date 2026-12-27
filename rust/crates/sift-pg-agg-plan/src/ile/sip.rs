@@ -509,7 +509,6 @@ fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
     st.ran = false;
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_begin(
     node: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
@@ -547,7 +546,6 @@ pub unsafe extern "C" fn sift_ile_sip_begin(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut c_void) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
         let csw = native::custom_state_raw(ptr_u64(ss), 0, core::ptr::null_mut())?;
@@ -590,7 +588,6 @@ pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut c_void) -> *mut c_void {
         Ok(ptr::null_mut())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_end(node: *mut c_void) {
     ile_pg_entry!((), {
         let rsp = u64_ptr::<RsSipState>(
@@ -616,7 +613,6 @@ pub unsafe extern "C" fn sift_ile_sip_end(node: *mut c_void) {
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_rescan(node: *mut c_void) {
     ile_pg_entry!((), {
         let rsp = u64_ptr::<RsSipState>(
@@ -631,7 +627,6 @@ pub unsafe extern "C" fn sift_ile_sip_rescan(node: *mut c_void) {
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mut c_void) -> usize {
     ile_pg_entry!(0, {
         let csw = native::custom_state_raw(ptr_u64(node), 0, core::ptr::null_mut())?;
@@ -688,7 +683,6 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mu
         res
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_par_init(
     node: *mut c_void,
     _pcxt: *mut c_void,
@@ -738,7 +732,6 @@ pub unsafe extern "C" fn sift_ile_sip_par_init(
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_par_reinit(
     node: *mut c_void,
     _pcxt: *mut c_void,
@@ -786,7 +779,6 @@ pub unsafe extern "C" fn sift_ile_sip_par_reinit(
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_par_worker(
     node: *mut c_void,
     _toc: *mut c_void,
@@ -801,7 +793,6 @@ pub unsafe extern "C" fn sift_ile_sip_par_worker(
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_par_shutdown(node: *mut c_void) {
     ile_pg_entry!((), {
         let rsp = u64_ptr::<RsSipState>(
@@ -824,7 +815,6 @@ pub unsafe extern "C" fn sift_ile_sip_par_shutdown(node: *mut c_void) {
         Ok(())
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ile_sip_explain(
     node: *mut c_void,
     _ancestors: *mut c_void,

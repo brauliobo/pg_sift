@@ -24,11 +24,11 @@ use crate::leaf::segment_callbacks::{
     sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_begin, sift_r3_sw_finish,
     sift_r3_wt_write_seghdr,
 };
+use crate::maint::SIFT_COL_UNIT_FLOOR;
 use crate::maint::dv_net_orch::{
     sift_rs_dv_settle_free, sift_rs_dv_settle_new, sift_rs_net_split_extents,
 };
 use crate::maint::inspect_orch::ExtRowC;
-use crate::maint::sift_col_unit_floor;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
 use crate::scope::SiftScopeStampsC;
@@ -302,7 +302,7 @@ pub(crate) unsafe fn maint_floor_rows_rs(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let floor = sift_col_unit_floor.load(core::sync::atomic::Ordering::Relaxed);
+        let floor = SIFT_COL_UNIT_FLOOR.load(core::sync::atomic::Ordering::Relaxed);
         let qc = crate::leaf::helpers::maintenance_index_info(index);
         if floor == 0
             || !qc.8

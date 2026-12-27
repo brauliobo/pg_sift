@@ -98,18 +98,6 @@ extern uint32_t sift_r3_f1_made_ring_slot(void);
 #define sift_rs_b2_ext_cb ((void (*)(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p)) sift_vtbl_f1_host_pg[49])
 #define sift_rs_b2_tally_cb ((void (*)(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p)) sift_vtbl_f1_host_pg[51])
 #define sift_rs_b2_fold_dead_cb ((bool (*)(ItemPointer tid, void *arg)) sift_vtbl_f1_host_pg[50])
-extern void sift_rs_b2_mops_bd_wbuf(Relation i, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *st, IndexBulkDeleteResult *res);
-extern void sift_rs_b2_mops_bd_imm(Relation i, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *st, IndexBulkDeleteResult *res);
-extern SiftStepResult sift_rs_b2_mops_promote_next(Relation i, bool p, uint64 *b);
-extern SiftStepResult sift_rs_b2_mops_merge_next(Relation i, bool f, SiftMergeGoal g, bool p, uint64 *b);
-extern void sift_rs_b2_mops_net(Relation i);
-extern void sift_rs_b2_mops_roots(Relation i, Relation h);
-extern void sift_rs_b2_mops_reap(Relation i, Relation h);
-extern void sift_rs_b2_mops_switching(Relation i, const uint64 *old, int nold);
-extern void sift_rs_b2_mops_relocated(Relation i, uint64 g1, uint64 g2, uint64 recut);
-extern const char *sift_rs_b2_mops_rewrite_due(Relation i);
-extern bool sift_rs_b2_mops_rewrite_all(const char *why);
-extern void sift_rs_b2_mops_vac_done(Relation i);
 static SiftCatMemo track_memo_ring;
 static SiftChainRoots r3_rowmemo_hot;
 static OrphanShm *orphan_shm_ptr;

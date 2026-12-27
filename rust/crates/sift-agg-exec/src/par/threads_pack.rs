@@ -77,7 +77,7 @@ pub fn fsum_of_double(sum: f64, count: i64) -> (i64, u64, i64, i64) {
     }
 }
 
-/// Computes accumulator word count for one aggregate call in `par_kind_group` (`grp_agg_words`).
+/// Computes accumulator word count for one aggregate call in `PAR_KIND_GROUP` (`grp_agg_words`).
 /// Returns `-1` when unsupported.
 #[inline]
 #[must_use]

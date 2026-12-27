@@ -10,7 +10,7 @@ use crate::core::batch_copy::sift_rs_cbatch_merge;
 use crate::core::batch_unit::sift_cbatch_reserve;
 use crate::maint::pick::{SbSpansC, SiftCSbSpanC, sift_rs_maint_spans_apart};
 use crate::maint::pick_orch::{RewriteViewC, sift_rs_maint_seg_key_range};
-use crate::maint::{maint_part_kb, sift_rs_maint_is_partition};
+use crate::maint::{MAINT_PART_KB, sift_rs_maint_is_partition};
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::root::verify_orch::SiftDirPartC;
 use crate::seg::SiftColSegmentC;
@@ -322,7 +322,7 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = nsegs.max(0) as usize;
-        let _ = maint_part_kb.load(Ordering::Relaxed);
+        let _ = MAINT_PART_KB.load(Ordering::Relaxed);
         let mut ranges: Vec<SiftRange> = Vec::with_capacity(nu);
         let mut bytes: Vec<u64> = Vec::with_capacity(nu);
         let mut idx: Vec<c_int> = Vec::with_capacity(nu);

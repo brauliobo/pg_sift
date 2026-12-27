@@ -32,7 +32,7 @@ use crate::maint::merge::out::{
 };
 use crate::maint::orch::{sift_rs_mw_begin, sift_rs_mw_context, sift_rs_mw_free};
 use crate::maint::{
-    sift_col_unit_floor, sift_rs_maint_merge_parts, sift_rs_maint_overlay_rows,
+    SIFT_COL_UNIT_FLOOR, sift_rs_maint_merge_parts, sift_rs_maint_overlay_rows,
     sift_rs_maint_rows_sparse, sift_rs_maint_segs_roots, sift_rs_maint_unit_floor_applies,
 };
 use crate::order::SiftColWindowC;
@@ -164,7 +164,7 @@ pub(crate) fn seg_set_xstamp(e: &mut SiftSegEntry, s: SiftXStampC) {
     }
 }
 fn maint_floor_rows_rs(info: &MergeRelInfoC) -> u32 {
-    let floor = sift_col_unit_floor.load(Ordering::Relaxed);
+    let floor = SIFT_COL_UNIT_FLOOR.load(Ordering::Relaxed);
     if floor == 0
         || !info.is_index
         || info.key_cut
@@ -380,7 +380,7 @@ pub(crate) fn merge_segments_rs(
             }
             #[cfg(feature = "testing")]
             {
-                let skb_t = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
+                let skb_t = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(Ordering::Relaxed);
                 if skb_t > 0 && !maint_after_build.load(Ordering::Relaxed) && slice.is_null() {
                     o.budget = (skb_t as usize) * 1024;
                 }

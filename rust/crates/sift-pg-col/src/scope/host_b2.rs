@@ -294,7 +294,7 @@ pub(super) unsafe fn tagatt(
     }
 }
 pub(super) fn memo_hit() {
-    crate::settings::sift_catalog_memo_hits.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    crate::settings::SIFT_CATALOG_MEMO_HITS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
 pub(super) unsafe fn step_err(arg_steps: i64, eb: *mut SiftErrBuf) -> SiftStatus {
     let msg = CString::new(format!(

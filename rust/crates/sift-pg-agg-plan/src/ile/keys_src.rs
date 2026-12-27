@@ -113,11 +113,11 @@ pub unsafe extern "C" fn sift_agg_base_rel_ok(
 ) -> bool {
     ile_pg_entry!(false, { base_rel_ok_impl(root, rel) })
 }
+pub(super) fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftError> {
+    Ok(source.is_table || index_complete_impl(source.ix.cast())?)
+}
 pub unsafe extern "C" fn sift_agg_source_usable(s: *const CSiftAggRelSource) -> bool {
-    ile_pg_entry!(false, {
-        let sr = unsafe { &*s };
-        Ok(sr.is_table || index_complete_impl(sr.ix.cast())?)
-    })
+    ile_pg_entry!(false, { source_usable(unsafe { &*s }) })
 }
 fn qual_cols(rel: *mut c_void, key: i16) -> Result<*mut c_void, SiftError> {
     let fl_low = native::constants_raw()?[0] as i64 as i32;
@@ -167,40 +167,32 @@ fn tbl_scan_price(
     let res = native::scan_cost_raw(1, ptr_u64(&ci), 0, 0, 0, 0, 0)?;
     Ok((open, f64::from_bits(res[1])))
 }
-fn source_price_impl(
+pub(super) fn source_price(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
-    s: *const CSiftAggRelSource,
+    sr: &CSiftAggRelSource,
     key: i16,
     filter_only: bool,
-    open: &mut f64,
-    total: *mut f64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let sr = &*s;
-        let (opn, tot) = if sr.is_table {
-            let mut cols = qual_cols(rel, key)?;
-            if !filter_only {
-                let rti = native::rel_info_raw(rel as *mut _)?[0];
-                let exprs = native::rel_paths_raw(rel as *mut _)?[1];
-                cols = native::attributes_ptr(exprs as *mut _, rti, cols as *mut _)?;
-            }
-            tbl_scan_price(root, rel, sr.reloid, cols.cast())?
-        } else {
-            let w = native::scan_cost_raw(
-                2,
-                ptr_u64(root),
-                ptr_u64(rel),
-                ptr_u64(sr.ix),
-                i64::from(key) as u64,
-                0,
-                u64::from(filter_only),
-            )?;
-            (f64::from_bits(w[0]), f64::from_bits(w[1]))
-        };
-        *open = opn;
-        *total = tot;
-        Ok(())
+) -> Result<(f64, f64), SiftError> {
+    if sr.is_table {
+        let mut cols = qual_cols(rel, key)?;
+        if !filter_only {
+            let rti = native::rel_info_raw(rel as *mut _)?[0];
+            let exprs = native::rel_paths_raw(rel as *mut _)?[1];
+            cols = native::attributes_ptr(exprs as *mut _, rti, cols as *mut _)?;
+        }
+        tbl_scan_price(root, rel, sr.reloid, cols.cast())
+    } else {
+        let w = native::scan_cost_raw(
+            2,
+            ptr_u64(root),
+            ptr_u64(rel),
+            ptr_u64(sr.ix),
+            i64::from(key) as u64,
+            0,
+            u64::from(filter_only),
+        )?;
+        Ok((f64::from_bits(w[0]), f64::from_bits(w[1])))
     }
 }
 pub unsafe extern "C" fn sift_agg_source_scan_price(
@@ -212,7 +204,10 @@ pub unsafe extern "C" fn sift_agg_source_scan_price(
     total: *mut f64,
 ) {
     ile_pg_entry!((), {
-        source_price_impl(root, rel, s, key, false, unsafe { &mut *(open) }, total)
+        unsafe {
+            (*open, *total) = source_price(root, rel, &*s, key, false)?;
+        }
+        Ok(())
     })
 }
 pub unsafe extern "C" fn sift_agg_source_filter_price(
@@ -224,7 +219,10 @@ pub unsafe extern "C" fn sift_agg_source_filter_price(
     total: *mut f64,
 ) {
     ile_pg_entry!((), {
-        source_price_impl(root, rel, s, key, true, unsafe { &mut *(open) }, total)
+        unsafe {
+            (*open, *total) = source_price(root, rel, &*s, key, true)?;
+        }
+        Ok(())
     })
 }
 fn table_qual_cost_impl(
@@ -344,52 +342,59 @@ pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
     rel: *mut sift_abi::HostRelOptInfo,
     n_out: *mut c_int,
 ) -> *mut CSiftAggRelSource {
+    ile_pg_entry!(ptr::null_mut(), {
+        let (sources, count) = rel_sources(root, rel)?;
+        unsafe { *n_out = count as c_int };
+        Ok(sources)
+    })
+}
+pub(super) fn rel_sources(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<(*mut CSiftAggRelSource, usize), SiftError> {
     unsafe {
-        ile_pg_entry!(ptr::null_mut(), {
-            let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-            let cap = (1 + list_len(ixs)?).max(1) as usize;
-            let out = pg_alloc_in(
-                ptr::null_mut(),
-                cap * core::mem::size_of::<CSiftAggRelSource>(),
-                true,
-            )?
-            .cast::<CSiftAggRelSource>();
-            let rti = native::rel_info_raw(rel as *mut _)?[0] as u32;
-            let rte = native::rte_ptr(root as *mut _, u64::from(rti))?;
-            let heapoid = pg_op(22, ptr_u64(rte), 0, 2)? as u32;
-            let mut n = 0usize;
-            if rel_is_tbl(root, rel)? {
-                let heap = native::close_ptr(0, u64::from(heapoid), ACCESS_SHARE_LOCK as u64)?;
-                let dst = &mut *out.add(n);
-                dst.reloid = heapoid;
-                dst.heapoid = heapoid;
-                dst.is_table = true;
-                dst.scan_relid = rti;
-                leaf::init_table((&raw mut dst.input).cast(), heap)?;
-                leaf::close_table(heap, NO_LOCK as u64)?;
-                n += 1;
+        let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
+        let cap = (1 + list_len(ixs)?).max(1) as usize;
+        let out = pg_alloc_in(
+            ptr::null_mut(),
+            cap * core::mem::size_of::<CSiftAggRelSource>(),
+            true,
+        )?
+        .cast::<CSiftAggRelSource>();
+        let rti = native::rel_info_raw(rel as *mut _)?[0] as u32;
+        let rte = native::rte_ptr(root as *mut _, u64::from(rti))?;
+        let heapoid = pg_op(22, ptr_u64(rte), 0, 2)? as u32;
+        let mut n = 0usize;
+        if rel_is_tbl(root, rel)? {
+            let heap = native::close_ptr(0, u64::from(heapoid), ACCESS_SHARE_LOCK as u64)?;
+            let dst = &mut *out.add(n);
+            dst.reloid = heapoid;
+            dst.heapoid = heapoid;
+            dst.is_table = true;
+            dst.scan_relid = rti;
+            leaf::init_table((&raw mut dst.input).cast(), heap)?;
+            leaf::close_table(heap, NO_LOCK as u64)?;
+            n += 1;
+        }
+        for i in 0..list_len(ixs)? {
+            if n == cap {
+                break;
             }
-            for i in 0..list_len(ixs)? {
-                if n == cap {
-                    break;
-                }
-                let ix = list_nth(ixs, i)?;
-                if !native::scan_cost_bool(0, ptr_u64(ix), 0, 0, 0, 0, 0)? {
-                    continue;
-                }
-                let ixoid = native::index_info_raw(ix as *mut _)?[1] as u32;
-                let dst = &mut *out.add(n);
-                dst.reloid = ixoid;
-                dst.heapoid = heapoid;
-                dst.is_table = false;
-                dst.scan_relid = rti;
-                dst.ix = ix.cast();
-                leaf::init_index((&raw mut dst.input).cast(), ix)?;
-                n += 1;
+            let ix = list_nth(ixs, i)?;
+            if !native::scan_cost_bool(0, ptr_u64(ix), 0, 0, 0, 0, 0)? {
+                continue;
             }
-            *n_out = n as c_int;
-            Ok(out)
-        })
+            let ixoid = native::index_info_raw(ix as *mut _)?[1] as u32;
+            let dst = &mut *out.add(n);
+            dst.reloid = ixoid;
+            dst.heapoid = heapoid;
+            dst.is_table = false;
+            dst.scan_relid = rti;
+            dst.ix = ix.cast();
+            leaf::init_index((&raw mut dst.input).cast(), ix)?;
+            n += 1;
+        }
+        Ok((out, n))
     }
 }
 #[unsafe(no_mangle)]

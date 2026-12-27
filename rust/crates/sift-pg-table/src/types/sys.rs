@@ -104,5 +104,4 @@ pub struct CPartEscEntry {
 const _: () = assert!(core::mem::size_of::<crate::types::CPartEscEntry>() == 64);
 pub const FAST_PER_PROC: usize = 128;
 pub const FAST_WORDS: usize = crate::types::FAST_PER_PROC / 64;
-#[unsafe(no_mangle)]
-pub static sift_tbl_vm_idle_leases: AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+pub static SIFT_TBL_VM_IDLE_LEASES: AtomicI32 = core::sync::atomic::AtomicI32::new(0);

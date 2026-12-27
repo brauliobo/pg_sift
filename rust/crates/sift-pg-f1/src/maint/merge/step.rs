@@ -14,8 +14,8 @@ use crate::maint::orch::{sift_rs_maint_merge_filter_snap, sift_rs_maint_merge_pa
 use crate::maint::pick_orch::RollStepC;
 use crate::maint::scope_refill::scope_refill_rs;
 use crate::maint::{
-    maint_after_build, maint_force_bounded, maint_merge_workers, maint_part_kb, maint_pass_bytes,
-    maint_redecided,
+    MAINT_FORCE_BOUNDED, MAINT_PART_KB, MAINT_PASS_BYTES, MAINT_REDECIDED, maint_after_build,
+    maint_merge_workers,
 };
 use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::c_int;
@@ -87,21 +87,21 @@ pub unsafe fn sift_rs_maint_merge_next(
                     sel.as_mut_ptr(),
                 )?
             };
-            let bounded = goal != MERGE_GOAL_REWRITE && maint_force_bounded.load(Ordering::Relaxed);
+            let bounded = goal != MERGE_GOAL_REWRITE && MAINT_FORCE_BOUNDED.load(Ordering::Relaxed);
             if paced && n > 0 {
                 let mut b = 0u64;
                 for e in &sel[..(n as usize)] {
                     b += e.bytes;
                 }
-                let cur_pb = maint_pass_bytes.load(Ordering::Relaxed);
+                let cur_pb = MAINT_PASS_BYTES.load(Ordering::Relaxed);
                 if cur_pb >= pass_limit(&env) {
                     n = 0;
                 } else {
-                    maint_pass_bytes.store(cur_pb + b, Ordering::Relaxed);
+                    MAINT_PASS_BYTES.store(cur_pb + b, Ordering::Relaxed);
                 }
             }
             if goal != MERGE_GOAL_REWRITE {
-                cut = maint_part_kb.load(Ordering::Relaxed) > 0;
+                cut = MAINT_PART_KB.load(Ordering::Relaxed) > 0;
             }
             for &e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
                 if e.kind == SIFT_SEG_IMMUTABLE {
@@ -112,13 +112,13 @@ pub unsafe fn sift_rs_maint_merge_next(
             if n > 0
                 && goal == MERGE_GOAL_REWRITE
                 && !maint_after_build.load(Ordering::Relaxed)
-                && !maint_redecided.load(Ordering::Relaxed)
+                && !MAINT_REDECIDED.load(Ordering::Relaxed)
             {
                 let rc = merge::redecide(index, true)?;
                 if rc {
                     skip_busy = true;
                 } else {
-                    maint_redecided.store(true, Ordering::Relaxed);
+                    MAINT_REDECIDED.store(true, Ordering::Relaxed);
                     merge::redecide(index, false)?;
                 }
             }
@@ -192,7 +192,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                             && env.key_cut
                         {
                             let (mut wk2, mut ns): (c_int, c_int) = (0, 0);
-                            let pkb = maint_part_kb.load(Ordering::Relaxed) as u64;
+                            let pkb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
                             if unsafe {
                                 sift_rs_maint_merge_par_plan(
                                     sel.as_ptr(),
@@ -220,13 +220,13 @@ pub unsafe fn sift_rs_maint_merge_next(
                                 if pc.recorded {
                                     maint_merge_workers.store(0, Ordering::Relaxed);
                                     #[cfg(feature = "testing")]
-                                    crate::build::sift_test_col_merge_slices
+                                    crate::build::SIFT_TEST_COL_MERGE_SLICES
                                         .store(ns, Ordering::Relaxed);
                                 }
                             }
                         }
                         if !did_par {
-                            let pkb = maint_part_kb.load(Ordering::Relaxed) as u64;
+                            let pkb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
                             let _ = merge_segments_simple(
                                 index,
                                 sel.as_ptr(),

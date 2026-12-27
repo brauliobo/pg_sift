@@ -827,7 +827,7 @@ pub(crate) fn sift_cm_scope_buffer(
                 g[0] as usize,
                 g[1] as usize,
                 g[2] as usize,
-                super::gucs::sift_cseg_dict_blocks.load(core::sync::atomic::Ordering::Relaxed)
+                super::gucs::SIFT_CSEG_DICT_BLOCKS.load(core::sync::atomic::Ordering::Relaxed)
                     as usize,
             ]
         };

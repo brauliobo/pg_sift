@@ -33,10 +33,8 @@ use sift_pg_base::abi::consts::{
     BTREE_AM_OID, PG_NOTICE, SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET, TBL_WBUF_HDR_PAGE_OFF,
 };
 use sift_pg_base::abi::consts_shared::PG_LOG;
-#[unsafe(no_mangle)]
-pub static sift_tbl_load_from_copy: AtomicBool = AtomicBool::new(false);
-#[unsafe(no_mangle)]
-pub static sift_tbl_coalesce: AtomicBool = AtomicBool::new(false);
+pub static SIFT_TBL_LOAD_FROM_COPY: AtomicBool = AtomicBool::new(false);
+pub static SIFT_TBL_COALESCE: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" {
     static IsBinaryUpgrade: bool;
     static IsUnderPostmaster: bool;
@@ -228,7 +226,7 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                 match lo {
                     0 => BLCKSZ as u64,
                     1 => u64::from(sift_tbl_max_segments as u32),
-                    2 => u64::from(sift_tbl_load_from_copy.load(Ordering::Relaxed)),
+                    2 => u64::from(SIFT_TBL_LOAD_FROM_COPY.load(Ordering::Relaxed)),
                     4 => {
                         #[cfg(feature = "testing")]
                         {
@@ -250,11 +248,11 @@ pub fn fast_q(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<
                         }
                     }
                     100 => {
-                        sift_tbl_load_from_copy.store((i0 >> 8) != 0, Ordering::Relaxed);
+                        SIFT_TBL_LOAD_FROM_COPY.store((i0 >> 8) != 0, Ordering::Relaxed);
                         0
                     }
                     101 => {
-                        sift_tbl_coalesce.store((i0 >> 8) != 0, Ordering::Relaxed);
+                        SIFT_TBL_COALESCE.store((i0 >> 8) != 0, Ordering::Relaxed);
                         0
                     }
                     _ => 0,

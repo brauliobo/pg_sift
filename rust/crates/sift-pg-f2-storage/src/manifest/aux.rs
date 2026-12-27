@@ -338,7 +338,6 @@ pub unsafe fn sift_l0_bounds_contains(cur: *const SiftL0Bounds, add: *const Sift
         _ => false,
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_tail_decode_page(
     page: *const u8,
     blk: u32,

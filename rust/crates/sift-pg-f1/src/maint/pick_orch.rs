@@ -8,8 +8,8 @@ use crate::maint::pick::{
     sift_rs_maint_span_cover, sift_rs_maint_spans_apart,
 };
 use crate::maint::{
-    maint_after_build, maint_overlay_asked, maint_part_kb, maint_pass_gen,
-    sift_col_auto_merge_fragmentation, sift_col_auto_merge_wal_pct, sift_rs_maint_is_partition,
+    MAINT_OVERLAY_ASKED, MAINT_PART_KB, MAINT_PASS_GEN, SIFT_COL_AUTO_MERGE_FRAGMENTATION,
+    SIFT_COL_AUTO_MERGE_WAL_PCT, maint_after_build, sift_rs_maint_is_partition,
 };
 use crate::root::verify_orch::SiftDirPartC;
 use crate::seg::SiftColSegmentC;
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             return Ok(());
         }
         let n = vr.n.max(0) as usize;
-        let part_kb = maint_part_kb.load(Ordering::Relaxed);
+        let part_kb = MAINT_PART_KB.load(Ordering::Relaxed);
         let mut large = 0u64;
         for i in 0..n {
             large = large.max((*vr.imm.add(i)).bytes);
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             large / 2
         }
         .min(wal_bytes / 8);
-        let wal_pct = f64::from_bits(sift_col_auto_merge_wal_pct.load(Ordering::Relaxed));
+        let wal_pct = f64::from_bits(SIFT_COL_AUTO_MERGE_WAL_PCT.load(Ordering::Relaxed));
         if wal_pct > 0.0 {
             limit = limit.min(((wal_bytes as f64) * wal_pct / 100.0) as u64);
         }
@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         let vr = &*v;
         let n = vr.n.max(0) as usize;
         let np = vr.np.max(0) as usize;
-        let cur_pass = maint_pass_gen.load(Ordering::Relaxed);
+        let cur_pass = MAINT_PASS_GEN.load(Ordering::Relaxed);
         let mut pass = cur_pass;
         let mut all = cur_pass != 0 && PASS_ALL.load(Ordering::Relaxed);
         let mut newest = vec![0u64; np];
@@ -338,14 +338,14 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
             at += 1;
         }
         if at == np {
-            maint_pass_gen.store(0, Ordering::Relaxed);
+            MAINT_PASS_GEN.store(0, Ordering::Relaxed);
             *out_ok = false;
             return Ok(());
         }
         let rsr = &mut *rs;
         rsr.first = cur_pass == 0;
         PASS_ALL.store(all, Ordering::Relaxed);
-        maint_pass_gen.store(pass, Ordering::Relaxed);
+        MAINT_PASS_GEN.store(pass, Ordering::Relaxed);
         rsr.win.has_lo = at > 0;
         rsr.win.has_hi = at + 1 < np;
         rsr.win.bounded = rsr.bounded.cast_const();
@@ -406,7 +406,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
                 }
             }
         }
-        let pbytes = (maint_part_kb.load(Ordering::Relaxed).max(1) as u64) * 1024;
+        let pbytes = (MAINT_PART_KB.load(Ordering::Relaxed).max(1) as u64) * 1024;
         rsr.parts = ((rsr.bytes + pbytes - 1) / pbytes) as c_int;
         if rsr.win.has_hi {
             let ahead = np - 1 - at;
@@ -524,9 +524,9 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
     unsafe {
         let vr = &*v;
         let n = vr.n.max(0) as usize;
-        let part_kb = maint_part_kb.load(Ordering::Relaxed);
+        let part_kb = MAINT_PART_KB.load(Ordering::Relaxed);
         let after_build = maint_after_build.load(Ordering::Relaxed);
-        let overlay_asked = maint_overlay_asked.load(Ordering::Relaxed);
+        let overlay_asked = MAINT_OVERLAY_ASKED.load(Ordering::Relaxed);
         let mut take = vec![false; n];
         let mut dp = vec![false; n];
         let (mut nover, mut over_idx) = (0usize, 0usize);
@@ -573,7 +573,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 && part_kb > 0
                 && !after_build
                 && vr.np >= 2
-                && (work || maint_pass_gen.load(Ordering::Relaxed) != 0)
+                && (work || MAINT_PASS_GEN.load(Ordering::Relaxed) != 0)
             {
                 let mut ok = false;
                 sift_rs_maint_roll_pick(v, take.as_mut_ptr(), rs, &mut ok)?;
@@ -625,7 +625,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             }
         } else if nover == 1
             && (listed as f64)
-                >= f64::from_bits(sift_col_auto_merge_fragmentation.load(Ordering::Relaxed))
+                >= f64::from_bits(SIFT_COL_AUTO_MERGE_FRAGMENTATION.load(Ordering::Relaxed))
                     * (dir_units as f64)
         {
             for (i, t) in take.iter_mut().enumerate() {

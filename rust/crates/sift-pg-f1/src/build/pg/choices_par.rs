@@ -754,13 +754,13 @@ pub(crate) fn peak_begin() {
     PEAK_BASE.with(|c| c.set(now));
     PEAK_MAX.with(|c| c.set(now));
     PEAK_LOGGED.with(|c| c.set(now));
-    crate::build::sift_test_col_build_peak_kb.store(0, Ordering::Relaxed);
-    crate::build::sift_test_col_spill_bytes.store(0, Ordering::Relaxed);
-    crate::build::sift_test_col_spill_rows.store(0, Ordering::Relaxed);
+    crate::build::SIFT_TEST_COL_BUILD_PEAK_KB.store(0, Ordering::Relaxed);
+    crate::build::SIFT_TEST_COL_SPILL_BYTES.store(0, Ordering::Relaxed);
+    crate::build::SIFT_TEST_COL_SPILL_ROWS.store(0, Ordering::Relaxed);
     crate::build::sift_test_col_open_stats[0].store(0, Ordering::Relaxed);
-    gucs::sift_test_col_spool_used_rows.store(0, Ordering::Relaxed);
-    gucs::sift_test_col_spool_est_bytes.store(0, Ordering::Relaxed);
-    gucs::sift_test_col_spool_ranges.store(0, Ordering::Relaxed);
+    gucs::SIFT_TEST_COL_SPOOL_USED_ROWS.store(0, Ordering::Relaxed);
+    gucs::SIFT_TEST_COL_SPOOL_EST_BYTES.store(0, Ordering::Relaxed);
+    gucs::SIFT_TEST_COL_SPOOL_RANGES.store(0, Ordering::Relaxed);
 }
 
 /// Public C/Rust helper `sift_colb_peak_note`.
@@ -776,11 +776,11 @@ pub unsafe extern "C" fn sift_colb_peak_note() {
         }
         PEAK_MAX.with(|c| c.set(now));
         let base = PEAK_BASE.with(Cell::get);
-        crate::build::sift_test_col_build_peak_kb.store(
+        crate::build::SIFT_TEST_COL_BUILD_PEAK_KB.store(
             ((now.saturating_sub(base)) / 1024) as i32,
             Ordering::Relaxed,
         );
-        if crate::build::sift_test_col_build_peak_log.load(Ordering::Relaxed)
+        if crate::build::SIFT_TEST_COL_BUILD_PEAK_LOG.load(Ordering::Relaxed)
             && now > PEAK_LOGGED.with(Cell::get) + 1024 * 1024
         {
             PEAK_LOGGED.with(|c| c.set(now));

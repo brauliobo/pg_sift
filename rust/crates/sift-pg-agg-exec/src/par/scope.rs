@@ -175,7 +175,6 @@ unsafe fn scope_fold(r: *mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> 
     }
     Ok(())
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
     seg: *mut c_void,
     toc: *mut c_void,

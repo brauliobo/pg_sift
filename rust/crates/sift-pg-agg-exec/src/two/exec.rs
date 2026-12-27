@@ -246,7 +246,6 @@ unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {
         let _ = crate::abi::pg_leaves::plan_op(11, &[0, crate::abi::pg_leaves::p_u64(st.fold_cx)]);
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_begin(
     node: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
@@ -288,7 +287,6 @@ pub unsafe extern "C" fn sift_tgv_two_next(ss: *mut PgCustomScanState) -> *mut c
         })
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
     pg_run(ptr::null_mut(), || {
         let mut io = CTgvIo::default().integers(&[6]).ptrs((node,));
@@ -297,7 +295,6 @@ pub unsafe extern "C" fn sift_tgv_two_exec(node: *mut c_void) -> *mut c_void {
         Ok(tuple_slot)
     })
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_end(node: *mut PgCustomScanState) {
     pg_run_void(|| unsafe {
         ops_exec::end_arms(node)?;
@@ -305,18 +302,15 @@ pub unsafe extern "C" fn sift_tgv_two_end(node: *mut PgCustomScanState) {
         Ok(())
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_shutdown(node: *mut PgCustomScanState) {
     pg_run_void(|| unsafe { ops_exec::shutdown_arms(node) });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_rescan(node: *mut PgCustomScanState) {
     pg_run_void(|| unsafe {
         two_reset(node);
         ops_exec::rescan_arms(node)
     });
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tgv_two_explain(
     node: *mut PgCustomScanState,
     _ancestors: *mut c_void,

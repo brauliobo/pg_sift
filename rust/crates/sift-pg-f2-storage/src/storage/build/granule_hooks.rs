@@ -11,20 +11,14 @@ use crate::f2::storage::l0::uniq::{
 };
 use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
 use crate::f2::storage::meta::stats::{
-    SiftColStatsC, sift_col_stats_bytes_per_row, sift_col_stats_get, sift_col_stats_granule,
-    sift_col_stats_nulls, sift_col_stats_pass_prior,
+    SiftColStatsC, predicate_prior, sift_col_stats_bytes_per_row, sift_col_stats_get,
+    sift_col_stats_granule, sift_col_stats_nulls, sift_col_stats_pass_prior,
 };
 use crate::f2::storage::part::marks::CKeySpec;
 use crate::host::{SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_reset, sift_cost_class_ns};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
-use sift_abi::col::{
-    SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
-    SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
-    SIFT_COL_CMP_SUFFIX,
-};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -195,31 +189,6 @@ fn w5_cost_class(enc: u16) -> c_int {
         _ => 5,                // NUM64
     }
 }
-#[inline]
-fn pred_prior_shape(op: i32) -> c_int {
-    if op == SIFT_COL_CMP_EQ as i32 || op == SIFT_COL_CMP_IN as i32 {
-        0 // SIFT_PS_EQ
-    } else if op == SIFT_COL_CMP_LT as i32
-        || op == SIFT_COL_CMP_LE as i32
-        || op == SIFT_COL_CMP_GT as i32
-        || op == SIFT_COL_CMP_GE as i32
-        || op == SIFT_COL_CMP_PREFIX as i32
-    {
-        1 // SIFT_PS_RANGE
-    } else if op == SIFT_COL_CMP_ISNULL as i32 {
-        2 // SIFT_PS_ISNULL
-    } else if op == SIFT_COL_CMP_NOTNULL as i32 {
-        3 // SIFT_PS_NOTNULL
-    } else if op == SIFT_COL_CMP_CONTAINS as i32
-        || op == SIFT_COL_CMP_ICONTAINS as i32
-        || op == SIFT_COL_CMP_SUFFIX as i32
-    {
-        4 // SIFT_PS_SUBSTRING
-    } else {
-        let _ = (SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN);
-        5 // SIFT_PS_OTHER
-    }
-}
 pub unsafe fn sift_f2d_seed_filter_apply_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -262,7 +231,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
                 &pst,
                 part_nrows,
                 nulls,
-                pred_prior_shape(pk.op),
+                predicate_prior(pk.op).0,
                 pk.nvals,
             );
             let cpu = st_k

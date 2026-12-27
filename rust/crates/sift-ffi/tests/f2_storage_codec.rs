@@ -45,9 +45,10 @@ use sift_pg_f2_storage::storage::meta::mstats_build::{
     sift_mstats_finish, sift_mstats_merge,
 };
 use sift_pg_f2_storage::storage::meta::stats::{
-    SiftColStatsC, sift_col_stats_begin, sift_col_stats_bytes_per_row, sift_col_stats_finish,
-    sift_col_stats_get, sift_col_stats_granule, sift_col_stats_ndv, sift_col_stats_nulls,
-    sift_col_stats_open, sift_col_stats_pass_prior, sift_ndv_add_i64,
+    PredicateShape, SiftColStatsC, predicate_prior, sift_col_stats_begin,
+    sift_col_stats_bytes_per_row, sift_col_stats_finish, sift_col_stats_get,
+    sift_col_stats_granule, sift_col_stats_ndv, sift_col_stats_nulls, sift_col_stats_open,
+    sift_col_stats_pass_prior, sift_ndv_add_i64,
 };
 use sift_pg_f2_storage::storage::meta::ttl::{
     SIFT_TTL_EXPIRED, SIFT_TTL_KEEP, SIFT_TTL_PARTIAL, SiftPartDescC, sift_ttl_classify,
@@ -311,7 +312,16 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
         let st0 = sift_col_stats_get(&cs, 0);
         assert_eq!(st0.total_bytes, 400);
         assert_eq!(sift_col_stats_nulls(&cs, 0), 10);
-        assert!(sift_col_stats_pass_prior(&st0, 100, 10, 0, 1) > 0.0);
+        assert!(sift_col_stats_pass_prior(&st0, 100, 10, PredicateShape::Equality, 1) > 0.0);
+        for (shape, expected) in [
+            (PredicateShape::Range, 0.3),
+            (PredicateShape::IsNull, 0.1),
+            (PredicateShape::NotNull, 0.9),
+            (PredicateShape::Substring, 0.09),
+            (PredicateShape::Other, 0.5),
+        ] {
+            assert!((sift_col_stats_pass_prior(&st0, 100, 10, shape, 1) - expected).abs() < 1e-9);
+        }
         assert!((sift_col_stats_bytes_per_row(&st0, 100) - 4.0).abs() < 1e-9);
         sift_host_free(sblob);
 
@@ -557,5 +567,30 @@ fn tier_obj_ttl_and_cube_helpers() {
             1
         );
         assert_eq!((st[0].time_min, st[0].time_max), (5, 20));
+    }
+}
+
+#[test]
+fn scan_predicate_priors() {
+    use PredicateShape::*;
+    use sift_abi::col::*;
+    for (op, shape, pass) in [
+        (SIFT_COL_CMP_EQ, Equality, 0.1),
+        (SIFT_COL_CMP_IN, Equality, 0.2),
+        (SIFT_COL_CMP_LT, Range, 0.5),
+        (SIFT_COL_CMP_LE, Range, 0.5),
+        (SIFT_COL_CMP_GT, Range, 0.5),
+        (SIFT_COL_CMP_GE, Range, 0.5),
+        (SIFT_COL_CMP_PREFIX, Range, 0.2),
+        (SIFT_COL_CMP_ISNULL, IsNull, 0.5),
+        (SIFT_COL_CMP_NOTNULL, NotNull, 0.5),
+        (SIFT_COL_CMP_CONTAINS, Substring, 0.2),
+        (SIFT_COL_CMP_ICONTAINS, Substring, 0.2),
+        (SIFT_COL_CMP_SUFFIX, Substring, 0.2),
+        (SIFT_COL_CMP_NE, Other, 0.9),
+        (SIFT_COL_CMP_NOTIN, Other, 0.9),
+        (SIFT_COL_CMP_KEY_EXISTS, Other, 0.5),
+    ] {
+        assert_eq!(predicate_prior(op as i32), (shape, pass));
     }
 }

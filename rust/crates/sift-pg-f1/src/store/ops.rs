@@ -3,7 +3,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
     pub(crate) use crate::core::dirpart::{sift_dirpart_leave, sift_dirpart_open};
     pub(crate) use crate::core::freelist_profile::{
-        sift_rs_free_profile_build, space_exclusive, space_limit,
+        SPACE_EXCLUSIVE, SPACE_LIMIT, sift_rs_free_profile_build,
     };
     pub(crate) use crate::lane::live::seg_read_header_used_rs;
     pub(crate) use crate::lane::ops::segs_have_layout;

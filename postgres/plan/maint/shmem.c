@@ -27,7 +27,6 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-#include "postgres.h"
 #include "datatype/timestamp.h"
 #include "executor/instrument.h"
 #include "storage/lock.h"
@@ -55,15 +54,12 @@
 #include "storage/procarray.h"
 #include "tcop/utility.h"
 #include "utils/guc_tables.h"
-#include "core/ffi.h"
 #include "core/cachebudget.h"
-#include "core/runtime.h"
 #include "core/scan_types.h"
 #include "core/f1/page.h"
 #include "core/maint/ffi.h"
 #include "core/pg.h"
 #include "core/span.h"
-#include "postgres/ffi.h"
 #include "postgres/callbacks/plan.h"
 extern const struct {
 	void (*sift_rs_maint_worker_exit_cb)(int code, bool term, int conn_sqlstate);

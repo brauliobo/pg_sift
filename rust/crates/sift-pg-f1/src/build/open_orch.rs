@@ -47,7 +47,7 @@ use sift_pg_core::sys::root::extent::SiftExtent;
 const SIFT_BLKSZ: u64 = 8192;
 #[cfg(feature = "testing")]
 fn open_mut(which: c_int) -> bool {
-    crate::build::sift_test_col_open_mutant.load(Ordering::Relaxed) == which
+    crate::build::SIFT_TEST_COL_OPEN_MUTANT.load(Ordering::Relaxed) == which
 }
 #[cfg(not(feature = "testing"))]
 fn open_mut(_which: c_int) -> bool {
@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_colb_spill_leaf_of(
     budget: usize,
 ) -> c_int {
     #[cfg(feature = "testing")]
-    if crate::build::sift_test_col_build_runs_overlap.load(Ordering::Relaxed) {
+    if crate::build::SIFT_TEST_COL_BUILD_RUNS_OVERLAP.load(Ordering::Relaxed) {
         return -1;
     }
     if total_rows == 0 || nblocks.saturating_mul(SIFT_BLKSZ) < (budget as u64) / 2 {
@@ -150,7 +150,7 @@ pub fn sift_rs_colb_open_allowed(shared: bool, scope_leaf: c_int, has_btree: boo
     }
     #[cfg(feature = "testing")]
     {
-        crate::build::sift_test_col_open.load(Ordering::Relaxed) >= 0
+        crate::build::SIFT_TEST_COL_OPEN.load(Ordering::Relaxed) >= 0
     }
     #[cfg(not(feature = "testing"))]
     {
@@ -160,7 +160,7 @@ pub fn sift_rs_colb_open_allowed(shared: bool, scope_leaf: c_int, has_btree: boo
 pub fn sift_rs_colb_open_forced() -> bool {
     #[cfg(feature = "testing")]
     {
-        crate::build::sift_test_col_open.load(Ordering::Relaxed) == 1
+        crate::build::SIFT_TEST_COL_OPEN.load(Ordering::Relaxed) == 1
     }
     #[cfg(not(feature = "testing"))]
     {
@@ -433,13 +433,13 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         let cap = mem / 4;
         #[cfg(feature = "testing")]
         let cap = {
-            let okb = crate::build::sift_test_col_open_kb.load(Ordering::Relaxed);
+            let okb = crate::build::SIFT_TEST_COL_OPEN_KB.load(Ordering::Relaxed);
             if okb > 0 { (okb as usize) * 1024 } else { cap }
         };
         let max_single = ((cap as f64) / (1.75 * (pk_u as f64))).max(1.0) as c_int;
         #[cfg(feature = "testing")]
         let max_single = {
-            let os = crate::build::sift_test_col_open_single.load(Ordering::Relaxed);
+            let os = crate::build::SIFT_TEST_COL_OPEN_SINGLE.load(Ordering::Relaxed);
             if os >= 0 { os } else { max_single }
         };
         let mut g = ColRangesC {

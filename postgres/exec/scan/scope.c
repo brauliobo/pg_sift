@@ -120,55 +120,15 @@ typedef struct F1A2BtRun {
 	uint16		n;
 	OffsetNumber off[MaxHeapTuplesPerPage];
 } F1A2BtRun;
-extern SiftConnWhy sift_rs_f1_jops_take(Relation h, Relation idx, Snapshot sn, SiftConnStamp *st);
-extern bool sift_rs_f1_jops_state(Relation idx, uint64 *lin, uint64 *rec);
-extern void sift_rs_f1_jops_alter(Relation h, Relation idx);
-extern Datum sift_rs_f1_jops_fill(Relation idx, FunctionCallInfo fcinfo);
 extern int	sift_rs_f1_cops_conn(Relation h, Relation idx, AttrNumber fk, Oid p, AttrNumber k, Oid *pi);
 extern const char *sift_rs_f1_cops_proof(Relation idx, int c, SiftConnStamp *old, bool *cln);
-extern bool sift_rs_f1_ord_sorted_by(Oid relid, bool is_t, const int *atts, int n);
-extern int	sift_rs_f1_ord_lead_att(Oid relid, bool is_t);
-extern void sift_rs_f1_ord_scan_rows(const SiftAggSpec *sp, SiftAggRows *rows, SiftAggGroup *tot,
-									 struct SiftAggStarRun *st, Relation h, Relation idx, ScanKey ks, int nk,
-									 const struct SiftStoreQuals *q, Snapshot sn, const struct SiftScopeRouter *rt,
-									 SiftAggScanStats *stats, SiftAggChunkFn nc, void *ca, SiftRowsKeep *kp);
-extern void sift_rs_f1_ord_rows_end(SiftRowsKeep *kp);
-extern double sift_rs_f1_ord_walk_rows(const SiftAggSpec *sp, double sel);
-extern bool sift_rs_f1_ord_topn_open(EState *es, const SiftAggTopNSpec *sp, const SiftAggInput *in, const SiftAggVexpr *q, List *cl, SiftAggTopNSource *dst);
-extern int	sift_rs_f1_jb_key_leaf(Oid relid, bool is_t, int att, const List *path);
-extern int	sift_rs_f1_jb_member_leaf(Oid relid, int att, const List *path);
-extern bool sift_rs_f1_jb_path_declared(Oid relid, bool is_t, int att, const List *path);
-extern void sift_rs_f1_hyb_scan_entry(const SiftHybridScan *s, void (*sink)(void *, const SiftHybridBatch *), void *arg);
-extern uint64 sift_rs_f1_hyb_survey_entry(const SiftHybridScan *s);
-extern bool sift_rs_f1_hyb_table_has_preds(const struct SiftStoreQuals *q);
-extern struct SiftAggScan *sift_rs_f1_hyb_fold_begin_entry(const struct SiftAggSpec *sp, struct SiftAggGroup *g, Relation h, Relation idx, Snapshot sn, struct SiftAggScanStats *st, bool (*rc)(void *, uint64), void *rca);
-extern const struct SiftAggFoldCol *sift_rs_f1_hyb_fold_cols(const void *f, int *n);
-extern void sift_rs_f1_hyb_fold_batch_entry(struct SiftAggScan *f, const uint64 *tid, const uint64 *lv, const uint64 *mb, const void *v, const float4 *sc, int tot, bool (*vt)(void *), void *va);
-extern void sift_rs_f1_hyb_fold_end_entry(struct SiftAggScan *f);
-extern bool sift_rs_f1_scp_readable(Relation rel);
-extern int	sift_rs_f1_scp_count(Relation rel);
 #define sift_rs_f1_scp_member_col ((int (*)(Relation rel, int ord)) sift_vtbl_f1_host_pg[74])
 bool f1_scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 {
 	*out = (SiftScopeLayout) {.member_col = sift_rs_f1_scp_member_col(rel, ord)};
 	return out->member_col > 0;
 }
-extern bool sift_rs_f1_scp_key_codes(Oid kt, Oid t);
-extern void sift_rs_f1_scp_key_members_entry(Relation h, Relation rel, int ord, Snapshot sn, Oid kt,
-											 const Datum *ks, int nk, Oid mt, const ScanKeyData *q, int nq,
-											 MemoryContext cx, bool bk, SiftScopeMembers *out,
-											 const struct SiftScopeRouter **rt);
-extern bool sift_rs_f1_pa_keeps_cubes(Oid relid, bool is_t);
-extern double sift_rs_f1_pa_answered(Oid relid, bool is_t, const SiftAggSpec *sp, List *q);
-extern double sift_rs_f1_pa_stored_share(const SiftAggSpec *sp);
-extern struct SiftAggScan *sift_rs_f1_unpar_begin(const SiftAggSpec *sp, Relation h, Relation idx, ScanKey ks,
-												  int nk, const struct SiftStoreQuals *q, Snapshot sn,
-												  SiftAggScanStats *st, struct SiftAggStarRun *star,
-												  struct SiftAggRows *rows, SiftAggBatchFn em, void *ea);
-extern void sift_rs_f1_unpar_plan(struct SiftAggScan *sc, const struct SiftScopeRouter *rt, SiftParPlan *out);
-extern void sift_rs_f1_unpar_morsel_begin(struct SiftAggScan *sc, const uint64 *v, uint32 nv);
 extern void sift_rs_f1_unpar_morsel(struct SiftAggScan *sc, SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
-extern void sift_rs_f1_unpar_end(struct SiftAggScan *sc);
 extern const SiftColJournalOps sift_f1_journal_ops;
 const SiftConnOps sift_f1_conn_ops = {.conn = sift_rs_f1_cops_conn, .proof = sift_rs_f1_cops_proof};
 static bool f1a2_keep_all(SiftTomb *e pg_attribute_unused(), void *a pg_attribute_unused()) { return true; }

@@ -32,7 +32,7 @@ use sift_host::SiftError;
 const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
 use crate::dml::load_ring::CDirChange;
 use crate::table::lock::tier1_settle::sift_pg_xid_precedes;
-use sift_pg_table::f2::leaf_fast::sift_tbl_coalesce;
+use sift_pg_table::f2::leaf_fast::SIFT_TBL_COALESCE;
 #[repr(C)]
 struct CFreezeArg {
     gens: *const u64,
@@ -609,7 +609,7 @@ pub(crate) fn merge_rs(
             }
             Ok(out)
         };
-        if n <= 1 && sift_tbl_coalesce.load(core::sync::atomic::Ordering::Relaxed) {
+        if n <= 1 && SIFT_TBL_COALESCE.load(core::sync::atomic::Ordering::Relaxed) {
             let mut all = collect_matching(&segs)?;
             if !all.is_empty() {
                 n = sift_rs_f1_freeze_pick_adjacent(

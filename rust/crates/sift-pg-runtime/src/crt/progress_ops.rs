@@ -140,7 +140,6 @@ pub fn sift_progress_wait(event: u32) {
         sift_progress_checkpoint();
     }
 }
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_spill(spilling: bool) {
     set_active_participant_state(spilling, PROGRESS_SPILLING);
 }

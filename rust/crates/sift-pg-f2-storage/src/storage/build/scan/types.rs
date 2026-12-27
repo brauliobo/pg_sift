@@ -19,7 +19,7 @@ pub use sift_abi::col::{
     SIFT_COL_CMP_PREFIX as ABI_COLOP_PREFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 pub(crate) const SIFT_PF_FIRST_GRANULES: u32 = 4;
 pub(crate) use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
@@ -323,11 +323,6 @@ unsafe extern "C" {
     pub(crate) fn sift_scan_pg_set(s: *mut sift_abi::HostF2Scan, field: c_int, val: usize);
     #[link_name = "sift_scan_pg_misc_cb"]
     pub(crate) fn sift_scan_pg_misc_cb_c(op: c_int, a: *mut CScanOp);
-    pub(crate) fn sift_scan_pg_op_try(
-        op: c_int,
-        a: *mut CScanOp,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
 }
 #[inline]
 pub(crate) unsafe fn sift_scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
@@ -337,16 +332,10 @@ pub(crate) unsafe fn sift_scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field:
 pub(crate) fn sift_scan_pg_stat(field: c_int, add: u64) {
     super::op_dispatch::scan_pg_stat(field, add);
 }
+pub(crate) use super::op_dispatch::dispatch_scan_pg_op as pg_op;
 pub(crate) use super::op_dispatch::{
     dispatch_scan_misc as sift_scan_pg_misc_cb, scan_pdel_has as sift_scan_pg_pdel_has,
 };
-pub(crate) fn pg_op_c(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_scan_pg_op_try(op, a, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(())
-}
-pub(crate) use super::op_dispatch::dispatch_scan_pg_op as pg_op;
 pub(crate) struct ExactCxGuard(pub(crate) *mut c_void);
 impl ExactCxGuard {
     pub(crate) fn new(

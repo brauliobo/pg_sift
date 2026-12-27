@@ -1,5 +1,5 @@
 use crate::bm25::SiftSegEntry;
-use crate::maint::maint_part_kb;
+use crate::maint::MAINT_PART_KB;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_f1_col::maint::DvMove;
@@ -47,11 +47,11 @@ fn with_settled_state<R>(f: impl FnOnce(&mut SettledState) -> R) -> R {
 fn current_cut(work_mem_kb: c_int) -> SettledCut {
     use core::sync::atomic::Ordering;
     #[cfg(feature = "testing")]
-    let segment_kb = crate::build::sift_test_col_segment_kb.load(Ordering::Relaxed);
+    let segment_kb = crate::build::SIFT_TEST_COL_SEGMENT_KB.load(Ordering::Relaxed);
     #[cfg(not(feature = "testing"))]
     let segment_kb = 0;
     SettledCut {
-        part_kb: maint_part_kb.load(Ordering::Relaxed),
+        part_kb: MAINT_PART_KB.load(Ordering::Relaxed),
         work_mem_kb,
         segment_kb,
     }

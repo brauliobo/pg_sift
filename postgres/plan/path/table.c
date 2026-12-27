@@ -48,21 +48,13 @@
 extern const struct {
 	double (*sift_agg_off_key_sel)(PlannerInfo *root, RelOptInfo *rel, AttrNumber lead, double cap);
 	int (*sift_agg_spec_ncols_read)(const SiftAggSpec *spec);
-	double (*sift_agg_key_top_excess)(PlannerInfo *root, RelOptInfo *rel, AttrNumber att, double keys, double share);
-	AttrNumber (*sift_agg_lead_heap_att)(const IndexOptInfo *ix);
-	double (*sift_agg_index_prune)(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *clauses);
 	Cost (*sift_agg_in_lists_cost)(const IndexOptInfo *ix, const List *clauses);
-	Cost (*sift_agg_rel_read_cost)(const RelOptInfo *rel);
 	Cost (*sift_agg_probe_run_cost)(const Path *inner);
 	Cost (*sift_agg_read_cost)(const PlannerInfo *root, const Path *child, const RelOptInfo *fact);
 } sift_fn_tbl_4_part2;
 #define sift_agg_off_key_sel (sift_fn_tbl_4_part2.sift_agg_off_key_sel)
 #define sift_agg_spec_ncols_read (sift_fn_tbl_4_part2.sift_agg_spec_ncols_read)
-#define sift_agg_key_top_excess (sift_fn_tbl_4_part2.sift_agg_key_top_excess)
-#define sift_agg_lead_heap_att (sift_fn_tbl_4_part2.sift_agg_lead_heap_att)
-#define sift_agg_index_prune (sift_fn_tbl_4_part2.sift_agg_index_prune)
 #define sift_agg_in_lists_cost (sift_fn_tbl_4_part2.sift_agg_in_lists_cost)
-#define sift_agg_rel_read_cost (sift_fn_tbl_4_part2.sift_agg_rel_read_cost)
 #define sift_agg_probe_run_cost (sift_fn_tbl_4_part2.sift_agg_probe_run_cost)
 #define sift_agg_read_cost (sift_fn_tbl_4_part2.sift_agg_read_cost)
 static inline int sift_agg_join_nmain(const SiftAggJoinShape *sh) { return (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd; }
@@ -191,36 +183,6 @@ SiftStatus sift_ile_match(Node *arg0, IndexOptInfo *arg1, uint64 *out, SiftErrBu
 		Expr *q = NULL;
 		uint64 rv = 0;
 		out[0] = (((rv = sift_match_clause(arg0, arg1, &q)), p2(out, rv, U(q))));
-	); }
-SiftStatus sift_ile_excess(PlannerInfo *arg0, RelOptInfo *arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(out[0] = (F64U(sift_agg_key_top_excess(arg0, arg1, (AttrNumber)arg2, U64F(arg3), U64F(arg4)))));
-}
-SiftStatus sift_ile_page_cost(uint64 arg0, uint64 arg1, RelOptInfo *arg2, IndexOptInfo *arg3, List *arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Cost a = 0;
-		out[0] = ((arg0 == 5 ? (get_tablespace_page_costs((Oid)arg1, &a, NULL), F64U(a))
-							 : F64U(arg0 == 0	? clamp_row_est(U64F(arg1))
-									: arg0 == 1 ? sift_agg_index_prune(P(PlannerInfo, arg1), arg2, arg3, arg4)
-									: arg0 == 2 ? sift_agg_cold_share((BlockNumber)arg1)
-									: arg0 == 3 ? sift_agg_fetch_cost(arg1 != 0)
-												: sift_agg_rel_read_cost(P(RelOptInfo, arg1)))));
-	); }
-SiftStatus sift_ile_source_cost(uint64 arg0, PlannerInfo *arg1, RelOptInfo *arg2, const SiftAggRelSource *arg3, uint64 arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Cost a = 0, b = 0;
-		out[0] = (((arg0 == 0 ? sift_agg_source_scan_price
-							  : sift_agg_source_filter_price)(arg1, arg2, arg3, (AttrNumber)arg4, &a, &b),
-				   p2(out, F64U(a), F64U(b))));
-	); }
-SiftStatus sift_ile_sources(PlannerInfo *arg0, RelOptInfo *arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		int n = 0;
-		uint64 rv = 0;
-		out[0] = (((rv = U(sift_agg_rel_sources_alloc(arg0, arg1, &n))), p2(out, rv, (uint64)n)));
-	); }
-SiftStatus sift_ile_source(const SiftAggRelSource *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out[0] =
-			(p6(out, arg0[(int)arg1].reloid, arg0[(int)arg1].heapoid,
-				(uint64)arg0[(int)arg1].is_table | ((uint64)sift_agg_source_usable(&arg0[(int)arg1]) << 1),
-				U(arg0[(int)arg1].ix), U(&arg0[(int)arg1].input),
-				arg0[(int)arg1].ix != NULL ? (uint64)(int64)sift_agg_lead_heap_att(arg0[(int)arg1].ix) : 0));
 	); }
 SiftStatus sift_ile_path(uint64 arg0, RelOptInfo *arg1, uint64 arg2, uint64 arg3, uint64 arg4, List *arg5, uint64 arg6, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] =

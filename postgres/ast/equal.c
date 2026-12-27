@@ -535,7 +535,6 @@ NODE_READ(sift_ast_scalar_collation(const ScalarArrayOpExpr *node),
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_operator_d.h"
 #include "nodes/nodeFuncs.h"
-#include "optimizer/optimizer.h"
 #include "storage/latch.h"
 #include "storage/proc.h"
 #include "utils/datum.h"
@@ -544,14 +543,10 @@ NODE_READ(sift_ast_scalar_collation(const ScalarArrayOpExpr *node),
 #include "utils/typcache.h"
 #include "utils/uuid.h"
 #include "utils/varlena.h"
-#include "agg/ffi.h"
 #include "agg/par/ffi.h"
 #include "agg/gen/gen.h"
-#include "agg/expr/pg.h"
 #include "agg/two/ffi.h"
 #include "col/hll.h"
-#include "core/ffi.h"
-#include "postgres/ffi.h"
 #include "postgres/pg_exec_group.h"
 static inline uint32 sift_spill_part_of(uint64 hash, uint32 nparts) { return (uint32) (hash >> 32) & (nparts - 1); }
 static inline uint32 sift_spill_level_part(uint64 hash, uint32 level, uint32 nparts) {

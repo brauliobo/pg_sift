@@ -374,7 +374,7 @@ pub(crate) fn dict_pred_prepare_impl(
         Ok(r_ptr)
     }
 }
-fn cfilt_compile_impl(
+pub(crate) fn cfilt_compile_impl(
     cp: &mut CCfiltPred,
     def: &CR3ColDef,
     p: &CColPred,

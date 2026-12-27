@@ -35,7 +35,6 @@ pub(crate) fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<Wi
         }
     }
 }
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_key_spec_valid(s: *const SiftKeySpec) -> bool {
     if s.is_null() {
         return false;

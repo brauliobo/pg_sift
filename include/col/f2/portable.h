@@ -111,15 +111,6 @@ typedef struct SiftColStats
 #define sift_col_stats_size ((uint64 (*)(uint16 ncols, bool with_nulls)) sift_vtbl_f2_storage_host[1])
 typedef struct SiftColStatsBuilder SiftColStatsBuilder;
 extern SiftColStatsBuilder *sift_col_stats_begin(uint16 ncols);
-typedef enum SiftPredShape
-{
-	SIFT_PS_EQ,					/* nvals equalities of one value each */
-	SIFT_PS_RANGE,				/* a range on an ordered column: a third of the values unless the zones say otherwise */
-	SIFT_PS_ISNULL,
-	SIFT_PS_NOTNULL,
-	SIFT_PS_SUBSTRING,
-	SIFT_PS_OTHER
-} SiftPredShape;
 typedef struct SiftLfOps
 {
 	uint64		(*load) (void *ctx, uint32 g, const int *cols, int ncols);

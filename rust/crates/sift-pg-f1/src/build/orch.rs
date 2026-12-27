@@ -281,8 +281,8 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                         sift_rs_chunkspool_bytes(c)
                     }
                 };
-                crate::build::sift_test_col_spill_bytes.fetch_add(b as c_int, Ordering::Relaxed);
-                crate::build::sift_test_col_spill_rows
+                crate::build::SIFT_TEST_COL_SPILL_BYTES.fetch_add(b as c_int, Ordering::Relaxed);
+                crate::build::SIFT_TEST_COL_SPILL_ROWS
                     .fetch_add((*rows_cnt.add(k)) as c_int, Ordering::Relaxed);
             }
         }

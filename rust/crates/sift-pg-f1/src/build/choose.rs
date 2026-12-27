@@ -255,7 +255,7 @@ pub fn sift_rs_bld_choose_source(
     let (old_f, bt_f, mut_id) = {
         use core::sync::atomic::Ordering;
         (
-            crate::build::sift_test_col_from_index_forced.load(Ordering::Relaxed),
+            crate::build::SIFT_TEST_COL_FROM_INDEX_FORCED.load(Ordering::Relaxed),
             crate::build::sift_test_col_build_btree.load(Ordering::Relaxed) > 0,
             crate::build::sift_test_col_choose_mutant.load(Ordering::Relaxed),
         )

@@ -86,7 +86,7 @@ impl RowFileHost for PgRowFileHost {
     fn alg(&self) -> i32 {
         #[cfg(feature = "testing")]
         {
-            if gucs::sift_test_col_spool_layer.load(Ordering::Relaxed) == 4 {
+            if gucs::SIFT_TEST_COL_SPOOL_LAYER.load(Ordering::Relaxed) == 4 {
                 return c_int::from(SIFT_CC_ALG_NONE);
             }
         }
@@ -311,9 +311,9 @@ pub(crate) unsafe fn order_rowfile_seal(
         if st == SiftStatus::Ok {
             #[cfg(feature = "testing")]
             {
-                gucs::sift_test_col_spill_bytes
+                gucs::SIFT_TEST_COL_SPILL_BYTES
                     .fetch_add(sift_rs_rowfile_bytes(rf) as c_int, Ordering::Relaxed);
-                gucs::sift_test_col_spill_rows.fetch_add(rows as c_int, Ordering::Relaxed);
+                gucs::SIFT_TEST_COL_SPILL_ROWS.fetch_add(rows as c_int, Ordering::Relaxed);
             }
             #[cfg(not(feature = "testing"))]
             let _ = rows;
