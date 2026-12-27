@@ -576,7 +576,12 @@ extern void sift_sr_prefetch(SiftStreamReader *sr, uint64 off, uint64 len);
 typedef struct SiftSrRange SiftSrRange;
 extern uint64 sift_sr_read_ranges(const SiftStreamReader *sr, const SiftSrRange *r, int n);
 extern void sift_sr_set_strategy(SiftStreamReader *sr, struct BufferAccessStrategyData *bas);
-typedef struct SiftMultiRange SiftMultiRange;
+typedef struct SiftMultiRange
+{
+	const SiftStreamReader *sr;
+	uint64		off;
+	uint64		len;
+} SiftMultiRange;
 extern uint64 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n);
 extern void sift_sr_ahead(SiftStreamReader *sr, SiftSrAheadFn next, void *arg, uint64 upto);
 #ifdef SIFT_TESTING
