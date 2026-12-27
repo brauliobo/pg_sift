@@ -224,7 +224,11 @@ collect_rte_fields(RangeTblEntry *rte, int flags, ChildBuf *b)
 static bool
 collect_query_fields(Query *q, int flags, ChildBuf *b)
 {
+#if PG_VERSION_NUM >= 180000
 	if (q->commandType != CMD_SELECT || (q->hasGroupRTE && !(flags & QTW_IGNORE_GROUPEXPRS)))
+#else
+	if (q->commandType != CMD_SELECT)
+#endif
 		return false;
 	collect_child_cb((Node *) q->targetList, b);
 	collect_child_cb((Node *) q->jointree, b);
