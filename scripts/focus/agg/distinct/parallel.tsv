@@ -1,1 +1,1 @@
-agg/distinct/parallel	src/col/f1/reader_pg.c:sift_srcwide_build src/col/f1/seg/pg_hooks_d.c:sift_cseg_reap_overflow src/col/f1/wbuf/pg.c:sift_cwbuf_invalidate_plans src/core/bounds.h:add
+agg/distinct/parallel	src/core/bounds.h:add

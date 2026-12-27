@@ -1,1 +1,0 @@
-bm25/store/unlogged	src/core/store/ops_test.c:put_info src/core/store/ops_test.c:sift_test_check src/core/store/ops_test.c:sift_test_info src/core/stream.c:sift_sw_align src/host_pg/core_io_ext.c:sift_sr_prefetch

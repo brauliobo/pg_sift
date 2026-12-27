@@ -58,16 +58,6 @@ struct SiftDerivedRecord;
 struct SiftCompactLineageGran;
 struct SiftPreaggRange;
 
-typedef struct SiftWriteCubePlanC
-{
-	bool		batch_dv;
-	bool		base_dict_ref;
-	bool		need_dict_sec;
-	bool		need_dv_sec;
-	uint32		out_ngranules;
-	uint32		extra_flags;
-} SiftWriteCubePlanC;
-
 typedef struct SiftWriteRangesPlanC
 {
 	uint32		whole_ngranules;

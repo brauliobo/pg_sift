@@ -1,1 +1,0 @@
-col/merge/idempotent	src/bm25/bridge/caches.c:sift_merge_pick_dead src/col/f1/maint/pg_merge_ext.c:maint_pick_big_overlays src/col/f1/seg/pg_hooks_c.c:sift_cseg_dict_hashed src/col/f1/seg/pg_hooks_c.c:sift_cseg_dict_tsig_check src/col/f1/seg/pg_hooks_c.c:sift_cseg_dict_verify_hash

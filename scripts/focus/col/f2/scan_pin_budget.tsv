@@ -1,1 +1,0 @@
-col/f2/scan_pin_budget	src/col/f2/f2d_pg_trampolines.c:sift_f2_scan_pin src/col/f2/gbuf/pg.c:sift_f2_pin_open src/col/f2/scan/scan.c:scan_part

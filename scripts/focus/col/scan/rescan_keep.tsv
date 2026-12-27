@@ -1,1 +1,0 @@
-col/scan/rescan_keep	src/col/f1/amscan/pg.c:sift_col_amgetbitmap src/col/f1/scan/tramp_pg.c:sift_col_current src/col/f1/seg/pg_hooks_c.c:sift_cseg_point_rows

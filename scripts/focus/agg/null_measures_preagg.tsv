@@ -1,1 +1,1 @@
-agg/null_measures_preagg	src/agg/expr/num.h:sift_vn_rewrite_aggs src/agg/expr/num_pg.c:sift_vn_bind_agg
+agg/null_measures_preagg	src/agg/expr/num.h:sift_vn_rewrite_aggs

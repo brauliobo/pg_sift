@@ -1,1 +1,1 @@
-agg/text_collation	src/agg/ht/test.c:sift_test_ht_text_groups src/agg/kern/kern.h:sift_aggk_hash_bytes src/agg/plan/plan.c:in_terms_of src/agg/plan/plan.c:plan_shape_ok src/agg/topn/topn.c:shape_ok src/col/keystore/ks_pg.c:sift_col_value_store_drop_unused src/host_pg/agg_exec_shells.c:sift_ht_init_ex src/host_pg/agg_exec_shells.c:sift_ht_init_str src/host_pg/agg_exec_shells.c:sift_ht_upsert_str src/host_pg/agg_exec_shells.c:sift_ht_upsert_wide src/host_pg/agg_exec_shells.c:sift_text_bytes_equal
+agg/text_collation	src/agg/kern/kern.h:sift_aggk_hash_bytes

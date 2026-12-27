@@ -1,1 +1,0 @@
-col/list_equality	src/col/f1/amscan/pg.c:sift_col_amgetbitmap src/col/f1/scan/tramp_pg.c:col_blocks_allvisible src/col/f1/seg/pg_hooks.c:sift_cseg_gorder_grouped_by

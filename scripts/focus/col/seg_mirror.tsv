@@ -1,1 +1,0 @@
-col/seg_mirror	src/col/f1/test/cache.c:sift_test_col_dict_cache src/col/f1/test/core.c:sift_test_col_mirror src/col/f1/test/core.c:sift_test_seg_flip src/col/f1/wbuf/pg_ext.c:sift_cwbuf_summary src/core/store/ops_test.c:sift_test_page src/core/store/ops_test.c:sift_test_poke src/host_pg/core_runtime.c:sift_errctx_name src/host_pg/core_runtime.c:sift_index_ident

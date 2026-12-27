@@ -1,1 +1,1 @@
-bm25/read/corrupt	src/bm25/bitmap/bitmap.h:sift_next src/bm25/bridge/posting.c:corrupt_blob src/bm25/bridge/posting.c:sift_codec_corrupt src/bm25/bridge/posting.c:sift_post_open_blob src/bm25/posting/tf.h:sift_post_group_tf src/bm25/posting/tf.h:tf_check src/bm25/segment/sql.h:open_sift src/bm25/segment/test.c:sift_test_blob_check src/bm25/segment/test.c:sift_test_blob_read src/bm25/segment/test.c:sift_test_term_blob
+bm25/read/corrupt	src/bm25/bitmap/bitmap.h:sift_next src/bm25/segment/sql.h:open_sift

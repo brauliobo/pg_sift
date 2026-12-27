@@ -1,1 +1,0 @@
-core/shared_memory	src/col/pg_host.c:sift_shared_memory src/core/shm/dsmreg.c:sift_dsm_find src/core/shm/dsmreg.c:sift_dsm_list

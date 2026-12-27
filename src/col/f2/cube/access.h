@@ -85,22 +85,6 @@ sift_scope_write_pad(SiftScopeWrite *out)
 	sift_scope_write(out, &zero, (8 - (out->len & 7)) & 7);
 }
 
-static inline uint64
-sift_scope_l2_base(const SiftScopeL2Root *r)
-{
-	if ((r->flags & SIFT_L2_REL_OFF) != 0)
-		return ((r->reserved1[1] >> 32) << 32) | r->all_cube_off;
-	return (uint64) r->all_cube_off;
-}
-
-static inline uint64
-sift_scope_l2_month_dir_off(const SiftScopeL2Root *r)
-{
-	if ((r->flags & SIFT_L2_REL_OFF) != 0)
-		return sift_scope_l2_base(r) + r->month_dir_off;
-	return (uint64) r->month_dir_off;
-}
-
 static inline bool
 sift_scope_inner_lz4(void)
 {

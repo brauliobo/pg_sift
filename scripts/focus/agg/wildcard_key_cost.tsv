@@ -1,1 +1,0 @@
-agg/wildcard_key_cost	src/agg/gpu.c:node_new src/agg/join/plan.c:shape_of src/agg/plan/order.c:add_item src/col/f2/scan/scan.c:emit src/col/flip7_col_suggest_hooks.c:sift_col_suggest_spec src/host_pg/plan_bridge_refuse.c:sift_agg_explain_why src/host_pg/plan_bridge_refuse.c:why_scope_arm

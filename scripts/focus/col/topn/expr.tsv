@@ -1,1 +1,1 @@
-col/topn/expr	src/col/codec/ffi_bridge.c:sift_cc_order src/col/f1/reader_pg.c:sift_srcsel_ords src/col/f1/seg/pg_hooks_c.c:sift_col_dict_full src/col/f1/src_exec.h:sift_srcdict_whole src/col/f2/agg/source.c:key_cmp src/core/f1/lane_tomb_pg_ext.c:sift_tomb_forget
+col/topn/expr	src/col/f1/src_exec.h:sift_srcdict_whole

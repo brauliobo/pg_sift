@@ -1,1 +1,0 @@
-col/merge/runs	src/bm25/planner/planner.c:carry_parent_scores src/col/f1/wbuf/pg.c:sift_cwbuf_invalidate_plans src/col/f1/wbuf/pg_ext.c:sift_cwbuf_summary src/col/shred/pg_host.c:sift_shred_null
