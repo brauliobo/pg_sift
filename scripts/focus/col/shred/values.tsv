@@ -1,1 +1,1 @@
-col/shred/values	src/col/shred/shred.h:sift_shred_group_range
+col/shred/values	src/col/shred/pg_host.c:sift_shred_bool src/col/shred/pg_host.c:sift_shred_jsonb src/col/shred/pg_host.c:sift_shred_null src/col/shred/shred.h:sift_shred_group_range src/col/shred/test.c:put_row src/col/shred/test.c:render_value src/col/shred/test.c:sift_test_shred src/col/shred/test.c:sift_test_shred_count src/col/shred/test.c:sift_test_shred_summary

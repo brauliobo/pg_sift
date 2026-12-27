@@ -1,0 +1,1 @@
+col/f2/scope_member_route_batch	src/col/f2/scope/f2b_pg_hooks2.c:sift_scope_member_mask_multi src/col/f2/scope/f2b_pg_hooks2.c:sift_scope_pck2_cursor_lookup src/col/f2/scope/f2b_pg_hooks2.c:sift_scope_pck2_cursor_open src/col/f2/scope/f2b_pg_hooks2.c:sift_scope_route_members_keys src/col/f2/scope/route.c:member_mask src/col/f2/scope/route.c:probe_members_with_meta

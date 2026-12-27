@@ -1,0 +1,1 @@
+col/f2/l0_href_oltp_no_inline_flush	src/col/f2/l0/href_pg_ext.c:sift_l0_dir_promote src/col/f2/l0/href_pg_ext.c:sift_l0_href_append src/col/f2/l0/href_pg_ext.c:sift_l0_href_append_deleting src/col/f2/l0/href_pg_ext.c:sift_l0_href_chain_append src/col/f2/l0/pg_ext.c:sift_l0_slab_flush_at src/core/f2/fsm/struct_queue.c:tail_room

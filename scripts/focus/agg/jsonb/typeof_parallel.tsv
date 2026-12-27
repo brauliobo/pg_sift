@@ -1,0 +1,1 @@
+agg/jsonb/typeof_parallel	src/col/f1/reader_pg.c:sift_srcsel_filter_types src/col/f1/scan/tramp_pg.c:sift_col_filter_types src/col/f1/scan/tramp_pg.c:sift_col_ovf_bits src/col/f1/seg/pg_hooks_d.c:sift_cseg_reap_overflow src/col/shred/pg_host.c:sift_shred_bool src/col/shred/pg_host.c:sift_shred_null

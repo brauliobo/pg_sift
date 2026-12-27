@@ -1,0 +1,1 @@
+agg/partition_narrow	src/bm25/planner/planner.c:carry_parent_scores src/bm25/planner/planner.c:check_partition_scores src/col/f1/pagg.c:sift_col_unit_rollup src/col/f1/pagg.c:sift_col_unit_rollup_tuples src/col/f1/seg/pg_hooks.c:sift_cseg_gorder_grouped_by src/col/f1/seg/pg_hooks_b.c:sift_cseg_rollup

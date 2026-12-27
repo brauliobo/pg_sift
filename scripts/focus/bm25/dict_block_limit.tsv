@@ -1,0 +1,1 @@
+bm25/dict_block_limit	src/core/handler.c:refuse_second_load

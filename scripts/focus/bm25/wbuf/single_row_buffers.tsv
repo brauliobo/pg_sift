@@ -1,0 +1,1 @@
+bm25/wbuf/single_row_buffers	src/bm25/wbuf.c:flush_stage src/bm25/wbuf.c:sift_aminsert src/bm25/wbuf.c:write_doc src/bm25/wread.c:sift_wbuf_open_add src/bm25/wread.c:sift_wbuf_open_clear src/bm25/wread.c:sift_wbuf_open_totals src/bm25/wread.c:sift_wbuf_stamp_summary src/bm25/wread.c:sift_wbuf_summary

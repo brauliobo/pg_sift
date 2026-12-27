@@ -1,0 +1,1 @@
+col/f2/scope_sibling_preagg_granule_text	src/col/f2/cube/f2a_cube_bld_pg.c:sift_scope_build_try_preagg_part src/col/f2/scope/dims.c:sift_f2s_dim_canon_str src/col/f2/scope/f2b_pg_hooks11_ext.c:sift_f2s_scan src/col/f2/scope/sibling_preagg.c:sift_f2s_part_preagg src/col/f2/scope/sibling_preagg.c:sift_f2s_sibling_preagg_open

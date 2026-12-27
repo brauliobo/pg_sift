@@ -1,0 +1,1 @@
+col/vet_lazy_offsets	src/col/f1/scan/tramp_pg.c:col_blocks_allvisible src/col/f1/seg/pg_hooks.c:sift_cseg_gorder_grouped_by src/core/maint/maint.c:sift_maint_worker_connect src/host_pg/core_worker_par.c:sift_maint_context

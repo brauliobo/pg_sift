@@ -1,0 +1,1 @@
+bm25/query/match	src/bm25/bridge/analyze.c:sift_analyze_fold src/bm25/funcs.c:match src/bm25/funcs.c:match_cache src/bm25/funcs.c:query_from_text src/bm25/funcs.c:sift_match src/bm25/funcs.c:sift_parse_query

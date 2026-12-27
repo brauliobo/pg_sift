@@ -1,0 +1,1 @@
+agg/force	src/agg/stats.c:sift_stats_refusal src/bm25/planner/match.c:score_operand src/host_pg/plan_bridge_refuse.c:sift_agg_explain_why src/host_pg/plan_bridge_refuse.c:why_scope_arm

@@ -1,1 +1,1 @@
-agg/key/entries_cost	src/col/f1/gorder/gorder.h:sift_cgord_build_text
+agg/key/entries_cost	src/col/am/meta_pg.c:gord_strcmp src/col/f1/gorder/gorder.h:sift_cgord_build_text src/col/f1/seg/pg_hooks.c:sift_cseg_look_block src/col/f1/seg/pg_hooks.c:sift_cseg_look_load src/host_pg/plan_bridge_refuse.c:sift_agg_explain_why src/host_pg/plan_bridge_refuse.c:why_scope_arm

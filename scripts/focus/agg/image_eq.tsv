@@ -1,1 +1,1 @@
-agg/image_eq	src/core/bounds.h:add
+agg/image_eq	src/col/codec/ffi_bridge.c:sift_cc_decode_off32 src/col/codec/ffi_bridge.c:sift_cc_min src/col/codec/ffi_bridge.c:sift_cc_off32_bound src/col/f1/reader_pg.c:sift_colw_prune src/col/f1/reader_pg.c:sift_colw_sel_copy src/col/f1/reader_pg.c:sift_colw_test src/col/f1/reader_pg.c:sift_srcwide_build src/col/f2/agg/zones.c:net_test src/core/bounds.h:add

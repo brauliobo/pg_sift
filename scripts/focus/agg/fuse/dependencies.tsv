@@ -1,0 +1,1 @@
+agg/fuse/dependencies	src/host_pg/plan_fuse_scope.c:sift_agg_fuse_dependencies src/host_pg/plan_fuse_scope.c:sift_agg_fuse_lead

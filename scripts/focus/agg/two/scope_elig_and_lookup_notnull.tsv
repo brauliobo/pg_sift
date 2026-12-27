@@ -1,0 +1,1 @@
+agg/two/scope_elig_and_lookup_notnull	src/agg/scope/route_plan.c:consider_route src/agg/scope/route_plan.c:sift_agg_scope_route_attach src/col/f2/agg/two_preagg_derived.c:quals_match src/col/f2/agg/two_scope/pg_bridge.c:sift_agg_two_scope_eligible src/col/f2/lookup/decl.c:sift_list_lookup_notnull_tautology

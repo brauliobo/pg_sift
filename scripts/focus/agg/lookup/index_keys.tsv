@@ -1,0 +1,1 @@
+agg/lookup/index_keys	src/col/codec/ffi_bridge.c:sift_cc_decode_off32 src/col/codec/ffi_bridge.c:sift_cc_min src/col/codec/ffi_bridge.c:sift_cc_off32_bound src/col/f1/seg/pg_hooks.c:sift_cseg_look_block src/col/f1/seg/pg_hooks.c:sift_cseg_look_load

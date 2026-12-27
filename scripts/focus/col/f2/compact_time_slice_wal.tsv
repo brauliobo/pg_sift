@@ -1,0 +1,1 @@
+col/f2/compact_time_slice_wal	src/col/f2/compact/compact.c:sink_flush_level src/col/f2/compact/compact.c:write_outputs src/col/f2/compact/compact.c:write_side src/col/f2/tail.c:relocate_cycles src/col/f2/tail.c:relocate_pieces src/col/f2/tail.c:relocate_run src/col/f2/tail.c:skip_tail_item src/col/f2/tail_collect.c:add_part src/col/f2/vacuum/run.c:sift_f2_vacuum_run_step

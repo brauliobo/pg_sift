@@ -1,0 +1,1 @@
+col/topn/trail	src/bm25/planner/ties.c:tie_scan src/col/codec/ffi_bridge.c:sift_cc_order src/col/f1/reader_pg.c:sift_srcsel_ords src/col/f1/scan/tramp_pg.c:sift_col_gorder_open src/col/f1/wbuf/pg_ext.c:sift_cwbuf_arena_gc src/col/f2/agg/source.c:key_cmp src/core/f1/lane_tomb_pg_ext.c:sift_tomb_forget

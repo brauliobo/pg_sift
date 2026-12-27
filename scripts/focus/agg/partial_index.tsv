@@ -1,0 +1,1 @@
+agg/partial_index	src/bm25/planner/planner.c:carry_parent_scores src/bm25/planner/planner.c:check_partition_scores src/col/f1/pagg.c:agg_dead src/col/f1/pagg.c:sift_col_unit_except src/col/f1/pagg.c:super_hist src/col/f1/pagg.c:x_cube src/col/f2/agg/source.c:key_cmp

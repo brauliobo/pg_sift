@@ -1,0 +1,1 @@
+col/f2/space_slab_high_water	src/col/f2/maint.c:f2_space src/col/f2/meta.c:sift_col_meta_init src/core/f2/fsm/slab.c:claim_slab_record src/core/f2/fsm/slab.c:prepare_slab_split src/core/f2/fsm/slab.c:sift_fsm_claim_slab src/core/f2/inspect.c:space_f2 src/core/f2/meta.c:sift_blk_extend_logged

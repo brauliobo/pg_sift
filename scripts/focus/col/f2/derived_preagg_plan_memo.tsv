@@ -1,0 +1,1 @@
+col/f2/derived_preagg_plan_memo	src/agg/plan/cte_read_fold.c:sift_cte_folded_query_cached src/col/f2/agg/preagg_cost.c:cost_facts src/col/f2/agg/preagg_cost.c:read_cost_facts src/col/f2/derived/bind.c:sift_derived_plan_base_oid

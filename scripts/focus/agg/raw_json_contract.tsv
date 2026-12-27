@@ -1,0 +1,1 @@
+agg/raw_json_contract	src/col/f1/amscan/pg2.c:sift_col_ordered_whole src/col/f1/seg/pg_hooks_d.c:sift_cseg_reap_overflow src/col/shred/pg_host.c:sift_shred_bool src/col/shred/pg_host.c:sift_shred_null

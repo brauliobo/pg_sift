@@ -1,1 +1,1 @@
-agg/dict/slots	src/core/bounds.h:add
+agg/dict/slots	src/col/f1/reader_pg.c:sift_colw_test src/col/f1/reader_pg.c:sift_srcwide_build src/core/bounds.h:add

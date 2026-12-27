@@ -1,0 +1,1 @@
+col/f2/preagg_fact_jsonb_dim_unnest	src/agg/plan/pg_hooks.c:sift_agg_mapped_distinct_cells src/col/f2/agg/preagg_plan.c:lookup_attr_leaf_of src/col/f2/preagg/spec.c:preagg_spec

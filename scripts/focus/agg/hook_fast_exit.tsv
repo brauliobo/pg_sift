@@ -1,0 +1,1 @@
+agg/hook_fast_exit	src/agg/gpu.c:node_new src/agg/join/plan.c:shape_of src/agg/plan/order.c:add_item src/col/f1/amscan/pg2.c:sift_col_ordered_whole src/col/f1/amscan/pg2_ext.c:probe_loops src/col/f2/scan/scan.c:emit src/col/flip7_col_suggest_hooks.c:sift_col_suggest_spec

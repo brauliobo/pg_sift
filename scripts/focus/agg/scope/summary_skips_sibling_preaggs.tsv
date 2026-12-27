@@ -1,0 +1,1 @@
+agg/scope/summary_skips_sibling_preaggs	src/agg/plan/plan.c:sift_agg_add_join_path src/agg/scope/path.c:sift_agg_scope_out_has_summary_path

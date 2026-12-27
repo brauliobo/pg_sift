@@ -1,0 +1,1 @@
+agg/scope/journal_not_source	src/agg/join/rels.c:decide_rel src/agg/plan/cte_scan.c:rel_scannable src/agg/plan/plan.c:sift_agg_index_owned
