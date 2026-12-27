@@ -3,6 +3,7 @@
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 use std::ffi::CString;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -357,8 +358,8 @@ pub unsafe fn quarantine_rows_srf(fcinfo: *mut c_void) {
     let mut copy = vec![CQuarEntry::default(); QUAR_ENTRIES];
     let mut live: c_int = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_quar_collect_and_reap(MyDatabaseId, copy.as_mut_ptr(), &mut live, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_quar_collect_and_reap(MyDatabaseId, copy.as_mut_ptr(), &mut live)
         });
     }
     let mk_text = |s: *const c_char| -> u64 {
@@ -632,7 +633,7 @@ pub unsafe extern "C" fn sift_quarantine_net(index: *mut c_void, meta_flags: u32
     if dec != 2 {
         return;
     }
-    unsafe { pg_rs_call(index, |eb| sift_rs_quar_orch_skip(index, 2, false, eb)) };
+    unsafe { pg_result(index, || sift_rs_quar_orch_skip(index, 2, false)) };
     let rf = unsafe { rel_fields(index) };
     #[repr(C)]
     struct SharedInvalRelcacheMsg {

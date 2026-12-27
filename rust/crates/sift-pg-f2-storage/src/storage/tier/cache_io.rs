@@ -10,7 +10,6 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::io::AsRawFd;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::cache::{chunk_bytes_of, chunk_shard, format_chunk_path};
 use sift_f2_tier::cache_engine::{CHUNK_TRAILER_LEN, ChunkKey, StagedChunks, copy_slice_into};
 use sift_f2_tier::crypto::crc32c_extend;
@@ -20,7 +19,6 @@ use sift_host::SiftError;
 
 use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 
 use crate::f2::storage::tier::cache::{
@@ -438,15 +436,67 @@ pub(crate) fn be_get_batch(
 ///
 /// # Safety
 /// `c` and `ref_p` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_tier_cache_forget(
+pub(crate) unsafe fn sift_rs_tier_cache_forget(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     off: u64,
     len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` and `ref_p` are valid per caller contract.
+) -> Result<(), SiftError> {
+    // SAFETY: `c` and `ref_p` are valid per caller contract.
+    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
+    let keys = host
+        .engine
+        .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
+    for k in keys {
+        drop_entry(cache, host, k);
+    }
+    Ok(())
+}
+
+/// Commits all staged chunks in `stage` into the cache and releases `stage`.
+///
+/// # Safety
+/// `c`, `ref_p`, and `stage` must be valid.
+pub(crate) unsafe fn sift_rs_tier_cache_stage_commit(
+    c: *mut CSiftTierCache,
+    ref_p: *const SiftTierPartRefC,
+    stage: *mut CTierReadStage,
+) -> Result<(), SiftError> {
+    // SAFETY: `c`, `ref_p`, and `stage` are valid per caller contract.
+    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
+    // SAFETY: reclaims Rust-owned stage box if present.
+    let Some(staged) = (unsafe { stage_take(stage) }) else {
+        return Ok(());
+    };
+    let mut committed = 0u64;
+    for (idx, data) in &staged.chunks {
+        let key = (r.obj_hash[0], r.obj_hash[1], *idx);
+        if host.engine.find(key).is_none() {
+            let _ = store_chunk(cache, host, key, data)?;
+            committed = committed.saturating_add(data.len() as u64);
+        }
+    }
+    if committed > 0 {
+        record_fetched(cache, host, committed)?;
+    }
+    Ok(())
+}
+
+/// Aborts `stage`, frees staged chunks, and forgets `[off, off + len)`.
+///
+/// # Safety
+/// `c`, `ref_p`, and `stage` must be valid.
+pub(crate) unsafe fn sift_rs_tier_cache_stage_abort(
+    c: *mut CSiftTierCache,
+    ref_p: *const SiftTierPartRefC,
+    stage: *mut CTierReadStage,
+    off: u64,
+    len: u64,
+) -> Result<(), SiftError> {
+    // SAFETY: frees Rust-owned stage box if present.
+    let _ = unsafe { stage_take(stage) };
+    if len > 0 {
+        // SAFETY: `c` and `ref_p` are valid.
         let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
         let keys = host
             .engine
@@ -454,136 +504,69 @@ pub(crate) unsafe extern "C" fn sift_rs_tier_cache_forget(
         for k in keys {
             drop_entry(cache, host, k);
         }
-        Ok(())
-    })
-}
-
-/// Commits all staged chunks in `stage` into the cache and releases `stage`.
-///
-/// # Safety
-/// `c`, `ref_p`, and `stage` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_tier_cache_stage_commit(
-    c: *mut CSiftTierCache,
-    ref_p: *const SiftTierPartRefC,
-    stage: *mut CTierReadStage,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c`, `ref_p`, and `stage` are valid per caller contract.
-        let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
-        // SAFETY: reclaims Rust-owned stage box if present.
-        let Some(staged) = (unsafe { stage_take(stage) }) else {
-            return Ok(());
-        };
-        let mut committed = 0u64;
-        for (idx, data) in &staged.chunks {
-            let key = (r.obj_hash[0], r.obj_hash[1], *idx);
-            if host.engine.find(key).is_none() {
-                let _ = store_chunk(cache, host, key, data)?;
-                committed = committed.saturating_add(data.len() as u64);
-            }
-        }
-        if committed > 0 {
-            record_fetched(cache, host, committed)?;
-        }
-        Ok(())
-    })
-}
-
-/// Aborts `stage`, frees staged chunks, and forgets `[off, off + len)`.
-///
-/// # Safety
-/// `c`, `ref_p`, and `stage` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_tier_cache_stage_abort(
-    c: *mut CSiftTierCache,
-    ref_p: *const SiftTierPartRefC,
-    stage: *mut CTierReadStage,
-    off: u64,
-    len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: frees Rust-owned stage box if present.
-        let _ = unsafe { stage_take(stage) };
-        if len > 0 {
-            // SAFETY: `c` and `ref_p` are valid.
-            let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
-            let keys = host
-                .engine
-                .forget_range_keys(r.obj_hash[0], r.obj_hash[1], off, len);
-            for k in keys {
-                drop_entry(cache, host, k);
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Computes `sift_tier_cache_slot_gen` for `[off, off + len)`.
 ///
 /// # Safety
 /// `c`, `ref_p`, and `gen_out` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_tier_cache_slot_gen(
+pub(crate) unsafe fn sift_rs_tier_cache_slot_gen(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     off: u64,
     len: u64,
     gen_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` and `ref_p` are valid.
-        let (host, r) = unsafe { (host_mut(c), &*ref_p) };
-        let fp = host
-            .engine
-            .slot_gen(r.obj_hash[0], r.obj_hash[1], r.byte_len, off, len);
-        // SAFETY: `gen_out` is writable.
-        unsafe { gen_out.write(fp) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `c` and `ref_p` are valid.
+    let (host, r) = unsafe { (host_mut(c), &*ref_p) };
+    let fp = host
+        .engine
+        .slot_gen(r.obj_hash[0], r.obj_hash[1], r.byte_len, off, len);
+    // SAFETY: `gen_out` is writable.
+    unsafe { gen_out.write(fp) };
+    Ok(())
 }
 
 /// Returns whether all chunks covering `[off, off + len)` are present locally.
 ///
 /// # Safety
 /// `c`, `ref_p`, and `has_out` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_tier_cache_has_range(
+pub(crate) unsafe fn sift_rs_tier_cache_has_range(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     off: u64,
     len: u64,
     has_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if len == 0 {
-            // SAFETY: `has_out` is writable.
-            unsafe { has_out.write(true) };
-            return Ok(());
-        }
-        // SAFETY: `c` and `ref_p` are valid.
-        let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
-        let cb = u64::from(cache.chunk_bytes);
-        let first = off / cb;
-        let count = (off + len - 1) / cb - first + 1;
-        let mut all = true;
-        for k in 0..count {
-            if !lookup_chunk(
-                cache,
-                host,
-                r.obj_hash[0],
-                r.obj_hash[1],
-                r.byte_len,
-                (first + k) as u32,
-            )? {
-                all = false;
-                break;
-            }
-        }
+) -> Result<(), SiftError> {
+    if len == 0 {
         // SAFETY: `has_out` is writable.
-        unsafe { has_out.write(all) };
-        Ok(())
-    })
+        unsafe { has_out.write(true) };
+        return Ok(());
+    }
+    // SAFETY: `c` and `ref_p` are valid.
+    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
+    let cb = u64::from(cache.chunk_bytes);
+    let first = off / cb;
+    let count = (off + len - 1) / cb - first + 1;
+    let mut all = true;
+    for k in 0..count {
+        if !lookup_chunk(
+            cache,
+            host,
+            r.obj_hash[0],
+            r.obj_hash[1],
+            r.byte_len,
+            (first + k) as u32,
+        )? {
+            all = false;
+            break;
+        }
+    }
+    // SAFETY: `has_out` is writable.
+    unsafe { has_out.write(all) };
+    Ok(())
 }
 
 /// Reads `[off, off + len)` through the local cache (staged when `stage != NULL`).
@@ -591,7 +574,7 @@ pub(crate) unsafe extern "C" fn sift_rs_tier_cache_has_range(
 /// # Safety
 /// All pointers must be valid per `sift_tier_cache_read_staged` contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_tier_cache_read(
+pub(crate) unsafe fn sift_rs_tier_cache_read(
     c: *mut CSiftTierCache,
     be: *mut CTierBackend,
     key: *const c_char,
@@ -602,100 +585,96 @@ pub(crate) unsafe extern "C" fn sift_rs_tier_cache_read(
     stage: *mut CTierReadStage,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(SIFT_TIER_OK) };
-        if len == 0 {
+) -> Result<(), SiftError> {
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(SIFT_TIER_OK) };
+    if len == 0 {
+        return Ok(());
+    }
+    // SAFETY: `c`, `ref_p`, and `dst` (`len` bytes) are valid per caller contract.
+    let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
+    let end_off = match off.checked_add(len) {
+        Some(e) if e <= r.byte_len => e,
+        _ => {
+            // SAFETY: `tier_err` and `rc_out` are writable.
+            unsafe {
+                let _ = write_tier_err(
+                    tier_err,
+                    SIFT_TIER_E_ARG,
+                    &format!(
+                        "the range [{off}, +{len}) is outside the object of {} bytes",
+                        r.byte_len
+                    ),
+                );
+                rc_out.write(SIFT_TIER_E_ARG);
+            }
             return Ok(());
         }
-        // SAFETY: `c`, `ref_p`, and `dst` (`len` bytes) are valid per caller contract.
-        let (cache, host, r) = unsafe { (&mut *c, host_mut(c), &*ref_p) };
-        let end_off = match off.checked_add(len) {
-            Some(e) if e <= r.byte_len => e,
-            _ => {
-                // SAFETY: `tier_err` and `rc_out` are writable.
-                unsafe {
-                    let _ = write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_ARG,
-                        &format!(
-                            "the range [{off}, +{len}) is outside the object of {} bytes",
-                            r.byte_len
-                        ),
-                    );
-                    rc_out.write(SIFT_TIER_E_ARG);
+    };
+    // SAFETY: `dst` holds `len` writable bytes.
+    let out = unsafe { opt_slice_mut(dst.cast::<u8>(), len as usize) };
+    let hi = r.obj_hash[0];
+    let lo = r.obj_hash[1];
+    let cb64 = u64::from(cache.chunk_bytes);
+    let first = (off / cb64) as u32;
+    let last = ((end_off - 1) / cb64) as u32;
+    let mut scratch = Vec::new();
+    let mut run = Vec::new();
+    let mut rc = SIFT_TIER_OK;
+    let mut i = first;
+    while i <= last && rc == SIFT_TIER_OK {
+        check_interrupts()?;
+        if lookup_chunk(cache, host, hi, lo, r.byte_len, i)? {
+            let ckey = (hi, lo, i);
+            if let Some(ebytes) = host.engine.find(ckey).map(|e| e.bytes) {
+                let start = u64::from(i) * cb64;
+                let a = off.max(start);
+                let z = end_off.min(start + u64::from(ebytes));
+                let dst_sl = &mut out[(a - off) as usize..(z - off) as usize];
+                if serve_hit(cache, host, ckey, (a - start) as u32, dst_sl, &mut scratch)? {
+                    i += 1;
+                    continue;
                 }
-                return Ok(());
+                drop_entry(cache, host, ckey);
             }
-        };
-        // SAFETY: `dst` holds `len` writable bytes.
-        let out = unsafe { opt_slice_mut(dst.cast::<u8>(), len as usize) };
-        let hi = r.obj_hash[0];
-        let lo = r.obj_hash[1];
-        let cb64 = u64::from(cache.chunk_bytes);
-        let first = (off / cb64) as u32;
-        let last = ((end_off - 1) / cb64) as u32;
-        let mut scratch = Vec::new();
-        let mut run = Vec::new();
-        let mut rc = SIFT_TIER_OK;
-        let mut i = first;
-        while i <= last && rc == SIFT_TIER_OK {
-            check_interrupts()?;
-            if lookup_chunk(cache, host, hi, lo, r.byte_len, i)? {
-                let ckey = (hi, lo, i);
-                if let Some(ebytes) = host.engine.find(ckey).map(|e| e.bytes) {
-                    let start = u64::from(i) * cb64;
-                    let a = off.max(start);
-                    let z = end_off.min(start + u64::from(ebytes));
-                    let dst_sl = &mut out[(a - off) as usize..(z - off) as usize];
-                    if serve_hit(cache, host, ckey, (a - start) as u32, dst_sl, &mut scratch)? {
-                        i += 1;
-                        continue;
-                    }
-                    drop_entry(cache, host, ckey);
-                }
-            }
-            let mut end = i;
-            while end < last
-                && !lookup_chunk(cache, host, hi, lo, r.byte_len, end + 1)?
-                && u64::from(end + 1 - i + 1) * cb64 <= u64::from(SIFT_TIER_MAX_RUN_BYTES)
-            {
-                end += 1;
-            }
-            let run_from = u64::from(i) * cb64;
-            let run_bytes = u64::from(end - i) * cb64
-                + u64::from(chunk_bytes_of(cache.chunk_bytes, r.byte_len, end));
-            run.resize(run_bytes as usize, 0);
-            rc = be_get(be, key, run_from, &mut run, tier_err)?;
-            if rc != SIFT_TIER_OK {
-                break;
-            }
-            host.engine.stats.fetches = host.engine.stats.fetches.wrapping_add(1);
-            host.engine.stats.fetched_bytes =
-                host.engine.stats.fetched_bytes.wrapping_add(run_bytes);
-            for j in i..=end {
-                let pos = ((j - i) as usize) * (cache.chunk_bytes as usize);
-                let cb = chunk_bytes_of(cache.chunk_bytes, r.byte_len, j) as usize;
-                let piece = &run[pos..pos + cb];
-                host.engine.stats.misses = host.engine.stats.misses.wrapping_add(1);
-                copy_slice_into(cache.chunk_bytes, off, out, j, piece);
-                if !stage.is_null() {
-                    // SAFETY: `stage` is valid.
-                    unsafe { stage_push(stage, j, piece) };
-                } else {
-                    let _ = store_chunk(cache, host, (hi, lo, j), piece)?;
-                }
-            }
-            sync_stats(cache, &host.engine);
-            if stage.is_null() {
-                record_fetched(cache, host, run_bytes)?;
-            }
-            i = end + 1;
         }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+        let mut end = i;
+        while end < last
+            && !lookup_chunk(cache, host, hi, lo, r.byte_len, end + 1)?
+            && u64::from(end + 1 - i + 1) * cb64 <= u64::from(SIFT_TIER_MAX_RUN_BYTES)
+        {
+            end += 1;
+        }
+        let run_from = u64::from(i) * cb64;
+        let run_bytes = u64::from(end - i) * cb64
+            + u64::from(chunk_bytes_of(cache.chunk_bytes, r.byte_len, end));
+        run.resize(run_bytes as usize, 0);
+        rc = be_get(be, key, run_from, &mut run, tier_err)?;
+        if rc != SIFT_TIER_OK {
+            break;
+        }
+        host.engine.stats.fetches = host.engine.stats.fetches.wrapping_add(1);
+        host.engine.stats.fetched_bytes = host.engine.stats.fetched_bytes.wrapping_add(run_bytes);
+        for j in i..=end {
+            let pos = ((j - i) as usize) * (cache.chunk_bytes as usize);
+            let cb = chunk_bytes_of(cache.chunk_bytes, r.byte_len, j) as usize;
+            let piece = &run[pos..pos + cb];
+            host.engine.stats.misses = host.engine.stats.misses.wrapping_add(1);
+            copy_slice_into(cache.chunk_bytes, off, out, j, piece);
+            if !stage.is_null() {
+                // SAFETY: `stage` is valid.
+                unsafe { stage_push(stage, j, piece) };
+            } else {
+                let _ = store_chunk(cache, host, (hi, lo, j), piece)?;
+            }
+        }
+        sync_stats(cache, &host.engine);
+        if stage.is_null() {
+            record_fetched(cache, host, run_bytes)?;
+        }
+        i = end + 1;
+    }
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }

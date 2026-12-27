@@ -7,8 +7,6 @@ use crate::plan::host::client::slot_has_row;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_check_interrupts;
-use crate::guard::host_try;
 use crate::hooks::{sift_agg_first_free, sift_agg_first_stats};
 use crate::plan::order::bsort::sift_bsort_end;
 use sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats;
@@ -159,7 +157,7 @@ fn first_run(node: *mut c_void, st: &mut FirstExecState) -> Result<(), SiftError
         if !slot_has_row(row) {
             break;
         }
-        host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        sift_pg_base::pg::check_interrupts()?;
         let old2 = unsafe { sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>()) };
         let mut oa = CoreAArgs::default();
         oa.w[0] = 10;

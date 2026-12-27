@@ -208,48 +208,43 @@ pub unsafe fn sift_rs_col_auto_point(
     crate::ffi_guard!(err, { unsafe { auto_point_impl(heap, index) } })
 }
 
-/// FFI entrypoint for `sift_col_build_gap`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_build_gap(
     heap: *mut c_void,
     index: *mut c_void,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
-        if !rel.key_cut {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = 0 };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_tuples_est`.
-        let tuples = unsafe { sift_r3_kc_heap_tuples_est(heap) }?;
-        if tuples < 1.0 {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = 0 };
-            return Ok(());
-        }
-        let mut row = 0.0f64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_point_base_bytes`.
-            unsafe { sift_r3_kc_point_base_bytes(heap, index, &mut row, eb) }
-        })?;
-        let pt = unsafe {
-            get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
-                index,
-            ))
-        };
-        let ord = unsafe {
-            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
-        };
-        row += point_dir_bytes(tuples, -1.0) * (list_len(pt.as_deref()) as f64)
-            + 5.0 * (list_len(ord.as_deref()) as f64);
-        let max_blk = f64::from(u32::MAX - 1) / 2.0;
+) -> Result<(), SiftError> {
+    let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
+    if !rel.key_cut {
         // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = (tuples * row * 1.1 / (BLCKSZ as f64)).min(max_blk) as u32 };
-        Ok(())
-    })
+        unsafe { *out = 0 };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_tuples_est`.
+    let tuples = unsafe { sift_r3_kc_heap_tuples_est(heap) }?;
+    if tuples < 1.0 {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = 0 };
+        return Ok(());
+    }
+    let mut row = 0.0f64;
+    crate::guard::host_try(|eb| {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_point_base_bytes`.
+        unsafe { sift_r3_kc_point_base_bytes(heap, index, &mut row, eb) }
+    })?;
+    let pt = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
+            index,
+        ))
+    };
+    let ord = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+    };
+    row += point_dir_bytes(tuples, -1.0) * (list_len(pt.as_deref()) as f64)
+        + 5.0 * (list_len(ord.as_deref()) as f64);
+    let max_blk = f64::from(u32::MAX - 1) / 2.0;
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = (tuples * row * 1.1 / (BLCKSZ as f64)).min(max_blk) as u32 };
+    Ok(())
 }

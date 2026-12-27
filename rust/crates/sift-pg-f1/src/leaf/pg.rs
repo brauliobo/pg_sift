@@ -171,7 +171,7 @@ leaves! {
     result spill_gate = sift_pg_f1_spill_gate(value: u64, nranges: i64) -> ();
     status mem_allocset_create = sift_pg_f1_mem_allocset_create(parent: *mut c_void, name: *mut c_void) -> (out_result: *mut c_void);
     status rs_own = sift_pg_f1_rs_own(cx: *mut c_void, ptr_v: *mut c_void, drop_fn: *mut c_void) -> (out_result: *mut c_void);
-    status memory_context_switch_to = sift_pg_f1_memory_context_switch_to(cx: *mut c_void, si: *mut c_void) -> ();
+    result memory_context_switch_to = sift_pg_f1_memory_context_switch_to(cx: *mut c_void, si: *mut c_void) -> ();
     status mem_init_sub = sift_pg_f1_mem_init_sub(ptr: *mut c_void, name: *mut c_void, cx: *mut c_void, budget: u64) -> ();
     result mem_rebase = sift_pg_f1_mem_rebase(ptr: *mut c_void) -> ();
     status mem_assert_within = sift_pg_f1_mem_assert_within(ptr: *mut c_void) -> ();

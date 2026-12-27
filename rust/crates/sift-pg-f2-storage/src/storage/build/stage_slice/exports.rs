@@ -73,17 +73,14 @@ pub unsafe fn sift_r3_stage_append_slice_perm(
     ndels: c_int,
     out: *mut CStringInfoData,
     raw_len_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller provides valid `rb`, `out`, and `raw_len_out`.
-        let l = append_slice_perm_impl(unsafe { &*rb }, perm, lo, hi, dels, ndels, unsafe {
-            &mut *out
-        })?;
-        // SAFETY: `raw_len_out` is valid and writable.
-        unsafe { *raw_len_out = l };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid `rb`, `out`, and `raw_len_out`.
+    let l = append_slice_perm_impl(unsafe { &*rb }, perm, lo, hi, dels, ndels, unsafe {
+        &mut *out
+    })?;
+    // SAFETY: `raw_len_out` is valid and writable.
+    unsafe { *raw_len_out = l };
+    Ok(())
 }
 
 /// # Safety

@@ -324,48 +324,42 @@ pub unsafe fn sift_rs_quar_mark_unflaggable_locked(key: *const CQuarKey) {
     unsafe { with_shm_lock(q, true, |v| sift_rs_quar_mark_unflaggable(v, key)) };
 }
 
-/// FFI entrypoint for `sift_quarantine_needs_mark`.
-///
 /// # Safety
-/// `index`, `out`, `err` must be valid.
-pub unsafe extern "C" fn sift_rs_quar_orch_needs_mark(
+/// `index`, `out` must be valid.
+pub unsafe fn sift_rs_quar_orch_needs_mark(
     index: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: inspects relation and recovery state.
-        let is_sift = unsafe { sift_quar_is_sift_index(index) };
-        // SAFETY: reads env and relation info.
-        let (in_rec, _, _, _) = unsafe { env_info() };
-        // SAFETY: reads relation info.
-        let (key, _, is_temp, _, _) = unsafe { rel_info(index) };
-        let mut res = false;
-        if can_check_needs_mark(is_sift, in_rec, is_temp) {
-            // SAFETY: fetches shared table.
-            let q = unsafe { sift_quar_table() };
-            if !q.is_null() {
-                // SAFETY: checks needs_mark under shared LWLock.
-                let needs =
-                    unsafe { with_shm_lock(q, false, |v| sift_rs_quar_needs_mark(v, &key)) };
-                if needs {
-                    let (mut st, mut flags, mut on_write) = (0u32, 0u32, false);
-                    host_try(|eb| {
-                        // SAFETY: peeks metapage format flags.
-                        unsafe {
-                            sift_quar_host_peek_try(index, &mut st, &mut flags, &mut on_write, eb)
-                        }
-                    })?;
-                    res = (flags & SIFT_META_QUARANTINED) == 0;
-                }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: inspects relation and recovery state.
+    let is_sift = unsafe { sift_quar_is_sift_index(index) };
+    // SAFETY: reads env and relation info.
+    let (in_rec, _, _, _) = unsafe { env_info() };
+    // SAFETY: reads relation info.
+    let (key, _, is_temp, _, _) = unsafe { rel_info(index) };
+    let mut res = false;
+    if can_check_needs_mark(is_sift, in_rec, is_temp) {
+        // SAFETY: fetches shared table.
+        let q = unsafe { sift_quar_table() };
+        if !q.is_null() {
+            // SAFETY: checks needs_mark under shared LWLock.
+            let needs = unsafe { with_shm_lock(q, false, |v| sift_rs_quar_needs_mark(v, &key)) };
+            if needs {
+                let (mut st, mut flags, mut on_write) = (0u32, 0u32, false);
+                host_try(|eb| {
+                    // SAFETY: peeks metapage format flags.
+                    unsafe {
+                        sift_quar_host_peek_try(index, &mut st, &mut flags, &mut on_write, eb)
+                    }
+                })?;
+                res = (flags & SIFT_META_QUARANTINED) == 0;
             }
         }
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = res;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = res;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_index_quarantined`.
@@ -442,82 +436,77 @@ pub unsafe extern "C" fn sift_rs_quar_orch_cost(
     SiftStatus::Ok
 }
 
-/// FFI entrypoint for `sift_quarantine_reason`.
-///
 /// # Safety
-/// `index`, `out`, `err` must be valid.
-pub unsafe extern "C" fn sift_rs_quar_orch_reason(
+/// `index`, `out` must be valid.
+pub unsafe fn sift_rs_quar_orch_reason(
     index: *mut c_void,
     out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads relation key.
-        let (key, _, _, _, _) = unsafe { rel_info(index) };
-        let mut buf = [0u8; C_QUAR_REASON_LEN];
-        // SAFETY: probes backend-local quarantine entries.
-        let _ = unsafe {
-            sift_rs_quar_local_reason(
-                ptr::addr_of!(sift_quar_local).cast(),
-                &key,
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-            )
-        };
-        if buf[0] == 0 {
-            // SAFETY: fetches shared table.
-            let q = unsafe { sift_quar_table() };
-            if !q.is_null() {
-                // SAFETY: reads active count.
-                let mut v = unsafe { shm_view_zero() };
-                // SAFETY: fills view pointers.
-                unsafe { sift_quar_host_view(q, &mut v) };
-                // SAFETY: reads atomic active count.
-                let act = unsafe { (*v.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed) };
-                if act != 0 {
-                    // SAFETY: copies reason from shared entry under shared LWLock.
-                    unsafe {
-                        with_shm_lock(q, false, |lv| {
-                            let idx = sift_rs_quar_find(lv, &key);
-                            if idx >= 0 {
-                                let ent = &*lv.entry.add(idx as usize);
-                                buf.copy_from_slice(&ent.reason);
-                                buf[C_QUAR_REASON_LEN - 1] = 0;
-                            }
-                        });
-                    }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads relation key.
+    let (key, _, _, _, _) = unsafe { rel_info(index) };
+    let mut buf = [0u8; C_QUAR_REASON_LEN];
+    // SAFETY: probes backend-local quarantine entries.
+    let _ = unsafe {
+        sift_rs_quar_local_reason(
+            ptr::addr_of!(sift_quar_local).cast(),
+            &key,
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if buf[0] == 0 {
+        // SAFETY: fetches shared table.
+        let q = unsafe { sift_quar_table() };
+        if !q.is_null() {
+            // SAFETY: reads active count.
+            let mut v = unsafe { shm_view_zero() };
+            // SAFETY: fills view pointers.
+            unsafe { sift_quar_host_view(q, &mut v) };
+            // SAFETY: reads atomic active count.
+            let act = unsafe { (*v.active_count.cast::<AtomicU32>()).load(Ordering::Relaxed) };
+            if act != 0 {
+                // SAFETY: copies reason from shared entry under shared LWLock.
+                unsafe {
+                    with_shm_lock(q, false, |lv| {
+                        let idx = sift_rs_quar_find(lv, &key);
+                        if idx >= 0 {
+                            let ent = &*lv.entry.add(idx as usize);
+                            buf.copy_from_slice(&ent.reason);
+                            buf[C_QUAR_REASON_LEN - 1] = 0;
+                        }
+                    });
                 }
             }
         }
-        if buf[0] == 0 {
-            let mut has = false;
-            host_try(|eb| {
-                // SAFETY: reads reason from metapage if present.
-                unsafe {
-                    sift_quar_host_meta_info_try(
-                        index,
-                        ptr::null_mut(),
-                        buf.as_mut_ptr().cast(),
-                        buf.len(),
-                        &mut has,
-                        eb,
-                    )
-                }
-            })?;
-        }
-        let mut p: *mut c_char = ptr::null_mut();
-        if buf[0] != 0 {
-            host_try(|eb| {
-                // SAFETY: `buf` is NUL-terminated; pstrdups in CurrentMemoryContext.
-                unsafe { sift_quar_host_pstrdup_try(buf.as_ptr().cast(), &mut p, eb) }
-            })?;
-        }
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = p;
-        }
-        Ok(())
-    })
+    }
+    if buf[0] == 0 {
+        let mut has = false;
+        host_try(|eb| {
+            // SAFETY: reads reason from metapage if present.
+            unsafe {
+                sift_quar_host_meta_info_try(
+                    index,
+                    ptr::null_mut(),
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                    &mut has,
+                    eb,
+                )
+            }
+        })?;
+    }
+    let mut p: *mut c_char = ptr::null_mut();
+    if buf[0] != 0 {
+        host_try(|eb| {
+            // SAFETY: `buf` is NUL-terminated; pstrdups in CurrentMemoryContext.
+            unsafe { sift_quar_host_pstrdup_try(buf.as_ptr().cast(), &mut p, eb) }
+        })?;
+    }
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = p;
+    }
+    Ok(())
 }
 
 unsafe fn mark_persisted_inner(index: *mut c_void) -> Result<(), sift_host::SiftError> {
@@ -626,196 +615,174 @@ unsafe fn persist_before_write_inner(
     }
 }
 
-/// FFI entrypoint for `sift_quarantine_skip` (+ optional `warn_skipped`).
-///
 /// # Safety
-/// `index` and `err` must be valid.
+/// `index` must be valid.
 pub unsafe fn sift_rs_quar_orch_skip(
     index: *mut c_void,
     kind: u32,
     do_warn: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let qkind = match kind {
-            0 => QuarSkip::Write,
-            1 => QuarSkip::Vacuum,
-            _ => QuarSkip::Scan,
-        };
-        // SAFETY: reads relation info and timestamp.
-        let (key, oid, _, _, is_unique) = unsafe { rel_info(index) };
-        // SAFETY: reads current timestamp.
-        let (_, _, _, now_us) = unsafe { env_info() };
-        let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
-        // SAFETY: checks local persisted status.
-        let loc_pers = unsafe { sift_rs_quar_local_persisted(local, &key) };
-        let persisted = if matches!(qkind, QuarSkip::Write) {
-            if skip_wants_sync_persist(qkind, loc_pers) {
-                // SAFETY: attempts synchronous metapage flagging before write skip.
-                unsafe { persist_before_write_inner(index, &key)? }
-            } else {
-                true
-            }
+) -> Result<(), sift_host::SiftError> {
+    let qkind = match kind {
+        0 => QuarSkip::Write,
+        1 => QuarSkip::Vacuum,
+        _ => QuarSkip::Scan,
+    };
+    // SAFETY: reads relation info and timestamp.
+    let (key, oid, _, _, is_unique) = unsafe { rel_info(index) };
+    // SAFETY: reads current timestamp.
+    let (_, _, _, now_us) = unsafe { env_info() };
+    let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
+    // SAFETY: checks local persisted status.
+    let loc_pers = unsafe { sift_rs_quar_local_persisted(local, &key) };
+    let persisted = if matches!(qkind, QuarSkip::Write) {
+        if skip_wants_sync_persist(qkind, loc_pers) {
+            // SAFETY: attempts synchronous metapage flagging before write skip.
+            unsafe { persist_before_write_inner(index, &key)? }
         } else {
-            false
-        };
-        let mut slot_idx: i32 = -1;
-        // SAFETY: records skip counter in local slot.
-        let newly_created = unsafe {
-            sift_rs_quar_skip_local(local, &key, oid, now_us, kind, persisted, &mut slot_idx)
-        };
-        if newly_created && slot_idx >= 0 {
-            // SAFETY: `slot_idx < 8` points to a valid `sift_quar_local` entry.
-            let ent = unsafe { &mut *local.add(slot_idx as usize) };
-            let mut has = false;
-            host_try(|eb| {
-                // SAFETY: populates error code and reason from metapage if present.
-                unsafe {
-                    sift_quar_host_meta_info_try(
-                        index,
-                        &mut ent.sqlerrcode,
-                        ent.reason.as_mut_ptr().cast(),
-                        ent.reason.len(),
-                        &mut has,
-                        eb,
-                    )
-                }
-            })?;
-            // SAFETY: checks shared persisted flag.
-            if !persisted && !unsafe { shared_flag(&key, false) } {
-                // SAFETY: schedules background mark.
-                unsafe { ask_persist_inner(index) };
-            }
+            true
         }
-        sift_rs_quar_unpublished_set(true);
-        // SAFETY: hooks xact callback.
-        unsafe { sift_quar_host_hook_xact() };
-        if do_warn {
-            if skip_refuses_unique_write(qkind, is_unique) {
-                host_try(|eb| {
-                    // SAFETY: raises ERROR refusing write on quarantined unique index.
-                    unsafe { sift_quar_host_warn_skip_try(index, kind, true, eb) }
-                })?;
-            } else if sift_rs_quar_warn_due(oid, now_us) {
-                host_try(|eb| {
-                    // SAFETY: emits rate-limited WARNING.
-                    unsafe { sift_quar_host_warn_skip_try(index, kind, false, eb) }
-                })?;
-            }
-        }
-        Ok(())
-    })
-}
-
-/// FFI entrypoint for `sift_quarantine_mark`.
-///
-/// # Safety
-/// `index` and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_quar_orch_mark(
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks relation kind and quarantine presence.
-        let is_sift = unsafe { sift_quar_is_sift_index(index) };
-        // SAFETY: checks overlay.
-        let known = unsafe { overlay_has_inner(index) };
-        // SAFETY: checks spill list.
-        let spilled = unsafe { sift_quar_is_spilled(index) };
-        if !is_sift || (!known && !spilled) {
-            return Ok(());
-        }
-        // SAFETY: reads relation key.
-        let (key, _, _, _, _) = unsafe { rel_info(index) };
-        // SAFETY: skips if already marked unflaggable.
-        if unsafe { shared_flag(&key, true) } {
-            return Ok(());
-        }
+    } else {
+        false
+    };
+    let mut slot_idx: i32 = -1;
+    // SAFETY: records skip counter in local slot.
+    let newly_created = unsafe {
+        sift_rs_quar_skip_local(local, &key, oid, now_us, kind, persisted, &mut slot_idx)
+    };
+    if newly_created && slot_idx >= 0 {
+        // SAFETY: `slot_idx < 8` points to a valid `sift_quar_local` entry.
+        let ent = unsafe { &mut *local.add(slot_idx as usize) };
+        let mut has = false;
         host_try(|eb| {
-            // SAFETY: flags metapage; marks unflaggable if damage error caught (mode 2 = consume).
-            unsafe { sift_quar_host_flag_index_try(index, 2, &key, eb) }
-        })
+            // SAFETY: populates error code and reason from metapage if present.
+            unsafe {
+                sift_quar_host_meta_info_try(
+                    index,
+                    &mut ent.sqlerrcode,
+                    ent.reason.as_mut_ptr().cast(),
+                    ent.reason.len(),
+                    &mut has,
+                    eb,
+                )
+            }
+        })?;
+        // SAFETY: checks shared persisted flag.
+        if !persisted && !unsafe { shared_flag(&key, false) } {
+            // SAFETY: schedules background mark.
+            unsafe { ask_persist_inner(index) };
+        }
+    }
+    sift_rs_quar_unpublished_set(true);
+    // SAFETY: hooks xact callback.
+    unsafe { sift_quar_host_hook_xact() };
+    if do_warn {
+        if skip_refuses_unique_write(qkind, is_unique) {
+            host_try(|eb| {
+                // SAFETY: raises ERROR refusing write on quarantined unique index.
+                unsafe { sift_quar_host_warn_skip_try(index, kind, true, eb) }
+            })?;
+        } else if sift_rs_quar_warn_due(oid, now_us) {
+            host_try(|eb| {
+                // SAFETY: emits rate-limited WARNING.
+                unsafe { sift_quar_host_warn_skip_try(index, kind, false, eb) }
+            })?;
+        }
+    }
+    Ok(())
+}
+
+/// # Safety
+/// `index` must be valid.
+pub unsafe fn sift_rs_quar_orch_mark(index: *mut c_void) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks relation kind and quarantine presence.
+    let is_sift = unsafe { sift_quar_is_sift_index(index) };
+    // SAFETY: checks overlay.
+    let known = unsafe { overlay_has_inner(index) };
+    // SAFETY: checks spill list.
+    let spilled = unsafe { sift_quar_is_spilled(index) };
+    if !is_sift || (!known && !spilled) {
+        return Ok(());
+    }
+    // SAFETY: reads relation key.
+    let (key, _, _, _, _) = unsafe { rel_info(index) };
+    // SAFETY: skips if already marked unflaggable.
+    if unsafe { shared_flag(&key, true) } {
+        return Ok(());
+    }
+    host_try(|eb| {
+        // SAFETY: flags metapage; marks unflaggable if damage error caught (mode 2 = consume).
+        unsafe { sift_quar_host_flag_index_try(index, 2, &key, eb) }
     })
 }
 
-/// FFI entrypoint for `sift_quarantine_for_crash`.
-///
 /// # Safety
-/// `index`, `reason`, `err` must be valid.
-pub unsafe extern "C" fn sift_rs_quar_orch_for_crash(
+/// `index`, `reason` must be valid.
+pub unsafe fn sift_rs_quar_orch_for_crash(
     index: *mut c_void,
     reason: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks relation kind.
-        if !unsafe { sift_quar_is_sift_index(index) } {
-            return Ok(());
-        }
-        // SAFETY: reads relation info and timestamp.
-        let (key, oid, _, _, _) = unsafe { rel_info(index) };
-        // SAFETY: reads current timestamp.
-        let (_, _, _, now_us) = unsafe { env_info() };
-        let mut rec = CQuarEntry {
-            used: true,
-            confirmed: true,
-            file: key,
-            indexoid: oid,
-            detected_at: now_us,
-            detections: 1,
-            ..CQuarEntry::default()
-        };
-        if !reason.is_null() {
-            // SAFETY: `reason` is NUL-terminated C string.
-            let bytes = unsafe { core::ffi::CStr::from_ptr(reason) }.to_bytes();
-            let n = bytes.len().min(C_QUAR_REASON_LEN - 1);
-            rec.reason[..n].copy_from_slice(&bytes[..n]);
-            rec.reason[n] = 0;
-        }
-        let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
-        // SAFETY: records confirmed local entry and publishes immediately.
-        unsafe {
-            sift_rs_quar_record_local(local, &mut rec, false);
-            sift_rs_quar_unpublished_set(true);
-            sift_quar_publish(sift_quar_table());
-        }
-        host_try(|eb| {
-            // SAFETY: flags metapage in caller's transaction.
-            unsafe { sift_rs_quar_orch_mark(index, eb) }
-        })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks relation kind.
+    if !unsafe { sift_quar_is_sift_index(index) } {
+        return Ok(());
+    }
+    // SAFETY: reads relation info and timestamp.
+    let (key, oid, _, _, _) = unsafe { rel_info(index) };
+    // SAFETY: reads current timestamp.
+    let (_, _, _, now_us) = unsafe { env_info() };
+    let mut rec = CQuarEntry {
+        used: true,
+        confirmed: true,
+        file: key,
+        indexoid: oid,
+        detected_at: now_us,
+        detections: 1,
+        ..CQuarEntry::default()
+    };
+    if !reason.is_null() {
+        // SAFETY: `reason` is NUL-terminated C string.
+        let bytes = unsafe { core::ffi::CStr::from_ptr(reason) }.to_bytes();
+        let n = bytes.len().min(C_QUAR_REASON_LEN - 1);
+        rec.reason[..n].copy_from_slice(&bytes[..n]);
+        rec.reason[n] = 0;
+    }
+    let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
+    // SAFETY: records confirmed local entry and publishes immediately.
+    unsafe {
+        sift_rs_quar_record_local(local, &mut rec, false);
+        sift_rs_quar_unpublished_set(true);
+        sift_quar_publish(sift_quar_table());
+    }
+    {
+        // SAFETY: flags metapage in caller's transaction.
+        unsafe { sift_rs_quar_orch_mark(index) }
+    }
 }
 
-/// FFI entrypoint for `sift_quarantine_run` guard check.
-///
 /// # Safety
-/// `index`, `should_skip_out`, `err` must be valid.
-pub unsafe extern "C" fn sift_rs_quar_orch_should_skip_run(
+/// `index`, `should_skip_out` must be valid.
+pub unsafe fn sift_rs_quar_orch_should_skip_run(
     index: *mut c_void,
     kind: u32,
     should_skip_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks relation kind and readiness.
-        let is_sift = unsafe { sift_quar_is_sift_index(index) };
-        // SAFETY: reads relation readiness.
-        let (_, _, _, is_ready, _) = unsafe { rel_info(index) };
-        let mut skip = false;
-        if is_sift && is_ready {
-            // SAFETY: checks overlay.
-            let known = unsafe { overlay_has_inner(index) };
-            let mut live_flag = false;
-            host_try(|eb| {
-                // SAFETY: reads live metapage flag.
-                unsafe { sift_quar_host_meta_flagged_try(index, true, &mut live_flag, eb) }
-            })?;
-            skip = sift_rs_quar_guard_decision(known, live_flag, kind) == 1;
-        }
-        // SAFETY: `should_skip_out` is writable.
-        if let Some(o) = unsafe { should_skip_out.as_mut() } {
-            *o = skip;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks relation kind and readiness.
+    let is_sift = unsafe { sift_quar_is_sift_index(index) };
+    // SAFETY: reads relation readiness.
+    let (_, _, _, is_ready, _) = unsafe { rel_info(index) };
+    let mut skip = false;
+    if is_sift && is_ready {
+        // SAFETY: checks overlay.
+        let known = unsafe { overlay_has_inner(index) };
+        let mut live_flag = false;
+        host_try(|eb| {
+            // SAFETY: reads live metapage flag.
+            unsafe { sift_quar_host_meta_flagged_try(index, true, &mut live_flag, eb) }
+        })?;
+        skip = sift_rs_quar_guard_decision(known, live_flag, kind) == 1;
+    }
+    // SAFETY: `should_skip_out` is writable.
+    if let Some(o) = unsafe { should_skip_out.as_mut() } {
+        *o = skip;
+    }
+    Ok(())
 }

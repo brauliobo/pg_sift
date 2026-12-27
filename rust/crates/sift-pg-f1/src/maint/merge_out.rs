@@ -147,15 +147,13 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
     cpg_call(sift_cpg_mrg_exec_op, 6, &mut fc)?;
     o.fill = fc.p[3];
     if !o.fill.is_null() {
-        host_try(|eb| unsafe { sift_rs_colw_set_fill(w, o.fill.cast(), eb) })?;
+        unsafe { sift_rs_colw_set_fill(w, o.fill.cast()) }?;
     }
     if !o.pagg.is_null() {
-        host_try(|eb| unsafe { sift_rs_colw_set_preagg(w, o.pagg, eb) })?;
+        unsafe { sift_rs_colw_set_preagg(w, o.pagg) }?;
     }
     if o.keyed {
-        host_try(|eb| unsafe {
-            sift_rs_colw_set_keyed(w, o.aim_rows, o.cut.as_ptr(), o.ncut, eb)
-        })?;
+        unsafe { sift_rs_colw_set_keyed(w, o.aim_rows, o.cut.as_ptr(), o.ncut) }?;
         o.first_ok = false;
         unsafe { sift_colw_on_first_unit(w, Some(out_first_cb), (o as *mut MergeOutRs).cast()) };
     }
@@ -182,7 +180,7 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     let old = unsafe { sift_cpg_mcxt_switch(o.pcx) };
     let mut e = SiftSegEntry::default();
     let fr = (|| -> Result<(), SiftError> {
-        host_try(|eb| unsafe { sift_rs_colw_finish(o.w, &mut e, eb) })?;
+        unsafe { sift_rs_colw_finish(o.w, &mut e) }?;
         let mut fc = CpgCall::default().p(0, o.fill);
         cpg_call(sift_cpg_mrg_exec_op, 7, &mut fc)?;
         if o.roots {
@@ -289,17 +287,9 @@ impl<'a> TidMergeRs<'a> {
             }
             let u = t.next;
             t.next += 1;
-            host_try(|eb| unsafe {
-                sift_rs_cseg_decode_unit(
-                    t.seg,
-                    u,
-                    t.buf,
-                    ptr::null(),
-                    self.freeze,
-                    self.freeze_arg,
-                    eb,
-                )
-            })?;
+            unsafe {
+                sift_rs_cseg_decode_unit(t.seg, u, t.buf, ptr::null(), self.freeze, self.freeze_arg)
+            }?;
             t.pos = 0;
         }
     }
@@ -356,9 +346,9 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 let nr = (*(*seg).sbdir.add(u as usize)).nrows;
                 sift_cbatch_reserve(b, nr);
             }
-            host_try(|eb| unsafe {
-                sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg, eb)
-            })?;
+            unsafe {
+                sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg)
+            }?;
             if self.cur[i] >= unsafe { (*seg).nsb } {
                 host_try(|eb| unsafe { sift_rs_cseg_dict_release(seg, eb) })?;
             }

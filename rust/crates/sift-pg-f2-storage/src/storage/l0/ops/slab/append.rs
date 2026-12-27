@@ -211,12 +211,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
             if !admission.is_null() {
                 let mut acc = false;
                 // SAFETY: calls Rust `sift_r3_part_admission_accept`.
-                let st = unsafe {
-                    sift_r3_part_admission_accept(rel, admission.cast(), 0, &mut acc, &mut eb)
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                unsafe { sift_r3_part_admission_accept(rel, admission.cast(), 0, &mut acc) }?;
                 if !acc {
                     ok = false;
                 }
@@ -397,7 +392,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                         let mut applied = 0u32;
                         let mut h = SIFT_L0_NOT_HOT;
                         // SAFETY: `recs` holds 1 valid `SiftL0BatchHeader *`.
-                        let st_h = unsafe {
+                        unsafe {
                             sift_r3_l0_hot_batches(
                                 rel,
                                 part_id,
@@ -409,12 +404,8 @@ pub unsafe fn sift_r3_l0_slab_append(
                                 &mut applied,
                                 committed,
                                 &mut h,
-                                &mut eb,
                             )
-                        };
-                        if st_h != SiftStatus::Ok {
-                            return Err(err_from_buf(st_h, &eb));
-                        }
+                        }?;
                         h
                     } else {
                         SIFT_L0_NOT_HOT
@@ -426,10 +417,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                     }
                     let mut busy = false;
                     // SAFETY: checks lock contention via Rust `sift_r3_l0_lock_busy`.
-                    let st_b = unsafe { sift_r3_l0_lock_busy(rel, part_id, &mut busy, &mut eb) };
-                    if st_b != SiftStatus::Ok {
-                        return Err(err_from_buf(st_b, &eb));
-                    }
+                    unsafe { sift_r3_l0_lock_busy(rel, part_id, &mut busy) }?;
                     let mut locked = false;
                     // SAFETY: acquires partition range lock via Rust `sift_r3_l0_lock_range`.
                     let st_l = unsafe {
@@ -598,12 +586,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                     let wd = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, lim);
                     if first || wd {
                         // SAFETY: requests async flush via Rust `sift_r3_l0_slab_request_flush_ex`.
-                        let st_r = unsafe {
-                            sift_r3_l0_slab_request_flush_ex(rel, part_id, key_lo, wd, &mut eb)
-                        };
-                        if st_r != SiftStatus::Ok {
-                            return Err(err_from_buf(st_r, &eb));
-                        }
+                        unsafe { sift_r3_l0_slab_request_flush_ex(rel, part_id, key_lo, wd) }?;
                     }
                     res = SIFT_L0_APPENDED;
                 }

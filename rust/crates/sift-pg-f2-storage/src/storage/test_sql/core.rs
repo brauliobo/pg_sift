@@ -529,25 +529,20 @@ pub fn sql_f2_drop_part(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let pgen = d.part_gen;
     let mut ext: *mut CExtent = ptr::null_mut();
     let mut nrel: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_tier_release_extents` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_rs_tier_release_extents(
-                rel.raw(),
-                entry.part_id,
-                parts.as_ptr().cast::<c_void>(),
-                parts.len() as c_int,
-                &pgen,
-                1,
-                true,
-                &mut ext,
-                &mut nrel,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_rs_tier_release_extents(
+            rel.raw(),
+            entry.part_id,
+            parts.as_ptr().cast::<c_void>(),
+            parts.len() as c_int,
+            &pgen,
+            1,
+            true,
+            &mut ext,
+            &mut nrel,
+        )
+    }?;
     let ver = crate::f2::storage::test_sql::common::manifest_commit_rs(
         rel.raw(),
         entry.part_id,

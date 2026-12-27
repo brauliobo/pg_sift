@@ -427,8 +427,6 @@ pub unsafe fn sift_rs_col_key_attr(
     })
 }
 
-/// FFI entrypoint for `sift_col_scope_key`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_scope_key(
@@ -436,93 +434,85 @@ pub unsafe fn sift_rs_col_scope_key(
     index: *mut c_void,
     build: bool,
     out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `scope_key_impl`.
-        let res = unsafe { scope_key_impl(heap, index, build)? };
-        if let Some(s) = res {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-            let cx = unsafe { sift_r3_mcxt_current() };
-            let bytes = s.as_bytes();
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
-            let dst: *mut u8 = unsafe { host_alloc(cx, bytes.len() + 1, 1, false) }.cast();
-            // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
-            unsafe {
-                sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
-                *out = dst.cast();
-            }
-        } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null`.
-            unsafe { *out = ptr::null() };
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `scope_key_impl`.
+    let res = unsafe { scope_key_impl(heap, index, build)? };
+    if let Some(s) = res {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
+        let cx = unsafe { sift_r3_mcxt_current() };
+        let bytes = s.as_bytes();
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
+        let dst: *mut u8 = unsafe { host_alloc(cx, bytes.len() + 1, 1, false) }.cast();
+        // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
+        unsafe {
+            sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
+            *out = dst.cast();
         }
-        Ok(())
-    })
+    } else {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null`.
+        unsafe { *out = ptr::null() };
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_col_auto_keys`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_keys(
     heap: *mut c_void,
     index: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
-            < i32::from(SIFT_COL_FORMAT_PRESENCE)
-        {
+) -> Result<(), SiftError> {
+    if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
+        < i32::from(SIFT_COL_FORMAT_PRESENCE)
+    {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
+    let kc_opt =
+        unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)) };
+    // SAFETY: `rel.pagg` is valid and properly aligned per caller contract.
+    let pagg = unsafe { &*rel.pagg };
+    if kc_opt.is_some() && !pagg.keyauto {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: `rel.schema` is valid and non-null per caller contract.
+    let ncols = unsafe { (*rel.schema).ncols as usize };
+    for c in 0..ncols {
+        if pagg.set[c] {
             // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
+            unsafe { *out = true };
             return Ok(());
         }
-        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
-        let kc_opt =
-            unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)) };
-        // SAFETY: `rel.pagg` is valid and properly aligned per caller contract.
-        let pagg = unsafe { &*rel.pagg };
-        if kc_opt.is_some() && !pagg.keyauto {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
+    }
+    let mut list = String::new();
+    for c in 0..ncols {
         // SAFETY: `rel.schema` is valid and non-null per caller contract.
-        let ncols = unsafe { (*rel.schema).ncols as usize };
-        for c in 0..ncols {
-            if pagg.set[c] {
-                // SAFETY: `out` is valid and within bounds per caller contract.
-                unsafe { *out = true };
-                return Ok(());
-            }
-        }
-        let mut list = String::new();
-        for c in 0..ncols {
-            // SAFETY: `rel.schema` is valid and non-null per caller contract.
-            let d = unsafe { &*(*rel.schema).cols.add(c) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `key_shaped_impl`.
-            if unsafe { key_shaped_impl(heap, index, rel.schema, d)? }
+        let d = unsafe { &*(*rel.schema).cols.add(c) };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `key_shaped_impl`.
+        if unsafe { key_shaped_impl(heap, index, rel.schema, d)? }
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `unique_needs_list`.
                 || unsafe { unique_needs_list(heap, index, &rel, d)? }
-            {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-                append_name(&mut list, unsafe {
-                    cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-                });
-            }
+        {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
+            append_name(&mut list, unsafe {
+                cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+            });
         }
-        if list.is_empty() {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_chosen`.
-        unsafe { set_chosen(index, &list)? };
+    }
+    if list.is_empty() {
         // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = true };
-        Ok(())
-    })
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_chosen`.
+    unsafe { set_chosen(index, &list)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = true };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_col_redecide_busy`.

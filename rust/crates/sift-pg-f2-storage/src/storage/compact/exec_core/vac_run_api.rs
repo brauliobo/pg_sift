@@ -24,6 +24,8 @@ pub use crate::host::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::HostMemCtx;
 
@@ -34,7 +36,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::compact::core::{sift_compact_drains_l0, sift_compact_group_l0};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::vac_run::{
@@ -346,8 +347,8 @@ unsafe fn rewrite_output_budget(spent: u64) -> u64 {
     unsafe {
         let budget = sift_f2_step_budget();
         let cost = sift_maint_page_write_cost(ptr::null_mut(), 1);
-        pg_rs_call_out(ptr::null_mut(), 0u64, |out, eb| {
-            sift_rs_vac_rewrite_output_budget(budget, spent, cost, out, eb)
+        pg_result_out(ptr::null_mut(), 0u64, |out| {
+            sift_rs_vac_rewrite_output_budget(budget, spent, cost, out)
         })
     }
 }
@@ -400,7 +401,7 @@ pub(crate) unsafe fn sift_f2_fold_due_raw(
         }
         let idx_max = sift_table_f2::col_delta::chain_ops::index_max_pages(bytes, max_pages);
         let ceiling = SIFT_CDDIR_SOFT_FOLD_PAGES.min(max_pages).min(idx_max);
-        pg_rs_call_out(rel, false, |due, eb| {
+        pg_result_out(rel, false, |due| {
             sift_rs_vac_index_fold_due(
                 npages,
                 flags,
@@ -408,7 +409,6 @@ pub(crate) unsafe fn sift_f2_fold_due_raw(
                 ceiling,
                 SIFT_COL_DELTA_FOLD_MIN_PAGES,
                 due,
-                eb,
             )
         })
     }
@@ -662,7 +662,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
             _pad: [0; 2],
         };
         let mut step = SIFT_MSTEP_DONE;
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_vac_run_compact_part(
                 (&raw mut hctx).cast(),
                 &pctx,
@@ -671,7 +671,6 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 written,
                 progress,
                 &mut step,
-                eb,
             )
         });
         pg_free(gs.cast());
@@ -811,8 +810,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             hctx.vac_hold = vh;
             let mut run_step = SIFT_MSTEP_DONE;
             let (mut vd, mut vo) = (false, false);
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let st = sift_rs_vac_run_step_body(
+            sift_rs_vac_run_step_body(
                 (&raw mut hctx).cast(),
                 mode,
                 changed,
@@ -820,11 +818,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 &mut run_step,
                 &mut vd,
                 &mut vo,
-                &mut eb,
-            );
-            if st != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-            }
+            )?;
             fin.vac_done = vd;
             fin.vac_owed = vo;
             if !step_out.is_null() {

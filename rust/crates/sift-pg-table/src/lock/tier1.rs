@@ -39,7 +39,7 @@ use crate::lock::tier1_settle::{
     updater_of,
 };
 use crate::lock::tier1_xact::sweep_all;
-use sift_pg_base::c_host::{sift_host_check_interrupts, sift_host_free, sift_host_limit_get};
+use sift_pg_base::c_host::{sift_host_free, sift_host_limit_get};
 
 pub unsafe fn tbl_rowlock_acquire_impl(
     rel: *mut c_void,
@@ -252,10 +252,7 @@ pub unsafe fn tbl_rowlock_acquire_impl(
                     // SAFETY: spin backoff.
                     unsafe { sift_r3_t1_spin_backoff(&mut spins) };
                 } else {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: checks PG interrupts safely.
-                        unsafe { sift_host_check_interrupts(eb) }
-                    })?;
+                    sift_pg_base::pg::check_interrupts()?;
                     spins += 1;
                 }
             }
@@ -344,10 +341,7 @@ fn held_entry(
         if unread == 0 {
             return Ok(e);
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks interrupts and reads overflow mxid outside stripe lock.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         unsafe { sift_r3_t1_mx_read_try(g.0, unread) }?;
     }
 }

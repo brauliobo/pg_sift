@@ -14,7 +14,6 @@ use sift_abi::col::{
 use sift_abi::pg::NAMEDATALEN;
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftColIndexStatsC;
@@ -29,7 +28,6 @@ use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::f1_limit;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
-use crate::ffi_guard;
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 
@@ -281,8 +279,6 @@ pub(crate) unsafe fn src_def_leaf_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_src_def_leaf(
@@ -290,12 +286,9 @@ pub(crate) unsafe fn sift_rs_src_def_leaf(
     i: c_int,
     desc: *const c_void,
     l: *mut SiftSrcLeafC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { src_def_leaf_impl(cols, i, desc, &mut *l) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { src_def_leaf_impl(cols, i, desc, &mut *l) }
 }
 
 unsafe fn idx_layout_build(index: *mut c_void) -> Result<*mut SiftSrcLayoutC, SiftError> {
@@ -391,22 +384,17 @@ pub(crate) unsafe fn f1_idx_layout_impl(
     Ok(lay)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_layout(
     index: *mut c_void,
     out: *mut *mut SiftSrcLayoutC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let lay = unsafe { f1_idx_layout_impl(index)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = lay };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let lay = unsafe { f1_idx_layout_impl(index)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = lay };
+    Ok(())
 }
 
 #[inline]
@@ -629,66 +617,56 @@ pub(crate) unsafe fn f1_idx_stats_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_stats(
     index: *mut c_void,
     st: *mut SiftSrcStatsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { f1_idx_stats_impl(index, st) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { f1_idx_stats_impl(index, st) }
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
     index: *mut c_void,
     st: *mut SiftSrcStatsC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `index` is valid.
-        let (memo, ncols, cols, stats) = unsafe { fetch_col_index_meta(index)? };
-        if memo.scope_leaves.is_null() {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: zero-init `st`.
-        unsafe { ptr::write_bytes(st, 0, 1) };
-        let clean_frac = stats.clean_frac;
-        // SAFETY: `st` and `cols` are valid.
-        let st_ref = unsafe { &mut *st };
-        st_ref.scope = true;
-        // SAFETY: `cols` has `ncols` entries.
-        let has_time = unsafe { sift_scope_time_leaf(cols, ncols) >= 0 };
-        st_ref.exact_frac = if has_time || clean_frac >= 1.0 {
-            clean_frac
-        } else {
-            0.0
-        };
-        let wovf = [false; SIFT_COLSRC_MAX_LEAVES];
-        let wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
-        // SAFETY: `cols`, `memo.scope_leaves`, `wovf`, `wjnull`, `st` are valid.
-        unsafe {
-            sift_src_leaf_stats(
-                cols,
-                ncols,
-                memo.scope_leaves,
-                wovf.as_ptr(),
-                wjnull.as_ptr(),
-                st,
-            );
-            *out = true;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `index` is valid.
+    let (memo, ncols, cols, stats) = unsafe { fetch_col_index_meta(index)? };
+    if memo.scope_leaves.is_null() {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: zero-init `st`.
+    unsafe { ptr::write_bytes(st, 0, 1) };
+    let clean_frac = stats.clean_frac;
+    // SAFETY: `st` and `cols` are valid.
+    let st_ref = unsafe { &mut *st };
+    st_ref.scope = true;
+    // SAFETY: `cols` has `ncols` entries.
+    let has_time = unsafe { sift_scope_time_leaf(cols, ncols) >= 0 };
+    st_ref.exact_frac = if has_time || clean_frac >= 1.0 {
+        clean_frac
+    } else {
+        0.0
+    };
+    let wovf = [false; SIFT_COLSRC_MAX_LEAVES];
+    let wjnull = [false; SIFT_COLSRC_MAX_LEAVES];
+    // SAFETY: `cols`, `memo.scope_leaves`, `wovf`, `wjnull`, `st` are valid.
+    unsafe {
+        sift_src_leaf_stats(
+            cols,
+            ncols,
+            memo.scope_leaves,
+            wovf.as_ptr(),
+            wjnull.as_ptr(),
+            st,
+        );
+        *out = true;
+    }
+    Ok(())
 }

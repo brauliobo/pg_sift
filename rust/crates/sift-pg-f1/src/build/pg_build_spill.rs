@@ -230,11 +230,7 @@ pub(super) unsafe fn colb_spill_price(
             .clamp(3.0, 512.0) as c_int;
         let mut plan: *mut c_void = ptr::null_mut();
         if n > 0 {
-            let mut eb = SiftErrBuf::zeroed();
-            let st = unsafe {
-                sift_rs_chunkplan_make(cr.schema, refs.as_ptr(), n, nr, share, &mut plan, &mut eb)
-            };
-            check_host_st(st, &eb)?;
+            unsafe { sift_rs_chunkplan_make(cr.schema, refs.as_ptr(), n, nr, share, &mut plan) }?;
         }
         let mut pr = 0.0f64;
         if !plan.is_null() {
@@ -284,36 +280,29 @@ pub(super) unsafe fn colb_spill_price(
 unsafe fn colb_open_take_held(b: &mut ColBuild) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
     let env = b.writer_env();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
+    unsafe {
         sift_rs_colb_open_take_held(
             &env,
             b.open.cast(),
             arr.as_ptr(),
             arr.len() as c_int,
             b.heldcxt,
-            &mut eb,
         )
-    };
-    check_host_st(st, &eb)?;
+    }?;
     b.held_rows = 0;
     Ok(())
 }
 
 pub(super) unsafe fn colb_open_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let env = b.writer_env();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_rs_colb_open_finish(&env, b.open.cast(), &mut eb) };
-    check_host_st(st, &eb)?;
+    unsafe { sift_rs_colb_open_finish(&env, b.open.cast()) }?;
     b.open = ptr::null_mut();
     Ok(())
 }
 
 pub(super) unsafe fn colb_make_room(b: &mut ColBuild) -> Result<(), SiftError> {
     let env = b.writer_env();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_rs_colb_make_room(&env, &mut eb) };
-    check_host_st(st, &eb)
+    unsafe { sift_rs_colb_make_room(&env) }
 }
 
 pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftError> {
@@ -352,7 +341,6 @@ pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftErro
     });
     let mut op: *mut c_void = ptr::null_mut();
     let mut started = false;
-    let mut eb = SiftErrBuf::zeroed();
     let open_ok = sift_rs_colb_open_allowed(b.shared, b.scope_leaf, b.btree != 0);
     let rcap = unsafe { spill_run_cap(b.run_cap) };
     unsafe extern "C" fn rs_colk_run_rows(
@@ -362,7 +350,7 @@ pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftErro
     ) -> u32 {
         unsafe { sift_colk_run_rows(index, in_b.cast(), n) }
     }
-    let st = unsafe {
+    unsafe {
         sift_rs_colb_spill_start_run(
             b.index,
             fname,
@@ -393,10 +381,8 @@ pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftErro
             &mut b.spill_aim,
             &mut b.spill_run_rows,
             &mut started,
-            &mut eb,
         )
-    };
-    check_host_st(st, &eb)?;
+    }?;
     if !started {
         return Ok(false);
     }
@@ -436,11 +422,7 @@ pub(super) unsafe fn colb_spill_batch(
     let s = b.spill.as_ref().expect("colb_spill_batch without spill");
     let mut mt = SiftMemTrackerC::default();
     unsafe { pg_mem_init_sub(&mut mt, c"col_build_spool", s.cx, sift_rs_colb_budget(1))? };
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_rs_colb_spill_batch(&s.g, s.cx, s.plan, s.chunk, s.file, s.rows, batch, &mut eb)
-    };
-    check_host_st(st, &eb)?;
+    unsafe { sift_rs_colb_spill_batch(&s.g, s.cx, s.plan, s.chunk, s.file, s.rows, batch) }?;
     if !s.plan.is_null() {
         unsafe { pg_mem_assert_within(&mut mt)? };
     }
@@ -768,19 +750,7 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
     let rsp = unsafe { pg::scope_multiplicity(index, s) }?;
     let limit = rsp.1;
-    let mut eb2 = SiftErrBuf::zeroed();
-    let st = unsafe {
-        sift_rs_colb_scope_report_msg(
-            cwhat.as_ptr(),
-            limit,
-            rows,
-            entries,
-            before,
-            added,
-            &mut eb2,
-        )
-    };
-    check_host_st(st, &eb2)
+    unsafe { sift_rs_colb_scope_report_msg(cwhat.as_ptr(), limit, rows, entries, before, added) }
 }
 
 pub(super) unsafe fn segs_sum(segs: *const SiftSegEntry, n: c_int, bytes: bool) -> u64 {
@@ -797,8 +767,7 @@ pub(super) unsafe fn colb_scope_say_rollup(index: *mut c_void) -> Result<(), Sif
         let fname = unsafe { col_final_name_impl(index)? };
         let rcols = unsafe { opt_str(index, 8) };
         let nblks = unsafe { pg_rel_nblocks(index)? };
-        let mut eb = SiftErrBuf::zeroed();
-        let st = unsafe {
+        unsafe {
             sift_rs_colb_scope_say_rollup(
                 index,
                 fname,
@@ -807,10 +776,8 @@ pub(super) unsafe fn colb_scope_say_rollup(index: *mut c_void) -> Result<(), Sif
                 segs,
                 nsegs,
                 f64::from(nblks) * 8192.0,
-                &mut eb,
             )
-        };
-        check_host_st(st, &eb)
+        }
     })();
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap) };
@@ -860,8 +827,7 @@ pub(super) unsafe fn colb_writer_begin(
     let gen_id = unsafe { next_gen(b)? };
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     let mut w: *mut ColSegWriter = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
+    unsafe {
         sift_rs_colw_begin(
             b.wt,
             gen_id,
@@ -871,19 +837,14 @@ pub(super) unsafe fn colb_writer_begin(
             b.wcxt,
             budget,
             &mut w,
-            &mut eb,
         )
-    };
-    check_host_st(st, &eb)?;
+    }?;
     if !b.fill.is_null() {
-        let st2 = unsafe { sift_rs_colw_set_fill(w, b.fill.cast(), &mut eb) };
-        check_host_st(st2, &eb)?;
+        unsafe { sift_rs_colw_set_fill(w, b.fill.cast()) }?;
     }
     unsafe { sift_colw_set_index_rows(w, b.total_rows) };
-    let st3 = unsafe { sift_rs_colw_set_preagg(w, b.r.pagg, &mut eb) };
-    check_host_st(st3, &eb)?;
-    let st4 = unsafe { sift_rs_colw_set_keyed(w, b.aim, b.r.cut, b.r.ncut, &mut eb) };
-    check_host_st(st4, &eb)?;
+    unsafe { sift_rs_colw_set_preagg(w, b.r.pagg) }?;
+    unsafe { sift_rs_colw_set_keyed(w, b.aim, b.r.cut, b.r.ncut) }?;
     Ok(w)
 }
 
@@ -892,10 +853,8 @@ pub(super) unsafe fn end_segment(b: &mut ColBuild) -> Result<(), SiftError> {
         unsafe {
             colb_segs_room(b, 1)?;
             sift_colb_peak_note();
-            let mut eb = SiftErrBuf::zeroed();
             let dst = b.segs.add(b.nsegs as usize);
-            let st = sift_rs_colw_finish(b.w, dst, &mut eb);
-            check_host_st(st, &eb)?;
+            sift_rs_colw_finish(b.w, dst)?;
             b.nsegs += 1;
             sift_colb_peak_note();
             mcxt_delete(b.wcxt);

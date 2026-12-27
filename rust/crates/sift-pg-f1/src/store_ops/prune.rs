@@ -3,7 +3,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftF1SrcC;
@@ -16,7 +15,6 @@ use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::SiftSrcLeafC;
-use crate::ffi_guard;
 use crate::reader::sift_f1_idx_colsource;
 
 #[inline]
@@ -300,18 +298,13 @@ pub(crate) unsafe fn f1_source_range_impl(
     unsafe { rd_begin_try(rd, src, range.sb_lo, range.sb_hi.min(nsb), prune, nprune) }
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_source_range(
     base: *mut c_void,
     range: *const SiftF1RangeC,
     cube: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { f1_source_range_impl(base, &*range, cube) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { f1_source_range_impl(base, &*range, cube) }
 }

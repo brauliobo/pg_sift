@@ -222,38 +222,35 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_meta_move_short_below(
 /// Live `sift_fsm_check` backed by `FsmEngine::check()`.
 ///
 /// # Safety
-/// `rel` must be a valid `HostRel`; `out` must be writable; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_check(
+/// `rel` must be a valid `HostRel`; `out` must be writable.
+pub unsafe fn sift_rs_fsm_check(
     rel: *mut HostRel,
     is_index: bool,
     out: *mut CSiftFsmStats,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_check: out pointer must not be null".to_owned(),
-            });
-        }
-        let eng = fsm_engine_for(rel, "sift_rs_fsm_check")?;
-        let mut st = eng.check()?;
-        if !is_index {
-            let meta = eng.read_meta()?;
-            let root = eng.read_root()?;
-            st.meta_idle = sift_f2_fsm::slab_reclaim::slabs_idle(
-                &root,
-                BlockNo::new(meta.high_water),
-                false,
-                false,
-            )
-            .into_iter()
-            .map(|idle| u64::from(idle.nblocks))
-            .sum();
-        }
-        // SAFETY: `out` is non-null and writable per caller contract.
-        unsafe { *out = CSiftFsmStats::from(st) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    if out.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_check: out pointer must not be null".to_owned(),
+        });
+    }
+    let eng = fsm_engine_for(rel, "sift_rs_fsm_check")?;
+    let mut st = eng.check()?;
+    if !is_index {
+        let meta = eng.read_meta()?;
+        let root = eng.read_root()?;
+        st.meta_idle = sift_f2_fsm::slab_reclaim::slabs_idle(
+            &root,
+            BlockNo::new(meta.high_water),
+            false,
+            false,
+        )
+        .into_iter()
+        .map(|idle| u64::from(idle.nblocks))
+        .sum();
+    }
+    // SAFETY: `out` is non-null and writable per caller contract.
+    unsafe { *out = CSiftFsmStats::from(st) };
+    Ok(())
 }
 
 /// Live `sift_fsm_stats_fast` backed by `FsmEngine::stats_fast()`.
@@ -282,50 +279,47 @@ pub unsafe extern "C" fn sift_rs_fsm_stats_fast(
 /// Live `sift_fsm_tail_blocks_and_slab` backed by `sift-f2-fsm`.
 ///
 /// # Safety
-/// `rel` must be valid; `has_end_slab` may be null; `out` must be writable; `err` null or writable.
-pub unsafe extern "C" fn sift_rs_fsm_tail_blocks_and_slab(
+/// `rel` must be valid; `has_end_slab` may be null; `out` must be writable.
+pub unsafe fn sift_rs_fsm_tail_blocks_and_slab(
     rel: *mut HostRel,
     hw: u32,
     nblocks: u32,
     has_end_slab: *mut bool,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_tail_blocks_and_slab: out pointer must not be null".to_owned(),
-            });
-        }
-        let mut tail = u64::from(nblocks.saturating_sub(hw));
-        let eng = fsm_engine_for(rel, "sift_rs_fsm_tail_blocks_and_slab")?;
-        let root = eng.read_root()?;
-        let end_slab = slab_ending_at(&root.slabs, BlockNo::new(hw));
-        // SAFETY: `has_end_slab` is optional; checked for non-null before write.
-        if let Some(flag_out) = unsafe { has_end_slab.as_mut() } {
-            *flag_out = end_slab.is_some();
-        }
-        if let Some(s) = end_slab {
-            let used = slab_used_count(s);
-            let nslabs = root.slabs.len() as u32;
-            if used == 0
-                && nslabs > SIFT_FSM_KEEP_SLABS
-                && root.meta.meta_free_count >= s.nblocks + meta_reserve(nslabs - 1)
+) -> Result<(), SiftError> {
+    if out.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_tail_blocks_and_slab: out pointer must not be null".to_owned(),
+        });
+    }
+    let mut tail = u64::from(nblocks.saturating_sub(hw));
+    let eng = fsm_engine_for(rel, "sift_rs_fsm_tail_blocks_and_slab")?;
+    let root = eng.read_root()?;
+    let end_slab = slab_ending_at(&root.slabs, BlockNo::new(hw));
+    // SAFETY: `has_end_slab` is optional; checked for non-null before write.
+    if let Some(flag_out) = unsafe { has_end_slab.as_mut() } {
+        *flag_out = end_slab.is_some();
+    }
+    if let Some(s) = end_slab {
+        let used = slab_used_count(s);
+        let nslabs = root.slabs.len() as u32;
+        if used == 0
+            && nslabs > SIFT_FSM_KEEP_SLABS
+            && root.meta.meta_free_count >= s.nblocks + meta_reserve(nslabs - 1)
+        {
+            tail += u64::from(s.nblocks);
+        } else if used > 0 {
+            let keep = slab_used_prefix(s).max(SIFT_FSM_SLAB_FIRST);
+            if u64::from(s.nblocks) >= u64::from(keep) + SIFT_TAIL_SHRINK_MIN_BLOCKS
+                && root.meta.meta_free_count >= (s.nblocks - keep) + meta_reserve(nslabs)
             {
-                tail += u64::from(s.nblocks);
-            } else if used > 0 {
-                let keep = slab_used_prefix(s).max(SIFT_FSM_SLAB_FIRST);
-                if u64::from(s.nblocks) >= u64::from(keep) + SIFT_TAIL_SHRINK_MIN_BLOCKS
-                    && root.meta.meta_free_count >= (s.nblocks - keep) + meta_reserve(nslabs)
-                {
-                    tail += u64::from(s.nblocks - keep);
-                }
+                tail += u64::from(s.nblocks - keep);
             }
         }
-        // SAFETY: `out` is non-null and writable per caller contract.
-        unsafe { *out = tail };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is non-null and writable per caller contract.
+    unsafe { *out = tail };
+    Ok(())
 }
 
 /// Live `sift_fsm_effective_high_water` backed by `sift_f2_fsm::slab_reclaim::effective_high_water`.

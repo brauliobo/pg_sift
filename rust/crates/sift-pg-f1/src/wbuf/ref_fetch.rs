@@ -108,7 +108,7 @@ unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftErro
             r.mcxt
         };
         // SAFETY: `cx` and `&mut r.refpay` are valid PG handles.
-        host_try(|eb| unsafe { sift_r3_si_init(cx, (&raw mut r.refpay).cast(), eb) })?;
+        unsafe { sift_r3_si_init(cx, (&raw mut r.refpay).cast()) }?;
     }
     // SAFETY: resets `r.refpay`.
     unsafe { sift_host_stringinfo_reset((&raw mut r.refpay).cast()) };

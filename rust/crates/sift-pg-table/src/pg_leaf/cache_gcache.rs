@@ -7,111 +7,107 @@ pub unsafe fn cc_cd_create_try(
     tv: *const c_void,
     cx_out: *mut *mut c_void,
     log_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
+        sift_f2_pg_point(c"sift-col-delta-log-load".as_ptr());
+    }
+    let mut cx = ptr::null_mut();
+    host_try(|eb| unsafe {
+        sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), &mut cx, eb)
+    })?;
+    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
+    let t = unsafe { &*tv.cast::<CSiftPartTailView>() };
+    let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&t.col_delta).cast()) };
+    let raw = Box::into_raw(Box::new(ColDeltaLogRs {
+        watch: unsafe { zeroed() },
+        n: 0,
+        ix_rs: ptr::null_mut(),
+        headers: Vec::new(),
+        err: None,
+    }));
+    let mut dr = CSiftColDeltaDiskReader {
+        rel,
+        part_id: e.part_id as u32,
+        snap_manifest_ver: 0,
+        head_mask: ptr::null_mut(),
+    };
+    let reader = unsafe { sift_col_delta_disk_reader(&mut dr) };
+    let old = unsafe { sift_r3_mcxt_switch(cx) };
+    let mut r: CSiftColDeltaWatchRead = unsafe { zeroed() };
+    let mut ok = false;
+    let run_res = unsafe {
+        sift_rs_watch_read_run(
+            e.manifest_blk,
+            e.manifest_gen,
+            partentry_disk_tail_blk(e),
+            ptr::from_ref(&a).cast(),
+            t.cd_entries.cast(),
+            &(*raw).watch,
+            ptr::null(),
+            ptr::from_ref(&reader).cast(),
+            sift_pg_cd_watch_read_page_try,
+            sift_pg_cd_watch_visit_try,
+            cc_cd_idx_pg_cb as *mut c_void,
+            raw.cast(),
+            &mut r,
+            &mut ok,
+        )
+    };
+    unsafe { sift_r3_mcxt_switch(old) };
+    if let Some(err_cb) = unsafe { (*raw).err.take() } {
         unsafe {
-            sift_f2_pg_gate(SIFT_F2_GATE_CD_LOG);
-            sift_f2_pg_point(c"sift-col-delta-log-load".as_ptr());
+            drop(Box::from_raw(raw));
+            pg_mcxt_delete(cx);
         }
-        let mut cx = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_f2s3_chk_mcxt_create_try(c"sift cache f2 chain log".as_ptr(), &mut cx, eb)
-        })?;
-        let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-        let t = unsafe { &*tv.cast::<CSiftPartTailView>() };
-        let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&t.col_delta).cast()) };
-        let raw = Box::into_raw(Box::new(ColDeltaLogRs {
-            watch: unsafe { zeroed() },
-            n: 0,
-            ix_rs: ptr::null_mut(),
-            headers: Vec::new(),
-            err: None,
-        }));
-        let mut dr = CSiftColDeltaDiskReader {
-            rel,
-            part_id: e.part_id as u32,
-            snap_manifest_ver: 0,
-            head_mask: ptr::null_mut(),
-        };
-        let reader = unsafe { sift_col_delta_disk_reader(&mut dr) };
-        let old = unsafe { sift_r3_mcxt_switch(cx) };
-        let mut r: CSiftColDeltaWatchRead = unsafe { zeroed() };
-        let mut ok = false;
-        let run_res = host_try(|eb| unsafe {
-            sift_rs_watch_read_run(
-                e.manifest_blk,
-                e.manifest_gen,
-                partentry_disk_tail_blk(e),
-                ptr::from_ref(&a).cast(),
-                t.cd_entries.cast(),
-                &(*raw).watch,
-                ptr::null(),
-                ptr::from_ref(&reader).cast(),
-                sift_pg_cd_watch_read_page_try,
-                sift_pg_cd_watch_visit_try,
-                cc_cd_idx_pg_cb as *mut c_void,
-                raw.cast(),
-                &mut r,
-                &mut ok,
-                eb,
-            )
-        });
-        unsafe { sift_r3_mcxt_switch(old) };
-        if let Some(err_cb) = unsafe { (*raw).err.take() } {
-            unsafe {
-                drop(Box::from_raw(raw));
-                pg_mcxt_delete(cx);
-            }
-            return Err(err_cb);
-        }
-        if let Err(err_run) = run_res {
-            unsafe {
-                drop(Box::from_raw(raw));
-                pg_mcxt_delete(cx);
-            }
-            return Err(err_run);
-        }
-        if !ok {
-            unsafe {
-                drop(Box::from_raw(raw));
-                pg_mcxt_delete(cx);
-            }
-            let msg = std::ffi::CString::new(format!(
-                "the column delta chain of partition {} cannot be read.",
-                e.part_id
-            ))
-            .unwrap_or_default();
-            cd_op(
-                2,
-                &mut CSiftF2PgIo {
-                    p0: rel,
-                    a: 6,
-                    b: 0,
-                    cp0: msg.as_ptr().cast(),
-                    ..Default::default()
-                },
-            )?;
-        }
+        return Err(err_cb);
+    }
+    if let Err(err_run) = run_res {
         unsafe {
-            sift_rs_col_delta_watch_set(&mut (*raw).watch, c_int::from(a.npages), &r);
-            sift_col_delta_watch_release(&mut r);
+            drop(Box::from_raw(raw));
+            pg_mcxt_delete(cx);
         }
-        let raw = match crate::pg_leaf::register_mcxt_drop_box(cx, drop_cd_log_cb, unsafe {
-            Box::from_raw(raw)
-        }) {
-            Ok(p) => p,
-            Err(e) => {
-                unsafe { pg_mcxt_delete(cx) };
-                return Err(e);
-            }
-        };
+        return Err(err_run);
+    }
+    if !ok {
         unsafe {
-            *cx_out = cx;
-            *log_out = raw.cast();
+            drop(Box::from_raw(raw));
+            pg_mcxt_delete(cx);
         }
-        Ok(())
-    })
+        let msg = std::ffi::CString::new(format!(
+            "the column delta chain of partition {} cannot be read.",
+            e.part_id
+        ))
+        .unwrap_or_default();
+        cd_op(
+            2,
+            &mut CSiftF2PgIo {
+                p0: rel,
+                a: 6,
+                b: 0,
+                cp0: msg.as_ptr().cast(),
+                ..Default::default()
+            },
+        )?;
+    }
+    unsafe {
+        sift_rs_col_delta_watch_set(&mut (*raw).watch, c_int::from(a.npages), &r);
+        sift_col_delta_watch_release(&mut r);
+    }
+    let raw = match crate::pg_leaf::register_mcxt_drop_box(cx, drop_cd_log_cb, unsafe {
+        Box::from_raw(raw)
+    }) {
+        Ok(p) => p,
+        Err(e) => {
+            unsafe { pg_mcxt_delete(cx) };
+            return Err(e);
+        }
+    };
+    unsafe {
+        *cx_out = cx;
+        *log_out = raw.cast();
+    }
+    Ok(())
 }
 
 unsafe extern "C" fn cc_cnt_rows_cb(arg: *mut c_void, page: *const c_char, _d: c_int) {
@@ -147,7 +143,7 @@ pub unsafe fn cc_cd_fits_read_try(
         let r = unsafe { sift_col_delta_disk_reader(&mut d) };
         let mut rows = 0u64;
         let mut why: *const c_char = ptr::null();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_walk_reverse_run(
                 a_p.cast(),
                 ptr::from_ref(&r).cast(),
@@ -156,9 +152,8 @@ pub unsafe fn cc_cd_fits_read_try(
                 cc_cnt_rows_cb as *mut c_void,
                 ptr::from_mut(&mut rows).cast(),
                 &mut why,
-                eb,
             )
-        })?;
+        }?;
         if why.is_null() {
             *rows_out = rows;
             *ok_out = true;

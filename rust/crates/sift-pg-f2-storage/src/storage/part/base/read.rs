@@ -677,21 +677,18 @@ pub unsafe fn sift_r3_part_view_section(
     part: *const c_void,
     sec: *const CSecDirEntry,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let s = unsafe { &*sec };
+    let p = if (s.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*sec };
-        let p = if (s.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { (*decoded_section(rel, part, sec)?).data.cast() }
-        } else {
-            read_stored_section(rel, part, s)?.cast()
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = p };
-        Ok(())
-    })
+        unsafe { (*decoded_section(rel, part, sec)?).data.cast() }
+    } else {
+        read_stored_section(rel, part, s)?.cast()
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// # Safety
@@ -702,44 +699,40 @@ pub unsafe fn sift_r3_part_read_section_prefix(
     sec: *const CSecDirEntry,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let s = unsafe { &*sec };
+    if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+        return part_read_section_bytes_impl(rel, part, sec, 0, len, dst);
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let decoded = unsafe { *part_decoded_slot(part) };
+    let have_dec = !decoded.is_null() && {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { &*sec };
-        if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-            return part_read_section_bytes_impl(rel, part, sec, 0, len, dst);
-        }
+        let idx = unsafe { sec.offset_from(part_secdir(part)) } as usize;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let decoded = unsafe { *part_decoded_slot(part) };
-        let have_dec = !decoded.is_null() && {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let idx = unsafe { sec.offset_from(part_secdir(part)) } as usize;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            !unsafe { (*decoded.add(idx)).data.is_null() }
-        };
-        if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 && !have_dec {
-            if s.len >= SIFT_SEC_DECOMP_MAX {
-                return Err(corrupt_err(format!(
-                    "Compressed section 0x{:04x} exceeds its size limit.",
-                    s.tag
-                )));
-            }
-            let stored = read_stored_section(rel, part, s)?;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let st = unsafe {
-                sift_r3_part_decomp_prefix_try(rel, part, sec, stored, dst, len, &mut eb)
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(stored.cast()) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            return Ok(());
+        !unsafe { (*decoded.add(idx)).data.is_null() }
+    };
+    if (s.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 && !have_dec {
+        if s.len >= SIFT_SEC_DECOMP_MAX {
+            return Err(corrupt_err(format!(
+                "Compressed section 0x{:04x} exceeds its size limit.",
+                s.tag
+            )));
         }
-        part_read_section_bytes_impl(rel, part, sec, 0, len, dst)
-    })
+        let stored = read_stored_section(rel, part, s)?;
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let st =
+            unsafe { sift_r3_part_decomp_prefix_try(rel, part, sec, stored, dst, len, &mut eb) };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { scope_free(stored.cast()) };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        return Ok(());
+    }
+    part_read_section_bytes_impl(rel, part, sec, 0, len, dst)
 }
 
 /// # Safety

@@ -39,7 +39,6 @@ use crate::lock::ovf::{
     sift_rowlock_remove_tagged, sift_rowlock_reset, sift_rowlock_spare_take,
     sift_rowlock_stripe_acquire, sift_rowlock_stripe_at_cap, sift_rowlock_sweep,
 };
-use sift_pg_base::c_host::sift_host_check_interrupts;
 
 pub(super) use crate::common::SIFT_ROWLOCK_PARTITIONS;
 const SIFT_ROWLOCK_ENDING_FLAGS: u16 =
@@ -385,10 +384,7 @@ pub(super) unsafe extern "C" fn abort_sweep_cb(e: *mut RowLockEntry, _arg: *mut 
 }
 
 pub fn provide_outside(rows: *mut c_void, o: &mut Outside) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: checks PG interrupts inside `SIFT_HOST_TRY`.
-        unsafe { sift_host_check_interrupts(eb) }
-    })?;
+    sift_pg_base::pg::check_interrupts()?;
     if o.wants_mx != 0 {
         // SAFETY: frees prior members and reads `wants_mx` inside `SIFT_HOST_TRY`.
         unsafe { sift_mx_free(&mut o.seen) };

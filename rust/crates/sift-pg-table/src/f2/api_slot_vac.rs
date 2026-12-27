@@ -6,7 +6,6 @@ use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
 
-use crate::common::rs_void;
 use crate::f2::api_dml_scan::item_ptr_bound_pack;
 use sift_pg_core::sys::common::CFullTransactionId;
 
@@ -249,8 +248,8 @@ pub unsafe fn sift_vac_compact_chunks(
 ) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_void(rel, |eb| {
-            crate::f2::vacuum::sift_rs_vac_compact_chunks(
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            crate::pg_leaf::vac::vac_compact_chunks_try(
                 rel,
                 store,
                 entry,
@@ -261,7 +260,6 @@ pub unsafe fn sift_vac_compact_chunks(
                 keep_dead,
                 oldest.value,
                 rewrite_left,
-                eb,
             )
         })
     }

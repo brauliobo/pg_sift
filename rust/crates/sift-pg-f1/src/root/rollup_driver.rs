@@ -135,25 +135,23 @@ pub unsafe extern "C" fn sift_rs_rollup_tx_body(
 ///
 /// # Safety
 /// `eb` must be valid.
-pub unsafe fn sift_rs_col_rollup_worker_main(eb: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(eb, {
-        let mut init = CpgCall::default();
-        ru_op(0, &mut init)?;
-        if !init.b[0] {
-            return Ok(());
+pub unsafe fn sift_rs_col_rollup_worker_main() -> Result<(), SiftError> {
+    let mut init = CpgCall::default();
+    ru_op(0, &mut init)?;
+    if !init.b[0] {
+        return Ok(());
+    }
+    let db = init.u[0] as u32;
+    while let Some(req) = pop_req(db, 0)? {
+        let mut run = CpgCall::default().p(0, ptr::from_ref(&req).cast_mut().cast());
+        ru_op(4, &mut run)?;
+        if run.b[1] {
+            finish_req(&req, false, 0)?;
+        } else {
+            finish_req(&req, run.b[0], run.u[0])?;
         }
-        let db = init.u[0] as u32;
-        while let Some(req) = pop_req(db, 0)? {
-            let mut run = CpgCall::default().p(0, ptr::from_ref(&req).cast_mut().cast());
-            ru_op(4, &mut run)?;
-            if run.b[1] {
-                finish_req(&req, false, 0)?;
-            } else {
-                finish_req(&req, run.b[0], run.u[0])?;
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Synchronous session rollup refresh (`sift.col_rollup_refresh`).
@@ -270,27 +268,24 @@ pub unsafe fn sift_rs_col_caps_entry(
     label_fn: LeafLabelFn,
     add_fn: ChoiceFn,
     ctx: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let mut snap_op = CpgCall::default().p(0, index).b(0, true);
-        ru_op(12, &mut snap_op)?;
-        let (snap, segs, nsegs, schema, pagg, minor) = (
-            snap_op.p[1],
-            snap_op.p[2].cast::<SiftSegEntry>(),
-            snap_op.i[0] as c_int,
-            snap_op.p[3].cast::<SiftColSchema>(),
-            snap_op.p[4].cast::<SiftCPaggSpecC>(),
-            snap_op.i[1] as c_int,
-        );
-        let res = unsafe {
-            sift_rs_col_caps_run(
-                index, schema, pagg, segs, nsegs, minor, label_fn, add_fn, ctx,
-            )
-        };
-        let mut fr = CpgCall::default().p(0, snap);
-        let fr_res = ru_op(13, &mut fr);
-        res?;
-        fr_res
-    })
+) -> Result<(), SiftError> {
+    let mut snap_op = CpgCall::default().p(0, index).b(0, true);
+    ru_op(12, &mut snap_op)?;
+    let (snap, segs, nsegs, schema, pagg, minor) = (
+        snap_op.p[1],
+        snap_op.p[2].cast::<SiftSegEntry>(),
+        snap_op.i[0] as c_int,
+        snap_op.p[3].cast::<SiftColSchema>(),
+        snap_op.p[4].cast::<SiftCPaggSpecC>(),
+        snap_op.i[1] as c_int,
+    );
+    let res = unsafe {
+        sift_rs_col_caps_run(
+            index, schema, pagg, segs, nsegs, minor, label_fn, add_fn, ctx,
+        )
+    };
+    let mut fr = CpgCall::default().p(0, snap);
+    let fr_res = ru_op(13, &mut fr);
+    res?;
+    fr_res
 }

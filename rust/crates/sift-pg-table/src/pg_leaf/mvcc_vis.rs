@@ -288,43 +288,38 @@ pub unsafe fn filter_page_visit_try(
     offmask: *mut u64,
     pdel: *mut c_void,
     cx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
-        let mut visible = [0u64; SIFT_TBL_OFFMASK_WORDS];
-        let mut f = PageFiltCtx {
-            vb,
-            want: offmask,
-            seen: visible.as_mut_ptr(),
-            vis: vr,
-            pdel,
-            cx,
-            err: None,
-        };
-        let lo = u64::from(vb) << 16;
-        host_try(|eb| unsafe {
-            sift_f2_pg_ser_op_try(vr.rel, vr.snap, lo, 3, ptr::null_mut(), eb)
-        })?;
-        let store = store_open_impl(vr.rel)?;
-        unsafe {
-            visit_granules_res(
-                vr.rel,
-                store.cast(),
-                lo,
-                lo | 0xFFFF,
-                filt_gran_cb as *const c_void,
-                (&mut f as *mut PageFiltCtx).cast(),
-            )?;
-        }
-        if let Some(e) = f.err {
-            return Err(e);
-        }
-        for (w, &vis_w) in visible.iter().enumerate() {
-            unsafe { *offmask.add(w) &= vis_w };
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
+    let mut visible = [0u64; SIFT_TBL_OFFMASK_WORDS];
+    let mut f = PageFiltCtx {
+        vb,
+        want: offmask,
+        seen: visible.as_mut_ptr(),
+        vis: vr,
+        pdel,
+        cx,
+        err: None,
+    };
+    let lo = u64::from(vb) << 16;
+    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(vr.rel, vr.snap, lo, 3, ptr::null_mut(), eb) })?;
+    let store = store_open_impl(vr.rel)?;
+    unsafe {
+        visit_granules_res(
+            vr.rel,
+            store.cast(),
+            lo,
+            lo | 0xFFFF,
+            filt_gran_cb as *const c_void,
+            (&mut f as *mut PageFiltCtx).cast(),
+        )?;
+    }
+    if let Some(e) = f.err {
+        return Err(e);
+    }
+    for (w, &vis_w) in visible.iter().enumerate() {
+        unsafe { *offmask.add(w) &= vis_w };
+    }
+    Ok(())
 }
 
 struct PtVisCtx {

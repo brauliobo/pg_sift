@@ -9,7 +9,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::common::{
     TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
 };
-use crate::ffi_guard;
 
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_SCHEMA_EXT_ATTNUM;
@@ -37,49 +36,46 @@ pub unsafe fn sift_rs_tbl_f2_schema_identities(
     len: u64,
     n_out: *mut c_int,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let len_us = len as usize;
-        if schema.is_null() || len_us < 4 {
-            return Err(crate::pg_leaf::aux::damage_other(
-                "the schema section of a part of a sift_table is shorter than its header",
-            ));
-        }
-        // SAFETY: `schema` has at least `len_us` readable bytes.
-        let bytes = unsafe { core::slice::from_raw_parts(schema.cast::<u8>(), len_us) };
-        let ncols = u16::from_ne_bytes([bytes[0], bytes[1]]);
-        let flags = u16::from_ne_bytes([bytes[2], bytes[3]]);
-        if (flags & SIFT_SCHEMA_EXT_ATTNUM) == 0 {
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = ptr::null() };
-            return Ok(());
-        }
-        let nsort = usize::from(flags & 0x00FF);
-        let mut off = ((4 + usize::from(ncols) + 1) & !1) + nsort * 3;
-        if (flags & SIFT_SCHEMA_EXT_PROMO) != 0 {
-            off = align8(off);
-            if off + 2 > len_us {
-                return Err(crate::pg_leaf::aux::damage_other(
-                    "the schema section of a part of a sift_table is shorter than its promotions",
-                ));
-            }
-            let npromo = usize::from(u16::from_ne_bytes([bytes[off], bytes[off + 1]]));
-            off = align8(off + 2) + npromo * SIFT_COL_PROMO_SIZE;
-        }
+) -> Result<(), sift_host::SiftError> {
+    let len_us = len as usize;
+    if schema.is_null() || len_us < 4 {
+        return Err(crate::pg_leaf::aux::damage_other(
+            "the schema section of a part of a sift_table is shorter than its header",
+        ));
+    }
+    // SAFETY: `schema` has at least `len_us` readable bytes.
+    let bytes = unsafe { core::slice::from_raw_parts(schema.cast::<u8>(), len_us) };
+    let ncols = u16::from_ne_bytes([bytes[0], bytes[1]]);
+    let flags = u16::from_ne_bytes([bytes[2], bytes[3]]);
+    if (flags & SIFT_SCHEMA_EXT_ATTNUM) == 0 {
+        // SAFETY: caller provides writable `out`.
+        unsafe { *out = ptr::null() };
+        return Ok(());
+    }
+    let nsort = usize::from(flags & 0x00FF);
+    let mut off = ((4 + usize::from(ncols) + 1) & !1) + nsort * 3;
+    if (flags & SIFT_SCHEMA_EXT_PROMO) != 0 {
         off = align8(off);
-        if off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE > len_us {
+        if off + 2 > len_us {
             return Err(crate::pg_leaf::aux::damage_other(
-                "the schema section of a part of a sift_table is shorter than its columns",
+                "the schema section of a part of a sift_table is shorter than its promotions",
             ));
         }
-        // SAFETY: `off` is within `schema` buffer; caller provides writable outputs.
-        unsafe {
-            *n_out = c_int::from(ncols);
-            *out = schema.add(off).cast();
-        }
-        Ok(())
-    })
+        let npromo = usize::from(u16::from_ne_bytes([bytes[off], bytes[off + 1]]));
+        off = align8(off + 2) + npromo * SIFT_COL_PROMO_SIZE;
+    }
+    off = align8(off);
+    if off + usize::from(ncols) * SIFT_PART_COL_IDENTITY_SIZE > len_us {
+        return Err(crate::pg_leaf::aux::damage_other(
+            "the schema section of a part of a sift_table is shorter than its columns",
+        ));
+    }
+    // SAFETY: `off` is within `schema` buffer; caller provides writable outputs.
+    unsafe {
+        *n_out = c_int::from(ncols);
+        *out = schema.add(off).cast();
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_define_leaves`.

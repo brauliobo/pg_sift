@@ -68,24 +68,20 @@ pub(super) unsafe fn lf_attempt(
 
     if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
         let mut ready = false;
-        check_st(
-            unsafe {
-                sift_r3_pend_del_chain_ready_at(
-                    rel,
-                    (&raw const entry).cast(),
-                    ptr::null(),
-                    ptr::null(),
-                    0,
-                    0,
-                    false,
-                    false,
-                    ptr::null_mut(),
-                    &mut ready,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_pend_del_chain_ready_at(
+                rel,
+                (&raw const entry).cast(),
+                ptr::null(),
+                ptr::null(),
+                0,
+                0,
+                false,
+                false,
+                ptr::null_mut(),
+                &mut ready,
+            )
+        }?;
         if !ready {
             if n_in == 0 {
                 *resolved_out = 0;
@@ -234,32 +230,28 @@ pub(super) unsafe fn lf_attempt(
         let mut is_idx = false;
         let mut now_cd = 0u64;
         unsafe { sift_r3_del_rel_is_index_appends(rel, part_id, &mut is_idx, &mut now_cd) };
-        check_st(
-            unsafe {
-                sift_rs_del_lf_raced(
-                    now_entry.manifest_blk,
-                    entry.manifest_blk,
-                    now_entry.manifest_gen,
-                    entry.manifest_gen,
-                    tv_tail_blk(&now_tv),
-                    tv_tail_blk(&tv),
-                    now_tv.l0_head(),
-                    fold_pd || fold,
-                    now_tv.pd_head(),
-                    tv.pd_head(),
-                    now_entry.flags,
-                    entry.flags,
-                    is_idx,
-                    tv_tail_seq(&now_tv),
-                    tv_tail_seq(&tv),
-                    now_cd,
-                    cd_appends,
-                    &mut raced,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_rs_del_lf_raced(
+                now_entry.manifest_blk,
+                entry.manifest_blk,
+                now_entry.manifest_gen,
+                entry.manifest_gen,
+                tv_tail_blk(&now_tv),
+                tv_tail_blk(&tv),
+                now_tv.l0_head(),
+                fold_pd || fold,
+                now_tv.pd_head(),
+                tv.pd_head(),
+                now_entry.flags,
+                entry.flags,
+                is_idx,
+                tv_tail_seq(&now_tv),
+                tv_tail_seq(&tv),
+                now_cd,
+                cd_appends,
+                &mut raced,
+            )
+        }?;
     }
     for p in 0..nparts.max(0) as usize {
         if raced {
@@ -267,10 +259,7 @@ pub(super) unsafe fn lf_attempt(
         }
         if work[p].orig_stream_len != 0 {
             let mut st_dv: CChainStamp = unsafe { zeroed() };
-            check_st(
-                unsafe { sift_r3_dv_stamp(rel, (*parts.add(p)).dv_blk, &mut st_dv, &mut eb) },
-                &eb,
-            )?;
+            unsafe { sift_r3_dv_stamp(rel, (*parts.add(p)).dv_blk, &mut st_dv) }?;
             if st_dv.pages != work[p].orig_stream_len {
                 raced = true;
             }
@@ -280,22 +269,18 @@ pub(super) unsafe fn lf_attempt(
     let mut nsuffix = 0;
     if !raced && fold_pd {
         let mut suf_ok = false;
-        check_st(
-            unsafe {
-                sift_r3_pend_del_tail_suffix(
-                    rel,
-                    part_id,
-                    &snap,
-                    pend,
-                    npend,
-                    &mut suffix,
-                    &mut nsuffix,
-                    &mut suf_ok,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_pend_del_tail_suffix(
+                rel,
+                part_id,
+                &snap,
+                pend,
+                npend,
+                &mut suffix,
+                &mut nsuffix,
+                &mut suf_ok,
+            )
+        }?;
         if !suf_ok {
             raced = true;
         }
@@ -326,20 +311,16 @@ pub(super) unsafe fn lf_attempt(
     if fold_pd {
         if settled != INVALID_BLOCK_NUMBER {
             let mut new_s = INVALID_BLOCK_NUMBER;
-            check_st(
-                unsafe {
-                    sift_r3_pend_del_trim_settled(
-                        rel,
-                        part_id as u32,
-                        settled,
-                        &mut settled_pages,
-                        &mut nsettled_pages,
-                        &mut new_s,
-                        &mut eb,
-                    )
-                },
-                &eb,
-            )?;
+            unsafe {
+                sift_r3_pend_del_trim_settled(
+                    rel,
+                    part_id as u32,
+                    settled,
+                    &mut settled_pages,
+                    &mut nsettled_pages,
+                    &mut new_s,
+                )
+            }?;
             settled = new_s;
         }
         pend_rb.settled = settled;
@@ -388,26 +369,13 @@ pub(super) unsafe fn lf_attempt(
             &eb,
         )?;
         if !w.append.is_null() {
-            check_st(
-                unsafe {
-                    sift_rs_del_apply_dv_delta(
-                        rel,
-                        d,
-                        w.append,
-                        updated.as_mut_ptr(),
-                        &mut nupdated,
-                        &mut eb,
-                    )
-                },
-                &eb,
-            )?;
+            unsafe {
+                sift_rs_del_apply_dv_delta(rel, d, w.append, updated.as_mut_ptr(), &mut nupdated)
+            }?;
         } else {
             updated[nupdated as usize] = w.out;
             nupdated += 1;
-            check_st(
-                unsafe { sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel, &mut eb) },
-                &eb,
-            )?;
+            unsafe { sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel) }?;
         }
     }
 

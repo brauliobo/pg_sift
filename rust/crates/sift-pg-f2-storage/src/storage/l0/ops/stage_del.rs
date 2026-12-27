@@ -158,60 +158,57 @@ pub unsafe fn sift_r3_stage_del_end_sub(
     st: *mut c_void,
     sub: u32,
     parent: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: reads `dels`, `ndels`, and `disordered` from valid `st`.
-        let (disordered, ndels_init) = unsafe {
-            (
-                *st_dels_disordered_mut(st),
-                (*st_ndels_mut(st)).max(0) as usize,
-            )
-        };
-        if !disordered {
-            let mut i = (ndels_init as c_int) - 1;
-            while i >= 0 {
-                // SAFETY: `i < ndels_init` is within `st_dels(st)`.
-                let cur_sub = unsafe { (*st_dels(st).add(i as usize)).subxid };
-                if cur_sub != sub {
-                    break;
-                }
-                if parent != 0 {
-                    // SAFETY: updates `subxid` in place.
-                    unsafe { (*st_dels(st).add(i as usize)).subxid = parent };
-                } else {
-                    del_index_remove(st, i)?;
-                    // SAFETY: decrements `ndels` after removing tail entry.
-                    unsafe { *st_ndels_mut(st) -= 1 };
-                }
-                i -= 1;
+) -> Result<(), SiftError> {
+    // SAFETY: reads `dels`, `ndels`, and `disordered` from valid `st`.
+    let (disordered, ndels_init) = unsafe {
+        (
+            *st_dels_disordered_mut(st),
+            (*st_ndels_mut(st)).max(0) as usize,
+        )
+    };
+    if !disordered {
+        let mut i = (ndels_init as c_int) - 1;
+        while i >= 0 {
+            // SAFETY: `i < ndels_init` is within `st_dels(st)`.
+            let cur_sub = unsafe { (*st_dels(st).add(i as usize)).subxid };
+            if cur_sub != sub {
+                break;
             }
-            return Ok(());
+            if parent != 0 {
+                // SAFETY: updates `subxid` in place.
+                unsafe { (*st_dels(st).add(i as usize)).subxid = parent };
+            } else {
+                del_index_remove(st, i)?;
+                // SAFETY: decrements `ndels` after removing tail entry.
+                unsafe { *st_ndels_mut(st) -= 1 };
+            }
+            i -= 1;
         }
-        // SAFETY: compacts `dels` slice in place and records new `ndels`.
-        let kept = unsafe {
-            let dels = raw_slice_mut(st_dels(st), ndels_init);
-            let mut k = 0usize;
-            for i in 0..dels.len() {
-                let mut d = dels[i];
-                if d.subxid != sub || parent != 0 {
-                    if d.subxid == sub {
-                        d.subxid = parent;
-                    }
-                    dels[k] = d;
-                    k += 1;
+        return Ok(());
+    }
+    // SAFETY: compacts `dels` slice in place and records new `ndels`.
+    let kept = unsafe {
+        let dels = raw_slice_mut(st_dels(st), ndels_init);
+        let mut k = 0usize;
+        for i in 0..dels.len() {
+            let mut d = dels[i];
+            if d.subxid != sub || parent != 0 {
+                if d.subxid == sub {
+                    d.subxid = parent;
                 }
+                dels[k] = d;
+                k += 1;
             }
-            if k < dels.len() {
-                *st_ndels_mut(st) = k as c_int;
-            }
-            k
-        };
-        if kept < ndels_init {
-            stage_del_index_reset_impl(st)?;
         }
-        Ok(())
-    })
+        if k < dels.len() {
+            *st_ndels_mut(st) = k as c_int;
+        }
+        k
+    };
+    if kept < ndels_init {
+        stage_del_index_reset_impl(st)?;
+    }
+    Ok(())
 }
 
 /// # Safety

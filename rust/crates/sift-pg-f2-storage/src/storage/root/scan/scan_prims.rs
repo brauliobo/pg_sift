@@ -526,9 +526,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
                 });
             }
             let mut gb = core::ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                crate::host::sift_rs_f2_gcache_get(rel, store, pg.0, granule, &mut gb, eb)
-            })?;
+            crate::host::sift_rs_f2_gcache_get(rel, store, pg.0, granule, &mut gb)?;
             (*loc).gb = gb;
             let mut dg = core::ptr::null();
             crate::guard::host_try(|eb| {
@@ -538,15 +536,12 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
             })?;
             if !dg.is_null() {
                 let mut dead = false;
-                crate::guard::host_try(|eb| {
-                    crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
-                        dg,
-                        row,
-                        core::ptr::null_mut(),
-                        &mut dead,
-                        eb,
-                    )
-                })?;
+                crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
+                    dg,
+                    row,
+                    core::ptr::null_mut(),
+                    &mut dead,
+                )?;
                 if dead {
                     crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(gb);
                     core::ptr::write_bytes(loc, 0, 1);

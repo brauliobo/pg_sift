@@ -17,7 +17,6 @@ use crate::lock::tier1::{
     sift_rowlock_release_new, sift_rowlock_release_tier1, sift_tbl_rowlock_lower,
     tbl_rowlock_acquire_impl, tbl_rowlock_mark_updated_impl,
 };
-use sift_pg_base::c_host::sift_host_check_interrupts;
 use sift_pg_base::guard::host_try;
 
 const TM_INVISIBLE: c_int = 1;
@@ -283,7 +282,7 @@ fn lock_row_impl(
 
     loop {
         // SAFETY: checks PG interrupts safely inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        sift_pg_base::pg::check_interrupts()?;
         let mut part_id = 0u64;
         let mut res = TM_OK;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.

@@ -2,7 +2,6 @@
 //! `heap_window`, `step_part_bounds`, `step_segment`, `step_duplicates`, and `step_scope`
 //! from `src/col/f1/pg_hooks_v.c`.
 
-use crate::common::host_out;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_open_impl;
@@ -45,9 +44,7 @@ unsafe fn decode_unit_full(
     u: u32,
     batch: *mut SiftColBatchC,
 ) -> Result<(), SiftError> {
-    host_try(|eb| unsafe {
-        sift_rs_cseg_decode_unit(seg, u, batch, ptr::null(), ptr::null(), ptr::null_mut(), eb)
-    })
+    unsafe { sift_rs_cseg_decode_unit(seg, u, batch, ptr::null(), ptr::null(), ptr::null_mut()) }
 }
 use crate::abi::consts::{SHARE_LOCK, SIFT_MAINT_LOCK_BLKNO};
 
@@ -342,9 +339,8 @@ pub(crate) unsafe fn vfy_step_segment_impl(
         if ent.kind == SIFT_SEG_IMMUTABLE {
             let seg = unsafe { cseg_open_impl(index, e, segcx) }?;
             let step = (|| -> Result<(), SiftError> {
-                let live = host_out(0u64, |output, err| unsafe {
-                    sift_rs_cseg_verify(seg, output, err)
-                })?;
+                let mut live = 0u64;
+                unsafe { sift_rs_cseg_verify(seg, &mut live) }?;
                 let live_rows = unsafe { cseg_live_rows(seg) }?;
                 if live != live_rows {
                     return Err(corrupt(format!(
@@ -426,9 +422,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
             step?;
             cl?;
         } else if ent.kind != SIFT_SEG_TOMB {
-            host_out(0u64, |output, err| unsafe {
-                sift_rs_cwbuf_verify(index, e.cast(), sc, output, err)
-            })?;
+            unsafe { sift_rs_cwbuf_verify(index, e.cast(), sc, &mut 0u64) }?;
             let mut n: c_int = 0;
             let mut bs = ptr::null_mut();
             unsafe {

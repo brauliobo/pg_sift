@@ -113,23 +113,18 @@ unsafe fn sel_copy_impl(
     Ok(s)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_sel_copy(
     unit: *const SiftColUnitC,
     base: *const SiftColSelC,
     out: *mut *mut SiftColSelC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let s = unsafe { sel_copy_impl(unit, &*base)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = s };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let s = unsafe { sel_copy_impl(unit, &*base)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = s };
+    Ok(())
 }
 
 unsafe fn lane_filter(
@@ -244,8 +239,6 @@ unsafe fn colw_ovf_rows_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_colw_ovf_rows(
@@ -253,12 +246,9 @@ pub unsafe fn sift_rs_colw_ovf_rows(
     col: c_int,
     sel: *const SiftColSelC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { colw_ovf_rows_impl(unit, col, &*sel, out) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { colw_ovf_rows_impl(unit, col, &*sel, out) }
 }
 
 unsafe fn colw_apply(

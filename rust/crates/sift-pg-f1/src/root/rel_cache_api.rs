@@ -3,13 +3,13 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use super::rel_cache::*;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
-use crate::abi::pg_req::pg_rs_call;
 use crate::bm25::SiftSegEntry;
 use crate::common::check_host_st;
 use crate::root::pg_callbacks::{dir_read_snap, mcxt_delete};
@@ -218,11 +218,9 @@ pub unsafe fn sift_col_gorder_chunks(
 ) -> f64 {
     let mut out = 0.0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_gorder_chunks_impl(index, leaf, flags, complete_only)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = col_gorder_chunks_impl(index, leaf, flags, complete_only)?;
+            Ok(())
         });
     }
     out
@@ -274,18 +272,16 @@ pub unsafe fn sift_col_leaf_stats_zones(
     z: *mut *const c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let (ls0, z0, ls1, z1) = leaf_cache_entry(index, ptr::null())?;
-                let (l, zp) = if scope { (ls1, z1) } else { (ls0, z0) };
-                if !ls.is_null() {
-                    *ls = l;
-                }
-                if !z.is_null() {
-                    *z = zp;
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let (ls0, z0, ls1, z1) = leaf_cache_entry(index, ptr::null())?;
+            let (l, zp) = if scope { (ls1, z1) } else { (ls0, z0) };
+            if !ls.is_null() {
+                *ls = l;
+            }
+            if !z.is_null() {
+                *z = zp;
+            }
+            Ok(())
         });
     }
 }
@@ -331,18 +327,16 @@ pub unsafe fn sift_col_leaf_fold_check(
 ) -> bool {
     let mut same = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let (inc, full, ok) = col_leaf_fold_check_impl(index)?;
-                if !inc_out.is_null() {
-                    *inc_out = inc;
-                }
-                if !full_out.is_null() {
-                    *full_out = full;
-                }
-                same = ok;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let (inc, full, ok) = col_leaf_fold_check_impl(index)?;
+            if !inc_out.is_null() {
+                *inc_out = inc;
+            }
+            if !full_out.is_null() {
+                *full_out = full;
+            }
+            same = ok;
+            Ok(())
         });
     }
     same
@@ -351,11 +345,9 @@ pub unsafe fn sift_col_leaf_fold_check(
 unsafe fn cache_value<T: Default>(read: impl FnOnce() -> Result<T, SiftError>) -> T {
     let mut out = T::default();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = read()?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = read()?;
+            Ok(())
         });
     }
     out

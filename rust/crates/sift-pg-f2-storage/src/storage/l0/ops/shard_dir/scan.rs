@@ -441,12 +441,9 @@ pub unsafe fn sift_r3_l0_shard_apply(
     ctx: *mut c_void,
     items: *const *mut c_void,
     n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller upholds `CL0ShardCtx` and `items[..n]` C-ABI invariants.
-        unsafe { shard_apply_impl(ctx, items, n) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller upholds `CL0ShardCtx` and `items[..n]` C-ABI invariants.
+    unsafe { shard_apply_impl(ctx, items, n) }
 }
 
 /// # Safety

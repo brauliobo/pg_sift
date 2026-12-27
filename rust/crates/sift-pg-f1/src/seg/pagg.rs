@@ -464,24 +464,19 @@ pub unsafe fn sift_rs_cseg_cube(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_ecube`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
+/// `seg`, `len`, `out` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_ecube(
     seg: *mut SiftColSegmentC,
     u: u32,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `len` are valid.
-        let p = unsafe { cseg_ecube_impl(seg, u, len)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` and `len` are valid.
+    let p = unsafe { cseg_ecube_impl(seg, u, len)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
 pub(super) unsafe fn read_monotone_u64_dir(
@@ -715,45 +710,40 @@ pub unsafe fn sift_rs_cseg_hll_bytes(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_preagg_bytes`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
+/// `seg`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_preagg_bytes(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads preagg header.
-        let h = unsafe { &*seg_pagg_header_impl(seg)? };
-        let ncols = h.ncols as usize;
-        // SAFETY: reads optional section byte sizes.
-        let sb = if h.version > 2 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
-            unsafe { h.lagg_off(ncols + 3) }
-        } else {
-            0
-        };
-        let rb = if h.version > 4 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
-            unsafe { h.lagg_off(ncols + 7) }
-        } else {
-            0
-        };
-        let hb = if h.version > 6 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
-            unsafe { h.lagg_off(ncols + 13) }
-        } else {
-            0
-        };
-        // SAFETY: `seg`, `seg.hdr`, `seg.priv_ptr` are valid.
-        let total = unsafe {
-            let s = &*seg;
-            seg_sec_ref(s, SIFT_SEC_DICTIDX).len - ((*s.priv_ptr).pagg_end as u64) - sb - rb - hb
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = total };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: loads preagg header.
+    let h = unsafe { &*seg_pagg_header_impl(seg)? };
+    let ncols = h.ncols as usize;
+    // SAFETY: reads optional section byte sizes.
+    let sb = if h.version > 2 {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
+        unsafe { h.lagg_off(ncols + 3) }
+    } else {
+        0
+    };
+    let rb = if h.version > 4 {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
+        unsafe { h.lagg_off(ncols + 7) }
+    } else {
+        0
+    };
+    let hb = if h.version > 6 {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `lagg_off`.
+        unsafe { h.lagg_off(ncols + 13) }
+    } else {
+        0
+    };
+    // SAFETY: `seg`, `seg.hdr`, `seg.priv_ptr` are valid.
+    let total = unsafe {
+        let s = &*seg;
+        seg_sec_ref(s, SIFT_SEC_DICTIDX).len - ((*s.priv_ptr).pagg_end as u64) - sb - rb - hb
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = total };
+    Ok(())
 }

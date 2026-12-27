@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
@@ -307,8 +308,6 @@ pub unsafe fn sift_granule_key_range(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_granule_key_range(spec, v, out, eb)
-        });
+        pg_result(ptr::null_mut(), || sift_r3_granule_key_range(spec, v, out));
     }
 }

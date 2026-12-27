@@ -374,16 +374,15 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
         sp.largest_free_extent = st.largest_extent as i64;
         sp.struct_pending_blocks = st.struct_pending_blocks as i64;
         let mut tail_blks = 0u64;
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_fsm_tail_blocks_and_slab(
                 rel.cast::<HostRel>(),
                 meta.high_water,
                 rel_blks,
                 ptr::null_mut(),
                 &mut tail_blks,
-                eb,
             )
-        })?;
+        }?;
         sp.tail_blocks = tail_blks as i64;
         let mut eff_hw = meta.high_water;
         if meta.high_water > rel_blks {
@@ -435,7 +434,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
         sp.bytes = meta.total_bytes as i64;
         sp.last_shrink = meta.last_shrink_at;
         let mut sb: c_int = 0;
-        host_try(|eb| unsafe { sift_rs_fsm_shrink_block(rel, meta.shrink_blocked, &mut sb, eb) })?;
+        unsafe { sift_rs_fsm_shrink_block(rel, meta.shrink_blocked, &mut sb) }?;
         let mut sb_str = ptr::null();
         let mut cursor = 0u64;
         unsafe { sift_f2i_pg_space_extras(rel, sb as u16, &mut sb_str, &mut cursor) };

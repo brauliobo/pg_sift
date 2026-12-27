@@ -328,10 +328,8 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
         let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
         let mut limited = false;
         if ti[4] == 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `vc.ops`, `index`, `&mut limited` are valid.
-                unsafe { sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited, eb) }
-            })?;
+            // SAFETY: `vc.ops`, `index`, `&mut limited` are valid.
+            unsafe { sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited) }?;
         }
         let mut ma = super::maint_args(&[(&raw mut mt).cast()], &[8], &[3]);
         leaf_op(2, &mut ma)?;

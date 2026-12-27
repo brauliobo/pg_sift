@@ -368,10 +368,7 @@ pub unsafe fn opt_cstr_str<'a>(p: *const c_char) -> &'a str {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn check_interrupts() -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_host_check_interrupts` runs under `SIFT_HOST_TRY`.
-        unsafe { crate::c_host::sift_host_check_interrupts(eb) }
-    })
+    sift_pg_base::pg::check_interrupts()
 }
 
 /// Returns the active PostgreSQL `CurrentMemoryContext` via the preagg core host bridge.

@@ -395,7 +395,7 @@ fn refresh_refs(
         let mut prows = 0u32;
         let mut prev = INVALID_BLOCK_NUMBER;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rc = unsafe {
+        unsafe {
             sift_r3_uniq_read_href_page_try(
                 index,
                 f.part_id,
@@ -404,12 +404,8 @@ fn refresh_refs(
                 &mut prows,
                 &mut prev,
                 refs.as_mut_ptr(),
-                &mut eb,
             )
-        };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        }?;
         if blk == tail {
             tail_gen = pgen;
             tail_rows = prows;
@@ -761,107 +757,98 @@ pub unsafe fn sift_r3_uniq_slab_prune(
     arg: *mut c_void,
     cx: *mut c_void,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        if plan_tails(plan).is_null() {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_uniq_plan_hydrated_get_try(index, cx, &mut plan, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-        }
-        let npart = plan_npartitions(plan);
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    if plan_tails(plan).is_null() {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let first = unsafe { sift_r3_uniq_first_reaching(plan, lo) };
-        let mut pruned: *mut c_void = ptr::null_mut();
-        for i in first..npart {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let pe = unsafe { plan_partitions(plan).add((i as usize) * SIZEOF_PARTITION_ENTRY) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if !unsafe {
-                sift_r3_uniq_manifest_overlaps(pe_key_lo(pe), pe_key_hi(pe), ptr::null(), hi)
-            } {
-                break;
-            }
-            let l0_head =
+        let rc = unsafe { sift_r3_uniq_plan_hydrated_get_try(index, cx, &mut plan, &mut eb) };
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+    }
+    let npart = plan_npartitions(plan);
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let first = unsafe { sift_r3_uniq_first_reaching(plan, lo) };
+    let mut pruned: *mut c_void = ptr::null_mut();
+    for i in first..npart {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let pe = unsafe { plan_partitions(plan).add((i as usize) * SIZEOF_PARTITION_ENTRY) };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        if !unsafe { sift_r3_uniq_manifest_overlaps(pe_key_lo(pe), pe_key_hi(pe), ptr::null(), hi) }
+        {
+            break;
+        }
+        let l0_head =
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 tv_l0_head(unsafe { plan_tails(plan).add((i as usize) * SIZEOF_PART_TAIL_VIEW) });
-            if l0_head == INVALID_BLOCK_NUMBER {
-                continue;
-            }
-            let f_ptr = filter_get(index, pe_part_id(pe))?;
-            if f_ptr.is_null() {
-                continue;
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let f = unsafe { &mut *f_ptr };
-            filter_refresh(f, index, heap, l0_head, key_fp, arg)?;
-            if f.full || tab_has(f, fp64) {
-                continue;
-            }
-            if pruned.is_null() {
-                // SAFETY: allocates snapshot, partition entries, and tail views in `cx`.
-                let (p, parts, tails) = unsafe {
-                    (
-                        crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
-                            cx,
-                            SIZEOF_PLAN_SNAPSHOT,
-                            false,
-                        )?
-                        .cast::<c_void>(),
-                        crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
-                            cx,
-                            (npart.max(1) as usize) * SIZEOF_PARTITION_ENTRY,
-                            false,
-                        )?,
-                        crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
-                            cx,
-                            (npart.max(1) as usize) * SIZEOF_PART_TAIL_VIEW,
-                            false,
-                        )?,
-                    )
-                };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        plan.cast::<u8>(),
-                        p.cast::<u8>(),
+        if l0_head == INVALID_BLOCK_NUMBER {
+            continue;
+        }
+        let f_ptr = filter_get(index, pe_part_id(pe))?;
+        if f_ptr.is_null() {
+            continue;
+        }
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let f = unsafe { &mut *f_ptr };
+        filter_refresh(f, index, heap, l0_head, key_fp, arg)?;
+        if f.full || tab_has(f, fp64) {
+            continue;
+        }
+        if pruned.is_null() {
+            // SAFETY: allocates snapshot, partition entries, and tail views in `cx`.
+            let (p, parts, tails) = unsafe {
+                (
+                    crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
+                        cx,
                         SIZEOF_PLAN_SNAPSHOT,
-                    );
-                    ptr::copy_nonoverlapping(
-                        plan_partitions(plan),
-                        parts,
-                        (npart as usize) * SIZEOF_PARTITION_ENTRY,
-                    );
-                    ptr::copy_nonoverlapping(
-                        plan_tails(plan),
-                        tails,
-                        (npart as usize) * SIZEOF_PART_TAIL_VIEW,
-                    );
-                    *plan_partitions_mut(p) = parts;
-                    *plan_tails_mut(p) = tails;
-                }
-                pruned = p;
-            }
+                        false,
+                    )?
+                    .cast::<c_void>(),
+                    crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
+                        cx,
+                        (npart.max(1) as usize) * SIZEOF_PARTITION_ENTRY,
+                        false,
+                    )?,
+                    crate::f2::storage::l0::ops::stage::rb_alloc_typed::<u8>(
+                        cx,
+                        (npart.max(1) as usize) * SIZEOF_PART_TAIL_VIEW,
+                        false,
+                    )?,
+                )
+            };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                let pe_m =
-                    (*plan_partitions_mut(pruned)).add((i as usize) * SIZEOF_PARTITION_ENTRY);
-                let tv_m = (*plan_tails_mut(pruned)).add((i as usize) * SIZEOF_PART_TAIL_VIEW);
-                *pe_l0_slab_blk_mut(pe_m) = INVALID_BLOCK_NUMBER;
-                *tv_l0_head_mut(tv_m) = INVALID_BLOCK_NUMBER;
+                ptr::copy_nonoverlapping(plan.cast::<u8>(), p.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
+                ptr::copy_nonoverlapping(
+                    plan_partitions(plan),
+                    parts,
+                    (npart as usize) * SIZEOF_PARTITION_ENTRY,
+                );
+                ptr::copy_nonoverlapping(
+                    plan_tails(plan),
+                    tails,
+                    (npart as usize) * SIZEOF_PART_TAIL_VIEW,
+                );
+                *plan_partitions_mut(p) = parts;
+                *plan_tails_mut(p) = tails;
             }
+            pruned = p;
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            *out = if !pruned.is_null() {
-                pruned.cast_const()
-            } else {
-                plan
-            }
-        };
-        Ok(())
-    })
+            let pe_m = (*plan_partitions_mut(pruned)).add((i as usize) * SIZEOF_PARTITION_ENTRY);
+            let tv_m = (*plan_tails_mut(pruned)).add((i as usize) * SIZEOF_PART_TAIL_VIEW);
+            *pe_l0_slab_blk_mut(pe_m) = INVALID_BLOCK_NUMBER;
+            *tv_l0_head_mut(tv_m) = INVALID_BLOCK_NUMBER;
+        }
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *out = if !pruned.is_null() {
+            pruned.cast_const()
+        } else {
+            plan
+        }
+    };
+    Ok(())
 }

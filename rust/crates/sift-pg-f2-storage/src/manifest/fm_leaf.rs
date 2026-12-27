@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -527,9 +528,9 @@ unsafe extern "C" fn ext_read_cb(
     let mut next = INVALID_BLOCK_NUMBER;
     unsafe {
         let a = &mut *arg.cast::<ExtReadArg>();
-        sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_extlist_decode_page(
-                blk, page, a.part_gen, a.n, a.out, a.pages, &mut a.got, &mut a.np, &mut next, eb,
+                blk, page, a.part_gen, a.n, a.out, a.pages, &mut a.got, &mut a.np, &mut next,
             )
         });
     }

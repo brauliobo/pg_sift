@@ -3,6 +3,7 @@
 use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_abi::pg::{
@@ -11,7 +12,7 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::bm25::SiftSegEntry;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
@@ -90,18 +91,16 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
 ) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut req = SiftF1APgReq::sub(0)
-                    .p(0, index)
-                    .p(1, r)
-                    .p(2, defs.cast())
-                    .i(3, n)
-                    .i(4, max);
-                call3(13, &mut req)?;
-                out = req.i32s[2];
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut req = SiftF1APgReq::sub(0)
+                .p(0, index)
+                .p(1, r)
+                .p(2, defs.cast())
+                .i(3, n)
+                .i(4, max);
+            call3(13, &mut req)?;
+            out = req.i32s[2];
+            Ok(())
         });
     }
     out
@@ -342,9 +341,7 @@ pub unsafe extern "C" fn sift_f1_init_rel(
     names: *mut *mut c_char,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { f1_init_rel_impl(index, r, defs, names) })
-        });
+        pg_result(ptr::null_mut(), || f1_init_rel_impl(index, r, defs, names));
     }
 }
 
@@ -360,19 +357,17 @@ pub unsafe extern "C" fn sift_f1_stored_layout(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut r = SiftF1APgReq::sub(1).p(0, index);
-                call3(7, &mut r)?;
-                if !hash.is_null() {
-                    *hash = r.u32s[0];
-                }
-                if !flags.is_null() {
-                    *flags = r.u32s[1];
-                }
-                ok = r.b[0] && (r.u32s[1] & SIFT_COL_META_FLAG) != 0;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut r = SiftF1APgReq::sub(1).p(0, index);
+            call3(7, &mut r)?;
+            if !hash.is_null() {
+                *hash = r.u32s[0];
+            }
+            if !flags.is_null() {
+                *flags = r.u32s[1];
+            }
+            ok = r.b[0] && (r.u32s[1] & SIFT_COL_META_FLAG) != 0;
+            Ok(())
         });
     }
     ok
@@ -434,11 +429,9 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                ok = f1_rekey_layout_impl(index, schema, cur_mcxt())?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            ok = f1_rekey_layout_impl(index, schema, cur_mcxt())?;
+            Ok(())
         });
     }
     ok
@@ -451,9 +444,7 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_alter_check(index: *mut c_void, _before: u64) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { relops_alter_check_rs(index) })
-        });
+        pg_result(ptr::null_mut(), || relops_alter_check_rs(index));
     }
 }
 
@@ -464,8 +455,8 @@ pub unsafe extern "C" fn sift_f1_alter_check(index: *mut c_void, _before: u64) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut c_void, index: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { relops_check_build_features_rs(heap, index) })
+        pg_result(ptr::null_mut(), || {
+            relops_check_build_features_rs(heap, index)
         });
     }
 }
@@ -478,11 +469,9 @@ pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut c_void, index: 
 pub unsafe extern "C" fn sift_col_pagg_hash(index: *mut c_void) -> u32 {
     let mut h = 0u32;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                h = relops_pagg_hash_rs(index)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            h = relops_pagg_hash_rs(index)?;
+            Ok(())
         });
     }
     h

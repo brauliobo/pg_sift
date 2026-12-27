@@ -6,6 +6,7 @@ use crate::wbuf::SiftSegEntryC;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -176,8 +177,8 @@ unsafe extern "C" fn collect_rows_rs_cb(
     let w = unsafe { &*arg.cast::<PageWalkC>() };
     let mut n = 0;
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(w.index, |eb| {
-            sift_rs_wbuf_collect_rows(w.index, w.hs, page.cast(), offs, tids, &mut n, eb)
+        pg_result(w.index, || {
+            sift_rs_wbuf_collect_rows(w.index, w.hs, page.cast(), offs, tids, &mut n)
         });
     }
     n
@@ -190,8 +191,8 @@ unsafe extern "C" fn flag_row_rs_cb(page: *mut c_void, off: usize) {
 unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32) {
     let w = unsafe { &*arg.cast::<PageWalkC>() };
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call(w.index, |eb| {
-            sift_rs_wbuf_verify_page(w.index, w.hs, w.schema, page, blk, eb)
+        pg_result(w.index, || {
+            sift_rs_wbuf_verify_page(w.index, w.hs, w.schema, page, blk)
         });
     }
 }

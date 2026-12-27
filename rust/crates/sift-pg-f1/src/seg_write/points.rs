@@ -81,14 +81,10 @@ pub(crate) unsafe fn blob_init(
     *b = unsafe { core::mem::zeroed() };
     b.cxt = cxt;
     b.mem = mem.min(SIFT_BLOB_MEM);
-    crate::guard::host_try(|eb| {
-        // SAFETY: `cxt` is valid.
-        unsafe { sift_r3_si_init(cxt, &mut b.head, eb) }
-    })?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: `cxt` is valid.
-        unsafe { sift_r3_si_init(cxt, &mut b.tail, eb) }
-    })?;
+    // SAFETY: `cxt` is valid.
+    unsafe { sift_r3_si_init(cxt, &mut b.head) }?;
+    // SAFETY: `cxt` is valid.
+    unsafe { sift_r3_si_init(cxt, &mut b.tail) }?;
     Ok(())
 }
 
@@ -586,10 +582,8 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
         // SAFETY: `c < ncols`.
         let a = unsafe { &mut *w.pt.add(c) };
         if a.want && !a.bad && a.n > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: initializes `a.tab` in `w.pcxt`.
-                unsafe { sift_r3_si_init(w.pcxt, &mut a.tab, eb) }
-            })?;
+            // SAFETY: initializes `a.tab` in `w.pcxt`.
+            unsafe { sift_r3_si_init(w.pcxt, &mut a.tab) }?;
             a.exact = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
             let use_packed = a.exact && packed_ok();
             if a.tids {

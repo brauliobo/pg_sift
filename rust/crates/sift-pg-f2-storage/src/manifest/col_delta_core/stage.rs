@@ -123,21 +123,16 @@ unsafe fn stage_book_inner(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_col_delta_stage_book`.
-///
 /// # Safety
-/// `st` and `it` must be valid; `err` valid or null.
+/// `st` and `it` must be valid.
 pub unsafe fn sift_rs_col_delta_stage_book(
     st: *mut CSiftColDeltaStage,
     it: *const CSiftStageColDelta,
     bytes: i64,
     items: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { stage_book_inner(&mut *st, &*it, bytes, items) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { stage_book_inner(&mut *st, &*it, bytes, items) }
 }
 
 #[inline]
@@ -278,10 +273,8 @@ unsafe fn stage_add_inner(
     Ok(it_ptr)
 }
 
-/// FFI entrypoint for `sift_col_delta_stage_add`.
-///
 /// # Safety
-/// All pointers must be valid; `err` valid or null.
+/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_stage_add(
     st: *mut CSiftColDeltaStage,
     part_id: u64,
@@ -289,15 +282,12 @@ pub unsafe fn sift_rs_col_delta_stage_add(
     subxid: u32,
     rec: *const u8,
     out_it: *mut *mut CSiftStageColDelta,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let p = unsafe { stage_add_inner(&mut *st, part_id, key_lo, subxid, rec)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_it = p };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let p = unsafe { stage_add_inner(&mut *st, part_id, key_lo, subxid, rec)? };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_it = p };
+    Ok(())
 }
 
 unsafe fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(), SiftError> {
@@ -339,62 +329,57 @@ pub unsafe extern "C" fn sift_rs_col_delta_stage_release(
     })
 }
 
-/// FFI entrypoint for `sift_col_delta_stage_drop_sub`.
-///
 /// # Safety
-/// `st` must be valid; `err` valid or null.
+/// `st` must be valid.
 pub unsafe fn sift_rs_col_delta_stage_drop_sub(
     st: *mut CSiftColDeltaStage,
     sub: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid stage.
-        let stage = unsafe { &mut *st };
-        if stage.sub_items <= 0 {
-            return Ok(());
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid stage.
+    let stage = unsafe { &mut *st };
+    if stage.sub_items <= 0 {
+        return Ok(());
+    }
+    let mut i = stage.n;
+    while i > 0 {
+        // SAFETY: `i - 1 < stage.n`.
+        let it = unsafe { &*stage.items.add((i - 1) as usize) };
+        if !(it.rec.is_null() || it.subxid == sub) {
+            break;
         }
-        let mut i = stage.n;
-        while i > 0 {
-            // SAFETY: `i - 1 < stage.n`.
-            let it = unsafe { &*stage.items.add((i - 1) as usize) };
-            if !(it.rec.is_null() || it.subxid == sub) {
-                break;
-            }
-            i -= 1;
+        i -= 1;
+    }
+    for k in i..stage.n {
+        // SAFETY: `k < stage.n`.
+        let it = unsafe { &*stage.items.add(k as usize) };
+        if !it.rec.is_null() {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { stage_release_inner(stage, k)? };
         }
-        for k in i..stage.n {
+    }
+    stage.n = i;
+    if !stage.tids.is_null() {
+        stage.tids_n = 0;
+        // SAFETY: `stage.tids` has `stage.tids_cap` u64 entries.
+        unsafe { ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize) };
+        for k in 0..stage.n {
             // SAFETY: `k < stage.n`.
             let it = unsafe { &*stage.items.add(k as usize) };
             if !it.rec.is_null() {
+                let mut h = SiftColDeltaEntryHdr::default();
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { stage_release_inner(stage, k)? };
-            }
-        }
-        stage.n = i;
-        if !stage.tids.is_null() {
-            stage.tids_n = 0;
-            // SAFETY: `stage.tids` has `stage.tids_cap` u64 entries.
-            unsafe { ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize) };
-            for k in 0..stage.n {
-                // SAFETY: `k < stage.n`.
-                let it = unsafe { &*stage.items.add(k as usize) };
-                if !it.rec.is_null() {
-                    let mut h = SiftColDeltaEntryHdr::default();
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        ptr::copy_nonoverlapping(
-                            it.rec,
-                            (&raw mut h).cast::<u8>(),
-                            size_of::<SiftColDeltaEntryHdr>(),
-                        );
-                        tids_add(stage, hdr_tid(&h))?;
-                    }
+                unsafe {
+                    ptr::copy_nonoverlapping(
+                        it.rec,
+                        (&raw mut h).cast::<u8>(),
+                        size_of::<SiftColDeltaEntryHdr>(),
+                    );
+                    tids_add(stage, hdr_tid(&h))?;
                 }
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_stage_promote_sub`.
@@ -540,65 +525,60 @@ pub unsafe extern "C" fn sift_rs_col_delta_stage_by_part(
     })
 }
 
-/// FFI entrypoint for `sift_col_delta_stage_compact`.
-///
 /// # Safety
-/// `st` must be valid; `err` valid or null.
+/// `st` must be valid.
 pub unsafe fn sift_rs_col_delta_stage_compact(
     st: *mut CSiftColDeltaStage,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid stage.
-        let stage = unsafe { &mut *st };
-        let records: *mut HostMemCtx = stage.records;
-        let n = stage.n;
-        stage.n = 0;
-        stage.sub_items = 0;
-        stage.tids_n = 0;
-        stage.part_bytes_n = 0;
-        if !stage.tids.is_null() {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize) };
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid stage.
+    let stage = unsafe { &mut *st };
+    let records: *mut HostMemCtx = stage.records;
+    let n = stage.n;
+    stage.n = 0;
+    stage.sub_items = 0;
+    stage.tids_n = 0;
+    stage.part_bytes_n = 0;
+    if !stage.tids.is_null() {
+        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
+        unsafe { ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize) };
+    }
+    if !stage.part_bytes_tab.is_null() {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            ptr::write_bytes(
+                stage.part_bytes_tab.cast::<CSiftCdPartBytes>(),
+                0,
+                stage.part_bytes_cap as usize,
+            );
         }
-        if !stage.part_bytes_tab.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                ptr::write_bytes(
-                    stage.part_bytes_tab.cast::<CSiftCdPartBytes>(),
-                    0,
-                    stage.part_bytes_cap as usize,
-                );
-            }
-        }
-        if stage.bytes == 0 {
-            if !records.is_null() {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_mcxt_reset(records) };
-            }
-            return Ok(());
-        }
-        stage.bytes = 0;
-        stage.records = ptr::null_mut();
-        for &it in unsafe { sift_pg_base::guard::opt_slice(stage.items, n as usize) } {
-            if !it.rec.is_null() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let d = unsafe {
-                    stage_add_inner(stage, it.part_id, it.key_lo.as_ptr(), it.subxid, it.rec)?
-                };
-                // SAFETY: `d` is valid pointer returned by `stage_add_inner`.
-                unsafe {
-                    (*d).anchor_tid = it.anchor_tid;
-                    (*d).manifest_gen = it.manifest_gen;
-                }
-            }
-        }
+    }
+    if stage.bytes == 0 {
         if !records.is_null() {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_mcxt_delete(records) };
+            unsafe { sift_r3_mcxt_reset(records) };
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    stage.bytes = 0;
+    stage.records = ptr::null_mut();
+    for &it in unsafe { sift_pg_base::guard::opt_slice(stage.items, n as usize) } {
+        if !it.rec.is_null() {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let d = unsafe {
+                stage_add_inner(stage, it.part_id, it.key_lo.as_ptr(), it.subxid, it.rec)?
+            };
+            // SAFETY: `d` is valid pointer returned by `stage_add_inner`.
+            unsafe {
+                (*d).anchor_tid = it.anchor_tid;
+                (*d).manifest_gen = it.manifest_gen;
+            }
+        }
+    }
+    if !records.is_null() {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_mcxt_delete(records) };
+    }
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_stage_free`.

@@ -4,7 +4,6 @@ use crate::f2::storage::tier::cache_api::sift_tier_cache_forget;
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
@@ -12,7 +11,6 @@ use sift_host::SiftError;
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
-use crate::ffi_guard;
 
 use crate::f2::storage::preagg::v2_wire::range_within;
 use crate::f2::storage::tier::prefetch::CTierVia;
@@ -162,7 +160,7 @@ fn verify_batch(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_remote_read_ranges`.
+/// Caller upholds the pointer contract of `sift_tier_remote_read_ranges`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
     via: *const CTierVia,
@@ -172,20 +170,90 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
     dst: *mut c_char,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(SIFT_TIER_OK) };
+    if nreqs <= 0 {
+        return Ok(());
+    }
+    // SAFETY: `via`, `r`, and `reqs[..nreqs]` are valid.
+    let (v, rem, all_reqs) =
+        unsafe { (&*via, &mut *r, slice::from_raw_parts(reqs, nreqs as usize)) };
+    let dst_u8 = dst.cast::<u8>();
+    if all_reqs.len() == 1 {
+        let q = all_reqs[0];
+        // SAFETY: `q.dst_off` lies inside caller's `dst`.
+        let rc = remote_read_impl(
+            v,
+            rem,
+            q.off,
+            u64::from(q.len),
+            unsafe { dst_u8.add(q.dst_off as usize) },
+            tier_err,
+        )?;
         // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(SIFT_TIER_OK) };
-        if nreqs <= 0 {
+        unsafe { rc_out.write(rc) };
+        return Ok(());
+    }
+    let stream_len = rem.hdr.stream_len;
+    let rem_key = rem.key;
+    let check_q_range = |off: u64, len: u32| -> bool {
+        if range_within(off, u64::from(len), stream_len) {
+            return true;
+        }
+        let ks = cstr_str(rem_key.as_ptr());
+        // SAFETY: `tier_err` and `rc_out` are valid.
+        unsafe {
+            rc_out.write(write_tier_err(
+                tier_err,
+                SIFT_TIER_E_ARG,
+                &format!("a read is outside the stream of object {ks}"),
+            ));
+        }
+        false
+    };
+    if !rem.pf.is_null() {
+        let mut all_handled = true;
+        for q in all_reqs {
+            if q.len == 0 {
+                continue;
+            }
+            if !check_q_range(q.off, q.len) {
+                return Ok(());
+            }
+            let mut handled = false;
+            let mut pst = SIFT_TIER_OK;
+            crate::guard::host_try(|eb| {
+                // SAFETY: wraps `sift_tier_pf_read` in `SIFT_HOST_TRY`.
+                unsafe {
+                    sift_r3_pf_read_try(
+                        rem.pf.cast(),
+                        q.off,
+                        u64::from(q.len),
+                        dst_u8.add(q.dst_off as usize).cast(),
+                        &mut handled,
+                        tier_err,
+                        &mut pst,
+                        eb,
+                    )
+                }
+            })?;
+            if handled && pst != SIFT_TIER_OK {
+                // SAFETY: `rc_out` is writable.
+                unsafe { rc_out.write(pst) };
+                return Ok(());
+            }
+            if !handled {
+                all_handled = false;
+                break;
+            }
+        }
+        if all_handled {
             return Ok(());
         }
-        // SAFETY: `via`, `r`, and `reqs[..nreqs]` are valid.
-        let (v, rem, all_reqs) =
-            unsafe { (&*via, &mut *r, slice::from_raw_parts(reqs, nreqs as usize)) };
-        let dst_u8 = dst.cast::<u8>();
-        if all_reqs.len() == 1 {
-            let q = all_reqs[0];
+    }
+    if rem.index_levels > 0 {
+        for q in all_reqs {
             // SAFETY: `q.dst_off` lies inside caller's `dst`.
             let rc = remote_read_impl(
                 v,
@@ -195,180 +263,107 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                 unsafe { dst_u8.add(q.dst_off as usize) },
                 tier_err,
             )?;
-            // SAFETY: `rc_out` is writable.
-            unsafe { rc_out.write(rc) };
-            return Ok(());
-        }
-        let stream_len = rem.hdr.stream_len;
-        let rem_key = rem.key;
-        let check_q_range = |off: u64, len: u32| -> bool {
-            if range_within(off, u64::from(len), stream_len) {
-                return true;
-            }
-            let ks = cstr_str(rem_key.as_ptr());
-            // SAFETY: `tier_err` and `rc_out` are valid.
-            unsafe {
-                rc_out.write(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_ARG,
-                    &format!("a read is outside the stream of object {ks}"),
-                ));
-            }
-            false
-        };
-        if !rem.pf.is_null() {
-            let mut all_handled = true;
-            for q in all_reqs {
-                if q.len == 0 {
-                    continue;
-                }
-                if !check_q_range(q.off, q.len) {
-                    return Ok(());
-                }
-                let mut handled = false;
-                let mut pst = SIFT_TIER_OK;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: wraps `sift_tier_pf_read` in `SIFT_HOST_TRY`.
-                    unsafe {
-                        sift_r3_pf_read_try(
-                            rem.pf.cast(),
-                            q.off,
-                            u64::from(q.len),
-                            dst_u8.add(q.dst_off as usize).cast(),
-                            &mut handled,
-                            tier_err,
-                            &mut pst,
-                            eb,
-                        )
-                    }
-                })?;
-                if handled && pst != SIFT_TIER_OK {
-                    // SAFETY: `rc_out` is writable.
-                    unsafe { rc_out.write(pst) };
-                    return Ok(());
-                }
-                if !handled {
-                    all_handled = false;
-                    break;
-                }
-            }
-            if all_handled {
+            if rc != SIFT_TIER_OK {
+                // SAFETY: `rc_out` is writable.
+                unsafe { rc_out.write(rc) };
                 return Ok(());
             }
         }
-        if rem.index_levels > 0 {
-            for q in all_reqs {
-                // SAFETY: `q.dst_off` lies inside caller's `dst`.
-                let rc = remote_read_impl(
-                    v,
-                    rem,
+        return Ok(());
+    }
+
+    let mut pos = 0usize;
+    while pos < all_reqs.len() {
+        let chunk = &all_reqs[pos..(pos + 64).min(all_reqs.len())];
+        let mut covers: Vec<(u32, u32)> = Vec::with_capacity(chunk.len());
+        for q in chunk {
+            if q.len == 0 {
+                continue;
+            }
+            if !check_q_range(q.off, q.len) {
+                return Ok(());
+            }
+            let mut first = 0u32;
+            // SAFETY: pure Rust helper.
+            let nr = unsafe {
+                sift_tier_ranges_cover(
+                    rem.ranges.cast(),
+                    rem.hdr.nranges,
                     q.off,
                     u64::from(q.len),
-                    unsafe { dst_u8.add(q.dst_off as usize) },
-                    tier_err,
-                )?;
-                if rc != SIFT_TIER_OK {
-                    // SAFETY: `rc_out` is writable.
-                    unsafe { rc_out.write(rc) };
-                    return Ok(());
+                    &mut first,
+                )
+            };
+            let mut end = q.off;
+            for j in first..(first + nr) {
+                // SAFETY: `j < rem.hdr.nranges`.
+                let g = unsafe { *rem.ranges.add(j as usize) };
+                if g.off > end {
+                    break;
                 }
+                end = g.off + u64::from(g.len);
             }
-            return Ok(());
+            if end < q.off + u64::from(q.len) {
+                let ks = cstr_str(rem.key.as_ptr());
+                // SAFETY: `tier_err` and `rc_out` are valid.
+                unsafe {
+                    rc_out.write(write_tier_err(
+                        tier_err,
+                        SIFT_TIER_E_CORRUPT,
+                        &format!("a read of object {ks} has bytes without a checksum"),
+                    ));
+                }
+                return Ok(());
+            }
+            covers.push((first, first + nr - 1));
         }
-
-        let mut pos = 0usize;
-        while pos < all_reqs.len() {
-            let chunk = &all_reqs[pos..(pos + 64).min(all_reqs.len())];
-            let mut covers: Vec<(u32, u32)> = Vec::with_capacity(chunk.len());
-            for q in chunk {
-                if q.len == 0 {
-                    continue;
-                }
-                if !check_q_range(q.off, q.len) {
-                    return Ok(());
-                }
-                let mut first = 0u32;
-                // SAFETY: pure Rust helper.
-                let nr = unsafe {
-                    sift_tier_ranges_cover(
-                        rem.ranges.cast(),
-                        rem.hdr.nranges,
-                        q.off,
-                        u64::from(q.len),
-                        &mut first,
-                    )
+        covers.sort_unstable_by_key(|&(f, _)| f);
+        let mut spans: Vec<(u32, u32)> = Vec::with_capacity(SIFT_TIER_FETCH_BATCH);
+        let mut next = 0u32;
+        let mut bytes = 0u64;
+        for &(cf, cl) in &covers {
+            for j in next.max(cf)..=cl {
+                // SAFETY: `j < rem.hdr.nranges`.
+                let g = unsafe { *rem.ranges.add(j as usize) };
+                let contiguous = !spans.is_empty() && next == j && {
+                    // SAFETY: `j >= 1` when `!spans.is_empty() && next == j`.
+                    let prev = unsafe { *rem.ranges.add((j - 1) as usize) };
+                    prev.off + u64::from(prev.len) == g.off
                 };
-                let mut end = q.off;
-                for j in first..(first + nr) {
-                    // SAFETY: `j < rem.hdr.nranges`.
-                    let g = unsafe { *rem.ranges.add(j as usize) };
-                    if g.off > end {
-                        break;
+                let mut join = contiguous;
+                if bytes + u64::from(g.len) > u64::from(SIFT_TIER_MAX_RUN_BYTES)
+                    || (!join && spans.len() == SIFT_TIER_FETCH_BATCH)
+                {
+                    let rc = verify_batch(v, rem, chunk, dst_u8, &spans, tier_err)?;
+                    if rc != SIFT_TIER_OK {
+                        // SAFETY: `rc_out` is writable.
+                        unsafe { rc_out.write(rc) };
+                        return Ok(());
                     }
-                    end = g.off + u64::from(g.len);
+                    spans.clear();
+                    bytes = 0;
+                    join = false;
                 }
-                if end < q.off + u64::from(q.len) {
-                    let ks = cstr_str(rem.key.as_ptr());
-                    // SAFETY: `tier_err` and `rc_out` are valid.
-                    unsafe {
-                        rc_out.write(write_tier_err(
-                            tier_err,
-                            SIFT_TIER_E_CORRUPT,
-                            &format!("a read of object {ks} has bytes without a checksum"),
-                        ));
+                if join {
+                    if let Some(last) = spans.last_mut() {
+                        last.1 = j;
                     }
-                    return Ok(());
+                } else {
+                    spans.push((j, j));
                 }
-                covers.push((first, first + nr - 1));
+                bytes += u64::from(g.len);
+                next = j + 1;
             }
-            covers.sort_unstable_by_key(|&(f, _)| f);
-            let mut spans: Vec<(u32, u32)> = Vec::with_capacity(SIFT_TIER_FETCH_BATCH);
-            let mut next = 0u32;
-            let mut bytes = 0u64;
-            for &(cf, cl) in &covers {
-                for j in next.max(cf)..=cl {
-                    // SAFETY: `j < rem.hdr.nranges`.
-                    let g = unsafe { *rem.ranges.add(j as usize) };
-                    let contiguous = !spans.is_empty() && next == j && {
-                        // SAFETY: `j >= 1` when `!spans.is_empty() && next == j`.
-                        let prev = unsafe { *rem.ranges.add((j - 1) as usize) };
-                        prev.off + u64::from(prev.len) == g.off
-                    };
-                    let mut join = contiguous;
-                    if bytes + u64::from(g.len) > u64::from(SIFT_TIER_MAX_RUN_BYTES)
-                        || (!join && spans.len() == SIFT_TIER_FETCH_BATCH)
-                    {
-                        let rc = verify_batch(v, rem, chunk, dst_u8, &spans, tier_err)?;
-                        if rc != SIFT_TIER_OK {
-                            // SAFETY: `rc_out` is writable.
-                            unsafe { rc_out.write(rc) };
-                            return Ok(());
-                        }
-                        spans.clear();
-                        bytes = 0;
-                        join = false;
-                    }
-                    if join {
-                        if let Some(last) = spans.last_mut() {
-                            last.1 = j;
-                        }
-                    } else {
-                        spans.push((j, j));
-                    }
-                    bytes += u64::from(g.len);
-                    next = j + 1;
-                }
-            }
-            if !spans.is_empty() {
-                let rc = verify_batch(v, rem, chunk, dst_u8, &spans, tier_err)?;
-                if rc != SIFT_TIER_OK {
-                    // SAFETY: `rc_out` is writable.
-                    unsafe { rc_out.write(rc) };
-                    return Ok(());
-                }
-            }
-            pos += chunk.len();
         }
-        Ok(())
-    })
+        if !spans.is_empty() {
+            let rc = verify_batch(v, rem, chunk, dst_u8, &spans, tier_err)?;
+            if rc != SIFT_TIER_OK {
+                // SAFETY: `rc_out` is writable.
+                unsafe { rc_out.write(rc) };
+                return Ok(());
+            }
+        }
+        pos += chunk.len();
+    }
+    Ok(())
 }

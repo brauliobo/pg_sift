@@ -155,168 +155,156 @@ pub unsafe fn sift_dir_memo_drop(index: *mut c_void) {
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_dir_read_memo`.
+/// Caller upholds the pointer contract of `sift_dir_read_memo`.
 pub(crate) unsafe fn sift_rs_f1_dir_read_memo(
     index: *mut c_void,
     snap_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut oid = 0u32;
-        let mut file = 0u32;
-        // SAFETY: reads relation OID and relNumber.
-        unsafe { sift_f1c_rel_oid_file(index, &mut oid, &mut file) };
-        let candidate_ver = DIR_MEMO.with(|cell| {
-            let c = cell.borrow();
-            c.slots
-                .iter()
-                .flatten()
-                .find(|s| s.index_oid == oid && s.rel_file == file)
-                .map(|s| s.version)
-        });
-        if let Some(ver) = candidate_ver {
-            // SAFETY: checks quarantine state under SIFT_HOST_TRY.
-            let known_out = host_out(false, |output, err| unsafe {
-                sift_f1c_index_known_out_try(index, output, err)
-            })?;
-            if !known_out {
-                // SAFETY: pins block 1 and peeks version under SIFT_HOST_TRY.
-                let cur_ver = host_out(0u32, |output, err| unsafe {
-                    sift_f1c_dir_version_pin_peek_try(index, output, err)
-                })?;
-                if cur_ver == ver {
-                    let tick = sift_cache_tick();
-                    let bytes = DIR_MEMO.with(|cell| {
-                        let mut c = cell.borrow_mut();
-                        for slot in &mut c.slots {
-                            if let Some(s) = slot
-                                && s.index_oid == oid
-                                && s.rel_file == file
-                            {
-                                s.used = tick;
-                                return Some(s.bytes.clone());
-                            }
-                        }
-                        None
-                    });
-                    if let Some(b) = bytes {
-                        // SAFETY: copies cached snapshot bytes into CurrentMemoryContext.
-                        host_try(|eb| unsafe {
-                            sift_f1c_dir_snap_copy_bytes_try(b.as_ptr(), b.len(), snap_out, eb)
-                        })?;
-                        return Ok(());
-                    }
-                }
-            }
-        }
-        let mut snap: *mut c_void = ptr::null_mut();
-        let mut nbytes: usize = 0;
-        let mut ver: u32 = 0;
-        // SAFETY: reads full directory snapshot under SIFT_HOST_TRY.
-        let cacheable = host_out(false, |output, err| unsafe {
-            sift_f1c_dir_read_raw_try(
-                index,
-                true,
-                ptr::null(),
-                &mut snap,
-                &mut nbytes,
-                &mut ver,
-                output,
-                err,
-            )
+) -> Result<(), SiftError> {
+    let mut oid = 0u32;
+    let mut file = 0u32;
+    // SAFETY: reads relation OID and relNumber.
+    unsafe { sift_f1c_rel_oid_file(index, &mut oid, &mut file) };
+    let candidate_ver = DIR_MEMO.with(|cell| {
+        let c = cell.borrow();
+        c.slots
+            .iter()
+            .flatten()
+            .find(|s| s.index_oid == oid && s.rel_file == file)
+            .map(|s| s.version)
+    });
+    if let Some(ver) = candidate_ver {
+        // SAFETY: checks quarantine state under SIFT_HOST_TRY.
+        let known_out = host_out(false, |output, err| unsafe {
+            sift_f1c_index_known_out_try(index, output, err)
         })?;
-        if cacheable && nbytes > 0 {
-            // SAFETY: checks backend cache room.
-            if sift_cache_room(nbytes) {
-                // SAFETY: `snap` is valid for `nbytes` bytes.
-                let raw = unsafe { slice::from_raw_parts(snap.cast::<u8>(), nbytes) }.to_vec();
+        if !known_out {
+            // SAFETY: pins block 1 and peeks version under SIFT_HOST_TRY.
+            let cur_ver = host_out(0u32, |output, err| unsafe {
+                sift_f1c_dir_version_pin_peek_try(index, output, err)
+            })?;
+            if cur_ver == ver {
                 let tick = sift_cache_tick();
-                let need_reg = DIR_MEMO.with(|cell| {
+                let bytes = DIR_MEMO.with(|cell| {
                     let mut c = cell.borrow_mut();
-                    let first = !c.registered;
-                    c.registered = true;
-                    let target = c
-                        .slots
-                        .iter()
-                        .position(|s| {
-                            s.as_ref()
-                                .is_some_and(|e| e.index_oid == oid && e.rel_file == file)
-                        })
-                        .or_else(|| c.slots.iter().position(Option::is_none))
-                        .unwrap_or_else(|| {
-                            c.slots
-                                .iter()
-                                .enumerate()
-                                .min_by_key(|(_, s)| s.as_ref().map_or(u64::MAX, |e| e.used))
-                                .map_or(0, |(i, _)| i)
-                        });
-                    c.slots[target] = Some(DirMemoSlot {
-                        index_oid: oid,
-                        rel_file: file,
-                        used: tick,
-                        version: ver,
-                        bytes: raw,
-                    });
-                    first
+                    for slot in &mut c.slots {
+                        if let Some(s) = slot
+                            && s.index_oid == oid
+                            && s.rel_file == file
+                        {
+                            s.used = tick;
+                            return Some(s.bytes.clone());
+                        }
+                    }
+                    None
                 });
-                if need_reg {
-                    sift_f1c_dir_memo_cache_register();
+                if let Some(b) = bytes {
+                    // SAFETY: copies cached snapshot bytes into CurrentMemoryContext.
+                    host_try(|eb| unsafe {
+                        sift_f1c_dir_snap_copy_bytes_try(b.as_ptr(), b.len(), snap_out, eb)
+                    })?;
+                    return Ok(());
                 }
             }
         }
-        // SAFETY: `snap_out` is writable.
-        unsafe { *snap_out = snap };
-        Ok(())
-    })
+    }
+    let mut snap: *mut c_void = ptr::null_mut();
+    let mut nbytes: usize = 0;
+    let mut ver: u32 = 0;
+    // SAFETY: reads full directory snapshot under SIFT_HOST_TRY.
+    let cacheable = host_out(false, |output, err| unsafe {
+        sift_f1c_dir_read_raw_try(
+            index,
+            true,
+            ptr::null(),
+            &mut snap,
+            &mut nbytes,
+            &mut ver,
+            output,
+            err,
+        )
+    })?;
+    if cacheable && nbytes > 0 {
+        // SAFETY: checks backend cache room.
+        if sift_cache_room(nbytes) {
+            // SAFETY: `snap` is valid for `nbytes` bytes.
+            let raw = unsafe { slice::from_raw_parts(snap.cast::<u8>(), nbytes) }.to_vec();
+            let tick = sift_cache_tick();
+            let need_reg = DIR_MEMO.with(|cell| {
+                let mut c = cell.borrow_mut();
+                let first = !c.registered;
+                c.registered = true;
+                let target = c
+                    .slots
+                    .iter()
+                    .position(|s| {
+                        s.as_ref()
+                            .is_some_and(|e| e.index_oid == oid && e.rel_file == file)
+                    })
+                    .or_else(|| c.slots.iter().position(Option::is_none))
+                    .unwrap_or_else(|| {
+                        c.slots
+                            .iter()
+                            .enumerate()
+                            .min_by_key(|(_, s)| s.as_ref().map_or(u64::MAX, |e| e.used))
+                            .map_or(0, |(i, _)| i)
+                    });
+                c.slots[target] = Some(DirMemoSlot {
+                    index_oid: oid,
+                    rel_file: file,
+                    used: tick,
+                    version: ver,
+                    bytes: raw,
+                });
+                first
+            });
+            if need_reg {
+                sift_f1c_dir_memo_cache_register();
+            }
+        }
+    }
+    // SAFETY: `snap_out` is writable.
+    unsafe { *snap_out = snap };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_dir_corpus_stats`.
+/// Caller upholds the pointer contract of `sift_dir_corpus_stats`.
 pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
     index: *mut c_void,
     ndocs_out: *mut u64,
     sum_dl_out: *mut u64,
     seg_bytes_out: *mut u64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut snap: *mut c_void = ptr::null_mut();
-        // SAFETY: calls `sift_rs_f1_dir_read_memo` with the same `err` buffer.
-        let st = unsafe { sift_rs_f1_dir_read_memo(index, &mut snap, err) };
-        if st != SiftStatus::Ok {
-            // SAFETY: `err` is valid when passed from `SIFT_RS_CALL`.
-            let eb_ref = unsafe { &*err };
-            return Err(err_from_buf(st, eb_ref));
-        }
-        if snap.is_null() {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        let mut ndocs = 0u64;
-        let mut sum_dl = 0u64;
-        let mut nsegs = 0i32;
-        let mut segs_ptr: *const CSiftSegEntry = ptr::null();
-        // SAFETY: reads snapshot header and segment slice.
-        unsafe { sift_f1c_dir_snap_info(snap, &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr) };
-        if ndocs == 0 || sum_dl == 0 {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        // SAFETY: `segs_ptr` holds `nsegs` entries.
-        let segs = unsafe { opt_slice(segs_ptr, nsegs.max(0) as usize) };
-        let bytes: u64 = segs.iter().map(|s| s.bytes).sum();
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *ndocs_out = ndocs;
-            *sum_dl_out = sum_dl;
-            *seg_bytes_out = bytes;
-            *ok_out = true;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut snap: *mut c_void = ptr::null_mut();
+    unsafe { sift_rs_f1_dir_read_memo(index, &mut snap) }?;
+    if snap.is_null() {
+        // SAFETY: `ok_out` is writable.
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    let mut ndocs = 0u64;
+    let mut sum_dl = 0u64;
+    let mut nsegs = 0i32;
+    let mut segs_ptr: *const CSiftSegEntry = ptr::null();
+    // SAFETY: reads snapshot header and segment slice.
+    unsafe { sift_f1c_dir_snap_info(snap, &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr) };
+    if ndocs == 0 || sum_dl == 0 {
+        // SAFETY: `ok_out` is writable.
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    // SAFETY: `segs_ptr` holds `nsegs` entries.
+    let segs = unsafe { opt_slice(segs_ptr, nsegs.max(0) as usize) };
+    let bytes: u64 = segs.iter().map(|s| s.bytes).sum();
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *ndocs_out = ndocs;
+        *sum_dl_out = sum_dl;
+        *seg_bytes_out = bytes;
+        *ok_out = true;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -589,53 +577,42 @@ pub(crate) unsafe fn sift_rs_f1_dir_reload(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_meta_peek`.
+/// Caller upholds the pointer contract of `sift_store_meta_peek`.
 pub(crate) unsafe fn sift_rs_f1_store_meta_peek(
     index: *mut c_void,
     hash_out: *mut u32,
     flags_out: *mut u32,
     written_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: peeks metapage hash/flags under SIFT_HOST_TRY.
-        host_try(|eb| unsafe {
-            sift_f1c_meta_peek_try(index, hash_out, flags_out, written_out, eb)
-        })
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: peeks metapage hash/flags under SIFT_HOST_TRY.
+    host_try(|eb| unsafe { sift_f1c_meta_peek_try(index, hash_out, flags_out, written_out, eb) })
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_meta_upgrade_bm25_f21`.
+/// Caller upholds the pointer contract of `sift_store_meta_upgrade_bm25_f21`.
 pub(crate) unsafe fn sift_rs_f1_store_meta_upgrade_bm25_f21(
     index: *mut c_void,
     changed_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: updates metapage flags and format_minor under SIFT_HOST_TRY.
-        host_try(|eb| unsafe {
-            sift_f1c_meta_upgrade_bm25_f21_try(
-                index,
-                SIFT_META_BM25_64BIT,
-                SIFT_FORMAT_MINOR_BM25_F21,
-                changed_out,
-                eb,
-            )
-        })
+) -> Result<(), SiftError> {
+    // SAFETY: updates metapage flags and format_minor under SIFT_HOST_TRY.
+    host_try(|eb| unsafe {
+        sift_f1c_meta_upgrade_bm25_f21_try(
+            index,
+            SIFT_META_BM25_64BIT,
+            SIFT_FORMAT_MINOR_BM25_F21,
+            changed_out,
+            eb,
+        )
     })
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_rekey_layout`.
+/// Caller upholds the pointer contract of `sift_store_rekey_layout`.
 pub(crate) unsafe fn sift_rs_f1_store_rekey_layout(
     index: *mut c_void,
     hash: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        host_try(|eb| sift_f1c_rekey_layout_try(index, hash, eb))
-    })
+) -> Result<(), SiftError> {
+    host_try(|eb| sift_f1c_rekey_layout_try(index, hash, eb))
 }
 
 /// # Safety

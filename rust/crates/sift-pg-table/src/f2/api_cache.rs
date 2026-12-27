@@ -4,6 +4,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_shm::RelFileLocator;
 
@@ -159,8 +160,8 @@ pub unsafe extern "C" fn sift_f2_gcache_get(
 ) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, ptr::null_mut(), |out, eb| {
-            crate::f2::gcache::sift_rs_f2_gcache_get(rel, store, pin, g, out, eb)
+        pg_result_out(rel, ptr::null_mut(), |out| {
+            crate::f2::gcache::sift_rs_f2_gcache_get(rel, store, pin, g, out)
         })
     }
 }

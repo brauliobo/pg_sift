@@ -25,7 +25,6 @@ use crate::cd::dir_cov_pg::{
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
 use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
-use crate::ffi_guard;
 use crate::host_helpers::{host_alloc, host_free};
 
 use crate::cd::bridge::CSiftColDeltaAnchor;
@@ -348,7 +347,7 @@ impl WatchReadHost for PgWatchReadHost {
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_watch_read_run(
+pub unsafe fn sift_rs_watch_read_run(
     manifest_blk: u32,
     manifest_gen: u64,
     tail_blk: u32,
@@ -363,110 +362,107 @@ pub unsafe extern "C" fn sift_rs_watch_read_run(
     visit_arg: *mut c_void,
     r: *mut CSiftColDeltaWatchRead,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `anchor`, `w`, `r`, `ok_out` are valid; `entries` and `prune` may be null.
-        let (anc, watch_ref, read_out, prune_part_gen, cached_opt) = unsafe {
-            let a = *anchor;
-            let wr = *w;
-            *r = CSiftColDeltaWatchRead {
-                manifest_blk,
-                manifest_gen,
-                tail_blk,
-                delta_head_blkno: a.delta_head_blkno,
-                last: ptr::null_mut(),
-                last_blk: 0,
-                skipped_bloom: 0,
-            };
-            let pr_gen = prune.as_ref().map_or(0, |p| p.part_gen);
-            let cached = if !entries.is_null() {
-                let slice = opt_slice(entries, a.npages as usize);
-                Some(
-                    slice
-                        .iter()
-                        .map(|e| WatchDirEntry {
-                            blkno: e.blkno,
-                            part_gen: e.part_gen,
-                            attnum_bloom: e.attnum_bloom,
-                            wanted: sift_cddir_entry_wanted(e, prune),
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            } else {
-                None
-            };
-            (a, wr, &mut *r, pr_gen, cached)
-        };
-        let walk_anc = to_walk_anchor(&anc);
-        let snap = WatchSnapshot {
-            manifest_blk: watch_ref.manifest_blk,
-            manifest_gen: watch_ref.manifest_gen,
-            tail_blk: watch_ref.tail_blk,
-            delta_head_blkno: watch_ref.delta_head_blkno,
-            npages: watch_ref.npages,
-            blk: watch_ref.blk,
-            head: to_raw_head(&watch_ref.head),
-        };
-        if !walk_anc.is_sane()
-            || !walk_anc.has_chain()
-            || i32::from(walk_anc.npages) < snap.npages
-            || (snap.npages > 0 && snap.tail_blk != tail_blk)
-        {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        // SAFETY: allocates 8192-byte page buffer in `CurrentMemoryContext` for `r->last`.
-        let last_buf =
-            unsafe { host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false) }.cast::<c_char>();
-        if last_buf.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory allocating watch read page buffer".to_owned(),
-                hint: String::new(),
-            });
-        }
-        read_out.last = last_buf;
-        let mut host = PgWatchReadHost {
-            anchor,
-            reader,
-            prune,
-            read_page_try,
-            visit_try,
-            visit_fn,
-            visit_arg,
-            last_buf,
-        };
-        let res = run_watch_read(
-            &mut host,
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `anchor`, `w`, `r`, `ok_out` are valid; `entries` and `prune` may be null.
+    let (anc, watch_ref, read_out, prune_part_gen, cached_opt) = unsafe {
+        let a = *anchor;
+        let wr = *w;
+        *r = CSiftColDeltaWatchRead {
             manifest_blk,
             manifest_gen,
             tail_blk,
-            walk_anc,
-            &snap,
-            !prune.is_null(),
-            prune_part_gen,
-            cached_opt.as_deref(),
-        );
-        match res {
-            Ok(outcome) => {
-                read_out.last_blk = outcome.last_blk;
-                read_out.skipped_bloom = outcome.skipped_bloom;
-                if !outcome.ok {
-                    // SAFETY: releases `r->last` and clears `r`.
-                    unsafe { sift_col_delta_watch_release(r) };
-                }
-                // SAFETY: `ok_out` is writable.
-                unsafe { *ok_out = outcome.ok };
-                Ok(())
-            }
-            Err(e) => {
-                // SAFETY: releases `r->last` on error before propagating.
+            delta_head_blkno: a.delta_head_blkno,
+            last: ptr::null_mut(),
+            last_blk: 0,
+            skipped_bloom: 0,
+        };
+        let pr_gen = prune.as_ref().map_or(0, |p| p.part_gen);
+        let cached = if !entries.is_null() {
+            let slice = opt_slice(entries, a.npages as usize);
+            Some(
+                slice
+                    .iter()
+                    .map(|e| WatchDirEntry {
+                        blkno: e.blkno,
+                        part_gen: e.part_gen,
+                        attnum_bloom: e.attnum_bloom,
+                        wanted: sift_cddir_entry_wanted(e, prune),
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            None
+        };
+        (a, wr, &mut *r, pr_gen, cached)
+    };
+    let walk_anc = to_walk_anchor(&anc);
+    let snap = WatchSnapshot {
+        manifest_blk: watch_ref.manifest_blk,
+        manifest_gen: watch_ref.manifest_gen,
+        tail_blk: watch_ref.tail_blk,
+        delta_head_blkno: watch_ref.delta_head_blkno,
+        npages: watch_ref.npages,
+        blk: watch_ref.blk,
+        head: to_raw_head(&watch_ref.head),
+    };
+    if !walk_anc.is_sane()
+        || !walk_anc.has_chain()
+        || i32::from(walk_anc.npages) < snap.npages
+        || (snap.npages > 0 && snap.tail_blk != tail_blk)
+    {
+        // SAFETY: `ok_out` is writable.
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    // SAFETY: allocates 8192-byte page buffer in `CurrentMemoryContext` for `r->last`.
+    let last_buf =
+        unsafe { host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false) }.cast::<c_char>();
+    if last_buf.is_null() {
+        return Err(SiftError::Oom {
+            msg: "out of memory allocating watch read page buffer".to_owned(),
+            hint: String::new(),
+        });
+    }
+    read_out.last = last_buf;
+    let mut host = PgWatchReadHost {
+        anchor,
+        reader,
+        prune,
+        read_page_try,
+        visit_try,
+        visit_fn,
+        visit_arg,
+        last_buf,
+    };
+    let res = run_watch_read(
+        &mut host,
+        manifest_blk,
+        manifest_gen,
+        tail_blk,
+        walk_anc,
+        &snap,
+        !prune.is_null(),
+        prune_part_gen,
+        cached_opt.as_deref(),
+    );
+    match res {
+        Ok(outcome) => {
+            read_out.last_blk = outcome.last_blk;
+            read_out.skipped_bloom = outcome.skipped_bloom;
+            if !outcome.ok {
+                // SAFETY: releases `r->last` and clears `r`.
                 unsafe { sift_col_delta_watch_release(r) };
-                Err(e)
             }
+            // SAFETY: `ok_out` is writable.
+            unsafe { *ok_out = outcome.ok };
+            Ok(())
         }
-    })
+        Err(e) => {
+            // SAFETY: releases `r->last` on error before propagating.
+            unsafe { sift_col_delta_watch_release(r) };
+            Err(e)
+        }
+    }
 }
 
 /// Safe `SIFT_HOST_TRY`-wrapped callbacks for `sift_rs_walk_reverse_run`.
@@ -597,8 +593,8 @@ impl WalkReverseHost for PgWalkReverseHost {
 /// Executes the full `sift_col_delta_walk_reverse` state machine in `#![forbid(unsafe_code)]` Rust.
 ///
 /// # Safety
-/// `anchor`, `reader`, `why_out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_walk_reverse_run(
+/// `anchor`, `reader`, `why_out` must be valid pointers.
+pub unsafe fn sift_rs_walk_reverse_run(
     anchor: *const CSiftColDeltaAnchor,
     reader: *const CSiftColDeltaPageReader,
     read_try: WalkReadTryFn,
@@ -606,26 +602,23 @@ pub unsafe extern "C" fn sift_rs_walk_reverse_run(
     visit_fn: *mut c_void,
     visit_arg: *mut c_void,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `anchor` and `why_out` are valid.
-        let anc = unsafe {
-            *why_out = ptr::null();
-            to_walk_anchor(&*anchor)
-        };
-        let mut host = PgWalkReverseHost {
-            reader,
-            read_try,
-            visit_try,
-            visit_fn,
-            visit_arg,
-        };
-        let why = run_walk_reverse(&mut host, anc)?;
-        if let Some(msg) = why {
-            // SAFETY: `why_out` is writable and `msg` is a static C string.
-            unsafe { *why_out = msg.as_ptr() };
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `anchor` and `why_out` are valid.
+    let anc = unsafe {
+        *why_out = ptr::null();
+        to_walk_anchor(&*anchor)
+    };
+    let mut host = PgWalkReverseHost {
+        reader,
+        read_try,
+        visit_try,
+        visit_fn,
+        visit_arg,
+    };
+    let why = run_walk_reverse(&mut host, anc)?;
+    if let Some(msg) = why {
+        // SAFETY: `why_out` is writable and `msg` is a static C string.
+        unsafe { *why_out = msg.as_ptr() };
+    }
+    Ok(())
 }

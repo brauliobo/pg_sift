@@ -4,7 +4,6 @@
 use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::keycols::{
@@ -197,56 +196,51 @@ pub(crate) unsafe fn auto_array_specs_impl(
 
 /* ---------- FFI entrypoints ---------- */
 
-/// FFI entrypoint for `sift_col_auto_cube`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_cube(
     heap: *mut c_void,
     index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let opt = unsafe {
-            get_opt_string(crate::col::am::connection_api::sift_col_options_preagg(
-                index,
-            ))
-        }
-        .unwrap_or_default();
-        if !opt.eq_ignore_ascii_case("auto") {
-            return Ok(());
-        }
-        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cube_cands`.
-        let Some(mut cands) = (unsafe { cube_cands(index, rel.schema) }) else {
-            return Ok(());
-        };
-        // SAFETY: reads `cube_dims` limit (default `SIFT_PAGG_MAX_DIMS` = 16).
-        let max_dims =
-            unsafe { crate::c_host::sift_host_limit_get(c"cube_dims".as_ptr(), 16) as c_int };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cpagg_cal_count`.
-        let slots = max_dims - unsafe { sift_cpagg_cal_count(rel.schema) };
-        if (cands.len() as c_int) <= slots || slots <= 0 {
-            return Ok(());
-        }
-        // SAFETY: samples cube candidates on `heap`.
-        if unsafe { sample_cube_cands(heap, &mut cands)? } == 0 {
-            return Ok(());
-        }
-        cands.sort_unstable_by(|a, b| b.fit.cmp(&a.fit).then_with(|| a.rank.cmp(&b.rank)));
-        let mut list = String::new();
-        for c in cands.iter().take(max_dims as usize) {
-            // SAFETY: `rel.schema` is valid and non-null per caller contract.
-            let d = unsafe { &*(*rel.schema).cols.add(c.leaf as usize) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-            append_name(&mut list, unsafe {
-                cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-            });
-        }
-        let v = format!("auto: {list}");
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-        unsafe { set_opt(index, c"preagg", Some(&v)) }
-    })
+) -> Result<(), SiftError> {
+    let opt = unsafe {
+        get_opt_string(crate::col::am::connection_api::sift_col_options_preagg(
+            index,
+        ))
+    }
+    .unwrap_or_default();
+    if !opt.eq_ignore_ascii_case("auto") {
+        return Ok(());
+    }
+    let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cube_cands`.
+    let Some(mut cands) = (unsafe { cube_cands(index, rel.schema) }) else {
+        return Ok(());
+    };
+    // SAFETY: reads `cube_dims` limit (default `SIFT_PAGG_MAX_DIMS` = 16).
+    let max_dims =
+        unsafe { crate::c_host::sift_host_limit_get(c"cube_dims".as_ptr(), 16) as c_int };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cpagg_cal_count`.
+    let slots = max_dims - unsafe { sift_cpagg_cal_count(rel.schema) };
+    if (cands.len() as c_int) <= slots || slots <= 0 {
+        return Ok(());
+    }
+    // SAFETY: samples cube candidates on `heap`.
+    if unsafe { sample_cube_cands(heap, &mut cands)? } == 0 {
+        return Ok(());
+    }
+    cands.sort_unstable_by(|a, b| b.fit.cmp(&a.fit).then_with(|| a.rank.cmp(&b.rank)));
+    let mut list = String::new();
+    for c in cands.iter().take(max_dims as usize) {
+        // SAFETY: `rel.schema` is valid and non-null per caller contract.
+        let d = unsafe { &*(*rel.schema).cols.add(c.leaf as usize) };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
+        append_name(&mut list, unsafe {
+            cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+        });
+    }
+    let v = format!("auto: {list}");
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
+    unsafe { set_opt(index, c"preagg", Some(&v)) }
 }
 
 unsafe fn sample_cube_cands(
@@ -259,138 +253,128 @@ unsafe fn sample_cube_cands(
     })
 }
 
-/// FFI entrypoint for `sift_col_auto_arrlen`.
-///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_col_auto_arrlen(index: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: reads keycols option flags from `index`.
-        if unsafe { super::kc_opt_flags(index) }.arrlen != SIFT_COL_ARRLEN_AUTO {
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_arrlen_has_array`.
-        let has = host_out(false, |output, err| unsafe {
-            sift_r3_kc_arrlen_has_array(index, output, err)
-        })?;
-        if has {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-            unsafe { set_opt(index, c"array_lengths", Some("on"))? };
-        }
-        Ok(())
-    })
+pub unsafe fn sift_rs_col_auto_arrlen(index: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: reads keycols option flags from `index`.
+    if unsafe { super::kc_opt_flags(index) }.arrlen != SIFT_COL_ARRLEN_AUTO {
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_arrlen_has_array`.
+    let has = host_out(false, |output, err| unsafe {
+        sift_r3_kc_arrlen_has_array(index, output, err)
+    })?;
+    if has {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
+        unsafe { set_opt(index, c"array_lengths", Some("on"))? };
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_col_auto_rows`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_rows(
     heap: *mut c_void,
     index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let opt = unsafe {
-            get_opt_string(crate::col::am::tramps::sift_col_options_rollup_columns(
-                index,
-            ))
-        }
-        .unwrap_or_default();
-        // SAFETY: reads keycols option flags from `index`.
-        let has_scope = unsafe { super::kc_opt_flags(index) }.has_scope;
-        if (!opt.is_empty() && !opt.eq_ignore_ascii_case("auto")) || (opt.is_empty() && has_scope) {
-            return Ok(());
-        }
-        let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cube_cands`.
-        let Some(mut cands) = (unsafe { cube_cands(index, rel.schema) }) else {
-            return Ok(());
-        };
-        if cands.len() < 2 {
-            return Ok(());
-        }
-        // SAFETY: samples cube candidates on `heap`.
-        let nst = unsafe { sample_cube_cands(heap, &mut cands)? };
-        if nst == 0 {
-            return Ok(());
-        }
-        cands.sort_unstable_by(|a, b| a.groups.cmp(&b.groups).then_with(|| a.rank.cmp(&b.rank)));
-        let top: Vec<CubeCandC> = cands
-            .into_iter()
-            .filter(|c| c.fit * 100 >= (nst as u32) * ROWS_AGREE_PCT)
-            .take(SIFT_PAGG_MAX_RDIMS)
-            .collect();
-        let m = top.len();
-        if m < 2 {
-            return Ok(());
-        }
-        let mut pr = [RowsPairC::default(); SIFT_PAGG_MAX_RDIMS * SIFT_PAGG_MAX_RDIMS];
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rows_sample`.
-            unsafe {
-                sift_r3_kc_rows_sample(heap, top.as_ptr(), m as c_int, nst, pr.as_mut_ptr(), eb)
+) -> Result<(), SiftError> {
+    let opt = unsafe {
+        get_opt_string(crate::col::am::tramps::sift_col_options_rollup_columns(
+            index,
+        ))
+    }
+    .unwrap_or_default();
+    // SAFETY: reads keycols option flags from `index`.
+    let has_scope = unsafe { super::kc_opt_flags(index) }.has_scope;
+    if (!opt.is_empty() && !opt.eq_ignore_ascii_case("auto")) || (opt.is_empty() && has_scope) {
+        return Ok(());
+    }
+    let rel = unsafe { crate::leaf::pg::keycols_info(index) }?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cube_cands`.
+    let Some(mut cands) = (unsafe { cube_cands(index, rel.schema) }) else {
+        return Ok(());
+    };
+    if cands.len() < 2 {
+        return Ok(());
+    }
+    // SAFETY: samples cube candidates on `heap`.
+    let nst = unsafe { sample_cube_cands(heap, &mut cands)? };
+    if nst == 0 {
+        return Ok(());
+    }
+    cands.sort_unstable_by(|a, b| a.groups.cmp(&b.groups).then_with(|| a.rank.cmp(&b.rank)));
+    let top: Vec<CubeCandC> = cands
+        .into_iter()
+        .filter(|c| c.fit * 100 >= (nst as u32) * ROWS_AGREE_PCT)
+        .take(SIFT_PAGG_MAX_RDIMS)
+        .collect();
+    let m = top.len();
+    if m < 2 {
+        return Ok(());
+    }
+    let mut pr = [RowsPairC::default(); SIFT_PAGG_MAX_RDIMS * SIFT_PAGG_MAX_RDIMS];
+    crate::guard::host_try(|eb| {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_rows_sample`.
+        unsafe { sift_r3_kc_rows_sample(heap, top.as_ptr(), m as c_int, nst, pr.as_mut_ptr(), eb) }
+    })?;
+    let mut best: Option<(usize, usize)> = None;
+    for x in 0..m {
+        for y in (x + 1)..m {
+            let p = pr[x * m + y];
+            if p.ok * 100 < (nst as u32) * ROWS_AGREE_PCT {
+                continue;
             }
-        })?;
-        let mut best: Option<(usize, usize)> = None;
-        for x in 0..m {
-            for y in (x + 1)..m {
-                let p = pr[x * m + y];
-                if p.ok * 100 < (nst as u32) * ROWS_AGREE_PCT {
-                    continue;
+            let better = match best {
+                None => true,
+                Some((bx, by)) => {
+                    let bp = pr[bx * m + by];
+                    p.cells < bp.cells
+                        || (p.cells == bp.cells
+                            && top[x].rank + top[y].rank < top[bx].rank + top[by].rank)
                 }
-                let better = match best {
-                    None => true,
-                    Some((bx, by)) => {
-                        let bp = pr[bx * m + by];
-                        p.cells < bp.cells
-                            || (p.cells == bp.cells
-                                && top[x].rank + top[y].rank < top[bx].rank + top[by].rank)
-                    }
-                };
-                if better {
-                    best = Some((x, y));
-                }
+            };
+            if better {
+                best = Some((x, y));
             }
         }
-        let Some((bx, by)) = best else {
-            return Ok(());
-        };
-        let (first, second) = if top[bx].rank < top[by].rank {
-            (top[bx].leaf, top[by].leaf)
-        } else {
-            (top[by].leaf, top[bx].leaf)
-        };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-        let n1 = unsafe {
-            let d = &*(*rel.schema).cols.add(first as usize);
-            cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-        };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-        let n2 = unsafe {
-            let d = &*(*rel.schema).cols.add(second as usize);
-            cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
-        };
-        let mut v = format!("auto: {n1}, {n2}");
-        if has_scope {
-            let mut meas = String::new();
-            let mut nm = 0usize;
+    }
+    let Some((bx, by)) = best else {
+        return Ok(());
+    };
+    let (first, second) = if top[bx].rank < top[by].rank {
+        (top[bx].leaf, top[by].leaf)
+    } else {
+        (top[by].leaf, top[bx].leaf)
+    };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
+    let n1 = unsafe {
+        let d = &*(*rel.schema).cols.add(first as usize);
+        cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+    };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
+    let n2 = unsafe {
+        let d = &*(*rel.schema).cols.add(second as usize);
+        cstr_to_str(sift_r3_kc_leaf_name(index, d.attno))
+    };
+    let mut v = format!("auto: {n1}, {n2}");
+    if has_scope {
+        let mut meas = String::new();
+        let mut nm = 0usize;
+        // SAFETY: `rel.schema` is valid and non-null per caller contract.
+        let ncols = unsafe { (*rel.schema).ncols as usize };
+        for c in 0..ncols {
+            if nm >= SIFT_PAGG_MAX_MEAS {
+                break;
+            }
+            if c == (top[bx].leaf as usize) || c == (top[by].leaf as usize) {
+                continue;
+            }
             // SAFETY: `rel.schema` is valid and non-null per caller contract.
-            let ncols = unsafe { (*rel.schema).ncols as usize };
-            for c in 0..ncols {
-                if nm >= SIFT_PAGG_MAX_MEAS {
-                    break;
-                }
-                if c == (top[bx].leaf as usize) || c == (top[by].leaf as usize) {
-                    continue;
-                }
-                // SAFETY: `rel.schema` is valid and non-null per caller contract.
-                let d: &SiftColDef = unsafe { &*(*rel.schema).cols.add(c) };
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
-                let hatt = unsafe { sift_r3_kc_heap_attno(index, d) };
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
-                let name = unsafe { cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) };
-                if d.parent >= 0
+            let d: &SiftColDef = unsafe { &*(*rel.schema).cols.add(c) };
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
+            let hatt = unsafe { sift_r3_kc_heap_attno(index, d) };
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cstr_to_str`, `sift_r3_kc_leaf_name`.
+            let name = unsafe { cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) };
+            if d.parent >= 0
                     || (d.flags & SIFT_COLD_DERIVED) != 0
                     || d.store != SIFT_COLS_INT
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cpagg_meas_ok`.
@@ -398,83 +382,76 @@ pub unsafe fn sift_rs_col_auto_rows(
                     || hatt == 0
                     || name.is_empty()
                     || name.contains([',', ':', ';', ')'])
-                {
-                    continue;
-                }
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
-                let uniq = unsafe { sift_r3_kc_is_unique(heap, hatt) }?;
-                if uniq
+            {
+                continue;
+            }
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_is_unique`.
+            let uniq = unsafe { sift_r3_kc_is_unique(heap, hatt) }?;
+            if uniq
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `key_shaped_impl`.
                     || unsafe { key_shaped_impl(heap, index, rel.schema, d)? }
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_key_impl`.
                     || unsafe { point_key_impl(heap, index, rel.schema, d)? }.is_some()
-                {
-                    continue;
-                }
-                append_name(&mut meas, name);
-                nm += 1;
+            {
+                continue;
             }
-            if meas.is_empty() {
-                v.push(':');
-            } else {
-                v.push_str(&format!(": {meas}"));
-            }
+            append_name(&mut meas, name);
+            nm += 1;
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-        unsafe { set_opt(index, c"rollup_columns", Some(&v)) }
-    })
+        if meas.is_empty() {
+            v.push(':');
+        } else {
+            v.push_str(&format!(": {meas}"));
+        }
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
+    unsafe { set_opt(index, c"rollup_columns", Some(&v)) }
 }
 
-/// FFI entrypoint for `sift_col_auto_paths`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_auto_paths(
     heap: *mut c_void,
     index: *mut c_void,
     sample: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let opt =
-            unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_paths_raw(index)) }
-                .unwrap_or_default();
-        let (_, is_auto) = auto_list_body(&opt);
-        if !opt.is_empty() && (!is_auto || opt.as_bytes().get(4) == Some(&b':')) {
-            return Ok(());
-        }
-        let mut buf = vec![0u8; SIFT_SHRED_MAX_SPEC_BYTES + 1];
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_auto_paths_jsonb`.
-        let blen = host_out(0usize, |output, err| unsafe {
-            sift_r3_kc_auto_paths_jsonb(
-                heap,
-                index,
-                sample,
-                buf.as_mut_ptr().cast(),
-                SIFT_SHRED_MAX_SPEC_BYTES,
-                output,
-                err,
-            )
-        })?;
-        let mut spec = String::from_utf8_lossy(&buf[..blen]).into_owned();
-        if opt.is_empty() || opt.len() == 4 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_array_specs_impl`.
-            let arrs = unsafe { auto_array_specs_impl(heap, index, sample)? };
-            if !arrs.is_empty() {
-                let sep = if spec.is_empty() { 0 } else { 2 };
-                if spec.len() + sep + arrs.len() <= SIFT_SHRED_MAX_SPEC_BYTES {
-                    if !spec.is_empty() {
-                        spec.push_str(", ");
-                    }
-                    spec.push_str(&arrs);
+) -> Result<(), SiftError> {
+    let opt = unsafe { get_opt_string(crate::col::am::tramps::sift_col_options_paths_raw(index)) }
+        .unwrap_or_default();
+    let (_, is_auto) = auto_list_body(&opt);
+    if !opt.is_empty() && (!is_auto || opt.as_bytes().get(4) == Some(&b':')) {
+        return Ok(());
+    }
+    let mut buf = vec![0u8; SIFT_SHRED_MAX_SPEC_BYTES + 1];
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_auto_paths_jsonb`.
+    let blen = host_out(0usize, |output, err| unsafe {
+        sift_r3_kc_auto_paths_jsonb(
+            heap,
+            index,
+            sample,
+            buf.as_mut_ptr().cast(),
+            SIFT_SHRED_MAX_SPEC_BYTES,
+            output,
+            err,
+        )
+    })?;
+    let mut spec = String::from_utf8_lossy(&buf[..blen]).into_owned();
+    if opt.is_empty() || opt.len() == 4 {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `auto_array_specs_impl`.
+        let arrs = unsafe { auto_array_specs_impl(heap, index, sample)? };
+        if !arrs.is_empty() {
+            let sep = if spec.is_empty() { 0 } else { 2 };
+            if spec.len() + sep + arrs.len() <= SIFT_SHRED_MAX_SPEC_BYTES {
+                if !spec.is_empty() {
+                    spec.push_str(", ");
                 }
+                spec.push_str(&arrs);
             }
         }
-        if spec.is_empty() {
-            return Ok(());
-        }
-        let v = format!("auto: {spec}");
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
-        unsafe { set_opt(index, c"paths", Some(&v)) }
-    })
+    }
+    if spec.is_empty() {
+        return Ok(());
+    }
+    let v = format!("auto: {spec}");
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `set_opt`.
+    unsafe { set_opt(index, c"paths", Some(&v)) }
 }

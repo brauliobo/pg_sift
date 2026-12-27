@@ -426,8 +426,7 @@ unsafe fn interleave_side(
             (out, ng)
         })?;
         sift_f2c_compact_visit(44);
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let st = sift_rs_hyb_match_rew_lineage(
+        sift_rs_hyb_match_rew_lineage(
             items,
             total,
             epoch_id,
@@ -436,11 +435,7 @@ unsafe fn interleave_side(
             ng,
             (*res).aborted_dropped,
             cross_granule,
-            &mut eb,
-        );
-        if st != sift_abi::SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        )?;
         if !h.draft.is_null() && sift_col_lineage_write_allowed(h.rel) {
             pg_try_void(move || {
                 sift_hybrid_match_col_lineage(

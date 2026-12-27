@@ -252,8 +252,6 @@ fn probe_remember(file: u32, seg_gen: u64, leaf: &[c_int], ordered: bool) {
     guard.next = (idx + 1) % PROBE_CACHE;
 }
 
-/// FFI entrypoint for `sift_colk_streams`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_colk_streams(
@@ -264,87 +262,84 @@ pub unsafe fn sift_rs_colk_streams(
     nleaf: c_int,
     cx: *mut HostMemCtx,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut probe_cx: *mut HostMemCtx = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-            unsafe {
-                sift_r3_mcxt_create(
-                    cx,
-                    c"sift_col order probe".as_ptr(),
-                    false,
-                    &mut probe_cx,
-                    eb,
-                )
-            }
-        })?;
-        let leaf_sl = if nleaf == 0 {
-            &[][..]
-        } else {
-            // SAFETY: `leaf` is valid and readable for the slice length.
-            unsafe { core::slice::from_raw_parts(leaf, nleaf as usize) }
-        };
-        let res = (|| -> Result<bool, SiftError> {
-            let mut sorted = false;
-            for (i, &seg) in unsafe { sift_pg_base::guard::opt_slice(segs, n as usize) }
-                .iter()
-                .enumerate()
-            {
-                // SAFETY: `seg` is valid and properly aligned per caller contract.
-                let sr = unsafe { &*seg };
-                let known = cseg_cut_order(sr, leaf_sl);
-                #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
-                let mut is_stream = match known {
-                    CutOrder::Yes => true,
-                    CutOrder::No => false,
-                    CutOrder::Unknown => {
-                        let mut db = 0u32;
-                        let mut file = 0u32;
-                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rel_locator`.
-                        unsafe { sift_r3_rel_locator(seg, &mut db, &mut file) };
-                        if let Some(ord) = probe_cached(file, sr.entry.seg_gen, leaf_sl) {
-                            ord
-                        } else {
-                            #[cfg(feature = "testing")]
-                            // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
-                            unsafe {
-                                sift_test_cut_probes += 1;
-                            }
-                            let ord = if leaf_sl.is_empty() {
-                                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `probe_tid_order`.
-                                unsafe { probe_tid_order(seg, probe_cx)? }
-                            } else {
-                                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `probe_key_order`.
-                                unsafe { probe_key_order(seg, leaf_sl, probe_cx)? }
-                            };
-                            probe_remember(file, sr.entry.seg_gen, leaf_sl, ord);
-                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
-                            unsafe { host_mcxt_reset(probe_cx) }?;
-                            ord
+) -> Result<(), SiftError> {
+    let mut probe_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut eb = SiftErrBuf::zeroed();
+    crate::guard::host_try(|eb| {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
+        unsafe {
+            sift_r3_mcxt_create(
+                cx,
+                c"sift_col order probe".as_ptr(),
+                false,
+                &mut probe_cx,
+                eb,
+            )
+        }
+    })?;
+    let leaf_sl = if nleaf == 0 {
+        &[][..]
+    } else {
+        // SAFETY: `leaf` is valid and readable for the slice length.
+        unsafe { core::slice::from_raw_parts(leaf, nleaf as usize) }
+    };
+    let res = (|| -> Result<bool, SiftError> {
+        let mut sorted = false;
+        for (i, &seg) in unsafe { sift_pg_base::guard::opt_slice(segs, n as usize) }
+            .iter()
+            .enumerate()
+        {
+            // SAFETY: `seg` is valid and properly aligned per caller contract.
+            let sr = unsafe { &*seg };
+            let known = cseg_cut_order(sr, leaf_sl);
+            #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
+            let mut is_stream = match known {
+                CutOrder::Yes => true,
+                CutOrder::No => false,
+                CutOrder::Unknown => {
+                    let mut db = 0u32;
+                    let mut file = 0u32;
+                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rel_locator`.
+                    unsafe { sift_r3_rel_locator(seg, &mut db, &mut file) };
+                    if let Some(ord) = probe_cached(file, sr.entry.seg_gen, leaf_sl) {
+                        ord
+                    } else {
+                        #[cfg(feature = "testing")]
+                        // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
+                        unsafe {
+                            sift_test_cut_probes += 1;
                         }
+                        let ord = if leaf_sl.is_empty() {
+                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `probe_tid_order`.
+                            unsafe { probe_tid_order(seg, probe_cx)? }
+                        } else {
+                            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `probe_key_order`.
+                            unsafe { probe_key_order(seg, leaf_sl, probe_cx)? }
+                        };
+                        probe_remember(file, sr.entry.seg_gen, leaf_sl, ord);
+                        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_reset`.
+                        unsafe { host_mcxt_reset(probe_cx) }?;
+                        ord
                     }
-                };
-                #[cfg(feature = "testing")]
-                // SAFETY: `sift_test_col_loose_inputs` is a single-threaded PostgreSQL backend global.
-                if unsafe { sift_test_col_loose_inputs } && seg_keyed(&sr.entry) {
-                    is_stream = false;
                 }
-                // SAFETY: `stream.add` is valid and within bounds per caller contract.
-                unsafe { *stream.add(i) = is_stream };
-                sorted |= seg_keyed(&sr.entry) && !is_stream;
+            };
+            #[cfg(feature = "testing")]
+            // SAFETY: `sift_test_col_loose_inputs` is a single-threaded PostgreSQL backend global.
+            if unsafe { sift_test_col_loose_inputs } && seg_keyed(&sr.entry) {
+                is_stream = false;
             }
-            Ok(sorted)
-        })();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_delete`.
-        let _ = unsafe { sift_r3_mcxt_delete(probe_cx, &mut eb) };
-        let sorted = res?;
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = sorted };
-        Ok(())
-    })
+            // SAFETY: `stream.add` is valid and within bounds per caller contract.
+            unsafe { *stream.add(i) = is_stream };
+            sorted |= seg_keyed(&sr.entry) && !is_stream;
+        }
+        Ok(sorted)
+    })();
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_delete`.
+    let _ = unsafe { sift_r3_mcxt_delete(probe_cx, &mut eb) };
+    let sorted = res?;
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = sorted };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_colk_recorded`.

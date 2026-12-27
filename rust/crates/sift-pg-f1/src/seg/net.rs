@@ -374,11 +374,11 @@ pub(crate) unsafe fn net_unit(
                 &mut rec,
             ),
             (sift_r3_cseg_cube, &mut clen, &mut cb),
-            (sift_r3_cseg_ecube, &mut elen, &mut eb_ptr),
-            (sift_r3_cseg_xcube, &mut xlen, &mut xb),
         ] {
             crate::guard::host_try(|err| f(seg, u, lp, pp, err))?;
         }
+        sift_r3_cseg_ecube(seg, u, &mut elen, &mut eb_ptr)?;
+        crate::guard::host_try(|err| sift_r3_cseg_xcube(seg, u, &mut xlen, &mut xb, err))?;
     }
     if (clen + elen) == 0 || !xb.is_null() {
         return Ok(false);

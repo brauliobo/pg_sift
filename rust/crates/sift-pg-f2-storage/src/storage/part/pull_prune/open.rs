@@ -53,12 +53,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
 
         if npred > 0 {
             let mut dm: *const c_void = ptr::null();
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: reads pinned daymask under SIFT_HOST_TRY.
-            let st = unsafe { sift_f2d_pin_daymask_try(index, pin, &mut dm, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_f2d_pin_daymask_try(index, pin, &mut dm) }?;
             let dm_p = dm.cast::<CSiftDaymask>();
             prr.daymask = dm_p;
             if !dm_p.is_null() {
@@ -114,12 +110,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         let mut nexc: c_int = 0;
         let mut exc: *const CVariantExcSummary = ptr::null();
         if nleaf + nzt > 0 {
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: reads pinned exception summary under SIFT_HOST_TRY.
-            let st = unsafe { sift_f2d_pin_exc_try(index, pin, &mut nexc, &mut exc, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_f2d_pin_exc_try(index, pin, &mut nexc, &mut exc) }?;
         }
         // SAFETY: reads schema.
         let schema_void = unsafe { sift_f2d_col_rel_schema(index) };

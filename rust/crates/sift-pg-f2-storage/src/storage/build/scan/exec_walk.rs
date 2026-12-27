@@ -724,11 +724,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut c_void, s: *mut c_void)
             }
             let mut nstaged = 0i32;
             let mut staged = ptr::null_mut();
-            let mut seb = SiftErrBuf::zeroed();
-            let sst = sift_r3_stage_dead(rel, meta.snap, &mut nstaged, &mut staged, &mut seb);
-            if sst != SiftStatus::Ok {
-                return Err(err_from_buf(sst, &seb));
-            }
+            sift_r3_stage_dead(rel, meta.snap, &mut nstaged, &mut staged)?;
             if !info.flag(FLG_COMPILED) {
                 let mut cop = CScanOp {
                     s,

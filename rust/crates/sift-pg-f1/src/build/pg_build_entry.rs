@@ -56,10 +56,7 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let mut buffered = 0u32;
             let mut pend = false;
             let mut eb2 = SiftErrBuf::zeroed();
-            check_host_st(
-                unsafe { sift_rs_cwbuf_pending(&mut buffered, &mut pend, &mut eb2) },
-                &eb2,
-            )?;
+            unsafe { sift_rs_cwbuf_pending(&mut buffered, &mut pend) }?;
             c.b[0] = pend && buffered == im.oid;
             unsafe {
                 sift_cwbuf_discard(im.oid);
@@ -84,27 +81,23 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
             let is_conc = rii.0;
             unsafe {
-                check_host_st(sift_rs_conn_auto(heap, index, &mut eb2), &eb2)?;
+                sift_rs_conn_auto(heap, index)?;
                 check_host_st(
                     sift_rs_conn_route_check_parents(heap, index, 1, &mut eb2),
                     &eb2,
                 )?;
-                check_host_st(sift_rs_conn_lifecycle(0, heap, index, &mut eb2), &eb2)?;
-                check_host_st(
-                    sift_rs_scope_resolve(
-                        heap,
-                        index,
-                        false,
-                        if is_conc {
-                            SIFT_JOURNAL_DEFER
-                        } else {
-                            SIFT_JOURNAL_PLAIN
-                        },
-                        &mut eb2,
-                    ),
-                    &eb2,
+                sift_rs_conn_lifecycle(0, heap, index)?;
+                sift_rs_scope_resolve(
+                    heap,
+                    index,
+                    false,
+                    if is_conc {
+                        SIFT_JOURNAL_DEFER
+                    } else {
+                        SIFT_JOURNAL_PLAIN
+                    },
                 )?;
-                check_host_st(sift_rs_scope_precheck(heap, index, &mut eb2), &eb2)?;
+                sift_rs_scope_precheck(heap, index)?;
             }
             #[cfg(feature = "testing")]
             {
@@ -113,17 +106,11 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             }
             let mut chosen = false;
             unsafe {
-                check_host_st(sift_rs_col_auto_arrlen(index, &mut eb2), &eb2)?;
-                check_host_st(
-                    sift_rs_col_auto_paths(heap, index, ptr::null(), &mut eb2),
-                    &eb2,
-                )?;
-                check_host_st(sift_rs_col_auto_cube(heap, index, &mut eb2), &eb2)?;
-                check_host_st(sift_rs_col_auto_rows(heap, index, &mut eb2), &eb2)?;
-                check_host_st(
-                    sift_rs_col_auto_keys(heap, index, &mut chosen, &mut eb2),
-                    &eb2,
-                )?;
+                sift_rs_col_auto_arrlen(index)?;
+                sift_rs_col_auto_paths(heap, index, ptr::null())?;
+                sift_rs_col_auto_cube(heap, index)?;
+                sift_rs_col_auto_rows(heap, index)?;
+                sift_rs_col_auto_keys(heap, index, &mut chosen)?;
                 check_host_st(sift_rs_col_auto_gorder(heap, index, true, &mut eb2), &eb2)?;
                 row_key_prepare_impl(heap, index)?;
                 check_host_st(sift_rs_col_track_check(heap, index, &mut eb2), &eb2)?;
@@ -132,7 +119,7 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let rsp = unsafe { pg::scan_scope_specs(index) }?;
             let scoped = !is_conc && !rsp.is_null();
             if scoped {
-                check_host_st(unsafe { sift_rs_scope_start(index, true, &mut eb2) }, &eb2)?;
+                unsafe { sift_rs_scope_start(index, true) }?;
 
                 unsafe { pg::push_latest() }?;
             }
@@ -163,12 +150,7 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let rsp = unsafe { pg::scan_scope_specs(index) }?;
             let has_scopes = !rsp.is_null();
             if c.b[1] && has_scopes {
-                check_host_st(
-                    unsafe {
-                        sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY, &mut eb2)
-                    },
-                    &eb2,
-                )?;
+                unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY) }?;
             }
             if unsafe { sift_col_track_on(index) } {
                 check_host_st(unsafe { sift_rs_col_log_create(index, &mut eb2) }, &eb2)?;
@@ -180,19 +162,10 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             } else {
                 unsafe { pg::col_track_reconcile(index) }?;
             }
-            check_host_st(
-                unsafe { sift_rs_conn_lifecycle(1, heap, index, &mut eb2) },
-                &eb2,
-            )?;
-            check_host_st(
-                unsafe { sift_rs_scope_start(index, c.b[1], &mut eb2) },
-                &eb2,
-            )?;
+            unsafe { sift_rs_conn_lifecycle(1, heap, index) }?;
+            unsafe { sift_rs_scope_start(index, c.b[1]) }?;
             if has_scopes {
-                check_host_st(
-                    unsafe { sift_rs_scope_floor_after_build(index, &mut eb2) },
-                    &eb2,
-                )?;
+                unsafe { sift_rs_scope_floor_after_build(index) }?;
             }
             if c.b[2] {
                 check_host_st(
@@ -200,10 +173,7 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                     &eb2,
                 )?;
             }
-            check_host_st(
-                unsafe { sift_rs_col_choices_say(heap, index, c.i[0] as c_int, true, &mut eb2) },
-                &eb2,
-            )?;
+            unsafe { sift_rs_col_choices_say(heap, index, c.i[0] as c_int, true) }?;
             #[cfg(feature = "testing")]
             {
                 let rh = unsafe { pg::get_heapam_table_am_routine(heap) };

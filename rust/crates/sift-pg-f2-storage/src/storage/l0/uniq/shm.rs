@@ -601,15 +601,12 @@ pub unsafe fn sift_r3_uniq_shm_reserve(
     xid: u32,
     tid: *const CItemPointerData,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ok = uniq_shm_reserve_impl(unsafe { &*k }, xid, unsafe { *tid })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let ok = uniq_shm_reserve_impl(unsafe { &*k }, xid, unsafe { *tid })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = ok };
+    Ok(())
 }
 
 /// # Safety

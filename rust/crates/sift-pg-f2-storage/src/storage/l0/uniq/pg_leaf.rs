@@ -399,7 +399,7 @@ pub(super) unsafe fn warm_probe(
         status: SiftStatus::Ok,
     };
     let mut parts: *const c_void = ptr::null();
-    host_try(|err| unsafe {
+    unsafe {
         sift_r3_uniq_parts_prune(
             (*row).index,
             heap,
@@ -411,9 +411,8 @@ pub(super) unsafe fn warm_probe(
             allow_cover,
             cx,
             &mut parts,
-            err,
         )
-    })?;
+    }?;
     if sk.status != SiftStatus::Ok {
         return Err(crate::f2::storage::common::err_from_buf(sk.status, &eb));
     }
@@ -451,7 +450,7 @@ pub(super) unsafe fn published_plan(
         ptr::null()
     };
     let mut out: *const c_void = ptr::null();
-    host_try(|err| unsafe {
+    unsafe {
         sift_r3_uniq_slab_prune(
             (*row).index,
             heap,
@@ -463,9 +462,8 @@ pub(super) unsafe fn published_plan(
             (&raw mut sk).cast(),
             cx,
             &mut out,
-            err,
         )
-    })?;
+    }?;
     if sk.status != SiftStatus::Ok {
         return Err(crate::f2::storage::common::err_from_buf(sk.status, &eb));
     }

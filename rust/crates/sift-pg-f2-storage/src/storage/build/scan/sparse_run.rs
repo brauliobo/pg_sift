@@ -237,13 +237,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             let gm = unsafe { sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g) };
             if !gm.is_null() {
                 let mut parent = ptr::null_mut();
-                let mut peb = SiftErrBuf::zeroed();
-                let pst = unsafe {
-                    sift_rs_cdi_schema_parent(d.schema.cast(), d.gcx.cast(), &mut parent, &mut peb)
-                };
-                if pst != SiftStatus::Ok {
-                    return Err(err_from_buf(pst, &peb));
-                }
+                unsafe { sift_rs_cdi_schema_parent(d.schema.cast(), d.gcx.cast(), &mut parent) }?;
                 let mut extra = vec![0i32; nc_sch];
                 let nextra = unsafe {
                     sift_cdi_gran_group_leaves(

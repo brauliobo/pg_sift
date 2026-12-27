@@ -3,11 +3,11 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::tier::cache::{CSiftTierCache, CTierCacheStats, sift_rs_tier_cache_init};
 use crate::f2::storage::tier::cache_batch::{
     sift_rs_tier_cache_prime, sift_rs_tier_cache_read_batch,
@@ -223,17 +223,8 @@ pub unsafe extern "C" fn sift_tier_cache_open_ext(
     let mut ok = false;
     // SAFETY: initializes Rust cache engine via `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_init(
-                c,
-                dir,
-                budget_bytes,
-                chunk_bytes,
-                persistent,
-                err,
-                &mut ok,
-                eb,
-            )
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_init(c, dir, budget_bytes, chunk_bytes, persistent, err, &mut ok)
         });
     }
     if !ok {
@@ -276,8 +267,8 @@ pub(crate) unsafe fn sift_tier_cache_forget(
 ) {
     // SAFETY: invokes `sift_rs_tier_cache_forget` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_forget(c, ref_p, off, len, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_forget(c, ref_p, off, len)
         });
     }
 }
@@ -293,8 +284,8 @@ pub(crate) unsafe extern "C" fn sift_tier_cache_stage_commit(
 ) {
     // SAFETY: invokes `sift_rs_tier_cache_stage_commit` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_stage_commit(c, ref_p, stage, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_stage_commit(c, ref_p, stage)
         });
     }
 }
@@ -312,8 +303,8 @@ pub(crate) unsafe extern "C" fn sift_tier_cache_stage_abort(
 ) {
     // SAFETY: invokes `sift_rs_tier_cache_stage_abort` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_stage_abort(c, ref_p, stage, off, len, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_stage_abort(c, ref_p, stage, off, len)
         });
     }
 }
@@ -331,8 +322,8 @@ pub(crate) unsafe extern "C" fn sift_tier_cache_slot_gen(
     let mut gen_out = 0u64;
     // SAFETY: invokes `sift_rs_tier_cache_slot_gen` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_slot_gen(c, ref_p, off, len, &mut gen_out, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_slot_gen(c, ref_p, off, len, &mut gen_out)
         });
     }
     gen_out
@@ -351,8 +342,8 @@ pub(crate) unsafe fn sift_tier_cache_has_range(
     let mut has = false;
     // SAFETY: invokes `sift_rs_tier_cache_has_range` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_has_range(c, ref_p, off, len, &mut has, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_has_range(c, ref_p, off, len, &mut has)
         });
     }
     has
@@ -378,8 +369,8 @@ pub unsafe extern "C" fn sift_tier_cache_read_staged(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: invokes `sift_rs_tier_cache_read` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_read(c, be, key, ref_p, off, len, dst, stage, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_read(c, be, key, ref_p, off, len, dst, stage, err, &mut rc)
         });
     }
     rc
@@ -401,8 +392,8 @@ pub unsafe extern "C" fn sift_tier_cache_prime(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: invokes `sift_rs_tier_cache_prime` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_prime(c, be, keys, refs, n, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_prime(c, be, keys, refs, n, err, &mut rc)
         });
     }
     rc
@@ -427,8 +418,8 @@ pub unsafe extern "C" fn sift_tier_cache_read_batch_staged(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: invokes `sift_rs_tier_cache_read_batch` under `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_tier_cache_read_batch(c, be, key, ref_p, reqs, nreqs, stage, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_tier_cache_read_batch(c, be, key, ref_p, reqs, nreqs, stage, err, &mut rc)
         });
     }
     rc

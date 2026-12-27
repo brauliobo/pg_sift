@@ -10,7 +10,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2};
 use sift_host::SiftError;
@@ -21,7 +20,6 @@ pub(crate) use crate::f2::storage::tier::core::{
     write_tier_err,
 };
 pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
-use crate::ffi_guard;
 
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::preagg::v2_wire::range_within;
@@ -769,7 +767,7 @@ pub(crate) unsafe fn sift_tier_remote_close(r: *mut CTierRemote) {
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_remote_open`.
+/// Caller upholds the pointer contract of `sift_tier_remote_open`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_remote_open(
     via: *const CTierVia,
@@ -778,55 +776,52 @@ pub unsafe fn sift_rs_tier_remote_open(
     out_r: *mut *mut CTierRemote,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_r` is writable.
-        unsafe { out_r.write(ptr::null_mut()) };
-        // SAFETY: pure Rust check.
-        if !unsafe { sift_tier_key_ok(key) } {
-            let ks = cstr_str(key);
-            // SAFETY: `tier_err` and `rc_out` are valid.
-            unsafe {
-                rc_out.write(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_ARG,
-                    &format!("{ks} is not an object name"),
-                ));
-            }
-            return Ok(());
+) -> Result<(), SiftError> {
+    // SAFETY: `out_r` is writable.
+    unsafe { out_r.write(ptr::null_mut()) };
+    // SAFETY: pure Rust check.
+    if !unsafe { sift_tier_key_ok(key) } {
+        let ks = cstr_str(key);
+        // SAFETY: `tier_err` and `rc_out` are valid.
+        unsafe {
+            rc_out.write(write_tier_err(
+                tier_err,
+                SIFT_TIER_E_ARG,
+                &format!("{ks} is not an object name"),
+            ));
         }
-        let raw = pg_alloc_cur(size_of::<CTierRemote>(), true)?.cast::<CTierRemote>();
-        // SAFETY: `raw` is zeroed writable `CTierRemote`; `via` and `rref` are valid.
-        let (rem, v, rf) = unsafe { (&mut *raw, &*via, *rref) };
-        let kb = cstr_str(key).as_bytes();
-        let kn = kb.len().min(rem.key.len() - 1);
-        for (dst, &b) in rem.key[..kn].iter_mut().zip(&kb[..kn]) {
-            *dst = b as c_char;
-        }
-        rem.ref_data = rf;
-        let rc = match remote_load(v, rem, tier_err) {
-            Ok(rc) => rc,
-            Err(e) => {
-                // SAFETY: cleans up partially loaded `raw`.
-                unsafe { sift_tier_remote_close(raw) };
-                return Err(e);
-            }
-        };
-        if rc != SIFT_TIER_OK {
-            // SAFETY: cleans up `raw` on non-OK status.
+        return Ok(());
+    }
+    let raw = pg_alloc_cur(size_of::<CTierRemote>(), true)?.cast::<CTierRemote>();
+    // SAFETY: `raw` is zeroed writable `CTierRemote`; `via` and `rref` are valid.
+    let (rem, v, rf) = unsafe { (&mut *raw, &*via, *rref) };
+    let kb = cstr_str(key).as_bytes();
+    let kn = kb.len().min(rem.key.len() - 1);
+    for (dst, &b) in rem.key[..kn].iter_mut().zip(&kb[..kn]) {
+        *dst = b as c_char;
+    }
+    rem.ref_data = rf;
+    let rc = match remote_load(v, rem, tier_err) {
+        Ok(rc) => rc,
+        Err(e) => {
+            // SAFETY: cleans up partially loaded `raw`.
             unsafe { sift_tier_remote_close(raw) };
-        } else {
-            // SAFETY: `out_r` is writable.
-            unsafe { out_r.write(raw) };
+            return Err(e);
         }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+    };
+    if rc != SIFT_TIER_OK {
+        // SAFETY: cleans up `raw` on non-OK status.
+        unsafe { sift_tier_remote_close(raw) };
+    } else {
+        // SAFETY: `out_r` is writable.
+        unsafe { out_r.write(raw) };
+    }
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_remote_read`.
+/// Caller upholds the pointer contract of `sift_tier_remote_read`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_remote_read(
     via: *const CTierVia,
@@ -836,20 +831,17 @@ pub unsafe fn sift_rs_tier_remote_read(
     dst: *mut c_void,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `via` and `r` are valid.
-        let rc = remote_read_impl(
-            unsafe { &*via },
-            unsafe { &mut *r },
-            off,
-            len,
-            dst.cast(),
-            tier_err,
-        )?;
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `via` and `r` are valid.
+    let rc = remote_read_impl(
+        unsafe { &*via },
+        unsafe { &mut *r },
+        off,
+        len,
+        dst.cast(),
+        tier_err,
+    )?;
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }

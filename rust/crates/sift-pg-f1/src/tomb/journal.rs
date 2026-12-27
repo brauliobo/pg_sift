@@ -137,8 +137,6 @@ pub unsafe extern "C" fn sift_rs_f1_jdir_validate(
     })
 }
 
-/// FFI entrypoint for `sift_journal_begin`.
-///
 /// # Safety
 /// `rel`, `log`, `cx`, `out` must be valid; `tag_bits` may be null.
 pub(crate) unsafe fn sift_rs_f1_journal_begin(
@@ -148,114 +146,110 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
     tag_bits: *const u64,
     cx: *mut c_void,
     out: *mut *mut CSiftJournalWalk,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        sift_f1lt_visit_journal_phase(0);
-        // SAFETY: `log` is valid.
-        let t = unsafe { log.as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
-        // SAFETY: allocates walk state in `cx`.
-        let w_ptr =
-            unsafe { pg_alloc(cx.cast::<HostMemCtx>(), size_of::<CSiftJournalWalk>(), true)? }
-                .cast::<CSiftJournalWalk>();
-        sift_f1lt_visit_journal_phase(1);
-        if t.journal_pages.is_null() {
-            // SAFETY: allocates 512-slot page cache in `t.cxt`.
-            let jp = unsafe {
-                pg_alloc(
-                    t.cxt.cast::<HostMemCtx>(),
-                    size_of::<CSiftJournalPages>(),
-                    true,
-                )?
-            }
-            .cast::<CSiftJournalPages>();
-            // SAFETY: `jp` is newly allocated.
-            unsafe { (*jp).dir_blk = INVALID_BLOCK_NUMBER };
-            t.journal_pages = jp.cast();
+) -> Result<(), sift_host::SiftError> {
+    sift_f1lt_visit_journal_phase(0);
+    // SAFETY: `log` is valid.
+    let t = unsafe { log.as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
+    // SAFETY: allocates walk state in `cx`.
+    let w_ptr = unsafe { pg_alloc(cx.cast::<HostMemCtx>(), size_of::<CSiftJournalWalk>(), true)? }
+        .cast::<CSiftJournalWalk>();
+    sift_f1lt_visit_journal_phase(1);
+    if t.journal_pages.is_null() {
+        // SAFETY: allocates 512-slot page cache in `t.cxt`.
+        let jp = unsafe {
+            pg_alloc(
+                t.cxt.cast::<HostMemCtx>(),
+                size_of::<CSiftJournalPages>(),
+                true,
+            )?
         }
-        // SAFETY: `t.journal_pages` is valid.
-        let pg = unsafe { &mut *t.journal_pages.cast::<CSiftJournalPages>() };
-        sift_f1lt_visit_journal_phase(2);
-        if pg.generation != t.generation {
-            pg.generation = t.generation;
-            pg.dir_blk = t.dir_head;
-            pg.dir_pos = 0;
-            pg.synced_published = 0;
-        } else if pg.dir_blk == INVALID_BLOCK_NUMBER && t.dir_head != INVALID_BLOCK_NUMBER {
-            pg.dir_blk = t.dir_head;
-            pg.dir_pos = 0;
-        }
-        if pg.dir_blk != INVALID_BLOCK_NUMBER
-            && !(pg.dir_blk == t.dir_tail && pg.synced_published == t.published)
-        {
-            let mut blk = pg.dir_blk;
-            let mut vis = 0u32;
-            let mut tmp_ents = [CPairJournalPageSummaryV1::default(); 150];
-            while blk != INVALID_BLOCK_NUMBER {
-                host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
-                vis = vis.saturating_add(1);
-                if vis > 4096 {
-                    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-                    let nblks = host_out(0u32, |output, err| unsafe {
-                        sift_f1lt_rel_nblocks_try(rel, output, err)
-                    })?;
-                    if chain_step_is_cycle(vis, nblks, 4096) {
-                        return Err(tomb_corrupt(
-                            rel,
-                            "The pair journal directory chain forms a loop.",
-                        ));
-                    }
-                }
-                // SAFETY: reads validated pjdir page entries from `pg.dir_pos..nrecs`.
-                let snap = host_out(CPjdirPageSnapshot::default(), |output, err| unsafe {
-                    sift_f1lt_jdir_read_page_try(
-                        rel,
-                        t.generation,
-                        blk,
-                        pg.dir_pos,
-                        tmp_ents.as_mut_ptr(),
-                        tmp_ents.len() as u16,
-                        output,
-                        err,
-                    )
+        .cast::<CSiftJournalPages>();
+        // SAFETY: `jp` is newly allocated.
+        unsafe { (*jp).dir_blk = INVALID_BLOCK_NUMBER };
+        t.journal_pages = jp.cast();
+    }
+    // SAFETY: `t.journal_pages` is valid.
+    let pg = unsafe { &mut *t.journal_pages.cast::<CSiftJournalPages>() };
+    sift_f1lt_visit_journal_phase(2);
+    if pg.generation != t.generation {
+        pg.generation = t.generation;
+        pg.dir_blk = t.dir_head;
+        pg.dir_pos = 0;
+        pg.synced_published = 0;
+    } else if pg.dir_blk == INVALID_BLOCK_NUMBER && t.dir_head != INVALID_BLOCK_NUMBER {
+        pg.dir_blk = t.dir_head;
+        pg.dir_pos = 0;
+    }
+    if pg.dir_blk != INVALID_BLOCK_NUMBER
+        && !(pg.dir_blk == t.dir_tail && pg.synced_published == t.published)
+    {
+        let mut blk = pg.dir_blk;
+        let mut vis = 0u32;
+        let mut tmp_ents = [CPairJournalPageSummaryV1::default(); 150];
+        while blk != INVALID_BLOCK_NUMBER {
+            host_try(|eb| sift_f1lt_check_interrupts_try(eb))?;
+            vis = vis.saturating_add(1);
+            if vis > 4096 {
+                // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
+                let nblks = host_out(0u32, |output, err| unsafe {
+                    sift_f1lt_rel_nblocks_try(rel, output, err)
                 })?;
-                let count = snap.nrecs.saturating_sub(pg.dir_pos) as usize;
-                for item in tmp_ents.iter().take(count) {
-                    jpages_store(pg, t.generation, *item);
-                }
-                if snap.next != INVALID_BLOCK_NUMBER {
-                    blk = snap.next;
-                    pg.dir_blk = snap.next;
-                    pg.dir_pos = 0;
-                } else {
-                    pg.dir_blk = blk;
-                    pg.dir_pos = snap.nrecs;
-                    break;
+                if chain_step_is_cycle(vis, nblks, 4096) {
+                    return Err(tomb_corrupt(
+                        rel,
+                        "The pair journal directory chain forms a loop.",
+                    ));
                 }
             }
-            pg.synced_published = t.published;
+            // SAFETY: reads validated pjdir page entries from `pg.dir_pos..nrecs`.
+            let snap = host_out(CPjdirPageSnapshot::default(), |output, err| unsafe {
+                sift_f1lt_jdir_read_page_try(
+                    rel,
+                    t.generation,
+                    blk,
+                    pg.dir_pos,
+                    tmp_ents.as_mut_ptr(),
+                    tmp_ents.len() as u16,
+                    output,
+                    err,
+                )
+            })?;
+            let count = snap.nrecs.saturating_sub(pg.dir_pos) as usize;
+            for item in tmp_ents.iter().take(count) {
+                jpages_store(pg, t.generation, *item);
+            }
+            if snap.next != INVALID_BLOCK_NUMBER {
+                blk = snap.next;
+                pg.dir_blk = snap.next;
+                pg.dir_pos = 0;
+            } else {
+                pg.dir_blk = blk;
+                pg.dir_pos = snap.nrecs;
+                break;
+            }
         }
-        // SAFETY: initializes walk fields.
-        let w = unsafe { &mut *w_ptr };
-        w.pages = t.journal_pages.cast();
-        w.generation = t.generation;
-        w.rel = rel;
-        w.remaining = t.published;
-        w.block = t.head;
-        w.dir_blk = t.dir_head;
-        w.xmin = xmin;
-        if !tag_bits.is_null() {
-            w.has_tags = true;
-            // SAFETY: `tag_bits` holds 4 u64 words.
-            let tb = unsafe { opt_slice(tag_bits, 4) };
-            w.tag_bits.copy_from_slice(tb);
-        }
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = w_ptr;
-        }
-        Ok(())
-    })
+        pg.synced_published = t.published;
+    }
+    // SAFETY: initializes walk fields.
+    let w = unsafe { &mut *w_ptr };
+    w.pages = t.journal_pages.cast();
+    w.generation = t.generation;
+    w.rel = rel;
+    w.remaining = t.published;
+    w.block = t.head;
+    w.dir_blk = t.dir_head;
+    w.xmin = xmin;
+    if !tag_bits.is_null() {
+        w.has_tags = true;
+        // SAFETY: `tag_bits` holds 4 u64 words.
+        let tb = unsafe { opt_slice(tag_bits, 4) };
+        w.tag_bits.copy_from_slice(tb);
+    }
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = w_ptr;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_journal_next`.
@@ -385,40 +379,35 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
 
 /* ---- Lane iterator & bulkdelete ---- */
 
-/// FFI entrypoint for `sift_lane_iter_init`.
-///
 /// # Safety
 /// `it`, `index`, `entry` must be valid.
 pub(crate) unsafe fn sift_rs_f1_lane_iter_init(
     it: *mut CSiftLaneIter,
     index: *mut c_void,
     entry: *const CSiftSegEntry,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `it` is valid.
-        let iter = unsafe { it.as_mut() }.ok_or_else(|| invariant_err("null lane iter"))?;
-        // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
-        let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| unsafe {
-            sift_f1lt_read_wbuf_hdr_try(index, entry, output, err)
-        })?;
-        *iter = CSiftLaneIter {
-            index,
-            entry,
-            head: [INVALID_BLOCK_NUMBER; SIFT_LANES],
-            lane: 0,
-            nextblk: INVALID_BLOCK_NUMBER,
-            blk: 0,
-            skip: None,
-            skip_arg: ptr::null_mut(),
-            skipped: false,
-            _pad: [0; 7],
-        };
-        for (dst, lane) in iter.head.iter_mut().zip(hdr.lanes.iter()) {
-            *dst = lane.head;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `it` is valid.
+    let iter = unsafe { it.as_mut() }.ok_or_else(|| invariant_err("null lane iter"))?;
+    // SAFETY: caller upholds C-ABI pointer and lifetime contracts.
+    let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| unsafe {
+        sift_f1lt_read_wbuf_hdr_try(index, entry, output, err)
+    })?;
+    *iter = CSiftLaneIter {
+        index,
+        entry,
+        head: [INVALID_BLOCK_NUMBER; SIFT_LANES],
+        lane: 0,
+        nextblk: INVALID_BLOCK_NUMBER,
+        blk: 0,
+        skip: None,
+        skip_arg: ptr::null_mut(),
+        skipped: false,
+        _pad: [0; 7],
+    };
+    for (dst, lane) in iter.head.iter_mut().zip(hdr.lanes.iter()) {
+        *dst = lane.head;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_lane_iter_next`.

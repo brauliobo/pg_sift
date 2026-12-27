@@ -7,7 +7,6 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{
     PrefetchConfig, PrefetchPlan, RawRange, SIFT_TIER_PF_MAX_CONCURRENT,
@@ -15,12 +14,10 @@ use sift_f2_tier::prefetch::{
 };
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
 
-use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CGranuleDesc, SEC_GRANULES, sift_f2d_part_section};
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
-use crate::ffi_guard;
 
 use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
 
@@ -715,68 +712,62 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
     handled: *mut bool,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `handled` and `rc_out` are writable.
-        unsafe {
-            handled.write(false);
-            rc_out.write(SIFT_TIER_OK);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `handled` and `rc_out` are writable.
+    unsafe {
+        handled.write(false);
+        rc_out.write(SIFT_TIER_OK);
+    }
+    if pf.is_null() || len == 0 {
+        return Ok(());
+    }
+    let owner = pf.cast::<c_void>();
+    // SAFETY: `pf` is valid.
+    let state = unsafe { &mut *pf };
+    state.poll(owner, 0);
+    let mut at = off;
+    let end = off + len;
+    while at < end {
+        if let Some(b) = state
+            .ready
+            .iter()
+            .find(|b| b.stream_off <= at && at < b.stream_off + (b.data.len() as u64))
+        {
+            let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
+            let src_off = (at - b.stream_off) as usize;
+            let dst_off = (at - off) as usize;
+            // SAFETY: `dst` holds `len` writable bytes; `src_off + take <= b.data.len()`.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    b.data.as_ptr().add(src_off),
+                    dst.cast::<u8>().add(dst_off),
+                    take as usize,
+                );
+            }
+            at += take;
+            continue;
         }
-        if pf.is_null() || len == 0 {
+        if state.has_err && state.err_off < end && state.err_off + state.err_len > at {
+            // SAFETY: `handled`, `tier_err`, `rc_out` are valid.
+            unsafe {
+                handled.write(true);
+                if !tier_err.is_null() {
+                    tier_err.write(state.err_detail);
+                }
+                rc_out.write(state.err_status);
+            }
             return Ok(());
         }
-        let owner = pf.cast::<c_void>();
-        // SAFETY: `pf` is valid.
-        let state = unsafe { &mut *pf };
-        state.poll(owner, 0);
-        let mut at = off;
-        let end = off + len;
-        while at < end {
-            if let Some(b) = state
-                .ready
-                .iter()
-                .find(|b| b.stream_off <= at && at < b.stream_off + (b.data.len() as u64))
-            {
-                let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
-                let src_off = (at - b.stream_off) as usize;
-                let dst_off = (at - off) as usize;
-                // SAFETY: `dst` holds `len` writable bytes; `src_off + take <= b.data.len()`.
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        b.data.as_ptr().add(src_off),
-                        dst.cast::<u8>().add(dst_off),
-                        take as usize,
-                    );
-                }
-                at += take;
-                continue;
-            }
-            if state.has_err && state.err_off < end && state.err_off + state.err_len > at {
-                // SAFETY: `handled`, `tier_err`, `rc_out` are valid.
-                unsafe {
-                    handled.write(true);
-                    if !tier_err.is_null() {
-                        tier_err.write(state.err_detail);
-                    }
-                    rc_out.write(state.err_status);
-                }
-                return Ok(());
-            }
-            if !state.pending_covers(at) {
-                return Ok(());
-            }
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks interrupts under `SIFT_HOST_TRY`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
-            state.dispatch(owner);
-            state.poll(owner, 50);
+        if !state.pending_covers(at) {
+            return Ok(());
         }
-        // SAFETY: `handled` is writable.
-        unsafe { handled.write(true) };
-        Ok(())
-    })
+        sift_pg_base::pg::check_interrupts()?;
+        state.dispatch(owner);
+        state.poll(owner, 50);
+    }
+    // SAFETY: `handled` is writable.
+    unsafe { handled.write(true) };
+    Ok(())
 }
 
 /// TableAM sequential-scan prefetch driver (called via `SIFT_RS_CALL`).
@@ -794,107 +785,104 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     cb_armed: *mut bool,
     wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     wanted_arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if pin.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `pin` is a valid `SiftF2PartPin`.
-        let (part, gdir) = unsafe {
-            let p = pin.cast::<u8>();
-            (
-                p.add(OFF_PIN_PART).cast::<*const c_void>().read(),
-                p.add(OFF_PIN_GDIR).cast::<*const CGranuleDesc>().read(),
-            )
-        };
-        if part.is_null() || gdir.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `part` is a valid `SiftPart`.
-        let remote = unsafe {
-            part.cast::<u8>()
-                .add(OFF_PART_REMOTE)
-                .cast::<*mut c_void>()
-                .read()
-        };
-        if remote.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `sift_f2d_part_section` is pure non-throwing lookup.
-        let gs = unsafe { sift_f2d_part_section(part, SEC_GRANULES) };
-        if gs.is_null() {
-            return Ok(());
-        }
-        // SAFETY: reads `part->hdr.ngranules`.
-        let ng = unsafe {
-            part.cast::<u8>()
-                .add(OFF_PART_HDR_NGRANULES)
-                .cast::<u32>()
-                .read()
-        };
-        if g >= ng {
-            return Ok(());
-        }
+) -> Result<(), sift_host::SiftError> {
+    if pin.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `pin` is a valid `SiftF2PartPin`.
+    let (part, gdir) = unsafe {
+        let p = pin.cast::<u8>();
+        (
+            p.add(OFF_PIN_PART).cast::<*const c_void>().read(),
+            p.add(OFF_PIN_GDIR).cast::<*const CGranuleDesc>().read(),
+        )
+    };
+    if part.is_null() || gdir.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `part` is a valid `SiftPart`.
+    let remote = unsafe {
+        part.cast::<u8>()
+            .add(OFF_PART_REMOTE)
+            .cast::<*mut c_void>()
+            .read()
+    };
+    if remote.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `sift_f2d_part_section` is pure non-throwing lookup.
+    let gs = unsafe { sift_f2d_part_section(part, SEC_GRANULES) };
+    if gs.is_null() {
+        return Ok(());
+    }
+    // SAFETY: reads `part->hdr.ngranules`.
+    let ng = unsafe {
+        part.cast::<u8>()
+            .add(OFF_PART_HDR_NGRANULES)
+            .cast::<u32>()
+            .read()
+    };
+    if g >= ng {
+        return Ok(());
+    }
+    // SAFETY: `cb_armed` is writable.
+    if !unsafe { *cb_armed } {
+        crate::guard::host_try(|eb| {
+            // SAFETY: registers PG MemoryContextCallback under `SIFT_HOST_TRY`.
+            unsafe { sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast(), eb) }
+        })?;
         // SAFETY: `cb_armed` is writable.
-        if !unsafe { *cb_armed } {
-            crate::guard::host_try(|eb| {
-                // SAFETY: registers PG MemoryContextCallback under `SIFT_HOST_TRY`.
-                unsafe { sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast(), eb) }
-            })?;
-            // SAFETY: `cb_armed` is writable.
-            unsafe { *cb_armed = true };
-        }
+        unsafe { *cb_armed = true };
+    }
+    // SAFETY: `pf_slot` is writable.
+    if unsafe { *pf_slot }.is_null() {
+        let mut opened: *mut c_void = ptr::null_mut();
+        crate::guard::host_try(|eb| {
+            // SAFETY: opens host prefetch pipeline under `SIFT_HOST_TRY`.
+            unsafe { sift_r3_tier_host_pf_open_try(rel, remote, &mut opened, eb) }
+        })?;
         // SAFETY: `pf_slot` is writable.
-        if unsafe { *pf_slot }.is_null() {
-            let mut opened: *mut c_void = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: opens host prefetch pipeline under `SIFT_HOST_TRY`.
-                unsafe { sift_r3_tier_host_pf_open_try(rel, remote, &mut opened, eb) }
-            })?;
-            // SAFETY: `pf_slot` is writable.
-            unsafe { *pf_slot = opened.cast::<RustTierPrefetch>() };
+        unsafe { *pf_slot = opened.cast::<RustTierPrefetch>() };
+    }
+    // SAFETY: `pf_slot` is valid.
+    let pf = unsafe { *pf_slot };
+    if pf.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `gs` is valid `CSecDirEntry`.
+    let gs_off = unsafe { (*gs).off };
+    // SAFETY: `next_g` is writable.
+    if g >= unsafe { *next_g } {
+        let hi = ng.min(g.saturating_add(SIFT_TIER_PF_WINDOW_GRANULES as u32));
+        let mut raw = [CTierRawRange { off: 0, len: 0 }; SIFT_TIER_PF_WINDOW_GRANULES];
+        let mut nraw = 0usize;
+        for k in g..hi {
+            // SAFETY: `k < ng` within `gdir`.
+            let dk = unsafe { *gdir.add(k as usize) };
+            if dk.data_len > 0
+                && (k == g
+                    || wanted.is_none_or(|f| {
+                        // SAFETY: `wanted` is a pure predicate callback on granule index `k`.
+                        unsafe { f(wanted_arg, k) }
+                    }))
+            {
+                raw[nraw] = CTierRawRange {
+                    off: gs_off + dk.data_off,
+                    len: u64::from(dk.data_len),
+                };
+                nraw += 1;
+            }
         }
-        // SAFETY: `pf_slot` is valid.
-        let pf = unsafe { *pf_slot };
-        if pf.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `gs` is valid `CSecDirEntry`.
-        let gs_off = unsafe { (*gs).off };
         // SAFETY: `next_g` is writable.
-        if g >= unsafe { *next_g } {
-            let hi = ng.min(g.saturating_add(SIFT_TIER_PF_WINDOW_GRANULES as u32));
-            let mut raw = [CTierRawRange { off: 0, len: 0 }; SIFT_TIER_PF_WINDOW_GRANULES];
-            let mut nraw = 0usize;
-            for k in g..hi {
-                // SAFETY: `k < ng` within `gdir`.
-                let dk = unsafe { *gdir.add(k as usize) };
-                if dk.data_len > 0
-                    && (k == g
-                        || wanted.is_none_or(|f| {
-                            // SAFETY: `wanted` is a pure predicate callback on granule index `k`.
-                            unsafe { f(wanted_arg, k) }
-                        }))
-                {
-                    raw[nraw] = CTierRawRange {
-                        off: gs_off + dk.data_off,
-                        len: u64::from(dk.data_len),
-                    };
-                    nraw += 1;
-                }
-            }
-            // SAFETY: `next_g` is writable.
-            unsafe { *next_g = hi };
-            if nraw > 0 {
-                // SAFETY: `pf` and `raw[..nraw]` are valid.
-                unsafe { sift_tier_pf_enqueue(pf, raw.as_ptr(), nraw as c_int) };
-            }
+        unsafe { *next_g = hi };
+        if nraw > 0 {
+            // SAFETY: `pf` and `raw[..nraw]` are valid.
+            unsafe { sift_tier_pf_enqueue(pf, raw.as_ptr(), nraw as c_int) };
         }
-        // SAFETY: `g < ng` within `gdir`.
-        let dg = unsafe { *gdir.add(g as usize) };
-        // SAFETY: `pf` is valid.
-        unsafe { sift_tier_pf_advance(pf, gs_off + dg.data_off) };
-        Ok(())
-    })
+    }
+    // SAFETY: `g < ng` within `gdir`.
+    let dg = unsafe { *gdir.add(g as usize) };
+    // SAFETY: `pf` is valid.
+    unsafe { sift_tier_pf_advance(pf, gs_off + dg.data_off) };
+    Ok(())
 }

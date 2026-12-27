@@ -88,24 +88,20 @@ pub(super) unsafe fn del_bulk_locked(
 
     if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
         let mut ready = false;
-        check_st(
-            unsafe {
-                sift_r3_pend_del_chain_ready_at(
-                    rel,
-                    (&raw const entry).cast(),
-                    ptr::null(),
-                    ptr::null(),
-                    0,
-                    0,
-                    flush_out.is_some(),
-                    false,
-                    ptr::null_mut(),
-                    &mut ready,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_pend_del_chain_ready_at(
+                rel,
+                (&raw const entry).cast(),
+                ptr::null(),
+                ptr::null(),
+                0,
+                0,
+                flush_out.is_some(),
+                false,
+                ptr::null_mut(),
+                &mut ready,
+            )
+        }?;
         fold = ready;
     }
     if n_in == 0 && (!fold || tv.pd_head() == INVALID_BLOCK_NUMBER) {
@@ -163,23 +159,19 @@ pub(super) unsafe fn del_bulk_locked(
     let mut slab_busy = false;
     if tv.l0_head() != INVALID_BLOCK_NUMBER {
         let mut absorbed = 0;
-        check_st(
-            unsafe {
-                sift_r3_del_slab_flush(
-                    rel,
-                    part_id,
-                    key_lo,
-                    spec,
-                    tv.l0_head(),
-                    comb.recs,
-                    comb.n,
-                    done.as_mut_ptr(),
-                    &mut absorbed,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_del_slab_flush(
+                rel,
+                part_id,
+                key_lo,
+                spec,
+                tv.l0_head(),
+                comb.recs,
+                comb.n,
+                done.as_mut_ptr(),
+                &mut absorbed,
+            )
+        }?;
         slab_busy = absorbed == SIFT_DEL_SLAB_BUSY;
         if slab_busy {
             if let Some(fl) = flush_out {
@@ -281,17 +273,7 @@ pub(super) unsafe fn del_bulk_locked(
                 let mut push_ext = false;
                 let app = try_prepare_dv_delta(d, &hit, pcx.cx)?;
                 if !app.is_null() {
-                    check_st(
-                        sift_rs_del_apply_dv_delta(
-                            rel,
-                            d,
-                            app,
-                            updated.as_mut_ptr(),
-                            &mut nupdated,
-                            &mut eb,
-                        ),
-                        &eb,
-                    )?;
+                    sift_rs_del_apply_dv_delta(rel, d, app, updated.as_mut_ptr(), &mut nupdated)?;
                 } else if hit.nm > 0 {
                     write_merged_dv(
                         rel,
@@ -320,10 +302,7 @@ pub(super) unsafe fn del_bulk_locked(
                 resolved += hit.nm;
                 sift_r3_mcxt_switch(pcx.old);
                 if push_ext {
-                    check_st(
-                        sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel, &mut eb),
-                        &eb,
-                    )?;
+                    sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel)?;
                 }
                 sift_r3_del_mem_used(mem);
                 sift_r3_rb_ctx_reset(pcx.cx);

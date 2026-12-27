@@ -6,13 +6,14 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
-use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try};
 
 use crate::build::BtCostsC;
 #[cfg(feature = "testing")]
@@ -870,8 +871,8 @@ pub unsafe extern "C" fn sift_col_build_define_gucs() {
 pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut c_void, toc: *mut c_void) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::build::choose::sift_rs_col_btree_worker(seg, toc, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::build::choose::sift_rs_col_btree_worker(seg, toc)
         });
     }
 }

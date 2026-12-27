@@ -401,9 +401,7 @@ fn vc_part_old(rel: *mut c_void, e: &CSiftPartitionEntry, mut lo: u64) -> Result
     lo = vc_chain_old(rel, e.part_id, tv.pd_head, SIFT_PT_PEND_DEL, lo)?;
     if tv.has_col_delta {
         let mut cd_min = 0u64;
-        host_try(|eb| unsafe {
-            sift_rs_col_delta_min_xid(rel, ptr::from_ref(e).cast(), &mut cd_min, eb)
-        })?;
+        unsafe { sift_rs_col_delta_min_xid(rel, ptr::from_ref(e).cast(), &mut cd_min) }?;
         lo = fx_older(lo, cd_min);
     }
     let mut cur: CSiftSourceCursor = unsafe { zeroed() };
@@ -677,16 +675,15 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
         let _ = unsafe { sift_dv_consolidate(vr.rel, cand.part_id, cand.key_lo.as_ptr()) };
         if !sift_maint_step_spent(bdg) && tv.has_col_delta {
             let mut gc: CSiftColDeltaGc = unsafe { zeroed() };
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_col_delta_gc(
                     vr.rel,
                     cand.part_id,
                     cand.key_lo.as_ptr(),
                     vr.old_fx,
                     &mut gc,
-                    eb,
                 )
-            })?;
+            }?;
         }
         let mut e: CSiftPartitionEntry = unsafe { zeroed() };
         let mut found = false;

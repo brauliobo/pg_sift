@@ -4,8 +4,6 @@
 use core::ffi::{c_char, c_int, c_void};
 use std::collections::HashMap;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::build::{
     BtCostsC, COLB_BTREE, COLB_BTREE_ROW_US, COLB_HEAP, COLB_HEAP_ROW_US, COLB_OLD, COLB_OLD_ROW_US,
 };
@@ -384,14 +382,11 @@ pub unsafe fn sift_rs_bld_new_layout_refusal(
 use crate::build::pg_par_build::sift_r3_bld_btree_worker_exec;
 
 /// # Safety
-/// `seg`, `toc`, `eb` must be valid per the C-ABI contract.
+/// `seg`, `toc` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_btree_worker(
     seg: *mut c_void,
     toc: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: runs parallel btree worker participant loop.
-        unsafe { sift_r3_bld_btree_worker_exec(seg, toc) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: runs parallel btree worker participant loop.
+    unsafe { sift_r3_bld_btree_worker_exec(seg, toc) }
 }

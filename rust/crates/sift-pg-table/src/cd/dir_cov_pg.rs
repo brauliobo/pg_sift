@@ -22,7 +22,6 @@ use crate::common::{
     SIFT_CDPG_LEAVES, pg_alloc_in,
 };
 use crate::ffi_guard;
-use sift_pg_base::c_host::sift_host_check_interrupts;
 
 use crate::common::SIFT_PT_COL_DELTA_DIR;
 const SIFT_CDDIR_VER_V2: u16 = 2;
@@ -561,10 +560,7 @@ pub unsafe fn sift_rs_cddir_read_selected(
             if unsafe { *wanted.add(i as usize) } == 0 {
                 continue;
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            sift_pg_base::pg::check_interrupts()?;
             // SAFETY: `chain.npages < count`.
             let dst = unsafe { chain.arena.add((chain.npages as usize) * BLCKSZ) };
             // SAFETY: `ent` has `n` entries.

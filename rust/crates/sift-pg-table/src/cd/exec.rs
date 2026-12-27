@@ -162,49 +162,46 @@ pub unsafe fn sift_rs_cdp_scan_page_postings(
     page: *const c_char,
     out: *mut *mut CPointRecInfo,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut items: Vec<CPointRecInfo> = Vec::with_capacity(64);
-        // SAFETY: iterates validated column-delta page records.
-        unsafe {
-            let (_, mut it) = init_page_recs(page, true);
-            let mut rec_ptr: *const u8 = ptr::null();
-            let mut h = SiftColDeltaEntryHdr::default();
-            while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
-                let mut mv = crate::types::CSiftColDeltaMove::default();
-                let tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) {
-                    mv.new_tid
-                } else {
-                    0
-                };
-                items.push(CPointRecInfo {
-                    part_gen: h.part_gen,
-                    granule_id: h.granule_id,
-                    row_ordinal: h.row_ordinal,
-                    pad: 0,
-                    move_tid: tid,
-                });
-            }
-            let buf = host_alloc(
-                ptr::null_mut(),
-                items.len().max(1) * size_of::<CPointRecInfo>(),
-                8,
-                false,
-            )
-            .cast::<CPointRecInfo>();
-            if buf.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating point postings array".to_owned(),
-                    hint: String::new(),
-                });
-            }
-            sift_pg_base::guard::write_slice(buf, items.as_ref());
-            *out = buf;
-            *n_out = items.len() as u32;
+) -> Result<(), SiftError> {
+    let mut items: Vec<CPointRecInfo> = Vec::with_capacity(64);
+    // SAFETY: iterates validated column-delta page records.
+    unsafe {
+        let (_, mut it) = init_page_recs(page, true);
+        let mut rec_ptr: *const u8 = ptr::null();
+        let mut h = SiftColDeltaEntryHdr::default();
+        while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
+            let mut mv = crate::types::CSiftColDeltaMove::default();
+            let tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) {
+                mv.new_tid
+            } else {
+                0
+            };
+            items.push(CPointRecInfo {
+                part_gen: h.part_gen,
+                granule_id: h.granule_id,
+                row_ordinal: h.row_ordinal,
+                pad: 0,
+                move_tid: tid,
+            });
         }
-        Ok(())
-    })
+        let buf = host_alloc(
+            ptr::null_mut(),
+            items.len().max(1) * size_of::<CPointRecInfo>(),
+            8,
+            false,
+        )
+        .cast::<CPointRecInfo>();
+        if buf.is_null() {
+            return Err(SiftError::Oom {
+                msg: "out of memory allocating point postings array".to_owned(),
+                hint: String::new(),
+            });
+        }
+        sift_pg_base::guard::write_slice(buf, items.as_ref());
+        *out = buf;
+        *n_out = items.len() as u32;
+    }
+    Ok(())
 }
 
 /// Phase-visit counts collected during `sift_rs_cdp_visit_page`.

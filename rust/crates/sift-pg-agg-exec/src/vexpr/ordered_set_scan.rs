@@ -10,6 +10,7 @@ use crate::host::sift_agg_star_leaf_reads;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -30,7 +31,6 @@ use crate::scan::stats::{sift_agg_explain_scan_stats, sift_rs_explain_merge_budg
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::rows::{sift_agg_rows_coded_out, sift_agg_rows_simd_pruned};
 use crate::topn::topk_run::sift_agg_topk_run_dropped;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_core::sys::crt::osa_order::{sift_rs_osa_accum_fused_probe, sift_rs_osa_round_probe};
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
 
@@ -62,14 +62,13 @@ pub fn osa_round_pair(array: bool) -> (bool, bool) {
     let mut lerp = false;
     // SAFETY: runs under `pg_rs_call`; `sift_cb_osa_round` wraps PG calls in `SIFT_HOST_TRY`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_osa_round_probe(
                 ptr::null_mut(),
                 sift_cb_osa_round,
                 array,
                 &mut prop,
                 &mut lerp,
-                eb,
             )
         });
     }
@@ -81,8 +80,8 @@ pub fn osa_accum_fused_val() -> bool {
     let mut fused = false;
     // SAFETY: runs under `pg_rs_call`; `sift_cb_osa_round` wraps PG calls in `SIFT_HOST_TRY`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_osa_accum_fused_probe(ptr::null_mut(), sift_cb_osa_round, &mut fused, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_osa_accum_fused_probe(ptr::null_mut(), sift_cb_osa_round, &mut fused)
         });
     }
     fused

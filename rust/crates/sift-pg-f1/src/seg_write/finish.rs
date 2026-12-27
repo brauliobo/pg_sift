@@ -6,7 +6,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -318,202 +317,198 @@ fn segw_put_cut(w: &ColSegWriter, schema_buf: &mut Vec<u8>) {
     schema_buf.extend_from_slice(&SEG_CUT_MAGIC.to_ne_bytes());
 }
 
-/// FFI entrypoint for `sift_colw_finish`.
-///
 /// # Safety
-/// `w`, `entry`, and `err` must be valid C-ABI pointers.
+/// `w`, `entry` must be valid C-ABI pointers.
 pub unsafe fn sift_rs_colw_finish(
     w: *mut ColSegWriter,
     entry: *mut SiftSegEntry,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `w` and `entry`.
-        let w = unsafe { &mut *w };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let entry = unsafe { &mut *entry };
-        if w.nsb == 0 {
-            return Err(corrupt_err("sift_col: a segment needs at least one unit"));
-        }
-        // SAFETY: `w.schema` is valid.
-        let s = unsafe { &*w.schema };
-        let ncols = s.ncols as usize;
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `w` and `entry`.
+    let w = unsafe { &mut *w };
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    let entry = unsafe { &mut *entry };
+    if w.nsb == 0 {
+        return Err(corrupt_err("sift_col: a segment needs at least one unit"));
+    }
+    // SAFETY: `w.schema` is valid.
+    let s = unsafe { &*w.schema };
+    let ncols = s.ncols as usize;
 
-        for (flag, fmt) in [
-            (
-                w.anysets,
-                if w.anypres {
-                    SIFT_COL_FORMAT_PRESENCE as u8
-                } else {
-                    SIFT_COL_FORMAT_SETS
-                },
-            ),
-            (w.anyrunl, SIFT_COL_FORMAT_RUNL),
-            (
-                w.anyruns,
-                if w.anyheads {
-                    SIFT_COL_FORMAT_HEADS
-                } else {
-                    SIFT_COL_FORMAT_RUNS
-                },
-            ),
-            (w.anyexc, SIFT_COL_FORMAT_EXCEPT),
-            (w.anyhll, SIFT_COL_FORMAT_HLL),
-        ] {
-            if flag {
-                w.format = w.format.max(fmt);
-            }
-        }
-        // SAFETY: builds point directories and global order arrays.
-        unsafe { segw_build_points(w) }?;
-        if w.anypoints {
-            let fmt = if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
-                SIFT_COL_FORMAT_EXACTSLOT
-            } else if w.anytids {
-                SIFT_COL_FORMAT_POINTTID
+    for (flag, fmt) in [
+        (
+            w.anysets,
+            if w.anypres {
+                SIFT_COL_FORMAT_PRESENCE as u8
             } else {
-                SIFT_COL_FORMAT_DICTIDX
-            };
+                SIFT_COL_FORMAT_SETS
+            },
+        ),
+        (w.anyrunl, SIFT_COL_FORMAT_RUNL),
+        (
+            w.anyruns,
+            if w.anyheads {
+                SIFT_COL_FORMAT_HEADS
+            } else {
+                SIFT_COL_FORMAT_RUNS
+            },
+        ),
+        (w.anyexc, SIFT_COL_FORMAT_EXCEPT),
+        (w.anyhll, SIFT_COL_FORMAT_HLL),
+    ] {
+        if flag {
             w.format = w.format.max(fmt);
         }
-        if w.anypacked {
-            w.format = w.format.max(SIFT_COL_FORMAT_PACKED);
-        }
-        if segw_rooted_ok(w) {
-            w.format = w.format.max(SIFT_COL_FORMAT_ROOT);
-        }
-        if w.anyord {
-            let fmt = if sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {
-                SIFT_COL_FORMAT_FINEORD
+    }
+    // SAFETY: builds point directories and global order arrays.
+    unsafe { segw_build_points(w) }?;
+    if w.anypoints {
+        let fmt = if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
+            SIFT_COL_FORMAT_EXACTSLOT
+        } else if w.anytids {
+            SIFT_COL_FORMAT_POINTTID
+        } else {
+            SIFT_COL_FORMAT_DICTIDX
+        };
+        w.format = w.format.max(fmt);
+    }
+    if w.anypacked {
+        w.format = w.format.max(SIFT_COL_FORMAT_PACKED);
+    }
+    if segw_rooted_ok(w) {
+        w.format = w.format.max(SIFT_COL_FORMAT_ROOT);
+    }
+    if w.anyord {
+        let fmt = if sift_cgord_rows() == SIFT_CGORD_ROWS_FINE {
+            SIFT_COL_FORMAT_FINEORD
+        } else {
+            SIFT_COL_FORMAT_GORDER
+        };
+        w.format = w.format.max(fmt);
+    }
+    if w.anydense {
+        w.format = w.format.max(SIFT_COL_FORMAT_ADDRPACK);
+    }
+    if w.anydual {
+        w.format = w.format.max(SIFT_COL_FORMAT_GROUPORD);
+    }
+    if w.anytextord {
+        w.format = w.format.max(SIFT_COL_FORMAT_TEXTORD);
+    }
+    if w.anytextperm {
+        w.format = w.format.max(SIFT_COL_FORMAT_TEXTPERM);
+    }
+    if w.anyends {
+        w.format = w.format.max(SIFT_COL_FORMAT_ENDORD);
+    }
+    if w.anycompact {
+        w.format = w.format.max(SIFT_COL_FORMAT_ORDLAYOUT);
+    }
+    if w.anyseek {
+        w.format = w.format.max(SIFT_COL_FORMAT_SEEKORD);
+    }
+    if w.keyed {
+        w.format = w
+            .format
+            .max(if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
+                SIFT_COL_FORMAT_TABFIRST
             } else {
-                SIFT_COL_FORMAT_GORDER
-            };
-            w.format = w.format.max(fmt);
-        }
-        if w.anydense {
-            w.format = w.format.max(SIFT_COL_FORMAT_ADDRPACK);
-        }
-        if w.anydual {
-            w.format = w.format.max(SIFT_COL_FORMAT_GROUPORD);
-        }
-        if w.anytextord {
-            w.format = w.format.max(SIFT_COL_FORMAT_TEXTORD);
-        }
-        if w.anytextperm {
-            w.format = w.format.max(SIFT_COL_FORMAT_TEXTPERM);
-        }
-        if w.anyends {
-            w.format = w.format.max(SIFT_COL_FORMAT_ENDORD);
-        }
-        if w.anycompact {
-            w.format = w.format.max(SIFT_COL_FORMAT_ORDLAYOUT);
-        }
-        if w.anyseek {
-            w.format = w.format.max(SIFT_COL_FORMAT_SEEKORD);
-        }
-        if w.keyed {
-            w.format = w
-                .format
-                .max(if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
-                    SIFT_COL_FORMAT_TABFIRST
-                } else {
-                    SIFT_COL_FORMAT_KEYED
-                });
-        }
-        if s.contain {
-            w.format = w.format.max(SIFT_COL_FORMAT_CONTAIN);
-        }
-        if s.connected {
-            w.format = w.format.max(SIFT_COL_FORMAT_CONN);
-        }
-        if s.scoped {
-            // SAFETY: `w` is valid.
-            let multi = unsafe { segw_scope_multi(w) }?;
-            w.format = w.format.max(if multi {
-                SIFT_COL_FORMAT_TWOHOP
-            } else {
-                SIFT_COL_FORMAT_SCOPE
+                SIFT_COL_FORMAT_KEYED
             });
-        }
-        if s.coded {
-            w.format = w.format.max(SIFT_COL_FORMAT_SCOPEKEY);
-        }
-        if w.anymeaslen {
-            w.format = w.format.max(SIFT_COL_FORMAT_MEASLEN);
-        }
+    }
+    if s.contain {
+        w.format = w.format.max(SIFT_COL_FORMAT_CONTAIN);
+    }
+    if s.connected {
+        w.format = w.format.max(SIFT_COL_FORMAT_CONN);
+    }
+    if s.scoped {
+        // SAFETY: `w` is valid.
+        let multi = unsafe { segw_scope_multi(w) }?;
+        w.format = w.format.max(if multi {
+            SIFT_COL_FORMAT_TWOHOP
+        } else {
+            SIFT_COL_FORMAT_SCOPE
+        });
+    }
+    if s.coded {
+        w.format = w.format.max(SIFT_COL_FORMAT_SCOPEKEY);
+    }
+    if w.anymeaslen {
+        w.format = w.format.max(SIFT_COL_FORMAT_MEASLEN);
+    }
 
-        if w.setting >= SIFT_COL_FORMAT_DICTIDX && !w.inexact {
-            let mut order_bytes = 0usize;
-            // SAFETY: `w.sw` is valid.
-            let mut seg_bytes = unsafe { sift_sw_tell(w.sw) } as usize;
-            // SAFETY: allocates `w.dform` in current context.
-            w.dform = unsafe { host_alloc(ptr::null_mut(), ncols.max(1), 1, true) }.cast();
-            if w.pagg.lookup_pct != 0 {
-                for &dptr in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) } {
-                    if !dptr.is_null() {
-                        // SAFETY: `dptr` is valid.
-                        let d = unsafe { &*dptr };
-                        seg_bytes += d.nbytes + ((d.n as usize) + 1) * size_of::<u32>();
-                    }
+    if w.setting >= SIFT_COL_FORMAT_DICTIDX && !w.inexact {
+        let mut order_bytes = 0usize;
+        // SAFETY: `w.sw` is valid.
+        let mut seg_bytes = unsafe { sift_sw_tell(w.sw) } as usize;
+        // SAFETY: allocates `w.dform` in current context.
+        w.dform = unsafe { host_alloc(ptr::null_mut(), ncols.max(1), 1, true) }.cast();
+        if w.pagg.lookup_pct != 0 {
+            for &dptr in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) } {
+                if !dptr.is_null() {
+                    // SAFETY: `dptr` is valid.
+                    let d = unsafe { &*dptr };
+                    seg_bytes += d.nbytes + ((d.n as usize) + 1) * size_of::<u32>();
                 }
             }
-            let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
-            for (c, &dptr) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
-                .iter()
-                .enumerate()
+        }
+        let min_lookup = f1_limit(c"dict_lookup_min", CDICT_LOOKUP_MIN) as u32;
+        for (c, &dptr) in unsafe { sift_pg_base::guard::opt_slice(w.dict, ncols) }
+            .iter()
+            .enumerate()
+        {
+            if dptr.is_null() || !w.pagg.lookup[c] {
+                continue;
+            }
+            // SAFETY: `dptr` is valid.
+            let d = unsafe { &mut *dptr };
+            if d.n < min_lookup {
+                continue;
+            }
+            let add_bytes = (d.n as usize) * size_of::<u32>();
+            if w.pagg.lookup_pct != 0
+                && (order_bytes + add_bytes) * 100 > usize::from(w.pagg.lookup_pct) * seg_bytes
             {
-                if dptr.is_null() || !w.pagg.lookup[c] {
-                    continue;
-                }
-                // SAFETY: `dptr` is valid.
-                let d = unsafe { &mut *dptr };
-                if d.n < min_lookup {
-                    continue;
-                }
-                let add_bytes = (d.n as usize) * size_of::<u32>();
-                if w.pagg.lookup_pct != 0
-                    && (order_bytes + add_bytes) * 100 > usize::from(w.pagg.lookup_pct) * seg_bytes
-                {
-                    continue;
-                }
-                order_bytes += add_bytes;
-                // SAFETY: `c < ncols`.
-                unsafe { *w.dform.add(c) = DICT_LOOKUP as u8 };
-                w.format = w.format.max(SIFT_COL_FORMAT_DICTIDX);
-                if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
-                    d.hashed = true;
-                    w.format = w.format.max(SIFT_COL_FORMAT_HASH);
-                    let pack_ok = {
-                        #[cfg(feature = "testing")]
-                        {
-                            use core::sync::atomic::Ordering;
-                            !(crate::seg_write::points::sift_test_col_dict_unpacked
-                                .load(Ordering::Relaxed)
-                                || crate::seg_write::points::sift_test_col_point_unrooted
-                                    .load(Ordering::Relaxed))
-                        }
-                        #[cfg(not(feature = "testing"))]
-                        {
-                            true
-                        }
-                    };
-                    if pack_ok {
-                        d.packperm = true;
-                        w.format = w.format.max(SIFT_COL_FORMAT_DICTPACK);
+                continue;
+            }
+            order_bytes += add_bytes;
+            // SAFETY: `c < ncols`.
+            unsafe { *w.dform.add(c) = DICT_LOOKUP as u8 };
+            w.format = w.format.max(SIFT_COL_FORMAT_DICTIDX);
+            if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 {
+                d.hashed = true;
+                w.format = w.format.max(SIFT_COL_FORMAT_HASH);
+                let pack_ok = {
+                    #[cfg(feature = "testing")]
+                    {
+                        use core::sync::atomic::Ordering;
+                        !(crate::seg_write::points::sift_test_col_dict_unpacked
+                            .load(Ordering::Relaxed)
+                            || crate::seg_write::points::sift_test_col_point_unrooted
+                                .load(Ordering::Relaxed))
                     }
-                }
-                if !w.cnt.is_null() && w.pagg.count[c] {
-                    // SAFETY: `c < ncols`.
-                    let cnt = unsafe { &*w.cnt.add(c) };
-                    if !cnt.bad && cnt.cap >= d.n {
-                        d.rows = cnt.rows;
-                        w.format = w.format.max(SIFT_COL_FORMAT_COUNT);
+                    #[cfg(not(feature = "testing"))]
+                    {
+                        true
                     }
+                };
+                if pack_ok {
+                    d.packperm = true;
+                    w.format = w.format.max(SIFT_COL_FORMAT_DICTPACK);
                 }
             }
-            for c in 0..ncols {
-                // SAFETY: `w.pt`, `w.dict`, `w.dform` have `ncols` entries.
-                if !w.pt.is_null()
+            if !w.cnt.is_null() && w.pagg.count[c] {
+                // SAFETY: `c < ncols`.
+                let cnt = unsafe { &*w.cnt.add(c) };
+                if !cnt.bad && cnt.cap >= d.n {
+                    d.rows = cnt.rows;
+                    w.format = w.format.max(SIFT_COL_FORMAT_COUNT);
+                }
+            }
+        }
+        for c in 0..ncols {
+            // SAFETY: `w.pt`, `w.dict`, `w.dform` have `ncols` entries.
+            if !w.pt.is_null()
                     // SAFETY: pointers and bounds validated by segment writer invariants.
                     && unsafe { (*w.pt.add(c)).tperm }
                     // SAFETY: pointers and bounds validated by segment writer invariants.
@@ -522,176 +517,167 @@ pub unsafe fn sift_rs_colw_finish(
                     && unsafe { *w.dform.add(c) } == 0
                     // SAFETY: pointers and bounds validated by segment writer invariants.
                     && unsafe { (**w.dict.add(c)).n } >= min_lookup
-                {
-                    // SAFETY: pointers and bounds validated by segment writer invariants.
-                    unsafe { *w.dform.add(c) = DICT_BLOCKS as u8 };
-                }
-            }
-        }
-
-        let mut h = SiftSegHeaderDataC::default();
-        // SAFETY: `w.sw` is valid.
-        h.sections[SIFT_SEC_POSTINGS] = SiftSectionRefC {
-            off: 0,
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            len: unsafe { sift_sw_tell(w.sw) },
-        };
-        // SAFETY: writes DICTS + point directories + global orders.
-        unsafe { segw_write_dicts(w, &mut h.sections[SIFT_SEC_DICT]) }?;
-
-        // SAFETY: initializes `w.ktab` in current context.
-        let cur = unsafe { sift_r3_mcxt_current() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            unsafe { sift_r3_si_init(cur, &mut w.ktab, eb) }
-        })?;
-        if !w.kt.is_null() {
-            // SAFETY: `w.sw` and `w.kt` are valid.
-            let bytes = unsafe { sift_sw_tell(w.sw) } as usize;
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            unsafe { sift_ktab_finish(w.kt, bytes, (&mut w.ktab as *mut StringInfoDataC).cast()) };
-        }
-        if w.ktab.len > 0 {
-            w.format = w.format.max(SIFT_COL_FORMAT_KTAB);
-        }
-        // SAFETY: writes ZONES + pre-aggregates.
-        unsafe { segw_write_zones(w, &mut h.sections[SIFT_SEC_DICTIDX]) }?;
-
-        let mut schema_si = zero_si();
-        crate::guard::host_try(|eb| {
-            // SAFETY: initializes temporary `schema_si`.
-            unsafe { sift_r3_si_init(cur, &mut schema_si, eb) }
-        })?;
-        // SAFETY: serializes schema into `schema_si`.
-        unsafe {
-            sift_cschema_serialize(w.schema, (&mut schema_si as *mut StringInfoDataC).cast())
-        };
-        let mut schema_bytes = if schema_si.len > 0 {
-            // SAFETY: `schema_si.data` has `schema_si.len` bytes.
-            unsafe {
-                core::slice::from_raw_parts(schema_si.data.cast::<u8>(), schema_si.len as usize)
-            }
-            .to_vec()
-        } else {
-            Vec::new()
-        };
-        // SAFETY: frees temporary `schema_si.data`.
-        unsafe { host_free(schema_si.data.cast()) };
-
-        // SAFETY: pads `w.sw` to 8 bytes.
-        unsafe { segw_sw_pad8(w.sw) }?;
-        if w.ncut > 0 && cut_record_enabled() && !w.arrival {
-            segw_put_cut(w, &mut schema_bytes);
-        }
-        if s.connected || s.scoped {
-            // SAFETY: appends connection and scope stamps.
-            unsafe { segw_put_stamps(w, &mut schema_bytes) }?;
-        }
-        // SAFETY: writes DOCMAP section (schema, sbdir, optional vers).
-        let docmap_off = unsafe { sift_sw_tell(w.sw) };
-        h.sections[SIFT_SEC_DOCMAP].off = docmap_off;
-        h.dictroot_off = schema_bytes.len() as u64;
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe { segw_write_mirrored(w, MirrorPrio::Head, &schema_bytes) }?;
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let sbdir_bytes = unsafe {
-            core::slice::from_raw_parts(
-                w.sbdir.cast::<u8>(),
-                (w.nsb as usize) * size_of::<SiftColSBRefC>(),
-            )
-        };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let sbdir_off = unsafe { segw_put8(w, sbdir_bytes) }?;
-        segw_mirror(w, MirrorPrio::Head, sbdir_off, sbdir_bytes);
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe { segw_sw_pad8(w.sw) }?;
-        if w.anyver {
-            // SAFETY: writes version section.
-            unsafe { segw_write_vers(w) }?;
-        }
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        h.sections[SIFT_SEC_DOCMAP].len = unsafe { sift_sw_tell(w.sw) } - docmap_off;
-
-        let lst_div = f1_limit(c"lst_share_div", LST_SHARE_DIV).max(0) as u64;
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        if !w.lst.is_null() && (w.lstlen as u64) * lst_div <= unsafe { sift_sw_tell(w.sw) } {
-            // SAFETY: pads and writes leaf statistics block.
-            unsafe { segw_sw_pad8(w.sw) }?;
-            crate::guard::host_try(|eb| {
+            {
                 // SAFETY: pointers and bounds validated by segment writer invariants.
-                unsafe { sift_r3_sw_write(w.sw, w.lst.cast(), w.lstlen, eb) }
-            })?;
-        } else {
-            w.lst = ptr::null_mut();
-        }
-
-        let mut nextents = 0i32;
-        // SAFETY: finishes stream writer and gets extent list.
-        let ext = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_r3_sw_finish(w.sw, &mut nextents, output, err)
-        })?;
-
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes all-live liveness pages.
-            unsafe {
-                sift_r3_live_write(
-                    w.wt,
-                    w.seg_gen,
-                    w.sb_hi - w.sb_lo + 1,
-                    w.rows,
-                    &mut h.live_first,
-                    &mut h.live_npages,
-                    eb,
-                )
+                unsafe { *w.dform.add(c) = DICT_BLOCKS as u8 };
             }
+        }
+    }
+
+    let mut h = SiftSegHeaderDataC::default();
+    // SAFETY: `w.sw` is valid.
+    h.sections[SIFT_SEC_POSTINGS] = SiftSectionRefC {
+        off: 0,
+        // SAFETY: pointers and bounds validated by segment writer invariants.
+        len: unsafe { sift_sw_tell(w.sw) },
+    };
+    // SAFETY: writes DICTS + point directories + global orders.
+    unsafe { segw_write_dicts(w, &mut h.sections[SIFT_SEC_DICT]) }?;
+
+    // SAFETY: initializes `w.ktab` in current context.
+    let cur = unsafe { sift_r3_mcxt_current() };
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    unsafe { sift_r3_si_init(cur, &mut w.ktab) }?;
+    if !w.kt.is_null() {
+        // SAFETY: `w.sw` and `w.kt` are valid.
+        let bytes = unsafe { sift_sw_tell(w.sw) } as usize;
+        // SAFETY: pointers and bounds validated by segment writer invariants.
+        unsafe { sift_ktab_finish(w.kt, bytes, (&mut w.ktab as *mut StringInfoDataC).cast()) };
+    }
+    if w.ktab.len > 0 {
+        w.format = w.format.max(SIFT_COL_FORMAT_KTAB);
+    }
+    // SAFETY: writes ZONES + pre-aggregates.
+    unsafe { segw_write_zones(w, &mut h.sections[SIFT_SEC_DICTIDX]) }?;
+
+    let mut schema_si = zero_si();
+    // SAFETY: initializes temporary `schema_si`.
+    unsafe { sift_r3_si_init(cur, &mut schema_si) }?;
+    // SAFETY: serializes schema into `schema_si`.
+    unsafe { sift_cschema_serialize(w.schema, (&mut schema_si as *mut StringInfoDataC).cast()) };
+    let mut schema_bytes = if schema_si.len > 0 {
+        // SAFETY: `schema_si.data` has `schema_si.len` bytes.
+        unsafe { core::slice::from_raw_parts(schema_si.data.cast::<u8>(), schema_si.len as usize) }
+            .to_vec()
+    } else {
+        Vec::new()
+    };
+    // SAFETY: frees temporary `schema_si.data`.
+    unsafe { host_free(schema_si.data.cast()) };
+
+    // SAFETY: pads `w.sw` to 8 bytes.
+    unsafe { segw_sw_pad8(w.sw) }?;
+    if w.ncut > 0 && cut_record_enabled() && !w.arrival {
+        segw_put_cut(w, &mut schema_bytes);
+    }
+    if s.connected || s.scoped {
+        // SAFETY: appends connection and scope stamps.
+        unsafe { segw_put_stamps(w, &mut schema_bytes) }?;
+    }
+    // SAFETY: writes DOCMAP section (schema, sbdir, optional vers).
+    let docmap_off = unsafe { sift_sw_tell(w.sw) };
+    h.sections[SIFT_SEC_DOCMAP].off = docmap_off;
+    h.dictroot_off = schema_bytes.len() as u64;
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    unsafe { segw_write_mirrored(w, MirrorPrio::Head, &schema_bytes) }?;
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    let sbdir_bytes = unsafe {
+        core::slice::from_raw_parts(
+            w.sbdir.cast::<u8>(),
+            (w.nsb as usize) * size_of::<SiftColSBRefC>(),
+        )
+    };
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    let sbdir_off = unsafe { segw_put8(w, sbdir_bytes) }?;
+    segw_mirror(w, MirrorPrio::Head, sbdir_off, sbdir_bytes);
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    unsafe { segw_sw_pad8(w.sw) }?;
+    if w.anyver {
+        // SAFETY: writes version section.
+        unsafe { segw_write_vers(w) }?;
+    }
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    h.sections[SIFT_SEC_DOCMAP].len = unsafe { sift_sw_tell(w.sw) } - docmap_off;
+
+    let lst_div = f1_limit(c"lst_share_div", LST_SHARE_DIV).max(0) as u64;
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    if !w.lst.is_null() && (w.lstlen as u64) * lst_div <= unsafe { sift_sw_tell(w.sw) } {
+        // SAFETY: pads and writes leaf statistics block.
+        unsafe { segw_sw_pad8(w.sw) }?;
+        crate::guard::host_try(|eb| {
+            // SAFETY: pointers and bounds validated by segment writer invariants.
+            unsafe { sift_r3_sw_write(w.sw, w.lst.cast(), w.lstlen, eb) }
         })?;
+    } else {
+        w.lst = ptr::null_mut();
+    }
 
-        h.seg_gen = w.seg_gen;
-        h.ndocs = w.rows;
-        h.nterms = ncols as u64;
-        h.sb_lo = w.sb_lo;
-        h.sb_hi = w.sb_hi;
-        h.dictroot_n = w.nsb;
-        h.nextents = nextents as u32;
-        let mut blocks = 1u64 + u64::from(h.live_npages);
-        for i in 0..(nextents as usize) {
-            // SAFETY: `ext` has `nextents` entries.
-            blocks += u64::from(unsafe { (*ext.add(i)).nblocks });
-        }
+    let mut nextents = 0i32;
+    // SAFETY: finishes stream writer and gets extent list.
+    let ext = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_sw_finish(w.sw, &mut nextents, output, err)
+    })?;
 
-        let mirror = segw_mirror_block(w, nextents as u32);
-        let (m_ptr, m_len) = match mirror {
-            Some(ref v) => (v.as_ptr().cast::<c_void>(), v.len() as u32),
-            None => (ptr::null(), 0u32),
-        };
-        // SAFETY: writes segment header page with extents and mirror.
-        let header_blk = host_out(0u32, |output, err| unsafe {
-            sift_r3_wt_write_seghdr(w.wt, &h, ext, nextents as u32, m_ptr, m_len, output, err)
-        })?;
+    crate::guard::host_try(|eb| {
+        // SAFETY: writes all-live liveness pages.
+        unsafe {
+            sift_r3_live_write(
+                w.wt,
+                w.seg_gen,
+                w.sb_hi - w.sb_lo + 1,
+                w.rows,
+                &mut h.live_first,
+                &mut h.live_npages,
+                eb,
+            )
+        }
+    })?;
 
-        // SAFETY: populates output `SiftSegEntry`.
-        *entry = unsafe { core::mem::zeroed() };
-        entry.seg_gen = w.seg_gen;
-        entry.kind = SIFT_SEG_IMMUTABLE;
-        entry.format = w.format;
-        entry.header_blk = header_blk;
-        entry.sb_lo = w.sb_lo;
-        entry.sb_hi = w.sb_hi;
-        if w.anyver {
-            entry.flags |= SIFT_SEG_VERS;
-            entry.reserved = w.vmin;
-        }
-        if w.keyed {
-            entry.flags |= segw_cut_flags(w);
-        }
-        if !w.lst.is_null() {
-            entry.flags |= SIFT_SEG_LSTATS;
-        }
-        entry.ndocs = w.rows;
-        entry.bytes = blocks * (BLCKSZ as u64);
+    h.seg_gen = w.seg_gen;
+    h.ndocs = w.rows;
+    h.nterms = ncols as u64;
+    h.sb_lo = w.sb_lo;
+    h.sb_hi = w.sb_hi;
+    h.dictroot_n = w.nsb;
+    h.nextents = nextents as u32;
+    let mut blocks = 1u64 + u64::from(h.live_npages);
+    for i in 0..(nextents as usize) {
+        // SAFETY: `ext` has `nextents` entries.
+        blocks += u64::from(unsafe { (*ext.add(i)).nblocks });
+    }
 
-        // SAFETY: releases point/order spools and files.
-        unsafe { segw_free_points(w) };
-        Ok(())
-    })
+    let mirror = segw_mirror_block(w, nextents as u32);
+    let (m_ptr, m_len) = match mirror {
+        Some(ref v) => (v.as_ptr().cast::<c_void>(), v.len() as u32),
+        None => (ptr::null(), 0u32),
+    };
+    // SAFETY: writes segment header page with extents and mirror.
+    let header_blk = host_out(0u32, |output, err| unsafe {
+        sift_r3_wt_write_seghdr(w.wt, &h, ext, nextents as u32, m_ptr, m_len, output, err)
+    })?;
+
+    // SAFETY: populates output `SiftSegEntry`.
+    *entry = unsafe { core::mem::zeroed() };
+    entry.seg_gen = w.seg_gen;
+    entry.kind = SIFT_SEG_IMMUTABLE;
+    entry.format = w.format;
+    entry.header_blk = header_blk;
+    entry.sb_lo = w.sb_lo;
+    entry.sb_hi = w.sb_hi;
+    if w.anyver {
+        entry.flags |= SIFT_SEG_VERS;
+        entry.reserved = w.vmin;
+    }
+    if w.keyed {
+        entry.flags |= segw_cut_flags(w);
+    }
+    if !w.lst.is_null() {
+        entry.flags |= SIFT_SEG_LSTATS;
+    }
+    entry.ndocs = w.rows;
+    entry.bytes = blocks * (BLCKSZ as u64);
+
+    // SAFETY: releases point/order spools and files.
+    unsafe { segw_free_points(w) };
+    Ok(())
 }

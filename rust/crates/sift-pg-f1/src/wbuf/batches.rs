@@ -8,7 +8,7 @@ use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
@@ -19,7 +19,6 @@ use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
 use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
-use crate::ffi_guard;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::read::{
     wbuf_decode_row_impl, wbuf_keys_plan_impl, wbuf_load_heads_impl, wbuf_open_impl,
@@ -620,40 +619,36 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
     schema: *const SiftColSchema,
     x: u32,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let tmp =
-            crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer inserters")?;
-        // SAFETY: switches into `tmp` and always restores/deletes.
-        let old = unsafe { sift_r3_mcxt_switch(tmp) };
-        let res = (|| -> Result<u64, SiftError> {
-            // SAFETY: opens reader in `tmp`.
-            let r = unsafe { wbuf_open_impl(index, &*entry, schema, tmp)? };
-            let mut lane = [WbufLaneC {
-                blk: INVALID_BLOCK_NUMBER,
-                pos: 0,
-            }; SIFT_LANES];
-            // SAFETY: reads all live records.
-            let f = unsafe { fresh_read(&mut *r, &mut lane, None)? };
-            let mut since: u64 = 0;
-            for h in &f.held {
-                if h.xst == XST_NONE || h.xmin == INVALID_XID || xid_follows_or_eq(h.xmin, x) {
-                    since += 1;
-                }
+) -> Result<(), SiftError> {
+    let tmp = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer inserters")?;
+    // SAFETY: switches into `tmp` and always restores/deletes.
+    let old = unsafe { sift_r3_mcxt_switch(tmp) };
+    let res = (|| -> Result<u64, SiftError> {
+        // SAFETY: opens reader in `tmp`.
+        let r = unsafe { wbuf_open_impl(index, &*entry, schema, tmp)? };
+        let mut lane = [WbufLaneC {
+            blk: INVALID_BLOCK_NUMBER,
+            pos: 0,
+        }; SIFT_LANES];
+        // SAFETY: reads all live records.
+        let f = unsafe { fresh_read(&mut *r, &mut lane, None)? };
+        let mut since: u64 = 0;
+        for h in &f.held {
+            if h.xst == XST_NONE || h.xmin == INVALID_XID || xid_follows_or_eq(h.xmin, x) {
+                since += 1;
             }
-            Ok(since)
-        })();
-        // SAFETY: restores context and deletes `tmp`.
-        unsafe {
-            sift_r3_mcxt_switch(old);
-            sift_r3_mcxt_delete(tmp);
         }
-        let since = res?;
-        // SAFETY: `out` is valid.
-        unsafe { *out = since };
-        Ok(())
-    })
+        Ok(since)
+    })();
+    // SAFETY: restores context and deletes `tmp`.
+    unsafe {
+        sift_r3_mcxt_switch(old);
+        sift_r3_mcxt_delete(tmp);
+    }
+    let since = res?;
+    // SAFETY: `out` is valid.
+    unsafe { *out = since };
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

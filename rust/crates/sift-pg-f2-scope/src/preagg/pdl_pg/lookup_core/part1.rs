@@ -92,9 +92,7 @@ pub(crate) fn derived_cache_open_rs(
     let res = (|| -> Result<bool, SiftError> {
         unsafe { (*c).cx = cx };
         let mut rs_cache = ptr::null_mut();
-        crate::guard::host_try(|eb| unsafe {
-            crate::host::sift_rs_lookup_cache_new(&mut rs_cache, eb)
-        })?;
+        unsafe { crate::host::sift_rs_lookup_cache_new(&mut rs_cache) }?;
         unsafe { (*c).rs_cache = rs_cache };
         let ptrs = cache_ptrs(c.cast());
         // Register rs_cb (MemoryContextCallback { func, arg, next })

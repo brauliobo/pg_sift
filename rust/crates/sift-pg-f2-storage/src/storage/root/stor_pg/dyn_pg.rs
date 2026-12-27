@@ -247,15 +247,14 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             {
                 let mut nids: c_int = 0;
                 let mut ids_raw: *const c_void = ptr::null();
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_tbl_f2_schema_identities(
                         ss.data.cast(),
                         ss.len,
                         &mut nids,
                         &mut ids_raw,
-                        eb,
                     )
-                })?;
+                }?;
                 let ids = ids_raw.cast::<CPartColIdentity>();
                 if !ids.is_null() {
                     jsonb_col = -1;

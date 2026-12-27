@@ -7,7 +7,7 @@ use crate::leaf::pg;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -687,8 +687,8 @@ pub(crate) unsafe fn sift_cpg_test_f1_match_scan(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_ops(fcinfo: *mut c_void) -> usize {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
-            sift_rs_f1_ext_test_sql(0, fcinfo, out, eb)
+        pg_result_out(ptr::null_mut(), 0usize, |out| {
+            sift_rs_f1_ext_test_sql(0, fcinfo, out)
         })
     }
 }
@@ -696,8 +696,8 @@ pub unsafe extern "C" fn sift_rs_test_f1_ops(fcinfo: *mut c_void) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_topn(fcinfo: *mut c_void) -> usize {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
-            sift_rs_f1_ext_test_sql(1, fcinfo, out, eb)
+        pg_result_out(ptr::null_mut(), 0usize, |out| {
+            sift_rs_f1_ext_test_sql(1, fcinfo, out)
         })
     }
 }
@@ -705,8 +705,8 @@ pub unsafe extern "C" fn sift_rs_test_f1_topn(fcinfo: *mut c_void) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut c_void) -> usize {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
-            sift_rs_f1_ext_test_sql(2, fcinfo, out, eb)
+        pg_result_out(ptr::null_mut(), 0usize, |out| {
+            sift_rs_f1_ext_test_sql(2, fcinfo, out)
         })
     }
 }
@@ -714,8 +714,8 @@ pub unsafe extern "C" fn sift_rs_test_f1_unnest(fcinfo: *mut c_void) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_f1_match(fcinfo: *mut c_void) -> usize {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |out, eb| {
-            sift_rs_f1_ext_test_sql(3, fcinfo, out, eb)
+        pg_result_out(ptr::null_mut(), 0usize, |out| {
+            sift_rs_f1_ext_test_sql(3, fcinfo, out)
         })
     }
 }

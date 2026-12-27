@@ -153,29 +153,26 @@ pub unsafe fn sift_rs_fold_store_lookup(
     g_out: *mut u32,
     r_out: *mut u16,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `ptr` and output pointers are valid.
-        let Some(store) = (unsafe { ptr.cast::<PgFoldStore>().as_mut() }) else {
-            *found_out = false;
-            return Ok(());
-        };
-        let res = store.lookup_placed(tid)?;
-        // SAFETY: output pointers are writable per caller contract.
-        unsafe {
-            match res {
-                Some((pg, g, r)) => {
-                    *pg_out = pg;
-                    *g_out = g;
-                    *r_out = r;
-                    *found_out = true;
-                }
-                None => *found_out = false,
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `ptr` and output pointers are valid.
+    let Some(store) = (unsafe { ptr.cast::<PgFoldStore>().as_mut() }) else {
+        *found_out = false;
+        return Ok(());
+    };
+    let res = store.lookup_placed(tid)?;
+    // SAFETY: output pointers are writable per caller contract.
+    unsafe {
+        match res {
+            Some((pg, g, r)) => {
+                *pg_out = pg;
+                *g_out = g;
+                *r_out = r;
+                *found_out = true;
             }
+            None => *found_out = false,
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Copies sorted `want` keys of leaf `leaf_id` into `want_out[0..cap]` and writes `*n_out` and `*next_out`.
@@ -189,25 +186,22 @@ pub unsafe fn sift_rs_fold_store_leaf_keys(
     cap: c_int,
     n_out: &mut c_int,
     next_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `ptr` is valid and `want_out` has `cap` writable elements.
-        let (Some(store), dst) = (unsafe {
-            (
-                ptr.cast::<PgFoldStore>().as_mut(),
-                opt_slice_mut(want_out, cap.max(0) as usize),
-            )
-        }) else {
-            return Ok(());
-        };
-        let (keys, next) = store.leaf_keys(leaf_id)?;
-        let n = keys.len().min(dst.len());
-        dst[..n].copy_from_slice(&keys[..n]);
-        *n_out = n as c_int;
-        *next_out = next;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `ptr` is valid and `want_out` has `cap` writable elements.
+    let (Some(store), dst) = (unsafe {
+        (
+            ptr.cast::<PgFoldStore>().as_mut(),
+            opt_slice_mut(want_out, cap.max(0) as usize),
+        )
+    }) else {
+        return Ok(());
+    };
+    let (keys, next) = store.leaf_keys(leaf_id)?;
+    let n = keys.len().min(dst.len());
+    dst[..n].copy_from_slice(&keys[..n]);
+    *n_out = n as c_int;
+    *next_out = next;
+    Ok(())
 }
 
 fn placed_row(p: &CPlaced) -> PlacedRow {
@@ -229,21 +223,18 @@ pub unsafe fn sift_rs_fold_store_leaf_apply(
     placed: *const CPlaced,
     nplaced: c_int,
     twice_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `ptr` is valid and `placed` has `nplaced` readable elements.
-        let (Some(store), raw) = (unsafe {
-            (
-                ptr.cast::<PgFoldStore>().as_mut(),
-                opt_slice(placed, nplaced.max(0) as usize),
-            )
-        }) else {
-            return Ok(());
-        };
-        let mut rows: Vec<PlacedRow> = raw.iter().map(placed_row).collect();
-        let twice = store.leaf_apply_placed(leaf_id, &mut rows)?;
-        *twice_out = twice;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `ptr` is valid and `placed` has `nplaced` readable elements.
+    let (Some(store), raw) = (unsafe {
+        (
+            ptr.cast::<PgFoldStore>().as_mut(),
+            opt_slice(placed, nplaced.max(0) as usize),
+        )
+    }) else {
+        return Ok(());
+    };
+    let mut rows: Vec<PlacedRow> = raw.iter().map(placed_row).collect();
+    let twice = store.leaf_apply_placed(leaf_id, &mut rows)?;
+    *twice_out = twice;
+    Ok(())
 }

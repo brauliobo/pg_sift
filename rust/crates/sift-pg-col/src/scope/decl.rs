@@ -76,7 +76,7 @@ fn time_leaf(defs: &[SiftColDef]) -> c_int {
 fn btree_memo_slot() -> u32 {
     use core::cell::Cell;
     thread_local! {
-        static RING: Cell<u32> = const { Cell::new(0) };
+    static RING: Cell<u32> = const { Cell::new(0) };
     }
     RING.with(|r| {
         let v = r.get();
@@ -298,210 +298,205 @@ fn push_unique(v: &mut Vec<u32>, oid: u32) {
 /// `sift_scope_resolve` in Rust.
 ///
 /// # Safety
-/// `heap`, `index`, and `eb` must be valid.
+/// `heap`, `index` must be valid.
 pub unsafe fn sift_rs_scope_resolve(
     heap: *mut c_void,
     index: *mut c_void,
     sticky: bool,
     make: c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut pc_count: i64 = Default::default();
-        let mut pc_owner: u64 = Default::default();
-        let mut pc_columnar: bool = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a3::resolve_precheck(
-                heap,
-                index,
-                sticky,
-                &mut pc_count,
-                &mut pc_owner,
-                &mut pc_columnar,
-                eb,
-            )
-        })?;
-        let nscopes = pc_count as usize;
-        let owner = pc_owner as u32;
-        let is_col = pc_columnar;
-        let mut keep: Vec<u32> = Vec::new();
-        let mut needs: Vec<JournalNeed> = Vec::new();
-        let mut opened: Vec<*mut c_void> = Vec::new();
-        let mut ks_list: *mut c_void = ptr::null_mut();
-        let work_res = (|| -> Result<(), SiftError> {
-            for i in 0..nscopes {
-                let (spec, joined) = spec_at(index, i as i32)?;
-                let npath: usize = if joined { 3 } else { 1 };
-                let mut rels = [ptr::null_mut(); 3];
-                let mut atts = [[0i16; 2]; 3];
-                let mut btrees = [0u32; 3];
-                for h in 0..npath {
-                    (rels[h], atts[h]) = open_path(heap, index, spec, h as i32)?;
-                    opened.push(rels[h]);
-                }
-                if npath == 3 {
-                    let dup = sift_rs_f2b_find_dup_hop(
-                        unsafe { sift_cpg_rel_oid(rels[0]) },
-                        atts[0][0],
-                        atts[0][1],
-                        unsafe { sift_cpg_rel_oid(rels[1]) },
-                        atts[1][0],
-                        atts[1][1],
-                        unsafe { sift_cpg_rel_oid(rels[2]) },
-                        atts[2][0],
-                        atts[2][1],
-                    );
-                    if dup >= 0 {
-                        crate::guard::host_try(|eb| unsafe {
-                            super::host_a3::check_dup_hop_err(spec, i64::from(dup), eb)
-                        })?;
-                    }
+) -> Result<(), SiftError> {
+    let mut pc_count: i64 = Default::default();
+    let mut pc_owner: u64 = Default::default();
+    let mut pc_columnar: bool = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_a3::resolve_precheck(
+            heap,
+            index,
+            sticky,
+            &mut pc_count,
+            &mut pc_owner,
+            &mut pc_columnar,
+            eb,
+        )
+    })?;
+    let nscopes = pc_count as usize;
+    let owner = pc_owner as u32;
+    let is_col = pc_columnar;
+    let mut keep: Vec<u32> = Vec::new();
+    let mut needs: Vec<JournalNeed> = Vec::new();
+    let mut opened: Vec<*mut c_void> = Vec::new();
+    let mut ks_list: *mut c_void = ptr::null_mut();
+    let work_res = (|| -> Result<(), SiftError> {
+        for i in 0..nscopes {
+            let (spec, joined) = spec_at(index, i as i32)?;
+            let npath: usize = if joined { 3 } else { 1 };
+            let mut rels = [ptr::null_mut(); 3];
+            let mut atts = [[0i16; 2]; 3];
+            let mut btrees = [0u32; 3];
+            for h in 0..npath {
+                (rels[h], atts[h]) = open_path(heap, index, spec, h as i32)?;
+                opened.push(rels[h]);
+            }
+            if npath == 3 {
+                let dup = sift_rs_f2b_find_dup_hop(
+                    unsafe { sift_cpg_rel_oid(rels[0]) },
+                    atts[0][0],
+                    atts[0][1],
+                    unsafe { sift_cpg_rel_oid(rels[1]) },
+                    atts[1][0],
+                    atts[1][1],
+                    unsafe { sift_cpg_rel_oid(rels[2]) },
+                    atts[2][0],
+                    atts[2][1],
+                );
+                if dup >= 0 {
                     crate::guard::host_try(|eb| unsafe {
-                        super::host_a2::check_join_types(spec, &rels, &atts, eb)
+                        super::host_a3::check_dup_hop_err(spec, i64::from(dup), eb)
                     })?;
                 }
-                if !sticky {
-                    for h in 0..npath {
-                        crate::guard::host_try(|eb| unsafe {
-                            super::host_a2::check_readable_notice(
-                                spec,
-                                rels[h],
-                                h as i64,
-                                i64::from(atts[h][0]),
-                                i64::from(atts[h][1]),
-                                eb,
-                            )
-                        })?;
-                    }
-                }
+                crate::guard::host_try(|eb| unsafe {
+                    super::host_a2::check_join_types(spec, &rels, &atts, eb)
+                })?;
+            }
+            if !sticky {
                 for h in 0..npath {
-                    let rec = recorded_btree(owner, rels[h], atts[h][0], atts[h][1])?;
-                    let mut bt = rec;
-                    let has_named = !unsafe { super::declaration::read_spec(spec, h as i64) }
-                        .index_name
-                        .is_null();
-                    if bt != 0 && has_named {
-                        let named_bt =
-                            pair_index(rels[h], spec, h as c_int, atts[h][0], atts[h][1])?;
-                        if named_bt != bt {
-                            crate::guard::host_try(|eb| unsafe {
-                                super::host_a2::choose_err_or_notice(
-                                    spec,
-                                    h as i64,
-                                    ptr::null_mut(),
-                                    u64::from(bt),
-                                    1,
-                                    eb,
-                                )
-                            })?;
-                        }
-                    }
-                    if bt == 0 {
-                        bt = pair_index(rels[h], spec, h as c_int, atts[h][0], atts[h][1])?;
-                        if bt == 0 {
-                            crate::guard::host_try(|eb| unsafe {
-                                super::host_a2::choose_err_or_notice(
-                                    spec,
-                                    h as i64,
-                                    ptr::null_mut(),
-                                    0,
-                                    2,
-                                    eb,
-                                )
-                            })?;
-                        }
-                    }
-                    if !sticky || rec == 0 {
+                    crate::guard::host_try(|eb| unsafe {
+                        super::host_a2::check_readable_notice(
+                            spec,
+                            rels[h],
+                            h as i64,
+                            i64::from(atts[h][0]),
+                            i64::from(atts[h][1]),
+                            eb,
+                        )
+                    })?;
+                }
+            }
+            for h in 0..npath {
+                let rec = recorded_btree(owner, rels[h], atts[h][0], atts[h][1])?;
+                let mut bt = rec;
+                let has_named = !unsafe { super::declaration::read_spec(spec, h as i64) }
+                    .index_name
+                    .is_null();
+                if bt != 0 && has_named {
+                    let named_bt = pair_index(rels[h], spec, h as c_int, atts[h][0], atts[h][1])?;
+                    if named_bt != bt {
                         crate::guard::host_try(|eb| unsafe {
                             super::host_a2::choose_err_or_notice(
                                 spec,
                                 h as i64,
-                                rels[h],
+                                ptr::null_mut(),
                                 u64::from(bt),
-                                0,
+                                1,
                                 eb,
                             )
                         })?;
                     }
-                    btrees[h] = bt;
-                    if !sticky {
+                }
+                if bt == 0 {
+                    bt = pair_index(rels[h], spec, h as c_int, atts[h][0], atts[h][1])?;
+                    if bt == 0 {
                         crate::guard::host_try(|eb| unsafe {
-                            super::host_a2::check_predicate(spec, rels[h], bt, eb)
+                            super::host_a2::choose_err_or_notice(
+                                spec,
+                                h as i64,
+                                ptr::null_mut(),
+                                0,
+                                2,
+                                eb,
+                            )
                         })?;
                     }
-                    push_unique(&mut keep, bt);
                 }
-                crate::guard::host_try(|eb| unsafe {
-                    super::ffi::sift_sc_needs(
-                        ks_list,
-                        rels[0],
-                        atts[0][0],
-                        atts[0][1],
-                        &mut ks_list,
-                        eb,
-                    )
-                })?;
-                for h in 0..npath {
-                    let mut joid = 0u32;
-                    crate::guard::host_try(|heb| unsafe {
-                        if joined {
-                            sift_rs_scope_hop_journal(
-                                rels[h], h as c_int, atts[h][0], atts[h][1], btrees[h], &mut joid,
-                                heb,
-                            )
-                        } else {
-                            sift_rs_scope_journal_index(
-                                rels[h], atts[h][0], atts[h][1], btrees[h], &mut joid, heb,
-                            )
-                        }
-                    })?;
-                    if joid != 0 {
-                        push_unique(&mut keep, joid);
-                    } else {
-                        needs.push(JournalNeed {
+                if !sticky || rec == 0 {
+                    crate::guard::host_try(|eb| unsafe {
+                        super::host_a2::choose_err_or_notice(
                             spec,
-                            rel: rels[h],
-                            rel_oid: unsafe { sift_cpg_rel_oid(rels[h]) },
-                            hop: h as c_int,
-                            member: atts[h][usize::from(h == 2)],
-                            key: atts[h][usize::from(h != 2)],
-                            btree: btrees[h],
-                        });
-                    }
-                }
-            }
-            crate::guard::host_try(|eb| unsafe { super::ffi::sift_sc_ensure(ks_list, index, eb) })?;
-            if make != SIFT_JOURNAL_DEFER {
-                needs.sort_by_key(|n| n.rel_oid);
-                for n in &needs {
-                    let mut joid = 0u32;
-                    crate::guard::host_try(|heb| unsafe {
-                        sift_rs_scope_journal_make(
-                            n.spec, n.rel, n.hop, n.member, n.key, n.btree, make, &mut joid, heb,
+                            h as i64,
+                            rels[h],
+                            u64::from(bt),
+                            0,
+                            eb,
                         )
                     })?;
+                }
+                btrees[h] = bt;
+                if !sticky {
+                    crate::guard::host_try(|eb| unsafe {
+                        super::host_a2::check_predicate(spec, rels[h], bt, eb)
+                    })?;
+                }
+                push_unique(&mut keep, bt);
+            }
+            crate::guard::host_try(|eb| unsafe {
+                super::ffi::sift_sc_needs(
+                    ks_list,
+                    rels[0],
+                    atts[0][0],
+                    atts[0][1],
+                    &mut ks_list,
+                    eb,
+                )
+            })?;
+            for h in 0..npath {
+                let mut joid = 0u32;
+                crate::guard::host_try(|heb| unsafe {
+                    if joined {
+                        sift_rs_scope_hop_journal(
+                            rels[h], h as c_int, atts[h][0], atts[h][1], btrees[h], &mut joid, heb,
+                        )
+                    } else {
+                        sift_rs_scope_journal_index(
+                            rels[h], atts[h][0], atts[h][1], btrees[h], &mut joid, heb,
+                        )
+                    }
+                })?;
+                if joid != 0 {
                     push_unique(&mut keep, joid);
+                } else {
+                    needs.push(JournalNeed {
+                        spec,
+                        rel: rels[h],
+                        rel_oid: unsafe { sift_cpg_rel_oid(rels[h]) },
+                        hop: h as c_int,
+                        member: atts[h][usize::from(h == 2)],
+                        key: atts[h][usize::from(h != 2)],
+                        btree: btrees[h],
+                    });
                 }
             }
-            Ok(())
-        })();
-        for r in opened {
-            unsafe { sift_cpg_table_close(r, NO_LOCK) };
         }
-        work_res?;
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a3::sync_edges(
-                index,
-                keep.as_ptr().cast_mut().cast(),
-                keep.len() as u64,
-                eb,
-            )
-        })?;
-        if nscopes > 0 && !sticky && is_col {
-            crate::guard::host_try(|eb| unsafe { super::host_a3::record_limits(index, eb) })?;
+        crate::guard::host_try(|eb| unsafe { super::ffi::sift_sc_ensure(ks_list, index, eb) })?;
+        if make != SIFT_JOURNAL_DEFER {
+            needs.sort_by_key(|n| n.rel_oid);
+            for n in &needs {
+                let mut joid = 0u32;
+                unsafe {
+                    sift_rs_scope_journal_make(
+                        n.spec, n.rel, n.hop, n.member, n.key, n.btree, make, &mut joid,
+                    )
+                }?;
+                push_unique(&mut keep, joid);
+            }
         }
         Ok(())
-    })
+    })();
+    for r in opened {
+        unsafe { sift_cpg_table_close(r, NO_LOCK) };
+    }
+    work_res?;
+    crate::guard::host_try(|eb| unsafe {
+        super::host_a3::sync_edges(
+            index,
+            keep.as_ptr().cast_mut().cast(),
+            keep.len() as u64,
+            eb,
+        )
+    })?;
+    if nscopes > 0 && !sticky && is_col {
+        crate::guard::host_try(|eb| unsafe { super::host_a3::record_limits(index, eb) })?;
+    }
+    Ok(())
 }
 
 /// `sift_scope_alter` in Rust.
@@ -515,17 +510,13 @@ pub unsafe fn sift_rs_scope_alter(
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
         let mut has_stamp = false;
-        crate::guard::host_try(|heb| unsafe {
-            sift_rs_scope_stamp_key(index, &mut has_stamp, heb)
-        })?;
+        unsafe { sift_rs_scope_stamp_key(index, &mut has_stamp) }?;
         if has_stamp {
             crate::guard::host_try(|eb| unsafe { super::host_a3::alter_check_major(index, eb) })?;
         }
-        crate::guard::host_try(|heb| unsafe {
-            sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN, heb)
-        })?;
-        crate::guard::host_try(|heb| unsafe { sift_rs_scope_journal_drop_unused(heb) })?;
-        crate::guard::host_try(|heb| unsafe { sift_rs_scope_start(index, false, heb) })
+        unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
+        unsafe { sift_rs_scope_journal_drop_unused() }?;
+        unsafe { sift_rs_scope_start(index, false) }
     })
 }
 
@@ -537,13 +528,10 @@ pub unsafe fn sift_rs_scope_time_leaf(
     defs: *const c_void,
     n: c_int,
     out: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n.max(0) as usize) };
-        unsafe { *out = time_leaf(cols) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n.max(0) as usize) };
+    unsafe { *out = time_leaf(cols) };
+    Ok(())
 }
 
 pub(super) fn specs_count(index: *mut c_void) -> Result<c_int, SiftError> {
@@ -566,82 +554,67 @@ fn spec_at(index: *mut c_void, scope: i32) -> Result<(*mut c_void, bool), SiftEr
 /// `sift_scope_coded` in Rust.
 ///
 /// # Safety
-/// `index`, `out`, and `eb` must be valid.
-pub unsafe fn sift_rs_scope_coded(
-    index: *mut c_void,
-    out: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let n = specs_count(index)? as usize;
-        let mut coded = false;
-        for c in 0..n {
-            let mut tc_key_text: bool = Default::default();
-            let mut tc_member_text: bool = Default::default();
-            crate::guard::host_try(|eb| unsafe {
-                super::host_a3::scope_text_columns(
-                    index,
-                    c as i64,
-                    &mut tc_key_text,
-                    &mut tc_member_text,
-                    eb,
-                )
-            })?;
-            if tc_key_text || tc_member_text {
-                coded = true;
-                break;
-            }
+/// `index`, `out` must be valid.
+pub unsafe fn sift_rs_scope_coded(index: *mut c_void, out: &mut bool) -> Result<(), SiftError> {
+    let n = specs_count(index)? as usize;
+    let mut coded = false;
+    for c in 0..n {
+        let mut tc_key_text: bool = Default::default();
+        let mut tc_member_text: bool = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a3::scope_text_columns(
+                index,
+                c as i64,
+                &mut tc_key_text,
+                &mut tc_member_text,
+                eb,
+            )
+        })?;
+        if tc_key_text || tc_member_text {
+            coded = true;
+            break;
         }
-        *out = coded;
-        Ok(())
-    })
+    }
+    *out = coded;
+    Ok(())
 }
 
 /// `sift_scope_stamp_key_of` in Rust.
 ///
 /// # Safety
-/// `index`, `out`, and `eb` must be valid.
+/// `index`, `out` must be valid.
 pub unsafe fn sift_rs_scope_stamp_key_of(
     index: *mut c_void,
     ord: c_int,
     out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut c_stamp: bool = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
-        })?;
-        unsafe { *out = c_stamp };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut c_stamp: bool = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
+    })?;
+    unsafe { *out = c_stamp };
+    Ok(())
 }
 
 /// `sift_scope_stamp_key` in Rust.
 ///
 /// # Safety
-/// `index`, `out`, and `eb` must be valid.
-pub unsafe fn sift_rs_scope_stamp_key(
-    index: *mut c_void,
-    out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let n = specs_count(index)?;
-        let mut any = false;
-        for ord in 0..n {
-            let mut c_stamp: bool = Default::default();
-            crate::guard::host_try(|eb| unsafe {
-                super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
-            })?;
-            if c_stamp {
-                any = true;
-                break;
-            }
+/// `index`, `out` must be valid.
+pub unsafe fn sift_rs_scope_stamp_key(index: *mut c_void, out: *mut bool) -> Result<(), SiftError> {
+    let n = specs_count(index)?;
+    let mut any = false;
+    for ord in 0..n {
+        let mut c_stamp: bool = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
+        })?;
+        if c_stamp {
+            any = true;
+            break;
         }
-        unsafe { *out = any };
-        Ok(())
-    })
+    }
+    unsafe { *out = any };
+    Ok(())
 }
 
 /// `sift_scope_leaves` in Rust.
@@ -733,65 +706,62 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     index: *mut c_void,
     spec: *const c_void,
     out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mc_has_heap = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
-        let mc_joined = unsafe { super::declaration::read_spec(spec, 0) }.has_joined;
-        if mc_joined {
-            unsafe { *out = false };
-            return Ok(());
-        }
-        if !mc_has_heap {
-            let mut tc_relation: *mut c_void = Default::default();
-            let mut tc_btree: u64 = Default::default();
-            crate::guard::host_try(|eb| unsafe {
-                super::host_a2::table_pairs_btree(
-                    index,
-                    spec.cast_mut(),
-                    &mut tc_relation,
-                    &mut Default::default(),
-                    &mut Default::default(),
-                    &mut tc_btree,
-                    eb,
-                )
-            })?;
-            if !tc_relation.is_null() {
-                unsafe { sift_cpg_table_close(tc_relation, NO_LOCK) };
-            }
-            unsafe { *out = tc_btree == 0 };
-            return Ok(());
-        }
-        let mut pc_relation: *mut c_void = Default::default();
-        let mut pc_member: i64 = Default::default();
-        let mut pc_key: i64 = Default::default();
+) -> Result<(), SiftError> {
+    let mc_has_heap = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
+    let mc_joined = unsafe { super::declaration::read_spec(spec, 0) }.has_joined;
+    if mc_joined {
+        unsafe { *out = false };
+        return Ok(());
+    }
+    if !mc_has_heap {
+        let mut tc_relation: *mut c_void = Default::default();
+        let mut tc_btree: u64 = Default::default();
         crate::guard::host_try(|eb| unsafe {
-            super::host_a3::pairs_multiset_index(
+            super::host_a2::table_pairs_btree(
                 index,
                 spec.cast_mut(),
-                &mut pc_relation,
-                &mut pc_member,
-                &mut pc_key,
+                &mut tc_relation,
+                &mut Default::default(),
+                &mut Default::default(),
+                &mut tc_btree,
                 eb,
             )
         })?;
-        let rel = pc_relation;
-        let a = pc_member as i16;
-        let b = pc_key as i16;
-        let bt = recorded_btree(unsafe { sift_cpg_rel_oid(index) }, rel, a, b);
-        unsafe { sift_cpg_table_close(rel, NO_LOCK) };
-        let bt = bt?;
-        let mut uniq = false;
-        if bt != 0 {
-            let mut uc_unique: bool = Default::default();
-            crate::guard::host_try(|eb| unsafe {
-                super::host_a3::btree_unique(u64::from(bt), &mut uc_unique, eb)
-            })?;
-            uniq = uc_unique;
+        if !tc_relation.is_null() {
+            unsafe { sift_cpg_table_close(tc_relation, NO_LOCK) };
         }
-        unsafe { *out = bt == 0 || !uniq };
-        Ok(())
-    })
+        unsafe { *out = tc_btree == 0 };
+        return Ok(());
+    }
+    let mut pc_relation: *mut c_void = Default::default();
+    let mut pc_member: i64 = Default::default();
+    let mut pc_key: i64 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_a3::pairs_multiset_index(
+            index,
+            spec.cast_mut(),
+            &mut pc_relation,
+            &mut pc_member,
+            &mut pc_key,
+            eb,
+        )
+    })?;
+    let rel = pc_relation;
+    let a = pc_member as i16;
+    let b = pc_key as i16;
+    let bt = recorded_btree(unsafe { sift_cpg_rel_oid(index) }, rel, a, b);
+    unsafe { sift_cpg_table_close(rel, NO_LOCK) };
+    let bt = bt?;
+    let mut uniq = false;
+    if bt != 0 {
+        let mut uc_unique: bool = Default::default();
+        crate::guard::host_try(|eb| unsafe {
+            super::host_a3::btree_unique(u64::from(bt), &mut uc_unique, eb)
+        })?;
+        uniq = uc_unique;
+    }
+    unsafe { *out = bt == 0 || !uniq };
+    Ok(())
 }
 
 /// `sift_scope_legs_find` in Rust.
@@ -803,62 +773,59 @@ pub unsafe fn sift_rs_scope_legs_find(
     scope: c_int,
     legs: *mut SiftScopeLegC,
     out_n: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let (spec, joined) = spec_at(index, scope)?;
-        let is_idx = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
-        let fact_oid = unsafe { super::tramps::sift_scope_fact_oid(index) };
-        let mut heap = ptr::null_mut();
-        crate::guard::host_try(|err| unsafe {
-            sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, &mut heap, err)
-        })?;
-        let work = (|| -> Result<c_int, SiftError> {
-            if !is_idx && joined {
-                return Ok(0);
-            }
-            let l0 = unsafe { &mut *legs };
-            let mut rel = ptr::null_mut();
-            let bt0 = path_index(heap, index, spec, 0, &mut rel, &mut l0.member, &mut l0.key)?;
-            l0.btree = bt0;
-            if bt0 == 0 {
-                return Ok(0);
-            }
-            l0.rel = unsafe { sift_cpg_rel_oid(rel) };
-            l0.pred = leg_predicate(bt0)?;
-            l0.via_rel = 0;
-            unsafe { sift_cpg_table_close(rel, NO_LOCK) };
-            if !joined {
-                return Ok(1);
-            }
-            let l1 = unsafe { &mut *legs.add(1) };
-            let mut rel1 = ptr::null_mut();
-            let mut via = ptr::null_mut();
-            let bt1 = path_index(heap, index, spec, 1, &mut rel1, &mut l1.member, &mut l1.key)?;
-            l1.btree = bt1;
-            l1.rel = unsafe { sift_cpg_rel_oid(rel1) };
-            l1.pred = leg_predicate(bt1)?;
-            let bt2 = path_index(
-                heap,
-                index,
-                spec,
-                2,
-                &mut via,
-                &mut l1.via_join,
-                &mut l1.via_member,
-            )?;
-            l1.via_btree = bt2;
-            l1.via_rel = unsafe { sift_cpg_rel_oid(via) };
-            l1.via_pred = leg_predicate(bt2)?;
-            unsafe { sift_cpg_table_close(rel1, NO_LOCK) };
-            unsafe { sift_cpg_table_close(via, NO_LOCK) };
-            Ok(2)
-        })();
-        unsafe { sift_cpg_table_close(heap, NO_LOCK) };
-        let n = work?;
-        unsafe { *out_n = n };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let (spec, joined) = spec_at(index, scope)?;
+    let is_idx = unsafe { crate::am::relation_access::cm_rel_info(index) }.heap_oid != 0;
+    let fact_oid = unsafe { super::tramps::sift_scope_fact_oid(index) };
+    let mut heap = ptr::null_mut();
+    crate::guard::host_try(|err| unsafe {
+        sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, &mut heap, err)
+    })?;
+    let work = (|| -> Result<c_int, SiftError> {
+        if !is_idx && joined {
+            return Ok(0);
+        }
+        let l0 = unsafe { &mut *legs };
+        let mut rel = ptr::null_mut();
+        let bt0 = path_index(heap, index, spec, 0, &mut rel, &mut l0.member, &mut l0.key)?;
+        l0.btree = bt0;
+        if bt0 == 0 {
+            return Ok(0);
+        }
+        l0.rel = unsafe { sift_cpg_rel_oid(rel) };
+        l0.pred = leg_predicate(bt0)?;
+        l0.via_rel = 0;
+        unsafe { sift_cpg_table_close(rel, NO_LOCK) };
+        if !joined {
+            return Ok(1);
+        }
+        let l1 = unsafe { &mut *legs.add(1) };
+        let mut rel1 = ptr::null_mut();
+        let mut via = ptr::null_mut();
+        let bt1 = path_index(heap, index, spec, 1, &mut rel1, &mut l1.member, &mut l1.key)?;
+        l1.btree = bt1;
+        l1.rel = unsafe { sift_cpg_rel_oid(rel1) };
+        l1.pred = leg_predicate(bt1)?;
+        let bt2 = path_index(
+            heap,
+            index,
+            spec,
+            2,
+            &mut via,
+            &mut l1.via_join,
+            &mut l1.via_member,
+        )?;
+        l1.via_btree = bt2;
+        l1.via_rel = unsafe { sift_cpg_rel_oid(via) };
+        l1.via_pred = leg_predicate(bt2)?;
+        unsafe { sift_cpg_table_close(rel1, NO_LOCK) };
+        unsafe { sift_cpg_table_close(via, NO_LOCK) };
+        Ok(2)
+    })();
+    unsafe { sift_cpg_table_close(heap, NO_LOCK) };
+    let n = work?;
+    unsafe { *out_n = n };
+    Ok(())
 }
 
 const _: usize = core::mem::size_of::<*const c_char>();

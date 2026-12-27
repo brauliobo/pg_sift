@@ -332,125 +332,117 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_granule_state_read`.
+/// Caller upholds the pointer contract of `sift_granule_state_read`.
 pub unsafe fn sift_rs_granule_state_read(
     rel: *mut c_void,
     part: *const c_void,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = ptr::null_mut() };
-        if part.is_null() {
-            return Ok(());
-        }
-        f2d_phase_visit(21);
-        let mut raw: *mut c_void = ptr::null_mut();
-        let mut len = 0u64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: SIFT_HOST_TRY-guarded section read.
-            unsafe {
-                sift_f2d_part_read_sec_try(rel, part, SEC_GRANULE_STATE, &mut len, &mut raw, eb)
-            }
-        })?;
-        if raw.is_null() {
-            return Ok(());
-        }
-        let hdr_sz = core::mem::size_of::<GranuleStateHeader>();
-        let ent_sz = core::mem::size_of::<GranuleState>();
-        let col_sz = core::mem::size_of::<GranuleColDigest>();
-        if (len as usize) < hdr_sz {
-            return Err(corrupt_err("The granule state section is invalid."));
-        }
-        // SAFETY: `len >= hdr_sz`.
-        let hdr = unsafe { ptr::read(raw.cast::<GranuleStateHeader>()) };
-        if hdr.magic != SIFT_GRANULE_STATE_MAGIC || (hdr.flags & !SIFT_GSTATE_HDR_KNOWN) != 0 {
-            return Err(corrupt_err("The granule state section is invalid."));
-        }
-        let mut sec_ptr = raw.cast::<u8>();
-        let mut legacy = false;
-        let rem = (len as usize) - hdr_sz;
-        if hdr.version == SIFT_GRANULE_STATE_VERSION_LEGACY {
-            if hdr.col_count != 0
-                || rem / LEGACY_ENTRY_SIZE != (hdr.count as usize)
-                || !rem.is_multiple_of(LEGACY_ENTRY_SIZE)
-                || (hdr.count as usize) > (PG_MAX_ALLOC_SIZE - hdr_sz) / ent_sz
-            {
-                return Err(corrupt_err("The granule state section is invalid."));
-            }
-            let out_bytes = hdr_sz + (hdr.count as usize) * ent_sz;
-            // SAFETY: allocates upgraded buffer in CurrentMemoryContext.
-            let out = unsafe { pg_alloc(ptr::null_mut(), out_bytes, false) };
-            if out.is_null() {
-                return Err(oom_err());
-            }
-            let mut new_hdr = hdr;
-            new_hdr.version = SIFT_GRANULE_STATE_VERSION;
-            // SAFETY: writes upgraded v2 entries from v1 entries.
-            unsafe {
-                ptr::write(out.cast::<GranuleStateHeader>(), new_hdr);
-                let src_base = sec_ptr.add(hdr_sz);
-                let dst_base = out.add(hdr_sz).cast::<GranuleState>();
-                for i in 0..(hdr.count as usize) {
-                    let dst = dst_base.add(i);
-                    ptr::copy_nonoverlapping(
-                        src_base.add(i * LEGACY_ENTRY_SIZE),
-                        dst.cast::<u8>(),
-                        LEGACY_ENTRY_SIZE,
-                    );
-                    (*dst).col_off = 0;
-                    (*dst).col_count = 0;
-                }
-                pg_free(raw);
-            }
-            sec_ptr = out;
-            legacy = true;
-        } else if hdr.version != SIFT_GRANULE_STATE_VERSION
-            || rem < (hdr.count as usize) * ent_sz
-            || rem - (hdr.count as usize) * ent_sz != (hdr.col_count as usize) * col_sz
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = ptr::null_mut() };
+    if part.is_null() {
+        return Ok(());
+    }
+    f2d_phase_visit(21);
+    let mut raw: *mut c_void = ptr::null_mut();
+    let mut len = 0u64;
+    crate::guard::host_try(|eb| {
+        // SAFETY: SIFT_HOST_TRY-guarded section read.
+        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_GRANULE_STATE, &mut len, &mut raw, eb) }
+    })?;
+    if raw.is_null() {
+        return Ok(());
+    }
+    let hdr_sz = core::mem::size_of::<GranuleStateHeader>();
+    let ent_sz = core::mem::size_of::<GranuleState>();
+    let col_sz = core::mem::size_of::<GranuleColDigest>();
+    if (len as usize) < hdr_sz {
+        return Err(corrupt_err("The granule state section is invalid."));
+    }
+    // SAFETY: `len >= hdr_sz`.
+    let hdr = unsafe { ptr::read(raw.cast::<GranuleStateHeader>()) };
+    if hdr.magic != SIFT_GRANULE_STATE_MAGIC || (hdr.flags & !SIFT_GSTATE_HDR_KNOWN) != 0 {
+        return Err(corrupt_err("The granule state section is invalid."));
+    }
+    let mut sec_ptr = raw.cast::<u8>();
+    let mut legacy = false;
+    let rem = (len as usize) - hdr_sz;
+    if hdr.version == SIFT_GRANULE_STATE_VERSION_LEGACY {
+        if hdr.col_count != 0
+            || rem / LEGACY_ENTRY_SIZE != (hdr.count as usize)
+            || !rem.is_multiple_of(LEGACY_ENTRY_SIZE)
+            || (hdr.count as usize) > (PG_MAX_ALLOC_SIZE - hdr_sz) / ent_sz
         {
             return Err(corrupt_err("The granule state section is invalid."));
         }
-
-        // SAFETY: `sec_ptr` holds `hdr.count` `GranuleState` entries after header.
-        let entries = unsafe {
-            slice::from_raw_parts_mut(
-                sec_ptr.add(hdr_sz).cast::<GranuleState>(),
-                hdr.count as usize,
-            )
-        };
-        for i in 0..entries.len() {
-            let e = &entries[i];
-            if (e.flags & !SIFT_GSTATE_KNOWN) != 0
-                || (i > 0 && e.slot <= entries[i - 1].slot)
-                || u64::from(e.col_off) + u64::from(e.col_count) > u64::from(hdr.col_count)
-            {
-                return Err(corrupt_err(
-                    "The granule state section entries are invalid.",
-                ));
-            }
-            if legacy {
-                entries[i].flags &= !SIFT_GSTATE_EXACT_DIGEST;
-            }
+        let out_bytes = hdr_sz + (hdr.count as usize) * ent_sz;
+        // SAFETY: allocates upgraded buffer in CurrentMemoryContext.
+        let out = unsafe { pg_alloc(ptr::null_mut(), out_bytes, false) };
+        if out.is_null() {
+            return Err(oom_err());
         }
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = sec_ptr.cast::<c_void>() };
-        Ok(())
-    })
+        let mut new_hdr = hdr;
+        new_hdr.version = SIFT_GRANULE_STATE_VERSION;
+        // SAFETY: writes upgraded v2 entries from v1 entries.
+        unsafe {
+            ptr::write(out.cast::<GranuleStateHeader>(), new_hdr);
+            let src_base = sec_ptr.add(hdr_sz);
+            let dst_base = out.add(hdr_sz).cast::<GranuleState>();
+            for i in 0..(hdr.count as usize) {
+                let dst = dst_base.add(i);
+                ptr::copy_nonoverlapping(
+                    src_base.add(i * LEGACY_ENTRY_SIZE),
+                    dst.cast::<u8>(),
+                    LEGACY_ENTRY_SIZE,
+                );
+                (*dst).col_off = 0;
+                (*dst).col_count = 0;
+            }
+            pg_free(raw);
+        }
+        sec_ptr = out;
+        legacy = true;
+    } else if hdr.version != SIFT_GRANULE_STATE_VERSION
+        || rem < (hdr.count as usize) * ent_sz
+        || rem - (hdr.count as usize) * ent_sz != (hdr.col_count as usize) * col_sz
+    {
+        return Err(corrupt_err("The granule state section is invalid."));
+    }
+
+    // SAFETY: `sec_ptr` holds `hdr.count` `GranuleState` entries after header.
+    let entries = unsafe {
+        slice::from_raw_parts_mut(
+            sec_ptr.add(hdr_sz).cast::<GranuleState>(),
+            hdr.count as usize,
+        )
+    };
+    for i in 0..entries.len() {
+        let e = &entries[i];
+        if (e.flags & !SIFT_GSTATE_KNOWN) != 0
+            || (i > 0 && e.slot <= entries[i - 1].slot)
+            || u64::from(e.col_off) + u64::from(e.col_count) > u64::from(hdr.col_count)
+        {
+            return Err(corrupt_err(
+                "The granule state section entries are invalid.",
+            ));
+        }
+        if legacy {
+            entries[i].flags &= !SIFT_GSTATE_EXACT_DIGEST;
+        }
+    }
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = sec_ptr.cast::<c_void>() };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_granule_state_ensure_compat`.
+/// Caller upholds the pointer contract of `sift_granule_state_ensure_compat`.
 pub unsafe fn sift_rs_granule_state_ensure_compat(
     rel: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: SIFT_HOST_TRY-guarded meta check/upgrade.
-            unsafe { sift_f2d_ensure_gstate_compat_try(rel, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: SIFT_HOST_TRY-guarded meta check/upgrade.
+        unsafe { sift_f2d_ensure_gstate_compat_try(rel, eb) }
+    })?;
+    Ok(())
 }

@@ -3,6 +3,7 @@ use crate::f2::storage::meta::{
     daymask::sift_daymask_concat, key_marks::sift_key_marks_concat,
     mstats_build::sift_mstats_merge, stats::sift_col_stats_merge_with_mstats,
 };
+use sift_pg_base::pg::frame::pg_result;
 
 #[inline]
 fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
@@ -566,11 +567,7 @@ pub unsafe fn sift_f2_seed_filter(
     p_5: *mut c_void,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_rs_f2_seed_filter(p_0, p_1, p_2, p_3, p_4, p_5, eb)
-        })
-    };
+    unsafe { pg_result(p_0, || sift_rs_f2_seed_filter(p_0, p_1, p_2, p_3, p_4, p_5)) };
 }
 
 pub unsafe fn sift_rs_f2_seed_filter(
@@ -580,16 +577,12 @@ pub unsafe fn sift_rs_f2_seed_filter(
     preds: *const CColPred,
     npreds: c_int,
     af: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: seeds adaptive filter from col stats under SIFT_HOST_TRY.
-        let st =
-            unsafe { sift_f2d_seed_filter_apply_try(rel, part, d, preds, npreds, af, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: seeds adaptive filter from col stats under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_seed_filter_apply_try(rel, part, d, preds, npreds, af, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }

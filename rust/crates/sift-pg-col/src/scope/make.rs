@@ -86,16 +86,10 @@ fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
 /// `sift_scope_journal_managed` in Rust.
 ///
 /// # Safety
-/// `out` and `eb` must be valid.
-pub unsafe fn sift_rs_scope_journal_managed(
-    index: u32,
-    out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        unsafe { *out = journal_managed_inner(index)? };
-        Ok(())
-    })
+/// `out` must be valid.
+pub unsafe fn sift_rs_scope_journal_managed(index: u32, out: *mut bool) -> Result<(), SiftError> {
+    unsafe { *out = journal_managed_inner(index)? };
+    Ok(())
 }
 
 fn journal_cand_rank(ioid: u32, open_idx: *mut c_void, scope_key: i16) -> Result<c_int, SiftError> {
@@ -246,138 +240,131 @@ pub unsafe fn sift_rs_scope_journal_make(
     btree: u32,
     make: c_int,
     out_oid: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::journal_make_lock_check(
-                spec.cast_mut(),
-                rel,
-                i64::from(member),
-                i64::from(key),
-                eb,
-            )
-        })?;
-        let (a, b) = if hop == 2 {
-            (key, member)
-        } else {
-            (member, key)
-        };
-        let existing = {
-            let mut m = 0i16;
-            let mut k = 0i16;
-            unsafe { sift_rs_scope_hop_attrs(hop, a, b, &mut m, &mut k) };
-            journal_index_inner(rel, m, k, btree)?
-        };
-        if existing != 0 {
-            unsafe { *out_oid = existing };
-            return Ok(());
-        }
-        let mut bc_journal: u32 = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::journal_make_build_and_finish(
-                spec.cast_mut(),
-                rel,
-                i64::from(member),
-                i64::from(key),
-                make == SIFT_JOURNAL_EMPTY,
-                &mut bc_journal,
-                eb,
-            )
-        })?;
-        unsafe { *out_oid = bc_journal };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::journal_make_lock_check(
+            spec.cast_mut(),
+            rel,
+            i64::from(member),
+            i64::from(key),
+            eb,
+        )
+    })?;
+    let (a, b) = if hop == 2 {
+        (key, member)
+    } else {
+        (member, key)
+    };
+    let existing = {
+        let mut m = 0i16;
+        let mut k = 0i16;
+        unsafe { sift_rs_scope_hop_attrs(hop, a, b, &mut m, &mut k) };
+        journal_index_inner(rel, m, k, btree)?
+    };
+    if existing != 0 {
+        unsafe { *out_oid = existing };
+        return Ok(());
+    }
+    let mut bc_journal: u32 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::host_b2::journal_make_build_and_finish(
+            spec.cast_mut(),
+            rel,
+            i64::from(member),
+            i64::from(key),
+            make == SIFT_JOURNAL_EMPTY,
+            &mut bc_journal,
+            eb,
+        )
+    })?;
+    unsafe { *out_oid = bc_journal };
+    Ok(())
 }
 
 /// `sift_scope_journal_drop_unused` in Rust.
 ///
 /// # Safety
 /// `eb` must be valid.
-pub unsafe fn sift_rs_scope_journal_drop_unused(eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut sc_journals: *mut u32 = Default::default();
-        let mut sc_count: i32 = Default::default();
+pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
+    let mut sc_journals: *mut u32 = Default::default();
+    let mut sc_count: i32 = Default::default();
+    crate::guard::host_try(|eb| unsafe {
+        super::ffi::sift_sc_managed_journals(&mut sc_journals, &mut sc_count, eb)
+    })?;
+    let ptr = sc_journals.cast::<u32>();
+    let n = sc_count as usize;
+    let made: Vec<u32> = if n > 0 && !ptr.is_null() {
+        unsafe { core::slice::from_raw_parts(ptr, n) }.to_vec()
+    } else {
+        Vec::new()
+    };
+    if !ptr.is_null() {
+        unsafe { sift_cpg_pfree(ptr.cast()) };
+    }
+    for index in made {
         crate::guard::host_try(|eb| unsafe {
-            super::ffi::sift_sc_managed_journals(&mut sc_journals, &mut sc_count, eb)
+            super::host_b2::journal_drop_one(u64::from(index), eb)
         })?;
-        let ptr = sc_journals.cast::<u32>();
-        let n = sc_count as usize;
-        let made: Vec<u32> = if n > 0 && !ptr.is_null() {
-            unsafe { core::slice::from_raw_parts(ptr, n) }.to_vec()
-        } else {
-            Vec::new()
-        };
-        if !ptr.is_null() {
-            unsafe { sift_cpg_pfree(ptr.cast()) };
-        }
-        for index in made {
-            crate::guard::host_try(|eb| unsafe {
-                super::host_b2::journal_drop_one(u64::from(index), eb)
-            })?;
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// `sift_scope_journals_validate` in Rust.
 ///
 /// # Safety
 /// `eb` must be valid.
-pub unsafe fn sift_rs_scope_journals_validate(eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut raw: *mut u32 = ptr::null_mut();
-        let mut n = 0u32;
-        crate::guard::host_try(|heb| unsafe {
-            sift_rs_f2b_pending_journal_list(&mut raw, &mut n, heb)
-        })?;
-        if n == 0 {
-            return Ok(());
-        }
-        let nu = n as usize;
-        let raw_vec = unsafe { core::slice::from_raw_parts(raw, nu) }.to_vec();
-        unsafe { sift_cpg_pfree(raw.cast()) };
-        let mut heaps = vec![0u32; nu];
-        for (i, &oid) in raw_vec.iter().enumerate() {
-            let mut ic_heap: u32 = Default::default();
-            crate::guard::host_try(|eb| unsafe {
-                super::ffi::sift_sc_index_heap(oid, false, &mut ic_heap, eb)
-            })?;
-            heaps[i] = ic_heap;
-        }
-        let mut sorted = vec![0u32; nu];
-        let mut gheaps = vec![0u32; nu];
-        let mut gstarts = vec![0u32; nu + 1];
-        let ngroups = unsafe {
-            sift_rs_f2b_group_journals_by_heap(
-                raw_vec.as_ptr(),
-                heaps.as_ptr(),
-                n,
-                sorted.as_mut_ptr(),
-                gheaps.as_mut_ptr(),
-                gstarts.as_mut_ptr(),
-            )
-        } as usize;
-        let mut limit = 0u32;
-        for g in 0..ngroups {
-            let s = gstarts[g] as usize;
-            let e = gstarts[g + 1] as usize;
-            crate::guard::host_try(|eb| unsafe {
-                super::ffi::sift_sc_validate_group(
-                    gheaps[g],
-                    &mut limit,
-                    sorted[s..e].as_ptr(),
-                    (e - s) as i32,
-                    eb,
-                )
-            })?;
-        }
+pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
+    let mut raw: *mut u32 = ptr::null_mut();
+    let mut n = 0u32;
+    crate::guard::host_try(|heb| unsafe {
+        sift_rs_f2b_pending_journal_list(&mut raw, &mut n, heb)
+    })?;
+    if n == 0 {
+        return Ok(());
+    }
+    let nu = n as usize;
+    let raw_vec = unsafe { core::slice::from_raw_parts(raw, nu) }.to_vec();
+    unsafe { sift_cpg_pfree(raw.cast()) };
+    let mut heaps = vec![0u32; nu];
+    for (i, &oid) in raw_vec.iter().enumerate() {
+        let mut ic_heap: u32 = Default::default();
         crate::guard::host_try(|eb| unsafe {
-            super::ffi::sift_sc_validate_finish(limit, sorted.as_ptr(), sorted.len() as i32, eb)
+            super::ffi::sift_sc_index_heap(oid, false, &mut ic_heap, eb)
         })?;
-        sift_rs_f2b_pending_journal_clear();
-        Ok(())
-    })
+        heaps[i] = ic_heap;
+    }
+    let mut sorted = vec![0u32; nu];
+    let mut gheaps = vec![0u32; nu];
+    let mut gstarts = vec![0u32; nu + 1];
+    let ngroups = unsafe {
+        sift_rs_f2b_group_journals_by_heap(
+            raw_vec.as_ptr(),
+            heaps.as_ptr(),
+            n,
+            sorted.as_mut_ptr(),
+            gheaps.as_mut_ptr(),
+            gstarts.as_mut_ptr(),
+        )
+    } as usize;
+    let mut limit = 0u32;
+    for g in 0..ngroups {
+        let s = gstarts[g] as usize;
+        let e = gstarts[g + 1] as usize;
+        crate::guard::host_try(|eb| unsafe {
+            super::ffi::sift_sc_validate_group(
+                gheaps[g],
+                &mut limit,
+                sorted[s..e].as_ptr(),
+                (e - s) as i32,
+                eb,
+            )
+        })?;
+    }
+    crate::guard::host_try(|eb| unsafe {
+        super::ffi::sift_sc_validate_finish(limit, sorted.as_ptr(), sorted.len() as i32, eb)
+    })?;
+    sift_rs_f2b_pending_journal_clear();
+    Ok(())
 }
 
 /// `sift_scope_journal_alter` in Rust.

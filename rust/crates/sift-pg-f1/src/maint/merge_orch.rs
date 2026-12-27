@@ -596,21 +596,10 @@ pub(crate) fn begin_colw_gen(
     budget: usize,
     fill: *mut c_void,
 ) -> Result<*mut ColSegWriter, SiftError> {
-    let w = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_rs_colw_begin(
-            wt,
-            seg_gen,
-            schema,
-            policy.cast(),
-            fmt,
-            cx,
-            budget,
-            output,
-            err,
-        )
-    })?;
+    let mut w = ptr::null_mut();
+    unsafe { sift_rs_colw_begin(wt, seg_gen, schema, policy.cast(), fmt, cx, budget, &mut w) }?;
     if !fill.is_null() {
-        host_try(|eb| unsafe { sift_rs_colw_set_fill(w, fill.cast(), eb) })?;
+        unsafe { sift_rs_colw_set_fill(w, fill.cast()) }?;
     }
     Ok(w)
 }
@@ -673,8 +662,8 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
             unsafe { sift_cpagg_spec_keep(&mut pagg, schema, *scope_cols.add(s)) };
             let w = begin_colw_with_fill(index, wt, schema, policy, fmt, cx, budget, fill)?;
             unsafe { sift_colw_set_index_rows(w, idx_rows) };
-            host_try(|eb| unsafe { sift_rs_colw_set_preagg(w, &pagg, eb) })?;
-            host_try(|eb| unsafe { sift_rs_colw_set_keyed(w, aim, cut.as_ptr(), nc, eb) })?;
+            unsafe { sift_rs_colw_set_preagg(w, &pagg) }?;
+            unsafe { sift_rs_colw_set_keyed(w, aim, cut.as_ptr(), nc) }?;
             let mut wr = 0i32;
             let arr = [rb];
             host_try(|eb| unsafe {
@@ -693,7 +682,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
                 )
             })?;
             let dst = unsafe { out.add(n as usize) };
-            host_try(|eb| unsafe { sift_rs_colw_finish(w, dst, eb) })?;
+            unsafe { sift_rs_colw_finish(w, dst) }?;
             unsafe {
                 (*dst).flags |= SIFT_SEG_SCOPE;
                 (*dst).pad = s as u32;
@@ -800,17 +789,14 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                     host_mcxt_reset(ucx)?;
                     let b = sift_cbatch_create(ucx, schema);
                     sift_cpg_mcxt_switch(ucx);
-                    let dec = host_try(|eb| {
-                        sift_rs_cseg_decode_unit(
-                            seg,
-                            u,
-                            b,
-                            ptr::null(),
-                            ptr::null(),
-                            ptr::null_mut(),
-                            eb,
-                        )
-                    });
+                    let dec = sift_rs_cseg_decode_unit(
+                        seg,
+                        u,
+                        b,
+                        ptr::null(),
+                        ptr::null(),
+                        ptr::null_mut(),
+                    );
                     sift_cpg_mcxt_switch(cx);
                     dec?;
                     for s in 0..ns {
@@ -857,17 +843,14 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                             if is_sample {
                                 let mut e = 0u32;
                                 while e < nn {
-                                    host_try(|eb| {
-                                        sift_rs_colsort_sample_put_scoped(
-                                            sorter,
-                                            b,
-                                            fr + *row_buf.add(e as usize),
-                                            sl,
-                                            *key_buf.add(e as usize),
-                                            scols,
-                                            eb,
-                                        )
-                                    })?;
+                                    sift_rs_colsort_sample_put_scoped(
+                                        sorter,
+                                        b,
+                                        fr + *row_buf.add(e as usize),
+                                        sl,
+                                        *key_buf.add(e as usize),
+                                        scols,
+                                    )?;
                                     e = sample_next_cb(u64::from(e), st) as u32;
                                 }
                             } else {

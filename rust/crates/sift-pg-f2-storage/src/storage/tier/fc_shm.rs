@@ -161,7 +161,7 @@ fn write_dir_state(dst: &mut CFcDirEntry, st: &FcDirState) {
 /// # Safety
 /// Caller holds `dir_lock` appropriately; `dirs` holds `FC_DIR_COUNT` entries.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_fc_dir_op(
+pub(crate) unsafe fn sift_rs_fc_dir_op(
     dirs: *mut CFcDirEntry,
     op: c_int,
     dir_hash: u64,
@@ -172,56 +172,53 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_dir_op(
     my_pid: i32,
     bool_out: *mut bool,
     u32_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `dirs` holds `FC_DIR_COUNT` entries under `dir_lock`.
-        let cdirs = unsafe { opt_slice_mut(dirs, FC_DIR_COUNT) };
-        let mut st: Vec<FcDirState> = cdirs.iter().map(dir_to_state).collect();
-        let mut bres = false;
-        let mut ures = 0u32;
-        match op {
-            0 => {
-                let pb = if path.is_null() {
-                    &[][..]
-                } else {
-                    // SAFETY: `path` is a valid C string.
-                    unsafe { CStr::from_ptr(path) }.to_bytes()
-                };
-                bres = fc_dir_register(&mut st, dir_hash, pb).is_some();
-            }
-            1 => bres = fc_dir_ready_op(&mut st, dir_hash, flag),
-            2 => {
-                let (claimed, last) = fc_dir_recover_begin_op(&mut st, dir_hash, my_pid, |pid| {
-                    // SAFETY: `kill(pid, 0)` probes process existence.
-                    let rc = unsafe { kill(pid, 0) };
-                    rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(ESRCH)
-                });
-                bres = claimed;
-                ures = last;
-            }
-            3 => fc_dir_recover_advance_op(&mut st, dir_hash, a, b),
-            4 => fc_dir_recover_end_op(&mut st, dir_hash, my_pid, flag),
-            5 => ures = fc_dir_seg_op(&mut st, dir_hash, 0, 0, 0),
-            6 => ures = fc_dir_seg_op(&mut st, dir_hash, 1, a, b),
-            _ => ures = fc_dir_seg_op(&mut st, dir_hash, 2, 0, 0),
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `dirs` holds `FC_DIR_COUNT` entries under `dir_lock`.
+    let cdirs = unsafe { opt_slice_mut(dirs, FC_DIR_COUNT) };
+    let mut st: Vec<FcDirState> = cdirs.iter().map(dir_to_state).collect();
+    let mut bres = false;
+    let mut ures = 0u32;
+    match op {
+        0 => {
+            let pb = if path.is_null() {
+                &[][..]
+            } else {
+                // SAFETY: `path` is a valid C string.
+                unsafe { CStr::from_ptr(path) }.to_bytes()
+            };
+            bres = fc_dir_register(&mut st, dir_hash, pb).is_some();
         }
-        if op != 5 && !(op == 1 && !flag) {
-            for (dst, src) in cdirs.iter_mut().zip(st.iter()) {
-                write_dir_state(dst, src);
-            }
+        1 => bres = fc_dir_ready_op(&mut st, dir_hash, flag),
+        2 => {
+            let (claimed, last) = fc_dir_recover_begin_op(&mut st, dir_hash, my_pid, |pid| {
+                // SAFETY: `kill(pid, 0)` probes process existence.
+                let rc = unsafe { kill(pid, 0) };
+                rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(ESRCH)
+            });
+            bres = claimed;
+            ures = last;
         }
-        // SAFETY: optional out pointers are writable.
-        unsafe {
-            if !bool_out.is_null() {
-                bool_out.write(bres);
-            }
-            if !u32_out.is_null() {
-                u32_out.write(ures);
-            }
+        3 => fc_dir_recover_advance_op(&mut st, dir_hash, a, b),
+        4 => fc_dir_recover_end_op(&mut st, dir_hash, my_pid, flag),
+        5 => ures = fc_dir_seg_op(&mut st, dir_hash, 0, 0, 0),
+        6 => ures = fc_dir_seg_op(&mut st, dir_hash, 1, a, b),
+        _ => ures = fc_dir_seg_op(&mut st, dir_hash, 2, 0, 0),
+    }
+    if op != 5 && !(op == 1 && !flag) {
+        for (dst, src) in cdirs.iter_mut().zip(st.iter()) {
+            write_dir_state(dst, src);
         }
-        Ok(())
-    })
+    }
+    // SAFETY: optional out pointers are writable.
+    unsafe {
+        if !bool_out.is_null() {
+            bool_out.write(bres);
+        }
+        if !u32_out.is_null() {
+            u32_out.write(ures);
+        }
+    }
+    Ok(())
 }
 
 /// Pins a chunk in a locked FileCache SHM shard (`sift_fc_shm_pin_loc`).
@@ -483,60 +480,57 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_remove_seg_locked(
 ///
 /// # Safety
 /// `dir` is a valid NUL-terminated C string.
-pub(crate) unsafe extern "C" fn sift_rs_fc_sweep_dead_tmp(
+pub(crate) unsafe fn sift_rs_fc_sweep_dead_tmp(
     dir: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if dir.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `dir` is a valid C string.
-        let dir_s = unsafe { CStr::from_ptr(dir) }.to_str().unwrap_or("");
-        let Ok(root) = File::open(dir_s) else {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if dir.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `dir` is a valid C string.
+    let dir_s = unsafe { CStr::from_ptr(dir) }.to_str().unwrap_or("");
+    let Ok(root) = File::open(dir_s) else {
+        return Ok(());
+    };
+    // SAFETY: non-blocking exclusive flock on open directory fd.
+    if unsafe { flock(root.as_raw_fd(), LOCK_EX | LOCK_NB) } != 0 {
+        return Ok(());
+    }
+    let Ok(rd) = fs::read_dir(dir_s) else {
+        return Ok(());
+    };
+    for ent in rd.flatten() {
+        check_interrupts()?;
+        let name = ent.file_name();
+        let Some(name_s) = name.to_str() else {
+            continue;
         };
-        // SAFETY: non-blocking exclusive flock on open directory fd.
-        if unsafe { flock(root.as_raw_fd(), LOCK_EX | LOCK_NB) } != 0 {
-            return Ok(());
+        if parse_hex_shard(name_s).is_none() {
+            continue;
         }
-        let Ok(rd) = fs::read_dir(dir_s) else {
-            return Ok(());
+        let sdir = format!("{dir_s}/{name_s}");
+        let Ok(srd) = fs::read_dir(&sdir) else {
+            continue;
         };
-        for ent in rd.flatten() {
+        for fent in srd.flatten() {
             check_interrupts()?;
-            let name = ent.file_name();
-            let Some(name_s) = name.to_str() else {
+            let fname = fent.file_name();
+            let Some(fname_s) = fname.to_str() else {
                 continue;
             };
-            if parse_hex_shard(name_s).is_none() {
-                continue;
-            }
-            let sdir = format!("{dir_s}/{name_s}");
-            let Ok(srd) = fs::read_dir(&sdir) else {
-                continue;
-            };
-            for fent in srd.flatten() {
-                check_interrupts()?;
-                let fname = fent.file_name();
-                let Some(fname_s) = fname.to_str() else {
-                    continue;
-                };
-                if fname_s.contains(".tmp.") {
-                    let dead = match parse_tmp_pid(fname_s) {
-                        Some(pid) if pid > 0 => {
-                            // SAFETY: `kill(pid, 0)` probes liveness without sending a signal.
-                            let rc = unsafe { kill(pid as c_int, 0) };
-                            rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(ESRCH)
-                        }
-                        _ => true,
-                    };
-                    if dead {
-                        let _ = fs::remove_file(format!("{sdir}/{fname_s}"));
+            if fname_s.contains(".tmp.") {
+                let dead = match parse_tmp_pid(fname_s) {
+                    Some(pid) if pid > 0 => {
+                        // SAFETY: `kill(pid, 0)` probes liveness without sending a signal.
+                        let rc = unsafe { kill(pid as c_int, 0) };
+                        rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(ESRCH)
                     }
+                    _ => true,
+                };
+                if dead {
+                    let _ = fs::remove_file(format!("{sdir}/{fname_s}"));
                 }
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }

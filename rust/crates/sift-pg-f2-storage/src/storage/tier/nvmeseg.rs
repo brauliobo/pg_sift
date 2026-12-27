@@ -20,7 +20,6 @@ use sift_f2_tier::nvmeseg::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::tier::core::SiftTierErrC;
 
 use crate::f2::storage::tier::cache::{
@@ -79,10 +78,7 @@ fn list_segments(dir: &str, check_int: bool) -> Result<Vec<(u32, u64)>, SiftErro
     let mut out = Vec::new();
     for ent in rd.flatten() {
         if check_int {
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks interrupts under `SIFT_HOST_TRY`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            sift_pg_base::pg::check_interrupts()?;
         }
         let Some((name_s, path)) = next_non_tmp_entry(dir, &ent) else {
             continue;
@@ -358,10 +354,7 @@ pub(crate) fn nvme_recover_incremental_rs(
     let segs = list_segments(&dir, true)?;
     let mut max_seg = last_seg_id;
     for (sid, _) in segs {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks interrupts under `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         if sid > max_seg {
             max_seg = sid;
         }

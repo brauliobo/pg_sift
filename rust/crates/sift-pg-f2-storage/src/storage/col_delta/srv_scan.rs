@@ -253,8 +253,7 @@ pub unsafe fn sift_cdi_part_map(
             sift_col_delta_ops_make(&mut ops, xc, snapshot_sees_cb);
             let mut why: *const c_char = ptr::null();
             let mut map = ptr::null_mut();
-            let mut beb = SiftErrBuf::zeroed();
-            let st = sift_rs_col_delta_build_part_map(
+            sift_rs_col_delta_build_part_map(
                 &mut chain,
                 part_gen,
                 p.hdr.ngranules,
@@ -262,11 +261,7 @@ pub unsafe fn sift_cdi_part_map(
                 &mut why,
                 observer.cast(),
                 &mut map,
-                &mut beb,
-            );
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &beb));
-            }
+            )?;
             if !why.is_null() {
                 return Err(cd_corrupt(rel, why, (*e).part_id, true));
             }
@@ -786,13 +781,8 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
                 return Ok(false);
             }
             let mut parent = ptr::null_mut();
-            let mut peb = SiftErrBuf::zeroed();
-            let pst = sift_rs_cdi_schema_parent(schema.cast(), cx.cast(), &mut parent, &mut peb);
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
-            }
-            let mut geb = SiftErrBuf::zeroed();
-            let gst = sift_rs_cdi_patch_granule_att(
+            sift_rs_cdi_schema_parent(schema.cast(), cx.cast(), &mut parent)?;
+            sift_rs_cdi_patch_granule_att(
                 gm.cast(),
                 (*schema).ncols,
                 parent,
@@ -803,11 +793,7 @@ pub unsafe extern "C" fn sift_cdi_map_patch(
                 cx.cast(),
                 ptr::null(),
                 ptr::null_mut(),
-                &mut geb,
-            );
-            if gst != SiftStatus::Ok {
-                return Err(err_from_buf(gst, &geb));
-            }
+            )?;
             Ok(gran_remaps(gm))
         }
     })

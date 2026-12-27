@@ -3,6 +3,7 @@
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostRel;
 
@@ -65,8 +66,8 @@ unsafe fn relocate_empty_chain_host(c: *mut c_void) -> bool {
     };
     // SAFETY: plans host move via `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_plan_host_move(rel.cast::<HostRel>(), hw, &mut plan, eb)
+        pg_result(rel, || {
+            sift_rs_fsm_plan_host_move(rel.cast::<HostRel>(), hw, &mut plan)
         });
     }
     if plan.owner_blk == u32::MAX {
@@ -222,7 +223,7 @@ pub(crate) unsafe fn sift_fsm_rehome_sparse_lists(c: *mut c_void, max_pages: u32
     let (rel, loc, hw, _) = unsafe { ctx_info(c) };
     // SAFETY: delegates to `sift_rs_fsm_rehome_sparse_lists` via `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_fsm_rehome_sparse_lists(
                 c,
                 rel,
@@ -232,7 +233,6 @@ pub(crate) unsafe fn sift_fsm_rehome_sparse_lists(c: *mut c_void, max_pages: u32
                 scan_max,
                 &mut moved,
                 &mut scanned,
-                eb,
             )
         });
     }

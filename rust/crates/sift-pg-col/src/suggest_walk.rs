@@ -17,7 +17,7 @@ use crate::{
     shred::pg::sift_r3_jb_iter_init, shred::pg::sift_r3_jb_iter_next,
     shred::pg::sift_r3_jb_root_info, shred::pg::sift_r3_numeric_out,
 };
-use sift_pg_core::{c_host::sift_host_check_interrupts, c_host::sift_host_free};
+use sift_pg_core::c_host::sift_host_free;
 
 pub(super) const WJB_DONE: c_int = 0;
 pub(super) use crate::common::WJB_ELEM;
@@ -39,7 +39,7 @@ fn walk_container(
 ) -> Result<(), SiftError> {
     // SAFETY: checks PG stack depth and interrupts.
     host_try(|eb| unsafe { sift_r3_check_stack_depth(eb) })?;
-    host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+    sift_pg_base::pg::check_interrupts()?;
 
     let mut it = ptr::null_mut();
     // SAFETY: initializes pooled `FastJbIter` over `cont`.

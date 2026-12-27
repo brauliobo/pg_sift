@@ -582,9 +582,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let g = open_f2(fcinfo, 0)?;
                 let m = read_meta_inner(g.rel)?;
                 let mut why: c_int = 0;
-                host_try(|eb| {
-                    sift_rs_fsm_shrink_block(g.rel, u16::from(m.shrink_blocked), &mut why, eb)
-                })?;
+                sift_rs_fsm_shrink_block(g.rel, u16::from(m.shrink_blocked), &mut why)?;
                 let mut name_out = ptr::null();
                 f2e_shrink_name(why, &mut name_out);
                 let fs = [

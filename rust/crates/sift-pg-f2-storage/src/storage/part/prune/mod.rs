@@ -345,12 +345,8 @@ pub unsafe fn sift_rs_f2_key_set(
         // SAFETY: computes key signature.
         let sig = unsafe { sift_f2_spec_key_sig(spec) };
         let mut tgen = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: reads trusted gen under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_key_trusted_gen_try(rel, sig, &mut tgen, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_f2d_key_trusted_gen_try(rel, sig, &mut tgen) }?;
         // SAFETY: `ks` is writable.
         let ksr = unsafe { &mut *ks };
         ksr.trusted_gen = tgen;

@@ -236,17 +236,14 @@ pub fn fsm_check_rs(rel: *mut c_void) -> Result<CSiftFsmStats, SiftError> {
     let info = rel_info(rel, false)?;
     // SAFETY: `CSiftFsmStats` is a POD struct.
     let mut out: CSiftFsmStats = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `rel` is an open relation; `sift_rs_fsm_check` returns `SiftStatus`.
-    let st = unsafe {
+    unsafe {
         sift_rs_fsm_check(
             rel.cast(),
             info.relkind == crate::f2::storage::test_sql::host::RELKIND_INDEX_BYTE,
             &mut out,
-            &mut eb,
         )
-    };
-    check_st(st, &eb)?;
+    }?;
     Ok(out)
 }
 
@@ -429,10 +426,8 @@ pub fn part_granule_dir_rs(
 
 pub fn part_tid_ends_rs(rel: *mut c_void, part: *const CSiftPart) -> Result<*const u32, SiftError> {
     let mut out = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_part_tid_ends` returns `SiftStatus`.
-    let st = unsafe { sift_r3_part_tid_ends(rel, part.cast(), &mut out, &mut eb) };
-    check_st(st, &eb)?;
+    unsafe { sift_r3_part_tid_ends(rel, part.cast(), &mut out) }?;
     Ok(out)
 }
 
@@ -876,21 +871,10 @@ pub fn pending_dead_vec_rs(
 ) -> Result<Vec<u64>, SiftError> {
     let mut pend_ptr: *mut u64 = ptr::null_mut();
     let mut npend: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_f2_pending_dead` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_rs_f2_pending_dead(
-                rel,
-                (&raw const *e).cast(),
-                snap,
-                &mut npend,
-                &mut pend_ptr,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_rs_f2_pending_dead(rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr)
+    }?;
     if npend > 0 && !pend_ptr.is_null() {
         // SAFETY: `pend_ptr` has `npend` valid `u64` entries.
         Ok(unsafe { slice::from_raw_parts(pend_ptr, npend as usize) }.to_vec())

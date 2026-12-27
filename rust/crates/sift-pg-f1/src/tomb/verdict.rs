@@ -190,48 +190,40 @@ impl VerdictRunState {
     }
 }
 
-/// FFI entrypoint for `sift_xid_state`.
-///
 /// # Safety
 /// `out` must be valid.
-pub(crate) unsafe fn sift_rs_f1_xid_state(
-    xid: u32,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut res = XID_ABORTED;
-        for p in 0..2 {
-            let (mut known, mut committed) = (false, false);
-            host_try(|eb| {
-                // SAFETY: checks CLOG safely.
-                unsafe { sift_f1lt_clog_committed_try(xid, &mut known, &mut committed, eb) }
+pub(crate) unsafe fn sift_rs_f1_xid_state(xid: u32, out: *mut c_int) -> Result<(), SiftError> {
+    let mut res = XID_ABORTED;
+    for p in 0..2 {
+        let (mut known, mut committed) = (false, false);
+        host_try(|eb| {
+            // SAFETY: checks CLOG safely.
+            unsafe { sift_f1lt_clog_committed_try(xid, &mut known, &mut committed, eb) }
+        })?;
+        if committed {
+            res = XID_COMMITTED;
+            break;
+        }
+        if !known {
+            res = XID_UNKNOWN;
+            break;
+        }
+        if p == 0 {
+            // SAFETY: checks TransactionIdIsInProgress.
+            let in_prog = host_out(false, |output, err| unsafe {
+                sift_f1lt_xid_in_progress_try(xid, output, err)
             })?;
-            if committed {
-                res = XID_COMMITTED;
+            if in_prog {
+                res = XID_OPEN;
                 break;
             }
-            if !known {
-                res = XID_UNKNOWN;
-                break;
-            }
-            if p == 0 {
-                // SAFETY: checks TransactionIdIsInProgress.
-                let in_prog = host_out(false, |output, err| unsafe {
-                    sift_f1lt_xid_in_progress_try(xid, output, err)
-                })?;
-                if in_prog {
-                    res = XID_OPEN;
-                    break;
-                }
-            }
         }
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = res;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = res;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_tomb_verdict`.
@@ -257,27 +249,22 @@ pub(crate) unsafe fn sift_rs_f1_tomb_verdict(
     })
 }
 
-/// FFI entrypoint for `sift_tomb_deletes`.
-///
 /// # Safety
 /// `snap`, `e`, `out` must be valid.
 pub(crate) unsafe fn sift_rs_f1_tomb_deletes(
     snap: *mut c_void,
     e: *const CSiftTomb,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `e` is valid.
-        let ent = unsafe { e.as_ref() }.ok_or_else(|| invariant_err("null tomb"))?;
-        // SAFETY: evaluates deletes predicate.
-        let del = unsafe { eval_tomb_deletes(snap, ent)? };
-        // SAFETY: `out` is writable.
-        if let Some(o) = unsafe { out.as_mut() } {
-            *o = del;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `e` is valid.
+    let ent = unsafe { e.as_ref() }.ok_or_else(|| invariant_err("null tomb"))?;
+    // SAFETY: evaluates deletes predicate.
+    let del = unsafe { eval_tomb_deletes(snap, ent)? };
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = del;
+    }
+    Ok(())
 }
 
 unsafe fn collect_range_slices(

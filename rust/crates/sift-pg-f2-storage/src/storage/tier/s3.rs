@@ -19,7 +19,6 @@ use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND,
     SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
 };
-use crate::ffi_guard;
 
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, CTierRangeGet};
@@ -527,9 +526,9 @@ pub(crate) fn s3_get_impl(
 /* ---- S3 Backend Vtable Entrypoints ---- */
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `s3_ops.put`.
+/// Caller upholds the pointer contract of `s3_ops.put`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_s3_put(
+pub(crate) unsafe fn sift_rs_s3_put(
     be: *mut CTierBackend,
     key: *const c_char,
     src: *const c_void,
@@ -537,56 +536,53 @@ pub(crate) unsafe extern "C" fn sift_rs_s3_put(
     info: *mut CTierObjInfo,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `be` points to a `CS3Be`.
-        let b = unsafe { &mut *be.cast::<CS3Be>() };
-        let ks = cstr_str(key);
-        let hs = cstr_str(sha256_hex);
-        if !key_ok(ks) || hs.len() != 64 {
-            // SAFETY: `tier_err` and `rc_out` valid.
-            unsafe {
-                rc_out.write(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_ARG,
-                    &format!("{ks} is not an object name or its digest is not SHA-256"),
-                ));
-            }
-            return Ok(());
+) -> Result<(), SiftError> {
+    // SAFETY: `be` points to a `CS3Be`.
+    let b = unsafe { &mut *be.cast::<CS3Be>() };
+    let ks = cstr_str(key);
+    let hs = cstr_str(sha256_hex);
+    if !key_ok(ks) || hs.len() != 64 {
+        // SAFETY: `tier_err` and `rc_out` valid.
+        unsafe {
+            rc_out.write(write_tier_err(
+                tier_err,
+                SIFT_TIER_E_ARG,
+                &format!("{ks} is not an object name or its digest is not SHA-256"),
+            ));
         }
-        // SAFETY: non-throwing getters.
-        let (slen, max_put) = unsafe { (sift_r3_tier_src_len(src), sift_r3_tier_single_put_max()) };
-        if slen > max_put {
-            // SAFETY: `tier_err` and `rc_out` valid.
-            unsafe {
-                rc_out.write(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_TOO_LARGE,
-                    "the object is larger than one PUT",
-                ));
-            }
-            return Ok(());
+        return Ok(());
+    }
+    // SAFETY: non-throwing getters.
+    let (slen, max_put) = unsafe { (sift_r3_tier_src_len(src), sift_r3_tier_single_put_max()) };
+    if slen > max_put {
+        // SAFETY: `tier_err` and `rc_out` valid.
+        unsafe {
+            rc_out.write(write_tier_err(
+                tier_err,
+                SIFT_TIER_E_TOO_LARGE,
+                "the object is larger than one PUT",
+            ));
         }
-        let mut r = CCurlReq {
-            upload: src,
-            ..CCurlReq::default()
-        };
-        let mut rc = s3_request(b, "PUT", Some(ks), "", 0, 0, hs, &mut r, tier_err)?;
-        if rc == SIFT_TIER_OK && r.status / 100 != 2 {
-            rc = http_fail(&r, tier_err, "the PUT", ks);
+        return Ok(());
+    }
+    let mut r = CCurlReq {
+        upload: src,
+        ..CCurlReq::default()
+    };
+    let mut rc = s3_request(b, "PUT", Some(ks), "", 0, 0, hs, &mut r, tier_err)?;
+    if rc == SIFT_TIER_OK && r.status / 100 != 2 {
+        rc = http_fail(&r, tier_err, "the PUT", ks);
+    }
+    if rc == SIFT_TIER_OK {
+        // SAFETY: `info` is writable.
+        unsafe {
+            (*info).len = slen;
+            (*info).etag = r.etag;
         }
-        if rc == SIFT_TIER_OK {
-            // SAFETY: `info` is writable.
-            unsafe {
-                (*info).len = slen;
-                (*info).etag = r.etag;
-            }
-        }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+    }
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }
 
 fn s3_simple_key_op<'a>(
@@ -629,38 +625,35 @@ fn s3_simple_key_op<'a>(
 ///
 /// # Safety
 /// Pointers must be valid per `SiftTierBackendOps.head`.
-pub(crate) unsafe extern "C" fn sift_rs_s3_head(
+pub(crate) unsafe fn sift_rs_s3_head(
     be: *mut CTierBackend,
     key: *const c_char,
     info: *mut CTierObjInfo,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let Some((mut rc, r, ks)) = s3_simple_key_op(be, key, "HEAD", tier_err, rc_out)? else {
-            return Ok(());
-        };
-        if rc == SIFT_TIER_OK && (r.status / 100 != 2 || r.content_length == u64::MAX) {
-            rc = http_fail(&r, tier_err, "the HEAD", ks);
+) -> Result<(), SiftError> {
+    let Some((mut rc, r, ks)) = s3_simple_key_op(be, key, "HEAD", tier_err, rc_out)? else {
+        return Ok(());
+    };
+    if rc == SIFT_TIER_OK && (r.status / 100 != 2 || r.content_length == u64::MAX) {
+        rc = http_fail(&r, tier_err, "the HEAD", ks);
+    }
+    if rc == SIFT_TIER_OK {
+        // SAFETY: `info` is writable.
+        unsafe {
+            (*info).len = r.content_length;
+            (*info).etag = r.etag;
         }
-        if rc == SIFT_TIER_OK {
-            // SAFETY: `info` is writable.
-            unsafe {
-                (*info).len = r.content_length;
-                (*info).etag = r.etag;
-            }
-        }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+    }
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `s3_ops.get`.
+/// Caller upholds the pointer contract of `s3_ops.get`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_s3_get(
+pub(crate) unsafe fn sift_rs_s3_get(
     be: *mut CTierBackend,
     key: *const c_char,
     off: u64,
@@ -668,168 +661,159 @@ pub(crate) unsafe extern "C" fn sift_rs_s3_get(
     dst: *mut c_void,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `be` points to a `CS3Be`.
-        let b = unsafe { &mut *be.cast::<CS3Be>() };
-        let rc = s3_get_impl(b, cstr_str(key), off, len, dst, tier_err)?;
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `be` points to a `CS3Be`.
+    let b = unsafe { &mut *be.cast::<CS3Be>() };
+    let rc = s3_get_impl(b, cstr_str(key), off, len, dst, tier_err)?;
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `s3_ops.get_batch`.
-pub(crate) unsafe extern "C" fn sift_rs_s3_get_batch(
+/// Caller upholds the pointer contract of `s3_ops.get_batch`.
+pub(crate) unsafe fn sift_rs_s3_get_batch(
     be: *mut CTierBackend,
     gets: *const CTierRangeGet,
     n: c_int,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `be` points to a `CS3Be`.
-        let b = unsafe { &mut *be.cast::<CS3Be>() };
-        if n < 0 || (n as usize) > SIFT_TIER_FETCH_BATCH {
+) -> Result<(), SiftError> {
+    // SAFETY: `be` points to a `CS3Be`.
+    let b = unsafe { &mut *be.cast::<CS3Be>() };
+    if n < 0 || (n as usize) > SIFT_TIER_FETCH_BATCH {
+        // SAFETY: `tier_err` and `rc_out` valid.
+        unsafe {
+            rc_out.write(write_tier_err(
+                tier_err,
+                SIFT_TIER_E_ARG,
+                &format!("{n} ranges in one batch, at most {SIFT_TIER_FETCH_BATCH}"),
+            ));
+        }
+        return Ok(());
+    }
+    let nu = n as usize;
+    if nu == 0 {
+        // SAFETY: `rc_out` writable.
+        unsafe { rc_out.write(SIFT_TIER_OK) };
+        return Ok(());
+    }
+    // SAFETY: `gets` holds `nu` entries.
+    let items = unsafe { slice::from_raw_parts(gets, nu) };
+    let mut reqs = [CCurlReq::default(); SIFT_TIER_FETCH_BATCH];
+    let mut preps: Vec<PreparedReq> = Vec::with_capacity(nu);
+    for (i, g) in items.iter().enumerate() {
+        let ks = cstr_str(g.key);
+        if !key_ok(ks) {
             // SAFETY: `tier_err` and `rc_out` valid.
             unsafe {
                 rc_out.write(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_ARG,
-                    &format!("{n} ranges in one batch, at most {SIFT_TIER_FETCH_BATCH}"),
+                    &format!("{ks} is not an object name"),
                 ));
             }
             return Ok(());
         }
-        let nu = n as usize;
-        if nu == 0 {
-            // SAFETY: `rc_out` writable.
-            unsafe { rc_out.write(SIFT_TIER_OK) };
+        if g.len == 0 {
+            // SAFETY: `tier_err` and `rc_out` valid.
+            unsafe {
+                rc_out.write(write_tier_err(
+                    tier_err,
+                    SIFT_TIER_E_ARG,
+                    &format!("an empty range of {ks}"),
+                ));
+            }
             return Ok(());
         }
-        // SAFETY: `gets` holds `nu` entries.
-        let items = unsafe { slice::from_raw_parts(gets, nu) };
-        let mut reqs = [CCurlReq::default(); SIFT_TIER_FETCH_BATCH];
-        let mut preps: Vec<PreparedReq> = Vec::with_capacity(nu);
-        for (i, g) in items.iter().enumerate() {
-            let ks = cstr_str(g.key);
-            if !key_ok(ks) {
-                // SAFETY: `tier_err` and `rc_out` valid.
-                unsafe {
-                    rc_out.write(write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_ARG,
-                        &format!("{ks} is not an object name"),
-                    ));
-                }
+        reqs[i].dst = g.dst.cast::<c_char>();
+        reqs[i].dst_cap = g.len;
+        match s3_prepare(
+            b,
+            "GET",
+            Some(ks),
+            "",
+            g.off,
+            g.len,
+            EMPTY_SHA256_HEX,
+            tier_err,
+        ) {
+            Ok(p) => preps.push(p),
+            Err(rc) => {
+                // SAFETY: `rc_out` writable.
+                unsafe { rc_out.write(rc) };
                 return Ok(());
             }
-            if g.len == 0 {
-                // SAFETY: `tier_err` and `rc_out` valid.
-                unsafe {
-                    rc_out.write(write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_ARG,
-                        &format!("an empty range of {ks}"),
-                    ));
-                }
-                return Ok(());
-            }
-            reqs[i].dst = g.dst.cast::<c_char>();
-            reqs[i].dst_cap = g.len;
-            match s3_prepare(
-                b,
-                "GET",
-                Some(ks),
-                "",
-                g.off,
-                g.len,
-                EMPTY_SHA256_HEX,
-                tier_err,
-            ) {
-                Ok(p) => preps.push(p),
-                Err(rc) => {
-                    // SAFETY: `rc_out` writable.
-                    unsafe { rc_out.write(rc) };
-                    return Ok(());
-                }
-            }
         }
-        for (i, p) in preps.iter().enumerate() {
-            p.apply_to(&mut reqs[i]);
-        }
-        let mut rc = SIFT_TIER_OK;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: runs `curl_perform_batch_status` without longjmp across Rust frames.
-        let st = unsafe {
-            curl_perform_batch_status(
-                b.curl.cast(),
-                reqs.as_mut_ptr().cast(),
-                n,
-                tier_err,
-                &mut rc,
-                &mut eb,
-            )
-        };
-        drop(preps);
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        if rc != SIFT_TIER_OK {
-            // SAFETY: `rc_out` writable.
-            unsafe { rc_out.write(rc) };
-            return Ok(());
-        }
-        for (i, g) in items.iter().enumerate() {
-            let ks = cstr_str(g.key);
-            let vst = validate_range_response(&reqs[i], ks, g.off, g.len, tier_err);
-            if vst != SIFT_TIER_OK {
-                let st_code = reqs[i].status as u16;
-                if reqs[i].status == 0
-                    || retryable_http_status(st_code)
-                    || reqs[i].status == 400
-                    || reqs[i].status == 403
-                {
-                    let retry_rc = s3_get_impl(b, ks, g.off, g.len, g.dst, tier_err)?;
-                    if retry_rc != SIFT_TIER_OK {
-                        // SAFETY: `rc_out` writable.
-                        unsafe { rc_out.write(retry_rc) };
-                        return Ok(());
-                    }
-                } else {
-                    // SAFETY: `rc_out` writable.
-                    unsafe { rc_out.write(vst) };
-                    return Ok(());
-                }
-            }
-        }
+    }
+    for (i, p) in preps.iter().enumerate() {
+        p.apply_to(&mut reqs[i]);
+    }
+    let mut rc = SIFT_TIER_OK;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: runs `curl_perform_batch_status` without longjmp across Rust frames.
+    let st = unsafe {
+        curl_perform_batch_status(
+            b.curl.cast(),
+            reqs.as_mut_ptr().cast(),
+            n,
+            tier_err,
+            &mut rc,
+            &mut eb,
+        )
+    };
+    drop(preps);
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    if rc != SIFT_TIER_OK {
         // SAFETY: `rc_out` writable.
-        unsafe { rc_out.write(SIFT_TIER_OK) };
-        Ok(())
-    })
+        unsafe { rc_out.write(rc) };
+        return Ok(());
+    }
+    for (i, g) in items.iter().enumerate() {
+        let ks = cstr_str(g.key);
+        let vst = validate_range_response(&reqs[i], ks, g.off, g.len, tier_err);
+        if vst != SIFT_TIER_OK {
+            let st_code = reqs[i].status as u16;
+            if reqs[i].status == 0
+                || retryable_http_status(st_code)
+                || reqs[i].status == 400
+                || reqs[i].status == 403
+            {
+                let retry_rc = s3_get_impl(b, ks, g.off, g.len, g.dst, tier_err)?;
+                if retry_rc != SIFT_TIER_OK {
+                    // SAFETY: `rc_out` writable.
+                    unsafe { rc_out.write(retry_rc) };
+                    return Ok(());
+                }
+            } else {
+                // SAFETY: `rc_out` writable.
+                unsafe { rc_out.write(vst) };
+                return Ok(());
+            }
+        }
+    }
+    // SAFETY: `rc_out` writable.
+    unsafe { rc_out.write(SIFT_TIER_OK) };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `s3_ops.del`.
-pub(crate) unsafe extern "C" fn sift_rs_s3_del(
+/// Caller upholds the pointer contract of `s3_ops.del`.
+pub(crate) unsafe fn sift_rs_s3_del(
     be: *mut CTierBackend,
     key: *const c_char,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let Some((mut rc, r, ks)) = s3_simple_key_op(be, key, "DELETE", tier_err, rc_out)? else {
-            return Ok(());
-        };
-        if rc == SIFT_TIER_OK && r.status / 100 != 2 && r.status != 404 {
-            rc = http_fail(&r, tier_err, "the DELETE", ks);
-        }
-        // SAFETY: `rc_out` writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let Some((mut rc, r, ks)) = s3_simple_key_op(be, key, "DELETE", tier_err, rc_out)? else {
+        return Ok(());
+    };
+    if rc == SIFT_TIER_OK && r.status / 100 != 2 && r.status != 404 {
+        rc = http_fail(&r, tier_err, "the DELETE", ks);
+    }
+    // SAFETY: `rc_out` writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }

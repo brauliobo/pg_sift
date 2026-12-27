@@ -20,7 +20,6 @@ use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_IO, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK,
     SiftTierErrC, map_tier_status, write_tier_err,
 };
-use crate::ffi_guard;
 
 use crate::f2::storage::common::{err_from_buf, pg_alloc_cur};
 
@@ -307,128 +306,125 @@ pub(crate) unsafe fn sift_rs_tier_file_put(
     info: *mut CTierObjInfo,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let dir = file_be_dir(be);
-        let key_s = cstr_to_str(key).unwrap_or("");
-        let Some(path_s) = join_object_path(&dir, key_s) else {
-            // SAFETY: `tier_err` and `rc_out` are valid.
-            unsafe {
-                rc_out.write(write_tier_err(
-                    tier_err,
-                    SIFT_TIER_E_ARG,
-                    &format!("{key_s} is not an object name"),
-                ));
-            }
-            return Ok(());
-        };
-        let path = Path::new(&path_s);
-        if let Some(parent) = path.parent()
-            && let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(parent)
-        {
+) -> Result<(), sift_host::SiftError> {
+    let dir = file_be_dir(be);
+    let key_s = cstr_to_str(key).unwrap_or("");
+    let Some(path_s) = join_object_path(&dir, key_s) else {
+        // SAFETY: `tier_err` and `rc_out` are valid.
+        unsafe {
+            rc_out.write(write_tier_err(
+                tier_err,
+                SIFT_TIER_E_ARG,
+                &format!("{key_s} is not an object name"),
+            ));
+        }
+        return Ok(());
+    };
+    let path = Path::new(&path_s);
+    if let Some(parent) = path.parent()
+        && let Err(e) = DirBuilder::new().recursive(true).mode(0o700).create(parent)
+    {
+        // SAFETY: `tier_err` and `rc_out` are valid.
+        unsafe {
+            rc_out.write(write_tier_err(
+                tier_err,
+                SIFT_TIER_E_IO,
+                &format!("the directory of object {key_s} cannot be made: {e}"),
+            ));
+        }
+        return Ok(());
+    }
+    let seq = TMP_SERIAL.fetch_add(1, Ordering::Relaxed);
+    let tmp_s = format!("{path_s}.tmp.{}.{seq}", std::process::id());
+    let mut f = match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tmp_s)
+    {
+        Ok(f) => f,
+        Err(e) => {
             // SAFETY: `tier_err` and `rc_out` are valid.
             unsafe {
                 rc_out.write(write_tier_err(
                     tier_err,
                     SIFT_TIER_E_IO,
-                    &format!("the directory of object {key_s} cannot be made: {e}"),
+                    &format!("{tmp_s} cannot be created: {e}"),
                 ));
             }
             return Ok(());
         }
-        let seq = TMP_SERIAL.fetch_add(1, Ordering::Relaxed);
-        let tmp_s = format!("{path_s}.tmp.{}.{seq}", std::process::id());
-        let mut f = match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp_s)
-        {
-            Ok(f) => f,
-            Err(e) => {
-                // SAFETY: `tier_err` and `rc_out` are valid.
-                unsafe {
-                    rc_out.write(write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        &format!("{tmp_s} cannot be created: {e}"),
-                    ));
-                }
-                return Ok(());
-            }
-        };
-        // SAFETY: reads `src->len` without throwing.
-        let total = unsafe { sift_r3_tier_src_len(src) };
-        let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(total.max(1)) as usize];
-        let mut off = 0u64;
-        let mut rc = SIFT_TIER_OK;
-        while off < total && rc == SIFT_TIER_OK {
-            let n = SIFT_TIER_CHUNK.min(total - off);
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: `sift_r3_tier_src_read_try` catches PG errors via `SIFT_HOST_TRY`.
-            let st =
-                unsafe { sift_r3_tier_src_read_try(src, off, n, buf.as_mut_ptr().cast(), &mut eb) };
-            if st != SiftStatus::Ok {
-                drop(f);
-                let _ = fs::remove_file(&tmp_s);
-                return Err(err_from_buf(st, &eb));
-            }
-            if let Err(e) = f.write_all(&buf[..(n as usize)]) {
-                // SAFETY: `tier_err` is null or writable.
-                rc = unsafe {
-                    write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_IO,
-                        &format!("writing {tmp_s} failed: {e}"),
-                    )
-                };
-                break;
-            }
-            off += n;
+    };
+    // SAFETY: reads `src->len` without throwing.
+    let total = unsafe { sift_r3_tier_src_len(src) };
+    let mut buf = vec![0u8; SIFT_TIER_CHUNK.min(total.max(1)) as usize];
+    let mut off = 0u64;
+    let mut rc = SIFT_TIER_OK;
+    while off < total && rc == SIFT_TIER_OK {
+        let n = SIFT_TIER_CHUNK.min(total - off);
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: `sift_r3_tier_src_read_try` catches PG errors via `SIFT_HOST_TRY`.
+        let st =
+            unsafe { sift_r3_tier_src_read_try(src, off, n, buf.as_mut_ptr().cast(), &mut eb) };
+        if st != SiftStatus::Ok {
+            drop(f);
+            let _ = fs::remove_file(&tmp_s);
+            return Err(err_from_buf(st, &eb));
         }
-        let mut meta_opt = None;
-        if rc == SIFT_TIER_OK {
-            match f.sync_all().and_then(|()| f.metadata()) {
-                Ok(m) => meta_opt = Some(m),
-                Err(e) => {
-                    // SAFETY: `tier_err` is null or writable.
-                    rc = unsafe {
-                        write_tier_err(
-                            tier_err,
-                            SIFT_TIER_E_IO,
-                            &format!("{tmp_s} cannot be synced: {e}"),
-                        )
-                    };
-                }
-            }
-        }
-        drop(f);
-        if rc == SIFT_TIER_OK
-            && let Err(e) = fs::rename(&tmp_s, path)
-        {
+        if let Err(e) = f.write_all(&buf[..(n as usize)]) {
             // SAFETY: `tier_err` is null or writable.
             rc = unsafe {
                 write_tier_err(
                     tier_err,
                     SIFT_TIER_E_IO,
-                    &format!("{tmp_s} cannot be renamed into place: {e}"),
+                    &format!("writing {tmp_s} failed: {e}"),
                 )
             };
+            break;
         }
-        if rc != SIFT_TIER_OK {
-            let _ = fs::remove_file(&tmp_s);
-        } else {
-            sync_parent_dir(path);
-            if let Some(m) = meta_opt {
-                // SAFETY: `info` is valid writable storage.
-                fill_etag(&m, unsafe { &mut *info });
+        off += n;
+    }
+    let mut meta_opt = None;
+    if rc == SIFT_TIER_OK {
+        match f.sync_all().and_then(|()| f.metadata()) {
+            Ok(m) => meta_opt = Some(m),
+            Err(e) => {
+                // SAFETY: `tier_err` is null or writable.
+                rc = unsafe {
+                    write_tier_err(
+                        tier_err,
+                        SIFT_TIER_E_IO,
+                        &format!("{tmp_s} cannot be synced: {e}"),
+                    )
+                };
             }
         }
-        // SAFETY: `rc_out` is valid writable storage.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+    }
+    drop(f);
+    if rc == SIFT_TIER_OK
+        && let Err(e) = fs::rename(&tmp_s, path)
+    {
+        // SAFETY: `tier_err` is null or writable.
+        rc = unsafe {
+            write_tier_err(
+                tier_err,
+                SIFT_TIER_E_IO,
+                &format!("{tmp_s} cannot be renamed into place: {e}"),
+            )
+        };
+    }
+    if rc != SIFT_TIER_OK {
+        let _ = fs::remove_file(&tmp_s);
+    } else {
+        sync_parent_dir(path);
+        if let Some(m) = meta_opt {
+            // SAFETY: `info` is valid writable storage.
+            fill_etag(&m, unsafe { &mut *info });
+        }
+    }
+    // SAFETY: `rc_out` is valid writable storage.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }
 
 fn resolve_file_obj<'a>(
@@ -577,101 +573,98 @@ pub(crate) unsafe fn sift_rs_tier_file_list(
     page: *mut CTierListing,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let dir_root = file_be_dir(be);
-        let pref_s = cstr_to_str(prefix).unwrap_or("");
-        // SAFETY: `page` is valid writable storage.
-        let p = unsafe { &mut *page };
-        p.n = 0;
-        let dpart = pref_s.rfind('/').map_or("", |idx| &pref_s[..idx]);
-        let scan_dir = format!("{dir_root}/{dpart}");
-        if p.cursor.is_null() {
-            match fs::read_dir(&scan_dir) {
-                Ok(iter) => {
-                    p.cursor = Box::into_raw(Box::new(FileListCursor { iter })).cast();
+) -> Result<(), sift_host::SiftError> {
+    let dir_root = file_be_dir(be);
+    let pref_s = cstr_to_str(prefix).unwrap_or("");
+    // SAFETY: `page` is valid writable storage.
+    let p = unsafe { &mut *page };
+    p.n = 0;
+    let dpart = pref_s.rfind('/').map_or("", |idx| &pref_s[..idx]);
+    let scan_dir = format!("{dir_root}/{dpart}");
+    if p.cursor.is_null() {
+        match fs::read_dir(&scan_dir) {
+            Ok(iter) => {
+                p.cursor = Box::into_raw(Box::new(FileListCursor { iter })).cast();
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // SAFETY: `rc_out` is writable.
+                unsafe { rc_out.write(SIFT_TIER_OK) };
+                return Ok(());
+            }
+            Err(e) => {
+                // SAFETY: `tier_err` and `rc_out` are valid.
+                unsafe {
+                    rc_out.write(write_tier_err(
+                        tier_err,
+                        SIFT_TIER_E_IO,
+                        &format!("listing {pref_s}: {e}"),
+                    ));
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    // SAFETY: `rc_out` is writable.
-                    unsafe { rc_out.write(SIFT_TIER_OK) };
-                    return Ok(());
-                }
-                Err(e) => {
-                    // SAFETY: `tier_err` and `rc_out` are valid.
-                    unsafe {
-                        rc_out.write(write_tier_err(
-                            tier_err,
-                            SIFT_TIER_E_IO,
-                            &format!("listing {pref_s}: {e}"),
-                        ));
-                    }
-                    return Ok(());
-                }
+                return Ok(());
             }
         }
-        while (p.n as usize) < LISTING_CAP {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-            let st = unsafe { sift_host_check_interrupts(&mut eb) };
-            if st != SiftStatus::Ok {
-                // SAFETY: closes cursor cleanly before returning error.
+    }
+    while (p.n as usize) < LISTING_CAP {
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
+        let st = unsafe { sift_host_check_interrupts(&mut eb) };
+        if st != SiftStatus::Ok {
+            // SAFETY: closes cursor cleanly before returning error.
+            unsafe { sift_tier_list_close(be, page) };
+            return Err(err_from_buf(st, &eb));
+        }
+        // SAFETY: `p.cursor` is a valid `FileListCursor`.
+        let cur = unsafe { &mut *p.cursor.cast::<FileListCursor>() };
+        match cur.iter.next() {
+            None => {
+                // SAFETY: closes cursor on EOF.
                 unsafe { sift_tier_list_close(be, page) };
-                return Err(err_from_buf(st, &eb));
+                // SAFETY: `rc_out` is writable.
+                unsafe { rc_out.write(SIFT_TIER_OK) };
+                return Ok(());
             }
-            // SAFETY: `p.cursor` is a valid `FileListCursor`.
-            let cur = unsafe { &mut *p.cursor.cast::<FileListCursor>() };
-            match cur.iter.next() {
-                None => {
-                    // SAFETY: closes cursor on EOF.
-                    unsafe { sift_tier_list_close(be, page) };
-                    // SAFETY: `rc_out` is writable.
-                    unsafe { rc_out.write(SIFT_TIER_OK) };
-                    return Ok(());
+            Some(Err(e)) => {
+                // SAFETY: closes cursor on error.
+                unsafe { sift_tier_list_close(be, page) };
+                // SAFETY: `tier_err` and `rc_out` are valid.
+                unsafe {
+                    rc_out.write(write_tier_err(
+                        tier_err,
+                        SIFT_TIER_E_IO,
+                        &format!("listing {pref_s}: {e}"),
+                    ));
                 }
-                Some(Err(e)) => {
-                    // SAFETY: closes cursor on error.
-                    unsafe { sift_tier_list_close(be, page) };
-                    // SAFETY: `tier_err` and `rc_out` are valid.
-                    unsafe {
-                        rc_out.write(write_tier_err(
-                            tier_err,
-                            SIFT_TIER_E_IO,
-                            &format!("listing {pref_s}: {e}"),
-                        ));
-                    }
-                    return Ok(());
+                return Ok(());
+            }
+            Some(Ok(ent)) => {
+                let name = ent.file_name();
+                let Some(name_s) = name.to_str() else {
+                    continue;
+                };
+                if name_s.starts_with('.') {
+                    continue;
                 }
-                Some(Ok(ent)) => {
-                    let name = ent.file_name();
-                    let Some(name_s) = name.to_str() else {
-                        continue;
-                    };
-                    if name_s.starts_with('.') {
-                        continue;
+                let full_key = if dpart.is_empty() {
+                    name_s.to_owned()
+                } else {
+                    format!("{dpart}/{name_s}")
+                };
+                if full_key.starts_with(pref_s) && key_ok(&full_key) {
+                    let slot = &mut p.keys[p.n as usize];
+                    slot.fill(0);
+                    let kb = full_key.as_bytes();
+                    let n = kb.len().min(KEY_SLOT_LEN - 1);
+                    for (dst, &b) in slot[..n].iter_mut().zip(&kb[..n]) {
+                        *dst = b as c_char;
                     }
-                    let full_key = if dpart.is_empty() {
-                        name_s.to_owned()
-                    } else {
-                        format!("{dpart}/{name_s}")
-                    };
-                    if full_key.starts_with(pref_s) && key_ok(&full_key) {
-                        let slot = &mut p.keys[p.n as usize];
-                        slot.fill(0);
-                        let kb = full_key.as_bytes();
-                        let n = kb.len().min(KEY_SLOT_LEN - 1);
-                        for (dst, &b) in slot[..n].iter_mut().zip(&kb[..n]) {
-                            *dst = b as c_char;
-                        }
-                        p.n += 1;
-                    }
+                    p.n += 1;
                 }
             }
         }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(SIFT_TIER_OK) };
-        Ok(())
-    })
+    }
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(SIFT_TIER_OK) };
+    Ok(())
 }
 
 /// `file://` backend batched Range GET.

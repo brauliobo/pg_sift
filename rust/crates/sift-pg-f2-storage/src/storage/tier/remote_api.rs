@@ -3,6 +3,8 @@
 
 use core::ffi::{c_char, c_int, c_long, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -59,8 +61,8 @@ pub(crate) unsafe fn sift_tier_pf_read(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_pf_read(pf, off, len, dst, handled, err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_pf_read(pf, off, len, dst, handled, err, rc)
         })
     }
 }
@@ -81,9 +83,9 @@ pub unsafe fn sift_tier_pf_table_step(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_tier_pf_table_step(
-                rel, pin, g, owner_cx, pf_slot, next_g, cb_armed, wanted, wanted_arg, eb,
+                rel, pin, g, owner_cx, pf_slot, next_g, cb_armed, wanted, wanted_arg,
             )
         });
     }
@@ -104,8 +106,8 @@ pub(crate) unsafe fn sift_tier_upload_opts(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_upload_opts(be, key, part, policy_id, now, v2, rref, err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_upload_opts(be, key, part, policy_id, now, v2, rref, err, rc)
         })
     }
 }
@@ -121,8 +123,8 @@ pub unsafe extern "C" fn sift_tier_check_object(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_check_object(be, key, rref, err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_check_object(be, key, rref, err, rc)
         })
     }
 }
@@ -139,8 +141,8 @@ pub unsafe extern "C" fn sift_tier_remote_open(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_remote_open(via, key, rref, out, err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_remote_open(via, key, rref, out, err, rc)
         })
     }
 }
@@ -158,8 +160,8 @@ pub unsafe extern "C" fn sift_tier_remote_read(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_remote_read(via, r, off, len, dst, err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_remote_read(via, r, off, len, dst, err, rc)
         })
     }
 }
@@ -178,8 +180,8 @@ pub unsafe extern "C" fn sift_tier_remote_read_ranges(
     // SAFETY: records phase visit and calls `sift_rs_tier_remote_read_ranges`.
     unsafe {
         sift_tier_phase_visit(6);
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_remote_read_ranges(via, r, reqs, nreqs, dst, err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_remote_read_ranges(via, r, reqs, nreqs, dst, err, rc)
         })
     }
 }
@@ -196,8 +198,8 @@ pub(crate) unsafe fn sift_tier_mark_exists(
     // SAFETY: records phase visit and calls `sift_rs_tier_mark_exists`.
     unsafe {
         sift_tier_phase_visit(7);
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_mark_exists(be, scope, key, probe, err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_mark_exists(be, scope, key, probe, err, rc)
         })
     }
 }
@@ -217,8 +219,8 @@ pub(crate) unsafe fn sift_tier_sweep_key(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_sweep_key(be, scope, key, refs, n, gate, tally, err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_sweep_key(be, scope, key, refs, n, gate, tally, err, rc)
         })
     }
 }

@@ -65,49 +65,46 @@ struct CDerivedListPartPrefix {
 ///
 /// # Safety
 /// `dict` and `sl` must be non-null; `out_ptr` writable.
-pub(crate) unsafe extern "C" fn sift_rs_hyb_encode_col_dcodes(
+pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
     dict: *const CDictEnc,
     sl: *const CColIn,
     nv: c_int,
     out_ptr: *mut *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if dict.is_null() || sl.is_null() || out_ptr.is_null() {
-            return Err(invalid_err("null encode_col_dcodes arg"));
-        }
-        let n = nv.max(0) as usize;
-        // SAFETY: `sl` is non-null.
-        let col = unsafe { &*sl };
-        let nulls = if col.isnull.is_null() {
-            None
+) -> Result<(), SiftError> {
+    if dict.is_null() || sl.is_null() || out_ptr.is_null() {
+        return Err(invalid_err("null encode_col_dcodes arg"));
+    }
+    let n = nv.max(0) as usize;
+    // SAFETY: `sl` is non-null.
+    let col = unsafe { &*sl };
+    let nulls = if col.isnull.is_null() {
+        None
+    } else {
+        // SAFETY: `isnull` holds `n` bool bytes.
+        Some(unsafe { opt_slice(col.isnull.cast::<u8>(), n) })
+    };
+    // SAFETY: `s` and `slen` hold `n` entries.
+    let ptrs = unsafe { opt_slice(col.s, n) };
+    // SAFETY: `slen` holds `n` entries.
+    let lens = unsafe { opt_slice(col.slen, n) };
+    let mut codes = vec![0u32; n.max(1)];
+    for r in 0..n {
+        if nulls.is_some_and(|m| m[r] != 0) {
+            codes[r] = 0;
         } else {
-            // SAFETY: `isnull` holds `n` bool bytes.
-            Some(unsafe { opt_slice(col.isnull.cast::<u8>(), n) })
-        };
-        // SAFETY: `s` and `slen` hold `n` entries.
-        let ptrs = unsafe { opt_slice(col.s, n) };
-        // SAFETY: `slen` holds `n` entries.
-        let lens = unsafe { opt_slice(col.slen, n) };
-        let mut codes = vec![0u32; n.max(1)];
-        for r in 0..n {
-            if nulls.is_some_and(|m| m[r] != 0) {
-                codes[r] = 0;
-            } else {
-                // SAFETY: looks up string in sorted `CDictEnc`.
-                let code = unsafe { sift_dict_find(dict.cast(), ptrs[r], lens[r]) };
-                if code == u32::MAX {
-                    // SAFETY: `out_ptr` non-null.
-                    unsafe { *out_ptr = ptr::null_mut() };
-                    return Ok(());
-                }
-                codes[r] = code;
+            // SAFETY: looks up string in sorted `CDictEnc`.
+            let code = unsafe { sift_dict_find(dict.cast(), ptrs[r], lens[r]) };
+            if code == u32::MAX {
+                // SAFETY: `out_ptr` non-null.
+                unsafe { *out_ptr = ptr::null_mut() };
+                return Ok(());
             }
+            codes[r] = code;
         }
-        // SAFETY: allocates `codes` in PG MemoryContext.
-        unsafe { *out_ptr = pg_dup_slice(&codes)? };
-        Ok(())
-    })
+    }
+    // SAFETY: allocates `codes` in PG MemoryContext.
+    unsafe { *out_ptr = pg_dup_slice(&codes)? };
+    Ok(())
 }
 
 /// Direct C-ABI export of `sift_hybrid_same_cubes` (`hybrid.c`).

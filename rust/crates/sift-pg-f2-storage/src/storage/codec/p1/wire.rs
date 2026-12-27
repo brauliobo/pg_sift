@@ -409,15 +409,12 @@ pub unsafe fn sift_r3_shared_dict_code(
     s: *const c_char,
     len: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let code = shared_dict_code_impl(unsafe { &*sc }, col as usize, s, len)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = code };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let code = shared_dict_code_impl(unsafe { &*sc }, col as usize, s, len)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = code };
+    Ok(())
 }
 
 fn encode_str_dict_sec(

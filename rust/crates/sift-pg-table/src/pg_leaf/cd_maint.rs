@@ -575,7 +575,7 @@ pub unsafe fn cdf_flush_rs(
     let res = (|| -> Result<(), SiftError> {
         let st = store_open_impl(rel)?;
         let next = unsafe { sift_f2d_read_next_fxid() };
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_col_delta_flush_stage_loop(
                 rel,
                 st.cast(),
@@ -583,9 +583,8 @@ pub unsafe fn cdf_flush_rs(
                 ptr::from_mut(cd).cast(),
                 pr,
                 next,
-                eb,
             )
-        })
+        }
     })();
     cd.flushing = false;
     unsafe { sift_r3_mcxt_switch(cal) };

@@ -113,7 +113,7 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                 let sg = unsafe { &*seg };
                 let sc = unsafe { &*sg.schema };
                 for u in 0..sg.nsb {
-                    host_try(|eb| unsafe {
+                    unsafe {
                         sift_rs_cseg_decode_unit(
                             seg,
                             u,
@@ -121,9 +121,8 @@ pub unsafe extern "C" fn sift_rs_test_scope_entries(
                             ptr::null(),
                             ptr::null(),
                             ptr::null_mut(),
-                            eb,
                         )
-                    })?;
+                    }?;
                     let b = unsafe { &*batch };
                     // SAFETY: `b.keys` covers the input range.
                     for (r, &k) in

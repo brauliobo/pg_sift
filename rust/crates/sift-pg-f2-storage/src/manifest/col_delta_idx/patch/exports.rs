@@ -141,31 +141,26 @@ pub(crate) unsafe extern "C" fn sift_cdi_gran_group_leaves(
     n as c_int
 }
 
-/// FFI entrypoint for `sift_cdi_schema_parent`.
-///
 /// # Safety
-/// `schema`, `cx`, `out` must be valid; `err` valid or null.
+/// `schema`, `cx`, `out` must be valid.
 pub unsafe fn sift_rs_cdi_schema_parent(
     schema: *const CSiftColSchema,
     cx: *mut HostMemCtx,
     out: *mut *mut i16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let sc = unsafe { &*schema };
+    let n = sc.ncols.max(0) as usize;
+    let parent: *mut i16 =
+// SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+unsafe { try_alloc(cx, n.max(1) * size_of::<i16>(), false, false)?.cast() };
+    for c in 0..n {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let sc = unsafe { &*schema };
-        let n = sc.ncols.max(0) as usize;
-        let parent: *mut i16 =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { try_alloc(cx, n.max(1) * size_of::<i16>(), false, false)?.cast() };
-        for c in 0..n {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *parent.add(c) = (*sc.cols.add(c)).parent };
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = parent };
-        Ok(())
-    })
+        unsafe { *parent.add(c) = (*sc.cols.add(c)).parent };
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = parent };
+    Ok(())
 }
 
 #[inline]
@@ -182,10 +177,8 @@ pub(super) unsafe fn patch_leaf(attnum: i16, ncols: c_int, leaf_attno: *const i1
     -1
 }
 
-/// FFI entrypoint for `sift_cdi_patch_granule_att` and `sift_cdi_patch_granule`.
-///
 /// # Safety
-/// All pointers must be valid or null as allowed by the C API; `err` valid or null.
+/// All pointers must be valid or null as allowed by the C API.
 pub unsafe fn sift_rs_cdi_patch_granule_att(
     gm: *const CSiftColDeltaGranMap,
     ncols: c_int,
@@ -197,93 +190,88 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
     cx: *mut HostMemCtx,
     load_leaves: *const c_void,
     load_ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nc = ncols.max(0) as usize;
-        let mut copied = vec![false; nc.max(1)];
-        let mut orig_views: Vec<CColView> = Vec::new();
-        if !load_leaves.is_null() && !gm.is_null() && ncols > 0 {
-            let mut extra = vec![0i32; nc];
-            let nextra =
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_cdi_gran_group_leaves(gm, parent, ncols, extra.as_mut_ptr(), ncols) };
-            if nextra > 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra)
-                }?;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let nc = ncols.max(0) as usize;
+    let mut copied = vec![false; nc.max(1)];
+    let mut orig_views: Vec<CColView> = Vec::new();
+    if !load_leaves.is_null() && !gm.is_null() && ncols > 0 {
+        let mut extra = vec![0i32; nc];
+        let nextra =
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+unsafe { sift_cdi_gran_group_leaves(gm, parent, ncols, extra.as_mut_ptr(), ncols) };
+        if nextra > 0 {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra) }?;
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { remap_tids_inner(gm, tids, n)? };
-        // SAFETY: iterates all patches in `gm`.
-        unsafe {
-            for_each_gran_patch(gm, |pr| {
-                let leaf = patch_leaf(pr.attnum, ncols, leaf_attno);
-                patch_check(pr, n)?;
-                if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
-                    if !parent.is_null() {
-                        if orig_views.is_empty() {
-                            orig_views.resize(
-                                nc.max(1),
-                                CColView {
-                                    kind: 0,
-                                    i: ptr::null(),
-                                    f: ptr::null(),
-                                    s: ptr::null(),
-                                    slen: ptr::null(),
-                                    isnull: ptr::null(),
-                                    tag: ptr::null(),
-                                    keyp: ptr::null(),
-                                    xpay: ptr::null(),
-                                    xplen: ptr::null(),
-                                    dcode: ptr::null(),
-                                    dict: ptr::null(),
-                                },
-                            );
-                        }
-                        for (c, ov) in orig_views.iter_mut().enumerate().take(nc) {
-                            *ov = *views.add(c);
-                        }
-                        for &pc in sift_pg_base::guard::opt_slice(parent, nc) {
-                            if pc >= 0 && (pc as usize) < nc {
-                                let pci = pc as usize;
-                                let v_pc = &*views.add(pci);
-                                if orig_views[pci].i == v_pc.i
-                                    && !v_pc.i.is_null()
-                                    && !v_pc.isnull.is_null()
-                                {
-                                    orig_views[pci].i = copy_buf(v_pc.i, n as usize, cx)?;
-                                    orig_views[pci].isnull = copy_buf(v_pc.isnull, n as usize, cx)?;
-                                }
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { remap_tids_inner(gm, tids, n)? };
+    // SAFETY: iterates all patches in `gm`.
+    unsafe {
+        for_each_gran_patch(gm, |pr| {
+            let leaf = patch_leaf(pr.attnum, ncols, leaf_attno);
+            patch_check(pr, n)?;
+            if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
+                if !parent.is_null() {
+                    if orig_views.is_empty() {
+                        orig_views.resize(
+                            nc.max(1),
+                            CColView {
+                                kind: 0,
+                                i: ptr::null(),
+                                f: ptr::null(),
+                                s: ptr::null(),
+                                slen: ptr::null(),
+                                isnull: ptr::null(),
+                                tag: ptr::null(),
+                                keyp: ptr::null(),
+                                xpay: ptr::null(),
+                                xplen: ptr::null(),
+                                dcode: ptr::null(),
+                                dict: ptr::null(),
+                            },
+                        );
+                    }
+                    for (c, ov) in orig_views.iter_mut().enumerate().take(nc) {
+                        *ov = *views.add(c);
+                    }
+                    for &pc in sift_pg_base::guard::opt_slice(parent, nc) {
+                        if pc >= 0 && (pc as usize) < nc {
+                            let pci = pc as usize;
+                            let v_pc = &*views.add(pci);
+                            if orig_views[pci].i == v_pc.i
+                                && !v_pc.i.is_null()
+                                && !v_pc.isnull.is_null()
+                            {
+                                orig_views[pci].i = copy_buf(v_pc.i, n as usize, cx)?;
+                                orig_views[pci].isnull = copy_buf(v_pc.isnull, n as usize, cx)?;
                             }
                         }
                     }
-                    let orig_ptr = if orig_views.is_empty() {
-                        ptr::null()
-                    } else {
-                        orig_views.as_ptr()
-                    };
-                    patch_group_views(pr, ncols, parent, views, orig_ptr, &mut copied, n, cx)?;
-                    return Ok(());
                 }
-                if leaf >= 0 && leaf < ncols {
-                    let li = leaf as usize;
-                    let v = &mut *views.add(li);
-                    if !v.isnull.is_null() || !v.keyp.is_null() {
-                        if !copied[li] {
-                            copy_view(v, n as usize, cx)?;
-                            copied[li] = true;
-                        }
-                        put_cell(v, pr, n as usize, cx)?;
+                let orig_ptr = if orig_views.is_empty() {
+                    ptr::null()
+                } else {
+                    orig_views.as_ptr()
+                };
+                patch_group_views(pr, ncols, parent, views, orig_ptr, &mut copied, n, cx)?;
+                return Ok(());
+            }
+            if leaf >= 0 && leaf < ncols {
+                let li = leaf as usize;
+                let v = &mut *views.add(li);
+                if !v.isnull.is_null() || !v.keyp.is_null() {
+                    if !copied[li] {
+                        copy_view(v, n as usize, cx)?;
+                        copied[li] = true;
                     }
+                    put_cell(v, pr, n as usize, cx)?;
                 }
-                Ok(())
-            })?;
-        }
-        Ok(())
-    })
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 /* ---- idx_exc.c: exception merging ---- */

@@ -212,10 +212,8 @@ unsafe fn acc_new(w: &ColSegWriter, want: &[bool]) -> Result<*mut SetAcc, SiftEr
         }
         // SAFETY: `c < ncols`.
         let slot = unsafe { &mut *acc.add(c) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: initializes StringInfo in `w.mcxt`.
-            unsafe { sift_r3_si_init(w.mcxt, &mut slot.blobs, eb) }
-        })?;
+        // SAFETY: initializes StringInfo in `w.mcxt`.
+        unsafe { sift_r3_si_init(w.mcxt, &mut slot.blobs) }?;
         // SAFETY: allocates offset table in `w.mcxt`.
         slot.off = unsafe {
             host_alloc(
@@ -487,242 +485,222 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
     Ok(())
 }
 
-/// FFI entrypoint for `sift_colw_set_preagg`.
-///
 /// # Safety
-/// `w`, `spec`, and `err` must be valid C-ABI pointers.
+/// `w`, `spec` must be valid C-ABI pointers.
 pub unsafe fn sift_rs_colw_set_preagg(
     w: *mut ColSegWriter,
     spec: *const SiftCPaggSpecC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `w` and `spec`.
-        let w = unsafe { &mut *w };
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        let spec = unsafe { &*spec };
-        // SAFETY: `w.schema` is valid.
-        let s = unsafe { &*w.schema };
-        let ncols = s.ncols as usize;
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `w` and `spec`.
+    let w = unsafe { &mut *w };
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    let spec = unsafe { &*spec };
+    // SAFETY: `w.schema` is valid.
+    let s = unsafe { &*w.schema };
+    let ncols = s.ncols as usize;
 
-        w.pagg = *spec;
-        w.excepts = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !spec.table;
-        w.pagg.minmax = spec.minmax && spec.ndims > 0 && w.setting >= SIFT_COL_FORMAT_MINMAX;
-        if w.pagg.minmax {
-            w.format = SIFT_COL_FORMAT_MINMAX;
-        } else if w.format == SIFT_COL_FORMAT_CALENDAR {
-            w.format = col_write_minor(s, w.setting, true);
+    w.pagg = *spec;
+    w.excepts = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && !spec.table;
+    w.pagg.minmax = spec.minmax && spec.ndims > 0 && w.setting >= SIFT_COL_FORMAT_MINMAX;
+    if w.pagg.minmax {
+        w.format = SIFT_COL_FORMAT_MINMAX;
+    } else if w.format == SIFT_COL_FORMAT_CALENDAR {
+        w.format = col_write_minor(s, w.setting, true);
+    }
+    w.pagg.ndims = 0;
+    for d in 0..(spec.ndims as usize) {
+        if spec.dim[d].cal && w.setting < SIFT_COL_FORMAT_CALENDAR {
+            continue;
         }
-        w.pagg.ndims = 0;
-        for d in 0..(spec.ndims as usize) {
-            if spec.dim[d].cal && w.setting < SIFT_COL_FORMAT_CALENDAR {
-                continue;
+        w.pagg.dim[w.pagg.ndims as usize] = spec.dim[d];
+        w.pagg.ndims += 1;
+        if spec.dim[d].cal {
+            w.format = w.format.max(SIFT_COL_FORMAT_CALENDAR);
+        }
+    }
+    if w.pagg.nrollups > 0 && w.pagg.rollup[0].list < 0 {
+        if w.setting >= SIFT_COL_FORMAT_ROWS {
+            w.format = SIFT_COL_FORMAT_ROWS;
+        } else {
+            w.pagg.nrollups -= 1;
+            for i in 0..(w.pagg.nrollups as usize) {
+                w.pagg.rollup[i] = w.pagg.rollup[i + 1];
             }
-            w.pagg.dim[w.pagg.ndims as usize] = spec.dim[d];
-            w.pagg.ndims += 1;
-            if spec.dim[d].cal {
-                w.format = w.format.max(SIFT_COL_FORMAT_CALENDAR);
-            }
         }
-        if w.pagg.nrollups > 0 && w.pagg.rollup[0].list < 0 {
-            if w.setting >= SIFT_COL_FORMAT_ROWS {
-                w.format = SIFT_COL_FORMAT_ROWS;
-            } else {
-                w.pagg.nrollups -= 1;
-                for i in 0..(w.pagg.nrollups as usize) {
-                    w.pagg.rollup[i] = w.pagg.rollup[i + 1];
-                }
-            }
+    }
+    w.pagg.measlen = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
+    if w.setting < SIFT_COL_FORMAT_PRESENCE as u8 {
+        w.pagg.pres = [false; 128];
+    }
+    if w.setting >= SIFT_COL_FORMAT_SETS && w.set.is_null() {
+        let mut want = [false; 128];
+        for (c, slot) in want.iter_mut().enumerate().take(ncols) {
+            *slot = spec.set[c] || w.pagg.pres[c];
         }
-        w.pagg.measlen = w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
-        if w.setting < SIFT_COL_FORMAT_PRESENCE as u8 {
-            w.pagg.pres = [false; 128];
-        }
-        if w.setting >= SIFT_COL_FORMAT_SETS && w.set.is_null() {
-            let mut want = [false; 128];
-            for (c, slot) in want.iter_mut().enumerate().take(ncols) {
-                *slot = spec.set[c] || w.pagg.pres[c];
-            }
-            // SAFETY: allocates `SetAcc` array in `w.mcxt`.
-            w.set = unsafe { acc_new(w, &want) }?;
-        }
-        let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u16;
-        w.pagg.super_fan = if u32::from(spec.super_fan) >= SIFT_SUPER_MIN_FAN
-            && w.setting >= SIFT_COL_FORMAT_SUPER
-        {
+        // SAFETY: allocates `SetAcc` array in `w.mcxt`.
+        w.set = unsafe { acc_new(w, &want) }?;
+    }
+    let fan_max = f1_limit(c"super_fan_max", SIFT_SUPER_MAX_FAN as i64) as u16;
+    w.pagg.super_fan =
+        if u32::from(spec.super_fan) >= SIFT_SUPER_MIN_FAN && w.setting >= SIFT_COL_FORMAT_SUPER {
             spec.super_fan.min(fan_max)
         } else {
             0
         };
-        if w.pagg.super_fan != 0 {
-            w.format = SIFT_COL_FORMAT_SUPER;
-        }
-        if w.setting >= SIFT_COL_FORMAT_RUNS && w.run.is_null() {
-            // SAFETY: allocates `SetAcc` array in `w.mcxt`.
-            w.run = unsafe { acc_new(w, &spec.run) }?;
-        }
-        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.hll.is_null() {
-            // SAFETY: allocates `SetAcc` array in `w.mcxt`.
-            w.hll = unsafe { acc_new(w, &spec.hll) }?;
-        }
-        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.kt.is_null() && spec.key_table {
-            // SAFETY: `sift_ktab_begin` is a Rust FFI helper.
-            w.kt = unsafe { sift_ktab_begin(w.schema, spec.set.as_ptr(), w.mcxt) };
-        }
-        if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.cnt.is_null() {
-            for c in 0..ncols {
-                if spec.count[c] {
-                    if w.cnt.is_null() {
-                        // SAFETY: allocates `CountAcc` array in `w.mcxt`.
-                        w.cnt = unsafe {
-                            host_alloc(
-                                w.mcxt,
-                                ncols * size_of::<CountAcc>(),
-                                align_of::<CountAcc>(),
-                                true,
-                            )
-                        }
-                        .cast();
+    if w.pagg.super_fan != 0 {
+        w.format = SIFT_COL_FORMAT_SUPER;
+    }
+    if w.setting >= SIFT_COL_FORMAT_RUNS && w.run.is_null() {
+        // SAFETY: allocates `SetAcc` array in `w.mcxt`.
+        w.run = unsafe { acc_new(w, &spec.run) }?;
+    }
+    if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.hll.is_null() {
+        // SAFETY: allocates `SetAcc` array in `w.mcxt`.
+        w.hll = unsafe { acc_new(w, &spec.hll) }?;
+    }
+    if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.kt.is_null() && spec.key_table {
+        // SAFETY: `sift_ktab_begin` is a Rust FFI helper.
+        w.kt = unsafe { sift_ktab_begin(w.schema, spec.set.as_ptr(), w.mcxt) };
+    }
+    if w.setting >= SIFT_COL_FORMAT_PRESENCE as u8 && w.cnt.is_null() {
+        for c in 0..ncols {
+            if spec.count[c] {
+                if w.cnt.is_null() {
+                    // SAFETY: allocates `CountAcc` array in `w.mcxt`.
+                    w.cnt = unsafe {
+                        host_alloc(
+                            w.mcxt,
+                            ncols * size_of::<CountAcc>(),
+                            align_of::<CountAcc>(),
+                            true,
+                        )
                     }
-                    break;
+                    .cast();
                 }
+                break;
             }
         }
-        if w.setting >= SIFT_COL_FORMAT_DICTIDX && w.pt.is_null() {
-            for c in 0..ncols {
-                // SAFETY: `w` is valid.
-                let want = !spec.lean && (spec.point_tid[c] || unsafe { segw_elem_point(w, c) });
-                let ord = spec.gorder[c] && !spec.unordered;
-                if want || ord {
-                    if w.pt.is_null() {
-                        // SAFETY: allocates `PointAcc` array in `w.mcxt`.
-                        w.pt = unsafe {
-                            host_alloc(
-                                w.mcxt,
-                                ncols * size_of::<PointAcc>(),
-                                align_of::<PointAcc>(),
-                                true,
-                            )
-                        }
-                        .cast();
+    }
+    if w.setting >= SIFT_COL_FORMAT_DICTIDX && w.pt.is_null() {
+        for c in 0..ncols {
+            // SAFETY: `w` is valid.
+            let want = !spec.lean && (spec.point_tid[c] || unsafe { segw_elem_point(w, c) });
+            let ord = spec.gorder[c] && !spec.unordered;
+            if want || ord {
+                if w.pt.is_null() {
+                    // SAFETY: allocates `PointAcc` array in `w.mcxt`.
+                    w.pt = unsafe {
+                        host_alloc(
+                            w.mcxt,
+                            ncols * size_of::<PointAcc>(),
+                            align_of::<PointAcc>(),
+                            true,
+                        )
                     }
-                    // SAFETY: `c < ncols`.
-                    let pa = unsafe { &mut *w.pt.add(c) };
-                    pa.want = want;
-                    pa.ord = ord && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
-                    pa.tids = want
-                        && spec.point_tid[c]
-                        && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
-                        && !w.keyed;
+                    .cast();
                 }
+                // SAFETY: `c < ncols`.
+                let pa = unsafe { &mut *w.pt.add(c) };
+                pa.want = want;
+                pa.ord = ord && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8;
+                pa.tids = want
+                    && spec.point_tid[c]
+                    && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8
+                    && !w.keyed;
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_colw_set_keyed`.
-///
 /// # Safety
-/// `w`, `cut` (for `ncut` elements), and `err` must be valid C-ABI pointers.
+/// `w`, `cut` (for `ncut` elements) must be valid C-ABI pointers.
 pub unsafe fn sift_rs_colw_set_keyed(
     w: *mut ColSegWriter,
     aim_rows: u32,
     cut: *const c_int,
     ncut: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `w`.
-        let w = unsafe { &mut *w };
-        if w.nsb != 0 {
-            return Err(corrupt_err(
-                "sift_col: a segment is keyed before its first unit",
-            ));
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `w`.
+    let w = unsafe { &mut *w };
+    if w.nsb != 0 {
+        return Err(corrupt_err(
+            "sift_col: a segment is keyed before its first unit",
+        ));
+    }
+    let ncut_u = ncut.max(0) as usize;
+    let keycol = if ncut_u > 0 {
+        // SAFETY: `cut` has `ncut` entries.
+        unsafe { *cut }
+    } else {
+        -1
+    };
+    w.keyed = true;
+    w.aim_rows = aim_rows;
+    w.keycol = keycol;
+    w.ncut = ncut_u;
+    for i in 0..ncut_u {
+        // SAFETY: `i < ncut`.
+        w.cut[i] = unsafe { *cut.add(i) };
+    }
+    // SAFETY: `w.schema` is valid.
+    let ncols = unsafe { (*w.schema).ncols as usize };
+    if !w.pt.is_null() {
+        for c in 0..ncols {
+            // SAFETY: `c < ncols`.
+            unsafe { (*w.pt.add(c)).tids = false };
         }
-        let ncut_u = ncut.max(0) as usize;
-        let keycol = if ncut_u > 0 {
-            // SAFETY: `cut` has `ncut` entries.
-            unsafe { *cut }
-        } else {
-            -1
-        };
-        w.keyed = true;
-        w.aim_rows = aim_rows;
-        w.keycol = keycol;
-        w.ncut = ncut_u;
-        for i in 0..ncut_u {
-            // SAFETY: `i < ncut`.
-            w.cut[i] = unsafe { *cut.add(i) };
-        }
-        // SAFETY: `w.schema` is valid.
-        let ncols = unsafe { (*w.schema).ncols as usize };
+    }
+    if keycol >= 0
+            // SAFETY: pointers and bounds validated by segment writer invariants.
+            && (unsafe { (*(*w.schema).cols.add(keycol as usize)).flags } & SIFT_COLD_SCOPE) != 0
+    {
+        w.pagg.dim_rows = SIFT_PAGG_SCOPE_DIM_ROWS;
         if !w.pt.is_null() {
             for c in 0..ncols {
                 // SAFETY: `c < ncols`.
-                unsafe { (*w.pt.add(c)).tids = false };
-            }
-        }
-        if keycol >= 0
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            && (unsafe { (*(*w.schema).cols.add(keycol as usize)).flags } & SIFT_COLD_SCOPE) != 0
-        {
-            w.pagg.dim_rows = SIFT_PAGG_SCOPE_DIM_ROWS;
-            if !w.pt.is_null() {
-                for c in 0..ncols {
-                    // SAFETY: `c < ncols`.
-                    unsafe {
-                        let pa = &mut *w.pt.add(c);
-                        pa.want = false;
-                        pa.ord = false;
-                    }
+                unsafe {
+                    let pa = &mut *w.pt.add(c);
+                    pa.want = false;
+                    pa.ord = false;
                 }
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_colw_set_arrival`.
-///
 /// # Safety
-/// `w` and `err` must be valid C-ABI pointers.
-pub unsafe fn sift_rs_colw_set_arrival(w: *mut ColSegWriter, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `w`.
-        let w = unsafe { &mut *w };
-        if !w.keyed || w.nsb != 0 {
-            return Err(corrupt_err(
-                "sift_col: the order of the units is set after the cut and before the first unit",
-            ));
-        }
-        w.arrival = true;
-        Ok(())
-    })
+/// `w` must be valid C-ABI pointers.
+pub unsafe fn sift_rs_colw_set_arrival(w: *mut ColSegWriter) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `w`.
+    let w = unsafe { &mut *w };
+    if !w.keyed || w.nsb != 0 {
+        return Err(corrupt_err(
+            "sift_col: the order of the units is set after the cut and before the first unit",
+        ));
+    }
+    w.arrival = true;
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_colw_set_fill`.
-///
 /// # Safety
-/// `w`, `fill` (if non-null), and `err` must be valid C-ABI pointers.
+/// `w`, `fill` (if non-null) must be valid C-ABI pointers.
 pub unsafe fn sift_rs_colw_set_fill(
     w: *mut ColSegWriter,
     fill: *mut SiftColFillC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `w`.
-        let w = unsafe { &mut *w };
-        // SAFETY: `w.schema` is valid.
-        let scoped = unsafe { (*w.schema).scoped };
-        if !fill.is_null() && w.found.is_null() && !scoped {
-            return Err(corrupt_err(
-                "sift_col: a fill for a segment without connection flags or scopes",
-            ));
-        }
-        w.fill = fill;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `w`.
+    let w = unsafe { &mut *w };
+    // SAFETY: `w.schema` is valid.
+    let scoped = unsafe { (*w.schema).scoped };
+    if !fill.is_null() && w.found.is_null() && !scoped {
+        return Err(corrupt_err(
+            "sift_col: a fill for a segment without connection flags or scopes",
+        ));
+    }
+    w.fill = fill;
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_colw_add`.
@@ -764,10 +742,8 @@ pub(super) unsafe fn init_si_array(
     sis: &mut [StringInfoDataC],
 ) -> Result<(), SiftError> {
     for si in sis {
-        crate::guard::host_try(|eb| {
-            // SAFETY: initializes `StringInfoDataC` in `cx`.
-            unsafe { sift_r3_si_init(cx, si, eb) }
-        })?;
+        // SAFETY: initializes `StringInfoDataC` in `cx`.
+        unsafe { sift_r3_si_init(cx, si) }?;
     }
     Ok(())
 }

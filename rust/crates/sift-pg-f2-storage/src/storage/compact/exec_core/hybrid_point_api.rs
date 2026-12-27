@@ -3,6 +3,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_CELL_INT;
@@ -14,7 +16,6 @@ use crate::f2::storage::abi::base::{
     sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
 };
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart};
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::compact::hybrid_dict::sift_rs_hyb_rebuild_point_dir_full;
 use crate::f2::storage::compact::hybrid_ops::sift_rs_hyb_pack_str_dict_flat;
 use crate::f2::storage::compact::sink::CSiftGranuleView;
@@ -186,8 +187,8 @@ unsafe fn build_point_rew_dicts(
                 d.col = c as u16;
                 d.kind = SIFT_DICT_KIND_STR as u8;
                 d.n = (*(*dp.dicts.add(c))).n;
-                pg_rs_call(h.rel, |eb| {
-                    sift_rs_hyb_pack_str_dict_flat(*dp.dicts.add(c), &mut d.off, &mut d.bytes, eb)
+                pg_result(h.rel, || {
+                    sift_rs_hyb_pack_str_dict_flat(*dp.dicts.add(c), &mut d.off, &mut d.bytes)
                 });
             } else if !(*dp.fsst_raw.add(c)).is_null() {
                 let kind = if *dp.is_zstd.add(c) {
@@ -413,7 +414,7 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
         let rew_dicts = build_point_rew_dicts(hx, pd, dcx);
         let mut body: CStringInfoData = zeroed();
         sift_f2c_stringinfo_init(&mut body);
-        let ok = pg_rs_call_out(h.rel, false, |ok_out, eb| {
+        let ok = pg_result_out(h.rel, false, |ok_out| {
             sift_rs_hyb_rebuild_point_dir_full(
                 hx.cast(),
                 h.in_parts,
@@ -431,7 +432,6 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
                 &body.len,
                 out,
                 ok_out,
-                eb,
             )
         });
         pg_free(body.data.cast());

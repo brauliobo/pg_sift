@@ -9,14 +9,11 @@ pub unsafe fn sift_r3_dv_extents(
     d: *const CPartDesc,
     out: *mut *mut CExtent,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let n = dv_extents_impl(rel, d, out)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_n = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let n = dv_extents_impl(rel, d, out)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_n = n };
+    Ok(())
 }
 
 pub unsafe fn sift_r3_dv_release(
@@ -48,24 +45,21 @@ pub unsafe fn sift_r3_dv_extents_push(
     d: *const CPartDesc,
     v: *mut *mut CExtent,
     n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut exts = ptr::null_mut();
-        let ne = dv_extents_impl(rel, d, &mut exts)?;
-        if ne <= 0 {
-            return Ok(());
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_dv_ext_append_try(v, n, exts, ne, &mut eb) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(exts.cast()) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut exts = ptr::null_mut();
+    let ne = dv_extents_impl(rel, d, &mut exts)?;
+    if ne <= 0 {
+        return Ok(());
+    }
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let st = unsafe { sift_r3_dv_ext_append_try(v, n, exts, ne, &mut eb) };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { scope_free(exts.cast()) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -77,16 +71,13 @@ pub unsafe fn sift_r3_dv_settle_part(
     horizon: u64,
     release: *mut *mut CExtent,
     nrelease: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: settles part DV via Rust `consolidate::dv_settle_part_impl`.
-        unsafe {
-            crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl(
-                rel, part_id, d, horizon, release, nrelease,
-            )
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: settles part DV via Rust `consolidate::dv_settle_part_impl`.
+    unsafe {
+        crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl(
+            rel, part_id, d, horizon, release, nrelease,
+        )
+    }
 }
 
 /// # Safety
@@ -337,120 +328,117 @@ pub unsafe fn sift_r3_dv_image_merge(
     granule_rows: *const u16,
     len: *mut u32,
     out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let nimg = if !img.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { (*img).n }
-        } else {
-            0
-        };
-        let mut t = marks_sorted(marks, n, ngranules, granule_rows)?;
+) -> Result<(), SiftError> {
+    let nimg = if !img.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_dv_horizon_open_try(&mut hz, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        let b = sift_dvb_new(&hz.ops, ngranules, part_gen, dv_gen);
-        let mut a = 0u32;
-        let mut i = 0usize;
-        while a < nimg || i < t.len() {
-            let gid = if a == nimg {
-                t[i].granule
-            } else if i == t.len() {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { (*(*img).g.add(a as usize)).granule_id }
-            } else {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { (*(*img).g.add(a as usize)).granule_id }.min(t[i].granule)
-            };
+        unsafe { (*img).n }
+    } else {
+        0
+    };
+    let mut t = marks_sorted(marks, n, ngranules, granule_rows)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let st = unsafe { sift_r3_dv_horizon_open_try(&mut hz, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    let b = sift_dvb_new(&hz.ops, ngranules, part_gen, dv_gen);
+    let mut a = 0u32;
+    let mut i = 0usize;
+    while a < nimg || i < t.len() {
+        let gid = if a == nimg {
+            t[i].granule
+        } else if i == t.len() {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let s = if a < nimg && unsafe { (*(*img).g.add(a as usize)).granule_id } == gid {
+            unsafe { (*(*img).g.add(a as usize)).granule_id }
+        } else {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { (*(*img).g.add(a as usize)).granule_id }.min(t[i].granule)
+        };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let s = if a < nimg && unsafe { (*(*img).g.add(a as usize)).granule_id } == gid {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let p = unsafe { (*img).g.add(a as usize) };
+            a += 1;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            Some(unsafe { &*p })
+        } else {
+            None
+        };
+        let (run_start, m) = marks_run(&mut t, &mut i, gid);
+        if m > 0 {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let mut base = unsafe { core::mem::zeroed::<CDvGran>() };
+            let mut g = CDvGran {
+                granule_id: gid,
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let p = unsafe { (*img).g.add(a as usize) };
-                a += 1;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                Some(unsafe { &*p })
+                granule_rows: unsafe { *granule_rows.add(gid as usize) },
+                _pad0: 0,
+                ndead: 0,
+                _pad1: 0,
+                rows: ptr::null_mut(),
+                xmax: ptr::null_mut(),
+                xid_max: 0,
+            };
+            let bg = if let Some(ig) = s {
+                if !ig.ent.is_null() {
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    let im = unsafe { &*img };
+                    let why = dvd_read_granule_impl(
+                        &mut base,
+                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                        unsafe { &*ig.ent },
+                        ptr::null(),
+                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                        unsafe { &*im.bytes.cast::<CDvHeaderData>() },
+                        im.bytes,
+                        im.base_len,
+                        granule_rows,
+                    )?;
+                    if !why.is_null() {
+                        // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
+                        let msg = unsafe { CStr::from_ptr(why) }.to_string_lossy();
+                        return Err(corrupt_err(format!(
+                            "the granule of a deletion vector read before does not read: {msg}"
+                        )));
+                    }
+                    Some(&base)
+                } else {
+                    Some(&ig.patch)
+                }
             } else {
                 None
             };
-            let (run_start, m) = marks_run(&mut t, &mut i, gid);
-            if m > 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let mut base = unsafe { core::mem::zeroed::<CDvGran>() };
-                let mut g = CDvGran {
-                    granule_id: gid,
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    granule_rows: unsafe { *granule_rows.add(gid as usize) },
-                    _pad0: 0,
-                    ndead: 0,
-                    _pad1: 0,
-                    rows: ptr::null_mut(),
-                    xmax: ptr::null_mut(),
-                    xid_max: 0,
-                };
-                let bg = if let Some(ig) = s {
-                    if !ig.ent.is_null() {
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        let im = unsafe { &*img };
-                        let why = dvd_read_granule_impl(
-                            &mut base,
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { &*ig.ent },
-                            ptr::null(),
-                            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                            unsafe { &*im.bytes.cast::<CDvHeaderData>() },
-                            im.bytes,
-                            im.base_len,
-                            granule_rows,
-                        )?;
-                        if !why.is_null() {
-                            // SAFETY: caller guarantees a valid NUL-terminated C string pointer.
-                            let msg = unsafe { CStr::from_ptr(why) }.to_string_lossy();
-                            return Err(corrupt_err(format!(
-                                "the granule of a deletion vector read before does not read: {msg}"
-                            )));
-                        }
-                        Some(&base)
-                    } else {
-                        Some(&ig.patch)
-                    }
-                } else {
-                    None
-                };
-                merge_rows(&mut g, bg, &t[run_start..run_start + m])?;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                dvb_gran_impl(unsafe { &mut *b }, &g)?;
+            merge_rows(&mut g, bg, &t[run_start..run_start + m])?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            dvb_gran_impl(unsafe { &mut *b }, &g)?;
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_dv_gran_free(&mut g) };
+            if !base.rows.is_null() {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_dv_gran_free(&mut g) };
-                if !base.rows.is_null() {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_dv_gran_free(&mut base) };
-                }
-            } else if let Some(ig) = s {
-                if !ig.ent.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    dvb_raw_impl(unsafe { &mut *b }, unsafe { &*ig.ent }, unsafe {
-                        (*img).bytes
-                    })?;
-                } else {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    dvb_gran_impl(unsafe { &mut *b }, &ig.patch)?;
-                }
+                unsafe { sift_dv_gran_free(&mut base) };
+            }
+        } else if let Some(ig) = s {
+            if !ig.ent.is_null() {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                dvb_raw_impl(unsafe { &mut *b }, unsafe { &*ig.ent }, unsafe {
+                    (*img).bytes
+                })?;
+            } else {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                dvb_gran_impl(unsafe { &mut *b }, &ig.patch)?;
             }
         }
-        // SAFETY: pointer was previously allocated via Box::into_raw and is uniquely owned.
-        let mut bx = unsafe { Box::from_raw(b) };
-        let (ptr, out_len) = dvb_finish_impl(&mut bx, ptr::null())?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *len = out_len;
-            *out = ptr;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: pointer was previously allocated via Box::into_raw and is uniquely owned.
+    let mut bx = unsafe { Box::from_raw(b) };
+    let (ptr, out_len) = dvb_finish_impl(&mut bx, ptr::null())?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *len = out_len;
+        *out = ptr;
+    }
+    Ok(())
 }

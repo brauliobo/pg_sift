@@ -4,6 +4,8 @@
 use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -490,7 +492,7 @@ pub unsafe extern "C" fn sift_col_track_trigger_index(trigger: u32) -> u32 {
     }
 }
 pub unsafe fn sift_col_ric_record(copy: u32, am: u32) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_ric_record(copy, am, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_col_ric_record(copy, am)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_swap_origin_evidence(
@@ -508,8 +510,8 @@ pub unsafe extern "C" fn sift_col_swap_origin_evidence(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_awaits_update() -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_col_track_awaits_update(out, eb)
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_col_track_awaits_update(out)
         })
     }
 }

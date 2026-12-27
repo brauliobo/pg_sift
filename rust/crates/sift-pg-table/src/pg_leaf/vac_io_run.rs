@@ -615,51 +615,48 @@ pub unsafe fn vac_compact_chunks_try(
     kd: bool,
     ox_u: u64,
     rl: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut inp = Vec::with_capacity(np.max(0) as usize);
-        for i in 0..np.max(0) as usize {
-            let d = unsafe { &*pts.cast::<CSiftPartDesc>().add(i) };
-            inp.push(CVacPartInput {
-                part_gen: d.part_gen,
-                nbytes: d.nbytes,
-                part_mem: unsafe { sift_vac_part_mem(ptr::from_ref(d).cast()) },
-                min_xid: d.min_xid,
-                key_lo: d.key_lo,
-                key_hi: d.key_hi,
-            });
-        }
-        let mut ctx = ChunkRunCtx {
-            r,
-            s: s.cast(),
-            e: e.cast(),
-            kd,
-            ox: ox_u,
-            rl,
-            err: None,
-        };
-        unsafe {
-            sift_rs_f2_vac_plan_chunks(
-                if inp.is_empty() {
-                    ptr::null()
-                } else {
-                    inp.as_ptr().cast()
-                },
-                np,
-                gens,
-                ng,
-                sift_f2_vac_output_budget(),
-                sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2) as u64,
-                Some(vc_chunk_run_cb),
-                ptr::from_mut(&mut ctx).cast(),
-            );
-        }
-        if let Some(err) = ctx.err {
-            return Err(err);
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut inp = Vec::with_capacity(np.max(0) as usize);
+    for i in 0..np.max(0) as usize {
+        let d = unsafe { &*pts.cast::<CSiftPartDesc>().add(i) };
+        inp.push(CVacPartInput {
+            part_gen: d.part_gen,
+            nbytes: d.nbytes,
+            part_mem: unsafe { sift_vac_part_mem(ptr::from_ref(d).cast()) },
+            min_xid: d.min_xid,
+            key_lo: d.key_lo,
+            key_hi: d.key_hi,
+        });
+    }
+    let mut ctx = ChunkRunCtx {
+        r,
+        s: s.cast(),
+        e: e.cast(),
+        kd,
+        ox: ox_u,
+        rl,
+        err: None,
+    };
+    unsafe {
+        sift_rs_f2_vac_plan_chunks(
+            if inp.is_empty() {
+                ptr::null()
+            } else {
+                inp.as_ptr().cast()
+            },
+            np,
+            gens,
+            ng,
+            sift_f2_vac_output_budget(),
+            sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2) as u64,
+            Some(vc_chunk_run_cb),
+            ptr::from_mut(&mut ctx).cast(),
+        );
+    }
+    if let Some(err) = ctx.err {
+        return Err(err);
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

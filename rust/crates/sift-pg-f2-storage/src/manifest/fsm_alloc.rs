@@ -15,7 +15,6 @@ use sift_f2_fsm::alloc_ops::{
 use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::guard::{host_try, opt_slice_mut};
 
 use super::fsm_rt_core::{fsm_h_ctx_info_rs, fsm_h_op_rs, fsm_h_set_flag_rs};
@@ -566,7 +565,7 @@ pub unsafe fn sift_rs_fsm_slab_flip_and_update(
 /// # Safety
 /// `root_page` is readable `BLCKSZ`; outputs are writable; `read_chain_cb` is valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fsm_slab_pick(
+pub unsafe fn sift_rs_fsm_slab_pick(
     root_page: *const u8,
     prefer_partial: bool,
     skip_hint: u32,
@@ -578,45 +577,42 @@ pub unsafe extern "C" fn sift_rs_fsm_slab_pick(
     out_owner_blk: *mut u32,
     out_slab_idx: *mut i32,
     out_new_hint: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides readable `BLCKSZ` root page and writable outputs.
-        let (rbuf, f_dst, o_dst, i_dst, h_dst) = unsafe {
-            (
-                super::page_ref(root_page, "sift_rs_fsm_slab_pick")?,
-                req_mut(out_found, "sift_rs_fsm_slab_pick")?,
-                req_mut(out_owner_blk, "sift_rs_fsm_slab_pick")?,
-                req_mut(out_slab_idx, "sift_rs_fsm_slab_pick")?,
-                req_mut(out_new_hint, "sift_rs_fsm_slab_pick")?,
-            )
-        };
-        let Some(cb) = read_chain_cb else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_slab_pick: null read_chain_cb".to_owned(),
-            });
-        };
-        match pick_free_slab_owner(rbuf, prefer_partial, skip_hint, |blk| {
-            let mut buf = [0u8; sift_f2_wire::page::BLCKSZ];
-            // SAFETY: `cb` and `read_ctx` come from the C caller; `buf` is writable `BLCKSZ`.
-            host_try(|eb| unsafe { cb(read_ctx, blk, buf.as_mut_ptr(), eb) })?;
-            Ok(buf)
-        })? {
-            Some((owner, idx, hint)) => {
-                *f_dst = true;
-                *o_dst = owner;
-                *i_dst = idx as i32;
-                *h_dst = hint;
-            }
-            None => {
-                *f_dst = false;
-                *o_dst = 0;
-                *i_dst = -1;
-                *h_dst = 0;
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides readable `BLCKSZ` root page and writable outputs.
+    let (rbuf, f_dst, o_dst, i_dst, h_dst) = unsafe {
+        (
+            super::page_ref(root_page, "sift_rs_fsm_slab_pick")?,
+            req_mut(out_found, "sift_rs_fsm_slab_pick")?,
+            req_mut(out_owner_blk, "sift_rs_fsm_slab_pick")?,
+            req_mut(out_slab_idx, "sift_rs_fsm_slab_pick")?,
+            req_mut(out_new_hint, "sift_rs_fsm_slab_pick")?,
+        )
+    };
+    let Some(cb) = read_chain_cb else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_slab_pick: null read_chain_cb".to_owned(),
+        });
+    };
+    match pick_free_slab_owner(rbuf, prefer_partial, skip_hint, |blk| {
+        let mut buf = [0u8; sift_f2_wire::page::BLCKSZ];
+        // SAFETY: `cb` and `read_ctx` come from the C caller; `buf` is writable `BLCKSZ`.
+        host_try(|eb| unsafe { cb(read_ctx, blk, buf.as_mut_ptr(), eb) })?;
+        Ok(buf)
+    })? {
+        Some((owner, idx, hint)) => {
+            *f_dst = true;
+            *o_dst = owner;
+            *i_dst = idx as i32;
+            *h_dst = hint;
         }
-        Ok(())
-    })
+        None => {
+            *f_dst = false;
+            *o_dst = 0;
+            *i_dst = -1;
+            *h_dst = 0;
+        }
+    }
+    Ok(())
 }
 
 /// Live `check_owner` in `src/core/f2/fsm/release.c` over `CAbiHost`.

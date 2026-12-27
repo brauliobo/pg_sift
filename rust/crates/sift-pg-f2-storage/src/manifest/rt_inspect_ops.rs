@@ -382,7 +382,7 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
         let (a_dead, a_cnt, a_blks) = read_shape(rel)?;
         let sb_raw = col_meta_read(rel)?.shrink_blocked;
         let mut sb: c_int = 0;
-        host_try(|eb| unsafe { sift_rs_fsm_shrink_block(rel, sb_raw, &mut sb, eb) })?;
+        unsafe { sift_rs_fsm_shrink_block(rel, sb_raw, &mut sb) }?;
         out.shrink_blocked = sb as u16;
         drop(_ul);
         out.blocks_before = b_blks;

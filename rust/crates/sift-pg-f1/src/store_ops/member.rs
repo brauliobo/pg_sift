@@ -5,7 +5,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::ws::{
@@ -17,7 +17,6 @@ use crate::abi::ws::{
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::ffi_guard;
 use crate::store_ops::elem::f1_strview_impl;
 
 /// Opaque Rust-owned C-ABI struct for `SiftF1Member`.
@@ -230,58 +229,53 @@ pub unsafe fn sift_f1_num_match_payload(
     i64::from(ok)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub unsafe extern "C" fn sift_rs_f1_member_value_leaf(
+pub unsafe fn sift_rs_f1_member_value_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
     path: *const c_void,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `lay` and `path` are valid.
-        let lay_ref = unsafe { &*lay };
-        // SAFETY: `path` is a valid PG `List*`.
-        let plen = unsafe { list_length(path) };
-        for g in 0..lay_ref.nleaves {
-            // SAFETY: `lay_ref.leaf[g]` is valid.
-            let l = unsafe { &*lay_ref.leaf.add(g as usize) };
-            // SAFETY: `lay_ref` is valid.
-            let key = unsafe { child_of(lay_ref, g, b"key") };
-            // SAFETY: `lay_ref` is valid.
-            let value = unsafe { child_of(lay_ref, g, b"value") };
-            if l.kind != SCL_OBJECT
+) -> Result<(), SiftError> {
+    // SAFETY: `lay` and `path` are valid.
+    let lay_ref = unsafe { &*lay };
+    // SAFETY: `path` is a valid PG `List*`.
+    let plen = unsafe { list_length(path) };
+    for g in 0..lay_ref.nleaves {
+        // SAFETY: `lay_ref.leaf[g]` is valid.
+        let l = unsafe { &*lay_ref.leaf.add(g as usize) };
+        // SAFETY: `lay_ref` is valid.
+        let key = unsafe { child_of(lay_ref, g, b"key") };
+        // SAFETY: `lay_ref` is valid.
+        let value = unsafe { child_of(lay_ref, g, b"value") };
+        if l.kind != SCL_OBJECT
                 || l.attno != att
                 || l.parent >= 0
                 // SAFETY: `l.path` is a PG List or NIL.
                 || unsafe { list_length(l.path) } != plen - 1
-            {
-                continue;
-            }
-            // SAFETY: `path` and `l.path` are PG Lists.
-            let eq = unsafe { list_path_prefix_eq_try(path, l.path) }?;
-            if !eq {
-                continue;
-            }
-            if key >= 0 && value >= 0 {
-                // SAFETY: `key` and `value` index `lay_ref.leaf`.
-                let kl = unsafe { &*lay_ref.leaf.add(key as usize) };
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                let vl = unsafe { &*lay_ref.leaf.add(value as usize) };
-                if kl.vtype == SCV_CODE && vl.kind == SCL_SCALAR && !vl.wide && is_value_leaf(vl) {
-                    // SAFETY: `out` is valid.
-                    unsafe { *out = value };
-                    return Ok(());
-                }
+        {
+            continue;
+        }
+        // SAFETY: `path` and `l.path` are PG Lists.
+        let eq = unsafe { list_path_prefix_eq_try(path, l.path) }?;
+        if !eq {
+            continue;
+        }
+        if key >= 0 && value >= 0 {
+            // SAFETY: `key` and `value` index `lay_ref.leaf`.
+            let kl = unsafe { &*lay_ref.leaf.add(key as usize) };
+            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+            let vl = unsafe { &*lay_ref.leaf.add(value as usize) };
+            if kl.vtype == SCV_CODE && vl.kind == SCL_SCALAR && !vl.wide && is_value_leaf(vl) {
+                // SAFETY: `out` is valid.
+                unsafe { *out = value };
+                return Ok(());
             }
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = -1 };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = -1 };
+    Ok(())
 }
 
 pub(crate) unsafe fn f1_member_new_impl(
@@ -504,12 +498,10 @@ unsafe fn fetch_member_payload(
     Ok(found.then_some((pay, plen)))
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f1_member_doc(
+pub unsafe fn sift_rs_f1_member_doc(
     m: *const SiftF1MemberC,
     doc: usize,
     cx: *mut HostMemCtx,
@@ -518,82 +510,74 @@ pub unsafe extern "C" fn sift_rs_f1_member_doc(
     raises: *mut u64,
     has_raises: *mut bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `m` is valid.
-        let mr = unsafe { &*m };
-        // SAFETY: `doc`, `mr.path`, `cx` are valid.
-        let Some((pay, plen)) = (unsafe { fetch_member_payload(doc, mr.path, cx)? }) else {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        };
-        if !mr.numeric_match.is_null() {
-            // SAFETY: switches into `cx` and restores `old`.
-            let old = unsafe { sift_r3_mcxt_switch(cx) };
-            // SAFETY: `mr.numeric_match` and `pay` are valid.
-            let matched = unsafe { sift_f1_num_match_payload(mr.numeric_match, pay, plen) };
-            // SAFETY: restores caller context.
-            unsafe {
-                sift_r3_mcxt_switch(old);
-                *(data as *mut i64).add(n as usize) = matched;
-                *out = true;
-            }
-            return Ok(());
-        }
-        let mut v = SiftAggJsonValueC {
-            text: ptr::null(),
-            tlen: 0,
-            value: 0,
-        };
-        // SAFETY: `pay`, `cx`, `v`, `x` are valid.
-        let x = unsafe { agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx, &mut v) }?;
-        if x == JSON_EXTRACT_RAISES as c_int {
-            // SAFETY: `raises` and `has_raises` are valid.
-            unsafe {
-                *raises.add((n >> 6) as usize) |= 1u64 << (n & 63);
-                *has_raises = true;
-            }
-        }
-        if x != JSON_EXTRACT_VALUE {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: `data` has slot `n` of the appropriate vector type.
+) -> Result<(), SiftError> {
+    // SAFETY: `m` is valid.
+    let mr = unsafe { &*m };
+    // SAFETY: `doc`, `mr.path`, `cx` are valid.
+    let Some((pay, plen)) = (unsafe { fetch_member_payload(doc, mr.path, cx)? }) else {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    };
+    if !mr.numeric_match.is_null() {
+        // SAFETY: switches into `cx` and restores `old`.
+        let old = unsafe { sift_r3_mcxt_switch(cx) };
+        // SAFETY: `mr.numeric_match` and `pay` are valid.
+        let matched = unsafe { sift_f1_num_match_payload(mr.numeric_match, pay, plen) };
+        // SAFETY: restores caller context.
         unsafe {
-            if mr.text {
-                *(data as *mut SiftStrViewC).add(n as usize) = make_vstr(v.text, v.tlen);
-            } else if mr.typid == FLOAT8OID {
-                *(data as *mut f64).add(n as usize) = f64::from_bits(v.value as u64);
-            } else {
-                *(data as *mut i64).add(n as usize) = sift_f1_datum_int(mr.typid, v.value);
-            }
+            sift_r3_mcxt_switch(old);
+            *(data as *mut i64).add(n as usize) = matched;
             *out = true;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let mut v = SiftAggJsonValueC {
+        text: ptr::null(),
+        tlen: 0,
+        value: 0,
+    };
+    // SAFETY: `pay`, `cx`, `v`, `x` are valid.
+    let x = unsafe { agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx, &mut v) }?;
+    if x == JSON_EXTRACT_RAISES as c_int {
+        // SAFETY: `raises` and `has_raises` are valid.
+        unsafe {
+            *raises.add((n >> 6) as usize) |= 1u64 << (n & 63);
+            *has_raises = true;
+        }
+    }
+    if x != JSON_EXTRACT_VALUE {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: `data` has slot `n` of the appropriate vector type.
+    unsafe {
+        if mr.text {
+            *(data as *mut SiftStrViewC).add(n as usize) = make_vstr(v.text, v.tlen);
+        } else if mr.typid == FLOAT8OID {
+            *(data as *mut f64).add(n as usize) = f64::from_bits(v.value as u64);
+        } else {
+            *(data as *mut i64).add(n as usize) = sift_f1_datum_int(mr.typid, v.value);
+        }
+        *out = true;
+    }
+    Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub unsafe extern "C" fn sift_rs_f1_member_raise(
+pub unsafe fn sift_rs_f1_member_raise(
     m: *const SiftF1MemberC,
     doc: usize,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `m` is valid.
-        let mr = unsafe { &*m };
-        // SAFETY: `doc`, `mr.path`, `cx` are valid.
-        if let Some((pay, plen)) = unsafe { fetch_member_payload(doc, mr.path, cx)? } {
-            // SAFETY: raises via `SIFT_HOST_TRY`.
-            unsafe { agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx) }?;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `m` is valid.
+    let mr = unsafe { &*m };
+    // SAFETY: `doc`, `mr.path`, `cx` are valid.
+    if let Some((pay, plen)) = unsafe { fetch_member_payload(doc, mr.path, cx)? } {
+        // SAFETY: raises via `SIFT_HOST_TRY`.
+        unsafe { agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx) }?;
+    }
+    Ok(())
 }

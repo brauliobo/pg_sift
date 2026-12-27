@@ -4,6 +4,7 @@
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -688,19 +689,11 @@ pub unsafe extern "C" fn sift_col_ambuild(
 /// Public C entrypoint `sift_col_ambuildempty`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_colb_init_meta(index, true, eb)
-        })
-    };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, true)) };
 }
 
 pub unsafe fn sift_colb_init_meta(index: *mut c_void) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_colb_init_meta(index, false, eb)
-        })
-    };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_colb_init_meta(index, false)) };
 }
 
 pub unsafe fn sift_colb_publish(
@@ -710,8 +703,8 @@ pub unsafe fn sift_colb_publish(
     stamped: bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_colb_publish(index, segs, nsegs, stamped, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_colb_publish(index, segs, nsegs, stamped)
         });
     }
 }
@@ -736,8 +729,8 @@ pub unsafe extern "C" fn sift_scope_refuse(
     added: f64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_scope_refuse(what, limit, entries, rows, estimated, before, added, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_scope_refuse(what, limit, entries, rows, estimated, before, added)
         });
     }
 }
@@ -754,8 +747,8 @@ pub unsafe extern "C" fn sift_scope_report(
     added: u64,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_scope_report(index, r, s, rows, entries, before, added, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_scope_report(index, r, s, rows, entries, before, added)
         });
     }
 }

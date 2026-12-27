@@ -2,13 +2,13 @@
 
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
+use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 
 use crate::c_host::sift_host_realloc;
 use crate::f2::storage::abi::base::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::CSiftRowBuf;
-use crate::ffi_guard;
 
 const SIFT_TRANSFORM_CORR_CAP: u32 = 2_097_152;
 const SIFT_XFORM_CORR_PREAGG_SUB: u16 = 4;
@@ -484,38 +484,33 @@ fn emit_row_from_snap(
 /// Caller upholds C-ABI invariants for `sift_corr_row_init`.
 pub unsafe fn sift_corr_row_init(p_0: *mut CCorrRowBuf, p_1: *mut c_void, p_2: *mut HostMemCtx) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_1, |eb| sift_rs_corr_row_init(p_0, p_1, p_2, eb))
-    };
+    unsafe { pg_result(p_1, || sift_rs_corr_row_init(p_0, p_1, p_2)) };
 }
 
 pub unsafe fn sift_rs_corr_row_init(
     buf: *mut CCorrRowBuf,
     rel: *mut c_void,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: zeroes `buf`.
-        unsafe { ptr::write_bytes(buf, 0, 1) };
-        let use_cx = if !cx.is_null() {
-            cx
-        } else {
-            // SAFETY: reads `CurrentMemoryContext`.
-            unsafe { sift_f2d_current_memctx() }
-        };
-        let mut enabled = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks compat flags and preagg presence under SIFT_HOST_TRY.
-            unsafe { sift_f2d_corr_row_enabled_try(rel, &mut enabled, eb) }
-        })?;
-        // SAFETY: initializes `buf`.
-        unsafe {
-            (*buf).cx = use_cx;
-            (*buf).enabled = enabled;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: zeroes `buf`.
+    unsafe { ptr::write_bytes(buf, 0, 1) };
+    let use_cx = if !cx.is_null() {
+        cx
+    } else {
+        // SAFETY: reads `CurrentMemoryContext`.
+        unsafe { sift_f2d_current_memctx() }
+    };
+    let mut enabled = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: checks compat flags and preagg presence under SIFT_HOST_TRY.
+        unsafe { sift_f2d_corr_row_enabled_try(rel, &mut enabled, eb) }
+    })?;
+    // SAFETY: initializes `buf`.
+    unsafe {
+        (*buf).cx = use_cx;
+        (*buf).enabled = enabled;
+    }
+    Ok(())
 }
 
 /// # Safety

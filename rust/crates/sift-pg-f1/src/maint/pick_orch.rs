@@ -515,9 +515,8 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
                     let nw = ((nrows as usize) + 63) / 64;
                     let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
                     let d = nrows.saturating_sub(live_u);
-                    let has_net = host_out(false, |output, err| unsafe {
-                        sift_rs_cseg_net_has(seg, u, d, output, err)
-                    })?;
+                    let mut has_net = false;
+                    unsafe { sift_rs_cseg_net_has(seg, u, d, &mut has_net) }?;
                     if !has_net {
                         scan += (u64::from(d) * SIFT_COL_DEAD_ROW)
                             .min(u64::from(nrows) * SIFT_COL_DEAD_SCAN_ROW);

@@ -55,14 +55,9 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_seek(
     off: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    ffi_guard!(err, {
-        let fileno = (off / (1u64 << 30)) as i32;
-        let offset = (off % (1u64 << 30)) as i64;
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_host_buffile_seek` wraps `BufFileSeek` inside `SIFT_HOST_TRY`.
-            unsafe { sift_host_buffile_seek(file.cast(), fileno, offset, 0, eb) }
-        })
-    })
+    let fileno = (off / (1u64 << 30)) as i32;
+    let offset = (off % (1u64 << 30)) as i64;
+    unsafe { sift_host_buffile_seek(file.cast(), fileno, offset, 0, err) }
 }
 
 /// Replaces `sift_f2_scope_file_read` (`src/col/f2/scope/pack.c`).
@@ -75,12 +70,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
     len: u64,
     out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    let fileno = (off / (1u64 << 30)) as i32;
-    let offset = (off % (1u64 << 30)) as i64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded seek.
-        unsafe { sift_host_buffile_seek(file.cast(), fileno, offset, 0, eb) }
-    })?;
+    crate::guard::host_try(|eb| unsafe { sift_rs_f2b_scope_file_seek(file, off, eb) })?;
     if len > 0 {
         crate::guard::host_try(|eb| {
             // SAFETY: guarded read into `out` (`len` bytes).

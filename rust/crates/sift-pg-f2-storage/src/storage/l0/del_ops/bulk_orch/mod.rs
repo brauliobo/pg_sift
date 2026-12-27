@@ -65,7 +65,6 @@ pub(super) unsafe fn combine_recs(
     recs_in: *const CPendDelRec,
     n_in: c_int,
 ) -> Result<CombinedRecs, SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
     let mut out = CombinedRecs {
         recs: ptr::null_mut(),
         keep: ptr::null_mut(),
@@ -73,23 +72,19 @@ pub(super) unsafe fn combine_recs(
         running: ptr::null_mut(),
         n: 0,
     };
-    check_st(
-        unsafe {
-            sift_rs_del_combine_recs(
-                pend,
-                npend,
-                recs_in,
-                n_in,
-                &mut out.recs,
-                &mut out.keep,
-                &mut out.nkeep,
-                &mut out.running,
-                &mut out.n,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_rs_del_combine_recs(
+            pend,
+            npend,
+            recs_in,
+            n_in,
+            &mut out.recs,
+            &mut out.keep,
+            &mut out.nkeep,
+            &mut out.running,
+            &mut out.n,
+        )
+    }?;
     Ok(out)
 }
 
@@ -194,20 +189,16 @@ pub(super) unsafe fn locate_part_if_candidate(
     check_st(unsafe { sift_f2_pg_check_interrupts_try(&mut eb) }, &eb)?;
     if !remapped.contains(&unsafe { (*d).part_gen }) {
         let mut may = true;
-        check_st(
-            unsafe {
-                sift_rs_del_part_may_hold(
-                    recs,
-                    n,
-                    done.as_ptr(),
-                    pd_full(d).tid_min,
-                    pd_full(d).tid_max,
-                    &mut may,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_rs_del_part_may_hold(
+                recs,
+                n,
+                done.as_ptr(),
+                pd_full(d).tid_min,
+                pd_full(d).tid_max,
+                &mut may,
+            )
+        }?;
         if !may {
             return Ok(None);
         }
@@ -221,27 +212,23 @@ pub(super) unsafe fn locate_part_if_candidate(
         grows: ptr::null_mut(),
         unaborted: false,
     };
-    check_st(
-        unsafe {
-            sift_rs_del_locate_part(
-                rel,
-                d,
-                part_id,
-                recs,
-                n,
-                done.as_mut_ptr(),
-                &mut hit.mk,
-                (&raw mut hit.dead_rows).cast(),
-                rm_ptr.cast(),
-                &mut hit.ngranules,
-                &mut hit.grows,
-                &mut hit.unaborted,
-                &mut hit.nm,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_rs_del_locate_part(
+            rel,
+            d,
+            part_id,
+            recs,
+            n,
+            done.as_mut_ptr(),
+            &mut hit.mk,
+            (&raw mut hit.dead_rows).cast(),
+            rm_ptr.cast(),
+            &mut hit.ngranules,
+            &mut hit.grows,
+            &mut hit.unaborted,
+            &mut hit.nm,
+        )
+    }?;
     Ok(Some(hit))
 }
 
@@ -275,23 +262,19 @@ pub(super) unsafe fn write_merged_dv(
     *dv_gen_cur += 1;
     let mut bytes = ptr::null_mut();
     let mut len = 0u32;
-    check_st(
-        unsafe {
-            sift_r3_dv_image_merge(
-                img,
-                v,
-                nm,
-                (*d).part_gen,
-                dv_gen,
-                ngranules,
-                grows,
-                &mut len,
-                &mut bytes,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_r3_dv_image_merge(
+            img,
+            v,
+            nm,
+            (*d).part_gen,
+            dv_gen,
+            ngranules,
+            grows,
+            &mut len,
+            &mut bytes,
+        )
+    }?;
     let stream = CDvStream {
         dv_gen,
         bytes,
@@ -328,24 +311,19 @@ pub(super) unsafe fn compute_pend_settleable(
     nsettle: c_int,
     settled: u32,
 ) -> Result<(c_int, c_int, u32), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
     let mut nin_recs = 0;
     let mut npin = 0;
-    check_st(
-        unsafe {
-            sift_r3_pend_del_settleable(
-                rel,
-                part_id,
-                pend_pages,
-                check_np,
-                nsettle,
-                &mut nin_recs,
-                &mut npin,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_r3_pend_del_settleable(
+            rel,
+            part_id,
+            pend_pages,
+            check_np,
+            nsettle,
+            &mut nin_recs,
+            &mut npin,
+        )
+    }?;
     let pend_base = if npin > 0 {
         unsafe { *pend_pages.add((npin - 1) as usize) }
     } else {
@@ -363,25 +341,20 @@ pub(super) unsafe fn collect_unresolved_waiting(
     wait: u16,
     budgeted: bool,
 ) -> Result<(*mut CPendDelRec, c_int), SiftError> {
-    let mut eb = SiftErrBuf::zeroed();
     let mut waiting = ptr::null_mut();
     let mut nwaiting = 0;
-    check_st(
-        unsafe {
-            sift_rs_del_unresolved_waiting_alloc(
-                recs,
-                n,
-                done.as_ptr(),
-                running,
-                wait,
-                budgeted && sift_f2_pg_maint_step_budget_spent(),
-                &mut waiting,
-                &mut nwaiting,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_rs_del_unresolved_waiting_alloc(
+            recs,
+            n,
+            done.as_ptr(),
+            running,
+            wait,
+            budgeted && sift_f2_pg_maint_step_budget_spent(),
+            &mut waiting,
+            &mut nwaiting,
+        )
+    }?;
     Ok((waiting, nwaiting))
 }
 
@@ -641,21 +614,7 @@ pub(super) unsafe fn try_prepare_dv_delta(
         return Ok(ptr::null_mut());
     }
     let mut app = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    check_st(
-        unsafe {
-            sift_r3_dv_prepare_delta(
-                d,
-                hit.dead_rows.cast(),
-                hit.mk,
-                hit.nm,
-                dst_cx,
-                &mut app,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe { sift_r3_dv_prepare_delta(d, hit.dead_rows.cast(), hit.mk, hit.nm, dst_cx, &mut app) }?;
     Ok(app)
 }
 

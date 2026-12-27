@@ -6,15 +6,14 @@ use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::{SIFT_F1_MAX_TEXT_TESTS, SiftF1SrcC, SiftF1TextTestC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcDictC, SiftSrcVecC};
 
-use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::misc_orch::{
     sift_rs_eng_filter_key_loop, sift_rs_eng_lut_to_pass, sift_rs_eng_text_pass_rows,
@@ -60,30 +59,28 @@ unsafe extern "C" fn tid_keeps_cb(arg: *mut c_void, tag: u64) -> bool {
 pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const c_void {
     let mut out = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let s = &mut *s_p;
-                let mut rn = SiftF1APgReq::sub(1)
-                    .i(1, 1)
-                    .i(2, 20)
-                    .p(0, s.rd.cast_mut())
-                    .p(1, s.src);
-                f1a2_try(2, &mut rn)?;
-                let nblocks = u64::from(rn.u32s[0]) * SIFT_SB_PAGES as u64;
-                let (lo, hi) = if s.tid_lo < s.tid_hi && nblocks > 0 {
-                    (s.tid_lo >> 16, (s.tid_hi >> 16).min(nblocks - 1))
-                } else {
-                    (1, 0)
-                };
-                let mut rf = SiftF1APgReq::sub(0)
-                    .i(1, 2)
-                    .p(0, s.cx.cast())
-                    .u64v(0, lo)
-                    .u64v(1, hi);
-                f1a2_try(3, &mut rf)?;
-                out = rf.p[1];
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let s = &mut *s_p;
+            let mut rn = SiftF1APgReq::sub(1)
+                .i(1, 1)
+                .i(2, 20)
+                .p(0, s.rd.cast_mut())
+                .p(1, s.src);
+            f1a2_try(2, &mut rn)?;
+            let nblocks = u64::from(rn.u32s[0]) * SIFT_SB_PAGES as u64;
+            let (lo, hi) = if s.tid_lo < s.tid_hi && nblocks > 0 {
+                (s.tid_lo >> 16, (s.tid_hi >> 16).min(nblocks - 1))
+            } else {
+                (1, 0)
+            };
+            let mut rf = SiftF1APgReq::sub(0)
+                .i(1, 2)
+                .p(0, s.cx.cast())
+                .u64v(0, lo)
+                .u64v(1, hi);
+            f1a2_try(3, &mut rf)?;
+            out = rf.p[1];
+            Ok(())
         });
     }
     out
@@ -120,33 +117,31 @@ struct FilterKeyCtx {
 
 unsafe extern "C" fn filter_key_flush_cb(arg: *mut c_void, rows: *const u32, n: c_int) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let c = &*arg.cast::<FilterKeyCtx>();
-                let s = &mut *c.s;
-                let n = n as usize;
-                let tids = super::pg_src_docs::row_tids(s, rows, n)?;
-                for j in 0..n {
-                    let t = tids[j];
-                    let tag = (((u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo)) << 16)
-                        | u64::from(t.ip_posid);
-                    let mut doc = 0usize;
-                    let mut isnull = false;
-                    if src_fetch_doc_impl(s, tag, c.attno, &mut doc, &mut isnull)? && !isnull {
-                        let mut re = SiftF1APgReq::sub(0)
-                            .i(1, 1)
-                            .i(2, 0)
-                            .u64v(0, doc as u64)
-                            .u64v(1, c.key as u64);
-                        f1a2_try(3, &mut re)?;
-                        if re.b[0] {
-                            let r = *rows.add(j) as usize;
-                            *c.bits.add(r >> 6) |= 1u64 << (r & 63);
-                        }
+        pg_result(ptr::null_mut(), || {
+            let c = &*arg.cast::<FilterKeyCtx>();
+            let s = &mut *c.s;
+            let n = n as usize;
+            let tids = super::pg_src_docs::row_tids(s, rows, n)?;
+            for j in 0..n {
+                let t = tids[j];
+                let tag = (((u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo)) << 16)
+                    | u64::from(t.ip_posid);
+                let mut doc = 0usize;
+                let mut isnull = false;
+                if src_fetch_doc_impl(s, tag, c.attno, &mut doc, &mut isnull)? && !isnull {
+                    let mut re = SiftF1APgReq::sub(0)
+                        .i(1, 1)
+                        .i(2, 0)
+                        .u64v(0, doc as u64)
+                        .u64v(1, c.key as u64);
+                    f1a2_try(3, &mut re)?;
+                    if re.b[0] {
+                        let r = *rows.add(j) as usize;
+                        *c.bits.add(r >> 6) |= 1u64 << (r & 63);
                     }
                 }
-                Ok(())
-            })
+            }
+            Ok(())
         });
     }
 }
@@ -225,11 +220,9 @@ pub unsafe extern "C" fn sift_f1_src_filter_key(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = src_filter_key_impl(&mut *s, &*t, bits)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = src_filter_key_impl(&mut *s, &*t, bits)?;
+            Ok(())
         });
     }
     out
@@ -238,30 +231,28 @@ pub unsafe extern "C" fn sift_f1_src_filter_key(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let s = &mut *s_p;
-                let idx = i as usize;
-                let nw = nwords(s.unit.nrow);
-                let t = SiftF1TypeTestC {
-                    leaf: s.jleaf[idx].offset_from((*s.lay).leaf) as c_int,
-                    types: SIFT_SRC_JT_PRESENT,
-                    key: true,
-                    rootless: s.jrootless[idx],
-                };
-                let mut has = vec![0u64; nw + 8];
-                ptr::copy_nonoverlapping(s.bits, has.as_mut_ptr(), nw);
-                let _ = src_filter_key_impl(s, &t, has.as_mut_ptr())?;
-                let old = mcxt_switch(s.unit_cx);
-                let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
-                mcxt_switch(old);
-                let jt = jt?;
-                s.jtag[idx] = jt;
-                for r in 0..s.unit.nrow as usize {
-                    *jt.add(r) = u8::from(src_bit(has.as_ptr(), r));
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let s = &mut *s_p;
+            let idx = i as usize;
+            let nw = nwords(s.unit.nrow);
+            let t = SiftF1TypeTestC {
+                leaf: s.jleaf[idx].offset_from((*s.lay).leaf) as c_int,
+                types: SIFT_SRC_JT_PRESENT,
+                key: true,
+                rootless: s.jrootless[idx],
+            };
+            let mut has = vec![0u64; nw + 8];
+            ptr::copy_nonoverlapping(s.bits, has.as_mut_ptr(), nw);
+            let _ = src_filter_key_impl(s, &t, has.as_mut_ptr())?;
+            let old = mcxt_switch(s.unit_cx);
+            let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
+            mcxt_switch(old);
+            let jt = jt?;
+            s.jtag[idx] = jt;
+            for r in 0..s.unit.nrow as usize {
+                *jt.add(r) = u8::from(src_bit(has.as_ptr(), r));
+            }
+            Ok(())
         });
     }
 }
@@ -269,62 +260,60 @@ pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_in
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *const SiftF1ScanC) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let s = &mut *s_p;
-                let scan = &*scan_p;
-                let nt = scan.ntypes as usize;
-                s.types[..nt].copy_from_slice(&scan.types[..nt]);
-                s.ntypes = scan.ntypes;
-                for t in 0..nt {
-                    if s.types[t].key {
-                        let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
-                        let mut rst = SiftF1APgReq::sub(1)
-                            .i(1, 0)
-                            .i(2, 2)
-                            .p(0, s.rels.rel)
-                            .p(3, ptr::from_mut(&mut st).cast())
-                            .b(0, s.r#in.is_table);
-                        f1a2_try(2, &mut rst)?;
-                        s.types[t].rootless = st.rootless[s.types[t].leaf as usize] > 0.0;
-                    }
+        pg_result(ptr::null_mut(), || {
+            let s = &mut *s_p;
+            let scan = &*scan_p;
+            let nt = scan.ntypes as usize;
+            s.types[..nt].copy_from_slice(&scan.types[..nt]);
+            s.ntypes = scan.ntypes;
+            for t in 0..nt {
+                if s.types[t].key {
+                    let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                    let mut rst = SiftF1APgReq::sub(1)
+                        .i(1, 0)
+                        .i(2, 2)
+                        .p(0, s.rels.rel)
+                        .p(3, ptr::from_mut(&mut st).cast())
+                        .b(0, s.r#in.is_table);
+                    f1a2_try(2, &mut rst)?;
+                    s.types[t].rootless = st.rootless[s.types[t].leaf as usize] > 0.0;
                 }
-                let mut i = 0;
-                let mut attno = 0i16;
-                while (s.ntexts as usize) < SIFT_F1_MAX_TEXT_TESTS {
-                    let q = sift_agg_bq_text(scan.texts, &mut i, &mut attno);
-                    if q.is_null() {
-                        break;
-                    }
-                    for c in 0..s.r#in.ncols as usize {
-                        let l = s.col_leaf[c];
-                        if s.r#in.col[c].attno == attno
-                            && s.r#in.col[c].r#type == SVEC_STRVIEW as c_int
-                            && s.r#in.col[c].path.is_null()
-                            && !l.is_null()
+            }
+            let mut i = 0;
+            let mut attno = 0i16;
+            while (s.ntexts as usize) < SIFT_F1_MAX_TEXT_TESTS {
+                let q = sift_agg_bq_text(scan.texts, &mut i, &mut attno);
+                if q.is_null() {
+                    break;
+                }
+                for c in 0..s.r#in.ncols as usize {
+                    let l = s.col_leaf[c];
+                    if s.r#in.col[c].attno == attno
+                        && s.r#in.col[c].r#type == SVEC_STRVIEW as c_int
+                        && s.r#in.col[c].path.is_null()
+                        && !l.is_null()
+                    {
+                        let lr = &*l;
+                        if lr.vtype == SCV_CODE
+                            && lr.parent < 0
+                            && lr.path.is_null()
+                            && !lr.wide
+                            && !lr.lossy
                         {
-                            let lr = &*l;
-                            if lr.vtype == SCV_CODE
-                                && lr.parent < 0
-                                && lr.path.is_null()
-                                && !lr.wide
-                                && !lr.lossy
-                            {
-                                let ti = s.ntexts as usize;
-                                s.texts[ti] = SiftF1TextTestC {
-                                    leaf: lr.id,
-                                    q: q.cast(),
-                                    dict: ptr::null(),
-                                    pass: ptr::null_mut(),
-                                };
-                                s.ntexts += 1;
-                                break;
-                            }
+                            let ti = s.ntexts as usize;
+                            s.texts[ti] = SiftF1TextTestC {
+                                leaf: lr.id,
+                                q: q.cast(),
+                                dict: ptr::null(),
+                                pass: ptr::null_mut(),
+                            };
+                            s.ntexts += 1;
+                            break;
                         }
                     }
                 }
-                Ok(())
-            })
+            }
+            Ok(())
         });
     }
 }
@@ -346,108 +335,105 @@ fn text_op(q: &SiftTextQualC) -> c_int {
 pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
     let mut out = true;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let s = &mut *s_p;
-                for ti in 0..s.ntexts as usize {
-                    let t_leaf = s.texts[ti].leaf;
-                    let q = &*s.texts[ti].q.cast::<SiftTextQualC>();
-                    let op = text_op(q);
-                    let unit = ptr::addr_of_mut!(s.unit).cast();
-                    let leaf_request = |action| {
-                        SiftF1APgReq::sub(1)
-                            .i(1, 1)
-                            .i(2, action)
-                            .p(0, s.rd.cast_mut())
-                            .p(1, s.src)
-                            .p(2, unit)
-                            .i(3, t_leaf)
-                    };
-                    let text_request = |action| {
-                        leaf_request(action)
-                            .i(4, op)
-                            .p(3, q.bytes.cast_mut().cast())
-                            .u(0, q.len)
-                    };
-                    let mut rft = text_request(18).b(1, q.negate).p(4, s.bits.cast());
-                    f1a2_try(2, &mut rft)?;
-                    if rft.b[0] {
-                        if !rft.b[2] {
-                            out = false;
-                            return Ok(());
-                        }
-                        continue;
-                    }
-                    let mut v: SiftSrcVecC = MaybeUninit::zeroed().assume_init();
-                    let mut rrd = leaf_request(17).p(3, ptr::from_mut(&mut v).cast());
-                    f1a2_try(2, &mut rrd)?;
-                    if v.dict.is_null() {
-                        continue;
-                    }
-                    let d = &*v.dict.cast::<SiftSrcDictC>();
-                    if s.texts[ti].dict != d.id {
-                        if !s.texts[ti].pass.is_null() {
-                            pfree(s.texts[ti].pass.cast());
-                            s.texts[ti].pass = ptr::null_mut();
-                        }
-                        let old = mcxt_switch(s.cx);
-                        let ps = palloc_cur(d.n.max(1) as usize * size_of::<bool>(), false);
-                        mcxt_switch(old);
-                        let pass = ps?.cast::<bool>();
-                        s.texts[ti].pass = pass;
-                        s.texts[ti].dict = d.id;
-                        let mut lut = vec![0u64; ((d.n.max(1) as usize) + 63) / 64 + 8];
-                        let mut rdm = text_request(19).p(4, lut.as_mut_ptr().cast());
-                        f1a2_try(2, &mut rdm)?;
-                        if rdm.b[0] {
-                            sift_rs_eng_lut_to_pass(d.n, lut.as_ptr(), q.negate, pass);
-                        } else if q.like
-                            && q.shape == SIFT_LIKE_CONTAINS
-                            && !d.off.is_null()
-                            && !d.bytes.is_null()
-                        {
-                            sift_like_dict(
-                                ptr::addr_of!(q.needle).cast(),
-                                d.n,
-                                d.off,
-                                d.bytes.cast(),
-                                lut.as_mut_ptr(),
-                                ptr::null_mut(),
-                            );
-                            sift_rs_eng_lut_to_pass(d.n, lut.as_ptr(), q.negate, pass);
-                        } else {
-                            let mut buf = [0u8; SIFT_SRC_DICT_ENTRY];
-                            for c in 0..d.n {
-                                let mut rs = SiftF1APgReq::sub(1)
-                                    .i(1, 1)
-                                    .i(2, 22)
-                                    .p(0, v.dict.cast_mut().cast())
-                                    .u(0, c)
-                                    .p(1, buf.as_mut_ptr().cast());
-                                f1a2_try(2, &mut rs)?;
-                                *pass.add(c as usize) =
-                                    sift_pg_agg_exec::host::sift_text_qual_holds(
-                                        s.texts[ti].q.cast(),
-                                        rs.p[2].cast(),
-                                        rs.u32s[1],
-                                    );
-                            }
-                        }
-                    }
-                    if !sift_rs_eng_text_pass_rows(
-                        s.unit.nrow as u32,
-                        s.bits,
-                        v.ovf,
-                        v.isnull,
-                        v.data.cast(),
-                        s.texts[ti].pass,
-                    ) {
+        pg_result(ptr::null_mut(), || {
+            let s = &mut *s_p;
+            for ti in 0..s.ntexts as usize {
+                let t_leaf = s.texts[ti].leaf;
+                let q = &*s.texts[ti].q.cast::<SiftTextQualC>();
+                let op = text_op(q);
+                let unit = ptr::addr_of_mut!(s.unit).cast();
+                let leaf_request = |action| {
+                    SiftF1APgReq::sub(1)
+                        .i(1, 1)
+                        .i(2, action)
+                        .p(0, s.rd.cast_mut())
+                        .p(1, s.src)
+                        .p(2, unit)
+                        .i(3, t_leaf)
+                };
+                let text_request = |action| {
+                    leaf_request(action)
+                        .i(4, op)
+                        .p(3, q.bytes.cast_mut().cast())
+                        .u(0, q.len)
+                };
+                let mut rft = text_request(18).b(1, q.negate).p(4, s.bits.cast());
+                f1a2_try(2, &mut rft)?;
+                if rft.b[0] {
+                    if !rft.b[2] {
                         out = false;
                         return Ok(());
                     }
+                    continue;
                 }
-                Ok(())
-            })
+                let mut v: SiftSrcVecC = MaybeUninit::zeroed().assume_init();
+                let mut rrd = leaf_request(17).p(3, ptr::from_mut(&mut v).cast());
+                f1a2_try(2, &mut rrd)?;
+                if v.dict.is_null() {
+                    continue;
+                }
+                let d = &*v.dict.cast::<SiftSrcDictC>();
+                if s.texts[ti].dict != d.id {
+                    if !s.texts[ti].pass.is_null() {
+                        pfree(s.texts[ti].pass.cast());
+                        s.texts[ti].pass = ptr::null_mut();
+                    }
+                    let old = mcxt_switch(s.cx);
+                    let ps = palloc_cur(d.n.max(1) as usize * size_of::<bool>(), false);
+                    mcxt_switch(old);
+                    let pass = ps?.cast::<bool>();
+                    s.texts[ti].pass = pass;
+                    s.texts[ti].dict = d.id;
+                    let mut lut = vec![0u64; ((d.n.max(1) as usize) + 63) / 64 + 8];
+                    let mut rdm = text_request(19).p(4, lut.as_mut_ptr().cast());
+                    f1a2_try(2, &mut rdm)?;
+                    if rdm.b[0] {
+                        sift_rs_eng_lut_to_pass(d.n, lut.as_ptr(), q.negate, pass);
+                    } else if q.like
+                        && q.shape == SIFT_LIKE_CONTAINS
+                        && !d.off.is_null()
+                        && !d.bytes.is_null()
+                    {
+                        sift_like_dict(
+                            ptr::addr_of!(q.needle).cast(),
+                            d.n,
+                            d.off,
+                            d.bytes.cast(),
+                            lut.as_mut_ptr(),
+                            ptr::null_mut(),
+                        );
+                        sift_rs_eng_lut_to_pass(d.n, lut.as_ptr(), q.negate, pass);
+                    } else {
+                        let mut buf = [0u8; SIFT_SRC_DICT_ENTRY];
+                        for c in 0..d.n {
+                            let mut rs = SiftF1APgReq::sub(1)
+                                .i(1, 1)
+                                .i(2, 22)
+                                .p(0, v.dict.cast_mut().cast())
+                                .u(0, c)
+                                .p(1, buf.as_mut_ptr().cast());
+                            f1a2_try(2, &mut rs)?;
+                            *pass.add(c as usize) = sift_pg_agg_exec::host::sift_text_qual_holds(
+                                s.texts[ti].q.cast(),
+                                rs.p[2].cast(),
+                                rs.u32s[1],
+                            );
+                        }
+                    }
+                }
+                if !sift_rs_eng_text_pass_rows(
+                    s.unit.nrow as u32,
+                    s.bits,
+                    v.ovf,
+                    v.isnull,
+                    v.data.cast(),
+                    s.texts[ti].pass,
+                ) {
+                    out = false;
+                    return Ok(());
+                }
+            }
+            Ok(())
         });
     }
     out
@@ -518,11 +504,9 @@ pub unsafe extern "C" fn sift_rs_f1_jb_key_leaf(
 ) -> c_int {
     let mut out = -1;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = jsonb_key_leaf_impl(relid, is_t, att, path)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = jsonb_key_leaf_impl(relid, is_t, att, path)?;
+            Ok(())
         });
     }
     out
@@ -536,43 +520,31 @@ pub unsafe extern "C" fn sift_rs_f1_jb_member_leaf(
 ) -> c_int {
     let mut out = -1;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut rk = SiftF1APgReq::sub(0).i(1, 3).i(2, 2).u(0, relid);
-                f1a2_try(1, &mut rk)?;
-                let is_t = rk.u32s[1] == RELKIND_RELATION || rk.u32s[1] == RELKIND_MATVIEW;
-                if !is_t && rk.u32s[1] != RELKIND_INDEX {
-                    return Ok(());
-                }
-                let leaf_res = with_f1_rel(relid, is_t, |rel| -> Result<c_int, SiftError> {
-                    let mut rlay = SiftF1APgReq::sub(1)
-                        .i(1, 0)
-                        .i(2, 1)
-                        .p(0, rel.rel)
-                        .b(0, is_t);
-                    f1a2_try(2, &mut rlay)?;
-                    let mut leaf = -1;
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    check_host_st(
-                        sift_rs_f1_member_value_leaf(
-                            rlay.p[3].cast(),
-                            att,
-                            path,
-                            &mut leaf,
-                            &mut eb2,
-                        ),
-                        &eb2,
-                    )?;
-                    Ok(leaf)
-                });
-                let leaf = leaf_res?;
-                out = if leaf >= 0 {
-                    leaf
-                } else {
-                    jsonb_key_leaf_impl(relid, is_t, att, path)?
-                };
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut rk = SiftF1APgReq::sub(0).i(1, 3).i(2, 2).u(0, relid);
+            f1a2_try(1, &mut rk)?;
+            let is_t = rk.u32s[1] == RELKIND_RELATION || rk.u32s[1] == RELKIND_MATVIEW;
+            if !is_t && rk.u32s[1] != RELKIND_INDEX {
+                return Ok(());
+            }
+            let leaf_res = with_f1_rel(relid, is_t, |rel| -> Result<c_int, SiftError> {
+                let mut rlay = SiftF1APgReq::sub(1)
+                    .i(1, 0)
+                    .i(2, 1)
+                    .p(0, rel.rel)
+                    .b(0, is_t);
+                f1a2_try(2, &mut rlay)?;
+                let mut leaf = -1;
+                sift_rs_f1_member_value_leaf(rlay.p[3].cast(), att, path, &mut leaf)?;
+                Ok(leaf)
+            });
+            let leaf = leaf_res?;
+            out = if leaf >= 0 {
+                leaf
+            } else {
+                jsonb_key_leaf_impl(relid, is_t, att, path)?
+            };
+            Ok(())
         });
     }
     out
@@ -587,50 +559,48 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let res = with_f1_rel(relid, is_t, |rel| -> Result<bool, SiftError> {
-                    let mut rlay = SiftF1APgReq::sub(1)
-                        .i(1, 0)
-                        .i(2, 1)
-                        .p(0, rel.rel)
-                        .b(0, is_t);
-                    f1a2_try(2, &mut rlay)?;
-                    let lay = &*rlay.p[3].cast::<SiftSrcLayoutC>();
-                    let plen = list_len(path.cast_mut());
-                    for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) {
-                        if l.attno != att || l.parent >= 0 {
-                            continue;
-                        }
-                        if l.kind == SCL_OBJECT {
-                            let llen = list_len(l.path);
-                            if plen == llen + 1 {
-                                let mut ok_eq = true;
-                                for k in 0..llen {
-                                    let a = list_nth_ptr(path.cast_mut(), k);
-                                    let b = list_nth_ptr(l.path, k);
-                                    let req = pg::scan_equal(a, b)?;
-                                    if !req {
-                                        ok_eq = false;
-                                        break;
-                                    }
-                                }
-                                if ok_eq {
-                                    return Ok(true);
+        pg_result(ptr::null_mut(), || {
+            let res = with_f1_rel(relid, is_t, |rel| -> Result<bool, SiftError> {
+                let mut rlay = SiftF1APgReq::sub(1)
+                    .i(1, 0)
+                    .i(2, 1)
+                    .p(0, rel.rel)
+                    .b(0, is_t);
+                f1a2_try(2, &mut rlay)?;
+                let lay = &*rlay.p[3].cast::<SiftSrcLayoutC>();
+                let plen = list_len(path.cast_mut());
+                for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) {
+                    if l.attno != att || l.parent >= 0 {
+                        continue;
+                    }
+                    if l.kind == SCL_OBJECT {
+                        let llen = list_len(l.path);
+                        if plen == llen + 1 {
+                            let mut ok_eq = true;
+                            for k in 0..llen {
+                                let a = list_nth_ptr(path.cast_mut(), k);
+                                let b = list_nth_ptr(l.path, k);
+                                let req = pg::scan_equal(a, b)?;
+                                if !req {
+                                    ok_eq = false;
+                                    break;
                                 }
                             }
-                        } else {
-                            let req = pg::scan_equal(l.path, path.cast_mut())?;
-                            if req {
+                            if ok_eq {
                                 return Ok(true);
                             }
                         }
+                    } else {
+                        let req = pg::scan_equal(l.path, path.cast_mut())?;
+                        if req {
+                            return Ok(true);
+                        }
                     }
-                    Ok(false)
-                });
-                out = res?;
-                Ok(())
-            })
+                }
+                Ok(false)
+            });
+            out = res?;
+            Ok(())
         });
     }
     out

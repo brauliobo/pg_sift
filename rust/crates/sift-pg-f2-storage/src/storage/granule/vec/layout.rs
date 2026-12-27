@@ -18,7 +18,7 @@ const _KEEP_CHUNK_ROW_VALID: fn(&CChunk, usize) -> bool = chunk_row_valid;
 const LAYOUT_SCRATCH_SHRINK_LEN: usize = 65_536;
 
 thread_local! {
-    static LAYOUT_VAL_SCRATCH: Cell<Vec<i64>> = const { Cell::new(Vec::new()) };
+static LAYOUT_VAL_SCRATCH: Cell<Vec<i64>> = const { Cell::new(Vec::new()) };
 }
 
 struct LayoutValScratch(Vec<i64>);
@@ -371,8 +371,8 @@ pub(super) fn vec_cursor_key_present_impl(
         } else {
             let rows = payload.cast::<u16>();
             let mut lo = if cur.keyp_idx > 0
-                // SAFETY: `rows.add` is valid and within bounds per caller contract.
-                && unsafe { *rows.add(cur.keyp_idx as usize - 1) } >= row_off
+// SAFETY: `rows.add` is valid and within bounds per caller contract.
+&& unsafe { *rows.add(cur.keyp_idx as usize - 1) } >= row_off
             {
                 0
             } else {
@@ -715,7 +715,7 @@ pub unsafe fn sift_r3_vec_cursor_key_present(
 }
 
 /// # Safety
-/// `v`, `out_mask`, `st_out`, `err` must be valid per the C-ABI contract.
+/// `v`, `out_mask`, `st_out` must be valid per the C-ABI contract.
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_r3_granule_decode_key_present(
     v: &CGranuleView,
@@ -724,16 +724,13 @@ pub(crate) unsafe fn sift_r3_granule_decode_key_present(
     nrows: u16,
     out_mask: *mut u64,
     st_out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: zeroed cursor initialized below.
-        let mut cur: CGranVecCursor = unsafe { core::mem::zeroed() };
-        vec_cursor_open_key_present_impl(&*v, col, &mut cur)?;
-        let r = vec_cursor_key_present_impl(&mut cur, row_off, nrows, out_mask);
-        vec_cursor_close_impl(&mut cur);
-        let st = r?;
-        *st_out = st;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: zeroed cursor initialized below.
+    let mut cur: CGranVecCursor = unsafe { core::mem::zeroed() };
+    vec_cursor_open_key_present_impl(&*v, col, &mut cur)?;
+    let r = vec_cursor_key_present_impl(&mut cur, row_off, nrows, out_mask);
+    vec_cursor_close_impl(&mut cur);
+    let st = r?;
+    *st_out = st;
+    Ok(())
 }

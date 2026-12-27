@@ -2,6 +2,8 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::HostMemCtx;
 use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
@@ -80,8 +82,8 @@ pub unsafe fn sift_granule_state_serialize(
 pub unsafe fn sift_granule_state_read(rel: *mut c_void, part: *const c_void) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            sift_rs_granule_state_read(rel, part, out, eb)
+        pg_result_out(rel, ptr::null_mut(), |out| {
+            sift_rs_granule_state_read(rel, part, out)
         })
     }
 }
@@ -90,7 +92,7 @@ pub unsafe fn sift_granule_state_read(rel: *mut c_void, part: *const c_void) -> 
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_granule_state_ensure_compat`.
 pub unsafe fn sift_granule_state_ensure_compat(rel: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_granule_state_ensure_compat(rel, eb)) };
+    unsafe { pg_result(rel, || sift_rs_granule_state_ensure_compat(rel)) };
 }
 
 /// # Safety
@@ -115,7 +117,7 @@ pub unsafe extern "C" fn sift_pack_read(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_prefer_extents(rel: *mut c_void, ext: *const CExtent, n: c_int) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_part_prefer_extents(rel, ext, n, eb)) };
+    unsafe { pg_result(rel, || sift_rs_part_prefer_extents(rel, ext, n)) };
 }
 
 /// # Safety
@@ -123,7 +125,7 @@ pub unsafe extern "C" fn sift_part_prefer_extents(rel: *mut c_void, ext: *const 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_release_preferred(rel: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_part_release_preferred(rel, eb)) };
+    unsafe { pg_result(rel, || sift_rs_part_release_preferred(rel)) };
 }
 
 /// # Safety
@@ -153,8 +155,8 @@ pub unsafe extern "C" fn sift_part_try_seal(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            sift_rs_part_try_seal(rel, part_id, d, hc, out, eb)
+        pg_result_out(rel, false, |out| {
+            sift_rs_part_try_seal(rel, part_id, d, hc, out)
         })
     }
 }
@@ -188,8 +190,8 @@ pub unsafe fn sift_f2_exc_blocks_part_pred(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            sift_rs_f2_exc_blocks_part_pred(rel, part, def, pred, ex, nex, col, out, eb)
+        pg_result_out(rel, false, |out| {
+            sift_rs_f2_exc_blocks_part_pred(rel, part, def, pred, ex, nex, col, out)
         })
     }
 }
@@ -199,8 +201,8 @@ pub unsafe fn sift_f2_exc_blocks_part_pred(
 pub unsafe fn sift_f2_exc_has_wide_blob(rel: *mut c_void, part: *const c_void) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            sift_rs_f2_exc_has_wide_blob(rel, part, out, eb)
+        pg_result_out(rel, false, |out| {
+            sift_rs_f2_exc_has_wide_blob(rel, part, out)
         })
     }
 }
@@ -215,8 +217,8 @@ pub unsafe extern "C" fn sift_f2_pin_exc(
 ) -> *const CVariantExcSummary {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null(), |out, eb| {
-            sift_rs_f2_pin_exc(rel, pin, nexc, out, eb)
+        pg_result_out(rel, ptr::null(), |out| {
+            sift_rs_f2_pin_exc(rel, pin, nexc, out)
         })
     }
 }
@@ -242,11 +244,7 @@ pub unsafe extern "C" fn sift_f2_pin_zones(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_point(rel: *mut c_void, pin: *mut c_void) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(rel, ptr::null(), |out, eb| {
-            sift_rs_f2_pin_point(rel, pin, out, eb)
-        })
-    }
+    unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_point(rel, pin, out)) }
 }
 
 /// # Safety
@@ -261,8 +259,8 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
 ) -> *const CRangeZone {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null(), |out, eb| {
-            sift_rs_f2_pin_range_zone(rel, pin, g, col, type_oid, out, eb)
+        pg_result_out(rel, ptr::null(), |out| {
+            sift_rs_f2_pin_range_zone(rel, pin, g, col, type_oid, out)
         })
     }
 }
@@ -271,11 +269,7 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_f2_pin_dyn`.
 pub unsafe fn sift_f2_pin_dyn(rel: *mut c_void, pin: *mut c_void) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(rel, ptr::null(), |out, eb| {
-            sift_rs_f2_pin_dyn(rel, pin, out, eb)
-        })
-    }
+    unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_dyn(rel, pin, out)) }
 }
 
 /// # Safety
@@ -284,8 +278,8 @@ pub unsafe fn sift_f2_pin_dyn(rel: *mut c_void, pin: *mut c_void) -> *const c_vo
 pub unsafe extern "C" fn sift_f2_pin_daymask(rel: *mut c_void, pin: *mut c_void) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null(), |out, eb| {
-            sift_rs_f2_pin_daymask(rel, pin, out, eb)
+        pg_result_out(rel, ptr::null(), |out| {
+            sift_rs_f2_pin_daymask(rel, pin, out)
         })
     }
 }
@@ -335,8 +329,8 @@ pub unsafe fn sift_part_decoded_size(
 ) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, 0u64, |out, eb| {
-            sift_rs_part_decoded_size(rel, part, sec, out, eb)
+        pg_result_out(rel, 0u64, |out| {
+            sift_rs_part_decoded_size(rel, part, sec, out)
         })
     }
 }
@@ -468,7 +462,7 @@ pub unsafe extern "C" fn sift_skip_open(rel: *mut c_void, part: *const c_void) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_skip_check(rel: *mut c_void, part: *const c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_skip_check(rel, part, eb)) };
+    unsafe { pg_result(rel, || sift_rs_skip_check(rel, part)) };
 }
 
 /// # Safety

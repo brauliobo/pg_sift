@@ -229,7 +229,7 @@ pub(crate) unsafe fn pend_del_can_place_inner(
     let (_, buf_blk) = unsafe { buf_page_and_blk(buf) };
     if buf_blk == pd_head {
         let mut ready = false;
-        let res = host_try(|eb| unsafe {
+        let res = unsafe {
             sift_r3_pend_del_chain_ready_at(
                 rel,
                 e,
@@ -241,16 +241,15 @@ pub(crate) unsafe fn pend_del_can_place_inner(
                 false,
                 ptr::null_mut(),
                 &mut ready,
-                eb,
             )
-        });
+        };
         unsafe { unlock_release_buf(buf) };
         res?;
         return Ok(!ready);
     }
     unsafe { unlock_release_buf(buf) };
     let mut ready = false;
-    host_try(|eb| unsafe {
+    unsafe {
         sift_r3_pend_del_chain_ready_at(
             rel,
             e,
@@ -262,9 +261,8 @@ pub(crate) unsafe fn pend_del_can_place_inner(
             false,
             ptr::null_mut(),
             &mut ready,
-            eb,
         )
-    })?;
+    }?;
     Ok(!ready)
 }
 
@@ -293,7 +291,7 @@ pub(crate) unsafe fn pend_del_try_lock_inner(
         return Ok(INVALID_BUFFER);
     }
     let mut ready = false;
-    let res = host_try(|eb| unsafe {
+    let res = unsafe {
         sift_r3_pend_del_chain_ready_at(
             rel,
             e,
@@ -305,9 +303,8 @@ pub(crate) unsafe fn pend_del_try_lock_inner(
             false,
             ptr::null_mut(),
             &mut ready,
-            eb,
         )
-    });
+    };
     if res.is_err() || ready {
         unsafe { unlock_release_buf(buf) };
         res?;

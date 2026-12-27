@@ -5,7 +5,6 @@
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::lookup::{
     DerivedHdrErr, DerivedListHdrCheck, RawCubeShape, RouteViewFields, SIFT_DERIVED_LEAF_BASE,
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG, SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF,
@@ -17,7 +16,6 @@ use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 
 use crate::f2::storage::preagg::soa::{sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::ffi_guard;
 use crate::host::SiftPreaggPlan;
 
 use crate::f2::storage::abi::OFF_DLPART_PREAGG;
@@ -380,42 +378,39 @@ pub(crate) fn route_view_fields_of(hdr: &CDerivedListHdr) -> RouteViewFields {
 /// `rc_out`: 0 = ok, 1 = invalid fields, 2 = embedded preagg out of bounds.
 ///
 /// # Safety
-/// `h`, `rc_out`, and `err` must be valid.
+/// `h`, `rc_out` must be valid.
 pub unsafe fn sift_rs_derived_list_validate_hdr(
     hdr: &CDerivedListHdr,
     len: u64,
     ncols: c_int,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let check = DerivedListHdrCheck {
-            magic: hdr.magic,
-            version: hdr.version,
-            flags: hdr.flags,
-            entity_relid: hdr.entity_relid,
-            entity_jrnl_oid: hdr.entity_jrnl_oid,
-            lookup_relid: hdr.lookup_relid,
-            lookup_jrnl_oid: hdr.lookup_jrnl_oid,
-            fk_leaf: hdr.fk_leaf,
-            list_group1: hdr.list_group1,
-            bypass_leaf: hdr.bypass_leaf,
-            n_out: hdr.n_out,
-            raw_key_leaf: hdr.raw_key_leaf,
-            entity_pk_attnum: hdr.entity_pk_attnum,
-            entity_attr_attnum: hdr.entity_attr_attnum,
-            lk_attr_attnum: hdr.lk_attr_attnum,
-            lk_key_attnum0: hdr.lk_key_attnum[0],
-            preagg_off: hdr.preagg_off,
-            preagg_len: hdr.preagg_len,
-        };
-        let rc = match validate_derived_list_hdr(&check, len, ncols) {
-            Ok(()) => 0,
-            Err(DerivedHdrErr::InvalidFields) => 1,
-            Err(DerivedHdrErr::PreaggOutOfBounds) => 2,
-        };
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let check = DerivedListHdrCheck {
+        magic: hdr.magic,
+        version: hdr.version,
+        flags: hdr.flags,
+        entity_relid: hdr.entity_relid,
+        entity_jrnl_oid: hdr.entity_jrnl_oid,
+        lookup_relid: hdr.lookup_relid,
+        lookup_jrnl_oid: hdr.lookup_jrnl_oid,
+        fk_leaf: hdr.fk_leaf,
+        list_group1: hdr.list_group1,
+        bypass_leaf: hdr.bypass_leaf,
+        n_out: hdr.n_out,
+        raw_key_leaf: hdr.raw_key_leaf,
+        entity_pk_attnum: hdr.entity_pk_attnum,
+        entity_attr_attnum: hdr.entity_attr_attnum,
+        lk_attr_attnum: hdr.lk_attr_attnum,
+        lk_key_attnum0: hdr.lk_key_attnum[0],
+        preagg_off: hdr.preagg_off,
+        preagg_len: hdr.preagg_len,
+    };
+    let rc = match validate_derived_list_hdr(&check, len, ncols) {
+        Ok(()) => 0,
+        Err(DerivedHdrErr::InvalidFields) => 1,
+        Err(DerivedHdrErr::PreaggOutOfBounds) => 2,
+    };
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }

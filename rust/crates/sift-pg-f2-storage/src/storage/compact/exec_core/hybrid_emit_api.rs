@@ -4,6 +4,7 @@ use crate::host::sift_maint_objects;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::format::{
     SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD, SIFT_PART_EXT_PREAGG, SIFT_PART_EXT_TID_HASH,
@@ -153,7 +154,7 @@ unsafe fn emit_subpart(
         let mut tstrides: CPartBuf = zeroed();
         let mut vers: CPartBuf = zeroed();
         let mut pointsec: CPartBuf = zeroed();
-        pg_rs_call(h.rel, |e| {
+        pg_result(h.rel, || {
             sift_rs_hyb_emit_assemble_meta(
                 h.in_parts,
                 h.ngens,
@@ -167,7 +168,6 @@ unsafe fn emit_subpart(
                 &mut tstride_off,
                 &mut tstrides,
                 &mut vers,
-                e,
             )
         });
         let mut secs: [CCrcSecInput; 30] = zeroed();
@@ -366,7 +366,7 @@ unsafe fn emit_subpart(
         let km_ncols = h.km_spec_ncols;
         let km_bytes = h.km_spec_key_bytes;
         let fixed_inline = part_inline_sec_bytes(&secs[..nsec as usize]);
-        pg_rs_call(h.rel, |e| {
+        pg_result(h.rel, || {
             sift_rs_hyb_emit_aux_secs(
                 h.in_parts,
                 h.ngens,
@@ -392,7 +392,6 @@ unsafe fn emit_subpart(
                 &mut ext_flags,
                 &mut sk_st,
                 &mut sk_bad,
-                e,
             )
         });
         if sk_st >= 2 {
@@ -624,7 +623,7 @@ pub unsafe fn sift_hybrid_emit_side(
         let lead_kind = if km_ncols > 0 { h._km_rest[0] } else { 0 };
         let mut cuts = [0u32; 64];
         let mut ncuts: c_int = 0;
-        pg_rs_call(h.rel, |eb| {
+        pg_result(h.rel, || {
             sift_rs_hyb_choose_splits(
                 km_ncols,
                 lead_kind,
@@ -634,7 +633,6 @@ pub unsafe fn sift_hybrid_emit_side(
                 cuts.as_mut_ptr(),
                 cuts.len() as c_int,
                 &mut ncuts,
-                eb,
             )
         });
         let mut from = 0u32;

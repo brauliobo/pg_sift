@@ -2,6 +2,7 @@
 
 pub(crate) use crate::f2::preagg::pdl_pg::derived_ops::sift_host_derived_check_interrupts;
 pub(crate) use crate::f2::preagg::pdl_pg::derived_par::sift_derived_refresh_max_workers;
+use sift_pg_base::pg::frame::pg_result;
 
 pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
@@ -95,7 +96,6 @@ use crate::c_host::sift_host_free;
 use crate::host::host_alloc_bytes;
 use crate::host::sift_rs_derived_apply_carried_disp;
 use crate::shared::CDerivedListBuildView;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::derived_abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
@@ -435,7 +435,7 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                     &mut defer_reasons,
                 );
                 if disp != SIFT_DPART_LINEAGE && disp != SIFT_DPART_REBUILD {
-                    pg_rs_call(ptr::null_mut(), |eb| {
+                    pg_result(ptr::null_mut(), || {
                         sift_rs_derived_apply_carried_disp(
                             disp,
                             ops,
@@ -446,7 +446,6 @@ pub(super) unsafe extern "C" fn build_parts_cb(
                             &mut pos,
                             build.cast(),
                             &mut pending,
-                            eb,
                         )
                     });
                     sift_derived_run_carried(

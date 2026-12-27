@@ -438,10 +438,7 @@ unsafe fn check_sections(
     }
     if has_sec(SEC_SKIP_INDEX) {
         // SAFETY: `sift_rs_skip_check` returns `SiftStatus` without longjmping.
-        let st = unsafe { sift_rs_skip_check(rel, (part as *const CSiftPart).cast(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_rs_skip_check(rel, (part as *const CSiftPart).cast()) }?;
     }
     if d.dv_blk != INVALID_BLOCK_NUMBER {
         let mut dv_len = 0u32;
@@ -463,17 +460,7 @@ unsafe fn check_sections(
     }
     if has_sec(SEC_TID_HASH) {
         // SAFETY: `sift_rs_tid_hash_check` returns `SiftStatus` without longjmping.
-        let st = unsafe {
-            sift_rs_tid_hash_check(
-                rel,
-                (part as *const CSiftPart).cast(),
-                part.hdr.nrows,
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
+        unsafe { sift_rs_tid_hash_check(rel, (part as *const CSiftPart).cast(), part.hdr.nrows) }?;
     }
     if has_sec(SEC_ROW_PACK) {
         // SAFETY: `sift_f2s3_chk_row_pack_try` uses `SIFT_HOST_TRY`.
@@ -487,10 +474,7 @@ unsafe fn check_sections(
         unsafe { check_dyn_jsonb(rel, part)? };
     }
     // SAFETY: `sift_r3_wide_check` returns `SiftStatus` without longjmping.
-    let st = unsafe { sift_r3_wide_check(rel, (part as *const CSiftPart).cast(), &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_r3_wide_check(rel, (part as *const CSiftPart).cast()) }?;
     let _ = part_id;
     Ok(())
 }

@@ -2,6 +2,8 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
@@ -93,8 +95,8 @@ pub unsafe extern "C" fn sift_part_view_section(
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null(), |p, eb| {
-            sift_r3_part_view_section(rel, part, sec, p, eb)
+        pg_result_out(rel, ptr::null(), |p| {
+            sift_r3_part_view_section(rel, part, sec, p)
         })
     }
 }
@@ -110,8 +112,8 @@ pub unsafe fn sift_part_read_section_prefix(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_r3_part_read_section_prefix(rel, part, sec, len, dst, eb)
+        pg_result(rel, || {
+            sift_r3_part_read_section_prefix(rel, part, sec, len, dst)
         });
     }
 }

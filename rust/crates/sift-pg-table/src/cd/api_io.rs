@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::cd::compact::CSiftColDeltaChain;
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
@@ -18,7 +19,7 @@ use crate::cd::scan::{
     SiftColDeltaScanRs, sift_rs_col_delta_scan_attach, sift_rs_col_delta_scan_begin,
     sift_rs_col_delta_scan_granule,
 };
-use crate::common::{INVALID_BLOCK_NUMBER, rs_out, rs_void};
+use crate::common::{INVALID_BLOCK_NUMBER, rs_void};
 use sift_pg_core::sys::common::CFullTransactionId;
 
 #[repr(C)]
@@ -298,8 +299,8 @@ pub unsafe fn sift_col_delta_gc(
 ) -> CSiftColDeltaGc {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        rs_out(r, crate::cd::fold::CSiftColDeltaGc::default(), |o, eb| {
-            sift_rs_col_delta_gc(r, p, k, fx.value, o, eb)
+        pg_result_out(r, crate::cd::fold::CSiftColDeltaGc::default(), |o| {
+            sift_rs_col_delta_gc(r, p, k, fx.value, o)
         })
     }
 }
@@ -320,8 +321,8 @@ pub unsafe fn sift_col_delta_fold_gens(
     // SAFETY: records phase visit and delegates via `rs_out`.
     unsafe {
         sift_pg_cd_phase_visit(2);
-        rs_out(r, ng, |o, eb| {
-            sift_rs_col_delta_fold_gens(r, e, p, np, hz.value, fs, g, ng, o, eb)
+        pg_result_out(r, ng, |o| {
+            sift_rs_col_delta_fold_gens(r, e, p, np, hz.value, fs, g, ng, o)
         })
     }
 }

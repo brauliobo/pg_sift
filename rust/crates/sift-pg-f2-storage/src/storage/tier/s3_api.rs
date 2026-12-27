@@ -3,12 +3,12 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use crate::c_host::sift_host_limit_get;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 
 use crate::f2::storage::abi::S3_PART_MIN;
-use crate::f2::storage::common::pg_rs_call;
 pub use crate::f2::storage::tier::io::CTierBackendOps;
 use crate::f2::storage::tier::io::{CTierBackend, CTierListing, CTierObjInfo, CTierRangeGet};
 use crate::f2::storage::tier::s3::{
@@ -37,8 +37,8 @@ unsafe extern "C" fn s3_put_c(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_put(...))`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_s3_put(be, key, src, sha256_hex, info, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_s3_put(be, key, src, sha256_hex, info, err, &mut rc)
         });
     }
     rc
@@ -53,8 +53,8 @@ unsafe extern "C" fn s3_head_c(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_head(...))`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_s3_head(be, key, info, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_s3_head(be, key, info, err, &mut rc)
         });
     }
     rc
@@ -71,8 +71,8 @@ unsafe extern "C" fn s3_get_c(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_get(...))`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_s3_get(be, key, off, len, dst, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_s3_get(be, key, off, len, dst, err, &mut rc)
         });
     }
     rc
@@ -86,9 +86,7 @@ unsafe extern "C" fn s3_del_c(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_del(...))`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_s3_del(be, key, err, &mut rc, eb)
-        });
+        pg_result(ptr::null_mut(), || sift_rs_s3_del(be, key, err, &mut rc));
     }
     rc
 }
@@ -102,8 +100,8 @@ unsafe extern "C" fn s3_list_c(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_list(...))`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_s3_list(be, prefix, page, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_s3_list(be, prefix, page, err, &mut rc)
         });
     }
     rc
@@ -121,8 +119,8 @@ unsafe extern "C" fn s3_multipart_c(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_multipart(...))`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_s3_multipart(be, key, src, crc, sha, info, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_s3_multipart(be, key, src, crc, sha, info, err, &mut rc)
         });
     }
     rc
@@ -137,8 +135,8 @@ unsafe extern "C" fn s3_get_batch_c(
     let mut rc = SIFT_TIER_OK;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_get_batch(...))`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_s3_get_batch(be, gets, n, err, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_s3_get_batch(be, gets, n, err, &mut rc)
         });
     }
     rc
@@ -152,8 +150,8 @@ unsafe extern "C" fn s3_async_pop_c(
     let mut popped = false;
     // SAFETY: matches `SIFT_RS_CALL(NULL, sift_rs_s3_async_pop(...))`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_s3_async_pop(be, owner, done.cast(), &mut popped, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_s3_async_pop(be, owner, done.cast(), &mut popped)
         });
     }
     popped

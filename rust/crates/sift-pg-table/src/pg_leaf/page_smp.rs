@@ -402,33 +402,30 @@ pub unsafe fn blob_reclaim_visit_try(
     v: *const c_void,
     dm: *const u64,
     relv: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let hdr = unsafe { &*(*v.cast::<GranuleViewPrefix>()).hdr };
-        let mut x = ReclaimCtx {
-            rel,
-            mask: dm,
-            relv,
-            err: None,
-        };
-        c_op(
-            43,
-            &mut CSiftF2PgIo {
-                cp0: v,
-                cp1: blob_reclaim_cb as *const c_void,
-                p2: ptr::from_mut(&mut x).cast(),
-                a: 1,
-                b: u32::from(hdr.nchunks.saturating_sub(1)),
-                c: u32::from(hdr.nrows),
-                ..Default::default()
-            },
-        )?;
-        if let Some(e) = x.err {
-            return Err(e);
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let hdr = unsafe { &*(*v.cast::<GranuleViewPrefix>()).hdr };
+    let mut x = ReclaimCtx {
+        rel,
+        mask: dm,
+        relv,
+        err: None,
+    };
+    c_op(
+        43,
+        &mut CSiftF2PgIo {
+            cp0: v,
+            cp1: blob_reclaim_cb as *const c_void,
+            p2: ptr::from_mut(&mut x).cast(),
+            a: 1,
+            b: u32::from(hdr.nchunks.saturating_sub(1)),
+            c: u32::from(hdr.nrows),
+            ..Default::default()
+        },
+    )?;
+    if let Some(e) = x.err {
+        return Err(e);
+    }
+    Ok(())
 }
 
 /* ---- Page & Sample scan helpers ---- */
@@ -581,41 +578,38 @@ pub unsafe fn pg_load_visit_try(
     vb: u32,
     offs: *const u16,
     no: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
-        let mut pl = PageLoadCtx {
-            pg,
-            rel,
-            vis: vr,
-            delta,
-            owner: ow,
-            patch_cx: pcx,
-            pdel,
-            pdel_part: pp,
-            vb,
-            offs,
-            no,
-            err: None,
-        };
-        let lo = u64::from(vb) << 16;
-        host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, vr.snap, lo, 3, ptr::null_mut(), eb) })?;
-        unsafe {
-            tid_scan_visit_res(
-                &*ts.cast(),
-                lo,
-                lo | 0xFFFF,
-                sift_f2_gcache_get as *const c_void,
-                pg_visit_cb as *const c_void,
-                ptr::from_mut(&mut pl).cast(),
-            )?;
-        }
-        if let Some(e) = pl.err {
-            return Err(e);
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let vr = unsafe { &mut *vis.cast::<CSiftTblVis>() };
+    let mut pl = PageLoadCtx {
+        pg,
+        rel,
+        vis: vr,
+        delta,
+        owner: ow,
+        patch_cx: pcx,
+        pdel,
+        pdel_part: pp,
+        vb,
+        offs,
+        no,
+        err: None,
+    };
+    let lo = u64::from(vb) << 16;
+    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, vr.snap, lo, 3, ptr::null_mut(), eb) })?;
+    unsafe {
+        tid_scan_visit_res(
+            &*ts.cast(),
+            lo,
+            lo | 0xFFFF,
+            sift_f2_gcache_get as *const c_void,
+            pg_visit_cb as *const c_void,
+            ptr::from_mut(&mut pl).cast(),
+        )?;
+    }
+    if let Some(e) = pl.err {
+        return Err(e);
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

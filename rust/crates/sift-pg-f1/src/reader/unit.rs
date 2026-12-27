@@ -133,22 +133,17 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
     Ok(nr)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_unit_rows(
     unit: *mut SiftColUnitC,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { f1_unit_rows_impl(unit)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { f1_unit_rows_impl(unit)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = r };
+    Ok(())
 }
 
 pub(crate) unsafe fn f1_unit_head_impl(
@@ -206,8 +201,6 @@ pub(crate) unsafe fn f1_unit_head_impl(
     Ok(true)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_unit_head(
@@ -217,15 +210,12 @@ pub unsafe fn sift_rs_f1_unit_head(
     want: u32,
     out_ent: *mut SiftCHeadEntC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { f1_unit_head_impl(unit, col, desc, want, out_ent)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { f1_unit_head_impl(unit, col, desc, want, out_ent)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = r };
+    Ok(())
 }
 
 pub(crate) unsafe fn f1_unit_agg_impl(
@@ -268,25 +258,20 @@ pub(crate) unsafe fn f1_unit_agg_impl(
     Ok(true)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_unit_agg(
+pub(crate) unsafe fn sift_rs_f1_unit_agg(
     unit: *const SiftColUnitC,
     col: c_int,
     def: *const SiftColDef,
     agg: *mut SiftSrcUnitAggC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { f1_unit_agg_impl(unit, col, &*def, &mut *agg)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { f1_unit_agg_impl(unit, col, &*def, &mut *agg)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = r };
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -485,25 +470,20 @@ pub(crate) unsafe fn f1_unit_presence_impl(
     Ok(has)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_unit_presence(
+pub(crate) unsafe fn sift_rs_f1_unit_presence(
     unit: *const SiftColUnitC,
     col: c_int,
     mcxt: *mut HostMemCtx,
     p: *mut SiftSrcPresenceC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let has = unsafe { f1_unit_presence_impl(unit, col, mcxt, p)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = has };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let has = unsafe { f1_unit_presence_impl(unit, col, mcxt, p)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = has };
+    Ok(())
 }
 
 pub(crate) unsafe fn f1_seg_hist_impl(
@@ -523,23 +503,18 @@ pub(crate) unsafe fn f1_seg_hist_impl(
     Ok(unsafe { hist_of(&*d, leaf_of_col, h) })
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_seg_hist(
+pub(crate) unsafe fn sift_rs_f1_seg_hist(
     unit: *const SiftColUnitC,
     col: c_int,
     leaf_of_col: *const c_int,
     h: *mut SiftSrcHistC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let ok = unsafe { f1_seg_hist_impl(unit, col, leaf_of_col, &mut *h)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let ok = unsafe { f1_seg_hist_impl(unit, col, leaf_of_col, &mut *h)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = ok };
+    Ok(())
 }

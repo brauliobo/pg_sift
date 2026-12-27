@@ -430,9 +430,8 @@ pub unsafe fn ddl_build_col_map_try(
         let s = unsafe { &*s_p.cast::<CSiftF2Store>() };
         let mut nids = 0i32;
         let mut ids_raw: *const c_void = ptr::null();
-        let id_res = host_try(|eb| unsafe {
-            sift_rs_tbl_f2_schema_identities(sc.cast(), slen, &mut nids, &mut ids_raw, eb)
-        });
+        let id_res =
+            unsafe { sift_rs_tbl_f2_schema_identities(sc.cast(), slen, &mut nids, &mut ids_raw) };
         if let Err(e) = id_res {
             unsafe { sift_host_free(sc) };
             return Err(e);

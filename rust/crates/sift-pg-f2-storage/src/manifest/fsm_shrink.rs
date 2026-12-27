@@ -102,8 +102,8 @@ unsafe fn try_lock_truncate_inner(
     let mut out = CSiftTailShrinkResult::default();
     let mut eb = SiftErrBuf::default();
     let st =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out, &mut eb) };
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+unsafe { sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out, &mut eb) };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));
     }
@@ -137,38 +137,33 @@ pub unsafe fn sift_rs_fsm_tail_lock(
     })
 }
 
-/// FFI entrypoint for `sift_fsm_tail_pending_meta_blocks`.
-///
 /// # Safety
-/// `rel` and `out_blocks` must be valid; `err` valid or null.
+/// `rel` and `out_blocks` must be valid.
 pub unsafe fn sift_rs_fsm_tail_pending_meta_blocks(
     rel: *mut c_void,
     end: u32,
     out_blocks: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let peek = unsafe { quarantine_peek_inner(rel)? };
-        let mut pending = if peek.struct_reader_blocked || peek.struct_replay_blocked {
-            0
-        } else {
-            peek.struct_pending_blocks
-        };
-        let (pool_blocks, found_end_slab, slab_nblocks, slab_used, meta_free, nslabs) =
-            pending_meta_info(rel, end)?;
-        pending += pool_blocks;
-        let reclaimable = pending_meta_reclaimable_blocks(
-            pending,
-            found_end_slab,
-            slab_nblocks,
-            slab_used,
-            meta_free,
-            nslabs,
-        );
-        *out_blocks = reclaimable;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let peek = unsafe { quarantine_peek_inner(rel)? };
+    let mut pending = if peek.struct_reader_blocked || peek.struct_replay_blocked {
+        0
+    } else {
+        peek.struct_pending_blocks
+    };
+    let (pool_blocks, found_end_slab, slab_nblocks, slab_used, meta_free, nslabs) =
+        pending_meta_info(rel, end)?;
+    pending += pool_blocks;
+    let reclaimable = pending_meta_reclaimable_blocks(
+        pending,
+        found_end_slab,
+        slab_nblocks,
+        slab_used,
+        meta_free,
+        nslabs,
+    );
+    *out_blocks = reclaimable;
+    Ok(())
 }
 
 unsafe fn may_shrink(rel: *mut c_void, relocated: bool) -> Result<bool, SiftError> {
@@ -177,8 +172,8 @@ unsafe fn may_shrink(rel: *mut c_void, relocated: bool) -> Result<bool, SiftErro
     let mut eb = SiftErrBuf::default();
     let mut c = CSiftTailCoarse::default();
     let st3 =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_fsm_tail_coarse(rel.cast::<HostRel>(), hw, nblocks, &mut c, &mut eb) };
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+unsafe { sift_rs_fsm_tail_coarse(rel.cast::<HostRel>(), hw, nblocks, &mut c, &mut eb) };
     if st3 != SiftStatus::Ok {
         return Err(err_from_buf(st3, &eb));
     }
@@ -256,8 +251,8 @@ unsafe fn tail_shrink_pass(
         return Ok(CSiftTailShrinkResult::default());
     }
     let cut_relocated =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        relocated && (standby == INVALID_FULL_XID || standby < unsafe { sift_f2_pg_next_fxid() });
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+relocated && (standby == INVALID_FULL_XID || standby < unsafe { sift_f2_pg_next_fxid() });
     let cut_horizon = if cut_relocated {
         INVALID_FULL_XID
     } else {

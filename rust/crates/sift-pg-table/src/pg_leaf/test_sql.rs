@@ -536,16 +536,15 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                     unsafe { sift_r3_mcxt_switch(work) };
                     if do_gc {
                         let mut gc = crate::cd::fold::CSiftColDeltaGc::default();
-                        let r = host_try(|eb| unsafe {
+                        let r = unsafe {
                             sift_rs_col_delta_gc(
                                 rel,
                                 ce.part_id,
                                 ce.key_lo.as_ptr(),
                                 horizon,
                                 &mut gc,
-                                eb,
                             )
-                        });
+                        };
                         unsafe {
                             sift_r3_mcxt_switch(outer);
                             pg_mcxt_reset(work);

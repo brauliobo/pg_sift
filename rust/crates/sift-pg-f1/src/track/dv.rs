@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftMemTrackerC};
@@ -398,168 +398,154 @@ impl SiftColDeadRs {
 }
 
 /// # Safety
-/// `index`, `log`, `old_rel`, `out`, `eb` must be valid per the C-ABI contract.
+/// `index`, `log`, `old_rel`, `out` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dead_begin(
     index: *mut c_void,
     log: *mut c_void,
     old_rel: *mut c_void,
     out: *mut *mut SiftColDeadRs,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `index` and `old_rel` are valid PG Relations.
-        let init = host_out(DvCutInitC::default(), |output, err| unsafe {
-            sift_r3_dv_init(index, old_rel, output, err)
-        })?;
-        let mut cxt: *mut HostMemCtx = ptr::null_mut();
-        crate::guard::host_try(|heb| {
-            // SAFETY: creates PG MemoryContext for `col_dead_keys` tracking.
-            unsafe {
-                let cur = sift_pg_agg_exec::sift_host_current_mcxt();
-                crate::abi::bm::sift_r3_mcxt_create(
-                    cur,
-                    c"sift dead addresses".as_ptr(),
-                    false,
-                    &mut cxt,
-                    heb,
-                )
-            }
-        })?;
-        let state = Box::new(SiftColDeadRs {
-            index,
-            log,
-            cxt,
-            xid: init.xid,
-            cid: init.cid,
-            keys: ptr::null_mut(),
-            n: 0,
-            cap: 0,
-            flush_at: (init.flush_at as usize).max(DV_MIN_ROWS as usize),
-            cut_leaf: init.cut_leaf,
-            cut_att: init.cut_att,
-            cut_def_ptr: init.cut_def_ptr,
-            cut_name: init.cut_name,
-            cut_value: false,
-            cut_null: false,
-            cut_rows: 0,
-            cut_lo: 0,
-            cut_hi: 0,
-        });
-        // SAFETY: `out` is a valid non-null out pointer from C caller.
-        unsafe { *out = Box::into_raw(state) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `index` and `old_rel` are valid PG Relations.
+    let init = host_out(DvCutInitC::default(), |output, err| unsafe {
+        sift_r3_dv_init(index, old_rel, output, err)
+    })?;
+    let mut cxt: *mut HostMemCtx = ptr::null_mut();
+    crate::guard::host_try(|heb| {
+        // SAFETY: creates PG MemoryContext for `col_dead_keys` tracking.
+        unsafe {
+            let cur = sift_pg_agg_exec::sift_host_current_mcxt();
+            crate::abi::bm::sift_r3_mcxt_create(
+                cur,
+                c"sift dead addresses".as_ptr(),
+                false,
+                &mut cxt,
+                heb,
+            )
+        }
+    })?;
+    let state = Box::new(SiftColDeadRs {
+        index,
+        log,
+        cxt,
+        xid: init.xid,
+        cid: init.cid,
+        keys: ptr::null_mut(),
+        n: 0,
+        cap: 0,
+        flush_at: (init.flush_at as usize).max(DV_MIN_ROWS as usize),
+        cut_leaf: init.cut_leaf,
+        cut_att: init.cut_att,
+        cut_def_ptr: init.cut_def_ptr,
+        cut_name: init.cut_name,
+        cut_value: false,
+        cut_null: false,
+        cut_rows: 0,
+        cut_lo: 0,
+        cut_hi: 0,
+    });
+    // SAFETY: `out` is a valid non-null out pointer from C caller.
+    unsafe { *out = Box::into_raw(state) };
+    Ok(())
 }
 
 /// # Safety
-/// `d`, `old`, `eb` must be valid per the C-ABI contract.
+/// `d`, `old` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dead_note_row(
     d: *mut SiftColDeadRs,
     old: *mut c_void,
     upto: i16,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        if d.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `d` was created by `sift_rs_col_dead_begin`.
-        let st = unsafe { &mut *d };
-        if st.cut_leaf < 0 {
-            return Ok(());
-        }
-        let mut isnull = false;
-        // SAFETY: `old` is a valid TupleTableSlot and `cut_def_ptr` outlives `SiftColDeadRs`.
-        let val: i64 = host_out(0, |output, err| unsafe {
-            sift_r3_dv_slot_cut_val(
-                old,
-                upto,
-                st.cut_att,
-                st.cut_def_ptr,
-                st.cut_name,
-                &mut isnull,
-                output,
-                err,
-            )
-        })?;
-        if isnull {
-            st.cut_null = true;
+) -> Result<(), SiftError> {
+    if d.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `d` was created by `sift_rs_col_dead_begin`.
+    let st = unsafe { &mut *d };
+    if st.cut_leaf < 0 {
+        return Ok(());
+    }
+    let mut isnull = false;
+    // SAFETY: `old` is a valid TupleTableSlot and `cut_def_ptr` outlives `SiftColDeadRs`.
+    let val: i64 = host_out(0, |output, err| unsafe {
+        sift_r3_dv_slot_cut_val(
+            old,
+            upto,
+            st.cut_att,
+            st.cut_def_ptr,
+            st.cut_name,
+            &mut isnull,
+            output,
+            err,
+        )
+    })?;
+    if isnull {
+        st.cut_null = true;
+    } else {
+        if st.cut_value {
+            st.cut_lo = st.cut_lo.min(val);
+            st.cut_hi = st.cut_hi.max(val);
         } else {
-            if st.cut_value {
-                st.cut_lo = st.cut_lo.min(val);
-                st.cut_hi = st.cut_hi.max(val);
-            } else {
-                st.cut_lo = val;
-                st.cut_hi = val;
-                st.cut_value = true;
-            }
+            st.cut_lo = val;
+            st.cut_hi = val;
+            st.cut_value = true;
         }
-        st.cut_rows += 1;
-        if st.cut_rows == DV_ROUTE_PROBE {
-            let (snap, partial, segs, _nsegs) = st.dir_read()?;
-            if !partial {
-                st.cut_leaf = -1;
-            }
-            // SAFETY: freeing snapshot from `dir_read`.
-            unsafe { sift_r3_dv_dir_free(snap, segs) };
+    }
+    st.cut_rows += 1;
+    if st.cut_rows == DV_ROUTE_PROBE {
+        let (snap, partial, segs, _nsegs) = st.dir_read()?;
+        if !partial {
+            st.cut_leaf = -1;
         }
-        Ok(())
-    })
+        // SAFETY: freeing snapshot from `dir_read`.
+        unsafe { sift_r3_dv_dir_free(snap, segs) };
+    }
+    Ok(())
 }
 
 /// # Safety
-/// `d`, `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_dead_add(
-    d: *mut SiftColDeadRs,
-    key: u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `d` was created by `sift_rs_col_dead_begin`.
-        let st = unsafe { &mut *d };
-        if st.n >= st.flush_at {
-            st.flush()?;
-        }
-        if st.n == st.cap {
-            let mut mt = SiftMemTrackerC::default();
-            crate::guard::host_try(|heb| {
-                // SAFETY: tracks `col_dead_keys` allocation in `st.cxt`.
-                unsafe { sift_r3_dv_mem_begin(&mut mt, st.cxt, heb) }
-            })?;
-            let new_cap = (st.cap * 2).max(1024).min(st.flush_at);
-            let bytes = new_cap * size_of::<u64>();
-            st.keys = if st.keys.is_null() {
-                // SAFETY: allocates in `st.cxt`.
-                unsafe { host_alloc(st.cxt, bytes, 8, false) }.cast::<u64>()
-            } else {
-                // SAFETY: reallocates previous `host_alloc` pointer in `st.cxt`.
-                unsafe { host_realloc(st.keys.cast(), bytes) }.cast::<u64>()
-            };
-            st.cap = new_cap;
-            // SAFETY: checks `col_dead_keys` budget and records highwater.
-            crate::guard::host_try(|heb| unsafe { sift_r3_dv_mem_check(&mut mt, heb) })?;
-        }
-        // SAFETY: `st.n < st.cap` and `st.keys` is valid.
-        unsafe { *st.keys.add(st.n) = key };
-        st.n += 1;
-        Ok(())
-    })
+/// `d` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_dead_add(d: *mut SiftColDeadRs, key: u64) -> Result<(), SiftError> {
+    // SAFETY: `d` was created by `sift_rs_col_dead_begin`.
+    let st = unsafe { &mut *d };
+    if st.n >= st.flush_at {
+        st.flush()?;
+    }
+    if st.n == st.cap {
+        let mut mt = SiftMemTrackerC::default();
+        crate::guard::host_try(|heb| {
+            // SAFETY: tracks `col_dead_keys` allocation in `st.cxt`.
+            unsafe { sift_r3_dv_mem_begin(&mut mt, st.cxt, heb) }
+        })?;
+        let new_cap = (st.cap * 2).max(1024).min(st.flush_at);
+        let bytes = new_cap * size_of::<u64>();
+        st.keys = if st.keys.is_null() {
+            // SAFETY: allocates in `st.cxt`.
+            unsafe { host_alloc(st.cxt, bytes, 8, false) }.cast::<u64>()
+        } else {
+            // SAFETY: reallocates previous `host_alloc` pointer in `st.cxt`.
+            unsafe { host_realloc(st.keys.cast(), bytes) }.cast::<u64>()
+        };
+        st.cap = new_cap;
+        // SAFETY: checks `col_dead_keys` budget and records highwater.
+        crate::guard::host_try(|heb| unsafe { sift_r3_dv_mem_check(&mut mt, heb) })?;
+    }
+    // SAFETY: `st.n < st.cap` and `st.keys` is valid.
+    unsafe { *st.keys.add(st.n) = key };
+    st.n += 1;
+    Ok(())
 }
 
 /// # Safety
-/// `d`, `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_dead_end(d: *mut SiftColDeadRs, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        if d.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `d` was created by `sift_rs_col_dead_begin` and is consumed here.
-        let mut boxed = unsafe { Box::from_raw(d) };
-        let res = boxed.flush();
-        if !boxed.cxt.is_null() {
-            // SAFETY: deletes PG MemoryContext owned by `boxed`.
-            unsafe { crate::execution_kernels::sift_r3_mcxt_delete(boxed.cxt) };
-        }
-        res
-    })
+/// `d` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_dead_end(d: *mut SiftColDeadRs) -> Result<(), SiftError> {
+    if d.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `d` was created by `sift_rs_col_dead_begin` and is consumed here.
+    let mut boxed = unsafe { Box::from_raw(d) };
+    let res = boxed.flush();
+    if !boxed.cxt.is_null() {
+        // SAFETY: deletes PG MemoryContext owned by `boxed`.
+        unsafe { crate::execution_kernels::sift_r3_mcxt_delete(boxed.cxt) };
+    }
+    res
 }

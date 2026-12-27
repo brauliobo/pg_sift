@@ -451,7 +451,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_build_dict_plan_full(
 /// # Safety
 /// All pointers match `hybrid_point.c` invariants; `ok_out` writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_hyb_rebuild_point_dir_full(
+pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
     hx_opaque: *const c_void,
     in_parts: *const CSiftHybridIn,
     ngens: c_int,
@@ -468,142 +468,138 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_rebuild_point_dir_full(
     body_len: *const c_int,
     out_buf: *mut CPartBuf,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if spec.is_null() || pd.is_null() || out_buf.is_null() || ok_out.is_null() {
-            return Err(invalid_err("null rebuild_point_dir_full arg"));
-        }
-        // SAFETY: `ok_out` non-null.
-        unsafe { *ok_out = false };
-        if nrows < SIFT_POINT_MIN_ROWS as u64
-            || nrows > u64::from(u32::MAX)
-            || ng == 0
-            || u64::from(ng) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
-        {
-            return Ok(());
-        }
-        // SAFETY: `spec`, `pd`, `in_parts`, `grans` valid per caller contract.
-        let sp = unsafe { &*spec };
-        let nc = sp.ncols.max(0) as usize;
-        // SAFETY: `sp.kinds` holds `nc` entries.
-        let kinds = unsafe { opt_slice(sp.kinds, nc) };
-        // SAFETY: `pd` non-null.
-        let pdr = unsafe { &*pd };
-        // SAFETY: `in_parts` holds `ngens` entries.
-        let cins = unsafe { opt_slice(in_parts, ngens.max(0) as usize) };
-        // SAFETY: `grans` holds `ng` entries.
-        let cgrs = unsafe { opt_slice(grans, ng as usize) };
-        let in_excs: Vec<&[ExcRaw]> = cins
-            .iter()
-            // SAFETY: `h.excs` holds `h.nexcs` entries.
-            .map(|h| unsafe { opt_slice(h.excs, h.nexcs.max(0) as usize) })
-            .collect();
-        let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> = cgrs
-            .iter()
-            .map(|og| {
-                // SAFETY: `og.excs` holds `og.nexcs` entries.
-                let ex = unsafe { opt_slice(og.excs.cast::<ExcRaw>(), og.nexcs.max(0) as usize) };
-                (og.is_pass, og.src_part, og.src_g, ex)
-            })
-            .collect();
+) -> Result<(), SiftError> {
+    if spec.is_null() || pd.is_null() || out_buf.is_null() || ok_out.is_null() {
+        return Err(invalid_err("null rebuild_point_dir_full arg"));
+    }
+    // SAFETY: `ok_out` non-null.
+    unsafe { *ok_out = false };
+    if nrows < SIFT_POINT_MIN_ROWS as u64
+        || nrows > u64::from(u32::MAX)
+        || ng == 0
+        || u64::from(ng) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
+    {
+        return Ok(());
+    }
+    // SAFETY: `spec`, `pd`, `in_parts`, `grans` valid per caller contract.
+    let sp = unsafe { &*spec };
+    let nc = sp.ncols.max(0) as usize;
+    // SAFETY: `sp.kinds` holds `nc` entries.
+    let kinds = unsafe { opt_slice(sp.kinds, nc) };
+    // SAFETY: `pd` non-null.
+    let pdr = unsafe { &*pd };
+    // SAFETY: `in_parts` holds `ngens` entries.
+    let cins = unsafe { opt_slice(in_parts, ngens.max(0) as usize) };
+    // SAFETY: `grans` holds `ng` entries.
+    let cgrs = unsafe { opt_slice(grans, ng as usize) };
+    let in_excs: Vec<&[ExcRaw]> = cins
+        .iter()
+        // SAFETY: `h.excs` holds `h.nexcs` entries.
+        .map(|h| unsafe { opt_slice(h.excs, h.nexcs.max(0) as usize) })
+        .collect();
+    let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> = cgrs
+        .iter()
+        .map(|og| {
+            // SAFETY: `og.excs` holds `og.nexcs` entries.
+            let ex = unsafe { opt_slice(og.excs.cast::<ExcRaw>(), og.nexcs.max(0) as usize) };
+            (og.is_pass, og.src_part, og.src_g, ex)
+        })
+        .collect();
 
-        let mut kept: Vec<[u8; 32]> = Vec::new();
-        let mut spent = 8u64;
-        let mut want = vec![false; nc.max(1)];
-        let nr = nrows as usize;
-        let mut raw_h = vec![0u64; nr];
-        let mut raw_r = vec![0u32; nr];
-        let mut eb = SiftErrBuf::default();
-        let pcols = usize::from(pdr.hdr.ncols).min(SIFT_POINT_MAX_COLS);
+    let mut kept: Vec<[u8; 32]> = Vec::new();
+    let mut spent = 8u64;
+    let mut want = vec![false; nc.max(1)];
+    let nr = nrows as usize;
+    let mut raw_h = vec![0u64; nr];
+    let mut raw_r = vec![0u32; nr];
+    let mut eb = SiftErrBuf::default();
+    let pcols = usize::from(pdr.hdr.ncols).min(SIFT_POINT_MAX_COLS);
 
-        for k in 0..pcols {
-            if kept.len() >= SIFT_POINT_MAX_COLS {
-                break;
-            }
-            let src = &pdr.cols[k];
-            let nl = usize::from(src.nleaves);
-            if nl == 0 || nl > SIFT_POINT_MAX_COMP {
-                continue;
-            }
-            let valid = (0..nl).all(|i| {
-                let leaf = usize::from(src.leaves[i]);
-                leaf < nc
-                    && (kinds[leaf] == (SIFT_CELL_INT as i32)
-                        || kinds[leaf] == (SIFT_CELL_STR as i32))
-                    && !point_leaf_has_exception(&in_excs, &out_excs, leaf as u16)
-            });
-            if !valid {
-                continue;
-            }
-            want.fill(false);
-            for i in 0..nl {
-                want[usize::from(src.leaves[i])] = true;
-            }
-            let mut nseen = 0u32;
-            // SAFETY: decodes/hashes all granules for one point column directly in Rust.
+    for k in 0..pcols {
+        if kept.len() >= SIFT_POINT_MAX_COLS {
+            break;
+        }
+        let src = &pdr.cols[k];
+        let nl = usize::from(src.nleaves);
+        if nl == 0 || nl > SIFT_POINT_MAX_COMP {
+            continue;
+        }
+        let valid = (0..nl).all(|i| {
+            let leaf = usize::from(src.leaves[i]);
+            leaf < nc
+                && (kinds[leaf] == (SIFT_CELL_INT as i32) || kinds[leaf] == (SIFT_CELL_STR as i32))
+                && !point_leaf_has_exception(&in_excs, &out_excs, leaf as u16)
+        });
+        if !valid {
+            continue;
+        }
+        want.fill(false);
+        for i in 0..nl {
+            want[usize::from(src.leaves[i])] = true;
+        }
+        let mut nseen = 0u32;
+        // SAFETY: decodes/hashes all granules for one point column directly in Rust.
+        unsafe {
+            hyb_point_col_collect_try(
+                hx_opaque,
+                grans,
+                ng,
+                rew_dicts,
+                pcx,
+                src,
+                want.as_mut_ptr(),
+                raw_h.as_mut_ptr(),
+                raw_r.as_mut_ptr(),
+                &mut nseen,
+            )?;
+        }
+        if nseen > 0 && kept.len() < SIFT_POINT_MAX_COLS {
+            let mut col_out = CPointCol::default();
+            let mut col_kept = false;
+            // SAFETY: checks budget + runs `sift_point_col_put` directly in Rust.
             unsafe {
-                hyb_point_col_collect_try(
-                    hx_opaque,
-                    grans,
-                    ng,
-                    rew_dicts,
-                    pcx,
+                hyb_point_col_put_try(
+                    raw_h.as_ptr(),
+                    raw_r.as_ptr(),
+                    nseen,
+                    part_bytes,
+                    &mut spent,
+                    body,
                     src,
-                    want.as_mut_ptr(),
-                    raw_h.as_mut_ptr(),
-                    raw_r.as_mut_ptr(),
-                    &mut nseen,
+                    &mut col_out,
+                    &mut col_kept,
                 )?;
             }
-            if nseen > 0 && kept.len() < SIFT_POINT_MAX_COLS {
-                let mut col_out = CPointCol::default();
-                let mut col_kept = false;
-                // SAFETY: checks budget + runs `sift_point_col_put` directly in Rust.
+            if col_kept {
+                let mut raw_col = [0u8; 32];
+                // SAFETY: `CPointCol` is 32-byte `#[repr(C)]` POD.
                 unsafe {
-                    hyb_point_col_put_try(
-                        raw_h.as_ptr(),
-                        raw_r.as_ptr(),
-                        nseen,
-                        part_bytes,
-                        &mut spent,
-                        body,
-                        src,
-                        &mut col_out,
-                        &mut col_kept,
-                    )?;
+                    ptr::copy_nonoverlapping(
+                        ptr::from_ref(&col_out).cast::<u8>(),
+                        raw_col.as_mut_ptr(),
+                        32,
+                    );
                 }
-                if col_kept {
-                    let mut raw_col = [0u8; 32];
-                    // SAFETY: `CPointCol` is 32-byte `#[repr(C)]` POD.
-                    unsafe {
-                        ptr::copy_nonoverlapping(
-                            ptr::from_ref(&col_out).cast::<u8>(),
-                            raw_col.as_mut_ptr(),
-                            32,
-                        );
-                    }
-                    kept.push(raw_col);
-                }
+                kept.push(raw_col);
             }
         }
-        if kept.is_empty() {
-            return Ok(());
-        }
-        // SAFETY: reads `body->data` and `body->len`.
-        let (bd, bl) = unsafe { (*body_data, (*body_len).max(0) as usize) };
-        // SAFETY: `bd` holds `bl` bytes.
-        let body_sl = unsafe { opt_slice(bd, bl) };
-        let wire = assemble_point_dir_wire(&kept, body_sl);
-        // SAFETY: appends assembled `PNTD` wire to PG `SiftPartBuf`.
-        let st = unsafe {
-            sift_f2d_part_buf_append_try(out_buf, wire.as_ptr().cast(), wire.len() as u64, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `ok_out` non-null.
-        unsafe { *ok_out = true };
-        Ok(())
-    })
+    }
+    if kept.is_empty() {
+        return Ok(());
+    }
+    // SAFETY: reads `body->data` and `body->len`.
+    let (bd, bl) = unsafe { (*body_data, (*body_len).max(0) as usize) };
+    // SAFETY: `bd` holds `bl` bytes.
+    let body_sl = unsafe { opt_slice(bd, bl) };
+    let wire = assemble_point_dir_wire(&kept, body_sl);
+    // SAFETY: appends assembled `PNTD` wire to PG `SiftPartBuf`.
+    let st = unsafe {
+        sift_f2d_part_buf_append_try(out_buf, wire.as_ptr().cast(), wire.len() as u64, &mut eb)
+    };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    // SAFETY: `ok_out` non-null.
+    unsafe { *ok_out = true };
+    Ok(())
 }

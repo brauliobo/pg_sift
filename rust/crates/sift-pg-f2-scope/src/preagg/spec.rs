@@ -15,7 +15,6 @@ use sift_f2_preagg::spec_parse::{
 };
 use sift_f2_preagg::wire::{PreaggCubeDesc, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPreaggCubeDesc;
@@ -68,44 +67,41 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
     out_ndims: *mut c_int,
     out_nsets: *mut c_int,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `value` is a valid C string.
-        let s = unsafe { CStr::from_ptr(value) }.to_str().unwrap_or("");
-        match parse_grouping_sets(s) {
-            Ok(sets) => {
-                // SAFETY: active PG MemoryContext; output buffers are sized for MAX_CUBES/MAX_DIMS.
-                unsafe {
-                    if !out_dims.is_null() && !out_ndims.is_null() {
-                        let nd_sl = opt_slice_mut(out_ndims, SIFT_PREAGG_MAX_CUBES);
-                        let d_sl =
-                            opt_slice_mut(out_dims, SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS);
-                        for (k, dims) in sets.iter().enumerate() {
-                            nd_sl[k] = dims.len() as c_int;
-                            for (j, name) in dims.iter().enumerate() {
-                                d_sl[k * SIFT_PREAGG_MAX_DIMS + j] = alloc_c_str(name);
-                            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `value` is a valid C string.
+    let s = unsafe { CStr::from_ptr(value) }.to_str().unwrap_or("");
+    match parse_grouping_sets(s) {
+        Ok(sets) => {
+            // SAFETY: active PG MemoryContext; output buffers are sized for MAX_CUBES/MAX_DIMS.
+            unsafe {
+                if !out_dims.is_null() && !out_ndims.is_null() {
+                    let nd_sl = opt_slice_mut(out_ndims, SIFT_PREAGG_MAX_CUBES);
+                    let d_sl =
+                        opt_slice_mut(out_dims, SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS);
+                    for (k, dims) in sets.iter().enumerate() {
+                        nd_sl[k] = dims.len() as c_int;
+                        for (j, name) in dims.iter().enumerate() {
+                            d_sl[k * SIFT_PREAGG_MAX_DIMS + j] = alloc_c_str(name);
                         }
                     }
-                    if !out_nsets.is_null() {
-                        *out_nsets = sets.len() as c_int;
-                    }
-                    *why_out = ptr::null();
                 }
-            }
-            Err(why) => {
-                // SAFETY: active PG MemoryContext; `why_out` is writable.
-                unsafe {
-                    if !out_nsets.is_null() {
-                        *out_nsets = 0;
-                    }
-                    *why_out = alloc_c_str(&why);
+                if !out_nsets.is_null() {
+                    *out_nsets = sets.len() as c_int;
                 }
+                *why_out = ptr::null();
             }
         }
-        Ok(())
-    })
+        Err(why) => {
+            // SAFETY: active PG MemoryContext; `why_out` is writable.
+            unsafe {
+                if !out_nsets.is_null() {
+                    *out_nsets = 0;
+                }
+                *why_out = alloc_c_str(&why);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Generates per-fact rollup cubes (`per_fact_rollups` in `spec.c`).

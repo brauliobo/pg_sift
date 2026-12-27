@@ -42,7 +42,6 @@ use crate::cd::trail::{
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::ffi_guard;
 use sift_pg_base::c_host::sift_host_free;
-use sift_pg_base::guard::host_try;
 use sift_pg_core::sys::common::CFullTransactionId;
 
 /* ---- GC, min_xid, fold_gens_collect, test_delta_maintenance ---- */
@@ -361,20 +360,17 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
             sift_pg_cd_hc_new_on_stack(hz_u64, &mut hc, &mut hz);
             let mut why = ptr::null();
             let mut rank_eng: *mut CFoldDensity = ptr::null_mut();
-            host_try(|eb| {
-                sift_rs_cdfo_fold_gens_collect(
-                    t.rs,
-                    pin.as_ptr(),
-                    np,
-                    (&raw const hz).cast(),
-                    trail_read_blk_cb,
-                    (&raw mut t).cast(),
-                    &mut rank_eng,
-                    onr,
-                    &mut why,
-                    eb,
-                )
-            })?;
+            sift_rs_cdfo_fold_gens_collect(
+                t.rs,
+                pin.as_ptr(),
+                np,
+                (&raw const hz).cast(),
+                trail_read_blk_cb,
+                (&raw mut t).cast(),
+                &mut rank_eng,
+                onr,
+                &mut why,
+            )?;
             *orank = rank_eng.cast();
             trail_free(&mut t);
             if !why.is_null() {

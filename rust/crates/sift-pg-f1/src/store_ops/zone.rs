@@ -22,7 +22,6 @@ use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::SiftSrcLayoutC;
-use crate::ffi_guard;
 use crate::store_ops::sift_f1_att_leaf;
 use crate::table::col::dict::SiftColValueC;
 
@@ -273,8 +272,6 @@ pub(crate) unsafe fn f1_key_scan_impl(
     Ok(scan)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_key_scan(
@@ -283,15 +280,12 @@ pub unsafe fn sift_rs_f1_key_scan(
     nkeys: c_int,
     spec: *const c_void,
     out: *mut SiftF1ScanC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let s = unsafe { f1_key_scan_impl(index, keys, nkeys, spec)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = s };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let s = unsafe { f1_key_scan_impl(index, keys, nkeys, spec)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = s };
+    Ok(())
 }
 
 pub(crate) unsafe fn f1_star_prunes_impl(
@@ -370,28 +364,21 @@ pub(crate) unsafe fn f1_star_prunes_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_star_prunes(
     index: *mut c_void,
     star: *const c_void,
     scan: *mut SiftF1ScanC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { f1_star_prunes_impl(index, star, &mut *scan) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { f1_star_prunes_impl(index, star, &mut *scan) }
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_table(
+pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
     spec: *const c_void,
     g: *mut c_void,
     rel: *mut c_void,
@@ -402,50 +389,45 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_table(
     star: *mut c_void,
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if nskip != 0 {
-            // SAFETY: `rel` is valid.
-            let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(rel) };
-            return Err(invariant_err(format!(
-                "Format 1 has no device parts to leave out of the scan of table {relid}"
-            )));
+) -> Result<(), SiftError> {
+    if nskip != 0 {
+        // SAFETY: `rel` is valid.
+        let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(rel) };
+        return Err(invariant_err(format!(
+            "Format 1 has no device parts to leave out of the scan of table {relid}"
+        )));
+    }
+    let mut clauses: *mut c_void = ptr::null_mut();
+    let mut estate: *mut c_void = ptr::null_mut();
+    // SAFETY: extracts table quals clauses and estate.
+    unsafe { zone_table_quals(quals, &mut clauses, &mut estate) };
+    crate::guard::host_try(|eb| {
+        // SAFETY: runs fold via `SIFT_HOST_TRY`.
+        unsafe {
+            zone_fold_run_try(
+                spec,
+                g,
+                rel,
+                true,
+                clauses,
+                estate,
+                stats,
+                star,
+                snap,
+                ptr::null(),
+                next_chunk,
+                chunk_arg,
+                eb,
+            )
         }
-        let mut clauses: *mut c_void = ptr::null_mut();
-        let mut estate: *mut c_void = ptr::null_mut();
-        // SAFETY: extracts table quals clauses and estate.
-        unsafe { zone_table_quals(quals, &mut clauses, &mut estate) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: runs fold via `SIFT_HOST_TRY`.
-            unsafe {
-                zone_fold_run_try(
-                    spec,
-                    g,
-                    rel,
-                    true,
-                    clauses,
-                    estate,
-                    stats,
-                    star,
-                    snap,
-                    ptr::null(),
-                    next_chunk,
-                    chunk_arg,
-                    eb,
-                )
-            }
-        })?;
-        Ok(())
-    })
+    })?;
+    Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_run(
+pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
     spec: *const c_void,
     g: *mut c_void,
     index: *mut c_void,
@@ -458,52 +440,47 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_run(
     star: *mut c_void,
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if nskip != 0 || !router.is_null() {
-            // SAFETY: `index` is valid.
-            let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(index) };
-            return Err(invariant_err(format!(
-                "Format 1 has no device parts or scope summaries to scan index {relid} by"
-            )));
+) -> Result<(), SiftError> {
+    if nskip != 0 || !router.is_null() {
+        // SAFETY: `index` is valid.
+        let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(index) };
+        return Err(invariant_err(format!(
+            "Format 1 has no device parts or scope summaries to scan index {relid} by"
+        )));
+    }
+    // SAFETY: builds scan keys and star prunes.
+    let mut scan = unsafe { f1_key_scan_impl(index, keys, nkeys, spec)? };
+    // SAFETY: adds star prunes.
+    unsafe { f1_star_prunes_impl(index, star, &mut scan)? };
+    // SAFETY: builds scankey quals via `SIFT_HOST_TRY`.
+    let quals = unsafe { zone_scankey_quals_try(index, keys, nkeys) }?;
+    crate::guard::host_try(|eb| {
+        // SAFETY: runs fold via `SIFT_HOST_TRY`.
+        unsafe {
+            zone_fold_run_try(
+                spec,
+                g,
+                index,
+                false,
+                quals,
+                ptr::null_mut(),
+                stats,
+                star,
+                snap,
+                &scan,
+                next_chunk,
+                chunk_arg,
+                eb,
+            )
         }
-        // SAFETY: builds scan keys and star prunes.
-        let mut scan = unsafe { f1_key_scan_impl(index, keys, nkeys, spec)? };
-        // SAFETY: adds star prunes.
-        unsafe { f1_star_prunes_impl(index, star, &mut scan)? };
-        // SAFETY: builds scankey quals via `SIFT_HOST_TRY`.
-        let quals = unsafe { zone_scankey_quals_try(index, keys, nkeys) }?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: runs fold via `SIFT_HOST_TRY`.
-            unsafe {
-                zone_fold_run_try(
-                    spec,
-                    g,
-                    index,
-                    false,
-                    quals,
-                    ptr::null_mut(),
-                    stats,
-                    star,
-                    snap,
-                    &scan,
-                    next_chunk,
-                    chunk_arg,
-                    eb,
-                )
-            }
-        })?;
-        Ok(())
-    })
+    })?;
+    Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_arms(
+pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
     cohort: *mut c_void,
     arms: *const c_void,
     heap: *mut c_void,
@@ -511,18 +488,15 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_arms(
     keys: *const c_void,
     nkeys: c_int,
     snap: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: zero-init or compute key scan.
-        let scan: SiftF1ScanC = if !index.is_null() {
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { f1_key_scan_impl(index, keys, nkeys, ptr::null())? }
-        } else {
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { core::mem::zeroed() }
-        };
-        // SAFETY: delegates arms fold via `SIFT_HOST_TRY`.
-        unsafe { zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: zero-init or compute key scan.
+    let scan: SiftF1ScanC = if !index.is_null() {
+        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+        unsafe { f1_key_scan_impl(index, keys, nkeys, ptr::null())? }
+    } else {
+        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+        unsafe { core::mem::zeroed() }
+    };
+    // SAFETY: delegates arms fold via `SIFT_HOST_TRY`.
+    unsafe { zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan) }
 }

@@ -332,9 +332,7 @@ fn item_of(
     let gates = if ta.foreign && args_late {
         let mut g = false;
         // SAFETY: `sift_rs_late_gates` invokes `late_gate_cb` under `ffi_guard!`.
-        crate::guard::host_try(|eb| unsafe {
-            sift_rs_late_gates(ra, p, late_gate_cb, &mut g, eb)
-        })?;
+        unsafe { sift_rs_late_gates(ra, p, late_gate_cb, &mut g) }?;
         g
     } else {
         false

@@ -8,6 +8,7 @@ use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLOP_EQ, SIFT_COLOP_IN, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_TEXT,
     SIFT_COLT_UUID,
 };
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_part::point_dir::{
@@ -248,8 +249,8 @@ pub unsafe extern "C" fn sift_point_col_put(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_rs_point_col_put(p_0, p_1, p_2, p_3, p_4, eb)
+        pg_result(core::ptr::null_mut(), || {
+            sift_rs_point_col_put(p_0, p_1, p_2, p_3, p_4)
         })
     };
 }
@@ -260,48 +261,44 @@ pub unsafe fn sift_rs_point_col_put(
     n: u32,
     out: *mut c_void,
     col: *mut CPointCol,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let n_us = n as usize;
-        let log2_buckets = point_column_buckets(n);
-        let hslice = if n_us == 0 {
-            &[]
-        } else {
-            // SAFETY: `hashes` holds `n` u64s.
-            unsafe { slice::from_raw_parts(hashes, n_us) }
-        };
-        let rslice = if n_us == 0 {
-            &[]
-        } else {
-            // SAFETY: `refs` holds `n` u32s.
-            unsafe { slice::from_raw_parts(refs, n_us) }
-        };
-        let (start, out_ref, _b_h, unique) =
-            sift_f2_part::point_dir::scatter_point_buckets(hslice, rslice, log2_buckets);
-        pad8_strinfo(out)?;
-        // SAFETY: reads `out->len`.
-        let off_buckets = unsafe { sift_f2d_strinfo_len(out) } as u32;
-        // SAFETY: `start` is contiguous little-endian `u32`s.
-        let sbytes = unsafe { slice::from_raw_parts(start.as_ptr().cast::<u8>(), start.len() * 4) };
-        append_bytes_strinfo(out, sbytes)?;
-        pad8_strinfo(out)?;
-        // SAFETY: reads `out->len`.
-        let off_entries = unsafe { sift_f2d_strinfo_len(out) } as u32;
-        // SAFETY: `out_ref` is contiguous little-endian `u32`s.
-        let rbytes =
-            unsafe { slice::from_raw_parts(out_ref.as_ptr().cast::<u8>(), out_ref.len() * 4) };
-        append_bytes_strinfo(out, rbytes)?;
-        // SAFETY: `col` is writable.
-        let cr = unsafe { &mut *col };
-        cr.off_buckets = off_buckets;
-        cr.off_entries = off_entries;
-        cr.log2_buckets = log2_buckets;
-        cr.nentries = n;
-        cr.flags = if unique { SIFT_PCOL_UNIQUE } else { 0 };
-        let _ = SIFT_POINT_LOAD;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let n_us = n as usize;
+    let log2_buckets = point_column_buckets(n);
+    let hslice = if n_us == 0 {
+        &[]
+    } else {
+        // SAFETY: `hashes` holds `n` u64s.
+        unsafe { slice::from_raw_parts(hashes, n_us) }
+    };
+    let rslice = if n_us == 0 {
+        &[]
+    } else {
+        // SAFETY: `refs` holds `n` u32s.
+        unsafe { slice::from_raw_parts(refs, n_us) }
+    };
+    let (start, out_ref, _b_h, unique) =
+        sift_f2_part::point_dir::scatter_point_buckets(hslice, rslice, log2_buckets);
+    pad8_strinfo(out)?;
+    // SAFETY: reads `out->len`.
+    let off_buckets = unsafe { sift_f2d_strinfo_len(out) } as u32;
+    // SAFETY: `start` is contiguous little-endian `u32`s.
+    let sbytes = unsafe { slice::from_raw_parts(start.as_ptr().cast::<u8>(), start.len() * 4) };
+    append_bytes_strinfo(out, sbytes)?;
+    pad8_strinfo(out)?;
+    // SAFETY: reads `out->len`.
+    let off_entries = unsafe { sift_f2d_strinfo_len(out) } as u32;
+    // SAFETY: `out_ref` is contiguous little-endian `u32`s.
+    let rbytes = unsafe { slice::from_raw_parts(out_ref.as_ptr().cast::<u8>(), out_ref.len() * 4) };
+    append_bytes_strinfo(out, rbytes)?;
+    // SAFETY: `col` is writable.
+    let cr = unsafe { &mut *col };
+    cr.off_buckets = off_buckets;
+    cr.off_entries = off_entries;
+    cr.log2_buckets = log2_buckets;
+    cr.nentries = n;
+    cr.flags = if unique { SIFT_PCOL_UNIQUE } else { 0 };
+    let _ = SIFT_POINT_LOAD;
+    Ok(())
 }
 
 #[unsafe(no_mangle)]
@@ -489,21 +486,16 @@ pub unsafe extern "C" fn sift_rs_point_dir_build(
                     }
                 }
             }
-            let mut peb = SiftErrBuf::zeroed();
             // SAFETY: writes bucket/entry arrays into `out` and fills `cols[idx]`.
-            let pst = unsafe {
+            unsafe {
                 sift_rs_point_col_put(
                     raw_h.as_ptr(),
                     raw_r.as_ptr(),
                     raw_h.len() as u32,
                     out,
                     &mut cols[idx],
-                    &mut peb,
                 )
-            };
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
-            }
+            }?;
         }
         // SAFETY: copies finalized `CPointCol` descriptors right after `CPointHdr`.
         let base = unsafe { sift_f2d_strinfo_data(out).add((init_len as usize) + 8) };

@@ -4,13 +4,14 @@ use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, SiftF1APgReq, f1a2_try};
 
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_choices_par::col_final_name_impl;
@@ -580,20 +581,15 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                     let mut rcr = SiftF1APgReq::sub(2).p(0, index);
                     unsafe { call3(5, &mut rcr)? };
                     let mut ins = 0u64;
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    check_host_st(
-                        unsafe {
-                            sift_rs_cwbuf_inserted_since(
-                                index,
-                                c.p[1].cast(),
-                                rcr.p[3].cast(),
-                                xmin,
-                                &mut ins,
-                                &mut eb2,
-                            )
-                        },
-                        &eb2,
-                    )?;
+                    unsafe {
+                        sift_rs_cwbuf_inserted_since(
+                            index,
+                            c.p[1].cast(),
+                            rcr.p[3].cast(),
+                            xmin,
+                            &mut ins,
+                        )
+                    }?;
                     c.u[1] = ins;
                 }
             }
@@ -611,25 +607,16 @@ pub unsafe extern "C" fn sift_conn_connect(
     parent_index: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut out_lin = 0u64;
-                let mut eb2 = SiftErrBuf::zeroed();
-                check_host_st(
-                    sift_rs_conn_enable(
-                        parent_heap,
-                        parent_index,
-                        false,
-                        0,
-                        &mut out_lin,
-                        &mut eb2,
-                    ),
-                    &mut eb2,
-                )?;
-                let cm = rel_meta_info(child_index)?;
-                let pm = rel_meta_info(parent_index)?;
-                conn_depend_impl(cm.oid, pm.oid)
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut out_lin = 0u64;
+            let mut eb2 = SiftErrBuf::zeroed();
+            check_host_st(
+                sift_rs_conn_enable(parent_heap, parent_index, false, 0, &mut out_lin, &mut eb2),
+                &mut eb2,
+            )?;
+            let cm = rel_meta_info(child_index)?;
+            let pm = rel_meta_info(parent_index)?;
+            conn_depend_impl(cm.oid, pm.oid)
         });
     }
 }
@@ -654,15 +641,9 @@ pub(crate) unsafe fn conn_build_impl(
     if !children.is_empty() && unsafe { sift_col_track_on(index) } {
         unsafe { check_key(heap, index)? };
         let mut tag_att = 0i16;
-        let mut eb2 = SiftErrBuf::zeroed();
         for ch in children {
             if tag_att == 0 {
-                check_host_st(
-                    unsafe {
-                        sift_rs_scope_journal_tagatt(ch, heap, index, &mut tag_att, &mut eb2)
-                    },
-                    &eb2,
-                )?;
+                unsafe { sift_rs_scope_journal_tagatt(ch, heap, index, &mut tag_att) }?;
             }
         }
         let _ = unsafe { journal_make(index, 0, tag_att)? };
@@ -672,9 +653,7 @@ pub(crate) unsafe fn conn_build_impl(
 
 pub unsafe fn sift_conn_build(heap: *mut c_void, index: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { conn_build_impl(heap, index) })
-        });
+        pg_result(ptr::null_mut(), || conn_build_impl(heap, index));
     }
 }
 
@@ -689,11 +668,9 @@ pub unsafe extern "C" fn sift_conn_relation_oid(
 ) -> u32 {
     let mut out = 0u32;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = conn_relation_oid_impl(index_table, schema, name, lock, missing_ok)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = conn_relation_oid_impl(index_table, schema, name, lock, missing_ok)?;
+            Ok(())
         });
     }
     out
@@ -704,11 +681,9 @@ pub unsafe extern "C" fn sift_conn_relation_oid(
 pub unsafe extern "C" fn sift_conn_text(s: *const SiftConnSpecC) -> *mut c_char {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = conn_text_impl(&*s)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = conn_text_impl(&*s)?;
+            Ok(())
         });
     }
     out

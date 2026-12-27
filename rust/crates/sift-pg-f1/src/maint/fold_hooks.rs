@@ -8,6 +8,7 @@ use crate::seg::SiftColSegmentC;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::ffi::CItemPointerData;
@@ -645,7 +646,7 @@ pub unsafe extern "C" fn sift_col_dv_settled(
     }
     let mut live = false;
     unsafe {
-        pg_rs_call(idx, |eb| {
+        pg_result(idx, || {
             sift_rs_dv_settle_rec_live(
                 rs,
                 gen_v,
@@ -656,7 +657,6 @@ pub unsafe extern "C" fn sift_col_dv_settled(
                 rec.cast(),
                 ptr::null_mut(),
                 &mut live,
-                eb,
             )
         });
     }

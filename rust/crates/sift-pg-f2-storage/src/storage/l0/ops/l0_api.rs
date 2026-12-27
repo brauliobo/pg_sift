@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 
@@ -22,7 +23,7 @@ use crate::f2::storage::l0::uniq::CL0HeapRef;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_l0_xlog_redo(r, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_xlog_redo(r)) };
 }
 
 /// # Safety
@@ -30,7 +31,7 @@ pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut c_void, r: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_l0_xlog_desc(buf, r, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_r3_l0_xlog_desc(buf, r)) };
 }
 
 /// # Safety
@@ -86,8 +87,8 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_r3_l0_dir_pages(rel, part_id, anchor, visit, ctx, eb)
+        pg_result(rel, || {
+            sift_r3_l0_dir_pages(rel, part_id, anchor, visit, ctx)
         });
     }
 }
@@ -122,8 +123,8 @@ pub unsafe fn sift_href_rows(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_r3_href_rows(index, snap, px, refs, n, rb, want_cols, eb)
+        pg_result(index, || {
+            sift_r3_href_rows(index, snap, px, refs, n, rb, want_cols)
         });
     }
 }

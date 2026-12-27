@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
                     seen += 1;
                     if cur % stride == 0 {
                         unsafe { sift_cbatch_row(ba, r, &mut row) };
-                        host_try(|eb| unsafe { sift_rs_rowfile_put(f, &row, 0, 0, eb) })?;
+                        unsafe { sift_rs_rowfile_put(f, &row, 0, 0) }?;
                         taken += 1;
                     }
                 }
@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
         })();
         unsafe { sift_cbatch_row_free(&mut row) };
         let bytes = unsafe { sift_rs_rowfile_bytes(f) };
-        let cl = host_try(|eb| unsafe { sift_rs_rowfile_close(f, eb) });
+        let cl = unsafe { sift_rs_rowfile_close(f) };
         step?;
         cl?;
         *out_pr = (bytes as f64) / (taken.max(1) as f64);
@@ -213,7 +213,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_colb_spill_batch(
+pub(crate) unsafe fn sift_rs_colb_spill_batch(
     g: *const ColRangesC,
     scx: *mut HostMemCtx,
     plan: *mut c_void,
@@ -221,60 +221,55 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_batch(
     files: *mut *mut c_void,
     rows_cnt: *mut u64,
     batch: *const SiftColBatchC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let gr = unsafe { &*g };
-        let ng = gr.n.max(0) as usize;
-        let nr = unsafe { (*batch).nrows };
-        if !plan.is_null() {
-            let mut rng = vec![0u16; nr as usize];
-            let mut start = vec![0u32; ng + 1];
-            for r in 0..nr {
-                let i = range_of_row(gr, batch, r);
-                rng[r as usize] = i as u16;
-                start[i + 1] += 1;
-            }
-            for i in 0..ng {
-                start[i + 1] += start[i];
-            }
-            let mut fill = start[..ng].to_vec();
-            let mut refs = vec![SiftColRowRefC { b: batch, row: 0 }; nr as usize];
-            for r in 0..nr {
-                let bkt = rng[r as usize] as usize;
-                refs[fill[bkt] as usize] = SiftColRowRefC { b: batch, row: r };
-                fill[bkt] += 1;
-            }
-            for i in 0..ng {
-                let cnt = start[i + 1] - start[i];
-                if cnt == 0 {
-                    continue;
-                }
-                let mut sp = unsafe { *chunks.add(i) };
-                if sp.is_null() {
-                    unsafe { sift_rs_chunkspool_create(scx, plan, &mut sp) }?;
-                    unsafe { *chunks.add(i) = sp };
-                }
-                unsafe {
-                    sift_rs_chunkspool_add_rows(sp, refs.as_ptr().add(start[i] as usize), cnt)
-                }?;
-                unsafe { *rows_cnt.add(i) += u64::from(cnt) };
-            }
-            return Ok(());
+) -> Result<(), SiftError> {
+    let gr = unsafe { &*g };
+    let ng = gr.n.max(0) as usize;
+    let nr = unsafe { (*batch).nrows };
+    if !plan.is_null() {
+        let mut rng = vec![0u16; nr as usize];
+        let mut start = vec![0u32; ng + 1];
+        for r in 0..nr {
+            let i = range_of_row(gr, batch, r);
+            rng[r as usize] = i as u16;
+            start[i + 1] += 1;
         }
-        let mut row: SiftColRowC = unsafe { MaybeUninit::zeroed().assume_init() };
-        let res = (|| -> Result<(), SiftError> {
-            for r in 0..nr {
-                unsafe { sift_cbatch_row(batch, r, &mut row) };
-                let i = range_of_val(gr, unsafe { &*row.val.add(gr.leaf as usize) });
-                host_try(|eb| unsafe { sift_rs_rowfile_put(*files.add(i), &row, 0, 0, eb) })?;
-                unsafe { *rows_cnt.add(i) += 1 };
+        for i in 0..ng {
+            start[i + 1] += start[i];
+        }
+        let mut fill = start[..ng].to_vec();
+        let mut refs = vec![SiftColRowRefC { b: batch, row: 0 }; nr as usize];
+        for r in 0..nr {
+            let bkt = rng[r as usize] as usize;
+            refs[fill[bkt] as usize] = SiftColRowRefC { b: batch, row: r };
+            fill[bkt] += 1;
+        }
+        for i in 0..ng {
+            let cnt = start[i + 1] - start[i];
+            if cnt == 0 {
+                continue;
             }
-            Ok(())
-        })();
-        unsafe { sift_cbatch_row_free(&mut row) };
-        res
-    })
+            let mut sp = unsafe { *chunks.add(i) };
+            if sp.is_null() {
+                unsafe { sift_rs_chunkspool_create(scx, plan, &mut sp) }?;
+                unsafe { *chunks.add(i) = sp };
+            }
+            unsafe { sift_rs_chunkspool_add_rows(sp, refs.as_ptr().add(start[i] as usize), cnt) }?;
+            unsafe { *rows_cnt.add(i) += u64::from(cnt) };
+        }
+        return Ok(());
+    }
+    let mut row: SiftColRowC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let res = (|| -> Result<(), SiftError> {
+        for r in 0..nr {
+            unsafe { sift_cbatch_row(batch, r, &mut row) };
+            let i = range_of_val(gr, unsafe { &*row.val.add(gr.leaf as usize) });
+            unsafe { sift_rs_rowfile_put(*files.add(i), &row, 0, 0) }?;
+            unsafe { *rows_cnt.add(i) += 1 };
+        }
+        Ok(())
+    })();
+    unsafe { sift_cbatch_row_free(&mut row) };
+    res
 }
 
 /// Rust implementation of `colb_spill_finish` core spool drain loop.
@@ -377,7 +372,7 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
                             host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
                         }
                     }
-                    host_try(|eb| unsafe { sift_rs_rowfile_close(f, eb) })?;
+                    unsafe { sift_rs_rowfile_close(f) }?;
                 }
             }
             host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
@@ -443,102 +438,96 @@ pub unsafe fn sift_rs_colb_old_check_segs(
     nbufs_out: *mut c_int,
     rows_out: *mut u64,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut nin: usize = 0;
-        let mut nbufs: usize = 0;
-        let mut rows: u64 = 0;
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                unsafe { *in_out.add(nin) = *e };
-                nin += 1;
-                rows += e.ndocs;
-            } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
-                let (mut r, mut p) = (0u64, 0u64);
-                host_try(|eb| unsafe {
-                    sift_rs_cwbuf_summary(view, e as *const _ as *const _, &mut r, &mut p, eb)
-                })?;
-                if r > 0 {
-                    unsafe { *bufs_out.add(nbufs) = *e };
-                    nbufs += 1;
-                    rows += r;
+) -> Result<(), SiftError> {
+    let mut nin: usize = 0;
+    let mut nbufs: usize = 0;
+    let mut rows: u64 = 0;
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        if e.kind == SIFT_SEG_IMMUTABLE {
+            unsafe { *in_out.add(nin) = *e };
+            nin += 1;
+            rows += e.ndocs;
+        } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
+            let (mut r, mut p) = (0u64, 0u64);
+            host_try(|eb| unsafe {
+                sift_rs_cwbuf_summary(view, e as *const _ as *const _, &mut r, &mut p, eb)
+            })?;
+            if r > 0 {
+                unsafe { *bufs_out.add(nbufs) = *e };
+                nbufs += 1;
+                rows += r;
+            }
+        }
+    }
+    unsafe {
+        *nin_out = nin as c_int;
+        *nbufs_out = nbufs as c_int;
+        *rows_out = rows;
+    }
+    let mut why: *const c_char = ptr::null();
+    if nin + nbufs == 0 {
+        why = c"the index holds no rows".as_ptr();
+    }
+    for i in 0..nin {
+        if !why.is_null() {
+            break;
+        }
+        let e = unsafe { &*in_out.add(i) };
+        if (e.flags & SIFT_SEG_SCOPE) != 0 {
+            why = c"the index has scope segments".as_ptr();
+            break;
+        }
+        let seg = unsafe { cseg_open_impl(view, e, seg_cx) }?;
+        let mut exact = false;
+        let r = (|| -> Result<(), SiftError> {
+            if !unsafe { same_leaves_cb((*seg).schema, sc, view) } {
+                why = c"the index has other column leaves".as_ptr();
+            } else {
+                exact = unsafe { cseg_kinds_exact_impl(seg) }?;
+                if !exact {
+                    why = c"a segment does not keep the kinds of its values".as_ptr();
                 }
             }
-        }
-        unsafe {
-            *nin_out = nin as c_int;
-            *nbufs_out = nbufs as c_int;
-            *rows_out = rows;
-        }
-        let mut why: *const c_char = ptr::null();
-        if nin + nbufs == 0 {
-            why = c"the index holds no rows".as_ptr();
-        }
-        for i in 0..nin {
-            if !why.is_null() {
+            Ok(())
+        })();
+        let cl = unsafe { cseg_close_impl(seg) };
+        r?;
+        cl?;
+        unsafe { host_mcxt_reset(seg_cx) }?;
+    }
+    if why.is_null() && track {
+        for i in 0..nbufs {
+            let e = unsafe { bufs_out.add(i) };
+            let mut ins = 0u64;
+            unsafe { sift_rs_cwbuf_inserted_since(view, e.cast(), sc, next_xid, &mut ins) }?;
+            if ins > 0 {
+                why = c"a write buffer record does not say who inserted it".as_ptr();
                 break;
             }
-            let e = unsafe { &*in_out.add(i) };
-            if (e.flags & SIFT_SEG_SCOPE) != 0 {
-                why = c"the index has scope segments".as_ptr();
-                break;
-            }
-            let seg = unsafe { cseg_open_impl(view, e, seg_cx) }?;
-            let mut exact = false;
-            let r = (|| -> Result<(), SiftError> {
-                if !unsafe { same_leaves_cb((*seg).schema, sc, view) } {
-                    why = c"the index has other column leaves".as_ptr();
-                } else {
-                    exact = unsafe { cseg_kinds_exact_impl(seg) }?;
-                    if !exact {
-                        why = c"a segment does not keep the kinds of its values".as_ptr();
-                    }
-                }
-                Ok(())
-            })();
-            let cl = unsafe { cseg_close_impl(seg) };
-            r?;
-            cl?;
-            unsafe { host_mcxt_reset(seg_cx) }?;
         }
-        if why.is_null() && track {
-            for i in 0..nbufs {
-                let e = unsafe { bufs_out.add(i) };
-                let ins = host_out(0u64, |output, err| unsafe {
-                    sift_rs_cwbuf_inserted_since(view, e.cast(), sc, next_xid, output, err)
-                })?;
-                if ins > 0 {
-                    why = c"a write buffer record does not say who inserted it".as_ptr();
-                    break;
-                }
-            }
+    }
+    if why.is_null() && track && nin > 0 && !unsafe { xstamp_ok_cb(in_out, nin as c_int) } {
+        why = c"a segment does not say who inserted its rows".as_ptr();
+    }
+    for i in 0..nin {
+        if !why.is_null() {
+            break;
         }
-        if why.is_null() && track && nin > 0 && !unsafe { xstamp_ok_cb(in_out, nin as c_int) } {
-            why = c"a segment does not say who inserted its rows".as_ptr();
+        let e = unsafe { &*in_out.add(i) };
+        let seg = unsafe { cseg_open_impl(view, e, seg_cx) }?;
+        let mut st = false;
+        let mut loose = false;
+        let r = unsafe { sift_rs_colk_streams(&mut st, &seg, 1, cut, ncut, seg_cx, &mut loose) };
+        let cl = unsafe { cseg_close_impl(seg) };
+        r?;
+        cl?;
+        unsafe { host_mcxt_reset(seg_cx) }?;
+        if loose || (key_cut && !st) {
+            why = c"the segments are cut by another key".as_ptr();
         }
-        for i in 0..nin {
-            if !why.is_null() {
-                break;
-            }
-            let e = unsafe { &*in_out.add(i) };
-            let seg = unsafe { cseg_open_impl(view, e, seg_cx) }?;
-            let mut st = false;
-            let mut loose = false;
-            let r = host_try(|eb| unsafe {
-                sift_rs_colk_streams(&mut st, &seg, 1, cut, ncut, seg_cx, &mut loose, eb)
-            });
-            let cl = unsafe { cseg_close_impl(seg) };
-            r?;
-            cl?;
-            unsafe { host_mcxt_reset(seg_cx) }?;
-            if loose || (key_cut && !st) {
-                why = c"the segments are cut by another key".as_ptr();
-            }
-        }
-        unsafe { *why_out = why };
-        Ok(())
-    })
+    }
+    unsafe { *why_out = why };
+    Ok(())
 }
 
 /// Formats the `colb_choose` NOTICE detail string in pure Rust into `mcxt`.

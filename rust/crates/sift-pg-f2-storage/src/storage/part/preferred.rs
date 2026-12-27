@@ -11,7 +11,6 @@ use crate::f2::storage::abi::base::{
     sift_f2d_rel_locator, sift_f2d_top_xact_mcxt,
 };
 use crate::f2::storage::common::{err_from_buf, oom_err};
-use crate::ffi_guard;
 
 struct PreferredState {
     ptr: *mut CExtent,
@@ -57,50 +56,47 @@ pub unsafe fn sift_part_preferred_of(rel: *mut c_void) -> bool {
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_prefer_extents`.
+/// Caller upholds the pointer contract of `sift_part_prefer_extents`.
 pub unsafe fn sift_rs_part_prefer_extents(
     rel: *mut c_void,
     ext: *const CExtent,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let need_reg = PREFERRED.with(|cell| !cell.borrow().registered);
-        if need_reg {
-            // SAFETY: registers transaction/subxact end callbacks under SIFT_HOST_TRY.
-            unsafe { sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb) }?;
-            PREFERRED.with(|cell| cell.borrow_mut().registered = true);
-        }
-        let count = n.max(0) as usize;
-        // SAFETY: allocates in TopTransactionContext so PG frees at xact end.
-        let top_cx = unsafe { sift_f2d_top_xact_mcxt() };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let copy = unsafe {
-            pg_alloc(
-                top_cx,
-                count.max(1) * core::mem::size_of::<CExtent>(),
-                false,
-            )
-        }
-        .cast::<CExtent>();
-        if copy.is_null() {
-            return Err(oom_err());
-        }
-        if count > 0 && !ext.is_null() {
-            // SAFETY: copies `count` extents.
-            unsafe { ptr::copy_nonoverlapping(ext, copy, count) };
-        }
-        let mut loc = CRelFileLocator::default();
-        // SAFETY: reads `rel->rd_locator`.
-        unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-        PREFERRED.with(|cell| {
-            let mut st = cell.borrow_mut();
-            st.ptr = copy;
-            st.n = n;
-            st.locator = loc;
-        });
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let need_reg = PREFERRED.with(|cell| !cell.borrow().registered);
+    if need_reg {
+        // SAFETY: registers transaction/subxact end callbacks under SIFT_HOST_TRY.
+        unsafe { sift_f2d_register_preferred_cbs(preferred_clear_cb, preferred_clear_cb) }?;
+        PREFERRED.with(|cell| cell.borrow_mut().registered = true);
+    }
+    let count = n.max(0) as usize;
+    // SAFETY: allocates in TopTransactionContext so PG frees at xact end.
+    let top_cx = unsafe { sift_f2d_top_xact_mcxt() };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let copy = unsafe {
+        pg_alloc(
+            top_cx,
+            count.max(1) * core::mem::size_of::<CExtent>(),
+            false,
+        )
+    }
+    .cast::<CExtent>();
+    if copy.is_null() {
+        return Err(oom_err());
+    }
+    if count > 0 && !ext.is_null() {
+        // SAFETY: copies `count` extents.
+        unsafe { ptr::copy_nonoverlapping(ext, copy, count) };
+    }
+    let mut loc = CRelFileLocator::default();
+    // SAFETY: reads `rel->rd_locator`.
+    unsafe { sift_f2d_rel_locator(rel, &mut loc) };
+    PREFERRED.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.ptr = copy;
+        st.n = n;
+        st.locator = loc;
+    });
+    Ok(())
 }
 
 /// # Safety
@@ -121,31 +117,29 @@ pub unsafe fn sift_part_discard_preferred(locator: *const CRelFileLocator) {
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_release_preferred`.
-pub unsafe fn sift_rs_part_release_preferred(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let held = PREFERRED.with(|cell| {
-            let mut st = cell.borrow_mut();
-            if rel_matches(rel, &st) {
-                let p = st.ptr;
-                let n = st.n;
-                st.ptr = ptr::null_mut();
-                st.n = 0;
-                Some((p, n))
-            } else {
-                None
-            }
-        });
-        if let Some((ptr_ext, n)) = held {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: SIFT_HOST_TRY-guarded `sift_fsm_release`.
-            let st = unsafe { sift_f2d_fsm_release_try(rel, ptr_ext, n, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+/// Caller upholds the pointer contract of `sift_part_release_preferred`.
+pub unsafe fn sift_rs_part_release_preferred(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+    let held = PREFERRED.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if rel_matches(rel, &st) {
+            let p = st.ptr;
+            let n = st.n;
+            st.ptr = ptr::null_mut();
+            st.n = 0;
+            Some((p, n))
+        } else {
+            None
         }
-        Ok(())
-    })
+    });
+    if let Some((ptr_ext, n)) = held {
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: SIFT_HOST_TRY-guarded `sift_fsm_release`.
+        let st = unsafe { sift_f2d_fsm_release_try(rel, ptr_ext, n, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+    }
+    Ok(())
 }
 
 /// # Safety

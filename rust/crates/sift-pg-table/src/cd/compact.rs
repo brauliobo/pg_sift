@@ -8,7 +8,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::common::err_from_buf;
-use sift_pg_base::c_host::sift_host_check_interrupts;
 
 use crate::common::SIFT_H_ABORTED;
 #[allow(unused_imports)]
@@ -353,10 +352,7 @@ fn stream_records_impl(
     let mut seq = 0u32;
 
     for i in 0..src.npages {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         let mut recs: *mut u8 = ptr::null_mut();
         let mut offs: *mut u32 = ptr::null_mut();
         let mut n: u32 = 0;
@@ -416,10 +412,7 @@ fn stream_records_impl(
     let mut attnums = [0i16; 64];
 
     for i in (0..src.npages).rev() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         let mut recs: *mut u8 = ptr::null_mut();
         let mut offs: *mut u32 = ptr::null_mut();
         let mut n: u32 = 0;
@@ -615,10 +608,7 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
     let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
 
     for i in 0..src.npages {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         let mut recs: *mut u8 = ptr::null_mut();
         let mut offs: *mut u32 = ptr::null_mut();
         let mut n: u32 = 0;

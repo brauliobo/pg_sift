@@ -14,7 +14,6 @@ use crate::common::pg_alloc_in;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_pg_base::c_host::sift_host_check_interrupts;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -458,10 +457,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
         let mut blk = anchor.delta_head_blkno;
 
         while filled > start && why.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            sift_pg_base::pg::check_interrupts()?;
             if blk == INVALID_BLOCK_NUMBER {
                 why = ERR_SHORT.as_ptr();
                 break;

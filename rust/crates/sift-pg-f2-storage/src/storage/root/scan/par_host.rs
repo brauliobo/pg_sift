@@ -556,16 +556,15 @@ impl ParPlanAcc {
             unsafe extern "C" fn push_head(ctx: *mut c_void, h: u32) {
                 unsafe { (*ctx.cast::<Vec<u32>>()).push(h) };
             }
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_r3_l0_slab_units(
                     rel,
                     e.part_id,
                     r.l0_head,
                     push_head,
                     (&raw mut heads).cast(),
-                    eb,
                 )
-            })?;
+            }?;
             for h in heads {
                 r.l0_head = h;
                 unsafe { self.add(&r)? };
@@ -688,7 +687,7 @@ pub(super) unsafe fn par_plan_build_rs(
             }
             let mut ns: c_int = 0;
             let mut staged: *mut u64 = ptr::null_mut();
-            host_try(|eb| sift_r3_stage_dead(irel, snap, &mut ns, &mut staged, eb))?;
+            sift_r3_stage_dead(irel, snap, &mut ns, &mut staged)?;
             let mut units: Vec<CollectedUnit> = Vec::new();
             let mut shared_si = ptr::null_mut();
             let wr = host_try(|eb| {

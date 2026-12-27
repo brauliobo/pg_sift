@@ -289,8 +289,8 @@ fn framed_case_failures(
 /// Rust test harness for `sift_test_f2_framed_chunks`.
 ///
 /// # Safety
-/// Output pointers and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_test_f2_framed_chunks(
+/// Output pointers must be valid.
+pub unsafe fn sift_rs_test_f2_framed_chunks(
     is_str: bool,
     n_in: c_int,
     seed: c_int,
@@ -298,113 +298,110 @@ pub unsafe extern "C" fn sift_rs_test_f2_framed_chunks(
     abytes_out: *mut u32,
     bbytes_out: *mut u32,
     failures_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
-            return Err(SiftError::InvalidParam {
-                msg: format!("rows must be 1 to {SIFT_GRANULE_ROWS}"),
-            });
-        }
-        let n = n_in as usize;
-        let mut rs = seed as u64;
-        let family = seed % 4;
-        let mut failures = 0;
-        let mut is_framed = 0;
-        let mut abytes = 0u32;
-        let mut bbytes = 0u32;
-        for nulls in 0..2 {
-            let mut tids = Vec::with_capacity(n);
-            let mut fv = vec![0.0f64; n];
-            let mut strs = vec![String::new(); n];
-            let mut sv = vec![ptr::null::<c_char>(); n];
-            let mut sl = vec![0u32; n];
-            let mut nl = vec![false; n];
-            for r in 0..n {
-                tids.push((((r / 100) as u64) << 16) | ((r % 100 + 1) as u64));
-                nl[r] = nulls != 0 && r % 7 == 3;
-                if nl[r] {
-                    continue;
-                }
-                if is_str {
-                    let tail = if family % 2 == 0 {
-                        "a-longer-tail-of-text"
-                    } else {
-                        "t"
-                    };
-                    strs[r] = format!("row-{}-{r}-{tail}", splitmix_next47(&mut rs));
-                    sv[r] = strs[r].as_ptr().cast();
-                    sl[r] = strs[r].len() as u32;
+) -> Result<(), SiftError> {
+    if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
+        return Err(SiftError::InvalidParam {
+            msg: format!("rows must be 1 to {SIFT_GRANULE_ROWS}"),
+        });
+    }
+    let n = n_in as usize;
+    let mut rs = seed as u64;
+    let family = seed % 4;
+    let mut failures = 0;
+    let mut is_framed = 0;
+    let mut abytes = 0u32;
+    let mut bbytes = 0u32;
+    for nulls in 0..2 {
+        let mut tids = Vec::with_capacity(n);
+        let mut fv = vec![0.0f64; n];
+        let mut strs = vec![String::new(); n];
+        let mut sv = vec![ptr::null::<c_char>(); n];
+        let mut sl = vec![0u32; n];
+        let mut nl = vec![false; n];
+        for r in 0..n {
+            tids.push((((r / 100) as u64) << 16) | ((r % 100 + 1) as u64));
+            nl[r] = nulls != 0 && r % 7 == 3;
+            if nl[r] {
+                continue;
+            }
+            if is_str {
+                let tail = if family % 2 == 0 {
+                    "a-longer-tail-of-text"
                 } else {
-                    let x = (splitmix_next47(&mut rs) % 1_000_000_007) as f64;
-                    fv[r] = match family {
-                        0 => x / 1e9 + (r as f64).sin() * 1e-3,
-                        1 => x / 7.0,
-                        2 => (r as f64).sin() * 1e6,
-                        _ => 1.0 + x * 1e-12,
-                    };
-                }
-            }
-            // SAFETY: zero-init `CColIn`.
-            let mut col: CColIn = unsafe { MaybeUninit::zeroed().assume_init() };
-            col.kind = if is_str {
-                SIFT_CELL_STR as i32
+                    "t"
+                };
+                strs[r] = format!("row-{}-{r}-{tail}", splitmix_next47(&mut rs));
+                sv[r] = strs[r].as_ptr().cast();
+                sl[r] = strs[r].len() as u32;
             } else {
-                SIFT_CELL_F8 as i32
-            };
-            col.f = fv.as_ptr();
-            col.s = sv.as_ptr();
-            col.slen = sl.as_ptr();
-            col.isnull = nl.as_ptr();
-            let plain = encode_and_open(
-                &col,
-                &tids,
-                SIFT_TIER_COLD_L2,
-                false,
-                i32::from(SIFT_CC_ALG_ZSTD),
-            )?;
-            let framed = encode_and_open(
-                &col,
-                &tids,
-                SIFT_TIER_COLD_L2,
-                true,
-                i32::from(SIFT_CC_ALG_ZSTD),
-            )?;
-            abytes = plain.bytes;
-            bbytes = framed.bytes;
-            failures += framed_case_failures(is_str, n, &fv, &strs, &nl, &plain.view)?;
-            failures += framed_case_failures(is_str, n, &fv, &strs, &nl, &framed.view)?;
-            // SAFETY: `chunks[1]` sits immediately after `CGranuleHeader` (flexible array member).
-            let (f_enc, p_enc) = unsafe {
-                let f_ref = *framed.view.hdr.add(1).cast::<CChunkRef>().add(1);
-                let p_ref = *plain.view.hdr.add(1).cast::<CChunkRef>().add(1);
-                (f_ref.enc, p_ref.enc)
-            };
-            let _ = (&plain.raw, &framed.raw);
-            if (f_enc & SIFT_ENC_FRAMED) != 0 {
-                is_framed += 1;
-            }
-            let raw_enc = u16::from(if is_str {
-                SIFT_CENC_STR_BLOCK
-            } else {
-                SIFT_CENC_FLOAT_BSS
-            });
-            if (f_enc & (SIFT_ENC_FRAMED | SIFT_ENC_MASK)) == raw_enc {
-                failures += 1;
-            }
-            if (p_enc & SIFT_ENC_FRAMED) != 0 {
-                failures += 1;
+                let x = (splitmix_next47(&mut rs) % 1_000_000_007) as f64;
+                fv[r] = match family {
+                    0 => x / 1e9 + (r as f64).sin() * 1e-3,
+                    1 => x / 7.0,
+                    2 => (r as f64).sin() * 1e6,
+                    _ => 1.0 + x * 1e-12,
+                };
             }
         }
-        // SAFETY: output pointers are valid.
-        unsafe {
-            *is_framed_out = is_framed;
-            *abytes_out = abytes;
-            *bbytes_out = bbytes;
-            *failures_out = failures;
+        // SAFETY: zero-init `CColIn`.
+        let mut col: CColIn = unsafe { MaybeUninit::zeroed().assume_init() };
+        col.kind = if is_str {
+            SIFT_CELL_STR as i32
+        } else {
+            SIFT_CELL_F8 as i32
+        };
+        col.f = fv.as_ptr();
+        col.s = sv.as_ptr();
+        col.slen = sl.as_ptr();
+        col.isnull = nl.as_ptr();
+        let plain = encode_and_open(
+            &col,
+            &tids,
+            SIFT_TIER_COLD_L2,
+            false,
+            i32::from(SIFT_CC_ALG_ZSTD),
+        )?;
+        let framed = encode_and_open(
+            &col,
+            &tids,
+            SIFT_TIER_COLD_L2,
+            true,
+            i32::from(SIFT_CC_ALG_ZSTD),
+        )?;
+        abytes = plain.bytes;
+        bbytes = framed.bytes;
+        failures += framed_case_failures(is_str, n, &fv, &strs, &nl, &plain.view)?;
+        failures += framed_case_failures(is_str, n, &fv, &strs, &nl, &framed.view)?;
+        // SAFETY: `chunks[1]` sits immediately after `CGranuleHeader` (flexible array member).
+        let (f_enc, p_enc) = unsafe {
+            let f_ref = *framed.view.hdr.add(1).cast::<CChunkRef>().add(1);
+            let p_ref = *plain.view.hdr.add(1).cast::<CChunkRef>().add(1);
+            (f_ref.enc, p_ref.enc)
+        };
+        let _ = (&plain.raw, &framed.raw);
+        if (f_enc & SIFT_ENC_FRAMED) != 0 {
+            is_framed += 1;
         }
-        Ok(())
-    })
+        let raw_enc = u16::from(if is_str {
+            SIFT_CENC_STR_BLOCK
+        } else {
+            SIFT_CENC_FLOAT_BSS
+        });
+        if (f_enc & (SIFT_ENC_FRAMED | SIFT_ENC_MASK)) == raw_enc {
+            failures += 1;
+        }
+        if (p_enc & SIFT_ENC_FRAMED) != 0 {
+            failures += 1;
+        }
+    }
+    // SAFETY: output pointers are valid.
+    unsafe {
+        *is_framed_out = is_framed;
+        *abytes_out = abytes;
+        *bbytes_out = bbytes;
+        *failures_out = failures;
+    }
+    Ok(())
 }
 
 fn point_case_failures(

@@ -5,7 +5,6 @@ use crate::common::host_out;
 use core::ffi::c_int;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -468,200 +467,195 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_verify`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid.
+/// `seg`, `out` must be valid.
 pub unsafe fn sift_rs_cseg_verify(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid and properly aligned per caller contract.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.schema` is valid and non-null per caller contract.
-        let ncols = unsafe { (*s.schema).ncols as usize };
-        let mut haskt = [false; SIFT_COL_MAX_COLS];
-        for (c, slot) in haskt.iter_mut().enumerate().take(ncols) {
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` is valid and properly aligned per caller contract.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.schema` is valid and non-null per caller contract.
+    let ncols = unsafe { (*s.schema).ncols as usize };
+    let mut haskt = [false; SIFT_COL_MAX_COLS];
+    for (c, slot) in haskt.iter_mut().enumerate().take(ncols) {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ktab`.
+        let dim: *const crate::pagg::types::SiftCHistDimC =
+            host_out(ptr::null(), |output, err| unsafe {
+                sift_rs_cseg_ktab(seg, c as c_int, output, err)
+            })?;
+        *slot = !dim.is_null();
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
+    let cur = unsafe { sift_r3_mcxt_current() };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_ktab_begin`.
+    let kt = unsafe { sift_ktab_begin(s.schema, haskt.as_ptr(), cur) };
+
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_live_verify`.
+    unsafe { sift_rs_cseg_live_verify(seg) }?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_verify_mirror`.
+    unsafe { sift_rs_cseg_verify_mirror(seg) }?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `verify_vers`.
+    unsafe { verify_vers(seg)? };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `verify_dicts`.
+    unsafe { verify_dicts(seg)? };
+
+    let mut crows: Vec<Vec<u32>> = vec![Vec::new(); ncols];
+    for (c, row_vec) in crows.iter_mut().enumerate() {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_counted`.
+        let counted = host_out(false, |output, err| unsafe {
+            sift_rs_cseg_dict_counted(seg, c as c_int, output, err)
+        })?;
+        if counted {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
+            let d = unsafe { cseg_dict_impl(seg, c as c_int)? };
+            // SAFETY: `d` is valid and non-null per caller contract.
+            *row_vec = vec![0u32; (unsafe { (*d).n } as usize).max(1)];
+        }
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_verify_points`.
+    unsafe { sift_rs_cseg_verify_points(seg) }?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_verify_lst`.
+    unsafe { sift_rs_cseg_verify_lst(seg) }?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_net_verify`.
+    unsafe { sift_rs_cseg_net_verify(seg) }?;
+
+    let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
+    let mut listed = vec![0u64; ncols];
+    for u in 0..s.nsb {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `verify_unit`.
+        unsafe { verify_unit(seg, u, &mut keys, &mut listed, kt, &mut crows)? };
+        crate::pg::error::check_interrupts()?;
+    }
+    for (c, &lc) in listed.iter().enumerate() {
+        let mut ndense = 0u32;
+        let mut pcnt = 0u32;
+        crate::guard::host_try(|eb| {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_ndense`.
+            unsafe { sift_rs_cseg_point_ndense(seg, c as c_int, &mut ndense, eb) }
+        })?;
+        crate::guard::host_try(|eb| {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_count`.
+            unsafe { sift_rs_cseg_point_count(seg, c as c_int, &mut pcnt, eb) }
+        })?;
+        if lc + u64::from(ndense) != u64::from(pcnt) {
+            return Err(seg_corrupt(format!(
+                "The point directory of leaf {c} lists {pcnt} rows, its units hold {lc} values."
+            )));
+        }
+    }
+    for (c, &has) in haskt.iter().enumerate().take(ncols) {
+        if has {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ktab`.
             let dim: *const crate::pagg::types::SiftCHistDimC =
                 host_out(ptr::null(), |output, err| unsafe {
                     sift_rs_cseg_ktab(seg, c as c_int, output, err)
                 })?;
-            *slot = !dim.is_null();
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-        let cur = unsafe { sift_r3_mcxt_current() };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_ktab_begin`.
-        let kt = unsafe { sift_ktab_begin(s.schema, haskt.as_ptr(), cur) };
-
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_live_verify`.
-        unsafe { sift_rs_cseg_live_verify(seg) }?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_verify_mirror`.
-        unsafe { sift_rs_cseg_verify_mirror(seg) }?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `verify_vers`.
-        unsafe { verify_vers(seg)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `verify_dicts`.
-        unsafe { verify_dicts(seg)? };
-
-        let mut crows: Vec<Vec<u32>> = vec![Vec::new(); ncols];
-        for (c, row_vec) in crows.iter_mut().enumerate() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_counted`.
-            let counted = host_out(false, |output, err| unsafe {
-                sift_rs_cseg_dict_counted(seg, c as c_int, output, err)
-            })?;
-            if counted {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
-                let d = unsafe { cseg_dict_impl(seg, c as c_int)? };
-                // SAFETY: `d` is valid and non-null per caller contract.
-                *row_vec = vec![0u32; (unsafe { (*d).n } as usize).max(1)];
-            }
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_verify_points`.
-        unsafe { sift_rs_cseg_verify_points(seg) }?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_verify_lst`.
-        unsafe { sift_rs_cseg_verify_lst(seg) }?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_net_verify`.
-        unsafe { sift_rs_cseg_net_verify(seg) }?;
-
-        let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
-        let mut listed = vec![0u64; ncols];
-        for u in 0..s.nsb {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `verify_unit`.
-            unsafe { verify_unit(seg, u, &mut keys, &mut listed, kt, &mut crows)? };
-            crate::pg::error::check_interrupts()?;
-        }
-        for (c, &lc) in listed.iter().enumerate() {
-            let mut ndense = 0u32;
-            let mut pcnt = 0u32;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_ndense`.
-                unsafe { sift_rs_cseg_point_ndense(seg, c as c_int, &mut ndense, eb) }
-            })?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_count`.
-                unsafe { sift_rs_cseg_point_count(seg, c as c_int, &mut pcnt, eb) }
-            })?;
-            if lc + u64::from(ndense) != u64::from(pcnt) {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_ktab_check`.
+            if !unsafe { sift_ktab_check(kt, dim.cast()) } {
                 return Err(seg_corrupt(format!(
-                    "The point directory of leaf {c} lists {pcnt} rows, its units hold {lc} values."
+                    "The key table of leaf {c} differs from the units."
                 )));
             }
         }
-        for (c, &has) in haskt.iter().enumerate().take(ncols) {
-            if has {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ktab`.
-                let dim: *const crate::pagg::types::SiftCHistDimC =
-                    host_out(ptr::null(), |output, err| unsafe {
-                        sift_rs_cseg_ktab(seg, c as c_int, output, err)
-                    })?;
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_ktab_check`.
-                if !unsafe { sift_ktab_check(kt, dim.cast()) } {
-                    return Err(seg_corrupt(format!(
-                        "The key table of leaf {c} differs from the units."
-                    )));
+    }
+    for (c, row_vec) in crows.iter().enumerate() {
+        if !row_vec.is_empty() {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_count_check`.
+            unsafe { sift_rs_cseg_dict_count_check(seg, c as c_int, row_vec.as_ptr()) }?;
+        }
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_verify_super`.
+    unsafe { sift_rs_cseg_verify_super(seg) }?;
+    for c in 0..ncols {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_set_kinds`.
+        let want = host_out(0u32, |output, err| unsafe {
+            sift_rs_cseg_set_kinds(seg, c as c_int, output, err)
+        })?;
+        if want != 0 {
+            let mut have = 0u32;
+            for u in 0..s.nsb {
+                let mut len = 0u32;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_set_impl`.
+                let blob = unsafe { cseg_set_impl(seg, c as c_int, u, &mut len)? };
+                if !blob.is_null() && len > 0 {
+                    // SAFETY: `blob` is valid and within bounds per caller contract.
+                    let k = unsafe { *blob };
+                    have |= if k == SIFT_CSET_EXACT_K {
+                        SETS_EXACT
+                    } else if k == SIFT_CSET_BLOOM {
+                        SETS_BLOOM
+                    } else {
+                        SETS_PRES
+                    };
                 }
             }
-        }
-        for (c, row_vec) in crows.iter().enumerate() {
-            if !row_vec.is_empty() {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_dict_count_check`.
-                unsafe { sift_rs_cseg_dict_count_check(seg, c as c_int, row_vec.as_ptr()) }?;
+            if have != want {
+                return Err(seg_corrupt(format!(
+                    "The record of the small-set summaries of leaf {c} lists kinds {want}, its units hold {have}."
+                )));
             }
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_verify_super`.
-        crate::guard::host_try(|eb| unsafe { sift_rs_cseg_verify_super(seg, eb) })?;
-        for c in 0..ncols {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_set_kinds`.
-            let want = host_out(0u32, |output, err| unsafe {
-                sift_rs_cseg_set_kinds(seg, c as c_int, output, err)
-            })?;
-            if want != 0 {
-                let mut have = 0u32;
-                for u in 0..s.nsb {
-                    let mut len = 0u32;
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_set_impl`.
-                    let blob = unsafe { cseg_set_impl(seg, c as c_int, u, &mut len)? };
-                    if !blob.is_null() && len > 0 {
-                        // SAFETY: `blob` is valid and within bounds per caller contract.
-                        let k = unsafe { *blob };
-                        have |= if k == SIFT_CSET_EXACT_K {
-                            SETS_EXACT
-                        } else if k == SIFT_CSET_BLOOM {
-                            SETS_BLOOM
-                        } else {
-                            SETS_PRES
-                        };
-                    }
-                }
-                if have != want {
-                    return Err(seg_corrupt(format!(
-                        "The record of the small-set summaries of leaf {c} lists kinds {want}, its units hold {have}."
-                    )));
+    }
+    for c in 0..ncols {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_run_kinds_impl`.
+        let want = unsafe { cseg_run_kinds_impl(seg, c as c_int)? };
+        if want != 0 {
+            let mut have = 0u32;
+            for u in 0..s.nsb {
+                // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
+                let mut r: SiftCRunC = unsafe { core::mem::zeroed() };
+                let mut at = 0u64;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_run_impl`.
+                if unsafe { cseg_run_impl(seg, c as c_int, u, &mut r, &mut at)? } {
+                    have |= if r.kind == SIFT_CRUN_ORD {
+                        RUNS_ORD
+                    } else {
+                        RUNS_IDENT
+                    };
                 }
             }
-        }
-        for c in 0..ncols {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_run_kinds_impl`.
-            let want = unsafe { cseg_run_kinds_impl(seg, c as c_int)? };
-            if want != 0 {
-                let mut have = 0u32;
-                for u in 0..s.nsb {
-                    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-                    let mut r: SiftCRunC = unsafe { core::mem::zeroed() };
-                    let mut at = 0u64;
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_run_impl`.
-                    if unsafe { cseg_run_impl(seg, c as c_int, u, &mut r, &mut at)? } {
-                        have |= if r.kind == SIFT_CRUN_ORD {
-                            RUNS_ORD
-                        } else {
-                            RUNS_IDENT
-                        };
-                    }
-                }
-                if have != want {
-                    return Err(seg_corrupt(format!(
-                        "The record of the sorted runs of leaf {c} lists kinds {want}, its units hold {have}."
-                    )));
-                }
+            if have != want {
+                return Err(seg_corrupt(format!(
+                    "The record of the sorted runs of leaf {c} lists kinds {want}, its units hold {have}."
+                )));
             }
         }
-        for c in 0..ncols {
-            let mut want = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_hll_kinds`.
-            unsafe { sift_rs_cseg_hll_kinds(seg, c as c_int, &mut want) }?;
-            if want != 0 {
-                let mut have = 0u32;
-                for u in 0..s.nsb {
-                    let mut len = 0u32;
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_hll`.
-                    let blob: *const u8 = host_out(ptr::null(), |output, err| unsafe {
-                        sift_rs_cseg_hll(seg, c as c_int, u, &mut len, output, err)
-                    })?;
-                    if !blob.is_null() {
-                        // SAFETY: `blob` is valid and within bounds per caller contract.
-                        have |= u32::from(unsafe { *blob });
-                    }
-                }
-                if have != want {
-                    return Err(seg_corrupt(format!(
-                        "The record of the sketches of leaf {c} lists forms {want}, its units hold {have}."
-                    )));
+    }
+    for c in 0..ncols {
+        let mut want = 0u32;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_hll_kinds`.
+        unsafe { sift_rs_cseg_hll_kinds(seg, c as c_int, &mut want) }?;
+        if want != 0 {
+            let mut have = 0u32;
+            for u in 0..s.nsb {
+                let mut len = 0u32;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_hll`.
+                let blob: *const u8 = host_out(ptr::null(), |output, err| unsafe {
+                    sift_rs_cseg_hll(seg, c as c_int, u, &mut len, output, err)
+                })?;
+                if !blob.is_null() {
+                    // SAFETY: `blob` is valid and within bounds per caller contract.
+                    have |= u32::from(unsafe { *blob });
                 }
             }
+            if have != want {
+                return Err(seg_corrupt(format!(
+                    "The record of the sketches of leaf {c} lists forms {want}, its units hold {have}."
+                )));
+            }
         }
-        // SAFETY: `s.hdr` is valid and non-null per caller contract.
-        let mut live = unsafe { (*s.hdr).ndocs };
-        if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_live_ndead`.
-            let ndead = unsafe { sift_r3_live_ndead(seg) }?;
-            live -= ndead;
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
-        unsafe { cseg_close_impl(seg)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = live };
-        Ok(())
-    })
+    }
+    // SAFETY: `s.hdr` is valid and non-null per caller contract.
+    let mut live = unsafe { (*s.hdr).ndocs };
+    if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_live_ndead`.
+        let ndead = unsafe { sift_r3_live_ndead(seg) }?;
+        live -= ndead;
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_close_impl`.
+    unsafe { cseg_close_impl(seg)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = live };
+    Ok(())
 }

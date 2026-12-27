@@ -5,6 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_oid;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::common::{rs_out, rs_void};
 
@@ -184,8 +185,8 @@ pub unsafe extern "C" fn sift_tbl_blob_read(
 ) -> usize {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, 0usize, |out, eb| {
-            crate::f2::blob::sift_rs_tbl_blob_read(rel, ref_bytes, ref_len, dst_cx, out, eb)
+        pg_result_out(rel, 0usize, |out| {
+            crate::f2::blob::sift_rs_tbl_blob_read(rel, ref_bytes, ref_len, dst_cx, out)
         })
     }
 }
@@ -320,8 +321,8 @@ pub unsafe extern "C" fn sift_tbl_f2_schema_identities(
 ) -> *const c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null(), |out, eb| {
-            crate::f2::ddl::sift_rs_tbl_f2_schema_identities(schema, len, n, out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null(), |out| {
+            crate::f2::ddl::sift_rs_tbl_f2_schema_identities(schema, len, n, out)
         })
     }
 }

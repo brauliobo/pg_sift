@@ -8,6 +8,8 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -17,7 +19,7 @@ use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create,
     sift_f2d_mcxt_delete, sift_f2d_mcxt_switch, sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_rs_call_out};
 use crate::f2::storage::compact::xform::sift_rs_xform_parse_root;
 use crate::f2::storage::compact::xform_root_cache::{
     CSiftManifestScopeRef, CSiftTransformRoot, CSiftTransformRootView, sift_rs_rcache_bytes,
@@ -262,9 +264,7 @@ unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {
         if !RCACHE_REGISTERED.with(Cell::get) {
             return u64::MAX;
         }
-        pg_rs_call_out(ptr::null_mut(), u64::MAX, |t, eb| {
-            sift_rs_rcache_oldest(t, eb)
-        })
+        pg_result_out(ptr::null_mut(), u64::MAX, |t| sift_rs_rcache_oldest(t))
     }
 }
 
@@ -275,9 +275,7 @@ unsafe extern "C" fn rcache_evict_one_cb(_ctx: *mut c_void) -> bool {
         if !RCACHE_REGISTERED.with(Cell::get) {
             return false;
         }
-        pg_rs_call_out(ptr::null_mut(), false, |e, eb| {
-            sift_rs_rcache_evict_one(e, eb)
-        })
+        pg_result_out(ptr::null_mut(), false, |e| sift_rs_rcache_evict_one(e))
     }
 }
 
@@ -288,7 +286,7 @@ unsafe extern "C" fn rcache_bytes_cb(_ctx: *mut c_void) -> usize {
         if !RCACHE_REGISTERED.with(Cell::get) {
             return 0;
         }
-        pg_rs_call_out(ptr::null_mut(), 0usize, |b, eb| sift_rs_rcache_bytes(b, eb))
+        pg_result_out(ptr::null_mut(), 0usize, |b| sift_rs_rcache_bytes(b))
     }
 }
 
@@ -424,10 +422,9 @@ pub(crate) unsafe fn rcache_lookup_try(
     }
     let mut pin_id = 0u64;
     let mut hit = false;
-    let mut eb = SiftErrBuf::default();
     let tick = sift_cache_tick();
     // SAFETY: fast path cache lookup.
-    let st = unsafe {
+    unsafe {
         sift_rs_rcache_lookup_fast(
             &loc,
             dir_gen,
@@ -439,12 +436,8 @@ pub(crate) unsafe fn rcache_lookup_try(
             next_out,
             &mut pin_id,
             &mut hit,
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    }?;
     if hit {
         *found_ref_out = true;
         attach_pin_hit(out, pin_id);
@@ -545,7 +538,7 @@ pub(crate) unsafe fn rcache_install_try(
     let tick = sift_cache_tick();
     let (mut pin_id, mut rc, mut ver) = (0u64, 0, 0u16);
     // SAFETY: installs entry into Rust root cache.
-    crate::guard::host_try(|eb| unsafe {
+    unsafe {
         sift_rs_rcache_install(
             &loc,
             scope_dir_gen,
@@ -562,9 +555,8 @@ pub(crate) unsafe fn rcache_install_try(
             &mut pin_id,
             &mut rc,
             &mut ver,
-            eb,
         )
-    })?;
+    }?;
     if rc == 1 {
         return Ok(false);
     }
@@ -635,9 +627,7 @@ pub unsafe fn sift_transform_root_pin_release(cache_pin: *mut c_void) {
             return;
         }
         let tick = sift_cache_tick();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_rcache_pin_release(id, tick, eb)
-        });
+        pg_result(ptr::null_mut(), || sift_rs_rcache_pin_release(id, tick));
     }
 }
 
@@ -652,7 +642,7 @@ pub unsafe fn sift_transform_root_cache_repoint(
     unsafe {
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
-        pg_rs_call(rel, |eb| sift_rs_rcache_repoint(&loc, old_ref, new_ref, eb));
+        pg_result(rel, || sift_rs_rcache_repoint(&loc, old_ref, new_ref));
     }
 }
 

@@ -162,15 +162,12 @@ pub(super) unsafe fn sift_f2s3_cluster_pin_zones_try(
             let zptr = crate::f2::storage::part::pin_scan::pin_zones(index, pin.cast(), col)?;
             let mut exc = core::ptr::null();
             let mut nexc: c_int = 0;
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
-                    index,
-                    pin.cast(),
-                    &mut nexc,
-                    &mut exc,
-                    eb,
-                )
-            })?;
+            crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
+                index,
+                pin.cast(),
+                &mut nexc,
+                &mut exc,
+            )?;
             *zones_out = zptr.cast();
             *exc_out = exc;
             *nexc_out = nexc;

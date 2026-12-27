@@ -3,8 +3,6 @@
 use core::ffi::c_int;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::del_ops::{
@@ -125,63 +123,60 @@ pub unsafe fn sift_r3_pd_apply(
     page: *mut u8,
     rec: *const CXlPdAppend,
     enc: *const CPendDelRec,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let rec = unsafe { &*rec };
-        // `SiftPageGetData(page)` is `page + 24` (`SizeOfPageHeaderData == 24`).
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pd = unsafe { &mut *page.add(24).cast::<CPendDelPageData>() };
-        let hdr_sz = core::mem::size_of::<CPendDelPageData>() as u32;
-        if rec.is_new != 0 {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_del_page_init_pend(page, rec.gen_id, rec.part_id) };
-            pd.magic = SIFT_PEND_DEL_MAGIC;
-            pd.flags = rec.add_flags;
-            pd.next_or_prev_blk = rec.prev_blk;
-            pd.min_xid = 0;
-            pd.max_xid = 0;
-        }
-        let used = if rec.is_new != 0 {
-            hdr_sz
-        } else {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_del_page_get_used(page) }
-        };
-        let rec_sz = core::mem::size_of::<CPendDelRec>() as u32;
-        let have = ((used - hdr_sz) / rec_sz) as usize;
-        if have + (rec.held as usize) > SIFT_PEND_DEL_CAP {
-            return Err(corrupt_err(format!(
-                "pend_del append {} overflows page (have {have})",
-                rec.held
-            )));
-        }
-        if rec.held > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let dst = unsafe {
-                page.add(24 + hdr_sz as usize)
-                    .cast::<CPendDelRec>()
-                    .add(have)
-            };
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(enc, dst, rec.held as usize) };
-        }
-        pd.nrecs = pd.nrecs.wrapping_add(rec.take);
-        pd.flags |= rec.add_flags;
-        if fxid_is_valid(rec.min_xid)
-            && (!fxid_is_valid(pd.min_xid) || fxid_precedes(rec.min_xid, pd.min_xid))
-        {
-            pd.min_xid = rec.min_xid;
-        }
-        if fxid_is_valid(rec.max_xid)
-            && (!fxid_is_valid(pd.max_xid) || fxid_follows(rec.max_xid, pd.max_xid))
-        {
-            pd.max_xid = rec.max_xid;
-        }
-        let new_used = hdr_sz + ((have + rec.held as usize) as u32) * rec_sz;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let rec = unsafe { &*rec };
+    // `SiftPageGetData(page)` is `page + 24` (`SizeOfPageHeaderData == 24`).
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let pd = unsafe { &mut *page.add(24).cast::<CPendDelPageData>() };
+    let hdr_sz = core::mem::size_of::<CPendDelPageData>() as u32;
+    if rec.is_new != 0 {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_del_page_set_used_seal(page, new_used) };
-        Ok(())
-    })
+        unsafe { sift_r3_del_page_init_pend(page, rec.gen_id, rec.part_id) };
+        pd.magic = SIFT_PEND_DEL_MAGIC;
+        pd.flags = rec.add_flags;
+        pd.next_or_prev_blk = rec.prev_blk;
+        pd.min_xid = 0;
+        pd.max_xid = 0;
+    }
+    let used = if rec.is_new != 0 {
+        hdr_sz
+    } else {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_del_page_get_used(page) }
+    };
+    let rec_sz = core::mem::size_of::<CPendDelRec>() as u32;
+    let have = ((used - hdr_sz) / rec_sz) as usize;
+    if have + (rec.held as usize) > SIFT_PEND_DEL_CAP {
+        return Err(corrupt_err(format!(
+            "pend_del append {} overflows page (have {have})",
+            rec.held
+        )));
+    }
+    if rec.held > 0 {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let dst = unsafe {
+            page.add(24 + hdr_sz as usize)
+                .cast::<CPendDelRec>()
+                .add(have)
+        };
+        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
+        unsafe { ptr::copy_nonoverlapping(enc, dst, rec.held as usize) };
+    }
+    pd.nrecs = pd.nrecs.wrapping_add(rec.take);
+    pd.flags |= rec.add_flags;
+    if fxid_is_valid(rec.min_xid)
+        && (!fxid_is_valid(pd.min_xid) || fxid_precedes(rec.min_xid, pd.min_xid))
+    {
+        pd.min_xid = rec.min_xid;
+    }
+    if fxid_is_valid(rec.max_xid)
+        && (!fxid_is_valid(pd.max_xid) || fxid_follows(rec.max_xid, pd.max_xid))
+    {
+        pd.max_xid = rec.max_xid;
+    }
+    let new_used = hdr_sz + ((have + rec.held as usize) as u32) * rec_sz;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_del_page_set_used_seal(page, new_used) };
+    Ok(())
 }

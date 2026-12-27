@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -321,8 +322,8 @@ pub unsafe fn sift_hybrid_encode_col_dcodes(
 ) -> *mut u32 {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |dc, eb| {
-            sift_rs_hyb_encode_col_dcodes(d, sl, nv, dc, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |dc| {
+            sift_rs_hyb_encode_col_dcodes(d, sl, nv, dc)
         })
     }
 }
@@ -417,7 +418,7 @@ pub unsafe fn sift_hybrid_remap_pass_granule(
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let h = &*hx;
-        pg_rs_call_out(h.rel, false, |remapped, eb| {
+        pg_result_out(h.rel, false, |remapped| {
             sift_rs_hyb_remap_pass_full(
                 hx.cast(),
                 h.in_parts.add(p as usize),
@@ -430,7 +431,6 @@ pub unsafe fn sift_hybrid_remap_pass_granule(
                 rec_out,
                 res,
                 remapped,
-                eb,
             )
         })
     }

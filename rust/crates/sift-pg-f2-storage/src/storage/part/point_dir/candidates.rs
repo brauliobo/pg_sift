@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::frame::pg_result_out;
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_point_dir_open`.
@@ -221,8 +222,8 @@ pub unsafe extern "C" fn sift_point_dir_cands(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_rs_point_dir_cands(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out, eb)
+        pg_result_out(p_0, false, |out| {
+            sift_rs_point_dir_cands(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
@@ -237,201 +238,196 @@ pub unsafe fn sift_rs_point_dir_cands(
     cx: *mut HostMemCtx,
     pc: *mut CPointCands,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `found_out` is writable.
-        unsafe { *found_out = false };
-        // SAFETY: `pd` is valid.
-        let pdr = unsafe { &*pd };
-        let pslice = if npreds <= 0 || preds.is_null() {
-            &[]
-        } else {
-            // SAFETY: `preds` holds `npreds` entries.
-            unsafe { slice::from_raw_parts(preds, npreds as usize) }
-        };
-        let mut best_col: Option<&CPointCol> = None;
-        let mut best_preds = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
-        let mut best_lookups = 0usize;
-        // SAFETY: `schema` points to a valid `SiftColSchema`.
-        let sch = unsafe { &*schema.cast::<CSiftColSchema>() };
-        for c in &pdr.cols[..usize::from(pdr.hdr.ncols)] {
-            let mut cur = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
-            // SAFETY: checks schema + predicates.
-            let n = unsafe { key_preds(sch, c, pslice, &mut cur) };
-            if n > 0 && (best_col.is_none() || n < best_lookups) {
-                best_col = Some(c);
-                best_lookups = n;
-                best_preds = cur;
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `found_out` is writable.
+    unsafe { *found_out = false };
+    // SAFETY: `pd` is valid.
+    let pdr = unsafe { &*pd };
+    let pslice = if npreds <= 0 || preds.is_null() {
+        &[]
+    } else {
+        // SAFETY: `preds` holds `npreds` entries.
+        unsafe { slice::from_raw_parts(preds, npreds as usize) }
+    };
+    let mut best_col: Option<&CPointCol> = None;
+    let mut best_preds = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
+    let mut best_lookups = 0usize;
+    // SAFETY: `schema` points to a valid `SiftColSchema`.
+    let sch = unsafe { &*schema.cast::<CSiftColSchema>() };
+    for c in &pdr.cols[..usize::from(pdr.hdr.ncols)] {
+        let mut cur = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
+        // SAFETY: checks schema + predicates.
+        let n = unsafe { key_preds(sch, c, pslice, &mut cur) };
+        if n > 0 && (best_col.is_none() || n < best_lookups) {
+            best_col = Some(c);
+            best_lookups = n;
+            best_preds = cur;
         }
-        let Some(col) = best_col else {
-            return Ok(());
-        };
-        let scols = sch.cols;
-        // SAFETY: `col.leaves[0] < sch.ncols`.
-        let is_str = unsafe { (*scols.add(usize::from(col.leaves[0]))).store } == SIFT_COLS_STR;
-        // SAFETY: `best_preds[0]` points into `preds`.
-        let p0 = unsafe { &*best_preds[0] };
-        // SAFETY: C-ABI pointers and verified offsets.
-        let pred_idx = unsafe { best_preds[0].offset_from(preds) } as c_int;
-        let mut vals_vec: Vec<CColValue> = Vec::with_capacity(p0.nvals.max(0) as usize);
-        for &v in unsafe { sift_pg_base::guard::opt_slice(p0.vals, p0.nvals.max(0) as usize) } {
-            if !v.is_null() {
-                vals_vec.push(v);
-            }
+    }
+    let Some(col) = best_col else {
+        return Ok(());
+    };
+    let scols = sch.cols;
+    // SAFETY: `col.leaves[0] < sch.ncols`.
+    let is_str = unsafe { (*scols.add(usize::from(col.leaves[0]))).store } == SIFT_COLS_STR;
+    // SAFETY: `best_preds[0]` points into `preds`.
+    let p0 = unsafe { &*best_preds[0] };
+    // SAFETY: C-ABI pointers and verified offsets.
+    let pred_idx = unsafe { best_preds[0].offset_from(preds) } as c_int;
+    let mut vals_vec: Vec<CColValue> = Vec::with_capacity(p0.nvals.max(0) as usize);
+    for &v in unsafe { sift_pg_base::guard::opt_slice(p0.vals, p0.nvals.max(0) as usize) } {
+        if !v.is_null() {
+            vals_vec.push(v);
         }
-        vals_vec.sort_by(|a, b| cmp_col_val(a, b, is_str));
+    }
+    vals_vec.sort_by(|a, b| cmp_col_val(a, b, is_str));
 
-        let mut buckets: Vec<u32> = Vec::with_capacity(best_lookups);
-        let mut digit = [0usize; SIFT_POINT_MAX_COMP];
-        let nleaves = usize::from(col.nleaves);
-        for _ in 0..best_lookups {
-            let mut h = 0u64;
-            let mut ok = true;
-            for i in 0..nleaves {
-                // SAFETY: `best_preds[i]` is valid and `digit[i] < nvals`.
-                let pr = unsafe { &*best_preds[i] };
-                if pr.nvals <= 0 {
-                    ok = false;
-                    break;
-                }
-                // SAFETY: `digit[i] < pr.nvals`.
-                let v = unsafe { *pr.vals.add(digit[i]) };
-                if v.is_null() {
-                    ok = false;
-                    break;
-                }
-                // SAFETY: `col.leaves[i] < sch.ncols`.
-                let store = unsafe { (*scols.add(usize::from(col.leaves[i]))).store };
-                let x = if store == SIFT_COLS_INT {
-                    point_hash_i64(v.i64_val())
+    let mut buckets: Vec<u32> = Vec::with_capacity(best_lookups);
+    let mut digit = [0usize; SIFT_POINT_MAX_COMP];
+    let nleaves = usize::from(col.nleaves);
+    for _ in 0..best_lookups {
+        let mut h = 0u64;
+        let mut ok = true;
+        for i in 0..nleaves {
+            // SAFETY: `best_preds[i]` is valid and `digit[i] < nvals`.
+            let pr = unsafe { &*best_preds[i] };
+            if pr.nvals <= 0 {
+                ok = false;
+                break;
+            }
+            // SAFETY: `digit[i] < pr.nvals`.
+            let v = unsafe { *pr.vals.add(digit[i]) };
+            if v.is_null() {
+                ok = false;
+                break;
+            }
+            // SAFETY: `col.leaves[i] < sch.ncols`.
+            let store = unsafe { (*scols.add(usize::from(col.leaves[i]))).store };
+            let x = if store == SIFT_COLS_INT {
+                point_hash_i64(v.i64_val())
+            } else {
+                let bytes = if v.len == 0 || v.v_bits == 0 {
+                    &[]
                 } else {
-                    let bytes = if v.len == 0 || v.v_bits == 0 {
-                        &[]
-                    } else {
-                        // SAFETY: `v.v_bits` is `*const u8` of `v.len` bytes.
-                        unsafe {
-                            slice::from_raw_parts(v.v_bits as usize as *const u8, v.len as usize)
-                        }
-                    };
-                    point_hash_bytes(bytes)
+                    // SAFETY: `v.v_bits` is `*const u8` of `v.len` bytes.
+                    unsafe { slice::from_raw_parts(v.v_bits as usize as *const u8, v.len as usize) }
                 };
-                h = if i == 0 { x } else { point_hash_combine(h, x) };
-            }
-            if ok {
-                buckets.push(point_bucket(h, col.log2_buckets));
-            }
-            for i in (0..nleaves).rev() {
-                // SAFETY: `best_preds[i]` is valid.
-                let lim = unsafe { (*best_preds[i]).nvals }.max(1) as usize;
-                digit[i] += 1;
-                if digit[i] < lim {
-                    break;
-                }
-                digit[i] = 0;
-            }
+                point_hash_bytes(bytes)
+            };
+            h = if i == 0 { x } else { point_hash_combine(h, x) };
         }
-        buckets.sort_unstable();
-        buckets.dedup();
+        if ok {
+            buckets.push(point_bucket(h, col.log2_buckets));
+        }
+        for i in (0..nleaves).rev() {
+            // SAFETY: `best_preds[i]` is valid.
+            let lim = unsafe { (*best_preds[i]).nvals }.max(1) as usize;
+            digit[i] += 1;
+            if digit[i] < lim {
+                break;
+            }
+            digit[i] = 0;
+        }
+    }
+    buckets.sort_unstable();
+    buckets.dedup();
 
-        let max_refs = PG_MAX_ALLOC_SIZE / 4;
-        let mut refs_vec: Vec<u32> = Vec::new();
-        for b in buckets {
-            let mut range = [0u32; 2];
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: reads 2-u32 bucket range under SIFT_HOST_TRY.
-            let st = unsafe {
+    let max_refs = PG_MAX_ALLOC_SIZE / 4;
+    let mut refs_vec: Vec<u32> = Vec::new();
+    for b in buckets {
+        let mut range = [0u32; 2];
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: reads 2-u32 bucket range under SIFT_HOST_TRY.
+        let st = unsafe {
+            sift_f2d_part_read_sec_bytes_try(
+                rel,
+                part,
+                &pdr.sec,
+                u64::from(col.off_buckets) + u64::from(b) * 4,
+                8,
+                range.as_mut_ptr().cast::<c_void>(),
+                &mut eb,
+            )
+        };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        if range[0] > range[1] || range[1] > col.nentries {
+            return Err(corrupt_err(
+                "sift: a point directory bucket is past its entries",
+            ));
+        }
+        let cnt = (range[1] - range[0]) as usize;
+        if refs_vec.len() + cnt > max_refs {
+            return Err(corrupt_err(
+                "sift: the buckets of a point directory name more rows than a lookup holds",
+            ));
+        }
+        if cnt > 0 {
+            let old_len = refs_vec.len();
+            refs_vec.resize(old_len + cnt, 0);
+            let mut reb = SiftErrBuf::zeroed();
+            // SAFETY: reads `cnt` u32 refs under SIFT_HOST_TRY.
+            let rst = unsafe {
                 sift_f2d_part_read_sec_bytes_try(
                     rel,
                     part,
                     &pdr.sec,
-                    u64::from(col.off_buckets) + u64::from(b) * 4,
-                    8,
-                    range.as_mut_ptr().cast::<c_void>(),
-                    &mut eb,
+                    u64::from(col.off_entries) + u64::from(range[0]) * 4,
+                    (cnt as u64) * 4,
+                    refs_vec[old_len..].as_mut_ptr().cast::<c_void>(),
+                    &mut reb,
                 )
             };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            if range[0] > range[1] || range[1] > col.nentries {
-                return Err(corrupt_err(
-                    "sift: a point directory bucket is past its entries",
-                ));
-            }
-            let cnt = (range[1] - range[0]) as usize;
-            if refs_vec.len() + cnt > max_refs {
-                return Err(corrupt_err(
-                    "sift: the buckets of a point directory name more rows than a lookup holds",
-                ));
-            }
-            if cnt > 0 {
-                let old_len = refs_vec.len();
-                refs_vec.resize(old_len + cnt, 0);
-                let mut reb = SiftErrBuf::zeroed();
-                // SAFETY: reads `cnt` u32 refs under SIFT_HOST_TRY.
-                let rst = unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        &pdr.sec,
-                        u64::from(col.off_entries) + u64::from(range[0]) * 4,
-                        (cnt as u64) * 4,
-                        refs_vec[old_len..].as_mut_ptr().cast::<c_void>(),
-                        &mut reb,
-                    )
-                };
-                if rst != SiftStatus::Ok {
-                    return Err(err_from_buf(rst, &reb));
-                }
+            if rst != SiftStatus::Ok {
+                return Err(err_from_buf(rst, &reb));
             }
         }
-        refs_vec.sort_unstable();
-        refs_vec.dedup();
+    }
+    refs_vec.sort_unstable();
+    refs_vec.dedup();
 
-        // SAFETY: allocates `pc->vals` in `cx`.
-        let vals_buf = unsafe {
-            pg_alloc(
-                cx,
-                vals_vec.len().max(1) * core::mem::size_of::<CColValue>(),
-                false,
-            )
-        }
-        .cast::<CColValue>();
-        if vals_buf.is_null() {
+    // SAFETY: allocates `pc->vals` in `cx`.
+    let vals_buf = unsafe {
+        pg_alloc(
+            cx,
+            vals_vec.len().max(1) * core::mem::size_of::<CColValue>(),
+            false,
+        )
+    }
+    .cast::<CColValue>();
+    if vals_buf.is_null() {
+        return Err(oom_err());
+    }
+    unsafe { sift_pg_base::guard::write_slice(vals_buf, vals_vec.as_ref()) };
+    let ref_buf = if refs_vec.is_empty() {
+        ptr::null_mut()
+    } else {
+        // SAFETY: allocates `pc->ref` in `cx`.
+        let buf = unsafe { pg_alloc(cx, refs_vec.len() * 4, false) }.cast::<u32>();
+        if buf.is_null() {
             return Err(oom_err());
         }
-        unsafe { sift_pg_base::guard::write_slice(vals_buf, vals_vec.as_ref()) };
-        let ref_buf = if refs_vec.is_empty() {
-            ptr::null_mut()
-        } else {
-            // SAFETY: allocates `pc->ref` in `cx`.
-            let buf = unsafe { pg_alloc(cx, refs_vec.len() * 4, false) }.cast::<u32>();
-            if buf.is_null() {
-                return Err(oom_err());
-            }
-            // SAFETY: copies deduplicated refs.
-            unsafe { sift_pg_base::guard::write_slice(buf, refs_vec.as_ref()) };
-            buf
+        // SAFETY: copies deduplicated refs.
+        unsafe { sift_pg_base::guard::write_slice(buf, refs_vec.as_ref()) };
+        buf
+    };
+    // SAFETY: populates `pc` and `*found_out`.
+    unsafe {
+        *pc = CPointCands {
+            n: refs_vec.len() as u32,
+            _pad0: 0,
+            rref: ref_buf,
+            pred: best_preds[0],
+            vals: vals_buf,
+            nvals: vals_vec.len() as c_int,
+            pred_idx,
+            is_str,
+            _pad1: [0; 7],
         };
-        // SAFETY: populates `pc` and `*found_out`.
-        unsafe {
-            *pc = CPointCands {
-                n: refs_vec.len() as u32,
-                _pad0: 0,
-                rref: ref_buf,
-                pred: best_preds[0],
-                vals: vals_buf,
-                nvals: vals_vec.len() as c_int,
-                pred_idx,
-                is_str,
-                _pad1: [0; 7],
-            };
-            *found_out = true;
-        }
-        Ok(())
-    })
+        *found_out = true;
+    }
+    Ok(())
 }
 
 fn first_at(refs: &[u32], g: u32) -> usize {
@@ -500,8 +496,8 @@ pub unsafe fn sift_point_cands_verify(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
-            sift_rs_point_cands_verify(p_0, p_1, p_2, p_3, out, eb)
+        pg_result_out(core::ptr::null_mut(), 0, |out| {
+            sift_rs_point_cands_verify(p_0, p_1, p_2, p_3, out)
         })
     }
 }
@@ -512,72 +508,69 @@ pub unsafe fn sift_rs_point_cands_verify(
     rows: *mut u16,
     n: c_int,
     kept_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pc` is readable.
-        let pcr = unsafe { &*pc };
-        let n_us = n.max(0) as usize;
-        let mut vals = [0i64; SIFT_POINT_ROWS_MAX];
-        let mut isnull = [false; SIFT_POINT_ROWS_MAX];
-        let mut cells = [CStrCell::default(); SIFT_POINT_ROWS_MAX];
-        // SAFETY: `pcr.pred` is valid.
-        let col = unsafe { (*pcr.pred).col };
-        let mut eb = SiftErrBuf::zeroed();
-        let st = if pcr.is_str {
-            // SAFETY: decodes point strings under SIFT_HOST_TRY.
-            unsafe {
-                sift_f2d_granule_point_strs_try(
-                    v,
-                    col,
-                    rows,
-                    n_us as u16,
-                    cells.as_mut_ptr().cast::<c_void>(),
-                    &mut eb,
-                )
-            }
-        } else {
-            // SAFETY: decodes point ints under SIFT_HOST_TRY.
-            unsafe {
-                sift_f2d_granule_point_ints_try(
-                    v,
-                    col,
-                    rows,
-                    n_us as u16,
-                    vals.as_mut_ptr(),
-                    isnull.as_mut_ptr(),
-                    &mut eb,
-                )
-            }
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pc` is readable.
+    let pcr = unsafe { &*pc };
+    let n_us = n.max(0) as usize;
+    let mut vals = [0i64; SIFT_POINT_ROWS_MAX];
+    let mut isnull = [false; SIFT_POINT_ROWS_MAX];
+    let mut cells = [CStrCell::default(); SIFT_POINT_ROWS_MAX];
+    // SAFETY: `pcr.pred` is valid.
+    let col = unsafe { (*pcr.pred).col };
+    let mut eb = SiftErrBuf::zeroed();
+    let st = if pcr.is_str {
+        // SAFETY: decodes point strings under SIFT_HOST_TRY.
+        unsafe {
+            sift_f2d_granule_point_strs_try(
+                v,
+                col,
+                rows,
+                n_us as u16,
+                cells.as_mut_ptr().cast::<c_void>(),
+                &mut eb,
+            )
         }
-        let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
-            &[]
-        } else {
-            // SAFETY: `pcr.vals` holds `pcr.nvals` sorted entries.
-            unsafe { slice::from_raw_parts(pcr.vals, pcr.nvals as usize) }
-        };
-        let mut kept = 0usize;
-        for j in 0..n_us {
-            let val = if pcr.is_str {
-                CColValue::from_str_ptr(cells[j].p, cells[j].len, cells[j].isnull)
-            } else {
-                CColValue::from_i64(vals[j], isnull[j])
-            };
-            if !val.is_null()
-                && sorted_vals
-                    .binary_search_by(|a| cmp_col_val(a, &val, pcr.is_str))
-                    .is_ok()
-            {
-                // SAFETY: `kept <= j < n_us`.
-                unsafe { *rows.add(kept) = *rows.add(j) };
-                kept += 1;
-            }
+    } else {
+        // SAFETY: decodes point ints under SIFT_HOST_TRY.
+        unsafe {
+            sift_f2d_granule_point_ints_try(
+                v,
+                col,
+                rows,
+                n_us as u16,
+                vals.as_mut_ptr(),
+                isnull.as_mut_ptr(),
+                &mut eb,
+            )
         }
-        // SAFETY: `kept_out` is writable.
-        unsafe { *kept_out = kept as c_int };
-        Ok(())
-    })
+    };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
+        &[]
+    } else {
+        // SAFETY: `pcr.vals` holds `pcr.nvals` sorted entries.
+        unsafe { slice::from_raw_parts(pcr.vals, pcr.nvals as usize) }
+    };
+    let mut kept = 0usize;
+    for j in 0..n_us {
+        let val = if pcr.is_str {
+            CColValue::from_str_ptr(cells[j].p, cells[j].len, cells[j].isnull)
+        } else {
+            CColValue::from_i64(vals[j], isnull[j])
+        };
+        if !val.is_null()
+            && sorted_vals
+                .binary_search_by(|a| cmp_col_val(a, &val, pcr.is_str))
+                .is_ok()
+        {
+            // SAFETY: `kept <= j < n_us`.
+            unsafe { *rows.add(kept) = *rows.add(j) };
+            kept += 1;
+        }
+    }
+    // SAFETY: `kept_out` is writable.
+    unsafe { *kept_out = kept as c_int };
+    Ok(())
 }

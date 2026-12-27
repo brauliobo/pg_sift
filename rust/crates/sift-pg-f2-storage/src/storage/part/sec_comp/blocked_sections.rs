@@ -277,36 +277,33 @@ pub unsafe fn sift_rs_part_check_blocked_section(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_decoded_size`.
+/// Caller upholds the pointer contract of `sift_part_decoded_size`.
 pub unsafe fn sift_rs_part_decoded_size(
     rel: *mut c_void,
     part: *const c_void,
     sec: *const CSecDirEntry,
     len_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let sr = unsafe { &*sec };
+    if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+        // SAFETY: reads and validates blocked section header.
+        let bhdr = unsafe { read_validated_blocked_hdr(rel, part, sr)? };
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let sr = unsafe { &*sec };
-        if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-            // SAFETY: reads and validates blocked section header.
-            let bhdr = unsafe { read_validated_blocked_hdr(rel, part, sr)? };
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { *len_out = bhdr.raw_len };
-            return Ok(());
-        }
-        if (sr.flags & SIFT_SEC_FLAG_COMPRESSED) == 0 {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { *len_out = sr.len };
-            return Ok(());
-        }
-        // SAFETY: reads compression header bytes from section offset 0.
-        let chdr: SiftSecCompression = unsafe { read_sec_hdr(rel, part, sr, true, "compression")? };
-        check_comp_hdr(sr, &chdr)?;
+        unsafe { *len_out = bhdr.raw_len };
+        return Ok(());
+    }
+    if (sr.flags & SIFT_SEC_FLAG_COMPRESSED) == 0 {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *len_out = chdr.raw_len };
-        Ok(())
-    })
+        unsafe { *len_out = sr.len };
+        return Ok(());
+    }
+    // SAFETY: reads compression header bytes from section offset 0.
+    let chdr: SiftSecCompression = unsafe { read_sec_hdr(rel, part, sr, true, "compression")? };
+    check_comp_hdr(sr, &chdr)?;
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { *len_out = chdr.raw_len };
+    Ok(())
 }
 
 /// # Safety

@@ -252,21 +252,16 @@ pub(crate) unsafe fn quarantine_peek_inner(
     Ok(p)
 }
 
-/// FFI entrypoint for `sift_fsm_quarantine_peek`.
-///
 /// # Safety
-/// `rel` and `out` must be valid; `err` valid or null.
+/// `rel` and `out` must be valid.
 pub unsafe fn sift_rs_fsm_quarantine_peek(
     rel: *mut c_void,
     out: &mut CSiftFsmQuarantinePeek,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { quarantine_peek_inner(rel)? };
-        *out = p;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let p = unsafe { quarantine_peek_inner(rel)? };
+    *out = p;
+    Ok(())
 }
 
 fn to_fsm_peek(p: &CSiftFsmQuarantinePeek) -> QuarantinePeek {
@@ -299,23 +294,18 @@ pub(super) unsafe fn reclaim_blocker_inner(
     })
 }
 
-/// FFI entrypoint for `sift_fsm_reclaim_blocker`.
-///
 /// # Safety
-/// `rel`, `p`, `out_str` must be valid; `err` valid or null.
+/// `rel`, `p`, `out_str` must be valid.
 pub unsafe fn sift_rs_fsm_reclaim_blocker(
     rel: *mut c_void,
     p: *const CSiftFsmQuarantinePeek,
     out_str: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let s = unsafe { reclaim_blocker_inner(rel, &*p)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_str = s.as_ptr() };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let s = unsafe { reclaim_blocker_inner(rel, &*p)? };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_str = s.as_ptr() };
+    Ok(())
 }
 
 pub(super) unsafe fn tail_blocker_inner(rel: *mut c_void) -> Result<c_int, SiftError> {
@@ -329,8 +319,8 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut c_void) -> Result<c_int, SiftE
     let mut eff_hw = hw;
     if hw > nblocks {
         let st3 =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_fsm_effective_high_water(hrel, hw, nblocks, &mut eff_hw, &mut eb) };
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+unsafe { sift_rs_fsm_effective_high_water(hrel, hw, nblocks, &mut eff_hw, &mut eb) };
         if st3 != SiftStatus::Ok {
             return Err(err_from_buf(st3, &eb));
         }
@@ -346,74 +336,62 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut c_void) -> Result<c_int, SiftE
     }
     let mut end_slab = false;
     let mut tail = 0u64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_rs_fsm_tail_blocks_and_slab(hrel, hw, nblocks, &mut end_slab, &mut tail, eb) }
-    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { sift_rs_fsm_tail_blocks_and_slab(hrel, hw, nblocks, &mut end_slab, &mut tail) }?;
     Ok(c_int::from(
         eval_tail_blocker(nblocks, eff_hw, reusable, tail, end_slab) as u16,
     ))
 }
 
-/// FFI entrypoint for `sift_fsm_tail_blocker`.
-///
 /// # Safety
-/// `rel` and `out_blk` must be valid; `err` valid or null.
+/// `rel` and `out_blk` must be valid.
 pub unsafe fn sift_rs_fsm_tail_blocker(
     rel: *mut c_void,
     out_blk: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let b = unsafe { tail_blocker_inner(rel)? };
-        *out_blk = b;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let b = unsafe { tail_blocker_inner(rel)? };
+    *out_blk = b;
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_fsm_shrink_block`.
-///
 /// # Safety
-/// `rel` and `out_blk` must be valid; `err` valid or null.
+/// `rel` and `out_blk` must be valid.
 pub unsafe fn sift_rs_fsm_shrink_block(
     rel: *mut c_void,
     shrink_blocked: u16,
     out_blk: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let p = unsafe { quarantine_peek_inner(rel)? };
+    let nblocks = rel_nblocks(rel)?;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let standby_blocks = unsafe { sift_f2_pg_standby_blocks_tail() };
+    let recorded = match shrink_blocked {
+        1 => SiftShrinkBlock::Standby,
+        2 => SiftShrinkBlock::Lock,
+        3 => SiftShrinkBlock::Snapshot,
+        4 => SiftShrinkBlock::TailPinned,
+        5 => SiftShrinkBlock::MetaSlabPinned,
+        6 => SiftShrinkBlock::BelowThreshold,
+        _ => SiftShrinkBlock::Open,
+    };
+    let horizons = FsmHorizons {
+        standby_streams: standby_blocks,
+        standby_conflicts: standby_blocks,
+        ..FsmHorizons::default()
+    };
+    let mut res = eval_shrink_block(
+        nblocks,
+        &to_fsm_peek(&p),
+        &horizons,
+        recorded,
+        SiftShrinkBlock::Open,
+    ) as c_int;
+    if res == SHRINK_STILL_OPEN {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { quarantine_peek_inner(rel)? };
-        let nblocks = rel_nblocks(rel)?;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let standby_blocks = unsafe { sift_f2_pg_standby_blocks_tail() };
-        let recorded = match shrink_blocked {
-            1 => SiftShrinkBlock::Standby,
-            2 => SiftShrinkBlock::Lock,
-            3 => SiftShrinkBlock::Snapshot,
-            4 => SiftShrinkBlock::TailPinned,
-            5 => SiftShrinkBlock::MetaSlabPinned,
-            6 => SiftShrinkBlock::BelowThreshold,
-            _ => SiftShrinkBlock::Open,
-        };
-        let horizons = FsmHorizons {
-            standby_streams: standby_blocks,
-            standby_conflicts: standby_blocks,
-            ..FsmHorizons::default()
-        };
-        let mut res = eval_shrink_block(
-            nblocks,
-            &to_fsm_peek(&p),
-            &horizons,
-            recorded,
-            SiftShrinkBlock::Open,
-        ) as c_int;
-        if res == SHRINK_STILL_OPEN {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            res = unsafe { tail_blocker_inner(rel)? };
-        }
-        *out_blk = res;
-        Ok(())
-    })
+        res = unsafe { tail_blocker_inner(rel)? };
+    }
+    *out_blk = res;
+    Ok(())
 }

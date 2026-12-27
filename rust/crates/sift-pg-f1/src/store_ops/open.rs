@@ -2,98 +2,85 @@ use super::*;
 use crate::common::host_out;
 use crate::guard::host_try;
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_close(
-    base: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: closes delta reader, PG resources, relation, and deletes context.
-        unsafe { delta_close_try(base) }?;
-        // SAFETY: cleans up PG slots/estate/rels/cx via `SIFT_HOST_TRY`.
-        unsafe { f1_close_pg_try(base) }
-    })
+pub(crate) unsafe fn sift_rs_f1_close(base: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: closes delta reader, PG resources, relation, and deletes context.
+    unsafe { delta_close_try(base) }?;
+    // SAFETY: cleans up PG slots/estate/rels/cx via `SIFT_HOST_TRY`.
+    unsafe { f1_close_pg_try(base) }
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_open_reader(
     s: *mut c_void,
     range: *const SiftF1RangeC,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let sp = s as *const SiftF1SrcC;
-        // SAFETY: `sp` points to a valid `SiftF1Src`.
-        let (is_table, rd, rels, snap, cx, quals) = unsafe {
-            (
-                (*sp).r#in.is_table,
-                (*sp).rd,
-                (*sp).rels,
-                (*sp).snap,
-                (*sp).cx,
-                (*sp).quals as *const c_void,
-            )
-        };
-        let view = if range.is_null() {
-            ptr::null()
-        } else {
-            // SAFETY: `range` is non-null.
-            unsafe { (*range).view }
-        };
-        if is_table {
-            // SAFETY: opens table reader via `SIFT_HOST_TRY`.
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            host_try(|eb| unsafe {
-                rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view, out, eb)
-            })?;
-            return Ok(());
-        }
-        // SAFETY: zero-init bounds array.
-        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = unsafe { core::mem::zeroed() };
-        let mut nbound: c_int = 0;
-        if !quals.is_null() && range.is_null() {
-            // SAFETY: extracts bounds via `SIFT_HOST_TRY`.
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            nbound = unsafe { srcfold_bounds_try(quals, bounds.as_mut_ptr()) }?;
-        }
-        // SAFETY: zero-init `SiftKeyRangeC`.
-        let mut keys: SiftKeyRangeC = unsafe { core::mem::zeroed() };
-        let mut has_keys = false;
-        if nbound > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: builds key range via `SIFT_HOST_TRY`.
-                unsafe {
-                    open_reader_key_range_try(
-                        rels.rel,
-                        bounds.as_ptr(),
-                        nbound,
-                        s,
-                        &mut keys,
-                        &mut has_keys,
-                        eb,
-                    )
-                }
-            })?;
-        }
-        let keys_ptr = if has_keys {
-            &keys as *const SiftKeyRangeC
-        } else {
-            ptr::null()
-        };
-        // SAFETY: opens index reader.
-        let impl_ptr =
-            unsafe { f1_idx_open_keys_impl(rels.heap, rels.rel, snap, cx, view, keys_ptr)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = impl_ptr };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let sp = s as *const SiftF1SrcC;
+    // SAFETY: `sp` points to a valid `SiftF1Src`.
+    let (is_table, rd, rels, snap, cx, quals) = unsafe {
+        (
+            (*sp).r#in.is_table,
+            (*sp).rd,
+            (*sp).rels,
+            (*sp).snap,
+            (*sp).cx,
+            (*sp).quals as *const c_void,
+        )
+    };
+    let view = if range.is_null() {
+        ptr::null()
+    } else {
+        // SAFETY: `range` is non-null.
+        unsafe { (*range).view }
+    };
+    if is_table {
+        // SAFETY: opens table reader via `SIFT_HOST_TRY`.
+        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+        host_try(|eb| unsafe {
+            rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view, out, eb)
+        })?;
+        return Ok(());
+    }
+    // SAFETY: zero-init bounds array.
+    let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = unsafe { core::mem::zeroed() };
+    let mut nbound: c_int = 0;
+    if !quals.is_null() && range.is_null() {
+        // SAFETY: extracts bounds via `SIFT_HOST_TRY`.
+        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+        nbound = unsafe { srcfold_bounds_try(quals, bounds.as_mut_ptr()) }?;
+    }
+    // SAFETY: zero-init `SiftKeyRangeC`.
+    let mut keys: SiftKeyRangeC = unsafe { core::mem::zeroed() };
+    let mut has_keys = false;
+    if nbound > 0 {
+        crate::guard::host_try(|eb| {
+            // SAFETY: builds key range via `SIFT_HOST_TRY`.
+            unsafe {
+                open_reader_key_range_try(
+                    rels.rel,
+                    bounds.as_ptr(),
+                    nbound,
+                    s,
+                    &mut keys,
+                    &mut has_keys,
+                    eb,
+                )
+            }
+        })?;
+    }
+    let keys_ptr = if has_keys {
+        &keys as *const SiftKeyRangeC
+    } else {
+        ptr::null()
+    };
+    // SAFETY: opens index reader.
+    let impl_ptr = unsafe { f1_idx_open_keys_impl(rels.heap, rels.rel, snap, cx, view, keys_ptr)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = impl_ptr };
+    Ok(())
 }
 
 unsafe fn read_slot(sp: *mut SiftF1SrcC, l: &SiftSrcLeafC) -> c_int {

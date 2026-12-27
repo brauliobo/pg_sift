@@ -108,21 +108,18 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut c_void, scalar
                 let mut out_vals = vec![0.0f64; ps_vec.len().max(1)];
                 let mut exact: usize = 0;
                 let mut mode: c_int = 0;
-                host_try(|e| {
-                    sift_rs_approx_quantile(
-                        relid,
-                        col_cstr,
-                        ps_vec.as_ptr(),
-                        np,
-                        where_cstr,
-                        scalar,
-                        ps_datum,
-                        out_vals.as_mut_ptr(),
-                        &mut exact,
-                        &mut mode,
-                        e,
-                    )
-                })?;
+                sift_rs_approx_quantile(
+                    relid,
+                    col_cstr,
+                    ps_vec.as_ptr(),
+                    np,
+                    where_cstr,
+                    scalar,
+                    ps_datum,
+                    out_vals.as_mut_ptr(),
+                    &mut exact,
+                    &mut mode,
+                )?;
                 if mode == 0 {
                     let mut nr = SiftF2StorReq::default()
                         .with_i32s([10, 3])

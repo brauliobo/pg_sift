@@ -497,17 +497,14 @@ pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                 if stale && d.dv_blk != INVALID_BLOCK_NUMBER {
                     seen.dv_gen = d.dv_gen.wrapping_sub(1);
                 }
-                let mut peb = SiftErrBuf::zeroed();
                 // SAFETY: `sift_rs_vis_f2_part` returns `SiftStatus`.
-                let pst = unsafe {
+                unsafe {
                     sift_rs_vis_f2_part(
                         guard_ptr.cast(),
                         (&raw const *e).cast(),
                         (&raw const seen).cast(),
-                        &mut peb,
                     )
-                };
-                check_st(pst, &peb)?;
+                }?;
                 // SAFETY: `part` is a valid opened `CSiftPart`.
                 let ng = unsafe { (*part).hdr.ngranules };
                 for g in 0..ng {
@@ -545,9 +542,8 @@ pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                         (ti.tid_min, ti.tid_max)
                     };
                     let mut out_vis = 0u16;
-                    let mut feb = SiftErrBuf::zeroed();
                     // SAFETY: `sift_rs_vis_f2_granule_filter` returns `SiftStatus`.
-                    let fst = unsafe {
+                    unsafe {
                         sift_rs_vis_f2_granule_filter(
                             vis_ptr.cast(),
                             guard_ptr.cast(),
@@ -557,10 +553,8 @@ pub fn sql_f2_vis_count(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                             nrows,
                             sel.as_mut_ptr(),
                             &mut out_vis,
-                            &mut feb,
                         )
-                    };
-                    check_st(fst, &feb)?;
+                    }?;
                     visible += u64::from(out_vis);
                 }
             }

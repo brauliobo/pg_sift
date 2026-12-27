@@ -4,6 +4,8 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_PART_FLAG_DV_SETTLED};
@@ -20,7 +22,7 @@ use crate::f2::storage::build::proj::am::{
 use crate::f2::storage::build::proj_scan::{
     sift_rs_proj_leaves_unique, sift_rs_proj_oid_orderable,
 };
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out, scope_alloc};
+use crate::f2::storage::common::{pg_rs_call_out, scope_alloc};
 use crate::f2::storage::compact::exec_core::xform_lineage_api::sift_compact_lineage_read_for_ledger;
 use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
 use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
@@ -329,7 +331,7 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
     let p = unsafe { &*spec.cast::<ProjBuildSpec>() };
     let s = unsafe { &*source };
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_result(index, || {
             sift_rs_proj_write_part(
                 heap,
                 index,
@@ -339,7 +341,6 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
                 (&raw const s.part).cast(),
                 s.part_id,
                 build,
-                eb,
             )
         });
     }
@@ -356,8 +357,8 @@ pub unsafe extern "C" fn sift_rs_proj_merge_part_cb(
     build: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |merged, eb| {
-            sift_rs_proj_merge_part(base, opaque, src, previous, build, merged, eb)
+        pg_result_out(index, false, |merged| {
+            sift_rs_proj_merge_part(base, opaque, src, previous, build, merged)
         })
     }
 }

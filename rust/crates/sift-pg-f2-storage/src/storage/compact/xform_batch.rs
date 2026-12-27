@@ -413,184 +413,177 @@ pub unsafe fn sift_transform_event_free(v: *mut CSiftTransformEventView) {
 ///
 /// # Safety
 /// `part`, `out`, `ok_out` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_lineage_read_part_sections(
+pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
     rel: *mut c_void,
     part: *const CSiftPart,
     out: *mut CSiftCompactLineageView,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if part.is_null() || out.is_null() || ok_out.is_null() {
-            return Err(invalid_err("null lineage_read_part_sections arg"));
-        }
-        // SAFETY: `ok_out` is non-null; `part` is non-null.
-        let (part_ng, part_nrows) = unsafe {
-            *ok_out = false;
-            ((*part).hdr.ngranules, (*part).hdr.nrows)
-        };
-        let (blob, blen) = read_sec_try(rel, part.cast(), SEC_COMPACT_LINEAGE)?;
-        if !blob.is_null() {
-            // SAFETY: `blob` holds `blen` bytes.
-            let bslice = unsafe { opt_slice(blob.cast::<u8>(), blen as usize) };
-            match validate_lineage_blob(bslice) {
-                LineageBlobCheck::Unrecognized => return Ok(()),
-                LineageBlobCheck::Truncated => {
-                    return Err(corrupt_err("The compaction lineage section is truncated."));
-                }
-                LineageBlobCheck::InvalidLength => {
-                    return Err(corrupt_err(
-                        "The compaction lineage section has invalid length.",
-                    ));
-                }
-                LineageBlobCheck::DictOutOfRange => {
-                    return Err(corrupt_err(
-                        "The compaction lineage dictionary remap is out of range.",
-                    ));
-                }
-                LineageBlobCheck::Valid {
-                    hdr,
-                    sources_off,
-                    grans_off,
-                    dicts_off,
-                    codes_off,
-                } => {
-                    let base = blob.cast::<u8>();
-                    // SAFETY: validated byte offsets inside `blob`.
-                    let mut view = unsafe {
-                        CSiftCompactLineageView {
-                            hdr: to_c_clng_hdr(hdr),
-                            sources: opt_off_ptr(base, sources_off, hdr.nsources),
-                            grans: opt_off_ptr(base, grans_off, hdr.ngranules),
-                            dicts: opt_off_ptr(base, dicts_off, hdr.ndicts),
-                            codes: opt_off_ptr(base, codes_off, hdr.ncodes),
-                            gran_att_bloom: ptr::null(),
-                            event_folded_gs: ptr::null_mut(),
-                            backing: blob,
-                            legacy_join: false,
-                            _pad: [0; 7],
-                        }
-                    };
-                    if (view.hdr.flags & (SIFT_CLNG_GRANULE_CONCAT | SIFT_CLNG_GRANULE_MAP)) == 0
-                        && (view.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0
-                    {
-                        let (gptr, glen) = read_sec_try(rel, part.cast(), SEC_GRANULE_SOURCE_GENS)?;
-                        if !gptr.is_null() && glen == u64::from(view.hdr.nsources) * 8 {
-                            // SAFETY: `view.sources` and `gptr` hold `nsources` entries.
-                            let c_srcs =
-                                unsafe { opt_slice(view.sources, view.hdr.nsources as usize) };
-                            // SAFETY: `gptr` holds `nsources` u64s.
-                            let ggens = unsafe {
-                                opt_slice(gptr.cast::<u64>(), view.hdr.nsources as usize)
-                            };
-                            let r_srcs: Vec<CompactLineageSrc> =
-                                c_srcs.iter().map(c_src_to_rust).collect();
-                            match match_lineage_source_gens(&r_srcs, ggens, part_ng) {
-                                SourceGenMatch::None => {}
-                                SourceGenMatch::Concat => {
-                                    view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT
-                                }
-                                SourceGenMatch::GranuleMap(gmap) => {
-                                    let c_gmap: Vec<CSiftCompactLineageGran> = gmap
-                                        .iter()
-                                        .map(|g| CSiftCompactLineageGran {
-                                            src_idx: g.src_idx,
-                                            src_granule: g.src_granule,
-                                            flags: g.flags,
-                                            reserved: g.reserved,
-                                        })
-                                        .collect();
-                                    // SAFETY: allocates `c_gmap` in PG MemoryContext.
-                                    view.grans = unsafe { pg_dup_slice(&c_gmap)? };
-                                    view.hdr.ngranules = c_gmap.len() as u32;
-                                    view.hdr.flags |= SIFT_CLNG_GRANULE_MAP;
-                                }
+) -> Result<(), SiftError> {
+    if part.is_null() || out.is_null() || ok_out.is_null() {
+        return Err(invalid_err("null lineage_read_part_sections arg"));
+    }
+    // SAFETY: `ok_out` is non-null; `part` is non-null.
+    let (part_ng, part_nrows) = unsafe {
+        *ok_out = false;
+        ((*part).hdr.ngranules, (*part).hdr.nrows)
+    };
+    let (blob, blen) = read_sec_try(rel, part.cast(), SEC_COMPACT_LINEAGE)?;
+    if !blob.is_null() {
+        // SAFETY: `blob` holds `blen` bytes.
+        let bslice = unsafe { opt_slice(blob.cast::<u8>(), blen as usize) };
+        match validate_lineage_blob(bslice) {
+            LineageBlobCheck::Unrecognized => return Ok(()),
+            LineageBlobCheck::Truncated => {
+                return Err(corrupt_err("The compaction lineage section is truncated."));
+            }
+            LineageBlobCheck::InvalidLength => {
+                return Err(corrupt_err(
+                    "The compaction lineage section has invalid length.",
+                ));
+            }
+            LineageBlobCheck::DictOutOfRange => {
+                return Err(corrupt_err(
+                    "The compaction lineage dictionary remap is out of range.",
+                ));
+            }
+            LineageBlobCheck::Valid {
+                hdr,
+                sources_off,
+                grans_off,
+                dicts_off,
+                codes_off,
+            } => {
+                let base = blob.cast::<u8>();
+                // SAFETY: validated byte offsets inside `blob`.
+                let mut view = unsafe {
+                    CSiftCompactLineageView {
+                        hdr: to_c_clng_hdr(hdr),
+                        sources: opt_off_ptr(base, sources_off, hdr.nsources),
+                        grans: opt_off_ptr(base, grans_off, hdr.ngranules),
+                        dicts: opt_off_ptr(base, dicts_off, hdr.ndicts),
+                        codes: opt_off_ptr(base, codes_off, hdr.ncodes),
+                        gran_att_bloom: ptr::null(),
+                        event_folded_gs: ptr::null_mut(),
+                        backing: blob,
+                        legacy_join: false,
+                        _pad: [0; 7],
+                    }
+                };
+                if (view.hdr.flags & (SIFT_CLNG_GRANULE_CONCAT | SIFT_CLNG_GRANULE_MAP)) == 0
+                    && (view.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0
+                {
+                    let (gptr, glen) = read_sec_try(rel, part.cast(), SEC_GRANULE_SOURCE_GENS)?;
+                    if !gptr.is_null() && glen == u64::from(view.hdr.nsources) * 8 {
+                        // SAFETY: `view.sources` and `gptr` hold `nsources` entries.
+                        let c_srcs = unsafe { opt_slice(view.sources, view.hdr.nsources as usize) };
+                        // SAFETY: `gptr` holds `nsources` u64s.
+                        let ggens =
+                            unsafe { opt_slice(gptr.cast::<u64>(), view.hdr.nsources as usize) };
+                        let r_srcs: Vec<CompactLineageSrc> =
+                            c_srcs.iter().map(c_src_to_rust).collect();
+                        match match_lineage_source_gens(&r_srcs, ggens, part_ng) {
+                            SourceGenMatch::None => {}
+                            SourceGenMatch::Concat => view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT,
+                            SourceGenMatch::GranuleMap(gmap) => {
+                                let c_gmap: Vec<CSiftCompactLineageGran> = gmap
+                                    .iter()
+                                    .map(|g| CSiftCompactLineageGran {
+                                        src_idx: g.src_idx,
+                                        src_granule: g.src_granule,
+                                        flags: g.flags,
+                                        reserved: g.reserved,
+                                    })
+                                    .collect();
+                                // SAFETY: allocates `c_gmap` in PG MemoryContext.
+                                view.grans = unsafe { pg_dup_slice(&c_gmap)? };
+                                view.hdr.ngranules = c_gmap.len() as u32;
+                                view.hdr.flags |= SIFT_CLNG_GRANULE_MAP;
                             }
                         }
                     }
-                    if (view.hdr.flags & SIFT_CLNG_GRANULE_CONCAT) == 0 && !view.grans.is_null() {
-                        // SAFETY: `view.sources` and `view.grans` match header counts.
-                        let c_srcs = unsafe { opt_slice(view.sources, view.hdr.nsources as usize) };
-                        // SAFETY: `view.grans` holds `ngranules` entries.
-                        let c_grans = unsafe { opt_slice(view.grans, view.hdr.ngranules as usize) };
-                        let r_srcs: Vec<CompactLineageSrc> = c_srcs
-                            .iter()
-                            .map(|s| CompactLineageSrc {
-                                ngranules: s.ngranules,
-                                ..Default::default()
-                            })
-                            .collect();
-                        let r_grans: Vec<CompactLineageGran> = c_grans
-                            .iter()
-                            .map(|g| CompactLineageGran {
-                                src_idx: g.src_idx,
-                                src_granule: g.src_granule,
-                                flags: g.flags,
-                                reserved: g.reserved,
-                            })
-                            .collect();
-                        if lineage_gmap_is_concat(view.hdr.flags, &r_srcs, &r_grans) {
-                            view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT;
-                        }
-                    }
-                    // SAFETY: writes view and `*ok_out = true`.
-                    unsafe {
-                        *out = view;
-                        *ok_out = true;
-                    }
-                    return Ok(());
                 }
+                if (view.hdr.flags & SIFT_CLNG_GRANULE_CONCAT) == 0 && !view.grans.is_null() {
+                    // SAFETY: `view.sources` and `view.grans` match header counts.
+                    let c_srcs = unsafe { opt_slice(view.sources, view.hdr.nsources as usize) };
+                    // SAFETY: `view.grans` holds `ngranules` entries.
+                    let c_grans = unsafe { opt_slice(view.grans, view.hdr.ngranules as usize) };
+                    let r_srcs: Vec<CompactLineageSrc> = c_srcs
+                        .iter()
+                        .map(|s| CompactLineageSrc {
+                            ngranules: s.ngranules,
+                            ..Default::default()
+                        })
+                        .collect();
+                    let r_grans: Vec<CompactLineageGran> = c_grans
+                        .iter()
+                        .map(|g| CompactLineageGran {
+                            src_idx: g.src_idx,
+                            src_granule: g.src_granule,
+                            flags: g.flags,
+                            reserved: g.reserved,
+                        })
+                        .collect();
+                    if lineage_gmap_is_concat(view.hdr.flags, &r_srcs, &r_grans) {
+                        view.hdr.flags |= SIFT_CLNG_GRANULE_CONCAT;
+                    }
+                }
+                // SAFETY: writes view and `*ok_out = true`.
+                unsafe {
+                    *out = view;
+                    *ok_out = true;
+                }
+                return Ok(());
             }
         }
-        // Legacy fallback: SEC_JOIN_SOURCE_GENS / SEC_GRANULE_SOURCE_GENS / SEC_COMPACT_SOURCE_GENS
-        let (mut gptr, mut glen) = read_sec_try(rel, part.cast(), SEC_JOIN_SOURCE_GENS)?;
-        let joined = !gptr.is_null();
-        let mut gran_concat = joined;
-        if !joined {
-            let (p, l) = read_sec_try(rel, part.cast(), SEC_GRANULE_SOURCE_GENS)?;
-            gptr = p;
-            glen = l;
-            gran_concat = !gptr.is_null();
-        }
-        if gptr.is_null() {
-            let (p, l) = read_sec_try(rel, part.cast(), SEC_COMPACT_SOURCE_GENS)?;
-            gptr = p;
-            glen = l;
-        }
-        if gptr.is_null() || glen == 0 {
-            return Ok(());
-        }
-        if !glen.is_multiple_of(8) || glen / 8 > i32::MAX as u64 {
-            return Err(corrupt_err(
-                "The joined part has an invalid source generation section.",
-            ));
-        }
-        let n = (glen / 8) as usize;
-        // SAFETY: `gptr` holds `n` u64s.
-        let gens = unsafe { opt_slice(gptr.cast::<u64>(), n) };
-        let (hdr, srcs) = build_legacy_lineage_fallback(gens, joined, gran_concat, part_nrows);
-        let c_srcs: Vec<CSiftCompactLineageSrc> = srcs.iter().map(rust_src_to_c).collect();
-        // SAFETY: allocates `c_srcs` in PG MemoryContext.
-        let sptr = unsafe { pg_dup_slice(&c_srcs)? };
-        if !c_srcs.is_empty() && sptr.is_null() {
-            return Err(oom_err());
-        }
-        // SAFETY: populates output view.
-        unsafe {
-            *out = CSiftCompactLineageView {
-                hdr: to_c_clng_hdr(hdr),
-                sources: sptr,
-                grans: ptr::null(),
-                dicts: ptr::null(),
-                codes: ptr::null(),
-                gran_att_bloom: ptr::null(),
-                event_folded_gs: ptr::null_mut(),
-                backing: sptr.cast(),
-                legacy_join: joined,
-                _pad: [0; 7],
-            };
-            *ok_out = true;
-        }
-        Ok(())
-    })
+    }
+    // Legacy fallback: SEC_JOIN_SOURCE_GENS / SEC_GRANULE_SOURCE_GENS / SEC_COMPACT_SOURCE_GENS
+    let (mut gptr, mut glen) = read_sec_try(rel, part.cast(), SEC_JOIN_SOURCE_GENS)?;
+    let joined = !gptr.is_null();
+    let mut gran_concat = joined;
+    if !joined {
+        let (p, l) = read_sec_try(rel, part.cast(), SEC_GRANULE_SOURCE_GENS)?;
+        gptr = p;
+        glen = l;
+        gran_concat = !gptr.is_null();
+    }
+    if gptr.is_null() {
+        let (p, l) = read_sec_try(rel, part.cast(), SEC_COMPACT_SOURCE_GENS)?;
+        gptr = p;
+        glen = l;
+    }
+    if gptr.is_null() || glen == 0 {
+        return Ok(());
+    }
+    if !glen.is_multiple_of(8) || glen / 8 > i32::MAX as u64 {
+        return Err(corrupt_err(
+            "The joined part has an invalid source generation section.",
+        ));
+    }
+    let n = (glen / 8) as usize;
+    // SAFETY: `gptr` holds `n` u64s.
+    let gens = unsafe { opt_slice(gptr.cast::<u64>(), n) };
+    let (hdr, srcs) = build_legacy_lineage_fallback(gens, joined, gran_concat, part_nrows);
+    let c_srcs: Vec<CSiftCompactLineageSrc> = srcs.iter().map(rust_src_to_c).collect();
+    // SAFETY: allocates `c_srcs` in PG MemoryContext.
+    let sptr = unsafe { pg_dup_slice(&c_srcs)? };
+    if !c_srcs.is_empty() && sptr.is_null() {
+        return Err(oom_err());
+    }
+    // SAFETY: populates output view.
+    unsafe {
+        *out = CSiftCompactLineageView {
+            hdr: to_c_clng_hdr(hdr),
+            sources: sptr,
+            grans: ptr::null(),
+            dicts: ptr::null(),
+            codes: ptr::null(),
+            gran_att_bloom: ptr::null(),
+            event_folded_gs: ptr::null_mut(),
+            backing: sptr.cast(),
+            legacy_join: joined,
+            _pad: [0; 7],
+        };
+        *ok_out = true;
+    }
+    Ok(())
 }

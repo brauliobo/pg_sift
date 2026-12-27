@@ -7,7 +7,7 @@ use crate::seg::seg_core::cseg_unit_impl;
 use core::ffi::c_int;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -117,7 +117,7 @@ unsafe fn verify_merged_cube_matches(
     let lens: Vec<u32> = unit_cubes.iter().map(|v| v.len() as u32).collect();
     let mut want = zero_si();
     // SAFETY: initializes `want` in `cx`.
-    crate::guard::host_try(|eb| unsafe { sift_r3_si_init(cx, &mut want, eb) })?;
+    unsafe { sift_r3_si_init(cx, &mut want) }?;
     if (require_multi && n < 2)
         || !anycube
         // SAFETY: merges unit cubes.
@@ -413,7 +413,7 @@ unsafe fn verify_key_cube(
     if ns > 0 {
         let mut built = zero_si();
         // SAFETY: initializes `built` in current scratch context.
-        crate::guard::host_try(|eb| unsafe { sift_r3_si_init(cur, &mut built, eb) })?;
+        unsafe { sift_r3_si_init(cur, &mut built) }?;
         // SAFETY: rebuilds id sets.
         unsafe {
             sift_cdsets_build(
@@ -487,94 +487,86 @@ unsafe fn verify_key_units(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_verify_super`.
-///
 /// # Safety
-/// `seg` and `err` must be valid pointers.
-pub unsafe fn sift_rs_cseg_verify_super(
-    seg: *mut SiftColSegmentC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut fan = 0u32;
-        let mut count = 0u32;
-        // SAFETY: reads superunit metadata.
-        let keyed = host_out(false, |output, err| unsafe {
-            sift_r3_cseg_super_meta(seg, &mut fan, &mut count, output, err)
-        })?;
-        if fan == 0 {
-            return Ok(());
-        }
-        // SAFETY: creates scratch MemoryContext.
-        let cur = unsafe { sift_r3_mcxt_current() };
-        // SAFETY: allocates scratch context.
-        let cx = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_r3_mcxt_create(
-                cur,
-                c"sift col verify superunits".as_ptr(),
-                false,
-                output,
-                err,
-            )
-        })?;
-        // SAFETY: switches into `cx`, always restored before returning.
-        let old = unsafe { sift_r3_mcxt_switch(cx) };
-        let res = (|| -> Result<(), SiftError> {
-            // SAFETY: `seg` and `seg.schema` are valid.
-            let s = unsafe { &*seg };
-            // SAFETY: `s.schema` is valid and non-null per caller contract.
-            let ncols = unsafe { (*s.schema).ncols as usize };
-            let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
-            for u in 0..s.nsb {
-                let mut ulen = 0u32;
-                // SAFETY: reads unit `u` and its superunit page mask.
-                let rec = unsafe { cseg_unit_impl(seg, u, &mut ulen) }?;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: reads unit pagemask.
-                    unsafe { sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr(), eb) }
-                })?;
-                // SAFETY: parses unit `u`.
-                let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
-                let ok_pm = unsafe { sift_cunit_parse(rec, ulen, s.schema, &mut v) }
-                    && if v.keyed {
-                        let tail_zero = pm[1..].iter().all(|&w| w == 0);
-                        pm[0] == ((u64::from(v.kblk1) << 32) | u64::from(v.kblk0)) && tail_zero
-                    } else {
-                        v.pagemask == pm
-                    };
-                if !ok_pm {
-                    return Err(seg_corrupt(format!(
-                        "The page mask of unit {u} in the superunit block is not the unit's."
-                    )));
-                }
-                // SAFETY: checks interrupts.
-                crate::pg::error::check_interrupts()?;
+/// `seg` must be valid pointers.
+pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+    let mut fan = 0u32;
+    let mut count = 0u32;
+    // SAFETY: reads superunit metadata.
+    let keyed = host_out(false, |output, err| unsafe {
+        sift_r3_cseg_super_meta(seg, &mut fan, &mut count, output, err)
+    })?;
+    if fan == 0 {
+        return Ok(());
+    }
+    // SAFETY: creates scratch MemoryContext.
+    let cur = unsafe { sift_r3_mcxt_current() };
+    // SAFETY: allocates scratch context.
+    let cx = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_mcxt_create(
+            cur,
+            c"sift col verify superunits".as_ptr(),
+            false,
+            output,
+            err,
+        )
+    })?;
+    // SAFETY: switches into `cx`, always restored before returning.
+    let old = unsafe { sift_r3_mcxt_switch(cx) };
+    let res = (|| -> Result<(), SiftError> {
+        // SAFETY: `seg` and `seg.schema` are valid.
+        let s = unsafe { &*seg };
+        // SAFETY: `s.schema` is valid and non-null per caller contract.
+        let ncols = unsafe { (*s.schema).ncols as usize };
+        let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
+        for u in 0..s.nsb {
+            let mut ulen = 0u32;
+            // SAFETY: reads unit `u` and its superunit page mask.
+            let rec = unsafe { cseg_unit_impl(seg, u, &mut ulen) }?;
+            crate::guard::host_try(|eb| {
+                // SAFETY: reads unit pagemask.
+                unsafe { sift_r3_cseg_unit_pagemasks(seg, u, 1, pm.as_mut_ptr(), eb) }
+            })?;
+            // SAFETY: parses unit `u`.
+            let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
+            let ok_pm = unsafe { sift_cunit_parse(rec, ulen, s.schema, &mut v) }
+                && if v.keyed {
+                    let tail_zero = pm[1..].iter().all(|&w| w == 0);
+                    pm[0] == ((u64::from(v.kblk1) << 32) | u64::from(v.kblk0)) && tail_zero
+                } else {
+                    v.pagemask == pm
+                };
+            if !ok_pm {
+                return Err(seg_corrupt(format!(
+                    "The page mask of unit {u} in the superunit block is not the unit's."
+                )));
             }
+            // SAFETY: checks interrupts.
+            crate::pg::error::check_interrupts()?;
+        }
 
-            let mut ua = vec![SiftCAggC::default(); SIFT_SUPER_MAX_FAN];
-            for k in 0..count {
-                let mut first = 0u32;
-                // SAFETY: reads group `k` range.
-                let n = host_out(0u32, |output, err| unsafe {
-                    sift_r3_cseg_super_range(seg, k, &mut first, output, err)
-                })?;
-                for c in 0..ncols {
-                    // SAFETY: `c < ncols`.
-                    let def = unsafe { &*(*s.schema).cols.add(c) };
-                    if !super_leaf_ok(def) {
-                        continue;
-                    }
-                    for (i, ua_i) in ua.iter_mut().enumerate().take(n as usize) {
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: reads unit `first + i` aggregate.
-                            unsafe {
-                                sift_r3_cseg_agg(seg, c as c_int, first + (i as u32), ua_i, eb)
-                            }
-                        })?;
-                    }
-                    let mut want_leaf = SiftCSuperLeafC::default();
-                    let want_ok = n >= 2
+        let mut ua = vec![SiftCAggC::default(); SIFT_SUPER_MAX_FAN];
+        for k in 0..count {
+            let mut first = 0u32;
+            // SAFETY: reads group `k` range.
+            let n = host_out(0u32, |output, err| unsafe {
+                sift_r3_cseg_super_range(seg, k, &mut first, output, err)
+            })?;
+            for c in 0..ncols {
+                // SAFETY: `c < ncols`.
+                let def = unsafe { &*(*s.schema).cols.add(c) };
+                if !super_leaf_ok(def) {
+                    continue;
+                }
+                for (i, ua_i) in ua.iter_mut().enumerate().take(n as usize) {
+                    crate::guard::host_try(|eb| {
+                        // SAFETY: reads unit `first + i` aggregate.
+                        unsafe { sift_r3_cseg_agg(seg, c as c_int, first + (i as u32), ua_i, eb) }
+                    })?;
+                }
+                let mut want_leaf = SiftCSuperLeafC::default();
+                let want_ok = n >= 2
                         // SAFETY: `sift_cpagg_super_leaf` is a Rust FFI helper.
                         && unsafe {
                             sift_cpagg_super_leaf(
@@ -584,61 +576,52 @@ pub unsafe fn sift_rs_cseg_verify_super(
                                 &mut want_leaf,
                             )
                         };
-                    let mut got_leaf = SiftCAggC::default();
-                    // SAFETY: reads superunit leaf summary.
-                    let got_ok = host_out(false, |output, err| unsafe {
-                        sift_r3_cseg_super_agg(seg, c as c_int, k, &mut got_leaf, output, err)
-                    })?;
-                    let mismatch = want_ok != got_ok
-                        || (want_ok
-                            && (got_leaf.nvals != want_leaf.nvals
-                                || got_leaf.nnull != want_leaf.nnull
-                                || got_leaf.min != want_leaf.min
-                                || got_leaf.max != want_leaf.max
-                                || got_leaf.sum.lo != want_leaf.sum_lo
-                                || (got_leaf.sum.hi as u64) != want_leaf.sum_hi
-                                || got_leaf.sumsq.lo != want_leaf.sumsq_lo
-                                || (got_leaf.sumsq.hi as u64) != want_leaf.sumsq_hi
-                                || got_leaf.flags != (want_leaf.flags & SIFT_CAGG_SUMSQ_OVF)
-                                || got_leaf.zflags != want_leaf.zflags));
-                    if mismatch {
-                        return Err(seg_corrupt(format!(
-                            "The summary of leaf {c} in superunit {k} differs from its units."
-                        )));
-                    }
+                let mut got_leaf = SiftCAggC::default();
+                // SAFETY: reads superunit leaf summary.
+                let got_ok = host_out(false, |output, err| unsafe {
+                    sift_r3_cseg_super_agg(seg, c as c_int, k, &mut got_leaf, output, err)
+                })?;
+                let mismatch = want_ok != got_ok
+                    || (want_ok
+                        && (got_leaf.nvals != want_leaf.nvals
+                            || got_leaf.nnull != want_leaf.nnull
+                            || got_leaf.min != want_leaf.min
+                            || got_leaf.max != want_leaf.max
+                            || got_leaf.sum.lo != want_leaf.sum_lo
+                            || (got_leaf.sum.hi as u64) != want_leaf.sum_hi
+                            || got_leaf.sumsq.lo != want_leaf.sumsq_lo
+                            || (got_leaf.sumsq.hi as u64) != want_leaf.sumsq_hi
+                            || got_leaf.flags != (want_leaf.flags & SIFT_CAGG_SUMSQ_OVF)
+                            || got_leaf.zflags != want_leaf.zflags));
+                if mismatch {
+                    return Err(seg_corrupt(format!(
+                        "The summary of leaf {c} in superunit {k} differs from its units."
+                    )));
                 }
-                if keyed {
-                    // SAFETY: verifies scope key group units and cubes.
-                    unsafe {
-                        verify_key_units(seg, k, first, n)?;
-                        verify_key_cube(seg, k, first, n)?;
-                    }
-                } else {
-                    // SAFETY: verifies superunit cube matches merged unit cubes.
-                    unsafe {
-                        verify_merged_cube_matches(
-                            seg,
-                            cx,
-                            k,
-                            first,
-                            n,
-                            true,
-                            "cube of superunit",
-                        )?;
-                    }
-                }
-                // SAFETY: resets `cx` and checks interrupts.
-                unsafe { host_mcxt_reset(cx) }?;
-                // SAFETY: checks interrupts.
-                crate::pg::error::check_interrupts()?;
             }
-            Ok(())
-        })();
-        // SAFETY: restores context and deletes `cx`.
-        unsafe { sift_r3_mcxt_switch(old) };
-        let mut eb2 = SiftErrBuf::zeroed();
-        // SAFETY: deletes `cx`.
-        let _ = unsafe { sift_r3_mcxt_delete(cx, &mut eb2) };
-        res
-    })
+            if keyed {
+                // SAFETY: verifies scope key group units and cubes.
+                unsafe {
+                    verify_key_units(seg, k, first, n)?;
+                    verify_key_cube(seg, k, first, n)?;
+                }
+            } else {
+                // SAFETY: verifies superunit cube matches merged unit cubes.
+                unsafe {
+                    verify_merged_cube_matches(seg, cx, k, first, n, true, "cube of superunit")?;
+                }
+            }
+            // SAFETY: resets `cx` and checks interrupts.
+            unsafe { host_mcxt_reset(cx) }?;
+            // SAFETY: checks interrupts.
+            crate::pg::error::check_interrupts()?;
+        }
+        Ok(())
+    })();
+    // SAFETY: restores context and deletes `cx`.
+    unsafe { sift_r3_mcxt_switch(old) };
+    let mut eb2 = SiftErrBuf::zeroed();
+    // SAFETY: deletes `cx`.
+    let _ = unsafe { sift_r3_mcxt_delete(cx, &mut eb2) };
+    res
 }

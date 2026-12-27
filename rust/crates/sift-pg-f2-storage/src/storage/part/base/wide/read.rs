@@ -509,93 +509,84 @@ pub unsafe extern "C" fn sift_r3_wide_prefetch_pages(
 pub unsafe fn sift_r3_wide_check(
     rel: *mut c_void,
     part: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let wp_p = part_wide(part).cast::<CWidePart>();
-        if wp_p.is_null() {
-            return Ok(());
-        }
+) -> Result<(), sift_host::SiftError> {
+    let wp_p = part_wide(part).cast::<CWidePart>();
+    if wp_p.is_null() {
+        return Ok(());
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let wp = unsafe { &mut *wp_p };
+    if wp.meta.block_size != SIFT_WIDE_BLOCK_SIZE as u32 {
+        return Err(corrupt_err(format!(
+            "Wide part blocks are {} bytes.",
+            wp.meta.block_size
+        )));
+    }
+    let mut scratch = vec![0u8; SIFT_WIDE_BLOCK_SIZE];
+    for slot in 0..=wp.meta.nstreams as usize {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let wp = unsafe { &mut *wp_p };
-        if wp.meta.block_size != SIFT_WIDE_BLOCK_SIZE as u32 {
-            return Err(corrupt_err(format!(
-                "Wide part blocks are {} bytes.",
-                wp.meta.block_size
-            )));
+        let loc = unsafe { *wp.streams.add(slot) };
+        if loc.phys_len == 0 {
+            continue;
         }
-        let mut scratch = vec![0u8; SIFT_WIDE_BLOCK_SIZE];
-        for slot in 0..=wp.meta.nstreams as usize {
+        let sid = if slot == 0 {
+            SIFT_WIDE_STREAM_HDR
+        } else {
+            (slot - 1) as u32
+        };
+        let sd_p = wide_load_stream_dir(rel, part, wp, sid)?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let sd = unsafe { &*sd_p };
+        let data_base = (core::mem::size_of::<CWideStreamHdr>() as u64)
+            + (sd.hdr.nblocks as u64) * (core::mem::size_of::<CWideBlockDesc>() as u64);
+        let mut raw = 0u64;
+        for bidx in 0..sd.hdr.nblocks {
+            sift_pg_base::pg::check_interrupts()?;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let loc = unsafe { *wp.streams.add(slot) };
-            if loc.phys_len == 0 {
-                continue;
-            }
-            let sid = if slot == 0 {
-                SIFT_WIDE_STREAM_HDR
-            } else {
-                (slot - 1) as u32
-            };
-            let sd_p = wide_load_stream_dir(rel, part, wp, sid)?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let sd = unsafe { &*sd_p };
-            let data_base = (core::mem::size_of::<CWideStreamHdr>() as u64)
-                + (sd.hdr.nblocks as u64) * (core::mem::size_of::<CWideBlockDesc>() as u64);
-            let mut raw = 0u64;
-            for bidx in 0..sd.hdr.nblocks {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_host_check_interrupts(eb) }
-                })?;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let bd = unsafe { *sd.blocks.add(bidx as usize) };
-                if bd.file_off < data_base
-                    || (bidx + 1 < sd.hdr.nblocks && bd.raw_len != wp.meta.block_size)
-                {
-                    return Err(corrupt_err(format!(
-                        "Wide stream {sid} block {bidx} lies at {} with {} bytes.",
-                        bd.file_off, bd.raw_len
-                    )));
-                }
-                let mut ctx = WideBlockLoadCtx {
-                    rel,
-                    part,
-                    loc,
-                    sd: sd_p,
-                    block_idx: bidx,
-                    err: None,
-                };
-                raw += wide_block_load_inner(
-                    &mut ctx,
-                    scratch.as_mut_ptr().cast(),
-                    wp.meta.block_size,
-                )? as u64;
-            }
-            if raw != sd.hdr.raw_bytes {
+            let bd = unsafe { *sd.blocks.add(bidx as usize) };
+            if bd.file_off < data_base
+                || (bidx + 1 < sd.hdr.nblocks && bd.raw_len != wp.meta.block_size)
+            {
                 return Err(corrupt_err(format!(
-                    "Wide stream {sid} blocks hold {raw} bytes and its header {}.",
-                    sd.hdr.raw_bytes
+                    "Wide stream {sid} block {bidx} lies at {} with {} bytes.",
+                    bd.file_off, bd.raw_len
                 )));
             }
+            let mut ctx = WideBlockLoadCtx {
+                rel,
+                part,
+                loc,
+                sd: sd_p,
+                block_idx: bidx,
+                err: None,
+            };
+            raw += wide_block_load_inner(&mut ctx, scratch.as_mut_ptr().cast(), wp.meta.block_size)?
+                as u64;
         }
-        for (i, &cl) in unsafe { sift_pg_base::guard::opt_slice(wp.chunks, wp.n_chunks as usize) }
-            .iter()
-            .enumerate()
-        {
-            let slot = stream_slot_of(cl.stream_id as u32);
-            if cl.len > 0
-                && (slot > wp.meta.nstreams as usize
+        if raw != sd.hdr.raw_bytes {
+            return Err(corrupt_err(format!(
+                "Wide stream {sid} blocks hold {raw} bytes and its header {}.",
+                sd.hdr.raw_bytes
+            )));
+        }
+    }
+    for (i, &cl) in unsafe { sift_pg_base::guard::opt_slice(wp.chunks, wp.n_chunks as usize) }
+        .iter()
+        .enumerate()
+    {
+        let slot = stream_slot_of(cl.stream_id as u32);
+        if cl.len > 0
+            && (slot > wp.meta.nstreams as usize
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     || !unsafe { (*wp.dirs.add(slot)).loaded }
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     || cl.raw_off + cl.len as u64 > unsafe { (*wp.dirs.add(slot)).hdr.raw_bytes })
-            {
-                return Err(corrupt_err(format!(
-                    "Wide chunk {i} names [{}, +{}) of stream {}, which does not hold it.",
-                    cl.raw_off, cl.len, cl.stream_id
-                )));
-            }
+        {
+            return Err(corrupt_err(format!(
+                "Wide chunk {i} names [{}, +{}) of stream {}, which does not hold it.",
+                cl.raw_off, cl.len, cl.stream_id
+            )));
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }

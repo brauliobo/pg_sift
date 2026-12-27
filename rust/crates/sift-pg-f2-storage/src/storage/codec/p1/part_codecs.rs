@@ -6,9 +6,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{
-    sift_host_check_interrupts, sift_host_colz_available, sift_host_colz_bound, sift_host_limit_get,
-};
+use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_limit_get};
 use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{
     CGranulePartDict, CPartDicts, CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD,
@@ -462,10 +460,7 @@ fn part_codecs_train_impl(
         pc.rawlen = scope_alloc(nc * 4, true)?.cast();
         let ng = (rows.nrows as usize).div_ceil(SIFT_GRANULE_ROWS);
         for c in 0..rows.ncols as usize {
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            sift_pg_base::pg::check_interrupts()?;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let col = unsafe { &*rows.cols.add(c) };
             let n = if col.group1 > 0 {

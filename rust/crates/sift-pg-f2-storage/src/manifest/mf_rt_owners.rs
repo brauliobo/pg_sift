@@ -345,9 +345,7 @@ pub(crate) fn rehome_owners_inner(
         if moved_nodes > 0 {
             let pages = SIFT_OWNER_HEIGHT + 1 - (moved_nodes as u32);
             let mut _moved_meta = false;
-            host_try(|eb| unsafe {
-                sift_rs_fsm_move_meta_below(rel, cut, pages, &mut _moved_meta, eb)
-            })?;
+            unsafe { sift_rs_fsm_move_meta_below(rel, cut, pages, &mut _moved_meta) }?;
             let _ = run_change_inner(rel, &[], Some(&ZERO_BOUND), false, |_rel, t, ch, _cr| {
                 read_leaves(t, 0, 1, ch)?;
                 let o = ch.ensure_owners();

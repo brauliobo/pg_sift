@@ -478,11 +478,8 @@ pub unsafe fn sift_r3_stream_skip_add(
     g: u32,
     gcols: *const CColIn,
     cnt: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        stream_skip_add_impl(&CStreamWriterPtr(w.cast::<u8>()), g, gcols, cnt)
-    })
+) -> Result<(), SiftError> {
+    stream_skip_add_impl(&CStreamWriterPtr(w.cast::<u8>()), g, gcols, cnt)
 }
 
 /// # Safety
@@ -492,16 +489,13 @@ pub unsafe fn sift_r3_stream_skip_finish(
     aux: *const c_void,
     out: *mut CPartBuf,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let ok =
+) -> Result<(), SiftError> {
+    let ok =
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             stream_skip_finish_impl(&CStreamWriterPtr(w.cast::<u8>()), aux, unsafe { &mut *out })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 /// # Safety

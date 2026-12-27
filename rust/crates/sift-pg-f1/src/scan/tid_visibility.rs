@@ -404,7 +404,7 @@ pub(crate) unsafe fn vet_pg_try(
         }
         host_try(|eb| unsafe { sift_rs_cunit_keyed_load(&cur.v, eb) })?;
         if unsafe { sift_col_sel_count(sel) } >= cur.v.nrows / 16 {
-            host_try(|eb| unsafe { sift_rs_cunit_page_offsets_all(&cur.v, eb) })?;
+            unsafe { sift_rs_cunit_page_offsets_all(&cur.v) }?;
         }
         let sr = unsafe { &mut *sel };
         let mut vcur = VetCursor {
@@ -457,9 +457,7 @@ pub(crate) unsafe fn vet_pg_try(
             }
             let dense = !cur.v.keyed && unsafe { sift_cunit_page_sparse_len(&cur.v, p) } == 0;
             if !dense {
-                host_try(|eb| unsafe {
-                    sift_rs_cunit_page_offsets(&cur.v, p, offs.as_mut_ptr(), eb)
-                })?;
+                unsafe { sift_rs_cunit_page_offsets(&cur.v, p, offs.as_mut_ptr()) }?;
                 #[cfg(feature = "testing")]
                 unsafe {
                     sift_col_vet_offsets += i64::from(hi - lo);

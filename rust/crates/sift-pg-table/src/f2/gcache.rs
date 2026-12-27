@@ -9,14 +9,11 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_STR};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 use sift_table_am::chain_cache::CacheRelLocator;
 use sift_table_am::gcache::{
     BlockCacheKey, BlockSlot, FrameCacheKey, FrameSlot, GCacheCore, GranuleCacheKey, GranuleSlot,
 };
-
-use crate::ffi_guard;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
@@ -349,100 +346,97 @@ pub unsafe fn sift_rs_f2_gcache_get(
     pin: *mut c_void,
     g: u32,
     gb_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let need_init = GC.with(|c| !core::mem::replace(&mut c.borrow_mut().g_inited, true));
-        let mut uncached = false;
-        let mut relhash = 0u32;
-        let mut raw_key = GKey::default();
-        // SAFETY: initializes host hooks once, reads budget limits, and builds granule key.
-        let (cache_limit, limit) = unsafe {
-            if need_init {
-                gc_g_init();
-            }
-            let cl = sift_cache_limit_bytes();
-            let lim = (cl / 2).min(sift_cache_scan_bytes());
-            gc_g_key(
-                rel,
-                store,
-                pin,
-                g,
-                &mut uncached,
-                &mut relhash,
-                &mut raw_key,
-            );
-            (cl, lim)
-        };
-        let key = to_gkey(raw_key);
-
-        if !uncached {
-            let lookup = GC.with(|c| {
-                let mut st = c.borrow_mut();
-                if let Some(&s) = st.g_get(&key) {
-                    if s.pin == pin.cast_const() {
-                        return (Some(s.gb), None);
-                    }
-                    return (None, st.g_remove(&key));
-                }
-                (None, None)
-            });
-            drop_g_slot(lookup.1);
-            if let Some(cached_gb) = lookup.0 {
-                // SAFETY: increments refcount on cached granule.
-                let gb = unsafe { sift_f2_gbuf_ref(cached_gb) };
-                g_evict_to(limit, 0, None);
-                // SAFETY: caller provides writable `gb_out`.
-                unsafe { *gb_out = gb };
-                return Ok(());
-            }
+) -> Result<(), sift_host::SiftError> {
+    let need_init = GC.with(|c| !core::mem::replace(&mut c.borrow_mut().g_inited, true));
+    let mut uncached = false;
+    let mut relhash = 0u32;
+    let mut raw_key = GKey::default();
+    // SAFETY: initializes host hooks once, reads budget limits, and builds granule key.
+    let (cache_limit, limit) = unsafe {
+        if need_init {
+            gc_g_init();
         }
+        let cl = sift_cache_limit_bytes();
+        let lim = (cl / 2).min(sift_cache_scan_bytes());
+        gc_g_key(
+            rel,
+            store,
+            pin,
+            g,
+            &mut uncached,
+            &mut relhash,
+            &mut raw_key,
+        );
+        (cl, lim)
+    };
+    let key = to_gkey(raw_key);
 
-        let (gb, entry_bytes) = unsafe { gc_g_load_lazy_try(rel, store, pin, g) }?;
-
-        g_evict_to(limit, entry_bytes, None);
-        let local_room = cache_limit != 0
-            && !uncached
-            && GC.with(|c| c.borrow().g_cached_bytes.saturating_add(entry_bytes) <= limit);
-        // SAFETY: checks global cache room with `GC` unborrowed so eviction callbacks can run.
-        let can_cache = local_room && unsafe { sift_cache_room(entry_bytes) };
-
-        if !can_cache {
-            unsafe { gc_g_track_uncached_try(gb) }?;
+    if !uncached {
+        let lookup = GC.with(|c| {
+            let mut st = c.borrow_mut();
+            if let Some(&s) = st.g_get(&key) {
+                if s.pin == pin.cast_const() {
+                    return (Some(s.gb), None);
+                }
+                return (None, st.g_remove(&key));
+            }
+            (None, None)
+        });
+        drop_g_slot(lookup.1);
+        if let Some(cached_gb) = lookup.0 {
+            // SAFETY: increments refcount on cached granule.
+            let gb = unsafe { sift_f2_gbuf_ref(cached_gb) };
+            g_evict_to(limit, 0, None);
             // SAFETY: caller provides writable `gb_out`.
             unsafe { *gb_out = gb };
             return Ok(());
         }
+    }
 
-        let mut c_entry: *mut c_void = ptr::null_mut();
-        unsafe { gc_g_adopt_and_attach_try(&raw_key, gb, &mut c_entry) }?;
+    let (gb, entry_bytes) = unsafe { gc_g_load_lazy_try(rel, store, pin, g) }?;
 
-        let displaced = GC.with(|c| {
-            c.borrow_mut().g_insert(
-                key,
-                HostGSlot {
-                    relhash,
-                    gb,
-                    pin: pin.cast_const(),
-                    bytes: entry_bytes,
-                    c_entry,
-                },
-            )
-        });
-        drop_g_slot(displaced);
+    g_evict_to(limit, entry_bytes, None);
+    let local_room = cache_limit != 0
+        && !uncached
+        && GC.with(|c| c.borrow().g_cached_bytes.saturating_add(entry_bytes) <= limit);
+    // SAFETY: checks global cache room with `GC` unborrowed so eviction callbacks can run.
+    let can_cache = local_room && unsafe { sift_cache_room(entry_bytes) };
 
-        // SAFETY: commits cache budget.
-        let committed = unsafe { sift_cache_commit() };
-        if committed {
-            // SAFETY: enables `on_idle` callback on `gb`.
-            unsafe { gc_g_set_idle_cb(c_entry, gb) };
-        } else {
-            let removed = GC.with(|c| c.borrow_mut().g_remove(&key));
-            drop_g_slot(removed);
-            unsafe { gc_g_track_uncached_try(gb) }?;
-        }
+    if !can_cache {
+        unsafe { gc_g_track_uncached_try(gb) }?;
         // SAFETY: caller provides writable `gb_out`.
         unsafe { *gb_out = gb };
-        Ok(())
-    })
+        return Ok(());
+    }
+
+    let mut c_entry: *mut c_void = ptr::null_mut();
+    unsafe { gc_g_adopt_and_attach_try(&raw_key, gb, &mut c_entry) }?;
+
+    let displaced = GC.with(|c| {
+        c.borrow_mut().g_insert(
+            key,
+            HostGSlot {
+                relhash,
+                gb,
+                pin: pin.cast_const(),
+                bytes: entry_bytes,
+                c_entry,
+            },
+        )
+    });
+    drop_g_slot(displaced);
+
+    // SAFETY: commits cache budget.
+    let committed = unsafe { sift_cache_commit() };
+    if committed {
+        // SAFETY: enables `on_idle` callback on `gb`.
+        unsafe { gc_g_set_idle_cb(c_entry, gb) };
+    } else {
+        let removed = GC.with(|c| c.borrow_mut().g_remove(&key));
+        drop_g_slot(removed);
+        unsafe { gc_g_track_uncached_try(gb) }?;
+    }
+    // SAFETY: caller provides writable `gb_out`.
+    unsafe { *gb_out = gb };
+    Ok(())
 }

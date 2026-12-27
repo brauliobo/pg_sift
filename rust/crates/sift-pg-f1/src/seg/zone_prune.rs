@@ -856,18 +856,13 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_leaf_stats`.
-///
 /// # Safety
-/// `seg`, `acc`, and `err` must be valid pointers.
+/// `seg`, `acc` must be valid pointers.
 pub unsafe fn sift_rs_cseg_leaf_stats(
     seg: *mut SiftColSegmentC,
     col: c_int,
     acc: *mut SiftColLeafStatsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `acc` are valid.
-        unsafe { cseg_leaf_stats_impl(seg, col, &mut *acc) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` and `acc` are valid.
+    unsafe { cseg_leaf_stats_impl(seg, col, &mut *acc) }
 }

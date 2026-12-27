@@ -412,8 +412,6 @@ pub unsafe extern "C" fn sift_conn_tags_lazy(
     t
 }
 
-/// FFI entrypoint for `sift_conn_tags`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_tags(
@@ -422,32 +420,29 @@ pub unsafe fn sift_rs_conn_tags(
     nkeys: u32,
     km: *mut c_void,
     out: *mut *mut SiftConnTagsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if nkeys > CONN_TAGS_MAX_KEYS {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_lazy`, `null_mut`.
-        let t = unsafe { sift_conn_tags_lazy(att, None, ptr::null_mut()) };
-        if km.is_null() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_add`.
-            unsafe { sift_conn_tags_add(t, keys, nkeys) };
-        } else if nkeys > 0 {
-            let mut words = vec![0i64; nkeys as usize];
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_keymap_hashes`.
-                unsafe { sift_r3_conn_keymap_hashes(km, keys, nkeys, words.as_mut_ptr(), eb) }
-            })?;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_add`.
-            unsafe { sift_conn_tags_add(t, words.as_ptr(), nkeys) };
-        }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = t };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    if nkeys > CONN_TAGS_MAX_KEYS {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_lazy`, `null_mut`.
+    let t = unsafe { sift_conn_tags_lazy(att, None, ptr::null_mut()) };
+    if km.is_null() {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_add`.
+        unsafe { sift_conn_tags_add(t, keys, nkeys) };
+    } else if nkeys > 0 {
+        let mut words = vec![0i64; nkeys as usize];
+        crate::guard::host_try(|eb| {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_conn_keymap_hashes`.
+            unsafe { sift_r3_conn_keymap_hashes(km, keys, nkeys, words.as_mut_ptr(), eb) }
+        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_conn_tags_add`.
+        unsafe { sift_conn_tags_add(t, words.as_ptr(), nkeys) };
+    }
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = t };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_conn_take`.
@@ -519,8 +514,6 @@ pub unsafe extern "C" fn sift_rs_conn_gen(
     })
 }
 
-/// FFI entrypoint for `sift_conn_vouches`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_conn_vouches(
@@ -529,15 +522,12 @@ pub unsafe fn sift_rs_conn_vouches(
     stamp: *const SiftConnStampC,
     snap: *mut c_void,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_vouch_impl`.
-        let (why, _, _) = unsafe { conn_vouch_impl(heap, index, &*stamp, snap)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = why };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `conn_vouch_impl`.
+    let (why, _, _) = unsafe { conn_vouch_impl(heap, index, &*stamp, snap)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = why };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_conn_changed_by` / `_changed` / `_moved`.

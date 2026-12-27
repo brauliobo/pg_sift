@@ -6,6 +6,7 @@ use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -224,8 +225,8 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
             let first_only = a != 0;
             let mut rows = 0u64;
             unsafe {
-                pg_rs_call(p0, |eb| {
-                    sift_rs_wbuf_count_rows(p0, p1.cast(), first_only, &mut rows, eb)
+                pg_result(p0, || {
+                    sift_rs_wbuf_count_rows(p0, p1.cast(), first_only, &mut rows)
                 });
             }
             if first_only {
@@ -690,7 +691,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
 }
 
 pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_rollup_worker_main(eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_col_rollup_worker_main()) };
 }
 
 unsafe extern "C" fn leaf_label_rs_cb(
@@ -724,8 +725,8 @@ pub unsafe extern "C" fn sift_col_caps(
     ctx: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_col_caps_entry(index, leaf_label_rs_cb, add, ctx, eb)
+        pg_result(index, || {
+            sift_rs_col_caps_entry(index, leaf_label_rs_cb, add, ctx)
         });
     }
 }

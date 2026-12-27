@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -654,10 +655,10 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
                 }
                 let st = (mask[(2 * k) / 8] >> ((2 * k) % 8)) & 3;
                 let need = want_cols.is_null()
-                    // SAFETY: C-ABI pointers and verified offsets.
-                    || unsafe { *want_cols.add(c) }
-                    // SAFETY: C-ABI pointers and verified offsets.
-                    || (ngroups > 0 && !estart.is_null() && !unsafe { *estart.add(c) }.is_null());
+// SAFETY: C-ABI pointers and verified offsets.
+|| unsafe { *want_cols.add(c) }
+// SAFETY: C-ABI pointers and verified offsets.
+|| (ngroups > 0 && !estart.is_null() && !unsafe { *estart.add(c) }.is_null());
                 // SAFETY: `c < ncols`.
                 let ck = unsafe { *kinds.add(c) };
                 if need {
@@ -756,11 +757,7 @@ pub unsafe fn sift_l0_batch_tids(
     p_3: *mut u64,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_rs_l0_batch_tids(p_0, p_1, p_2, p_3, eb)
-        })
-    };
+    unsafe { pg_result(p_0, || sift_rs_l0_batch_tids(p_0, p_1, p_2, p_3)) };
 }
 
 pub unsafe fn sift_rs_l0_batch_tids(
@@ -768,108 +765,104 @@ pub unsafe fn sift_rs_l0_batch_tids(
     b: *const u8,
     spec: *const c_void,
     tids: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: records phase visit.
-        unsafe { sift_f2d_phase_stage_decode(0) };
-        let (compact, nrows, bytes, _, _) = check_batch_compact(b)?;
-        if usize::from(nrows) > SIFT_GRANULE_ROWS {
-            return Err(corrupt_err(format!(
-                "sift: invalid slab batch of {nrows} rows"
-            )));
-        }
-        if !compact {
-            crate::guard::host_try(|eb| {
-                // SAFETY: decodes granule-backed batch TIDs under SIFT_HOST_TRY.
-                unsafe { sift_f2d_l0_granule_batch_tids_try(rel, b, tids, eb) }
-            })?;
-            return Ok(());
-        }
-        // SAFETY: `b` holds `bytes` readable bytes.
-        let data = unsafe {
-            slice::from_raw_parts(
-                b.add(SIFT_L0_COMPACT_HDR),
-                (bytes as usize) - SIFT_L0_COMPACT_HDR,
-            )
-        };
-        // SAFETY: `spec` points to a valid `SiftPartSpec`.
-        let sp = unsafe { &*spec.cast::<CSiftPartSpec>() };
-        let ncols = sp.ncols as usize;
-        let kinds = sp.kinds;
-        // SAFETY: only multi-row batches require a schema to skip cells.
-        let parent =
-            unsafe { crate::guard::opt_slice(sp.parent, if nrows > 1 { ncols } else { 0 }) };
-        let ntop = count_top_cols(parent, ncols);
-        let masklen = (2 * ntop).div_ceil(8);
-        let mut pos = 0usize;
-        let mut tid = 0u64;
-        let mut nonempty = vec![false; ncols.max(1)];
-        let mut child_pairs: Vec<u32> = Vec::new();
-        for r in 0..usize::from(nrows) {
-            read_compact_tid(data, &mut pos, &mut tid, r == 0)?;
-            // SAFETY: `r < nrows`.
-            unsafe { *tids.add(r) = tid };
-            if r + 1 < usize::from(nrows) {
-                // SAFETY: records phase visit.
-                unsafe { sift_f2d_phase_stage_decode(1) };
-                let mask = take_slice(data, &mut pos, masklen)?;
-                let mut len_pos = pos;
-                nonempty[..ncols].fill(false);
-                let mut k = 0usize;
-                for (c, ne_slot) in nonempty.iter_mut().enumerate().take(ncols) {
-                    if rb_is_child(parent, c) {
-                        continue;
-                    }
-                    let st = (mask[k / 4] >> (2 * (k % 4))) & 3;
-                    // SAFETY: `c < ncols`.
-                    let cell = get_cell(data, &mut pos, unsafe { *kinds.add(c) }, st)?;
-                    if c <= usize::from(i16::MAX as u16) && cell.i != 0 {
-                        *ne_slot = true;
-                    }
-                    k += 1;
-                }
-                if parent.is_empty() {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: records phase visit.
+    unsafe { sift_f2d_phase_stage_decode(0) };
+    let (compact, nrows, bytes, _, _) = check_batch_compact(b)?;
+    if usize::from(nrows) > SIFT_GRANULE_ROWS {
+        return Err(corrupt_err(format!(
+            "sift: invalid slab batch of {nrows} rows"
+        )));
+    }
+    if !compact {
+        crate::guard::host_try(|eb| {
+            // SAFETY: decodes granule-backed batch TIDs under SIFT_HOST_TRY.
+            unsafe { sift_f2d_l0_granule_batch_tids_try(rel, b, tids, eb) }
+        })?;
+        return Ok(());
+    }
+    // SAFETY: `b` holds `bytes` readable bytes.
+    let data = unsafe {
+        slice::from_raw_parts(
+            b.add(SIFT_L0_COMPACT_HDR),
+            (bytes as usize) - SIFT_L0_COMPACT_HDR,
+        )
+    };
+    // SAFETY: `spec` points to a valid `SiftPartSpec`.
+    let sp = unsafe { &*spec.cast::<CSiftPartSpec>() };
+    let ncols = sp.ncols as usize;
+    let kinds = sp.kinds;
+    // SAFETY: only multi-row batches require a schema to skip cells.
+    let parent = unsafe { crate::guard::opt_slice(sp.parent, if nrows > 1 { ncols } else { 0 }) };
+    let ntop = count_top_cols(parent, ncols);
+    let masklen = (2 * ntop).div_ceil(8);
+    let mut pos = 0usize;
+    let mut tid = 0u64;
+    let mut nonempty = vec![false; ncols.max(1)];
+    let mut child_pairs: Vec<u32> = Vec::new();
+    for r in 0..usize::from(nrows) {
+        read_compact_tid(data, &mut pos, &mut tid, r == 0)?;
+        // SAFETY: `r < nrows`.
+        unsafe { *tids.add(r) = tid };
+        if r + 1 < usize::from(nrows) {
+            // SAFETY: records phase visit.
+            unsafe { sift_f2d_phase_stage_decode(1) };
+            let mask = take_slice(data, &mut pos, masklen)?;
+            let mut len_pos = pos;
+            nonempty[..ncols].fill(false);
+            let mut k = 0usize;
+            for (c, ne_slot) in nonempty.iter_mut().enumerate().take(ncols) {
+                if rb_is_child(parent, c) {
                     continue;
                 }
-                // SAFETY: records phase visit.
-                unsafe { sift_f2d_phase_stage_decode(2) };
-                child_pairs.clear();
-                for (c, &g) in parent.iter().enumerate() {
-                    if g < 0 || !nonempty[g as usize] {
-                        continue;
-                    }
-                    child_pairs.push(((g as u32) << 16) | (c as u32));
+                let st = (mask[k / 4] >> (2 * (k % 4))) & 3;
+                // SAFETY: `c < ncols`.
+                let cell = get_cell(data, &mut pos, unsafe { *kinds.add(c) }, st)?;
+                if c <= usize::from(i16::MAX as u16) && cell.i != 0 {
+                    *ne_slot = true;
                 }
-                child_pairs.sort_unstable();
-                let mut ci = 0usize;
-                let mut lk = 0usize;
-                for c in 0..ncols {
-                    if ci >= child_pairs.len() {
-                        break;
-                    }
-                    if rb_is_child(parent, c) {
-                        continue;
-                    }
-                    let st = (mask[lk / 4] >> (2 * (lk % 4))) & 3;
-                    // SAFETY: `c < ncols`.
-                    let cell = get_cell(data, &mut len_pos, unsafe { *kinds.add(c) }, st)?;
-                    lk += 1;
-                    while ci < child_pairs.len() && (child_pairs[ci] >> 16) == (c as u32) {
-                        let col = (child_pairs[ci] & 0xFFFF) as usize;
-                        ci += 1;
-                        // SAFETY: `col < ncols`.
-                        let ck = unsafe { *kinds.add(col) };
-                        for _ in 0..(cell.i as u32) {
-                            let state = take_slice(data, &mut pos, 1)?[0];
-                            let _ = get_cell(data, &mut pos, ck, state)?;
-                        }
+                k += 1;
+            }
+            if parent.is_empty() {
+                continue;
+            }
+            // SAFETY: records phase visit.
+            unsafe { sift_f2d_phase_stage_decode(2) };
+            child_pairs.clear();
+            for (c, &g) in parent.iter().enumerate() {
+                if g < 0 || !nonempty[g as usize] {
+                    continue;
+                }
+                child_pairs.push(((g as u32) << 16) | (c as u32));
+            }
+            child_pairs.sort_unstable();
+            let mut ci = 0usize;
+            let mut lk = 0usize;
+            for c in 0..ncols {
+                if ci >= child_pairs.len() {
+                    break;
+                }
+                if rb_is_child(parent, c) {
+                    continue;
+                }
+                let st = (mask[lk / 4] >> (2 * (lk % 4))) & 3;
+                // SAFETY: `c < ncols`.
+                let cell = get_cell(data, &mut len_pos, unsafe { *kinds.add(c) }, st)?;
+                lk += 1;
+                while ci < child_pairs.len() && (child_pairs[ci] >> 16) == (c as u32) {
+                    let col = (child_pairs[ci] & 0xFFFF) as usize;
+                    ci += 1;
+                    // SAFETY: `col < ncols`.
+                    let ck = unsafe { *kinds.add(col) };
+                    for _ in 0..(cell.i as u32) {
+                        let state = take_slice(data, &mut pos, 1)?[0];
+                        let _ = get_cell(data, &mut pos, ck, state)?;
                     }
                 }
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 pub unsafe fn sift_rs_l0_batch_tid_bounds(
@@ -884,10 +877,8 @@ pub unsafe fn sift_rs_l0_batch_tid_bounds(
         // SAFETY: records phase visit.
         unsafe { sift_f2d_phase_stage_decode(3) };
         let mut tids = [0u64; SIFT_GRANULE_ROWS];
-        crate::guard::host_try(|eb| {
-            // SAFETY: extracts all batch TIDs.
-            unsafe { sift_rs_l0_batch_tids(rel, b, spec, tids.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: extracts all batch TIDs.
+        unsafe { sift_rs_l0_batch_tids(rel, b, spec, tids.as_mut_ptr()) }?;
         // SAFETY: `b->nrows` @0 (u16).
         let nrows = usize::from(unsafe { ptr::read_unaligned(b.cast::<u16>()) });
         let (mut lo, mut hi) = (*tid_min, *tid_max);

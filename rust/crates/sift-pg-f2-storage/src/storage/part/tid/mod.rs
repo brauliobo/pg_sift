@@ -436,111 +436,106 @@ pub unsafe fn sift_rs_tid_hash_read_header(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tid_hash_check`.
+/// Caller upholds the pointer contract of `sift_tid_hash_check`.
 pub unsafe fn sift_rs_tid_hash_check(
     rel: *mut c_void,
     part: *const c_void,
     nrows: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let se = unsafe { sift_f2d_part_section(part, SEC_TID_HASH) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let hdr = unsafe { read_hdr_impl(rel, part, se, nrows)? };
-        let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
-        let nb = 1u64 << hdr.log2_buckets;
-        let hdr_sz = core::mem::size_of::<TidHashHdr>() as u64;
-        let entries_at = hdr_sz + (nb + 1) * 4;
-        // SAFETY: `part` points to a valid `SiftPart`.
-        let ngranules = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let se = unsafe { sift_f2d_part_section(part, SEC_TID_HASH) };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let hdr = unsafe { read_hdr_impl(rel, part, se, nrows)? };
+    let slot_bytes = sift_tid_hash_slot_bytes(hdr.version);
+    let nb = 1u64 << hdr.log2_buckets;
+    let hdr_sz = core::mem::size_of::<TidHashHdr>() as u64;
+    let entries_at = hdr_sz + (nb + 1) * 4;
+    // SAFETY: `part` points to a valid `SiftPart`.
+    let ngranules = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
 
-        let mut starts = [0u32; CHECK_CHUNK];
-        let mut prev = 0u32;
-        let mut at = 0u64;
-        while at < nb + 1 {
-            let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
-            crate::guard::host_try(|eb| {
+    let mut starts = [0u32; CHECK_CHUNK];
+    let mut prev = 0u32;
+    let mut at = 0u64;
+    while at < nb + 1 {
+        let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
+        crate::guard::host_try(|eb| {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe {
+                sift_f2d_part_read_sec_bytes_try(
+                    rel,
+                    part,
+                    se,
+                    hdr_sz + at * 4,
+                    n * 4,
+                    starts.as_mut_ptr().cast::<c_void>(),
+                    eb,
+                )
+            }
+        })?;
+        for (i, &cur) in starts.iter().enumerate().take(n as usize) {
+            if cur < prev || u64::from(cur) > nrows || (at + (i as u64) == 0 && cur != 0) {
+                return Err(corrupt_err(
+                    "sift: an address hash directory has buckets that do not follow one another",
+                ));
+            }
+            prev = cur;
+        }
+        at += n;
+    }
+    if u64::from(prev) != nrows {
+        return Err(corrupt_err(format!(
+            "sift: an address hash directory holds {prev} entries for the {nrows} rows of its part"
+        )));
+    }
+
+    let mut raw_buf = vec![0u8; CHECK_CHUNK * core::mem::size_of::<TidHashSlotV3>()];
+    at = 0;
+    while at < nrows {
+        let n = (CHECK_CHUNK as u64).min(nrows - at);
+        let mut ieb = SiftErrBuf::zeroed();
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let ist = unsafe { sift_host_check_interrupts(&mut ieb) };
+        if ist != SiftStatus::Ok {
+            return Err(err_from_buf(ist, &ieb));
+        }
+        crate::guard::host_try(|eb| {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe {
+                sift_f2d_part_read_sec_bytes_try(
+                    rel,
+                    part,
+                    se,
+                    entries_at + at * slot_bytes,
+                    n * slot_bytes,
+                    raw_buf.as_mut_ptr().cast::<c_void>(),
+                    eb,
+                )
+            }
+        })?;
+        for i in 0..(n as usize) {
+            if hdr.version == SIFT_TID_HASH_VER_V3 {
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        se,
-                        hdr_sz + at * 4,
-                        n * 4,
-                        starts.as_mut_ptr().cast::<c_void>(),
-                        eb,
-                    )
-                }
-            })?;
-            for (i, &cur) in starts.iter().enumerate().take(n as usize) {
-                if cur < prev || u64::from(cur) > nrows || (at + (i as u64) == 0 && cur != 0) {
-                    return Err(corrupt_err(
-                        "sift: an address hash directory has buckets that do not follow one another",
+                let sl =
+                    unsafe { ptr::read_unaligned(raw_buf.as_ptr().cast::<TidHashSlotV3>().add(i)) };
+                if sl.granule_id >= ngranules || u64::from(sl.row_idx) >= nrows || sl.pad != 0 {
+                    return Err(corrupt_data_err(
+                        "sift: an address hash directory names a row that its part does not have",
                     ));
                 }
-                prev = cur;
-            }
-            at += n;
-        }
-        if u64::from(prev) != nrows {
-            return Err(corrupt_err(format!(
-                "sift: an address hash directory holds {prev} entries for the {nrows} rows of its part"
-            )));
-        }
-
-        let mut raw_buf = vec![0u8; CHECK_CHUNK * core::mem::size_of::<TidHashSlotV3>()];
-        at = 0;
-        while at < nrows {
-            let n = (CHECK_CHUNK as u64).min(nrows - at);
-            let mut ieb = SiftErrBuf::zeroed();
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let ist = unsafe { sift_host_check_interrupts(&mut ieb) };
-            if ist != SiftStatus::Ok {
-                return Err(err_from_buf(ist, &ieb));
-            }
-            crate::guard::host_try(|eb| {
+            } else {
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        se,
-                        entries_at + at * slot_bytes,
-                        n * slot_bytes,
-                        raw_buf.as_mut_ptr().cast::<c_void>(),
-                        eb,
-                    )
-                }
-            })?;
-            for i in 0..(n as usize) {
-                if hdr.version == SIFT_TID_HASH_VER_V3 {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let sl = unsafe {
-                        ptr::read_unaligned(raw_buf.as_ptr().cast::<TidHashSlotV3>().add(i))
-                    };
-                    if sl.granule_id >= ngranules || u64::from(sl.row_idx) >= nrows || sl.pad != 0 {
-                        return Err(corrupt_data_err(
-                            "sift: an address hash directory names a row that its part does not have",
-                        ));
-                    }
-                } else {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let sl = unsafe {
-                        ptr::read_unaligned(raw_buf.as_ptr().cast::<TidHashSlotV2>().add(i))
-                    };
-                    if u32::from(sl.granule_id) >= ngranules || u64::from(sl.row_idx) >= nrows {
-                        return Err(corrupt_data_err(
-                            "sift: an address hash directory names a row that its part does not have",
-                        ));
-                    }
+                let sl =
+                    unsafe { ptr::read_unaligned(raw_buf.as_ptr().cast::<TidHashSlotV2>().add(i)) };
+                if u32::from(sl.granule_id) >= ngranules || u64::from(sl.row_idx) >= nrows {
+                    return Err(corrupt_data_err(
+                        "sift: an address hash directory names a row that its part does not have",
+                    ));
                 }
             }
-            at += n;
         }
-        Ok(())
-    })
+        at += n;
+    }
+    Ok(())
 }
 
 mod hash_probe;

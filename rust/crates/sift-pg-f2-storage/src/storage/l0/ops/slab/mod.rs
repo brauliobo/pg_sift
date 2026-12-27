@@ -6,6 +6,7 @@ pub use self::append::*;
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 use std::collections::HashSet;
 
 use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
@@ -200,10 +201,8 @@ pub(crate) fn visit_page_batches(
     let mut off = SIFT_L0_SLAB_HDR_SIZE as u32;
     for i in 0..c_int::from(nbatches) {
         let mut bptr: *const c_void = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: validates batch offset/size via Rust `sift_r3_l0_page_batch_at`.
-            unsafe { sift_r3_l0_page_batch_at(rel, blk, i, pay_ptr, used, off, &mut bptr, eb) }
-        })?;
+        // SAFETY: validates batch offset/size via Rust `sift_r3_l0_page_batch_at`.
+        unsafe { sift_r3_l0_page_batch_at(rel, blk, i, pay_ptr, used, off, &mut bptr) }?;
         if on_batch(bptr.cast::<u8>())? {
             return Ok(true);
         }
@@ -366,8 +365,8 @@ pub unsafe fn sift_l0_page_batch_at(
 ) -> *const c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            sift_r3_l0_page_batch_at(p_0, p_1, p_2, p_3, p_4, p_5, out, eb)
+        pg_result_out(p_0, core::ptr::null(), |out| {
+            sift_r3_l0_page_batch_at(p_0, p_1, p_2, p_3, p_4, p_5, out)
         })
     }
 }
@@ -380,34 +379,31 @@ pub unsafe fn sift_r3_l0_page_batch_at(
     used: u32,
     off: u32,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if off.saturating_add(SIFT_L0_COMPACT_HDR as u32) > used {
-            return Err(corrupt_err(format!(
-                "Block {blk}: batch {i} of the slab is outside the page."
-            )));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let b = unsafe { data.cast::<u8>().add(off as usize) };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let bytes = unsafe { *b.add(4).cast::<u32>() };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let flags = unsafe { *b.add(2).cast::<u16>() };
-        let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
-            SIFT_L0_COMPACT_HDR as u32
-        } else {
-            96
-        };
-        if (bytes % 8) != 0 || bytes > used - off || bytes <= hdr {
-            return Err(corrupt_err(format!(
-                "Block {blk}: batch {i} of the slab is outside the page."
-            )));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = b.cast() };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    if off.saturating_add(SIFT_L0_COMPACT_HDR as u32) > used {
+        return Err(corrupt_err(format!(
+            "Block {blk}: batch {i} of the slab is outside the page."
+        )));
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let b = unsafe { data.cast::<u8>().add(off as usize) };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let bytes = unsafe { *b.add(4).cast::<u32>() };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let flags = unsafe { *b.add(2).cast::<u16>() };
+    let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
+        SIFT_L0_COMPACT_HDR as u32
+    } else {
+        96
+    };
+    if (bytes % 8) != 0 || bytes > used - off || bytes <= hdr {
+        return Err(corrupt_err(format!(
+            "Block {blk}: batch {i} of the slab is outside the page."
+        )));
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = b.cast() };
+    Ok(())
 }
 
 /// # Safety
@@ -417,11 +413,7 @@ pub unsafe fn sift_r3_l0_page_batch_at(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut c_void, p_1: u64, p_2: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_r3_l0_slab_rows(p_0, p_1, p_2, out, eb)
-        })
-    }
+    unsafe { pg_result_out(p_0, 0, |out| sift_r3_l0_slab_rows(p_0, p_1, p_2, out)) }
 }
 
 pub unsafe fn sift_r3_l0_slab_rows(
@@ -429,30 +421,25 @@ pub unsafe fn sift_r3_l0_slab_rows(
     part_id: u64,
     head: u32,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let (is_dir, is_href) = check_slab_dir_href(rel, part_id, head)?;
-        if is_dir {
-            crate::guard::host_try(|eb| {
-                // SAFETY: calls Rust `sift_r3_l0_dir_rows`.
-                unsafe { sift_r3_l0_dir_rows(rel, part_id, head, out, eb) }
-            })?;
-            return Ok(());
-        }
-        if is_href {
-            let mut r32 = 0u32;
-            // SAFETY: calls Rust `sift_r3_l0_href_chain_rows`.
-            unsafe { sift_r3_l0_href_chain_rows(rel, part_id, head, &mut r32) }?;
-            // SAFETY: `out` is null-checked before writing.
-            unsafe { write_opt(out, u64::from(r32)) };
-            return Ok(());
-        }
-        let (_, _, rows, _, _) = chain_totals_impl(rel, part_id as u32, head)?;
+) -> Result<(), SiftError> {
+    let (is_dir, is_href) = check_slab_dir_href(rel, part_id, head)?;
+    if is_dir {
+        // SAFETY: calls Rust `sift_r3_l0_dir_rows`.
+        unsafe { sift_r3_l0_dir_rows(rel, part_id, head, out) }?;
+        return Ok(());
+    }
+    if is_href {
+        let mut r32 = 0u32;
+        // SAFETY: calls Rust `sift_r3_l0_href_chain_rows`.
+        unsafe { sift_r3_l0_href_chain_rows(rel, part_id, head, &mut r32) }?;
         // SAFETY: `out` is null-checked before writing.
-        unsafe { write_opt(out, u64::from(rows)) };
-        Ok(())
-    })
+        unsafe { write_opt(out, u64::from(r32)) };
+        return Ok(());
+    }
+    let (_, _, rows, _, _) = chain_totals_impl(rel, part_id as u32, head)?;
+    // SAFETY: `out` is null-checked before writing.
+    unsafe { write_opt(out, u64::from(rows)) };
+    Ok(())
 }
 
 #[unsafe(no_mangle)]
@@ -482,12 +469,8 @@ pub unsafe fn sift_r3_l0_slab_stamp(
         // SAFETY: `first.page_ptr()` is a valid pinned 8 KiB page.
         if unsafe { sift_l0_page_is_dir(first.page_ptr()) } {
             drop(first);
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: delegates directory stamp to Rust `sift_r3_l0_dir_stamp`.
-            let st = unsafe { sift_r3_l0_dir_stamp(rel, part_id, head, out.cast(), &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_r3_l0_dir_stamp(rel, part_id, head, out.cast()) }?;
             return Ok(());
         }
         let mut cs = CChainStamp::default();
@@ -599,100 +582,90 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
     stamp: *mut CChainStamp,
     tid_min: *mut u64,
     tid_max: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let first = BufGuard::read_share(rel, head)?;
-        let mut tb = TidBoundsCtx {
-            rel,
-            spec,
-            stamp: CChainStamp::default(),
-            tmin: u64::MAX,
-            tmax: 0,
-            err: None,
+) -> Result<(), SiftError> {
+    let first = BufGuard::read_share(rel, head)?;
+    let mut tb = TidBoundsCtx {
+        rel,
+        spec,
+        stamp: CChainStamp::default(),
+        tmin: u64::MAX,
+        tmax: 0,
+        err: None,
+    };
+    // SAFETY: `first.page_ptr()` is a valid pinned 8 KiB page.
+    let is_dir = unsafe { sift_l0_page_is_dir(first.page_ptr()) };
+    let is_href = !is_dir && page_is_href(first.page());
+    if is_dir {
+        drop(first);
+        let mut hbuf = [0u64; 80];
+        // SAFETY: initializes `SiftHrefIo` buffer via Rust `l0_ffi` helper.
+        unsafe { sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32) };
+        // SAFETY: `SiftHrefIo.io` sits at offset 552.
+        let io_ptr = unsafe { hbuf.as_ptr().cast::<u8>().add(552).cast::<CL0PageIO>() };
+        let v = CL0ScanVisitor {
+            batch: Some(tb_batch_cb),
+            refs: Some(tb_refs_cb),
+            dels: None,
+            page: Some(tb_page_cb),
+            after_page: None,
+            slab: None,
+            stop: None,
+            ctx: (&raw mut tb).cast(),
         };
-        // SAFETY: `first.page_ptr()` is a valid pinned 8 KiB page.
-        let is_dir = unsafe { sift_l0_page_is_dir(first.page_ptr()) };
-        let is_href = !is_dir && page_is_href(first.page());
-        if is_dir {
-            drop(first);
-            let mut hbuf = [0u64; 80];
-            // SAFETY: initializes `SiftHrefIo` buffer via Rust `l0_ffi` helper.
-            unsafe { sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32) };
-            // SAFETY: `SiftHrefIo.io` sits at offset 552.
-            let io_ptr = unsafe { hbuf.as_ptr().cast::<u8>().add(552).cast::<CL0PageIO>() };
-            let v = CL0ScanVisitor {
-                batch: Some(tb_batch_cb),
-                refs: Some(tb_refs_cb),
-                dels: None,
-                page: Some(tb_page_cb),
-                after_page: None,
-                slab: None,
-                stop: None,
-                ctx: (&raw mut tb).cast(),
-            };
-            l0_scan_impl(io_ptr, head, &v, true)?;
-            if let Some(e) = tb.err {
-                return Err(e);
-            }
-        } else if is_href {
-            walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
-                let (lsn, prows, mxid, next_blk, tmin, tmax) =
-                    inspect_href_page_tids(bg.page(), blk, part_id as u32)?;
-                slab_stamp_accumulate(
-                    &mut tb.stamp.lsn,
-                    &mut tb.stamp.pages,
-                    &mut tb.stamp.count,
-                    &mut tb.stamp.max_xid,
-                    lsn,
-                    true,
-                    prows,
-                    mxid,
-                );
-                tb.tmin = tb.tmin.min(tmin);
-                tb.tmax = tb.tmax.max(tmax);
-                Ok(next_blk)
-            })?;
-        } else {
-            walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
-                let info = inspect_slab_page(bg.page(), blk, part_id as u32, true)?;
-                slab_stamp_accumulate(
-                    &mut tb.stamp.lsn,
-                    &mut tb.stamp.pages,
-                    &mut tb.stamp.count,
-                    &mut tb.stamp.max_xid,
-                    info.lsn,
-                    true,
-                    info.hdr.page_rows,
-                    info.hdr.max_xid,
-                );
-                visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: decodes TID bounds via Rust `sift_rs_l0_batch_tid_bounds`.
-                        unsafe {
-                            sift_rs_l0_batch_tid_bounds(
-                                rel,
-                                bptr,
-                                spec,
-                                &mut tb.tmin,
-                                &mut tb.tmax,
-                                eb,
-                            )
-                        }
-                    })?;
-                    Ok(false)
+        l0_scan_impl(io_ptr, head, &v, true)?;
+        if let Some(e) = tb.err {
+            return Err(e);
+        }
+    } else if is_href {
+        walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
+            let (lsn, prows, mxid, next_blk, tmin, tmax) =
+                inspect_href_page_tids(bg.page(), blk, part_id as u32)?;
+            slab_stamp_accumulate(
+                &mut tb.stamp.lsn,
+                &mut tb.stamp.pages,
+                &mut tb.stamp.count,
+                &mut tb.stamp.max_xid,
+                lsn,
+                true,
+                prows,
+                mxid,
+            );
+            tb.tmin = tb.tmin.min(tmin);
+            tb.tmax = tb.tmax.max(tmax);
+            Ok(next_blk)
+        })?;
+    } else {
+        walk_slab_chain_checked(rel, part_id as u32, head, first, |blk, bg| {
+            let info = inspect_slab_page(bg.page(), blk, part_id as u32, true)?;
+            slab_stamp_accumulate(
+                &mut tb.stamp.lsn,
+                &mut tb.stamp.pages,
+                &mut tb.stamp.count,
+                &mut tb.stamp.max_xid,
+                info.lsn,
+                true,
+                info.hdr.page_rows,
+                info.hdr.max_xid,
+            );
+            visit_page_batches(rel, blk, bg, info.used, info.hdr.nbatches, |bptr| {
+                crate::guard::host_try(|eb| {
+                    // SAFETY: decodes TID bounds via Rust `sift_rs_l0_batch_tid_bounds`.
+                    unsafe {
+                        sift_rs_l0_batch_tid_bounds(rel, bptr, spec, &mut tb.tmin, &mut tb.tmax, eb)
+                    }
                 })?;
-                Ok(info.hdr.link_blk)
+                Ok(false)
             })?;
-        }
-        // SAFETY: output pointers are null-checked before writing.
-        unsafe {
-            write_opt(stamp, tb.stamp);
-            write_opt(tid_min, tb.tmin);
-            write_opt(tid_max, tb.tmax);
-        }
-        Ok(())
-    })
+            Ok(info.hdr.link_blk)
+        })?;
+    }
+    // SAFETY: output pointers are null-checked before writing.
+    unsafe {
+        write_opt(stamp, tb.stamp);
+        write_opt(tid_min, tb.tmin);
+        write_opt(tid_max, tb.tmax);
+    }
+    Ok(())
 }
 
 struct DirDecodeCtx {

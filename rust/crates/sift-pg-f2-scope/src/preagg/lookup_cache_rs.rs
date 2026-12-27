@@ -7,6 +7,7 @@ use crate::f2::preagg::pdl_pg::lookup_core::{
 };
 use crate::f2::preagg::pdl_pg::preagg_core::sift_r3_chunk_ctx;
 pub use sift_pg_agg_abi::externs::index_endscan;
+use sift_pg_base::pg::frame::pg_result;
 
 #[inline]
 unsafe fn sift_host_lookup_entity_probe_one(c: *mut c_void, key: i64) -> *const c_void {
@@ -54,7 +55,6 @@ use crate::host::sift_rs_lookup_lru_insert;
 use crate::host::sift_rs_lookup_lru_stats;
 use crate::host::sift_rs_str_pool_find;
 use crate::host::sift_rs_str_pool_insert;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::lookup_read_api::{CDerivedLookupEntry, CDerivedLookupKey};
 
@@ -179,8 +179,8 @@ pub unsafe fn sift_rs_lookup_str_intern(
     unsafe {
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
         let mut existing: *const c_void = ptr::null();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_str_pool_find(rs_cache, p, len, &mut existing, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_str_pool_find(rs_cache, p, len, &mut existing)
         });
         if !existing.is_null() {
             return existing;
@@ -193,8 +193,8 @@ pub unsafe fn sift_rs_lookup_str_intern(
         {
             let h = sift_derived_str_hash(p, len);
             let atom = str_make(str_cx, p, len, h);
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_rs_str_pool_insert(rs_cache, atom.cast::<c_char>().add(8), len, atom, eb)
+            pg_result(ptr::null_mut(), || {
+                sift_rs_str_pool_insert(rs_cache, atom.cast::<c_char>().add(8), len, atom)
             });
             return atom;
         }
@@ -215,8 +215,8 @@ pub unsafe fn sift_rs_lookup_entity_cache_put(c: *mut c_void, key: i64, attr: *c
     unsafe {
         let allow_grow = validation_room(c, cache_charge(4096));
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_entity_cache_put(rs_cache, key, attr, allow_grow, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_entity_cache_put(rs_cache, key, attr, allow_grow)
         });
     }
 }
@@ -226,8 +226,8 @@ pub unsafe fn sift_rs_lookup_entity_cache_erase(c: *mut c_void, key: i64) {
     // SAFETY: zero live `Drop` locals across PG calls.
     unsafe {
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_entity_cache_erase(rs_cache, key, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_entity_cache_erase(rs_cache, key)
         });
     }
 }
@@ -265,7 +265,7 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
         } else {
             ptr::null()
         };
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_lookup_collect_prefetch_fks(
                 fk_i,
                 fk_null,
@@ -276,7 +276,6 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
                 nrows,
                 miss,
                 &mut nmiss,
-                eb,
             )
         });
         sift_derived_cache_prefetch_fks(c, miss, nmiss, granule_cx);
@@ -307,8 +306,8 @@ pub unsafe extern "C" fn sift_derived_cache_entity(
             } else {
                 let mut a: *const c_void = ptr::null();
                 let rs_cache = read_ptr(c, OFF_RS_CACHE);
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    sift_rs_entity_cache_find(rs_cache, fk, &mut a, eb)
+                pg_result(ptr::null_mut(), || {
+                    sift_rs_entity_cache_find(rs_cache, fk, &mut a)
                 });
                 a
             };
@@ -409,7 +408,7 @@ pub unsafe fn sift_rs_lookup_find_entry(
         let rs_cache = read_ptr(c, OFF_RS_CACHE);
         let has_btree = !read_ptr(c, OFF_BTREE).is_null();
         let mut entry: *mut c_void = ptr::null_mut();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_lookup_lru_find(
                 rs_cache,
                 k.p[0].cast(),
@@ -420,7 +419,6 @@ pub unsafe fn sift_rs_lookup_find_entry(
                 k.len[2],
                 has_btree,
                 &mut entry,
-                eb,
             )
         });
         entry.cast()
@@ -471,8 +469,8 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         let charge = maxalign(need) + CACHE_ALIGNMENT;
         let mut members = 0usize;
         let mut lbytes = 0usize;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes)
         });
         if has_btree {
             while members >= LOOKUP_CACHE_MAX_ENTRIES
@@ -480,15 +478,15 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
                 || !cache_room(lookup_cx, need, budget)
             {
                 let mut victim: *mut c_void = ptr::null_mut();
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    sift_rs_lookup_lru_evict(rs_cache, &mut victim, eb)
+                pg_result(ptr::null_mut(), || {
+                    sift_rs_lookup_lru_evict(rs_cache, &mut victim)
                 });
                 if victim.is_null() {
                     break;
                 }
                 sift_host_free(victim);
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes, eb)
+                pg_result(ptr::null_mut(), || {
+                    sift_rs_lookup_lru_stats(rs_cache, &mut members, &mut lbytes)
                 });
             }
             if !cache_room(lookup_cx, need, budget) {
@@ -524,7 +522,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
             (*e).key.len[i] = k.len[i];
             data = data.add(len + 1);
         }
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_lookup_lru_insert(
                 rs_cache,
                 (*e).key.p[0].cast(),
@@ -536,7 +534,6 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
                 e.cast(),
                 (*e).charge,
                 has_btree,
-                eb,
             )
         });
         e

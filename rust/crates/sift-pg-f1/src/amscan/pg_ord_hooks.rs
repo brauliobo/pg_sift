@@ -4,6 +4,7 @@
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -663,8 +664,8 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
         let rii = pg::index_info(rp.0, false, false);
         let mut ctx: CErrCtx = core::mem::zeroed();
         sift_errctx_push(&mut ctx, rii.7);
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_amcostestimate(root, path, loop_count, startup, total, sel, corr, pages, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_amcostestimate(root, path, loop_count, startup, total, sel, corr, pages)
         });
         sift_errctx_pop(&mut ctx);
     }

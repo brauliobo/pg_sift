@@ -9,7 +9,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use sift_abi::{HostMemCtx, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction};
 use sift_host::SiftError;
 
@@ -20,7 +20,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc, CSiftPartSpec,
 };
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::compact::epoch::{sift_epoch_cut_splits, sift_epoch_of_part};
 use crate::f2::storage::compact::exec::{
     CSiftCompactResult, sift_rs_par_collect_slot_outputs, sift_rs_par_res_add,
@@ -313,9 +312,8 @@ unsafe fn collect_slot_outputs_try(
 ) -> Result<(*mut CSiftPartDesc, c_int), SiftError> {
     let mut out = ptr::null_mut();
     let mut nout: c_int = 0;
-    let mut eb = sift_abi::SiftErrBuf::default();
     // SAFETY: calls Rust `sift_rs_par_collect_slot_outputs`.
-    let st = unsafe {
+    unsafe {
         sift_rs_par_collect_slot_outputs(
             slots.cast(),
             slot_size(cap),
@@ -324,12 +322,8 @@ unsafe fn collect_slot_outputs_try(
             nshares,
             &mut out,
             &mut nout,
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    }?;
     Ok((out, nout))
 }
 

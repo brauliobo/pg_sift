@@ -255,7 +255,6 @@ unsafe fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, S
             nleaf += 1;
         }
     }
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: creates scratch MemoryContext under `w.mcxt`.
     let cx = host_out(ptr::null_mut(), |output, err| unsafe {
         sift_r3_mcxt_create(w.mcxt, c"sift col superunits".as_ptr(), false, output, err)
@@ -266,12 +265,11 @@ unsafe fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, S
     // SAFETY: initializes `cubes` in current context.
     let cur = unsafe { sift_r3_mcxt_current() };
     // SAFETY: pointers and bounds validated by segment writer invariants.
-    let st = unsafe { sift_r3_si_init(cur, &mut cubes, &mut eb) };
-    if st != sift_abi::SiftStatus::Ok {
+    if let Err(error) = unsafe { sift_r3_si_init(cur, &mut cubes) } {
         let mut eb2 = SiftErrBuf::zeroed();
         // SAFETY: cleans up `cx`.
         unsafe { sift_r3_mcxt_delete(cx, &mut eb2) };
-        check_host_st(st, &eb)?;
+        return Err(error);
     }
 
     // SAFETY: switches into `cx` for per-group merges, always restored before exit.

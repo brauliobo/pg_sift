@@ -26,8 +26,6 @@ use crate::host::{key_order_check_rs, key_order_notice_rs};
 use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
 use crate::types::{rd_at, wr_at};
 use sift_abi::pg::BLCKSZ;
-use sift_pg_base::c_host::sift_host_check_interrupts;
-use sift_pg_base::guard::host_try;
 
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
@@ -662,7 +660,7 @@ pub fn statement_start() -> Result<(), SiftError> {
 }
 
 pub fn check_interrupts() -> Result<(), SiftError> {
-    unsafe { host_try(|eb| sift_host_check_interrupts(eb)) }
+    sift_pg_base::pg::check_interrupts()
 }
 
 pub fn timestamp() -> Result<u64, SiftError> {

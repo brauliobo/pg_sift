@@ -88,17 +88,16 @@ pub(crate) unsafe fn wbuf_open_lazy_impl(
 }
 
 pub(crate) unsafe fn wbuf_load_heads_impl(r: &mut SiftCWbufReaderC) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
+    {
         // SAFETY: initializes lane iterator via `SIFT_HOST_TRY`.
         unsafe {
             crate::tomb::journal::sift_rs_f1_lane_iter_init(
                 (&raw mut r.it).cast(),
                 r.cur.index,
                 (&raw const r.entry).cast(),
-                eb,
             )
         }
-    })?;
+    }?;
     keys_arm(r);
     Ok(())
 }

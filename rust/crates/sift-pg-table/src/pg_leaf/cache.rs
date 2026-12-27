@@ -373,18 +373,18 @@ struct CacheCxState {
 }
 
 thread_local! {
-    static CACHE_CX: Cell<CacheCxState> = const {
-        Cell::new(CacheCxState {
-            cc_cx: ptr::null_mut(),
-            gc_inval_reg: false,
-            gc_g_cx: ptr::null_mut(),
-            gc_f_cx: ptr::null_mut(),
-            gc_fu_cx: ptr::null_mut(),
-            gc_b_cx: ptr::null_mut(),
-            gc_bu_cx: ptr::null_mut(),
-            gc_bu_blk: ptr::null_mut(),
-        })
-    };
+static CACHE_CX: Cell<CacheCxState> = const {
+Cell::new(CacheCxState {
+cc_cx: ptr::null_mut(),
+gc_inval_reg: false,
+gc_g_cx: ptr::null_mut(),
+gc_f_cx: ptr::null_mut(),
+gc_fu_cx: ptr::null_mut(),
+gc_b_cx: ptr::null_mut(),
+gc_bu_cx: ptr::null_mut(),
+gc_bu_blk: ptr::null_mut(),
+})
+};
 }
 
 unsafe extern "C" fn cc_uc_pd_gone(_arg: *mut c_void) {
@@ -856,57 +856,53 @@ pub unsafe fn cc_cd_follow_try(
     cx: *mut c_void,
     log: *mut c_void,
     ext_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let l = unsafe { &mut *log.cast::<ColDeltaLogRs>() };
-        let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-        let t = unsafe { &*tv.cast::<CSiftPartTailView>() };
-        let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&t.col_delta).cast()) };
-        let mut dr = CSiftColDeltaDiskReader {
-            rel,
-            part_id: e.part_id as u32,
-            snap_manifest_ver: 0,
-            head_mask: ptr::null_mut(),
-        };
-        let reader = unsafe { sift_col_delta_disk_reader(&mut dr) };
-        let mut r: CSiftColDeltaWatchRead = unsafe { zeroed() };
-        let mut ext = false;
-        let old = unsafe { sift_r3_mcxt_switch(cx) };
-        let res = host_try(|eb| unsafe {
-            sift_rs_watch_read_run(
-                e.manifest_blk,
-                e.manifest_gen,
-                partentry_disk_tail_blk(e),
-                ptr::from_ref(&a).cast(),
-                t.cd_entries.cast(),
-                &l.watch,
-                ptr::null(),
-                ptr::from_ref(&reader).cast(),
-                sift_pg_cd_watch_read_page_try,
-                sift_pg_cd_watch_visit_try,
-                cc_cd_idx_pg_cb as *mut c_void,
-                log,
-                &mut r,
-                &mut ext,
-                eb,
-            )
-        });
-        if res.is_ok() && l.err.is_none() && ext {
-            unsafe {
-                sift_rs_col_delta_watch_set(&mut l.watch, c_int::from(a.npages), &r);
-                sift_col_delta_watch_release(&mut r);
-            }
+) -> Result<(), SiftError> {
+    let l = unsafe { &mut *log.cast::<ColDeltaLogRs>() };
+    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
+    let t = unsafe { &*tv.cast::<CSiftPartTailView>() };
+    let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&t.col_delta).cast()) };
+    let mut dr = CSiftColDeltaDiskReader {
+        rel,
+        part_id: e.part_id as u32,
+        snap_manifest_ver: 0,
+        head_mask: ptr::null_mut(),
+    };
+    let reader = unsafe { sift_col_delta_disk_reader(&mut dr) };
+    let mut r: CSiftColDeltaWatchRead = unsafe { zeroed() };
+    let mut ext = false;
+    let old = unsafe { sift_r3_mcxt_switch(cx) };
+    let res = unsafe {
+        sift_rs_watch_read_run(
+            e.manifest_blk,
+            e.manifest_gen,
+            partentry_disk_tail_blk(e),
+            ptr::from_ref(&a).cast(),
+            t.cd_entries.cast(),
+            &l.watch,
+            ptr::null(),
+            ptr::from_ref(&reader).cast(),
+            sift_pg_cd_watch_read_page_try,
+            sift_pg_cd_watch_visit_try,
+            cc_cd_idx_pg_cb as *mut c_void,
+            log,
+            &mut r,
+            &mut ext,
+        )
+    };
+    if res.is_ok() && l.err.is_none() && ext {
+        unsafe {
+            sift_rs_col_delta_watch_set(&mut l.watch, c_int::from(a.npages), &r);
+            sift_col_delta_watch_release(&mut r);
         }
-        unsafe { sift_r3_mcxt_switch(old) };
-        if let Some(e) = l.err.take() {
-            return Err(e);
-        }
-        res?;
-        if ext {
-            unsafe { sift_cache_resync_context(cx) };
-        }
-        *ext_out = ext;
-        Ok(())
-    })
+    }
+    unsafe { sift_r3_mcxt_switch(old) };
+    if let Some(e) = l.err.take() {
+        return Err(e);
+    }
+    res?;
+    if ext {
+        unsafe { sift_cache_resync_context(cx) };
+    }
+    *ext_out = ext;
+    Ok(())
 }

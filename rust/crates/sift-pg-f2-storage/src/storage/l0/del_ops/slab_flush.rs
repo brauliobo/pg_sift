@@ -303,7 +303,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
     }
     let rb_guard = RowBufGuard(rb_ptr);
     // SAFETY: resolves heap references into `rb_ptr` using settled pending deletes.
-    let st_hr = unsafe {
+    unsafe {
         sift_r3_href_rows(
             rel,
             ptr::null_mut(),
@@ -312,12 +312,8 @@ pub(crate) unsafe fn del_slab_flush_impl(
             nrefs,
             rb_ptr.cast(),
             ptr::null(),
-            &mut eb,
         )
-    };
-    if st_hr != SiftStatus::Ok {
-        return Err(err_from_buf(st_hr, &eb));
-    }
+    }?;
     let mut pub_ok = false;
     // SAFETY: publishes sorted L0 part and releases slab pages.
     let st_pub = unsafe {
@@ -449,19 +445,7 @@ pub(crate) unsafe fn l0_slab_due_impl(
             err: None,
         };
         // SAFETY: visits slab unit anchors via Rust `sift_r3_l0_slab_units`.
-        let st2 = unsafe {
-            sift_r3_l0_slab_units(
-                rel,
-                part_id,
-                head,
-                slab_grace_cb,
-                (&raw mut g).cast(),
-                &mut eb,
-            )
-        };
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb));
-        }
+        unsafe { sift_r3_l0_slab_units(rel, part_id, head, slab_grace_cb, (&raw mut g).cast()) }?;
         if let Some(e) = g.err {
             return Err(e);
         }

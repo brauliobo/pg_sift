@@ -3,6 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
@@ -18,7 +19,6 @@ use crate::host::sift_rs_derived_split_add_part;
 use crate::host::sift_rs_derived_split_dirty_part;
 use crate::shared::CDerivedListBuildView;
 use crate::shared::CPreaggSplitOut;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::derived_abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedResumeCursor,
@@ -280,7 +280,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             } else if act == SIFT_DSCAN_SPLIT_DIRTY {
                 ok = !derived_part_needs_repack(previous, (*pp).source.part.part_gen);
                 if ok {
-                    pg_rs_call(base_rel, |eb| {
+                    pg_result(base_rel, || {
                         sift_rs_derived_split_dirty_part(
                             base_rel,
                             pp.cast(),
@@ -288,18 +288,16 @@ pub(crate) unsafe fn derived_parallel_refresh(
                             previous.cast(),
                             if !preagg.is_null() { sm.att_bloom } else { 0 },
                             (&raw mut split).cast(),
-                            eb,
                         )
                     });
                 }
             } else if act == SIFT_DSCAN_SPLIT_ADD {
-                pg_rs_call(ptr::null_mut(), |eb| {
+                pg_result(ptr::null_mut(), || {
                     sift_rs_derived_split_add_part(
                         pp.cast(),
                         i,
                         previous.cast(),
                         (&raw mut split).cast(),
-                        eb,
                     )
                 });
             } else if act == SIFT_DSCAN_WHOLE {
@@ -370,7 +368,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     } else {
                         ptr::null()
                     };
-                    pg_rs_call(ptr::null_mut(), |eb| {
+                    pg_result(ptr::null_mut(), || {
                         sift_rs_derived_apply_carried_disp(
                             disp,
                             ops,
@@ -381,14 +379,13 @@ pub(crate) unsafe fn derived_parallel_refresh(
                             ptr::null_mut(),
                             build.cast(),
                             &mut pending,
-                            eb,
                         )
                     });
                 } else if disp == SIFT_DPART_LINEAGE {
                     if lineage_yielded {
                         lineage_deferred = true;
                         *defer_reasons |= SIFT_DDEFER_BUDGET;
-                        pg_rs_call(ptr::null_mut(), |eb| {
+                        pg_result(ptr::null_mut(), || {
                             sift_rs_derived_apply_carried_disp(
                                 SIFT_DPART_DEFERRED_PENDING,
                                 ops,
@@ -399,7 +396,6 @@ pub(crate) unsafe fn derived_parallel_refresh(
                                 ptr::null_mut(),
                                 build.cast(),
                                 &mut pending,
-                                eb,
                             )
                         });
                         continue;

@@ -373,15 +373,12 @@ pub unsafe fn sift_r3_part_stream_finish(
                 cap: 0,
             };
             let mut skip_ok = false;
-            crate::guard::host_try(|eb| {
-                sift_r3_stream_skip_finish(
-                    w.0.cast(),
-                    aux.as_ptr().cast(),
-                    &mut skipsec,
-                    &mut skip_ok,
-                    eb,
-                )
-            })?;
+            sift_r3_stream_skip_finish(
+                w.0.cast(),
+                aux.as_ptr().cast(),
+                &mut skipsec,
+                &mut skip_ok,
+            )?;
             if skip_ok {
                 sift_r3_bs_aux_charge(aux.as_mut_ptr().cast(), skipsec.len);
                 append_section(

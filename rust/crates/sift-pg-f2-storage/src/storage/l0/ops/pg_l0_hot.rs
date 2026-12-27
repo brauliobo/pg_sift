@@ -5,6 +5,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -820,8 +821,6 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
 
 unsafe extern "C" fn sift_l0_shard_apply_cb(ctx: *mut c_void, items: *const *mut c_void, n: u32) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_l0_shard_apply(ctx, items, n, eb)
-        });
+        pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(ctx, items, n));
     }
 }

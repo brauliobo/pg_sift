@@ -351,42 +351,39 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_suffix_trims(
 /// Live `plan_host_move_cb` (`slab_reclaim.c`) backed by `sift_f2_fsm::slab_reclaim::plan_host_move`.
 ///
 /// # Safety
-/// `rel` is a valid `HostRel`; `out` is writable; `err` null or writable.
-pub(crate) unsafe extern "C" fn sift_rs_fsm_plan_host_move(
+/// `rel` is a valid `HostRel`; `out` is writable.
+pub(crate) unsafe fn sift_rs_fsm_plan_host_move(
     rel: *mut HostRel,
     max_pages: u32,
     out: *mut CRsHostMovePlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let rel_h = require_rel(rel, "sift_rs_fsm_plan_host_move")?;
-        // SAFETY: caller passes a valid writable `out`.
-        let Some(dst) = (unsafe { out.as_mut() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_plan_host_move: out must not be null".to_owned(),
-            });
-        };
+) -> Result<(), SiftError> {
+    let rel_h = require_rel(rel, "sift_rs_fsm_plan_host_move")?;
+    // SAFETY: caller passes a valid writable `out`.
+    let Some(dst) = (unsafe { out.as_mut() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_rs_fsm_plan_host_move: out must not be null".to_owned(),
+        });
+    };
+    *dst = CRsHostMovePlan {
+        owner_blk: BlockNo::INVALID.as_u32(),
+        prev_blk: BlockNo::INVALID.as_u32(),
+        target_start: 0,
+    };
+    let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
+    let root = eng.read_root()?;
+    if root.chain == 0 {
+        return Ok(());
+    }
+    // Load slab chain directly without re-reading Block 0 (caller holds Block 0 exclusively).
+    let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, (max_pages as usize).max(16))?;
+    if let Some(plan) = plan_host_move(&dir, &root) {
         *dst = CRsHostMovePlan {
-            owner_blk: BlockNo::INVALID.as_u32(),
-            prev_blk: BlockNo::INVALID.as_u32(),
-            target_start: 0,
+            owner_blk: plan.owner_blk.as_u32(),
+            prev_blk: plan.prev_blk.as_u32(),
+            target_start: plan.target_start.as_u32(),
         };
-        let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
-        let root = eng.read_root()?;
-        if root.chain == 0 {
-            return Ok(());
-        }
-        // Load slab chain directly without re-reading Block 0 (caller holds Block 0 exclusively).
-        let dir = SlabDirectory::load(&CAbiHost, rel_h, &root, (max_pages as usize).max(16))?;
-        if let Some(plan) = plan_host_move(&dir, &root) {
-            *dst = CRsHostMovePlan {
-                owner_blk: plan.owner_blk.as_u32(),
-                prev_blk: plan.prev_blk.as_u32(),
-                target_start: plan.target_start.as_u32(),
-            };
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Live `sift_fsm_push_class_in` page insertion + descending sort + sealing (`lists.c`).

@@ -2,6 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_shm::RelFileLocator;
 
@@ -126,7 +127,7 @@ pub unsafe fn sift_col_delta_watch_read(
             head_mask: ptr::null_mut(),
         };
         let reader = sift_col_delta_disk_reader(&mut d);
-        rs_out(rel, false, |ok, eb| {
+        pg_result_out(rel, false, |ok| {
             sift_rs_watch_read_run(
                 mblk,
                 mgen,
@@ -142,7 +143,6 @@ pub unsafe fn sift_col_delta_watch_read(
                 arg,
                 r,
                 ok,
-                eb,
             )
         })
     }
@@ -169,7 +169,7 @@ pub unsafe fn sift_col_delta_walk_reverse(
 ) -> *const c_char {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
+        pg_result_out(ptr::null_mut(), ptr::null(), |why| {
             sift_rs_walk_reverse_run(
                 anchor.cast(),
                 reader.cast(),
@@ -178,7 +178,6 @@ pub unsafe fn sift_col_delta_walk_reverse(
                 visit,
                 arg,
                 why,
-                eb,
             )
         })
     }

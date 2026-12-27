@@ -630,5 +630,5 @@ pub fn load_restrictions(relation: *mut c_void, parallel: bool) -> Result<u64, S
     }
 }
 pub fn prepare_connect(parse: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_try(|eb| crate::col_am::lock::sift_rs_col_prepare_connect(parse, eb)) }
+    unsafe { crate::col_am::lock::sift_rs_col_prepare_connect(parse) }
 }

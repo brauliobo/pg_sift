@@ -6,13 +6,14 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use super::HybridScan;
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 use crate::abi::ws::SiftAggBatchC;
 use crate::abi::ws::{SIFT_AGG_SCORE_ATTNO, SiftF1RelC};
@@ -124,9 +125,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
     for &leaf in unsafe { sift_pg_base::guard::opt_slice(s.leaves, s.nleaves as usize) } {
         let att = unsafe { (*(*lay).leaf.add(leaf as usize)).attno };
         let mut typid = 0u32;
-        let mut eb2 = SiftErrBuf::zeroed();
-        let st = unsafe { sift_rs_f1_att_typid(lay, att, &mut typid, &mut eb2) };
-        crate::common::check_host_st(st, &eb2)?;
+        unsafe { sift_rs_f1_att_typid(lay, att, &mut typid) }?;
         let cls = unsafe { sift_agg_class(typid) };
         let mut slot = -1;
         out.col_leaf[out.ncols as usize] = leaf;
@@ -453,37 +452,31 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_scan_entry(
     sink: *const c_void,
     arg: *mut c_void,
 ) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_hybrid_scan(s, sink, arg, eb)
-        })
-    };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_hybrid_scan(s, sink, arg)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> u64 {
     let mut out = 1u64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let s = &*s_p;
-                let is_t = s.index.is_null();
-                let host = if is_t { s.heap } else { s.index };
-                let hm = rel_meta_info(host)?;
-                let st = with_f1_rel(hm.oid, is_t, |rel| {
-                    let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
-                    let mut rst = SiftF1APgReq::sub(1)
-                        .i(1, 0)
-                        .i(2, 2)
-                        .p(0, rel.rel)
-                        .p(3, ptr::from_mut(&mut st).cast())
-                        .b(0, is_t);
-                    f1a2_try(2, &mut rst)?;
-                    Ok(st)
-                })?;
-                out = (st.nrows as u64 / SIFT_GRANULE_ROWS as u64).max(1);
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let s = &*s_p;
+            let is_t = s.index.is_null();
+            let host = if is_t { s.heap } else { s.index };
+            let hm = rel_meta_info(host)?;
+            let st = with_f1_rel(hm.oid, is_t, |rel| {
+                let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                let mut rst = SiftF1APgReq::sub(1)
+                    .i(1, 0)
+                    .i(2, 2)
+                    .p(0, rel.rel)
+                    .p(3, ptr::from_mut(&mut st).cast())
+                    .b(0, is_t);
+                f1a2_try(2, &mut rst)?;
+                Ok(st)
+            })?;
+            out = (st.nrows as u64 / SIFT_GRANULE_ROWS as u64).max(1);
+            Ok(())
         });
     }
     out
@@ -507,8 +500,8 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
     recheck_arg: *mut c_void,
 ) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_f1_hyb_fold_begin(spec, g, heap, index, stats, recheck, recheck_arg, out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_f1_hyb_fold_begin(spec, g, heap, index, stats, recheck, recheck_arg, out)
         })
     }
 }
@@ -527,15 +520,15 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_batch_entry(
     _vm_arg: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_hyb_fold_batch(f, tid, live, maybe, views.cast(), score, total, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_f1_hyb_fold_batch(f, tid, live, maybe, views.cast(), score, total)
         });
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_hyb_fold_end_entry(f: *mut c_void) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f1_hyb_fold_end(f, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_hyb_fold_end(f)) };
 }
 
 /* ---- Scope helpers & `sift_f1_scope_ops` callbacks ---- */
@@ -574,8 +567,7 @@ pub(crate) unsafe fn sift_cpg_scope_key_pairs(
     let rsp = unsafe { pg::scan_scope_specs(rel) }?;
     let sp = unsafe { &*rsp.cast::<SiftScopeSpecsHeadC>() };
     let kname = unsafe { (*sp.s[ord as usize]).key_name };
-    let mut eb2 = SiftErrBuf::zeroed();
-    let st = unsafe {
+    unsafe {
         sift_rs_scope_key_pairs(
             heap,
             rel,
@@ -586,10 +578,8 @@ pub(crate) unsafe fn sift_cpg_scope_key_pairs(
             ncodes,
             n_out,
             pairs_out.cast(),
-            &mut eb2,
         )
-    };
-    crate::common::check_host_st(st, &eb2)
+    }
 }
 
 pub(crate) unsafe fn sift_cpg_scope_alloc_members(
@@ -609,15 +599,13 @@ pub(crate) unsafe fn sift_cpg_scope_alloc_members(
 pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut c_void) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let rm = rel_meta_info(rel)?;
-                if rm.relkind as u32 == RELKIND_INDEX {
-                    let rsp = pg::scan_scope_specs(rel)?;
-                    out = !rsp.is_null();
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let rm = rel_meta_info(rel)?;
+            if rm.relkind as u32 == RELKIND_INDEX {
+                let rsp = pg::scan_scope_specs(rel)?;
+                out = !rsp.is_null();
+            }
+            Ok(())
         });
     }
     out
@@ -627,12 +615,10 @@ pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut c_void) -> bool {
 pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut c_void) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let rsp = pg::scan_scope_specs(rel)?;
-                out = (*rsp.cast::<SiftScopeSpecsHeadC>()).n;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let rsp = pg::scan_scope_specs(rel)?;
+            out = (*rsp.cast::<SiftScopeSpecsHeadC>()).n;
+            Ok(())
         });
     }
     out
@@ -642,31 +628,29 @@ pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut c_void) -> c_int {
 pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut c_void, ord: c_int) -> c_int {
     let mut col = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let rm = rel_meta_info(rel)?;
-                let rsp = pg::scan_scope_specs(rel)?;
-                let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();
-                let fk_nm = (*sp.s[ord as usize]).fk;
-                let mut ran = SiftF1APgReq::sub(10)
-                    .u(0, rm.indrelid)
-                    .p(0, fk_nm.cast_mut().cast());
-                call3(2, &mut ran)?;
-                let fk = ran.i32s[2] as i16;
-                for i in 0..rm.natts as usize {
-                    if *rm.indkey.add(i) == fk {
-                        let mut rtd = SiftF1APgReq::sub((i + 1) as i32).p(0, rel);
-                        call3(4, &mut rtd)?;
-                        col = if sift_conn_integer_type(rtd.u32s[0]) {
-                            (i + 1) as c_int
-                        } else {
-                            0
-                        };
-                        break;
-                    }
+        pg_result(ptr::null_mut(), || {
+            let rm = rel_meta_info(rel)?;
+            let rsp = pg::scan_scope_specs(rel)?;
+            let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();
+            let fk_nm = (*sp.s[ord as usize]).fk;
+            let mut ran = SiftF1APgReq::sub(10)
+                .u(0, rm.indrelid)
+                .p(0, fk_nm.cast_mut().cast());
+            call3(2, &mut ran)?;
+            let fk = ran.i32s[2] as i16;
+            for i in 0..rm.natts as usize {
+                if *rm.indkey.add(i) == fk {
+                    let mut rtd = SiftF1APgReq::sub((i + 1) as i32).p(0, rel);
+                    call3(4, &mut rtd)?;
+                    col = if sift_conn_integer_type(rtd.u32s[0]) {
+                        (i + 1) as c_int
+                    } else {
+                        0
+                    };
+                    break;
                 }
-                Ok(())
-            })
+            }
+            Ok(())
         });
     }
     col
@@ -696,21 +680,8 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
     rt: *mut *const c_void,
 ) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f1_scope_key_members(
-                heap,
-                rel,
-                ord,
-                snap,
-                kt,
-                ks,
-                nk,
-                mt,
-                bk,
-                out.cast(),
-                rt,
-                eb,
-            )
+        pg_result(rel, || {
+            sift_rs_f1_scope_key_members(heap, rel, ord, snap, kt, ks, nk, mt, bk, out.cast(), rt)
         });
     }
 }

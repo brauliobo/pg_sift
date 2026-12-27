@@ -378,13 +378,10 @@ pub(crate) unsafe fn sift_r3_part_tid_ends(
     rel: *mut c_void,
     part: *const c_void,
     out: *mut *const u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = part_tid_ends_impl(rel, part)? };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = part_tid_ends_impl(rel, part)? };
+    Ok(())
 }
 
 /// # Safety

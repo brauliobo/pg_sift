@@ -136,59 +136,56 @@ pub unsafe fn sift_rs_tbl_blob_read(
     ref_len: u32,
     dst_cx: *mut c_void,
     datum_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (hdr, exts, inline_bytes) = decode_checked_ref(rel, ref_bytes, ref_len)?;
-        let stored = if ref_is_inline(&hdr) {
-            inline_bytes
-        } else {
-            let mut buf = vec![0u8; hdr.stored_len as usize];
-            let mut done = 0u64;
-            // SAFETY: reads blob extents into `buf` inside `SIFT_HOST_TRY`.
-            unsafe {
-                blob_read_extents_try(
-                    rel,
-                    hdr.page_gen,
-                    exts.as_ptr(),
-                    hdr.nextents,
-                    hdr.stored_len,
-                    buf.as_mut_ptr(),
-                    &mut done,
-                )
-            }?;
-            if done != u64::from(hdr.stored_len) {
-                // SAFETY: returns valid relation name.
-                let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
-                return Err(damage_other(&format!(
-                    "a wide value of table \"{rname}\" fails its checksum"
-                )));
-            }
-            buf
-        };
-        // SAFETY: computes CRC32C over `stored`.
-        let crc = unsafe { sift_crc32c(stored.as_ptr().cast(), hdr.stored_len as usize) };
-        if crc != hdr.crc32c {
+) -> Result<(), sift_host::SiftError> {
+    let (hdr, exts, inline_bytes) = decode_checked_ref(rel, ref_bytes, ref_len)?;
+    let stored = if ref_is_inline(&hdr) {
+        inline_bytes
+    } else {
+        let mut buf = vec![0u8; hdr.stored_len as usize];
+        let mut done = 0u64;
+        // SAFETY: reads blob extents into `buf` inside `SIFT_HOST_TRY`.
+        unsafe {
+            blob_read_extents_try(
+                rel,
+                hdr.page_gen,
+                exts.as_ptr(),
+                hdr.nextents,
+                hdr.stored_len,
+                buf.as_mut_ptr(),
+                &mut done,
+            )
+        }?;
+        if done != u64::from(hdr.stored_len) {
             // SAFETY: returns valid relation name.
             let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
             return Err(damage_other(&format!(
                 "a wide value of table \"{rname}\" fails its checksum"
             )));
         }
-        // SAFETY: allocates raw datum in `dst_cx` and decompresses if LZ4 inside `SIFT_HOST_TRY`.
-        unsafe {
-            blob_decompress_datum_try(
-                rel,
-                stored.as_ptr(),
-                hdr.stored_len,
-                hdr.raw_len,
-                (hdr.flags & SIFT_BLOB_FLAG_LZ4) != 0,
-                dst_cx,
-                datum_out,
-            )
-        }?;
-        Ok(())
-    })
+        buf
+    };
+    // SAFETY: computes CRC32C over `stored`.
+    let crc = unsafe { sift_crc32c(stored.as_ptr().cast(), hdr.stored_len as usize) };
+    if crc != hdr.crc32c {
+        // SAFETY: returns valid relation name.
+        let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
+        return Err(damage_other(&format!(
+            "a wide value of table \"{rname}\" fails its checksum"
+        )));
+    }
+    // SAFETY: allocates raw datum in `dst_cx` and decompresses if LZ4 inside `SIFT_HOST_TRY`.
+    unsafe {
+        blob_decompress_datum_try(
+            rel,
+            stored.as_ptr(),
+            hdr.stored_len,
+            hdr.raw_len,
+            (hdr.flags & SIFT_BLOB_FLAG_LZ4) != 0,
+            dst_cx,
+            datum_out,
+        )
+    }?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_blob_release_ref`.
@@ -223,6 +220,6 @@ pub unsafe fn sift_rs_tbl_blob_reclaim(
     release: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: visits wide cells and releases dropped blob refs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { blob_reclaim_visit_try(rel, view, dropped_mask, release, eb) })?;
+    unsafe { blob_reclaim_visit_try(rel, view, dropped_mask, release) }?;
     Ok(())
 }

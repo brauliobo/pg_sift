@@ -420,50 +420,41 @@ pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
     })
 }
 
-/// FFI entrypoint for `sift_uncommitted_guard_transfer`.
-///
 /// # Safety
-/// `dst`, `src`, `err` valid or null.
+/// `dst`, `src` valid or null.
 pub unsafe fn sift_rs_uncommitted_guard_transfer(
     dst: *mut CSiftUncommittedGuard,
     src: *mut CSiftUncommittedGuard,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validates `src`/`dst`, copies tracked extents/parts, and disarms `src`.
-        unsafe {
-            if src.is_null() || !(*src).armed {
-                return Ok(());
-            }
-            if dst.is_null() || !(*dst).armed {
-                sift_uncommitted_guard_disarm(src);
-                return Ok(());
-            }
-            let d = &mut *dst;
-            let s = &*src;
-            if s.next > 0 {
-                reserve_extents(d, s.next)?;
-            }
-            if s.nparts > 0 {
-                reserve_parts(d, s.nparts)?;
-            }
-            if s.next > 0 {
-                ptr::copy_nonoverlapping(s.ext, d.ext.add(d.next as usize), s.next as usize);
-                d.next += s.next;
-            }
-            if s.nparts > 0 {
-                ptr::copy_nonoverlapping(
-                    s.parts,
-                    d.parts.add(d.nparts as usize),
-                    s.nparts as usize,
-                );
-                d.nparts += s.nparts;
-            }
-            d.may_orphan |= s.may_orphan;
-            sift_uncommitted_guard_disarm(src);
+) -> Result<(), SiftError> {
+    // SAFETY: validates `src`/`dst`, copies tracked extents/parts, and disarms `src`.
+    unsafe {
+        if src.is_null() || !(*src).armed {
+            return Ok(());
         }
-        Ok(())
-    })
+        if dst.is_null() || !(*dst).armed {
+            sift_uncommitted_guard_disarm(src);
+            return Ok(());
+        }
+        let d = &mut *dst;
+        let s = &*src;
+        if s.next > 0 {
+            reserve_extents(d, s.next)?;
+        }
+        if s.nparts > 0 {
+            reserve_parts(d, s.nparts)?;
+        }
+        if s.next > 0 {
+            ptr::copy_nonoverlapping(s.ext, d.ext.add(d.next as usize), s.next as usize);
+            d.next += s.next;
+        }
+        if s.nparts > 0 {
+            ptr::copy_nonoverlapping(s.parts, d.parts.add(d.nparts as usize), s.nparts as usize);
+            d.nparts += s.nparts;
+        }
+        d.may_orphan |= s.may_orphan;
+        sift_uncommitted_guard_disarm(src);
+    }
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_uncommitted_guard_disarm`.

@@ -3,6 +3,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf, CPendDelRec};
 use crate::f2::storage::abi::granule::{CPartDicts, CStringInfoData};
@@ -151,8 +153,8 @@ pub unsafe extern "C" fn sift_shared_dict_code(
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u32, |c, eb| {
-            sift_r3_shared_dict_code(sc, col, s, len, c, eb)
+        pg_result_out(ptr::null_mut(), 0u32, |c| {
+            sift_r3_shared_dict_code(sc, col, s, len, c)
         })
     }
 }
@@ -171,8 +173,8 @@ pub unsafe extern "C" fn sift_f2_stage_append_slice_perm(
 ) -> usize {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |l, eb| {
-            sift_r3_stage_append_slice_perm(rb, perm, lo, hi, dels, ndels, out, l, eb)
+        pg_result_out(ptr::null_mut(), 0usize, |l| {
+            sift_r3_stage_append_slice_perm(rb, perm, lo, hi, dels, ndels, out, l)
         })
     }
 }
@@ -203,8 +205,8 @@ pub unsafe extern "C" fn sift_stream_skip_add(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_stream_skip_add(w, g, gcols, cnt, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_r3_stream_skip_add(w, g, gcols, cnt)
         });
     }
 }
@@ -219,8 +221,8 @@ pub unsafe extern "C" fn sift_stream_skip_finish(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
-            sift_r3_stream_skip_finish(w, aux, out, ok, eb)
+        pg_result_out(ptr::null_mut(), false, |ok| {
+            sift_r3_stream_skip_finish(w, aux, out, ok)
         })
     }
 }

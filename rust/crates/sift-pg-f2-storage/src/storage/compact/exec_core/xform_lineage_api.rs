@@ -3,6 +3,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -75,8 +77,8 @@ use super::pg_leaves::{sift_f2c_fold_vtable, sift_xform_pg_meta_compat_has_linea
 unsafe fn lineage_gmap_is_concat_c(v: *const CSiftCompactLineageView) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
-            sift_rs_lineage_gmap_is_concat(v.cast(), ok, eb)
+        pg_result_out(ptr::null_mut(), false, |ok| {
+            sift_rs_lineage_gmap_is_concat(v.cast(), ok)
         })
     }
 }
@@ -102,7 +104,7 @@ pub unsafe fn sift_compact_lineage_build_hybrid(
         }
         sift_xform_pg_visit(1);
         let all_settled_ok = (*res).aborted_dropped == 0 && h.single_out;
-        pg_rs_call_out(h.rel, ptr::null_mut::<u8>(), |out, eb| {
+        pg_result_out(h.rel, ptr::null_mut::<u8>(), |out| {
             sift_rs_lineage_build_from_inputs(
                 h.rel,
                 h.spec.cast(),
@@ -120,7 +122,6 @@ pub unsafe fn sift_compact_lineage_build_hybrid(
                 nrows,
                 out,
                 len_out,
-                eb,
             )
         })
         .cast()
@@ -151,7 +152,7 @@ pub unsafe fn sift_compact_lineage_build_full(
             return ptr::null_mut();
         }
         sift_xform_pg_visit(1);
-        pg_rs_call_out(rel, ptr::null_mut::<u8>(), |out, eb| {
+        pg_result_out(rel, ptr::null_mut::<u8>(), |out| {
             sift_rs_lineage_build_from_inputs(
                 rel,
                 spec.cast(),
@@ -169,7 +170,6 @@ pub unsafe fn sift_compact_lineage_build_full(
                 out_nrows,
                 out,
                 len_out,
-                eb,
             )
         })
         .cast()
@@ -235,7 +235,7 @@ pub unsafe fn sift_compact_granule_state_build(
         {
             return ptr::null_mut();
         }
-        pg_rs_call_out(rel, ptr::null_mut(), |sec, eb| {
+        pg_result_out(rel, ptr::null_mut(), |sec| {
             sift_rs_granule_state_build_full(
                 rel,
                 at,
@@ -245,7 +245,6 @@ pub unsafe fn sift_compact_granule_state_build(
                 fold,
                 sec,
                 len_out,
-                eb,
             )
         })
     }
@@ -314,8 +313,8 @@ pub unsafe fn sift_compact_lineage_read_for_ledger(
             }
             return true;
         }
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_rs_lineage_read_part_sections(rel, part, out, ok, eb)
+        pg_result_out(rel, false, |ok| {
+            sift_rs_lineage_read_part_sections(rel, part, out, ok)
         })
     }
 }
@@ -356,8 +355,8 @@ pub unsafe fn sift_compact_lineage_dict_map(
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_xform_pg_visit(7);
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |codes_ptr, eb| {
-            sift_rs_lineage_dict_map(v.cast(), src_idx, leaf, unmapped, ncodes, codes_ptr, eb)
+        pg_result_out(ptr::null_mut(), ptr::null(), |codes_ptr| {
+            sift_rs_lineage_dict_map(v.cast(), src_idx, leaf, unmapped, ncodes, codes_ptr)
         })
     }
 }
@@ -396,7 +395,7 @@ unsafe fn capture_draft_core(
         } else {
             (ptr::null(), ptr::null())
         };
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_xform_capture_draft_direct(
                 d,
                 rel,
@@ -418,7 +417,6 @@ unsafe fn capture_draft_core(
                 ng,
                 out_desc,
                 out_nrows,
-                eb,
             )
         });
     }
@@ -576,16 +574,8 @@ pub unsafe fn sift_transform_draft_add_folds(
             return;
         }
         let fb = &*fold_buf;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_xform_draft_add_folds(
-                d,
-                fb.rows.cast(),
-                fb.n,
-                fb.ndel,
-                fb.nupd,
-                fb.overflow,
-                eb,
-            )
+        pg_result(ptr::null_mut(), || {
+            sift_rs_xform_draft_add_folds(d, fb.rows.cast(), fb.n, fb.ndel, fb.nupd, fb.overflow)
         });
     }
 }
@@ -620,7 +610,7 @@ pub unsafe fn sift_transform_draft_capture_generic(
         dr.part_id = part_id;
         dr.nsrc = nold as u32;
         dr.nout = nnew as u32;
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_xform_capture_generic(
                 inputs.cast(),
                 stride,
@@ -636,7 +626,6 @@ pub unsafe fn sift_transform_draft_capture_generic(
                 (&raw mut dr.outs).cast(),
                 (&raw mut dr.runs).cast(),
                 &mut dr.nruns,
-                eb,
             )
         });
         sift_transform_draft_add_folds(d, fold_buf);
@@ -710,9 +699,9 @@ pub unsafe fn sift_transform_collect_inline_inputs(
         } else {
             (ptr::null(), 0)
         };
-        let n = pg_rs_call_out(rel, 0, |n_out, eb| {
+        let n = pg_result_out(rel, 0, |n_out| {
             sift_rs_xform_collect_inline_inputs(
-                rel, inputs, stride, nold, out_idx, nout_idx, out_drafts, n_out, eb,
+                rel, inputs, stride, nold, out_idx, nout_idx, out_drafts, n_out,
             )
         });
         sift_transform_root_free(&mut rv);

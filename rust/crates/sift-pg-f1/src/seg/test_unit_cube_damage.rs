@@ -1,6 +1,5 @@
 //! Rust test harnesses replacing `src/col/f1/test/{unit_damage,cube_damage}.c`.
 
-use crate::common::host_out;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::pagg::cseg_cube_impl;
@@ -246,9 +245,8 @@ pub unsafe extern "C" fn sift_rs_test_unit_cube_damage(
         } else {
             let mut elen = 0u32;
             // SAFETY: reads element cube blob.
-            let ecube = host_out(ptr::null(), |output, err| unsafe {
-                sift_rs_cseg_ecube(seg, u, &mut elen, output, err)
-            })?;
+            let mut ecube = ptr::null();
+            unsafe { sift_rs_cseg_ecube(seg, u, &mut elen, &mut ecube) }?;
             // SAFETY: runs cube damage suite.
             unsafe { sift_test_cube_damage(sc.cast(), spec, blob, len, ecube, elen, cx, r) };
         }

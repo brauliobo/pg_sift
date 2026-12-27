@@ -21,7 +21,6 @@ use crate::cd::dir_io::{
     sift_rs_cddir_cov_batches_extract, sift_rs_cddir_cov_chunk_take, sift_rs_cddir_parts_summary,
 };
 use crate::cd::point::sift_rs_col_delta_index_pages;
-use crate::ffi_guard;
 use crate::host_helpers::host_free;
 
 use crate::cd::dir_cov::CSiftColDeltaDirEntry;
@@ -500,7 +499,7 @@ impl DiskDirHost for PgDiskDirHost {
 /// Runs the full `disk_dir_add` state machine in `#![forbid(unsafe_code)]` Rust.
 ///
 /// # Safety
-/// `rel`, `blks`, `parts`, `alloc_blks`, `head_out`, and `err` must be valid pointers.
+/// `rel`, `blks`, `parts`, `alloc_blks`, `head_out` must be valid pointers.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_disk_dir_add(
     ctx: *mut c_void,
@@ -517,66 +516,63 @@ pub unsafe fn sift_rs_disk_dir_add(
     has_capture: bool,
     tail_blk: u32,
     head_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let count = n.max(0) as usize;
-        // SAFETY: caller guarantees `blks`, `parts`, and `alloc_blks` are readable for their counts.
-        let (blk_slice, part_slice, allocs) = unsafe {
-            (
-                opt_slice(blks, count),
-                opt_slice(parts, count),
-                opt_slice(alloc_blks, nalloc.max(0) as usize),
-            )
-        };
-        let summaries: Vec<BatchDirSummary> = blk_slice
-            .iter()
-            .zip(part_slice.iter())
-            .map(|(&blkno, b)| BatchDirSummary {
-                blkno,
-                nentries: b.nentries,
-                dir_flags: b.dir_flags,
-                page_flags: b.page_flags,
-                part_gen: b.part_gen,
-                granule_lo: b.granule_lo,
-                granule_hi: b.granule_hi,
-                attnum_bloom: b.attnum_bloom,
-            })
-            .collect();
-        let mut host = PgDiskDirHost {
-            ctx,
-            rel,
-            part_id,
-            blks,
-            parts,
-            n: count,
-            op_fn,
-            head_page: ptr::null(),
-            acov: ptr::null_mut(),
-            ancov: 0,
-        };
-        let res = disk_ops::run_disk_dir_add(
-            &mut host,
-            part_id,
-            is_index,
-            dh,
-            &summaries,
-            allocs,
-            has_capture,
-            tail_blk,
-        )?;
-        let mut rec_arg = CDiskOpArg {
-            blk: dh,
-            flag_a: res.tail_committed,
-            flag_b: res.replaced_head,
-            blks: res.created_blks.as_ptr(),
-            i32_a: res.created_blks.len() as c_int,
-            ..CDiskOpArg::default()
-        };
-        host.call_op(DD_OP_RECORD_RESULT, &mut rec_arg)?;
-        *head_out = res.new_head;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let count = n.max(0) as usize;
+    // SAFETY: caller guarantees `blks`, `parts`, and `alloc_blks` are readable for their counts.
+    let (blk_slice, part_slice, allocs) = unsafe {
+        (
+            opt_slice(blks, count),
+            opt_slice(parts, count),
+            opt_slice(alloc_blks, nalloc.max(0) as usize),
+        )
+    };
+    let summaries: Vec<BatchDirSummary> = blk_slice
+        .iter()
+        .zip(part_slice.iter())
+        .map(|(&blkno, b)| BatchDirSummary {
+            blkno,
+            nentries: b.nentries,
+            dir_flags: b.dir_flags,
+            page_flags: b.page_flags,
+            part_gen: b.part_gen,
+            granule_lo: b.granule_lo,
+            granule_hi: b.granule_hi,
+            attnum_bloom: b.attnum_bloom,
+        })
+        .collect();
+    let mut host = PgDiskDirHost {
+        ctx,
+        rel,
+        part_id,
+        blks,
+        parts,
+        n: count,
+        op_fn,
+        head_page: ptr::null(),
+        acov: ptr::null_mut(),
+        ancov: 0,
+    };
+    let res = disk_ops::run_disk_dir_add(
+        &mut host,
+        part_id,
+        is_index,
+        dh,
+        &summaries,
+        allocs,
+        has_capture,
+        tail_blk,
+    )?;
+    let mut rec_arg = CDiskOpArg {
+        blk: dh,
+        flag_a: res.tail_committed,
+        flag_b: res.replaced_head,
+        blks: res.created_blks.as_ptr(),
+        i32_a: res.created_blks.len() as c_int,
+        ..CDiskOpArg::default()
+    };
+    host.call_op(DD_OP_RECORD_RESULT, &mut rec_arg)?;
+    *head_out = res.new_head;
+    Ok(())
 }
 
 /// Checks whether a promoted directory page fits CDDIR v2 format.

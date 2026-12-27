@@ -124,21 +124,18 @@ pub unsafe fn sift_r3_f2_unique_order_begin(
     index: *mut c_void,
     f: *const c_void,
     out: *mut *mut CUniqueOrdered,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let u = scope_alloc(core::mem::size_of::<CUniqueOrdered>(), true)?.cast::<CUniqueOrdered>();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            (*u).heap = heap;
-            (*u).index = index;
-            (*u).f = f;
-            (*u).n = sift_r3_uniq_index_nkeyatts(index);
-            (*u).nulls_not_distinct = sift_r3_uniq_index_nulls_not_distinct(index);
-            *out = u;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let u = scope_alloc(core::mem::size_of::<CUniqueOrdered>(), true)?.cast::<CUniqueOrdered>();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        (*u).heap = heap;
+        (*u).index = index;
+        (*u).f = f;
+        (*u).n = sift_r3_uniq_index_nkeyatts(index);
+        (*u).nulls_not_distinct = sift_r3_uniq_index_nulls_not_distinct(index);
+        *out = u;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -261,17 +258,14 @@ pub(crate) unsafe fn sift_r3_f2_unique_lookup(
     cx: *mut c_void,
     out: *mut CUniqLookup,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_uniq_lookup_try(scan, cx, out, ok_out, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_uniq_lookup_try(scan, cx, out, ok_out, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -286,188 +280,185 @@ pub unsafe fn sift_r3_f2_unique_insert(
     check: c_int,
     info: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        let mut u = ptr::null_mut();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_uniq_insert_state_try(index, info, &mut u, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    let mut u = ptr::null_mut();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_uniq_insert_state_try(index, info, &mut u, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    let mut skip_null = false;
+    let mut hash = 0u32;
+    let mut rk = CUniqKey::default();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let rc = unsafe {
+        sift_r3_uniq_insert_prep_try(
+            u,
+            index,
+            values,
+            isnull,
+            &mut skip_null,
+            &mut hash,
+            &mut rk,
+            &mut eb,
+        )
+    };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    let write = check != UNIQUE_CHECK_EXISTING;
+    if skip_null {
+        if write {
+            let rc =
+                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                    unsafe { sift_r3_uniq_stage_row_try(index, values, isnull, heap_tid, &mut eb) };
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
         }
-        let mut skip_null = false;
-        let mut hash = 0u32;
-        let mut rk = CUniqKey::default();
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { *out = true };
+        return Ok(());
+    }
+    let lock = SIFT_UNIQUE_LOCK_BASE.wrapping_add(hash % SIFT_UNIQUE_LOCK_SLOTS);
+    let mut spilled = false;
+    let mut published = false;
+    let mut warm_buf = [0u64; 24];
+
+    use crate::f2::storage::root::stor_pg::sift_r3_retry_tries;
+    // SAFETY: reads `SIFT_RETRY_TRIES` (`sift_limit(retry_tries, 64)`).
+    let tries = (unsafe { sift_r3_retry_tries() }).max(0) as usize;
+    for _ in 0..tries {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let rc = unsafe {
-            sift_r3_uniq_insert_prep_try(
+            sift_r3_uniq_warm_probe_try(
                 u,
-                index,
+                heap,
+                &rk,
                 values,
                 isnull,
-                &mut skip_null,
-                &mut hash,
-                &mut rk,
+                true,
+                warm_buf.as_mut_ptr().cast(),
                 &mut eb,
             )
         };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-        let write = check != UNIQUE_CHECK_EXISTING;
-        if skip_null {
-            if write {
-                let rc =
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_uniq_stage_row_try(index, values, isnull, heap_tid, &mut eb) };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = true };
-            return Ok(());
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        let rc = unsafe { sift_r3_uniq_lock_page_try(index, lock, &mut eb) };
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
         }
-        let lock = SIFT_UNIQUE_LOCK_BASE.wrapping_add(hash % SIFT_UNIQUE_LOCK_SLOTS);
-        let mut spilled = false;
-        let mut published = false;
-        let mut warm_buf = [0u64; 24];
 
-        use crate::f2::storage::root::stor_pg::sift_r3_retry_tries;
-        // SAFETY: reads `SIFT_RETRY_TRIES` (`sift_limit(retry_tries, 64)`).
-        let tries = (unsafe { sift_r3_retry_tries() }).max(0) as usize;
-        for _ in 0..tries {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_uniq_warm_probe_try(
-                    u,
-                    heap,
-                    &rk,
-                    values,
-                    isnull,
-                    true,
-                    warm_buf.as_mut_ptr().cast(),
-                    &mut eb,
-                )
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_uniq_lock_page_try(index, lock, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-
-            let mut c = CUniqConflict::default();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let find_rc = unsafe {
-                sift_r3_uniq_find_conflict_try(
-                    u,
-                    heap,
-                    &rk,
-                    values,
-                    isnull,
-                    heap_tid,
-                    warm_buf.as_mut_ptr().cast(),
-                    &mut c,
-                    &mut eb,
-                )
-            };
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_uniq_reset_probe_cx(u) };
-            if find_rc != SiftStatus::Ok {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_uniq_unlock_page(index, lock) };
-                return Err(err_from_buf(find_rc, &eb));
-            }
-            let deferred = c.found != FOUND_NONE
-                && check == UNIQUE_CHECK_PARTIAL
-                && !(c.found == FOUND_RUNNING && c.in_stage);
-            if write && !published && (c.found == FOUND_NONE || deferred) {
-                let mut cur_xid = 0u32;
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let xrc = unsafe { sift_r3_uniq_cur_xid_try(&mut cur_xid, &mut eb) };
-                if xrc != SiftStatus::Ok {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_uniq_unlock_page(index, lock) };
-                    return Err(err_from_buf(xrc, &eb));
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let reserved = match uniq_shm_reserve_impl(&rk, cur_xid, unsafe { *heap_tid }) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                        unsafe { sift_r3_uniq_unlock_page(index, lock) };
-                        return Err(e);
-                    }
-                };
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                if !reserved && !spilled && unsafe { sift_r3_uniq_stage_has_pending(index) } {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_uniq_unlock_page(index, lock) };
-                    spill(index)?;
-                    spilled = true;
-                    continue;
-                }
-                let src =
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_uniq_stage_row_try(index, values, isnull, heap_tid, &mut eb) };
-                if src != SiftStatus::Ok {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_uniq_unlock_page(index, lock) };
-                    return Err(err_from_buf(src, &eb));
-                }
-                if !reserved {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_uniq_unlock_page(index, lock) };
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    let frc = unsafe { sift_r3_uniq_stage_flush_try(index, &mut eb) };
-                    if frc != SiftStatus::Ok {
-                        return Err(err_from_buf(frc, &eb));
-                    }
-                    published = true;
-                    continue;
-                }
-            }
+        let mut c = CUniqConflict::default();
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let find_rc = unsafe {
+            sift_r3_uniq_find_conflict_try(
+                u,
+                heap,
+                &rk,
+                values,
+                isnull,
+                heap_tid,
+                warm_buf.as_mut_ptr().cast(),
+                &mut c,
+                &mut eb,
+            )
+        };
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_uniq_reset_probe_cx(u) };
+        if find_rc != SiftStatus::Ok {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_uniq_unlock_page(index, lock) };
-            if c.found == FOUND_NONE || deferred {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { *out = c.found == FOUND_NONE };
-                return Ok(());
-            }
-            if c.found == FOUND_LIVE {
-                let mut skip = false;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
-                    sift_r3_uniq_check_live_self_try(heap, info, heap_tid, &mut skip, &mut eb)
-                };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
-                if skip {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { *out = true };
-                    return Ok(());
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
-                    sift_r3_uniq_key_violation_try(index, heap, values, isnull, false, &mut eb)
-                };
-                return Err(err_from_buf(rc, &eb));
-            }
+            return Err(err_from_buf(find_rc, &eb));
+        }
+        let deferred = c.found != FOUND_NONE
+            && check == UNIQUE_CHECK_PARTIAL
+            && !(c.found == FOUND_RUNNING && c.in_stage);
+        if write && !published && (c.found == FOUND_NONE || deferred) {
+            let mut cur_xid = 0u32;
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_uniq_wait_conflict_try(heap, &c, &mut eb) };
+            let xrc = unsafe { sift_r3_uniq_cur_xid_try(&mut cur_xid, &mut eb) };
+            if xrc != SiftStatus::Ok {
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { sift_r3_uniq_unlock_page(index, lock) };
+                return Err(err_from_buf(xrc, &eb));
+            }
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let reserved = match uniq_shm_reserve_impl(&rk, cur_xid, unsafe { *heap_tid }) {
+                Ok(v) => v,
+                Err(e) => {
+                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                    unsafe { sift_r3_uniq_unlock_page(index, lock) };
+                    return Err(e);
+                }
+            };
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            if !reserved && !spilled && unsafe { sift_r3_uniq_stage_has_pending(index) } {
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { sift_r3_uniq_unlock_page(index, lock) };
+                spill(index)?;
+                spilled = true;
+                continue;
+            }
+            let src =
+                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                    unsafe { sift_r3_uniq_stage_row_try(index, values, isnull, heap_tid, &mut eb) };
+            if src != SiftStatus::Ok {
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { sift_r3_uniq_unlock_page(index, lock) };
+                return Err(err_from_buf(src, &eb));
+            }
+            if !reserved {
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { sift_r3_uniq_unlock_page(index, lock) };
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                let frc = unsafe { sift_r3_uniq_stage_flush_try(index, &mut eb) };
+                if frc != SiftStatus::Ok {
+                    return Err(err_from_buf(frc, &eb));
+                }
+                published = true;
+                continue;
+            }
+        }
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_uniq_unlock_page(index, lock) };
+        if c.found == FOUND_NONE || deferred {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { *out = c.found == FOUND_NONE };
+            return Ok(());
+        }
+        if c.found == FOUND_LIVE {
+            let mut skip = false;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let rc = unsafe {
+                sift_r3_uniq_check_live_self_try(heap, info, heap_tid, &mut skip, &mut eb)
+            };
             if rc != SiftStatus::Ok {
                 return Err(err_from_buf(rc, &eb));
             }
-            spilled = false;
+            if skip {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                unsafe { *out = true };
+                return Ok(());
+            }
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let rc = unsafe {
+                sift_r3_uniq_key_violation_try(index, heap, values, isnull, false, &mut eb)
+            };
+            return Err(err_from_buf(rc, &eb));
         }
-        Err(SiftError::Serialization {
-            msg: "sift: retry budget exhausted".to_owned(),
-        })
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        let rc = unsafe { sift_r3_uniq_wait_conflict_try(heap, &c, &mut eb) };
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
+        }
+        spilled = false;
+    }
+    Err(SiftError::Serialization {
+        msg: "sift: retry budget exhausted".to_owned(),
     })
 }
 
@@ -479,17 +470,14 @@ pub unsafe fn sift_r3_f2_unique_build_begin(
     npart: c_int,
     sort: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_uniq_build_begin_try(heap, index, npart, sort, out, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_uniq_build_begin_try(heap, index, npart, sort, out, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -513,14 +501,8 @@ pub unsafe fn sift_r3_f2_unique_build_add(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_f2_unique_build_end(
-    u: *mut c_void,
-    partial: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_uniq_build_end_try(u, partial) }?;
-        Ok(())
-    })
+pub unsafe fn sift_r3_f2_unique_build_end(u: *mut c_void, partial: bool) -> Result<(), SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_uniq_build_end_try(u, partial) }?;
+    Ok(())
 }

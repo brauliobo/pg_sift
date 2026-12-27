@@ -575,88 +575,85 @@ pub unsafe fn sift_rs_cwbuf_append(
     xmin: u32,
     is_ref: bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut flags = wbuf_rec_flags(xmin, is_ref);
-        let mut buf = Vec::<u8>::with_capacity(128);
-        if xmin != INVALID_XID {
-            buf.extend_from_slice(&xmin.to_ne_bytes());
+) -> Result<(), SiftError> {
+    let mut flags = wbuf_rec_flags(xmin, is_ref);
+    let mut buf = Vec::<u8>::with_capacity(128);
+    if xmin != INVALID_XID {
+        buf.extend_from_slice(&xmin.to_ne_bytes());
+    }
+    // SAFETY: `schema` and `row` are valid.
+    let (ovf, jnull) = unsafe { encode_row_vec(&mut buf, &*schema, &*row) };
+    let mut len = buf.len();
+    let mut key = WbufKeyC {
+        leaf: -1,
+        has: false,
+        unknown: false,
+        v: 0,
+    };
+    // SAFETY: `index` and `schema` are valid.
+    let kleaf = unsafe { sift_cwbuf_key_leaf(index) };
+    // SAFETY: `buf` holds the encoded payload.
+    unsafe { wbuf_payload_key(schema, kleaf, flags, buf.as_ptr().cast(), len, &mut key) };
+    // SAFETY: `h` is valid.
+    let href = unsafe { &mut *h };
+    let mut lane: c_int = 0;
+    let mut tailbuf: c_int = 0;
+    loop {
+        if href.seg_gen == 0 {
+            // SAFETY: refreshes active write buffer.
+            unsafe { wbuf_refresh_impl(index, &*schema, href)? };
         }
-        // SAFETY: `schema` and `row` are valid.
-        let (ovf, jnull) = unsafe { encode_row_vec(&mut buf, &*schema, &*row) };
-        let mut len = buf.len();
-        let mut key = WbufKeyC {
-            leaf: -1,
-            has: false,
-            unknown: false,
-            v: 0,
-        };
-        // SAFETY: `index` and `schema` are valid.
-        let kleaf = unsafe { sift_cwbuf_key_leaf(index) };
-        // SAFETY: `buf` holds the encoded payload.
-        unsafe { wbuf_payload_key(schema, kleaf, flags, buf.as_ptr().cast(), len, &mut key) };
-        // SAFETY: `h` is valid.
-        let href = unsafe { &mut *h };
-        let mut lane: c_int = 0;
-        let mut tailbuf: c_int = 0;
-        loop {
-            if href.seg_gen == 0 {
-                // SAFETY: refreshes active write buffer.
-                unsafe { wbuf_refresh_impl(index, &*schema, href)? };
-            }
-            // SAFETY: flags overflow/jnull bits on directory entry.
-            unsafe { wbuf_flag_overflow_impl(index, href, ovf, jnull)? };
-            // SAFETY: flags REFBUF if needed and locks lane tail buffer.
-            if unsafe {
-                lock_lane_tail_ref(
-                    index,
-                    href,
-                    (flags & SIFT_COLR_REF) != 0,
-                    &mut lane,
-                    &mut tailbuf,
-                )?
-            } {
-                break;
-            }
-        }
-        // SAFETY: `row` is valid.
-        let tid = unsafe { (*row).tid };
-        // SAFETY: puts REF payload to shared arena if applicable.
-        let mut crossed = unsafe {
-            wbuf_ref_to_arena_impl(
-                index,
-                href.seg_gen,
-                &tid,
-                buf.as_ptr(),
-                &mut len,
-                &mut flags,
-            )?
-        };
-        let key_ptr = if href.format >= SIFT_COL_FORMAT_WBUFKEY as u16 {
-            &key as *const WbufKeyC
-        } else {
-            ptr::null()
-        };
-        let mut tail: u32 = 0;
-        // SAFETY: writes row pieces to lane tail.
-        crossed |= unsafe {
-            wbuf_write_row_impl(
+        // SAFETY: flags overflow/jnull bits on directory entry.
+        unsafe { wbuf_flag_overflow_impl(index, href, ovf, jnull)? };
+        // SAFETY: flags REFBUF if needed and locks lane tail buffer.
+        if unsafe {
+            lock_lane_tail_ref(
                 index,
                 href,
-                lane,
-                tailbuf,
-                &tid,
-                flags,
-                buf.as_ptr(),
-                len,
-                key_ptr,
-                &mut tail,
+                (flags & SIFT_COLR_REF) != 0,
+                &mut lane,
+                &mut tailbuf,
             )?
-        };
-        href.tail[lane as usize] = tail;
-        // SAFETY: `out` is valid.
-        unsafe { *out = crossed };
-        Ok(())
-    })
+        } {
+            break;
+        }
+    }
+    // SAFETY: `row` is valid.
+    let tid = unsafe { (*row).tid };
+    // SAFETY: puts REF payload to shared arena if applicable.
+    let mut crossed = unsafe {
+        wbuf_ref_to_arena_impl(
+            index,
+            href.seg_gen,
+            &tid,
+            buf.as_ptr(),
+            &mut len,
+            &mut flags,
+        )?
+    };
+    let key_ptr = if href.format >= SIFT_COL_FORMAT_WBUFKEY as u16 {
+        &key as *const WbufKeyC
+    } else {
+        ptr::null()
+    };
+    let mut tail: u32 = 0;
+    // SAFETY: writes row pieces to lane tail.
+    crossed |= unsafe {
+        wbuf_write_row_impl(
+            index,
+            href,
+            lane,
+            tailbuf,
+            &tid,
+            flags,
+            buf.as_ptr(),
+            len,
+            key_ptr,
+            &mut tail,
+        )?
+    };
+    href.tail[lane as usize] = tail;
+    // SAFETY: `out` is valid.
+    unsafe { *out = crossed };
+    Ok(())
 }

@@ -297,20 +297,16 @@ pub fn sql_f2_key(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         let mut mask = [0u64; F2T_VEC_WORDS];
         let mut st_out: c_int = 0;
         // SAFETY: `sift_r3_granule_decode_key_present` returns `SiftStatus`.
-        check_st(
-            unsafe {
-                sift_r3_granule_decode_key_present(
-                    &v,
-                    0,
-                    from as u16,
-                    cnt as u16,
-                    mask.as_mut_ptr(),
-                    &mut st_out,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_granule_decode_key_present(
+                &v,
+                0,
+                from as u16,
+                cnt as u16,
+                mask.as_mut_ptr(),
+                &mut st_out,
+            )
+        }?;
         let exp = present[from..from + cnt].iter().filter(|&&b| b).count();
         states[st_out as usize] += 1;
         decode_ok &= (st_out == 0) == (exp == 0) && (st_out == 1) == (exp == cnt);

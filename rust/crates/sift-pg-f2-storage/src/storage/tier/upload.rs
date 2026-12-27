@@ -21,7 +21,6 @@ pub(crate) use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_MISMATCH, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
 pub(crate) use crate::f2::storage::tier::obj::{SiftRemotePartHeaderC, SiftTierPartRefC};
-use crate::ffi_guard;
 
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, sift_tier_key_ok};
@@ -439,7 +438,7 @@ fn verify_object(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_upload_opts`.
+/// Caller upholds the pointer contract of `sift_tier_upload_opts`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_tier_upload_opts(
     be: *mut CTierBackend,
@@ -451,79 +450,247 @@ pub unsafe fn sift_rs_tier_upload_opts(
     rref: *mut SiftTierPartRefC,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: pure Rust validation.
-        if !unsafe { sift_tier_key_ok(key) } {
-            let ks = cstr_str(key);
+) -> Result<(), SiftError> {
+    // SAFETY: pure Rust validation.
+    if !unsafe { sift_tier_key_ok(key) } {
+        let ks = cstr_str(key);
+        // SAFETY: `tier_err` and `rc_out` are valid.
+        unsafe {
+            rc_out.write(write_tier_err(
+                tier_err,
+                SIFT_TIER_E_ARG,
+                &format!("{ks} is not an object name"),
+            ));
+        }
+        return Ok(());
+    }
+    // SAFETY: `CTierObj` is zero-initializable POD.
+    let mut obj: CTierObj = unsafe { core::mem::zeroed() };
+    // SAFETY: pure Rust object builders.
+    let build_rc = unsafe {
+        if v2 {
+            sift_tier_obj_build_v2((&raw mut obj).cast(), part.cast(), tier_err)
+        } else {
+            sift_tier_obj_build((&raw mut obj).cast(), part.cast(), tier_err)
+        }
+    };
+    if build_rc != SIFT_TIER_OK {
+        // SAFETY: `rc_out` is writable.
+        unsafe { rc_out.write(build_rc) };
+        return Ok(());
+    }
+    struct ObjGuard(*mut CTierObj);
+    impl Drop for ObjGuard {
+        fn drop(&mut self) {
+            // SAFETY: frees `obj` on every exit path.
+            unsafe { sift_tier_obj_free(self.0.cast()) };
+        }
+    }
+    let _guard = ObjGuard(&raw mut obj);
+
+    let mut info = CTierObjInfo {
+        len: 0,
+        etag: [0; 64],
+    };
+    let mut crc = 0u32;
+    let mut sha = [0u8; SHA256_LEN];
+    // SAFETY: non-throwing GUC limit getter.
+    let single_max = unsafe { sift_r3_tier_single_put_max() };
+    // SAFETY: checks `be->ops->multipart != NULL` (slot index 6 in `SiftTierBackendOps`).
+    let has_multipart = unsafe { !(*(*be).ops.cast::<*const c_void>().add(6)).is_null() };
+    let use_multipart = obj.src_len > single_max && has_multipart;
+    let mut hex_buf = [0u8; 65];
+    if !use_multipart {
+        crate::guard::host_try(|eb| {
+            // SAFETY: wraps `sift_tier_obj_digest` in `SIFT_HOST_TRY`.
+            unsafe { sift_r3_tier_obj_digest_try(&mut obj, &mut crc, sha.as_mut_ptr(), eb) }
+        })?;
+        let hex = hex_encode(&sha);
+        hex_buf[..64].copy_from_slice(hex.as_bytes());
+    }
+    let mut rc = SIFT_TIER_OK;
+    crate::guard::host_try(|eb| {
+        // SAFETY: wraps `be->ops->{multipart,put}` in `SIFT_HOST_TRY`.
+        unsafe {
+            sift_r3_be_upload_try(
+                be,
+                key,
+                &mut obj,
+                use_multipart,
+                hex_buf.as_ptr().cast(),
+                &mut crc,
+                sha.as_mut_ptr(),
+                &mut info,
+                tier_err,
+                &mut rc,
+                eb,
+            )
+        }
+    })?;
+    if rc == SIFT_TIER_OK {
+        rc = check_stored(be, key, &obj, &info, crc, &sha, tier_err)?;
+    }
+    if rc == SIFT_TIER_OK {
+        // SAFETY: reads `part->{part_gen, part_id, image_len}` from `SiftTierPartSrc`.
+        let (part_gen, part_id, image_len) = unsafe {
+            let p = part.cast::<u8>();
+            (
+                p.cast::<u64>().read(),
+                p.add(8).cast::<u32>().read(),
+                p.add(24).cast::<u32>().read(),
+            )
+        };
+        let mut tail = [0u8; 24];
+        if v2 {
+            tail[0..8].copy_from_slice(&obj.root_off.to_le_bytes());
+            tail[8..12].copy_from_slice(&obj.root_len.to_le_bytes());
+            tail[12..16].copy_from_slice(&obj.root_crc32c.to_le_bytes());
+            tail[16..24].copy_from_slice(&obj.root_digest.to_le_bytes());
+        } else {
+            let es = cstr_str(info.etag.as_ptr()).as_bytes();
+            let n = es.len().min(24);
+            tail[..n].copy_from_slice(&es[..n]);
+        }
+        // SAFETY: `rref` is writable.
+        unsafe {
+            rref.write(SiftTierPartRefC {
+                part_gen,
+                part_id,
+                flags: SIFT_TIER_REMOTE_ONLY | if v2 { SIFT_TIER_OBJ_V2 } else { 0 },
+                byte_len: obj.src_len,
+                header_len: image_len,
+                stream_crc32c: crc,
+                obj_hash: ref_hash(&sha),
+                policy_id,
+                rel_number: 0,
+                tiered_at: now,
+                expires_at: 0,
+                tail,
+            });
+        }
+    }
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
+}
+/// # Safety
+/// Caller upholds the pointer contract of `sift_tier_check_object`.
+pub unsafe fn sift_rs_tier_check_object(
+    be: *mut CTierBackend,
+    key: *const c_char,
+    rref: *const SiftTierPartRefC,
+    tier_err: *mut SiftTierErrC,
+    rc_out: *mut c_int,
+) -> Result<(), SiftError> {
+    // SAFETY: `rref` is valid.
+    let r = unsafe { &*rref };
+    let ks = cstr_str(key);
+    let mut info = CTierObjInfo {
+        len: 0,
+        etag: [0; 64],
+    };
+    let mut rc = SIFT_TIER_OK;
+    crate::guard::host_try(|eb| {
+        // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
+        unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, &mut rc, eb) }
+    })?;
+    if rc != SIFT_TIER_OK {
+        // SAFETY: `rc_out` is writable.
+        unsafe { rc_out.write(rc) };
+        return Ok(());
+    }
+    let mut hdr = SiftRemotePartHeaderC::default();
+    if (r.flags & SIFT_TIER_OBJ_V2) != 0 {
+        let root_off = u64::from_le_bytes(r.tail[0..8].try_into().unwrap_or([0; 8]));
+        let root_len = u32::from_le_bytes(r.tail[8..12].try_into().unwrap_or([0; 4]));
+        if info.len != r.byte_len
+            || root_len > SIFT_REMOTE_V2_ROOT_MAX
+            || root_off.saturating_add(u64::from(root_len)) != r.byte_len
+        {
             // SAFETY: `tier_err` and `rc_out` are valid.
             unsafe {
                 rc_out.write(write_tier_err(
                     tier_err,
-                    SIFT_TIER_E_ARG,
-                    &format!("{ks} is not an object name"),
+                    SIFT_TIER_E_MISMATCH,
+                    &format!("v2 object {ks} has invalid size or root locator"),
                 ));
             }
             return Ok(());
         }
-        // SAFETY: `CTierObj` is zero-initializable POD.
-        let mut obj: CTierObj = unsafe { core::mem::zeroed() };
-        // SAFETY: pure Rust object builders.
-        let build_rc = unsafe {
-            if v2 {
-                sift_tier_obj_build_v2((&raw mut obj).cast(), part.cast(), tier_err)
-            } else {
-                sift_tier_obj_build((&raw mut obj).cast(), part.cast(), tier_err)
-            }
-        };
-        if build_rc != SIFT_TIER_OK {
-            // SAFETY: `rc_out` is writable.
-            unsafe { rc_out.write(build_rc) };
-            return Ok(());
-        }
-        struct ObjGuard(*mut CTierObj);
-        impl Drop for ObjGuard {
-            fn drop(&mut self) {
-                // SAFETY: frees `obj` on every exit path.
-                unsafe { sift_tier_obj_free(self.0.cast()) };
-            }
-        }
-        let _guard = ObjGuard(&raw mut obj);
-
-        let mut info = CTierObjInfo {
-            len: 0,
-            etag: [0; 64],
-        };
-        let mut crc = 0u32;
-        let mut sha = [0u8; SHA256_LEN];
-        // SAFETY: non-throwing GUC limit getter.
-        let single_max = unsafe { sift_r3_tier_single_put_max() };
-        // SAFETY: checks `be->ops->multipart != NULL` (slot index 6 in `SiftTierBackendOps`).
-        let has_multipart = unsafe { !(*(*be).ops.cast::<*const c_void>().add(6)).is_null() };
-        let use_multipart = obj.src_len > single_max && has_multipart;
-        let mut hex_buf = [0u8; 65];
-        if !use_multipart {
-            crate::guard::host_try(|eb| {
-                // SAFETY: wraps `sift_tier_obj_digest` in `SIFT_HOST_TRY`.
-                unsafe { sift_r3_tier_obj_digest_try(&mut obj, &mut crc, sha.as_mut_ptr(), eb) }
-            })?;
-            let hex = hex_encode(&sha);
-            hex_buf[..64].copy_from_slice(hex.as_bytes());
-        }
-        let mut rc = SIFT_TIER_OK;
+        let mut root = vec![0u8; root_len as usize];
         crate::guard::host_try(|eb| {
-            // SAFETY: wraps `be->ops->{multipart,put}` in `SIFT_HOST_TRY`.
+            // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
             unsafe {
-                sift_r3_be_upload_try(
+                sift_r3_be_get_try(
                     be,
                     key,
-                    &mut obj,
-                    use_multipart,
-                    hex_buf.as_ptr().cast(),
-                    &mut crc,
-                    sha.as_mut_ptr(),
-                    &mut info,
+                    root_off,
+                    u64::from(root_len),
+                    root.as_mut_ptr().cast(),
+                    tier_err,
+                    &mut rc,
+                    eb,
+                )
+            }
+        })?;
+        let mut image: *mut u8 = ptr::null_mut();
+        let mut rmeta = CRemoteRootMeta::default();
+        let mut iranges: *mut CRemoteRange = ptr::null_mut();
+        let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
+        if rc == SIFT_TIER_OK {
+            // SAFETY: pure Rust parser.
+            rc = unsafe {
+                sift_tier_obj_parse_v2_root(
+                    root.as_ptr().cast(),
+                    root_len,
+                    (r as *const SiftTierPartRefC).cast(),
+                    &mut hdr,
+                    &mut image,
+                    (&raw mut rmeta).cast(),
+                    (&raw mut iranges).cast(),
+                    (&raw mut rentries).cast(),
+                    tier_err,
+                )
+            };
+        }
+        if rc == SIFT_TIER_OK {
+            rc = header_names_ref(&hdr, r, ks, tier_err);
+        }
+        for p in [image.cast::<c_void>(), iranges.cast(), rentries.cast()] {
+            if !p.is_null() {
+                // SAFETY: frees parsed allocations.
+                unsafe { sift_host_free(p) };
+            }
+        }
+        if rc == SIFT_TIER_OK {
+            rc = verify_object(be, key, r, tier_err)?;
+        }
+    } else {
+        let hdr_sz = size_of::<SiftRemotePartHeaderC>() as u64;
+        if info.len < hdr_sz {
+            // SAFETY: `tier_err` and `rc_out` are valid.
+            unsafe {
+                rc_out.write(write_tier_err(
+                    tier_err,
+                    SIFT_TIER_E_MISMATCH,
+                    &format!(
+                        "object {ks} holds {} bytes, fewer than its header",
+                        info.len
+                    ),
+                ));
+            }
+            return Ok(());
+        }
+        let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
+        crate::guard::host_try(|eb| {
+            // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
+            unsafe {
+                sift_r3_be_get_try(
+                    be,
+                    key,
+                    0,
+                    hdr_sz,
+                    first.as_mut_ptr().cast(),
                     tier_err,
                     &mut rc,
                     eb,
@@ -531,193 +698,17 @@ pub unsafe fn sift_rs_tier_upload_opts(
             }
         })?;
         if rc == SIFT_TIER_OK {
-            rc = check_stored(be, key, &obj, &info, crc, &sha, tier_err)?;
+            // SAFETY: pure Rust parser.
+            rc = unsafe { sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err) };
         }
         if rc == SIFT_TIER_OK {
-            // SAFETY: reads `part->{part_gen, part_id, image_len}` from `SiftTierPartSrc`.
-            let (part_gen, part_id, image_len) = unsafe {
-                let p = part.cast::<u8>();
-                (
-                    p.cast::<u64>().read(),
-                    p.add(8).cast::<u32>().read(),
-                    p.add(24).cast::<u32>().read(),
-                )
-            };
-            let mut tail = [0u8; 24];
-            if v2 {
-                tail[0..8].copy_from_slice(&obj.root_off.to_le_bytes());
-                tail[8..12].copy_from_slice(&obj.root_len.to_le_bytes());
-                tail[12..16].copy_from_slice(&obj.root_crc32c.to_le_bytes());
-                tail[16..24].copy_from_slice(&obj.root_digest.to_le_bytes());
-            } else {
-                let es = cstr_str(info.etag.as_ptr()).as_bytes();
-                let n = es.len().min(24);
-                tail[..n].copy_from_slice(&es[..n]);
-            }
-            // SAFETY: `rref` is writable.
-            unsafe {
-                rref.write(SiftTierPartRefC {
-                    part_gen,
-                    part_id,
-                    flags: SIFT_TIER_REMOTE_ONLY | if v2 { SIFT_TIER_OBJ_V2 } else { 0 },
-                    byte_len: obj.src_len,
-                    header_len: image_len,
-                    stream_crc32c: crc,
-                    obj_hash: ref_hash(&sha),
-                    policy_id,
-                    rel_number: 0,
-                    tiered_at: now,
-                    expires_at: 0,
-                    tail,
-                });
-            }
+            rc = header_names_ref(&hdr, r, ks, tier_err);
         }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
-}
-/// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_tier_check_object`.
-pub unsafe fn sift_rs_tier_check_object(
-    be: *mut CTierBackend,
-    key: *const c_char,
-    rref: *const SiftTierPartRefC,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rref` is valid.
-        let r = unsafe { &*rref };
-        let ks = cstr_str(key);
-        let mut info = CTierObjInfo {
-            len: 0,
-            etag: [0; 64],
-        };
-        let mut rc = SIFT_TIER_OK;
-        crate::guard::host_try(|eb| {
-            // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, &mut rc, eb) }
-        })?;
-        if rc != SIFT_TIER_OK {
-            // SAFETY: `rc_out` is writable.
-            unsafe { rc_out.write(rc) };
-            return Ok(());
+        if rc == SIFT_TIER_OK {
+            rc = verify_object(be, key, r, tier_err)?;
         }
-        let mut hdr = SiftRemotePartHeaderC::default();
-        if (r.flags & SIFT_TIER_OBJ_V2) != 0 {
-            let root_off = u64::from_le_bytes(r.tail[0..8].try_into().unwrap_or([0; 8]));
-            let root_len = u32::from_le_bytes(r.tail[8..12].try_into().unwrap_or([0; 4]));
-            if info.len != r.byte_len
-                || root_len > SIFT_REMOTE_V2_ROOT_MAX
-                || root_off.saturating_add(u64::from(root_len)) != r.byte_len
-            {
-                // SAFETY: `tier_err` and `rc_out` are valid.
-                unsafe {
-                    rc_out.write(write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_MISMATCH,
-                        &format!("v2 object {ks} has invalid size or root locator"),
-                    ));
-                }
-                return Ok(());
-            }
-            let mut root = vec![0u8; root_len as usize];
-            crate::guard::host_try(|eb| {
-                // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_be_get_try(
-                        be,
-                        key,
-                        root_off,
-                        u64::from(root_len),
-                        root.as_mut_ptr().cast(),
-                        tier_err,
-                        &mut rc,
-                        eb,
-                    )
-                }
-            })?;
-            let mut image: *mut u8 = ptr::null_mut();
-            let mut rmeta = CRemoteRootMeta::default();
-            let mut iranges: *mut CRemoteRange = ptr::null_mut();
-            let mut rentries: *mut CRemoteIdxEntry = ptr::null_mut();
-            if rc == SIFT_TIER_OK {
-                // SAFETY: pure Rust parser.
-                rc = unsafe {
-                    sift_tier_obj_parse_v2_root(
-                        root.as_ptr().cast(),
-                        root_len,
-                        (r as *const SiftTierPartRefC).cast(),
-                        &mut hdr,
-                        &mut image,
-                        (&raw mut rmeta).cast(),
-                        (&raw mut iranges).cast(),
-                        (&raw mut rentries).cast(),
-                        tier_err,
-                    )
-                };
-            }
-            if rc == SIFT_TIER_OK {
-                rc = header_names_ref(&hdr, r, ks, tier_err);
-            }
-            for p in [image.cast::<c_void>(), iranges.cast(), rentries.cast()] {
-                if !p.is_null() {
-                    // SAFETY: frees parsed allocations.
-                    unsafe { sift_host_free(p) };
-                }
-            }
-            if rc == SIFT_TIER_OK {
-                rc = verify_object(be, key, r, tier_err)?;
-            }
-        } else {
-            let hdr_sz = size_of::<SiftRemotePartHeaderC>() as u64;
-            if info.len < hdr_sz {
-                // SAFETY: `tier_err` and `rc_out` are valid.
-                unsafe {
-                    rc_out.write(write_tier_err(
-                        tier_err,
-                        SIFT_TIER_E_MISMATCH,
-                        &format!(
-                            "object {ks} holds {} bytes, fewer than its header",
-                            info.len
-                        ),
-                    ));
-                }
-                return Ok(());
-            }
-            let mut first = [0u8; size_of::<SiftRemotePartHeaderC>()];
-            crate::guard::host_try(|eb| {
-                // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_be_get_try(
-                        be,
-                        key,
-                        0,
-                        hdr_sz,
-                        first.as_mut_ptr().cast(),
-                        tier_err,
-                        &mut rc,
-                        eb,
-                    )
-                }
-            })?;
-            if rc == SIFT_TIER_OK {
-                // SAFETY: pure Rust parser.
-                rc = unsafe {
-                    sift_tier_obj_parse_header(first.as_ptr().cast(), &mut hdr, tier_err)
-                };
-            }
-            if rc == SIFT_TIER_OK {
-                rc = header_names_ref(&hdr, r, ks, tier_err);
-            }
-            if rc == SIFT_TIER_OK {
-                rc = verify_object(be, key, r, tier_err)?;
-            }
-        }
-        // SAFETY: `rc_out` is writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+    }
+    // SAFETY: `rc_out` is writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }

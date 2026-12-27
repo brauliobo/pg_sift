@@ -48,7 +48,7 @@ pub unsafe fn apply_free(meta: *mut c_void, flpage: *mut c_void, p: &CFreePlan) 
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `alloc_blocks`.
+/// Caller upholds the pointer contract of `alloc_blocks`.
 pub(crate) unsafe fn sift_rs_f1_alloc_blocks(
     index: *mut c_void,
     metabuf: i32,
@@ -56,22 +56,19 @@ pub(crate) unsafe fn sift_rs_f1_alloc_blocks(
     min: u32,
     got_out: *mut u32,
     blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut got = 0u32;
-        let blk = alloc_blocks_rs(index, metabuf, want, min, &mut got)?;
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *got_out = got;
-            *blk_out = blk;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut got = 0u32;
+    let blk = alloc_blocks_rs(index, metabuf, want, min, &mut got)?;
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *got_out = got;
+        *blk_out = blk;
+    }
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `alloc_blocks_below`.
+/// Caller upholds the pointer contract of `alloc_blocks_below`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_alloc_blocks_below(
     index: *mut c_void,
@@ -81,18 +78,15 @@ pub(crate) unsafe fn sift_rs_f1_alloc_blocks_below(
     limit: u32,
     got_out: *mut u32,
     blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut got = 0u32;
-        let blk = alloc_blocks_below_rs(index, metabuf, want, min, limit, &mut got)?;
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *got_out = got;
-            *blk_out = blk;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut got = 0u32;
+    let blk = alloc_blocks_below_rs(index, metabuf, want, min, limit, &mut got)?;
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *got_out = got;
+        *blk_out = blk;
+    }
+    Ok(())
 }
 
 pub(crate) fn with_locked_meta<T>(
@@ -231,67 +225,60 @@ pub unsafe fn sift_rs_f1_recycle(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_tail_blocks`.
+/// Caller upholds the pointer contract of `sift_store_tail_blocks`.
 pub(crate) unsafe fn sift_rs_f1_store_tail_blocks(
     index: *mut c_void,
     tail_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let tail = with_locked_meta(index, BUFFER_LOCK_SHARE, |metabuf, hwm, _| {
-            let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
-            Ok(if !c.pages.is_empty() {
-                coalesce_exts(&mut c.ext);
-                free_own_pages(&mut c);
-                free_tail(&c, hwm)
-            } else {
-                hwm
-            })
-        })?;
-        // SAFETY: queries relation block count under SIFT_HOST_TRY.
-        let nblocks = host_out(0u32, |output, err| unsafe {
-            sift_f1c_rel_nblocks_try(index, output, err)
-        })?;
-        // SAFETY: `tail_out` is writable.
-        unsafe { *tail_out = nblocks.saturating_sub(tail) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let tail = with_locked_meta(index, BUFFER_LOCK_SHARE, |metabuf, hwm, _| {
+        let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
+        Ok(if !c.pages.is_empty() {
+            coalesce_exts(&mut c.ext);
+            free_own_pages(&mut c);
+            free_tail(&c, hwm)
+        } else {
+            hwm
+        })
+    })?;
+    // SAFETY: queries relation block count under SIFT_HOST_TRY.
+    let nblocks = host_out(0u32, |output, err| unsafe {
+        sift_f1c_rel_nblocks_try(index, output, err)
+    })?;
+    // SAFETY: `tail_out` is writable.
+    unsafe { *tail_out = nblocks.saturating_sub(tail) };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_store_truncate`.
+/// Caller upholds the pointer contract of `sift_store_truncate`.
 pub(crate) unsafe fn sift_rs_f1_store_truncate(
     index: *mut c_void,
     freed_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (hwm, mut newhwm) =
-            with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, hwm, _| {
-                let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
-                let nh = if !c.pages.is_empty() {
-                    rewrite_chain(index, metabuf, &mut c, true)?
-                } else {
-                    INVALID_BLOCK_NUMBER
-                };
-                Ok((hwm, nh))
-            })?;
-        if newhwm == INVALID_BLOCK_NUMBER {
-            newhwm = hwm;
-        }
-        // SAFETY: queries relation block count under SIFT_HOST_TRY.
-        let nblocks = host_out(0u32, |output, err| unsafe {
-            sift_f1c_rel_nblocks_try(index, output, err)
-        })?;
-        if nblocks <= newhwm {
-            // SAFETY: `freed_out` is writable.
-            unsafe { *freed_out = 0 };
-            return Ok(());
-        }
-        let test_pt = is_space_exclusive() || CUT_ONLINE.with(Cell::get);
-        crate::guard::host_try(|eb3| sift_f1c_rel_truncate_inval_try(index, newhwm, test_pt, eb3))?;
+) -> Result<(), sift_host::SiftError> {
+    let (hwm, mut newhwm) = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, hwm, _| {
+        let mut c = read_chain_rs(index, metabuf, cut_horizon())?;
+        let nh = if !c.pages.is_empty() {
+            rewrite_chain(index, metabuf, &mut c, true)?
+        } else {
+            INVALID_BLOCK_NUMBER
+        };
+        Ok((hwm, nh))
+    })?;
+    if newhwm == INVALID_BLOCK_NUMBER {
+        newhwm = hwm;
+    }
+    // SAFETY: queries relation block count under SIFT_HOST_TRY.
+    let nblocks = host_out(0u32, |output, err| unsafe {
+        sift_f1c_rel_nblocks_try(index, output, err)
+    })?;
+    if nblocks <= newhwm {
         // SAFETY: `freed_out` is writable.
-        unsafe { *freed_out = nblocks - newhwm };
-        Ok(())
-    })
+        unsafe { *freed_out = 0 };
+        return Ok(());
+    }
+    let test_pt = is_space_exclusive() || CUT_ONLINE.with(Cell::get);
+    crate::guard::host_try(|eb3| sift_f1c_rel_truncate_inval_try(index, newhwm, test_pt, eb3))?;
+    // SAFETY: `freed_out` is writable.
+    unsafe { *freed_out = nblocks - newhwm };
+    Ok(())
 }

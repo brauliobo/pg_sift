@@ -230,16 +230,15 @@ pub(super) fn match_leaf(
         });
     }
     let mut idx = -1i32;
-    crate::guard::host_try(|eb| unsafe {
+    unsafe {
         crate::host::sift_rs_lookup_match_leaf(
             metas.as_ptr().cast(),
             ncols as c_int,
             name,
             parent,
             &mut idx,
-            eb,
         )
-    })?;
+    }?;
     Ok(idx)
 }
 

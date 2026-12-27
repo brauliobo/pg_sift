@@ -163,8 +163,8 @@ fn rewrite_dv_inner(
         let old = unsafe { *old_ptr };
         let old_gen = old.generation;
         unsafe { tomb_reset(t, ptr::null()) };
-        host_try(|eb| unsafe { sift_rs_f1_tomb_sync(rel, t, *dir_slot, true, eb) })?;
-        host_try(|eb| unsafe { sift_rs_f1_tomb_flatten(t, eb) })?;
+        unsafe { sift_rs_f1_tomb_sync(rel, t, *dir_slot, true) }?;
+        unsafe { sift_rs_f1_tomb_flatten(t) }?;
 
         let generation = host_out(0u64, |output, err| unsafe {
             sift_rs_f1_store_new_gen(rel, output, err)
@@ -187,7 +187,7 @@ fn rewrite_dv_inner(
         host_try(|eb| unsafe { sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st, eb) })?;
 
         let mut wk = unsafe { core::mem::zeroed::<CSiftTombWalk>() };
-        host_try(|eb| unsafe { sift_rs_f1_tomb_walk_begin(&mut wk, t, eb) })?;
+        unsafe { sift_rs_f1_tomb_walk_begin(&mut wk, t) }?;
         struct WalkEnd(*mut CSiftTombWalk);
         impl Drop for WalkEnd {
             fn drop(&mut self) {
@@ -199,9 +199,8 @@ fn rewrite_dv_inner(
         let mut rec = [CSiftTomb::default(); SIFT_TOMB_CAP];
         let mut page_ents = Vec::<CSiftTomb>::with_capacity(SIFT_TOMB_CAP);
         let mut nrec = 0u32;
-        let mut ent: *mut CSiftTomb = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, output, err)
-        })?;
+        let mut ent: *mut CSiftTomb = ptr::null_mut();
+        unsafe { sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent) }?;
 
         let mut kept = 0u64;
         let mut dec = false;
@@ -225,15 +224,9 @@ fn rewrite_dv_inner(
                     kept += u64::from(nrec);
                 }
                 ent = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_rs_f1_tomb_walk_next_rec(
-                        &mut wk,
-                        rec.as_mut_ptr(),
-                        &mut nrec,
-                        &mut ent,
-                        eb,
-                    )
-                })?;
+                unsafe {
+                    sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent)
+                }?;
             }
             host_try(|eb| unsafe {
                 sift_f1tw_rewrite_flush_page_try(

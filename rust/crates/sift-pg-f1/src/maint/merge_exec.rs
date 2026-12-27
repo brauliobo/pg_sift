@@ -403,7 +403,7 @@ pub(crate) fn merge_segments_rs(
                 ii += 1;
             }
             if unsafe { (*seg[ii]).nsb } > 0 {
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_cseg_decode_unit(
                         seg[ii],
                         0,
@@ -411,9 +411,8 @@ pub(crate) fn merge_segments_rs(
                         ptr::null(),
                         ptr::null(),
                         ptr::null_mut(),
-                        eb,
                     )
-                })?;
+                }?;
             }
             let rb = (unsafe { sift_cpg_mcxt_mem_alloc_rec(pcx, true) } as f64)
                 / (unsafe { (*b).nrows }.max(1) as f64);
@@ -478,7 +477,7 @@ pub(crate) fn merge_segments_rs(
                 ncut = info.ncut;
                 cut = info.cut;
             }
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_colk_streams(
                     stream.as_mut_ptr(),
                     seg.as_ptr(),
@@ -487,9 +486,8 @@ pub(crate) fn merge_segments_rs(
                     ncut,
                     cx,
                     &mut by_key,
-                    eb,
                 )
-            })?;
+            }?;
         }
         let mut cur = vec![0u32; n.max(1) as usize];
         let mut tin = Vec::with_capacity(n.max(0) as usize);

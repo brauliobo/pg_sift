@@ -218,15 +218,14 @@ pub(super) fn dispatch_scope_test(
             }; 2];
             let mut n = 0;
             let res = (|| -> Result<(), SiftError> {
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_scope_legs_find(
                         idx,
                         sift_cpg_arg_i32(fcinfo, 1),
                         legs.as_mut_ptr().cast(),
                         &mut n,
-                        eb,
                     )
-                })?;
+                }?;
                 host_try(|eb| unsafe {
                     sift_rs_test_scope_legs_emit(
                         rsi,
@@ -256,9 +255,7 @@ pub(super) fn dispatch_scope_test(
             let mut why = 0;
             let res = (|| -> Result<usize, SiftError> {
                 host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
-                host_try(|eb| unsafe {
-                    sift_rs_scope_take(idx, ord, snap, st.as_mut_ptr().cast(), &mut why, eb)
-                })?;
+                unsafe { sift_rs_scope_take(idx, ord, snap, st.as_mut_ptr().cast(), &mut why) }?;
                 if w == 10 {
                     let mut out = 0usize;
                     host_try(|eb| unsafe {
@@ -302,7 +299,7 @@ pub(super) fn dispatch_scope_test(
                 let mut snap = ptr::null_mut();
                 host_try(|eb| unsafe { crate::pg_prim::sift_cpg_active_snap(&mut snap, eb) })?;
                 let mut why = 0;
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_scope_changed(
                         idx,
                         sift_cpg_arg_i32(fcinfo, 1),
@@ -314,9 +311,8 @@ pub(super) fn dispatch_scope_test(
                         ptr::null_mut(),
                         (&raw mut keys).cast(),
                         &mut why,
-                        eb,
                     )
-                })?;
+                }?;
                 host_try(|eb| unsafe { sift_rs_test_changed_emit(rsi, why, keys.keys, keys.n, eb) })
             })();
             unsafe {
@@ -333,16 +329,15 @@ pub(super) fn dispatch_scope_test(
             let mut why = 0;
             let res = (|| -> Result<(), SiftError> {
                 host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
-                host_try(|eb| unsafe {
+                unsafe {
                     sift_rs_scope_vouch(
                         idx,
                         sift_cpg_arg_i32(fcinfo, 1),
                         st.as_ptr().cast(),
                         snap,
                         &mut why,
-                        eb,
                     )
-                })
+                }
             })();
             unsafe { sift_cpg_index_close(idx, NO_LOCK) };
             res?;
@@ -373,7 +368,7 @@ pub(super) fn dispatch_scope_test(
             let mut st = ptr::null_mut();
             let res = (|| -> Result<usize, SiftError> {
                 let mcxt = unsafe { sift_cpg_mcxt_current() };
-                host_try(|eb| unsafe { sift_rs_scope_stale_begin(idx, mcxt, &mut st, eb) })?;
+                unsafe { sift_rs_scope_stale_begin(idx, mcxt, &mut st) }?;
                 if st.is_null() {
                     host_try(|eb| unsafe {
                         sift_cpg_ereport_msg(
@@ -386,10 +381,8 @@ pub(super) fn dispatch_scope_test(
                     })?;
                 }
                 let (mut paid, mut half) = (0u64, 0.0f64);
-                let br = host_try(|eb| unsafe {
-                    sift_rs_scope_refresh_balance(st, &mut paid, &mut half, eb)
-                });
-                let er = host_try(|eb| unsafe { sift_rs_scope_stale_end(st, eb) });
+                let br = unsafe { sift_rs_scope_refresh_balance(st, &mut paid, &mut half) };
+                let er = unsafe { sift_rs_scope_stale_end(st) };
                 br.and(er)?;
                 let mut out = 0usize;
                 host_try(|eb| unsafe {

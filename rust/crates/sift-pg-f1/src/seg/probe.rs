@@ -258,32 +258,23 @@ pub(crate) unsafe fn sift_rs_probe_open(
     })
 }
 
-/// FFI entrypoint for `probe_close`.
-///
 /// # Safety
 /// `h` must be from `sift_rs_probe_open`; `err` must be valid.
-pub unsafe fn sift_rs_probe_close(h: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `h` is valid.
-        unsafe { probe_close_impl(h) }
-    })
+pub unsafe fn sift_rs_probe_close(h: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: `h` is valid.
+    unsafe { probe_close_impl(h) }
 }
 
-/// FFI entrypoint for `probe_key`.
-///
 /// # Safety
-/// `h`, `key`, `out`, and `err` must be valid pointers.
+/// `h`, `key`, `out` must be valid pointers.
 pub unsafe fn sift_rs_probe_key(
     h: *mut c_void,
     addr: u64,
     key: *mut i64,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `h` and `key` are valid.
-        let ok = unsafe { probe_key_impl(h, addr, key)? };
-        *out = ok;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `h` and `key` are valid.
+    let ok = unsafe { probe_key_impl(h, addr, key)? };
+    *out = ok;
+    Ok(())
 }

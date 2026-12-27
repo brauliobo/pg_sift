@@ -258,31 +258,28 @@ pub(crate) unsafe extern "C" fn sift_rs_rowfile_create(
 /// Appends one row to `SiftRowFileRs`.
 ///
 /// # Safety
-/// `rf`, `row`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_rowfile_put(
+/// `rf`, `row` must be valid pointers.
+pub(crate) unsafe fn sift_rs_rowfile_put(
     rf: *mut c_void,
     row: *const SiftColRowC,
     xmin: u32,
     cmin: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rf` is a live `SiftRowFileRs`.
-        let f = unsafe { &mut *rf.cast::<SiftRowFileRs>() };
-        // SAFETY: `f.scratch` is a valid `StringInfo`; reset len/NUL and pack row.
-        unsafe {
-            let s = &mut *f.scratch;
-            if !s.data.is_null() {
-                *s.data = 0;
-            }
-            s.len = 0;
-            s.cursor = 0;
-            sift_colrow_pack(f.scratch.cast(), f.sc, row);
-            let bytes = opt_slice(s.data.cast::<u8>(), s.len.max(0) as usize);
-            let mut host = PgRowFileHost { file: f.file };
-            f.driver.put_row(&mut host, bytes, xmin, cmin)
+) -> Result<(), SiftError> {
+    // SAFETY: `rf` is a live `SiftRowFileRs`.
+    let f = unsafe { &mut *rf.cast::<SiftRowFileRs>() };
+    // SAFETY: `f.scratch` is a valid `StringInfo`; reset len/NUL and pack row.
+    unsafe {
+        let s = &mut *f.scratch;
+        if !s.data.is_null() {
+            *s.data = 0;
         }
-    })
+        s.len = 0;
+        s.cursor = 0;
+        sift_colrow_pack(f.scratch.cast(), f.sc, row);
+        let bytes = opt_slice(s.data.cast::<u8>(), s.len.max(0) as usize);
+        let mut host = PgRowFileHost { file: f.file };
+        f.driver.put_row(&mut host, bytes, xmin, cmin)
+    }
 }
 
 /// Returns total written bytes of `SiftRowFileRs`.
@@ -355,28 +352,23 @@ pub(crate) unsafe extern "C" fn sift_rs_rowfile_get(
 /// Closes and frees `SiftRowFileRs`.
 ///
 /// # Safety
-/// `rf` and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_rowfile_close(
-    rf: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if rf.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `rf` was created by `sift_rs_rowfile_create`; disarm callback before drop.
-        let mut boxed = unsafe { Box::from_raw(rf.cast::<SiftRowFileRs>()) };
-        // SAFETY: disarms PG MemoryContext callback so it will not double-free.
-        unsafe { sift_cpg_mcxt_disarm_drop(boxed.drop_slot) };
-        let file = boxed.file;
-        boxed.file = ptr::null_mut();
-        drop(boxed);
-        if !file.is_null() {
-            // SAFETY: closes PG `BufFile`.
-            host_try(|eb| unsafe { sift_cpg_buffile_close(file, eb) })?;
-        }
-        Ok(())
-    })
+/// `rf` must be valid pointers.
+pub(crate) unsafe fn sift_rs_rowfile_close(rf: *mut c_void) -> Result<(), SiftError> {
+    if rf.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `rf` was created by `sift_rs_rowfile_create`; disarm callback before drop.
+    let mut boxed = unsafe { Box::from_raw(rf.cast::<SiftRowFileRs>()) };
+    // SAFETY: disarms PG MemoryContext callback so it will not double-free.
+    unsafe { sift_cpg_mcxt_disarm_drop(boxed.drop_slot) };
+    let file = boxed.file;
+    boxed.file = ptr::null_mut();
+    drop(boxed);
+    if !file.is_null() {
+        // SAFETY: closes PG `BufFile`.
+        host_try(|eb| unsafe { sift_cpg_buffile_close(file, eb) })?;
+    }
+    Ok(())
 }
 
 /// Direct Rust helper for `order::sort` replacing `sift_r3_rowfile_create`.

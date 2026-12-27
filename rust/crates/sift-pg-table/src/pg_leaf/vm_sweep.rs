@@ -155,7 +155,7 @@ pub unsafe fn vm_fold_col_deltas_try(
         let mut gens = vec![0u64; parts.len().max(1)];
         let mut ngens: c_int = 0;
         unsafe { crate::pg_leaf::cd_fold::cd_phase_visit(2) };
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_col_delta_fold_gens(
                 rel,
                 ep.cast(),
@@ -166,13 +166,12 @@ pub unsafe fn vm_fold_col_deltas_try(
                 gens.as_mut_ptr(),
                 0,
                 &mut ngens,
-                eb,
             )
-        })?;
+        }?;
         if ngens > 0 {
             let store = store_open_impl(rel)?;
             let mut left = u64::MAX;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_r3_vac_compact_chunks_try(
                     rel,
                     store.cast(),
@@ -184,14 +183,11 @@ pub unsafe fn vm_fold_col_deltas_try(
                     false,
                     horizon,
                     &mut left,
-                    eb,
                 )
-            })?;
+            }?;
         }
         let mut gc_out: CSiftColDeltaGc = unsafe { zeroed() };
-        host_try(|eb| unsafe {
-            sift_rs_col_delta_gc(rel, e.part_id, e.key_lo.as_ptr(), horizon, &mut gc_out, eb)
-        })?;
+        unsafe { sift_rs_col_delta_gc(rel, e.part_id, e.key_lo.as_ptr(), horizon, &mut gc_out) }?;
         let remote = parts
             .iter()
             .any(|p| (p.ext_flags & SIFT_PART_EXT_REMOTE) != 0);

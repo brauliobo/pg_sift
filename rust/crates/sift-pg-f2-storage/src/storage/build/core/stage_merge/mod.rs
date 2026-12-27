@@ -14,10 +14,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{
-    sift_host_buffile_create_temp, sift_host_check_interrupts, sift_host_limit_get,
-    sift_host_realloc,
-};
+use crate::c_host::{sift_host_buffile_create_temp, sift_host_limit_get, sift_host_realloc};
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
@@ -400,7 +397,7 @@ unsafe fn stage_merge_batch(
                 if top.is_null() {
                     break;
                 }
-                crate::guard::host_try(|eb| sift_host_check_interrupts(eb))?;
+                sift_pg_base::pg::check_interrupts()?;
                 if es.is_some() {
                     sift_r3_st_stats_add(STAT_WRITE_PAYLOAD_ROWS, 1);
                 }

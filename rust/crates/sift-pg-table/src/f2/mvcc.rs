@@ -250,9 +250,7 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
         // SAFETY: writes initialized pointer to caller's slot.
         unsafe { *pdel_slot = pdel_ptr };
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: visits granules overlapping `vblock` and filters `offmask` inside `SIFT_HOST_TRY`.
-        unsafe { filter_page_visit_try(vis, vblock, offmask, pdel_ptr, cx, eb) }
-    })?;
+    // SAFETY: visits granules overlapping `vblock` and filters `offmask` inside `SIFT_HOST_TRY`.
+    unsafe { filter_page_visit_try(vis, vblock, offmask, pdel_ptr, cx) }?;
     Ok(())
 }

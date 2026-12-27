@@ -304,9 +304,7 @@ pub(super) fn fold_segments(
                     } else {
                         for c in 0..ncols {
                             let dst = unsafe { st_out.add(c as usize) };
-                            crate::guard::host_try(|eb_s| unsafe {
-                                sift_rs_cseg_leaf_stats(seg, c, dst, eb_s)
-                            })?;
+                            unsafe { sift_rs_cseg_leaf_stats(seg, c, dst) }?;
                         }
                         unsafe { sift_rs_cseg_zone_sample(seg, zs_out.cast()) }?;
                     }

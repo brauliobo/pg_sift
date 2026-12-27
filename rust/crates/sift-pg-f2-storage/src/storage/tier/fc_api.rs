@@ -5,6 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::fc_shm::FC_DIR_COUNT;
@@ -64,17 +65,8 @@ fn shard_idx(dh: u64, hi: u64, lo: u64, idx: u32) -> usize {
     let mut sh = 0u32;
     // SAFETY: routes key to shard index `0..FC_SHARDS`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_fc_key_route(
-                dh,
-                hi,
-                lo,
-                idx,
-                ptr::null_mut(),
-                &mut sh,
-                ptr::null_mut(),
-                eb,
-            )
+        pg_result(ptr::null_mut(), || {
+            sift_rs_fc_key_route(dh, hi, lo, idx, ptr::null_mut(), &mut sh, ptr::null_mut())
         });
     }
     (sh as usize) % FC_SHARDS
@@ -115,8 +107,8 @@ unsafe fn fc_dir_call(
     unsafe {
         sift_shm_host_lwlock_acq(v.dir_lock, exclusive);
         let pid = sift_fc_host_my_pid();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_fc_dir_op(v.dirs, op, dh, path, flag, a, b, pid, bout, uout, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_fc_dir_op(v.dirs, op, dh, path, flag, a, b, pid, bout, uout)
         });
         sift_shm_host_lwlock_rel(v.dir_lock);
     }
@@ -469,6 +461,6 @@ pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
 pub(crate) unsafe fn sift_fc_sweep_dead_tmp_files(dir: *const c_char) {
     // SAFETY: delegates to `sift_rs_fc_sweep_dead_tmp` via `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_fc_sweep_dead_tmp(dir, eb));
+        pg_result(ptr::null_mut(), || sift_rs_fc_sweep_dead_tmp(dir));
     }
 }

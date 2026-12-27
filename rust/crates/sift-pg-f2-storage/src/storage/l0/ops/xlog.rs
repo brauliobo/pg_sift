@@ -2,8 +2,6 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::storage::granule::part::write_abi::sift_r3_gpw_xid_to_fxid;
 use crate::f2::storage::l0::ops::{
     CXlL0Append, sift_r3_l0_xlog_append_try, sift_r3_l0_xlog_desc_try, sift_r3_l0_xlog_redo_try,
@@ -51,12 +49,10 @@ pub unsafe fn sift_r3_l0_xlog_append(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0_xlog_redo_try(r) }?;
-        Ok(())
-    })
+pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_l0_xlog_redo_try(r) }?;
+    Ok(())
 }
 
 /// # Safety
@@ -64,11 +60,8 @@ pub unsafe fn sift_r3_l0_xlog_redo(r: *mut c_void, err: *mut SiftErrBuf) -> Sift
 pub unsafe fn sift_r3_l0_xlog_desc(
     buf: *mut c_void,
     r: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0_xlog_desc_try(buf, r) }?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_l0_xlog_desc_try(buf, r) }?;
+    Ok(())
 }

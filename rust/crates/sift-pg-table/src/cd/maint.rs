@@ -51,57 +51,54 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     nlive_out: *mut c_int,
     pages_out: *mut *mut u32,
     npages_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ord: *mut c_int = ptr::null_mut();
-        let mut nlive: c_int = 0;
-        // SAFETY: delegates directly to `stage`.
-        host_call(|eb| unsafe {
-            sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord, eb)
-        })?;
-        let mut pgs: *mut u32 = ptr::null_mut();
-        let mut npages: c_int = 0;
-        if nlive > 0 && serializable && !ord.is_null() {
-            let n = nlive as usize;
-            // SAFETY: `cd->items` and `ord[0..n]` are valid per `stage_by_part`.
-            let mut blks: Vec<u32> = unsafe {
-                let stage = &*cd;
-                let ord_slice = opt_slice(ord, n);
-                let mut v = Vec::with_capacity(n);
-                for &idx in ord_slice {
-                    let rec = (*stage.items.add(idx as usize)).rec;
-                    v.push(read_hdr(rec).tid_blk);
-                }
-                v
-            };
-            let uniq = chain_ops::sort_dedup_u32(&mut blks);
-            // SAFETY: allocates `BlockNumber[]` in `CurrentMemoryContext` for C caller.
-            unsafe {
-                let buf = host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false)
-                    .cast::<u32>();
-                if buf.is_null() {
-                    return Err(SiftError::Oom {
-                        msg: "out of memory allocating serializable conflict blocks".to_owned(),
-                        hint: String::new(),
-                    });
-                }
-                if uniq > 0 {
-                    ptr::copy_nonoverlapping(blks.as_ptr(), buf, uniq);
-                }
-                pgs = buf;
-                npages = uniq as c_int;
+) -> Result<(), SiftError> {
+    let mut ord: *mut c_int = ptr::null_mut();
+    let mut nlive: c_int = 0;
+    // SAFETY: delegates directly to `stage`.
+    host_call(|eb| unsafe {
+        sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord, eb)
+    })?;
+    let mut pgs: *mut u32 = ptr::null_mut();
+    let mut npages: c_int = 0;
+    if nlive > 0 && serializable && !ord.is_null() {
+        let n = nlive as usize;
+        // SAFETY: `cd->items` and `ord[0..n]` are valid per `stage_by_part`.
+        let mut blks: Vec<u32> = unsafe {
+            let stage = &*cd;
+            let ord_slice = opt_slice(ord, n);
+            let mut v = Vec::with_capacity(n);
+            for &idx in ord_slice {
+                let rec = (*stage.items.add(idx as usize)).rec;
+                v.push(read_hdr(rec).tid_blk);
             }
-        }
-        // SAFETY: output pointers are writable.
+            v
+        };
+        let uniq = chain_ops::sort_dedup_u32(&mut blks);
+        // SAFETY: allocates `BlockNumber[]` in `CurrentMemoryContext` for C caller.
         unsafe {
-            *ord_out = ord;
-            *nlive_out = nlive;
-            *pages_out = pgs;
-            *npages_out = npages;
+            let buf =
+                host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false).cast::<u32>();
+            if buf.is_null() {
+                return Err(SiftError::Oom {
+                    msg: "out of memory allocating serializable conflict blocks".to_owned(),
+                    hint: String::new(),
+                });
+            }
+            if uniq > 0 {
+                ptr::copy_nonoverlapping(blks.as_ptr(), buf, uniq);
+            }
+            pgs = buf;
+            npages = uniq as c_int;
         }
-        Ok(())
-    })
+    }
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *ord_out = ord;
+        *nlive_out = nlive;
+        *pages_out = pgs;
+        *npages_out = npages;
+    }
+    Ok(())
 }
 
 /// Checks whether every live record in `ord[lo..hi]` still matches `manifest_gen`.
@@ -166,7 +163,7 @@ pub unsafe fn sift_rs_cdf_run_gens_in(
 /// Coalesces live records in `ord[lo..hi]` through `SiftColDeltaRun` into `batch`.
 ///
 /// # Safety
-/// `cd`, `ord`, `batch`, and `err` must be valid.
+/// `cd`, `ord`, `batch` must be valid.
 pub unsafe fn sift_rs_cdf_build_batch(
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
@@ -174,39 +171,36 @@ pub unsafe fn sift_rs_cdf_build_batch(
     hi: c_int,
     next_fxid: u64,
     batch: *mut FmBatch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
-        // SAFETY: initializes `SiftColDeltaRun` and iterates `ord[lo..=hi]`.
-        unsafe {
-            let mut run: CSiftColDeltaRun = core::mem::MaybeUninit::zeroed().assume_init();
-            sift_col_delta_run_init(&mut run);
-            let stage = &*cd;
-            for k in lo.max(0)..=hi.max(lo) {
-                let rec = if k < hi {
-                    let idx = *ord.add(k as usize) as usize;
-                    let r = (*stage.items.add(idx)).rec;
-                    if r.is_null() {
-                        continue;
-                    }
-                    r
-                } else {
-                    ptr::null()
-                };
-                let n = sift_col_delta_run_feed(&mut run, rec, out.as_mut_ptr()) as usize;
-                let mut at = 0usize;
-                while at < n {
-                    let h = read_hdr(out.as_ptr().add(at));
-                    host_call(|eb| {
-                        sift_rs_col_delta_batch_add(batch, next_fxid, out.as_ptr().add(at), eb)
-                    })?;
-                    at += usize::from(h.rec_bytes);
+) -> Result<(), SiftError> {
+    let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
+    // SAFETY: initializes `SiftColDeltaRun` and iterates `ord[lo..=hi]`.
+    unsafe {
+        let mut run: CSiftColDeltaRun = core::mem::MaybeUninit::zeroed().assume_init();
+        sift_col_delta_run_init(&mut run);
+        let stage = &*cd;
+        for k in lo.max(0)..=hi.max(lo) {
+            let rec = if k < hi {
+                let idx = *ord.add(k as usize) as usize;
+                let r = (*stage.items.add(idx)).rec;
+                if r.is_null() {
+                    continue;
                 }
+                r
+            } else {
+                ptr::null()
+            };
+            let n = sift_col_delta_run_feed(&mut run, rec, out.as_mut_ptr()) as usize;
+            let mut at = 0usize;
+            while at < n {
+                let h = read_hdr(out.as_ptr().add(at));
+                host_call(|eb| {
+                    sift_rs_col_delta_batch_add(batch, next_fxid, out.as_ptr().add(at), eb)
+                })?;
+                at += usize::from(h.rec_bytes);
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Releases all live staged items in `ord[lo..hi]`.
@@ -239,7 +233,7 @@ pub unsafe fn sift_rs_cdf_release_run(
 /// releases `ord[lo..sp]`, and writes `*sp_out = sp`.
 ///
 /// # Safety
-/// `cd`, `ord`, `sp_out`, and `err` must be valid.
+/// `cd`, `ord`, `sp_out` must be valid.
 pub unsafe fn sift_rs_cdf_split_fallback(
     cd: *mut CSiftColDeltaStage,
     ord: *const c_int,
@@ -247,88 +241,82 @@ pub unsafe fn sift_rs_cdf_split_fallback(
     hi: c_int,
     rem: u32,
     sp_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `cd` and `ord[lo..hi]` are valid.
-        let sp = unsafe {
-            let stage = &*cd;
-            chain_ops::fallback_split_point(lo.max(0) as usize, hi.max(lo) as usize, rem, |k| {
-                let idx = *ord.add(k) as usize;
-                !(*stage.items.add(idx)).rec.is_null()
-            }) as c_int
-        };
-        // SAFETY: releases `ord[lo..sp]`.
-        host_call(|eb| unsafe { sift_rs_cdf_release_run(cd, ord, lo, sp, eb) })?;
-        // SAFETY: `sp_out` is writable.
-        unsafe { *sp_out = sp };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `cd` and `ord[lo..hi]` are valid.
+    let sp = unsafe {
+        let stage = &*cd;
+        chain_ops::fallback_split_point(lo.max(0) as usize, hi.max(lo) as usize, rem, |k| {
+            let idx = *ord.add(k) as usize;
+            !(*stage.items.add(idx)).rec.is_null()
+        }) as c_int
+    };
+    // SAFETY: releases `ord[lo..sp]`.
+    host_call(|eb| unsafe { sift_rs_cdf_release_run(cd, ord, lo, sp, eb) })?;
+    // SAFETY: `sp_out` is writable.
+    unsafe { *sp_out = sp };
+    Ok(())
 }
 
 /// Reads an indexed CDDIR chain in full (`sift_cddir_chain_read` in `dir_pg.c`).
 ///
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
-pub unsafe extern "C" fn sift_rs_cddir_chain_read_full(
+pub unsafe fn sift_rs_cddir_chain_read_full(
     anchor: *const Anchor,
     reader: *const CSiftColDeltaPageReader,
     prune: *const CSiftColDeltaPrune,
     out: *mut CSiftColDeltaChain,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ents: *mut DirEntry = ptr::null_mut();
-        let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
-        let mut ncov: u32 = 0;
-        let mut comp = false;
-        let mut why: *const c_char = ptr::null();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: the directory and coverage buffers are valid for this call.
-        unsafe {
-            *why_out = ptr::null();
-            host_call(|eb| {
-                sift_rs_cddir_read_dir_chain(
-                    anchor,
-                    reader,
-                    0,
-                    &mut (*out).dir_blks,
-                    &mut (*out).ndir,
-                    true,
-                    &mut ents,
-                    &mut cov,
-                    &mut ncov,
-                    &mut comp,
-                    &mut why,
-                    eb,
-                )
-            })?;
-            if !why.is_null() {
-                *why_out = why;
-                return Ok(());
-            }
-            let npages = (*anchor).npages as c_int;
-            let st2 = if comp {
-                sift_rs_cddir_read_entries_cov(
-                    ents, npages, cov, ncov, reader, prune, out, &mut why, &mut eb,
-                )
-            } else {
-                sift_rs_cddir_read_entries(ents, npages, reader, prune, out, &mut why, &mut eb)
-            };
-            if !cov.is_null() {
-                host_free(cov.cast());
-            }
-            if !ents.is_null() {
-                host_free(ents.cast());
-            }
-            if st2 != SiftStatus::Ok {
-                return Err(host_err(st2, &eb));
-            }
+) -> Result<(), SiftError> {
+    let mut ents: *mut DirEntry = ptr::null_mut();
+    let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
+    let mut ncov: u32 = 0;
+    let mut comp = false;
+    let mut why: *const c_char = ptr::null();
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: the directory and coverage buffers are valid for this call.
+    unsafe {
+        *why_out = ptr::null();
+        host_call(|eb| {
+            sift_rs_cddir_read_dir_chain(
+                anchor,
+                reader,
+                0,
+                &mut (*out).dir_blks,
+                &mut (*out).ndir,
+                true,
+                &mut ents,
+                &mut cov,
+                &mut ncov,
+                &mut comp,
+                &mut why,
+                eb,
+            )
+        })?;
+        if !why.is_null() {
             *why_out = why;
+            return Ok(());
         }
-        Ok(())
-    })
+        let npages = (*anchor).npages as c_int;
+        let st2 = if comp {
+            sift_rs_cddir_read_entries_cov(
+                ents, npages, cov, ncov, reader, prune, out, &mut why, &mut eb,
+            )
+        } else {
+            sift_rs_cddir_read_entries(ents, npages, reader, prune, out, &mut why, &mut eb)
+        };
+        if !cov.is_null() {
+            host_free(cov.cast());
+        }
+        if !ents.is_null() {
+            host_free(ents.cast());
+        }
+        if st2 != SiftStatus::Ok {
+            return Err(host_err(st2, &eb));
+        }
+        *why_out = why;
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

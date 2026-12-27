@@ -4,6 +4,7 @@ use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -152,8 +153,8 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
         _ => {
             // SAFETY: `probe_close` closes probe handle.
             unsafe {
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    crate::seg::probe::sift_rs_probe_close(a, eb)
+                pg_result(ptr::null_mut(), || {
+                    crate::seg::probe::sift_rs_probe_close(a)
                 });
             }
         }
@@ -178,13 +179,12 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             let mut o: *mut SiftCDictC = ptr::null_mut();
             // SAFETY: `dict_load`.
             unsafe {
-                seg_rs_call(a.cast(), |eb| {
+                crate::leaf::segment_callbacks::seg_result(a.cast(), || {
                     crate::seg::dict_exports::sift_rs_dict_load(
                         a.cast_mut().cast(),
                         i0 as c_int,
                         b.cast_mut().cast(),
                         &mut o,
-                        eb,
                     )
                 });
             }
@@ -196,13 +196,12 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             let mut o = -1i64;
             // SAFETY: zero live Drops across `pg_rs_call`.
             unsafe {
-                pg_rs_call(rel, |eb| {
+                pg_result(rel, || {
                     crate::seg::dict_search_exports::sift_rs_look_find(
                         a.cast(),
                         b.cast(),
                         u0 as u32,
                         &mut o,
-                        eb,
                     )
                 });
             }
@@ -300,8 +299,8 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             let mut o = false;
             // SAFETY: `probe_key`.
             unsafe {
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    crate::seg::probe::sift_rs_probe_key(a.cast_mut(), u0, c.cast(), &mut o, eb)
+                pg_result(ptr::null_mut(), || {
+                    crate::seg::probe::sift_rs_probe_key(a.cast_mut(), u0, c.cast(), &mut o)
                 });
             }
             u64::from(o)
@@ -340,9 +339,8 @@ pub(crate) unsafe fn sift_r3_own(
 pub(crate) unsafe fn sift_r3_si_init(
     cx: *mut HostMemCtx,
     si: *mut StringInfoDataC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::raw::memory_context_switch_to(cx.cast(), si.cast(), err) }.0
+) -> Result<(), sift_host::SiftError> {
+    unsafe { pg::memory_context_switch_to(cx.cast(), si.cast()) }
 }
 
 pub(crate) unsafe fn sift_r3_mem_init_sub(
@@ -608,3 +606,19 @@ pub(crate) unsafe fn sift_r3_ord_index_cut(
 
 pub(crate) use crate::leaf::segment_hooks::*;
 pub(crate) use crate::leaf::sort_hooks::*;
+
+pub(crate) unsafe fn seg_result(
+    seg: *const SiftColSegmentC,
+    f: impl FnOnce() -> Result<(), sift_host::SiftError>,
+) {
+    unsafe { seg_rs_call(seg, |eb| crate::guard::run_ffi(eb, f)) }
+}
+
+pub(crate) unsafe fn seg_result_out<T>(
+    seg: *const SiftColSegmentC,
+    mut out: T,
+    f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>,
+) -> T {
+    unsafe { seg_result(seg, || f(&mut out)) };
+    out
+}

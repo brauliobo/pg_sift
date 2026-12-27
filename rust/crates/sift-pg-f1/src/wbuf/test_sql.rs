@@ -412,18 +412,9 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_append(
                 nbusy = unsafe { (cb.lock_busy)(index, &mut hint, rnd, bufs.as_mut_ptr()) };
             }
             let mut full = false;
-            let st = host_try(|eb| unsafe {
-                sift_rs_cwbuf_append(
-                    index,
-                    &mut hint,
-                    sc,
-                    &row,
-                    INVALID_XID,
-                    false,
-                    &mut full,
-                    eb,
-                )
-            });
+            let st = unsafe {
+                sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full)
+            };
             if nbusy > 0 {
                 unsafe { (cb.unlock_busy)(bufs.as_ptr(), nbusy) };
             }
@@ -464,18 +455,9 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_special(
             owned.val[2].v = big.as_ptr() as usize;
             owned.val[2].len = 300_000;
             let row = owned.as_row();
-            host_try(|eb| unsafe {
-                sift_rs_cwbuf_append(
-                    index,
-                    &mut hint,
-                    sc,
-                    &row,
-                    INVALID_XID,
-                    false,
-                    &mut full,
-                    eb,
-                )
-            })?;
+            unsafe {
+                sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full)
+            }?;
             drop(big);
             return Ok(());
         }
@@ -487,18 +469,9 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_special(
         let mut owned = gen_row(sc, seed, id as u64);
         let row = owned.as_row();
         unsafe { (cb.set_fail_grow)(fail_after) };
-        let res = host_try(|eb| unsafe {
-            sift_rs_cwbuf_append(
-                index,
-                &mut hint,
-                sc,
-                &row,
-                INVALID_XID,
-                false,
-                &mut full,
-                eb,
-            )
-        });
+        let res = unsafe {
+            sift_rs_cwbuf_append(index, &mut hint, sc, &row, INVALID_XID, false, &mut full)
+        };
         unsafe { (cb.set_fail_grow)(0) };
         res
     })
@@ -791,7 +764,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                 for k in 0..(next.max(0) as usize) {
                     blocks += i64::from(unsafe { (*ext.add(k)).nblocks });
                 }
-                host_try(|eb| unsafe { sift_rs_cwbuf_verify(index, e, sc, &mut live, eb) })?;
+                unsafe { sift_rs_cwbuf_verify(index, e, sc, &mut live) }?;
                 let lanes = unsafe { (cb.lanes_used)(index, e) };
                 let kname = if e.kind == SIFT_SEG_WBUF_OPEN {
                     "active"

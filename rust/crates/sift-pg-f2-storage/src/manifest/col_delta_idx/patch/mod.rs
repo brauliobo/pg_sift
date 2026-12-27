@@ -281,10 +281,8 @@ unsafe fn resize_elem_arr_inner(
     Ok(dst)
 }
 
-/// FFI entrypoint for `sift_cdi_resize_elem_arr`.
-///
 /// # Safety
-/// `cx` and `out` must be valid; `src` and `err` valid or null.
+/// `cx` and `out` must be valid; `src` valid or null.
 pub unsafe fn sift_rs_cdi_resize_elem_arr(
     src: *const c_void,
     esz: usize,
@@ -294,15 +292,12 @@ pub unsafe fn sift_rs_cdi_resize_elem_arr(
     total: u32,
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let dst = unsafe { resize_elem_arr_inner(src, esz, off, old_cnt, new_cnt, total, cx)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = dst.cast() };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let dst = unsafe { resize_elem_arr_inner(src, esz, off, old_cnt, new_cnt, total, cx)? };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = dst.cast() };
+    Ok(())
 }
 
 unsafe fn resize_view_field<T>(

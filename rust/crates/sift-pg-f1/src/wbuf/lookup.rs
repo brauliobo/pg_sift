@@ -82,7 +82,7 @@ impl Default for LookupCache {
 }
 
 thread_local! {
-    static LOOKUP_CACHE: RefCell<LookupCache> = RefCell::new(LookupCache::default());
+static LOOKUP_CACHE: RefCell<LookupCache> = RefCell::new(LookupCache::default());
 }
 
 unsafe fn leaf_free(lf: *mut WbufLeafC) {
@@ -517,36 +517,33 @@ pub unsafe fn sift_rs_wbuf_collect_rows(
     offs: *mut usize,
     tids: *mut CItemPointerData,
     n_out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut c = PageCursorC {
-            index,
-            page: ptr::null_mut(),
-            hs,
-            pos: 0,
-            used: 0,
-        };
-        // SAFETY: sets cursor over `page`.
-        unsafe { wbuf_cursor_set(&mut c, page) };
-        let mut n: c_int = 0;
-        while c.pos < c.used {
-            let mut sz = 0usize;
-            // SAFETY: validates record header.
-            let h = unsafe { &*wbuf_rec_at_impl(&c, &mut sz)? };
-            if (h.flags & (SIFT_COLR_CONT | SIFT_COLR_DELETED)) == 0 {
-                // SAFETY: `offs` and `tids` hold all records on the page.
-                unsafe {
-                    *offs.add(n as usize) = c.hs + c.pos;
-                    *tids.add(n as usize) = h.tid;
-                }
-                n += 1;
+) -> Result<(), SiftError> {
+    let mut c = PageCursorC {
+        index,
+        page: ptr::null_mut(),
+        hs,
+        pos: 0,
+        used: 0,
+    };
+    // SAFETY: sets cursor over `page`.
+    unsafe { wbuf_cursor_set(&mut c, page) };
+    let mut n: c_int = 0;
+    while c.pos < c.used {
+        let mut sz = 0usize;
+        // SAFETY: validates record header.
+        let h = unsafe { &*wbuf_rec_at_impl(&c, &mut sz)? };
+        if (h.flags & (SIFT_COLR_CONT | SIFT_COLR_DELETED)) == 0 {
+            // SAFETY: `offs` and `tids` hold all records on the page.
+            unsafe {
+                *offs.add(n as usize) = c.hs + c.pos;
+                *tids.add(n as usize) = h.tid;
             }
-            c.pos += sz;
+            n += 1;
         }
-        *n_out = n;
-        Ok(())
-    })
+        c.pos += sz;
+    }
+    *n_out = n;
+    Ok(())
 }
 
 /// Direct infallible callback for `sift_lane_bulkdelete`: marks a record deleted in place.
@@ -651,84 +648,81 @@ pub unsafe fn sift_rs_wbuf_verify_page(
     schema: *const SiftColSchema,
     page: *mut u8,
     blk: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut c = PageCursorC {
-            index,
-            page: ptr::null_mut(),
-            hs,
-            pos: 0,
-            used: 0,
-        };
-        // SAFETY: sets cursor over `page`.
-        unsafe { wbuf_cursor_set(&mut c, page) };
-        // SAFETY: reads `SiftLanePageHead` at start of page data.
-        let lhead = unsafe { &*(page_data(page) as *const SiftLanePageHeadC) };
-        let mut nrecs: u64 = 0;
-        let known_flags = SIFT_COLR_DELETED | SIFT_COLR_CONT | SIFT_COLR_XMIN | SIFT_COLR_REF;
-        while c.pos < c.used {
-            let mut sz = 0usize;
-            // SAFETY: validates record header.
-            let h = unsafe { &*wbuf_rec_at_impl(&c, &mut sz)? };
-            if !tid_valid(h.tid) || (h.flags & !known_flags) != 0 {
-                let bno = ((u32::from(h.tid.bi_hi)) << 16) | u32::from(h.tid.bi_lo);
-                return Err(corrupt_index(format!(
-                    "A write buffer record has tid ({bno},{}) and flags {:x}.",
-                    h.tid.ip_posid, h.flags
-                )));
-            }
-            if (h.flags & SIFT_COLR_CONT) == 0 {
-                nrecs += 1;
-            }
-            let check_key = hs == size_of::<SiftColPageHeadC>()
-                && (h.flags & (SIFT_COLR_CONT | SIFT_COLR_REF)) == 0
-                && (lhead.flags & SIFT_WBUFPAGE_KEYUNK) == 0
-                && !((lhead.flags & SIFT_WBUFPAGE_SPANS) != 0 && c.pos + sz == c.used);
-            if check_key {
-                // SAFETY: `hs == sizeof(SiftColPageHeadC)` guarantees `SiftColPageHeadC` at page start.
-                let ph = unsafe { &*(page_data(page) as *const SiftColPageHeadC) };
-                let leaf = c_int::from(
-                    (ph.lane.flags & SIFT_WBUFPAGE_LEAF_MASK) >> SIFT_WBUFPAGE_LEAF_SHIFT,
-                ) - 1;
-                // SAFETY: `schema` is valid.
-                let ncols = unsafe { (*schema).ncols };
-                if leaf < 0 || leaf >= ncols {
-                    return Err(corrupt_index(format!(
-                        "Write buffer block {blk} holds rows and names key leaf {leaf} of {ncols}."
-                    )));
-                }
-                let mut key = WbufKeyC {
-                    leaf: -1,
-                    has: false,
-                    unknown: false,
-                    v: 0,
-                };
-                // SAFETY: `h + 1` holds `h.len` payload bytes.
-                unsafe {
-                    let pay = (h as *const SiftColRecHeadC).add(1).cast();
-                    wbuf_payload_key(schema, leaf, h.flags, pay, h.len as usize, &mut key);
-                }
-                let has_keys = (ph.lane.flags & SIFT_WBUFPAGE_KEYS) != 0;
-                if key.has && (!has_keys || key.v < ph.kmin || key.v > ph.kmax) {
-                    let kmin = if has_keys { ph.kmin } else { 0 };
-                    let kmax = if has_keys { ph.kmax } else { 0 };
-                    return Err(corrupt_index(format!(
-                        "Write buffer block {blk} holds a row with key {} and its range is {kmin} to {kmax}.",
-                        key.v
-                    )));
-                }
-            }
-            c.pos += sz;
-        }
-        if nrecs != u64::from(lhead.nrecs) {
+) -> Result<(), SiftError> {
+    let mut c = PageCursorC {
+        index,
+        page: ptr::null_mut(),
+        hs,
+        pos: 0,
+        used: 0,
+    };
+    // SAFETY: sets cursor over `page`.
+    unsafe { wbuf_cursor_set(&mut c, page) };
+    // SAFETY: reads `SiftLanePageHead` at start of page data.
+    let lhead = unsafe { &*(page_data(page) as *const SiftLanePageHeadC) };
+    let mut nrecs: u64 = 0;
+    let known_flags = SIFT_COLR_DELETED | SIFT_COLR_CONT | SIFT_COLR_XMIN | SIFT_COLR_REF;
+    while c.pos < c.used {
+        let mut sz = 0usize;
+        // SAFETY: validates record header.
+        let h = unsafe { &*wbuf_rec_at_impl(&c, &mut sz)? };
+        if !tid_valid(h.tid) || (h.flags & !known_flags) != 0 {
+            let bno = ((u32::from(h.tid.bi_hi)) << 16) | u32::from(h.tid.bi_lo);
             return Err(corrupt_index(format!(
-                "Write buffer block {blk} holds {nrecs} rows, its header {}.",
-                lhead.nrecs
+                "A write buffer record has tid ({bno},{}) and flags {:x}.",
+                h.tid.ip_posid, h.flags
             )));
         }
-        Ok(())
-    })
+        if (h.flags & SIFT_COLR_CONT) == 0 {
+            nrecs += 1;
+        }
+        let check_key = hs == size_of::<SiftColPageHeadC>()
+            && (h.flags & (SIFT_COLR_CONT | SIFT_COLR_REF)) == 0
+            && (lhead.flags & SIFT_WBUFPAGE_KEYUNK) == 0
+            && !((lhead.flags & SIFT_WBUFPAGE_SPANS) != 0 && c.pos + sz == c.used);
+        if check_key {
+            // SAFETY: `hs == sizeof(SiftColPageHeadC)` guarantees `SiftColPageHeadC` at page start.
+            let ph = unsafe { &*(page_data(page) as *const SiftColPageHeadC) };
+            let leaf =
+                c_int::from((ph.lane.flags & SIFT_WBUFPAGE_LEAF_MASK) >> SIFT_WBUFPAGE_LEAF_SHIFT)
+                    - 1;
+            // SAFETY: `schema` is valid.
+            let ncols = unsafe { (*schema).ncols };
+            if leaf < 0 || leaf >= ncols {
+                return Err(corrupt_index(format!(
+                    "Write buffer block {blk} holds rows and names key leaf {leaf} of {ncols}."
+                )));
+            }
+            let mut key = WbufKeyC {
+                leaf: -1,
+                has: false,
+                unknown: false,
+                v: 0,
+            };
+            // SAFETY: `h + 1` holds `h.len` payload bytes.
+            unsafe {
+                let pay = (h as *const SiftColRecHeadC).add(1).cast();
+                wbuf_payload_key(schema, leaf, h.flags, pay, h.len as usize, &mut key);
+            }
+            let has_keys = (ph.lane.flags & SIFT_WBUFPAGE_KEYS) != 0;
+            if key.has && (!has_keys || key.v < ph.kmin || key.v > ph.kmax) {
+                let kmin = if has_keys { ph.kmin } else { 0 };
+                let kmax = if has_keys { ph.kmax } else { 0 };
+                return Err(corrupt_index(format!(
+                    "Write buffer block {blk} holds a row with key {} and its range is {kmin} to {kmax}.",
+                    key.v
+                )));
+            }
+        }
+        c.pos += sz;
+    }
+    if nrecs != u64::from(lhead.nrecs) {
+        return Err(corrupt_index(format!(
+            "Write buffer block {blk} holds {nrecs} rows, its header {}.",
+            lhead.nrecs
+        )));
+    }
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_verify`.
@@ -740,37 +734,34 @@ pub unsafe fn sift_rs_cwbuf_verify(
     entry: *const SiftSegEntryC,
     schema: *const SiftColSchema,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: flushes pending rows.
-        unsafe { wbuf_flush_for_read_impl(index)? };
-        // SAFETY: `entry` is valid.
-        let hs = wbuf_hs(u16::from(unsafe { (*entry).format }));
-        crate::guard::host_try(|eb| {
-            // SAFETY: runs lane verify via `SIFT_HOST_TRY`.
-            unsafe { lane_verify_try(index, entry, hs, schema, eb) }
-        })?;
-        // SAFETY: opens reader in CurrentMemoryContext and scans all rows.
-        let r = unsafe { wbuf_open_impl(index, &*entry, schema, ptr::null_mut())? };
-        let mut live: u64 = 0;
-        let res = (|| -> Result<(), SiftError> {
-            // SAFETY: zero-init `SiftColRowC`.
-            let mut row: SiftColRowC = unsafe { core::mem::zeroed() };
-            let mut deleted = false;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cwbuf_next_impl`.
-            while unsafe { cwbuf_next_impl(&mut *r, &mut row, &mut deleted)? } {
-                if !deleted {
-                    live += 1;
-                }
+) -> Result<(), SiftError> {
+    // SAFETY: flushes pending rows.
+    unsafe { wbuf_flush_for_read_impl(index)? };
+    // SAFETY: `entry` is valid.
+    let hs = wbuf_hs(u16::from(unsafe { (*entry).format }));
+    crate::guard::host_try(|eb| {
+        // SAFETY: runs lane verify via `SIFT_HOST_TRY`.
+        unsafe { lane_verify_try(index, entry, hs, schema, eb) }
+    })?;
+    // SAFETY: opens reader in CurrentMemoryContext and scans all rows.
+    let r = unsafe { wbuf_open_impl(index, &*entry, schema, ptr::null_mut())? };
+    let mut live: u64 = 0;
+    let res = (|| -> Result<(), SiftError> {
+        // SAFETY: zero-init `SiftColRowC`.
+        let mut row: SiftColRowC = unsafe { core::mem::zeroed() };
+        let mut deleted = false;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cwbuf_next_impl`.
+        while unsafe { cwbuf_next_impl(&mut *r, &mut row, &mut deleted)? } {
+            if !deleted {
+                live += 1;
             }
-            Ok(())
-        })();
-        // SAFETY: closes `r`.
-        unsafe { sift_cwbuf_close(r) };
-        res?;
-        // SAFETY: `out` is valid.
-        unsafe { *out = live };
+        }
         Ok(())
-    })
+    })();
+    // SAFETY: closes `r`.
+    unsafe { sift_cwbuf_close(r) };
+    res?;
+    // SAFETY: `out` is valid.
+    unsafe { *out = live };
+    Ok(())
 }

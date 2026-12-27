@@ -19,7 +19,6 @@ use sift_table_f2::lock::RowLockKey;
 use sift_table_f2::lock::spill::TouchedSpillRec;
 use sift_table_f2::lock::touched::{TOUCHED_CHUNK, TouchedCore, TouchedRowSlot, TouchedStorage};
 
-use crate::ffi_guard;
 use crate::host_helpers::{host_alloc, host_free};
 
 use crate::common::CSiftTouched;
@@ -254,7 +253,7 @@ pub type SpillWriteCb =
 /// rows through `spill_cb` when `TOUCHED_SPILL_AT` is reached and `can_spill` is true.
 ///
 /// # Safety
-/// `k` and `added_out` must be valid pointers; `err` must be null or writable.
+/// `k` and `added_out` must be valid pointers.
 pub unsafe fn sift_rs_touched_add_by(
     k: *const RowLockKey,
     part_id: u64,
@@ -263,71 +262,64 @@ pub unsafe fn sift_rs_touched_add_by(
     can_spill: bool,
     spill_cb: Option<SpillWriteCb>,
     added_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `k` is a valid `SiftRowLockKey`.
-        let key = unsafe { *k };
-        let host = TOUCHED_HOST.with(Cell::get);
-        let already = TOUCHED.with(|cell| cell.borrow().lookup(&key, xid).is_some());
-        if already {
-            if !added_out.is_null() {
-                // SAFETY: caller guarantees `added_out` is writable.
-                unsafe { *added_out = false };
-            }
-            return Ok(());
-        }
-        let spill_batch = if can_spill && spill_cb.is_some() {
-            TOUCHED.with(|cell| {
-                let mut tbl = cell.borrow_mut();
-                if tbl.should_spill(sub) {
-                    Some(tbl.take_spill_batch())
-                } else {
-                    None
-                }
-            })
-        } else {
-            None
-        };
-        if let (Some(batch), Some(cb)) = (spill_batch, spill_cb) {
-            let c_batch: Vec<CSiftTouched> = batch
-                .iter()
-                .copied()
-                .map(crate::common::CSiftTouched::from)
-                .collect();
-            let mut local_eb = SiftErrBuf::zeroed();
-            // SAFETY: `cb` wraps PG spill I/O in `SIFT_HOST_TRY` and returns `SiftStatus`.
-            let st = unsafe { cb(c_batch.as_ptr(), c_batch.len() as u32, &mut local_eb) };
-            if st != SiftStatus::Ok {
-                TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));
-                if !err.is_null() {
-                    // SAFETY: caller guarantees `err` is writable.
-                    unsafe { *err = local_eb };
-                }
-                return Err(crate::common::host_err(st, &local_eb));
-            }
-        }
-        if let Some(ops) = host {
-            let room_need = TOUCHED.with(|cell| cell.borrow().next_growth_room());
-            if room_need > 0 {
-                // SAFETY: called outside `TOUCHED` borrow so cache eviction cannot re-enter.
-                let _ = unsafe { (ops.cache_room)(room_need) };
-            }
-        }
-        TOUCHED.with(|cell| {
-            cell.borrow_mut().insert_unchecked(TouchedSpillRec {
-                key,
-                part_id,
-                xid,
-                subxid: sub,
-            })
-        })?;
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `k` is a valid `SiftRowLockKey`.
+    let key = unsafe { *k };
+    let host = TOUCHED_HOST.with(Cell::get);
+    let already = TOUCHED.with(|cell| cell.borrow().lookup(&key, xid).is_some());
+    if already {
         if !added_out.is_null() {
             // SAFETY: caller guarantees `added_out` is writable.
-            unsafe { *added_out = true };
+            unsafe { *added_out = false };
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let spill_batch = if can_spill && spill_cb.is_some() {
+        TOUCHED.with(|cell| {
+            let mut tbl = cell.borrow_mut();
+            if tbl.should_spill(sub) {
+                Some(tbl.take_spill_batch())
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+    if let (Some(batch), Some(cb)) = (spill_batch, spill_cb) {
+        let c_batch: Vec<CSiftTouched> = batch
+            .iter()
+            .copied()
+            .map(crate::common::CSiftTouched::from)
+            .collect();
+        let mut local_eb = SiftErrBuf::zeroed();
+        // SAFETY: `cb` wraps PG spill I/O in `SIFT_HOST_TRY` and returns `SiftStatus`.
+        let st = unsafe { cb(c_batch.as_ptr(), c_batch.len() as u32, &mut local_eb) };
+        if st != SiftStatus::Ok {
+            TOUCHED.with(|cell| cell.borrow_mut().restore_spill_batch(batch));
+            return Err(crate::common::host_err(st, &local_eb));
+        }
+    }
+    if let Some(ops) = host {
+        let room_need = TOUCHED.with(|cell| cell.borrow().next_growth_room());
+        if room_need > 0 {
+            // SAFETY: called outside `TOUCHED` borrow so cache eviction cannot re-enter.
+            let _ = unsafe { (ops.cache_room)(room_need) };
+        }
+    }
+    TOUCHED.with(|cell| {
+        cell.borrow_mut().insert_unchecked(TouchedSpillRec {
+            key,
+            part_id,
+            xid,
+            subxid: sub,
+        })
+    })?;
+    if !added_out.is_null() {
+        // SAFETY: caller guarantees `added_out` is writable.
+        unsafe { *added_out = true };
+    }
+    Ok(())
 }
 
 /// Removes entry `i`, moving the last entry into slot `i`; returns former index of moved entry or `-1`.

@@ -5,7 +5,6 @@
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::vacuum::{
     VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total,
     vac_index_fold_due, vac_rewrite_output_budget,
@@ -13,7 +12,6 @@ use sift_f2_compact::vacuum::{
 use sift_f2_tier::cache::{fc_key_hash, fc_shard_and_home};
 use sift_f2_tier::policy::validate_tier_cache_dir;
 
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 pub use crate::f2::storage::abi::CTierReadReq;
@@ -36,7 +34,7 @@ const _: () = assert!(size_of::<CVacSealable>() == 16);
 /// Evaluates paced L2 tiered deferral heuristic (`sift_f2_vac_plan_partition` in `vacuum/plan.c`).
 ///
 /// # Safety
-/// `defer_out` and `err` must be valid.
+/// `defer_out` must be valid.
 pub(crate) unsafe fn sift_rs_vac_defer_l2_tiered(
     total_bytes: u64,
     total_rows: u64,
@@ -44,38 +42,32 @@ pub(crate) unsafe fn sift_rs_vac_defer_l2_tiered(
     now_us: i64,
     built_us: i64,
     defer_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let defer = vac_defer_l2_tiered(total_bytes, total_rows, total_dead, now_us, built_us);
-        // SAFETY: `defer_out` is writable.
-        unsafe { defer_out.write(defer) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let defer = vac_defer_l2_tiered(total_bytes, total_rows, total_dead, now_us, built_us);
+    // SAFETY: `defer_out` is writable.
+    unsafe { defer_out.write(defer) };
+    Ok(())
 }
 
 /// Computes remaining rewrite output byte budget (`rewrite_output_budget` in `vacuum/run.c`).
 ///
 /// # Safety
-/// `out_bytes` and `err` must be valid.
+/// `out_bytes` must be valid.
 pub(crate) unsafe fn sift_rs_vac_rewrite_output_budget(
     budget: u64,
     spent: u64,
     page_cost: u64,
     out_bytes: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_bytes` is writable.
-        unsafe { out_bytes.write(vac_rewrite_output_budget(budget, spent, page_cost)) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_bytes` is writable.
+    unsafe { out_bytes.write(vac_rewrite_output_budget(budget, spent, page_cost)) };
+    Ok(())
 }
 
 /// Evaluates index column-delta fold eligibility (`sift_f2_fold_due` in `vacuum/run.c`).
 ///
 /// # Safety
-/// `due_out` and `err` must be valid.
+/// `due_out` must be valid.
 pub(crate) unsafe fn sift_rs_vac_index_fold_due(
     npages: u32,
     anchor_flags: u16,
@@ -83,40 +75,34 @@ pub(crate) unsafe fn sift_rs_vac_index_fold_due(
     ceiling: u32,
     min_pages: u32,
     due_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `due_out` is writable.
-        unsafe {
-            due_out.write(vac_index_fold_due(
-                npages,
-                anchor_flags,
-                bytes,
-                ceiling,
-                min_pages,
-            ));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `due_out` is writable.
+    unsafe {
+        due_out.write(vac_index_fold_due(
+            npages,
+            anchor_flags,
+            bytes,
+            ceiling,
+            min_pages,
+        ));
+    }
+    Ok(())
 }
 
 /// Sums reusable FSM blocks across size classes (`fsm_reusable_from_stats` in `vacuum/run.c`).
 ///
 /// # Safety
-/// `class_blocks` holds `nclasses` valid `u64`s; `total_out` and `err` are valid.
+/// `class_blocks` holds `nclasses` valid `u64`s; `total_out` is valid.
 pub(crate) unsafe fn sift_rs_vac_fsm_reusable(
     class_blocks: *const u64,
     nclasses: c_int,
     total_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `class_blocks` holds `nclasses` readable elements.
-        let s = unsafe { opt_slice(class_blocks, nclasses.max(0) as usize) };
-        // SAFETY: `total_out` is writable.
-        unsafe { total_out.write(vac_fsm_reusable_total(s)) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `class_blocks` holds `nclasses` readable elements.
+    let s = unsafe { opt_slice(class_blocks, nclasses.max(0) as usize) };
+    // SAFETY: `total_out` is writable.
+    unsafe { total_out.write(vac_fsm_reusable_total(s)) };
+    Ok(())
 }
 
 /// Validates `sift.tier_cache_dir` (`check_tier_cache_dir`).
@@ -159,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
 /// Computes SHM FileCache key hash, shard index, and home slot (`filecache.c`).
 ///
 /// # Safety
-/// Out pointers and `err` must be valid.
+/// Out pointers must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_fc_key_route(
     dir_hash: u64,
@@ -169,32 +155,29 @@ pub(crate) unsafe fn sift_rs_fc_key_route(
     hash_out: *mut u64,
     shard_out: *mut u32,
     home_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let h = fc_key_hash(dir_hash, hi, lo, idx);
-        let (sh, home) = fc_shard_and_home(h);
-        // SAFETY: out pointers are writable.
-        unsafe {
-            if !hash_out.is_null() {
-                hash_out.write(h);
-            }
-            if !shard_out.is_null() {
-                shard_out.write(sh);
-            }
-            if !home_out.is_null() {
-                home_out.write(home);
-            }
+) -> Result<(), sift_host::SiftError> {
+    let h = fc_key_hash(dir_hash, hi, lo, idx);
+    let (sh, home) = fc_shard_and_home(h);
+    // SAFETY: out pointers are writable.
+    unsafe {
+        if !hash_out.is_null() {
+            hash_out.write(h);
         }
-        Ok(())
-    })
+        if !shard_out.is_null() {
+            shard_out.write(sh);
+        }
+        if !home_out.is_null() {
+            home_out.write(home);
+        }
+    }
+    Ok(())
 }
 
 /// Classifies a partition compaction maintenance request (`sift_f2_vac_request_compact`).
 /// `class_out`: 0 = none, 1 = L0 P0, 2 = L0 P1, 3 = dead/cd P1, 4 = L2 P2.
 ///
 /// # Safety
-/// `class_out`, `urgency_out`, and `err` must be valid.
+/// `class_out`, `urgency_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_vac_classify_compact_req(
     l0_count: u32,
@@ -207,30 +190,27 @@ pub(crate) unsafe fn sift_rs_vac_classify_compact_req(
     planned: bool,
     class_out: *mut c_int,
     urgency_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (cls, urg) = match vac_classify_compact_request(
-            l0_count,
-            l0_threshold,
-            keep_dead,
-            single_dead_l0,
-            partition_dead_due,
-            cdpages,
-            cd_fold_max_pages,
-            planned,
-        ) {
-            VacCompactReqClass::None => (0, 0),
-            VacCompactReqClass::L0UrgentP0 { urgency } => (1, urgency),
-            VacCompactReqClass::L0ThresholdP1 { urgency } => (2, urgency),
-            VacCompactReqClass::DeadOrCdP1 => (3, 0),
-            VacCompactReqClass::L2P2 => (4, 0),
-        };
-        // SAFETY: out pointers are writable.
-        unsafe {
-            class_out.write(cls);
-            urgency_out.write(urg);
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let (cls, urg) = match vac_classify_compact_request(
+        l0_count,
+        l0_threshold,
+        keep_dead,
+        single_dead_l0,
+        partition_dead_due,
+        cdpages,
+        cd_fold_max_pages,
+        planned,
+    ) {
+        VacCompactReqClass::None => (0, 0),
+        VacCompactReqClass::L0UrgentP0 { urgency } => (1, urgency),
+        VacCompactReqClass::L0ThresholdP1 { urgency } => (2, urgency),
+        VacCompactReqClass::DeadOrCdP1 => (3, 0),
+        VacCompactReqClass::L2P2 => (4, 0),
+    };
+    // SAFETY: out pointers are writable.
+    unsafe {
+        class_out.write(cls);
+        urgency_out.write(urg);
+    }
+    Ok(())
 }

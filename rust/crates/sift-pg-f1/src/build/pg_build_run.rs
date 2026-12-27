@@ -198,8 +198,7 @@ pub(super) unsafe fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError>
         let gen_id = unsafe { next_gen(b)? };
         let minor =
             crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-        let mut eb = SiftErrBuf::zeroed();
-        let st = unsafe {
+        unsafe {
             sift_rs_colw_begin(
                 b.wt,
                 gen_id,
@@ -209,21 +208,13 @@ pub(super) unsafe fn colb_flush_batch(b: &mut ColBuild) -> Result<(), SiftError>
                 b.wcxt,
                 b.budget,
                 &mut b.w,
-                &mut eb,
             )
-        };
-        check_host_st(st, &eb)?;
+        }?;
         if !b.fill.is_null() {
-            check_host_st(
-                unsafe { sift_rs_colw_set_fill(b.w, b.fill.cast(), &mut eb) },
-                &eb,
-            )?;
+            unsafe { sift_rs_colw_set_fill(b.w, b.fill.cast()) }?;
         }
         unsafe { sift_colw_set_index_rows(b.w, b.total_rows) };
-        check_host_st(
-            unsafe { sift_rs_colw_set_preagg(b.w, b.r.pagg, &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_colw_set_preagg(b.w, b.r.pagg) }?;
     }
     let mut eb = SiftErrBuf::zeroed();
     check_host_st(unsafe { sift_rs_colw_add(b.w, b.batch, &mut eb) }, &eb)?;
@@ -240,8 +231,7 @@ unsafe fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
     }
     let env = b.writer_env();
     let b_ptr: *mut c_void = ptr::from_mut(b).cast();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe {
+    unsafe {
         sift_rs_colb_flush_page(
             b.rows,
             b.nrows,
@@ -252,10 +242,8 @@ unsafe fn flush_page(b: &mut ColBuild) -> Result<(), SiftError> {
             colb_flush_batch_cb,
             b_ptr,
             b.pagecxt,
-            &mut eb,
         )
-    };
-    check_host_st(st, &eb)?;
+    }?;
     b.nrows = 0;
     Ok(())
 }
@@ -633,15 +621,11 @@ pub(super) unsafe fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
 
         pg::conn_fill_end(b.fill)?;
         for s in 0..b.scopes.len() {
-            let mut eb = SiftErrBuf::zeroed();
             let rows = segs_sum(b.segs, b.nsegs, false);
             let entries = segs_sum(b.scopes[s].segs, b.scopes[s].nsegs, false);
             let before = segs_sum(b.segs, b.nsegs, true);
             let added = segs_sum(b.scopes[s].segs, b.scopes[s].nsegs, true);
-            let st = sift_rs_scope_report(
-                b.index, b.r.cr, s as c_int, rows, entries, before, added, &mut eb,
-            );
-            check_host_st(st, &eb)?;
+            sift_rs_scope_report(b.index, b.r.cr, s as c_int, rows, entries, before, added)?;
         }
         for s in 0..b.scopes.len() {
             let sn = b.scopes[s].nsegs;
@@ -676,11 +660,7 @@ pub(super) unsafe fn serial_build(
     let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
     let key_cut = cr.key_cut || cr.nscope > 0;
     if key_cut {
-        let mut eb = SiftErrBuf::zeroed();
-        check_host_st(
-            unsafe { sift_rs_colb_init_meta(index, false, &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_colb_init_meta(index, false) }?;
     }
     let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
     let is_conc = rii.0;
@@ -749,11 +729,7 @@ pub(super) unsafe fn serial_build(
     }
     unsafe { pg_wt_finish(wt)? };
     let stamped = !is_conc && unsafe { sift_col_track_on(index) };
-    let mut eb = SiftErrBuf::zeroed();
-    check_host_st(
-        unsafe { sift_rs_colb_publish(index, b.segs, nsegs, stamped, &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_rs_colb_publish(index, b.segs, nsegs, stamped) }?;
     unsafe { colb_free(b) };
     let rres = unsafe { pg::build_alloc(heap_tuples, index_tuples) }?;
     Ok(rres)

@@ -64,51 +64,45 @@ pub unsafe extern "C" fn sift_rs_col_delta_batch_add(
     })
 }
 
-/// FFI entrypoint for `sift_col_delta_batch_split`.
-///
 /// # Safety
-/// `b` and `head` must be valid writable pointers; `err` valid or null.
+/// `b` and `head` must be valid writable pointers.
 pub unsafe fn sift_rs_col_delta_batch_split(
     b: *mut CSiftColDeltaBatch,
     room: u32,
     next: u64,
     head: *mut CSiftColDeltaBatch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid writable `b` and `head`.
-        let batch = unsafe { &mut *b };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let head_ref = unsafe { &mut *head };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut prefix = unsafe { batch_slice(batch, 0, room, next)? };
-        *head_ref = empty_batch();
-        if prefix.nbytes == 0 {
-            return Ok(());
-        }
-        // SAFETY: allocates prefix copy in CurrentMemoryContext.
-        let copy =
-            unsafe { try_alloc(sift_r3_current_mcxt(), prefix.nbytes as usize, false, false)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid writable `b` and `head`.
+    let batch = unsafe { &mut *b };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let head_ref = unsafe { &mut *head };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut prefix = unsafe { batch_slice(batch, 0, room, next)? };
+    *head_ref = empty_batch();
+    if prefix.nbytes == 0 {
+        return Ok(());
+    }
+    // SAFETY: allocates prefix copy in CurrentMemoryContext.
+    let copy = unsafe { try_alloc(sift_r3_current_mcxt(), prefix.nbytes as usize, false, false)? };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        ptr::copy_nonoverlapping(prefix.bytes, copy, prefix.nbytes as usize);
+    }
+    prefix.bytes = copy;
+    prefix.cap = prefix.nbytes;
+    *head_ref = prefix;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut rest = unsafe { batch_slice(batch, head_ref.nbytes, batch.nbytes, next)? };
+    if rest.nbytes > 0 {
+        // SAFETY: `rest.bytes` is a suffix inside `batch.bytes`.
         unsafe {
-            ptr::copy_nonoverlapping(prefix.bytes, copy, prefix.nbytes as usize);
+            ptr::copy(rest.bytes, batch.bytes, rest.nbytes as usize);
         }
-        prefix.bytes = copy;
-        prefix.cap = prefix.nbytes;
-        *head_ref = prefix;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut rest = unsafe { batch_slice(batch, head_ref.nbytes, batch.nbytes, next)? };
-        if rest.nbytes > 0 {
-            // SAFETY: `rest.bytes` is a suffix inside `batch.bytes`.
-            unsafe {
-                ptr::copy(rest.bytes, batch.bytes, rest.nbytes as usize);
-            }
-        }
-        rest.bytes = batch.bytes;
-        rest.cap = batch.cap;
-        *batch = rest;
-        Ok(())
-    })
+    }
+    rest.bytes = batch.bytes;
+    rest.cap = batch.cap;
+    *batch = rest;
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_batch_free`.
@@ -381,10 +375,8 @@ pub(crate) unsafe fn sift_col_delta_batch_pages(b: *const CSiftColDeltaBatch) ->
     pages
 }
 
-/// FFI entrypoint for `sift_col_delta_chain_append`.
-///
 /// # Safety
-/// All pointers must be valid; `err` valid or null.
+/// All pointers must be valid.
 pub unsafe fn sift_rs_col_delta_chain_append(
     w: *const c_void,
     a: *mut SiftColDeltaAnchor,
@@ -392,150 +384,145 @@ pub unsafe fn sift_rs_col_delta_chain_append(
     next: u64,
     max_pages: u32,
     out_remaining: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid anchor and batch pointers.
-        let anchor = unsafe { &mut *a };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let batch = unsafe { &mut *b };
-        let fresh = !anchor_has_chain(anchor);
-        let leaves = (batch.page_flags & SIFT_CDPG_LEAVES) != 0;
-        let mut indexed = (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
-        let mut flags = anchor.flags | anchor_flags_of(batch.page_flags);
-        let bmin = batch.min_xid;
-        let bmax = batch.max_xid;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid anchor and batch pointers.
+    let anchor = unsafe { &mut *a };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let batch = unsafe { &mut *b };
+    let fresh = !anchor_has_chain(anchor);
+    let leaves = (batch.page_flags & SIFT_CDPG_LEAVES) != 0;
+    let mut indexed = (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
+    let mut flags = anchor.flags | anchor_flags_of(batch.page_flags);
+    let bmin = batch.min_xid;
+    let bmax = batch.max_xid;
 
-        if u32::from(anchor.npages) > max_pages || (fresh && max_pages == 0) {
-            *out_remaining = u32::from(batch.nentries);
-            return Ok(());
+    if u32::from(anchor.npages) > max_pages || (fresh && max_pages == 0) {
+        *out_remaining = u32::from(batch.nentries);
+        return Ok(());
+    }
+    let mut data_head = if fresh || !indexed {
+        anchor.delta_head_blkno
+    } else {
+        let mut dh = INVALID_BLOCK_NUMBER;
+        // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+        unsafe { sift_r3_cd_writer_dir_data_head_try(w, anchor.delta_head_blkno, &mut dh) }?;
+        dh
+    };
+    if fresh || leaves {
+        flags = if leaves {
+            flags & !SIFT_CDLA_TID_ONLY
+        } else {
+            flags | SIFT_CDLA_TID_ONLY
+        };
+    }
+    if flags != anchor.flags {
+        anchor.flags = flags;
+        if !fresh {
+            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+            unsafe { sift_r3_cd_writer_commit_anchor_try(w, anchor) }?;
         }
-        let mut data_head = if fresh || !indexed {
+    }
+    if !fresh {
+        let mut ok = false;
+        let dir_head = if indexed {
             anchor.delta_head_blkno
         } else {
-            let mut dh = INVALID_BLOCK_NUMBER;
-            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-            unsafe { sift_r3_cd_writer_dir_data_head_try(w, anchor.delta_head_blkno, &mut dh) }?;
-            dh
+            INVALID_BLOCK_NUMBER
         };
-        if fresh || leaves {
-            flags = if leaves {
-                flags & !SIFT_CDLA_TID_ONLY
-            } else {
-                flags | SIFT_CDLA_TID_ONLY
-            };
-        }
-        if flags != anchor.flags {
-            anchor.flags = flags;
-            if !fresh {
-                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                unsafe { sift_r3_cd_writer_commit_anchor_try(w, anchor) }?;
-            }
-        }
-        if !fresh {
-            let mut ok = false;
-            let dir_head = if indexed {
-                anchor.delta_head_blkno
-            } else {
-                INVALID_BLOCK_NUMBER
-            };
-            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-            unsafe {
-                sift_r3_cd_writer_append_head_try(w, data_head, dir_head, batch, next, &mut ok)
-            }?;
-            if ok {
-                anchor.max_xid = fxid_max(anchor.max_xid, bmax);
-            }
-        }
-        let mut remaining = u32::from(batch.nentries);
-        // SAFETY: `batch` is valid.
-        let mut npages = unsafe { sift_col_delta_batch_pages(batch) };
-        npages = npages.min(max_pages - u32::from(anchor.npages));
-        if u32::from(anchor.npages) + npages > u32::from(u16::MAX) {
-            return Err(internal_err(format!(
-                "column delta chain page count {} + {} overflows uint16",
-                anchor.npages, npages
-            )));
-        }
-        let mut pgen = 0u64;
-        let mut blks: Vec<u32> = Vec::new();
-        let mut added: Vec<CSiftColDeltaBatch> = Vec::new();
-        if npages > 0 {
-            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-            unsafe { sift_r3_cd_writer_reserve_gens_try(w, npages, &mut pgen) }?;
-            blks.reserve(npages as usize);
-            added.reserve(npages as usize);
-        }
-        let mut off = 0u32;
-        while off < batch.nbytes && u32::from(anchor.npages) < max_pages {
-            // SAFETY: `batch` is valid.
-            let mut part = unsafe { batch_slice(batch, off, DELTA_PAGE_CAPACITY as u32, next)? };
-            off += part.nbytes;
-            remaining -= u32::from(part.nentries);
-            if !indexed && anchor.npages >= SIFT_CDDIR_FLAT_PAGES {
-                let mut new_dir = INVALID_BLOCK_NUMBER;
-                // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-                unsafe {
-                    sift_r3_cd_writer_dir_promote_try(
-                        w,
-                        data_head,
-                        c_int::from(anchor.npages),
-                        &mut new_dir,
-                    )
-                }?;
-                anchor.delta_head_blkno = new_dir;
-                anchor.flags |= SIFT_CDLA_INDEXED_DIR;
-                indexed = true;
-            }
-            let mut new_blk = INVALID_BLOCK_NUMBER;
-            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-            unsafe {
-                sift_r3_cd_writer_new_page_try(
-                    w,
-                    &part,
-                    data_head,
-                    anchor.npages + 1,
-                    pgen,
-                    &mut new_blk,
-                )
-            }?;
-            pgen += 1;
-            data_head = new_blk;
-            if indexed {
-                blks.push(data_head);
-                part.bytes = ptr::null_mut();
-                added.push(part);
-            } else {
-                anchor.delta_head_blkno = data_head;
-            }
-            anchor.npages += 1;
-            anchor.min_xid = fxid_min(anchor.min_xid, bmin);
+        // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+        unsafe { sift_r3_cd_writer_append_head_try(w, data_head, dir_head, batch, next, &mut ok) }?;
+        if ok {
             anchor.max_xid = fxid_max(anchor.max_xid, bmax);
         }
-        if !added.is_empty() {
+    }
+    let mut remaining = u32::from(batch.nentries);
+    // SAFETY: `batch` is valid.
+    let mut npages = unsafe { sift_col_delta_batch_pages(batch) };
+    npages = npages.min(max_pages - u32::from(anchor.npages));
+    if u32::from(anchor.npages) + npages > u32::from(u16::MAX) {
+        return Err(internal_err(format!(
+            "column delta chain page count {} + {} overflows uint16",
+            anchor.npages, npages
+        )));
+    }
+    let mut pgen = 0u64;
+    let mut blks: Vec<u32> = Vec::new();
+    let mut added: Vec<CSiftColDeltaBatch> = Vec::new();
+    if npages > 0 {
+        // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+        unsafe { sift_r3_cd_writer_reserve_gens_try(w, npages, &mut pgen) }?;
+        blks.reserve(npages as usize);
+        added.reserve(npages as usize);
+    }
+    let mut off = 0u32;
+    while off < batch.nbytes && u32::from(anchor.npages) < max_pages {
+        // SAFETY: `batch` is valid.
+        let mut part = unsafe { batch_slice(batch, off, DELTA_PAGE_CAPACITY as u32, next)? };
+        off += part.nbytes;
+        remaining -= u32::from(part.nentries);
+        if !indexed && anchor.npages >= SIFT_CDDIR_FLAT_PAGES {
             let mut new_dir = INVALID_BLOCK_NUMBER;
             // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
             unsafe {
-                sift_r3_cd_writer_dir_add_try(
+                sift_r3_cd_writer_dir_promote_try(
                     w,
-                    anchor.delta_head_blkno,
-                    blks.as_ptr(),
-                    added.as_ptr(),
-                    added.len() as c_int,
+                    data_head,
+                    c_int::from(anchor.npages),
                     &mut new_dir,
                 )
             }?;
             anchor.delta_head_blkno = new_dir;
+            anchor.flags |= SIFT_CDLA_INDEXED_DIR;
+            indexed = true;
         }
-        if npages > 0 {
-            // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-            unsafe { sift_r3_cd_writer_commit_anchor_try(w, anchor) }?;
+        let mut new_blk = INVALID_BLOCK_NUMBER;
+        // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+        unsafe {
+            sift_r3_cd_writer_new_page_try(
+                w,
+                &part,
+                data_head,
+                anchor.npages + 1,
+                pgen,
+                &mut new_blk,
+            )
+        }?;
+        pgen += 1;
+        data_head = new_blk;
+        if indexed {
+            blks.push(data_head);
+            part.bytes = ptr::null_mut();
+            added.push(part);
+        } else {
+            anchor.delta_head_blkno = data_head;
         }
-        // SAFETY: `batch` is valid.
-        unsafe { sift_col_delta_batch_free(batch) };
-        *out_remaining = remaining;
-        Ok(())
-    })
+        anchor.npages += 1;
+        anchor.min_xid = fxid_min(anchor.min_xid, bmin);
+        anchor.max_xid = fxid_max(anchor.max_xid, bmax);
+    }
+    if !added.is_empty() {
+        let mut new_dir = INVALID_BLOCK_NUMBER;
+        // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+        unsafe {
+            sift_r3_cd_writer_dir_add_try(
+                w,
+                anchor.delta_head_blkno,
+                blks.as_ptr(),
+                added.as_ptr(),
+                added.len() as c_int,
+                &mut new_dir,
+            )
+        }?;
+        anchor.delta_head_blkno = new_dir;
+    }
+    if npages > 0 {
+        // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+        unsafe { sift_r3_cd_writer_commit_anchor_try(w, anchor) }?;
+    }
+    // SAFETY: `batch` is valid.
+    unsafe { sift_col_delta_batch_free(batch) };
+    *out_remaining = remaining;
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_check_link`.
@@ -559,103 +546,98 @@ pub unsafe extern "C" fn sift_col_delta_check_link(
     ptr::null()
 }
 
-/// FFI entrypoint for `sift_col_delta_chain_read_pruned`.
-///
 /// # Safety
-/// `anchor`, `reader`, `out`, `out_why` must be valid; `prune` and `err` valid or null.
+/// `anchor`, `reader`, `out`, `out_why` must be valid; `prune` valid or null.
 pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     anchor: *const SiftColDeltaAnchor,
     reader: *const c_void,
     prune: *const c_void,
     out: *mut CSiftColDeltaChain,
     out_why: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let anc = unsafe { &*anchor };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let anc = unsafe { &*anchor };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let chain = unsafe { &mut *out };
+    *chain = CSiftColDeltaChain {
+        npages: 0,
+        arena: ptr::null_mut(),
+        blks: ptr::null_mut(),
+        ndir: 0,
+        dir_blks: ptr::null_mut(),
+        nchain: 0,
+    };
+    if !anchor_sane(anc) {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let chain = unsafe { &mut *out };
-        *chain = CSiftColDeltaChain {
-            npages: 0,
-            arena: ptr::null_mut(),
-            blks: ptr::null_mut(),
-            ndir: 0,
-            dir_blks: ptr::null_mut(),
-            nchain: 0,
-        };
-        if !anchor_sane(anc) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_why = c"the anchor of a chain is not one of this format".as_ptr() };
-            return Ok(());
-        }
-        if !anchor_has_chain(anc) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_why = ptr::null() };
-            return Ok(());
-        }
-        let mut eb = SiftErrBuf::default();
-        let why: *const c_char = if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let mut w: *const c_char = ptr::null();
-            // SAFETY: `SIFT_HOST_TRY`-guarded C helper.
-            unsafe { sift_r3_cddir_chain_read_try(anchor, reader, prune, out, &mut w) }?;
-            w
-        } else {
-            let n = usize::from(anc.npages);
-            // SAFETY: allocates in CurrentMemoryContext.
-            let cx = unsafe { sift_r3_current_mcxt() };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            chain.arena = unsafe { try_alloc(cx, n * BLCKSZ, false, false)? };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            chain.blks = unsafe { try_alloc(cx, n * size_of::<u32>(), false, false)?.cast() };
-            let mut blk = anc.delta_head_blkno;
-            let mut w: *const c_char = ptr::null();
-            let mut i = n;
-            while i > 0 && w.is_null() {
-                i -= 1;
-                // SAFETY: checks PG interrupts safely via SIFT_HOST_TRY.
-                let ist = unsafe { sift_host_check_interrupts(&mut eb) };
-                if ist != SiftStatus::Ok {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_col_delta_chain_free(chain) };
-                    return Err(err_from_buf(ist, &eb));
-                }
-                // SAFETY: `i < n`.
-                unsafe { *chain.blks.add(i) = blk };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let dst = unsafe { chain.arena.add(i * BLCKSZ) };
+        unsafe { *out_why = c"the anchor of a chain is not one of this format".as_ptr() };
+        return Ok(());
+    }
+    if !anchor_has_chain(anc) {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { *out_why = ptr::null() };
+        return Ok(());
+    }
+    let mut eb = SiftErrBuf::default();
+    let why: *const c_char = if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
+        let mut w: *const c_char = ptr::null();
+        // SAFETY: `SIFT_HOST_TRY`-guarded C helper.
+        unsafe { sift_r3_cddir_chain_read_try(anchor, reader, prune, out, &mut w) }?;
+        w
+    } else {
+        let n = usize::from(anc.npages);
+        // SAFETY: allocates in CurrentMemoryContext.
+        let cx = unsafe { sift_r3_current_mcxt() };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        chain.arena = unsafe { try_alloc(cx, n * BLCKSZ, false, false)? };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        chain.blks = unsafe { try_alloc(cx, n * size_of::<u32>(), false, false)?.cast() };
+        let mut blk = anc.delta_head_blkno;
+        let mut w: *const c_char = ptr::null();
+        let mut i = n;
+        while i > 0 && w.is_null() {
+            i -= 1;
+            // SAFETY: checks PG interrupts safely via SIFT_HOST_TRY.
+            let ist = unsafe { sift_host_check_interrupts(&mut eb) };
+            if ist != SiftStatus::Ok {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let st = unsafe { sift_r3_cd_reader_read_try(reader, blk, dst, &mut w, &mut eb) };
-                if st != SiftStatus::Ok {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_col_delta_chain_free(chain) };
-                    return Err(err_from_buf(st, &eb));
-                }
-                if w.is_null() {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    w = unsafe { sift_col_delta_page_check(dst) };
-                }
-                // SAFETY: `dst` points to a readable `BLCKSZ` page buffer.
-                let prev = decode_cd_page_hdr(unsafe { &*dst.cast::<[u8; BLCKSZ]>() }).prev_blk;
-                if w.is_null() {
-                    let expect_prev = if i == 0 { INVALID_BLOCK_NUMBER } else { prev };
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    w = unsafe { sift_col_delta_check_link(dst, (i + 1) as c_int, expect_prev) };
-                }
-                blk = prev;
+                unsafe { sift_col_delta_chain_free(chain) };
+                return Err(err_from_buf(ist, &eb));
             }
-            chain.npages = n as c_int;
-            chain.nchain = n as c_int;
-            w
-        };
-        if !why.is_null() {
+            // SAFETY: `i < n`.
+            unsafe { *chain.blks.add(i) = blk };
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let dst = unsafe { chain.arena.add(i * BLCKSZ) };
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_col_delta_chain_free(chain) };
+            let st = unsafe { sift_r3_cd_reader_read_try(reader, blk, dst, &mut w, &mut eb) };
+            if st != SiftStatus::Ok {
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { sift_col_delta_chain_free(chain) };
+                return Err(err_from_buf(st, &eb));
+            }
+            if w.is_null() {
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                w = unsafe { sift_col_delta_page_check(dst) };
+            }
+            // SAFETY: `dst` points to a readable `BLCKSZ` page buffer.
+            let prev = decode_cd_page_hdr(unsafe { &*dst.cast::<[u8; BLCKSZ]>() }).prev_blk;
+            if w.is_null() {
+                let expect_prev = if i == 0 { INVALID_BLOCK_NUMBER } else { prev };
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                w = unsafe { sift_col_delta_check_link(dst, (i + 1) as c_int, expect_prev) };
+            }
+            blk = prev;
         }
-        // SAFETY: `out_why` is writable.
-        unsafe { *out_why = why };
-        Ok(())
-    })
+        chain.npages = n as c_int;
+        chain.nchain = n as c_int;
+        w
+    };
+    if !why.is_null() {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_col_delta_chain_free(chain) };
+    }
+    // SAFETY: `out_why` is writable.
+    unsafe { *out_why = why };
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_chain_free`.
@@ -688,10 +670,8 @@ pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
     };
 }
 
-/// FFI entrypoint for `sift_col_delta_judge`.
-///
 /// # Safety
-/// `last`, `ops`, `out` must be valid; `loc` and `err` valid or null.
+/// `last`, `ops`, `out` must be valid; `loc` valid or null.
 pub unsafe fn sift_rs_col_delta_judge(
     loc: *const c_void,
     tid: u64,
@@ -699,57 +679,54 @@ pub unsafe fn sift_rs_col_delta_judge(
     last: *const CSiftColDeltaLast,
     ops: *const c_void,
     out: &mut CSiftColDeltaVerdict,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let l = unsafe { &*last };
-        let mut v = CSiftColDeltaVerdict {
-            result: TM_OK,
-            xmax: 0,
-            cmax: 0,
-            acked: false,
-        };
-        if !l.found {
-            *out = v;
-            return Ok(());
-        }
-        let mut is_current = false;
-        let mut in_progress = false;
-        let mut visible = false;
-        let mut acked = false;
-        // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
-        unsafe {
-            sift_r3_cd_ops_judge_try(
-                loc,
-                tid,
-                cid,
-                last,
-                ops,
-                &mut is_current,
-                &mut in_progress,
-                &mut visible,
-                &mut acked,
-            )
-        }?;
-        if is_current {
-            if l.cid >= cid {
-                v.result = TM_SELF_MODIFIED;
-            }
-        } else if in_progress {
-            v.result = TM_BEING_MODIFIED;
-        } else if !visible {
-            if acked {
-                v.acked = true;
-            } else {
-                v.result = TM_UPDATED;
-            }
-        }
-        if v.result != TM_OK {
-            v.xmax = l.xid;
-            v.cmax = l.cid;
-        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let l = unsafe { &*last };
+    let mut v = CSiftColDeltaVerdict {
+        result: TM_OK,
+        xmax: 0,
+        cmax: 0,
+        acked: false,
+    };
+    if !l.found {
         *out = v;
-        Ok(())
-    })
+        return Ok(());
+    }
+    let mut is_current = false;
+    let mut in_progress = false;
+    let mut visible = false;
+    let mut acked = false;
+    // SAFETY: `SIFT_HOST_TRY`-guarded C callback wrapper.
+    unsafe {
+        sift_r3_cd_ops_judge_try(
+            loc,
+            tid,
+            cid,
+            last,
+            ops,
+            &mut is_current,
+            &mut in_progress,
+            &mut visible,
+            &mut acked,
+        )
+    }?;
+    if is_current {
+        if l.cid >= cid {
+            v.result = TM_SELF_MODIFIED;
+        }
+    } else if in_progress {
+        v.result = TM_BEING_MODIFIED;
+    } else if !visible {
+        if acked {
+            v.acked = true;
+        } else {
+            v.result = TM_UPDATED;
+        }
+    }
+    if v.result != TM_OK {
+        v.xmax = l.xid;
+        v.cmax = l.cid;
+    }
+    *out = v;
+    Ok(())
 }

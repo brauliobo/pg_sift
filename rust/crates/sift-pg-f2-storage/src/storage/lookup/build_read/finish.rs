@@ -1,6 +1,7 @@
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_f2_part::lookup_cache::assemble_derived_list_section;
 use sift_f2_part::lookup_dict::raw_cube_within_limit;
@@ -146,7 +147,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
             (*b).base_bytes += bytes;
             let pa = (*b).pa;
             pg_rs_call(ptr::null_mut(), |eb| sift_rs_preagg_v2_grow(pa, g + 1, eb));
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_v2_add_selected(
                     pa,
                     g,
@@ -156,7 +157,6 @@ pub unsafe extern "C" fn sift_derived_list_add(
                     selected,
                     gbytes,
                     &mut complete,
-                    eb,
                 )
             });
             if !(*b).raw_cube.is_null() {
@@ -269,8 +269,8 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                 let mut ok = false;
                 let pa = (*b).pa;
                 let ncols = (*b).ncols;
-                pg_rs_call(ptr::null_mut(), |eb| {
-                    sift_rs_preagg_v2_remap_images(pa, ng, images.cast(), ncols, &mut ok, eb)
+                pg_result(ptr::null_mut(), || {
+                    sift_rs_preagg_v2_remap_images(pa, ng, images.cast(), ncols, &mut ok)
                 });
                 ok
             }

@@ -6,12 +6,12 @@ use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
+use sift_abi::HostMemCtx;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM, SIFT_VEC_LEN,
     SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW,
 };
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftVecC;
@@ -748,187 +748,181 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
     scan: *const c_void,
     cx: *mut HostMemCtx,
     out_sink: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        unsafe { *out_sink = ptr::null_mut() };
-        let mut bi = CubeBindInC {
-            group: ptr::null_mut(),
-            stats: ptr::null_mut(),
-            cal_key: ptr::null_mut(),
-            nkeys: 0,
-            key_leaf: [-1, -1],
-            key_text: [false; CUBE_KEYS],
-            filtered: false,
-            one_dist: false,
-            dist_leaf: -1,
-            dist_agg: 0,
-            naggs: 0,
-            aggs: ptr::null(),
-            agg_text: ptr::null(),
-            npred: 0,
-            nprune: 0,
-            preds: ptr::null(),
-            hist_text: false,
-            hist_typid: 0,
-            offer_tramp: dummy_offer,
-        };
-        let mut ok = false;
-        unsafe { sift_cpg_f1_cube_extract(a, scan, cx, &mut bi, &mut ok) }?;
-        if !ok {
-            return Ok(());
+) -> Result<(), SiftError> {
+    unsafe { *out_sink = ptr::null_mut() };
+    let mut bi = CubeBindInC {
+        group: ptr::null_mut(),
+        stats: ptr::null_mut(),
+        cal_key: ptr::null_mut(),
+        nkeys: 0,
+        key_leaf: [-1, -1],
+        key_text: [false; CUBE_KEYS],
+        filtered: false,
+        one_dist: false,
+        dist_leaf: -1,
+        dist_agg: 0,
+        naggs: 0,
+        aggs: ptr::null(),
+        agg_text: ptr::null(),
+        npred: 0,
+        nprune: 0,
+        preds: ptr::null(),
+        hist_text: false,
+        hist_typid: 0,
+        offer_tramp: dummy_offer,
+    };
+    let mut ok = false;
+    unsafe { sift_cpg_f1_cube_extract(a, scan, cx, &mut bi, &mut ok) }?;
+    if !ok {
+        return Ok(());
+    }
+    let nkeys = bi.nkeys.max(0) as usize;
+    let naggs = bi.naggs.max(0) as usize;
+    let npred = bi.npred.max(0) as usize;
+    let aggs = copy_slice(bi.aggs, naggs);
+    let agg_text = copy_slice(bi.agg_text, naggs);
+    let preds = copy_slice(bi.preds, npred);
+    let mut need = SiftSrcRollupNeedC::default();
+    for g in &aggs {
+        let kind = g.kind as u32;
+        if g.sketch || kind == SAGG_COUNT_DISTINCT {
+            continue;
         }
-        let nkeys = bi.nkeys.max(0) as usize;
-        let naggs = bi.naggs.max(0) as usize;
-        let npred = bi.npred.max(0) as usize;
-        let aggs = copy_slice(bi.aggs, naggs);
-        let agg_text = copy_slice(bi.agg_text, naggs);
-        let preds = copy_slice(bi.preds, npred);
-        let mut need = SiftSrcRollupNeedC::default();
-        for g in &aggs {
-            let kind = g.kind as u32;
-            if g.sketch || kind == SAGG_COUNT_DISTINCT {
-                continue;
+        if g.leaf >= 0 && g.leaf != bi.key_leaf[0] {
+            let mut m = 0usize;
+            let nm = need.nmeas.max(0) as usize;
+            while m < nm && need.meas[m].leaf != g.leaf {
+                m += 1;
             }
-            if g.leaf >= 0 && g.leaf != bi.key_leaf[0] {
-                let mut m = 0usize;
-                let nm = need.nmeas.max(0) as usize;
-                while m < nm && need.meas[m].leaf != g.leaf {
-                    m += 1;
-                }
-                if m == SIFT_SRC_MAX_MEAS {
-                    return Ok(());
-                }
-                need.meas[m].leaf = g.leaf;
-                need.meas[m].sums |= kind == SAGG_SUM || kind == SAGG_AVG;
-                need.meas[m].minmax |= kind == SAGG_MIN || kind == SAGG_MAX || g.linear;
-                need.nmeas = need.nmeas.max((m + 1) as c_int);
+            if m == SIFT_SRC_MAX_MEAS {
+                return Ok(());
             }
+            need.meas[m].leaf = g.leaf;
+            need.meas[m].sums |= kind == SAGG_SUM || kind == SAGG_AVG;
+            need.meas[m].minmax |= kind == SAGG_MIN || kind == SAGG_MAX || g.linear;
+            need.nmeas = need.nmeas.max((m + 1) as c_int);
         }
-        let ffl = aggs
-            .iter()
-            .find(|g| g.nf > 0)
-            .map_or(-1, |g| unsafe { (*g.f).leaf });
-        let ftl = preds
-            .iter()
-            .find(|p| p.kind != SF1P_NULL && p.kind != SF1P_NOTNULL)
-            .map_or_else(|| preds.first().map_or(-1, |p| p.leaf), |p| p.leaf);
-        let hist_leaf = if nkeys > 0 {
-            bi.key_leaf[0]
-        } else if bi.dist_leaf >= 0 {
-            bi.dist_leaf
-        } else if bi.filtered {
-            ffl
-        } else if !preds.is_empty() {
-            ftl
-        } else {
-            -1
-        };
-        let mut typid: u32 = 0;
-        let mut hist_text = false;
-        if hist_leaf >= 0 {
-            unsafe { sift_cpg_f1_leaf_typid_text(a, hist_leaf, &mut typid, &mut hist_text) };
-        }
-        let cal_ok = hist_leaf >= 0
-            && hist_leaf < SIFT_SRC_CAL
-            && bi.dist_leaf < 0
-            && !bi.filtered
-            && (!bi.cal_key.is_null()
-                || if nkeys > 0 {
-                    typid == DATEOID
-                } else {
-                    !preds.is_empty()
-                        && (typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID)
-                });
-        let (cal_type, cell_keep) = if cal_ok {
-            (typid, vec![false; SIFT_PAGG_CAL_GROUPS as usize + 1])
-        } else {
-            (0, Vec::new())
-        };
-        let rollup = if !bi.filtered && bi.dist_leaf < 0 && bi.cal_key.is_null() {
-            let agg_key = aggs.iter().any(|g| bi.key_leaf[..nkeys].contains(&g.leaf));
-            if agg_key {
-                None
+    }
+    let ffl = aggs
+        .iter()
+        .find(|g| g.nf > 0)
+        .map_or(-1, |g| unsafe { (*g.f).leaf });
+    let ftl = preds
+        .iter()
+        .find(|p| p.kind != SF1P_NULL && p.kind != SF1P_NOTNULL)
+        .map_or_else(|| preds.first().map_or(-1, |p| p.leaf), |p| p.leaf);
+    let hist_leaf = if nkeys > 0 {
+        bi.key_leaf[0]
+    } else if bi.dist_leaf >= 0 {
+        bi.dist_leaf
+    } else if bi.filtered {
+        ffl
+    } else if !preds.is_empty() {
+        ftl
+    } else {
+        -1
+    };
+    let mut typid: u32 = 0;
+    let mut hist_text = false;
+    if hist_leaf >= 0 {
+        unsafe { sift_cpg_f1_leaf_typid_text(a, hist_leaf, &mut typid, &mut hist_text) };
+    }
+    let cal_ok = hist_leaf >= 0
+        && hist_leaf < SIFT_SRC_CAL
+        && bi.dist_leaf < 0
+        && !bi.filtered
+        && (!bi.cal_key.is_null()
+            || if nkeys > 0 {
+                typid == DATEOID
             } else {
-                RollupState::open(&bi.key_leaf, &bi.key_text, nkeys, &preds, &need)
-            }
-        } else {
+                !preds.is_empty()
+                    && (typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID)
+            });
+    let (cal_type, cell_keep) = if cal_ok {
+        (typid, vec![false; SIFT_PAGG_CAL_GROUPS as usize + 1])
+    } else {
+        (0, Vec::new())
+    };
+    let rollup = if !bi.filtered && bi.dist_leaf < 0 && bi.cal_key.is_null() {
+        let agg_key = aggs.iter().any(|g| bi.key_leaf[..nkeys].contains(&g.leaf));
+        if agg_key {
             None
-        };
-        let mut fok = !(bi.filtered && nkeys == 0 && bi.dist_leaf >= 0);
-        for g in &aggs {
-            if !fok {
+        } else {
+            RollupState::open(&bi.key_leaf, &bi.key_text, nkeys, &preds, &need)
+        }
+    } else {
+        None
+    };
+    let mut fok = !(bi.filtered && nkeys == 0 && bi.dist_leaf >= 0);
+    for g in &aggs {
+        if !fok {
+            break;
+        }
+        for i in 0..(g.nf.max(0) as usize) {
+            if unsafe { (*g.f.add(i)).leaf } != hist_leaf {
+                fok = false;
                 break;
             }
-            for i in 0..(g.nf.max(0) as usize) {
-                if unsafe { (*g.f.add(i)).leaf } != hist_leaf {
-                    fok = false;
-                    break;
-                }
-            }
         }
-        if !fok || (nkeys >= 2 && rollup.is_none()) {
-            return Ok(());
-        }
-        let ucx = unsafe { create_context(cx, c"sift f1 cube sketches", false) }?;
-        let state = CubeState {
-            sink: SiftF1UnitSinkC {
-                offer: Some(bi.offer_tramp),
-                arg: ptr::null_mut(),
-            },
-            group: bi.group,
-            stats: bi.stats,
-            nkeys,
-            key_leaf: bi.key_leaf,
-            key_text: bi.key_text,
-            cal_key: bi.cal_key,
-            rollup,
-            dist_leaf: bi.dist_leaf,
-            dist_agg: bi.dist_agg,
-            one_dist: bi.one_dist,
-            hist_leaf,
-            hist_text,
-            by_group: false,
-            filtered: bi.filtered,
-            cal_type,
-            cell_keep,
-            aggs,
-            agg_text,
-            preds,
-            nprune: bi.nprune.max(0) as usize,
-            need,
-            ucx,
-            acc: vec![AggAccC::default(); SIFT_VEC_LEN * naggs.max(1)],
-            kdata: vec![SiftStrViewC::default(); SIFT_VEC_LEN + 4],
-            kvalid: [0; SIFT_VEC_WORDS],
-            kvec: zero_vec(),
-            kvp: [ptr::null_mut()],
-        };
-        let raw = register_box(cx, state)?;
-        unsafe { (*raw).sink.arg = raw.cast() };
-        unsafe { *out_sink = raw.cast() };
-        Ok(())
-    })
+    }
+    if !fok || (nkeys >= 2 && rollup.is_none()) {
+        return Ok(());
+    }
+    let ucx = unsafe { create_context(cx, c"sift f1 cube sketches", false) }?;
+    let state = CubeState {
+        sink: SiftF1UnitSinkC {
+            offer: Some(bi.offer_tramp),
+            arg: ptr::null_mut(),
+        },
+        group: bi.group,
+        stats: bi.stats,
+        nkeys,
+        key_leaf: bi.key_leaf,
+        key_text: bi.key_text,
+        cal_key: bi.cal_key,
+        rollup,
+        dist_leaf: bi.dist_leaf,
+        dist_agg: bi.dist_agg,
+        one_dist: bi.one_dist,
+        hist_leaf,
+        hist_text,
+        by_group: false,
+        filtered: bi.filtered,
+        cal_type,
+        cell_keep,
+        aggs,
+        agg_text,
+        preds,
+        nprune: bi.nprune.max(0) as usize,
+        need,
+        ucx,
+        acc: vec![AggAccC::default(); SIFT_VEC_LEN * naggs.max(1)],
+        kdata: vec![SiftStrViewC::default(); SIFT_VEC_LEN + 4],
+        kvalid: [0; SIFT_VEC_WORDS],
+        kvec: zero_vec(),
+        kvp: [ptr::null_mut()],
+    };
+    let raw = register_box(cx, state)?;
+    unsafe { (*raw).sink.arg = raw.cast() };
+    unsafe { *out_sink = raw.cast() };
+    Ok(())
 }
 
 /// Executes `cube_offer` in Rust.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_f1_cube_offer(
+pub(crate) unsafe fn sift_rs_f1_cube_offer(
     arg: *mut c_void,
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
     out_done: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let c = unsafe { &mut *arg.cast::<CubeState>() };
-        let done = c.offer(rd, src, unsafe { &*unit })?;
-        unsafe { *out_done = done };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let c = unsafe { &mut *arg.cast::<CubeState>() };
+    let done = c.offer(rd, src, unsafe { &*unit })?;
+    unsafe { *out_done = done };
+    Ok(())
 }
 
 /// Updates the target group of a cube sink.

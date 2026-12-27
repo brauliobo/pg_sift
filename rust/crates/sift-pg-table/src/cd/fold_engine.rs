@@ -129,87 +129,84 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
     rank_out: *mut *mut CFoldDensity,
     nrank_out: *mut c_int,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let np = nparts.max(0) as usize;
-        // SAFETY: `parts` has `np` readable items; outputs are writable.
-        let part_in: Vec<(u64, u64, bool)> = unsafe {
-            *why_out = ptr::null();
-            *rank_out = ptr::null_mut();
-            *nrank_out = 0;
-            opt_slice(parts, np)
-                .iter()
-                .map(|p| (p.part_gen, p.nbytes, p.is_remote))
-                .collect()
-        };
-        let (live, mut rank) = fold_engine::init_fold_density(&part_in);
-        let mut npages: c_int = 0;
-        // SAFETY: queries trail page count.
-        unsafe {
-            sift_rs_trail_info(
-                trail,
-                &mut npages,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
-            walk_folded_trail_recs(
-                trail,
-                npages,
-                live.as_ptr(),
-                live.len() as c_int,
-                live.as_ptr(),
-                live.len() as c_int,
-                hz,
-                read_fn,
-                read_ctx,
-                why_out,
-                || Ok(()),
-                |_i, _seq, _pg, _base, _rec, h| {
-                    let is_remap = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 && h.ncols == 1;
-                    fold_engine::record_fold_density(
-                        &live,
-                        &mut rank,
-                        h.part_gen,
-                        is_remap,
-                        u64::from(h.rec_bytes),
-                    );
-                    Ok(())
-                },
-            )?;
-            if !(*why_out).is_null() {
-                return Ok(());
-            }
-            let buf = host_alloc(
-                ptr::null_mut(),
-                np.max(1) * size_of::<CFoldDensity>(),
-                8,
-                true,
-            )
-            .cast::<CFoldDensity>();
-            if buf.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating fold density array".to_owned(),
-                    hint: String::new(),
-                });
-            }
-            for (d, s) in opt_slice_mut(buf, np).iter_mut().zip(rank.iter().take(np)) {
-                *d = CFoldDensity {
-                    part_gen: s.part_gen,
-                    bytes: s.bytes,
-                    patches: s.patches,
-                    remaps: s.remaps,
-                };
-            }
-            *rank_out = buf;
-            *nrank_out = np as c_int;
+) -> Result<(), SiftError> {
+    let np = nparts.max(0) as usize;
+    // SAFETY: `parts` has `np` readable items; outputs are writable.
+    let part_in: Vec<(u64, u64, bool)> = unsafe {
+        *why_out = ptr::null();
+        *rank_out = ptr::null_mut();
+        *nrank_out = 0;
+        opt_slice(parts, np)
+            .iter()
+            .map(|p| (p.part_gen, p.nbytes, p.is_remote))
+            .collect()
+    };
+    let (live, mut rank) = fold_engine::init_fold_density(&part_in);
+    let mut npages: c_int = 0;
+    // SAFETY: queries trail page count.
+    unsafe {
+        sift_rs_trail_info(
+            trail,
+            &mut npages,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        walk_folded_trail_recs(
+            trail,
+            npages,
+            live.as_ptr(),
+            live.len() as c_int,
+            live.as_ptr(),
+            live.len() as c_int,
+            hz,
+            read_fn,
+            read_ctx,
+            why_out,
+            || Ok(()),
+            |_i, _seq, _pg, _base, _rec, h| {
+                let is_remap = (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0 && h.ncols == 1;
+                fold_engine::record_fold_density(
+                    &live,
+                    &mut rank,
+                    h.part_gen,
+                    is_remap,
+                    u64::from(h.rec_bytes),
+                );
+                Ok(())
+            },
+        )?;
+        if !(*why_out).is_null() {
+            return Ok(());
         }
-        Ok(())
-    })
+        let buf = host_alloc(
+            ptr::null_mut(),
+            np.max(1) * size_of::<CFoldDensity>(),
+            8,
+            true,
+        )
+        .cast::<CFoldDensity>();
+        if buf.is_null() {
+            return Err(SiftError::Oom {
+                msg: "out of memory allocating fold density array".to_owned(),
+                hint: String::new(),
+            });
+        }
+        for (d, s) in opt_slice_mut(buf, np).iter_mut().zip(rank.iter().take(np)) {
+            *d = CFoldDensity {
+                part_gen: s.part_gen,
+                bytes: s.bytes,
+                patches: s.patches,
+                remaps: s.remaps,
+            };
+        }
+        *rank_out = buf;
+        *nrank_out = np as c_int;
+    }
+    Ok(())
 }
 
 /// Callback invoked during `sift_rs_fold_open_scan` for pacing/group-leaf marking.
@@ -245,96 +242,93 @@ pub unsafe fn sift_rs_fold_open_scan(
     delta_cut_out: &mut u64,
     nrecords_out: &mut u32,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `gens` has `ngens` sorted items; `folded_leaf` has `ncols` items.
-        let (gen_slice, leaf_slice) = unsafe {
-            *why_out = ptr::null();
-            (
-                opt_slice(gens, ngens.max(0) as usize),
-                opt_slice_mut(folded_leaf, ncols.max(0) as usize),
-            )
-        };
-        let mut sess = FoldSession::new(gen_slice, leaf_slice.len());
-        let (mut npages, mut total_nrec, mut head_gen): (c_int, u32, u64) = (0, 0, 0);
-        // SAFETY: queries trail metadata and walks folded records.
-        unsafe {
-            sift_rs_trail_info(
-                trail,
-                &mut npages,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut total_nrec,
-                &mut head_gen,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
-            walk_folded_trail_recs(
-                trail,
-                npages,
-                gens,
-                ngens,
-                live,
-                nlive,
-                hz,
-                read_fn,
-                read_ctx,
-                why_out,
-                || {
-                    let mut dummy_leaf: c_int = -1;
-                    let mut eb = SiftErrBuf::zeroed();
-                    let st = hook_fn(hook_ctx, true, ptr::null(), 0, &mut dummy_leaf, &mut eb);
-                    if st != SiftStatus::Ok {
-                        Err(host_err(st, &eb))
-                    } else {
-                        Ok(())
-                    }
-                },
-                |i, seq, page_bytes, base, rec_ptr, h| {
-                    let end = rec_ptr.add(usize::from(h.rec_bytes));
-                    let end_off = (end as usize).saturating_sub(base as usize);
-                    sess.note_fold_cut(cd_record_cut(page_bytes, end_off));
-                    let gidx = sess.gen_index(h.part_gen) as c_int;
-                    sift_rs_fold_idx_add(idx, gidx, i, seq, h.part_gen, h.granule_id, h.ncols);
-                    let mut p = rec_ptr.add(size_of::<SiftColDeltaEntryHdr>());
-                    let mut eb = SiftErrBuf::zeroed();
-                    for _ in 0..h.ncols {
-                        let mut pt = sift_pg_base::abi::sift_types::CSiftColDeltaPatch::default();
-                        p = sift_col_delta_decode_col(p, end, &mut pt);
-                        if p.is_null() {
-                            break;
-                        }
-                        let mut lf: c_int = -1;
-                        let st = if (pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
-                            hook_fn(hook_ctx, false, &pt, pt.attnum, &mut lf, &mut eb)
-                        } else {
-                            hook_fn(hook_ctx, false, ptr::null(), pt.attnum, &mut lf, &mut eb)
-                        };
-                        if st != SiftStatus::Ok {
-                            return Err(host_err(st, &eb));
-                        }
-                        if lf >= 0 && (lf as usize) < leaf_slice.len() {
-                            leaf_slice[lf as usize] = true;
-                        }
-                    }
+) -> Result<(), SiftError> {
+    // SAFETY: `gens` has `ngens` sorted items; `folded_leaf` has `ncols` items.
+    let (gen_slice, leaf_slice) = unsafe {
+        *why_out = ptr::null();
+        (
+            opt_slice(gens, ngens.max(0) as usize),
+            opt_slice_mut(folded_leaf, ncols.max(0) as usize),
+        )
+    };
+    let mut sess = FoldSession::new(gen_slice, leaf_slice.len());
+    let (mut npages, mut total_nrec, mut head_gen): (c_int, u32, u64) = (0, 0, 0);
+    // SAFETY: queries trail metadata and walks folded records.
+    unsafe {
+        sift_rs_trail_info(
+            trail,
+            &mut npages,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut total_nrec,
+            &mut head_gen,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        walk_folded_trail_recs(
+            trail,
+            npages,
+            gens,
+            ngens,
+            live,
+            nlive,
+            hz,
+            read_fn,
+            read_ctx,
+            why_out,
+            || {
+                let mut dummy_leaf: c_int = -1;
+                let mut eb = SiftErrBuf::zeroed();
+                let st = hook_fn(hook_ctx, true, ptr::null(), 0, &mut dummy_leaf, &mut eb);
+                if st != SiftStatus::Ok {
+                    Err(host_err(st, &eb))
+                } else {
                     Ok(())
-                },
-            )?;
-            if !(*why_out).is_null() {
-                return Ok(());
-            }
-            let mut last_nrec = 0u32;
-            if npages > 0 {
-                sift_rs_trail_page_meta(trail, npages - 1, &mut last_nrec);
-            }
-            sess.finalize_open(npages.max(0) as usize, total_nrec, head_gen, last_nrec);
-            *has_folds_out = sess.has_folds;
-            *delta_cut_out = sess.delta_cut;
-            *nrecords_out = sess.nrecords;
+                }
+            },
+            |i, seq, page_bytes, base, rec_ptr, h| {
+                let end = rec_ptr.add(usize::from(h.rec_bytes));
+                let end_off = (end as usize).saturating_sub(base as usize);
+                sess.note_fold_cut(cd_record_cut(page_bytes, end_off));
+                let gidx = sess.gen_index(h.part_gen) as c_int;
+                sift_rs_fold_idx_add(idx, gidx, i, seq, h.part_gen, h.granule_id, h.ncols);
+                let mut p = rec_ptr.add(size_of::<SiftColDeltaEntryHdr>());
+                let mut eb = SiftErrBuf::zeroed();
+                for _ in 0..h.ncols {
+                    let mut pt = sift_pg_base::abi::sift_types::CSiftColDeltaPatch::default();
+                    p = sift_col_delta_decode_col(p, end, &mut pt);
+                    if p.is_null() {
+                        break;
+                    }
+                    let mut lf: c_int = -1;
+                    let st = if (pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
+                        hook_fn(hook_ctx, false, &pt, pt.attnum, &mut lf, &mut eb)
+                    } else {
+                        hook_fn(hook_ctx, false, ptr::null(), pt.attnum, &mut lf, &mut eb)
+                    };
+                    if st != SiftStatus::Ok {
+                        return Err(host_err(st, &eb));
+                    }
+                    if lf >= 0 && (lf as usize) < leaf_slice.len() {
+                        leaf_slice[lf as usize] = true;
+                    }
+                }
+                Ok(())
+            },
+        )?;
+        if !(*why_out).is_null() {
+            return Ok(());
         }
-        Ok(())
-    })
+        let mut last_nrec = 0u32;
+        if npages > 0 {
+            sift_rs_trail_page_meta(trail, npages - 1, &mut last_nrec);
+        }
+        sess.finalize_open(npages.max(0) as usize, total_nrec, head_gen, last_nrec);
+        *has_folds_out = sess.has_folds;
+        *delta_cut_out = sess.delta_cut;
+        *nrecords_out = sess.nrecords;
+    }
+    Ok(())
 }
 
 /// Unified argument packet for the single `SIFT_HOST_TRY` GC dispatcher in `maint_pg.c`.

@@ -149,17 +149,7 @@ pub unsafe fn sift_r3_f2_build_scan(
         )?;
         if !sort.is_null() || needs_usort {
             let mut u = ptr::null_mut();
-            check_host(
-                sift_r3_bld_unique_begin_try(
-                    b.heap(),
-                    b.index(),
-                    *b.nparticipants(),
-                    sort,
-                    &mut u,
-                    &mut eb,
-                ),
-                &eb,
-            )?;
+            sift_r3_bld_unique_begin_try(b.heap(), b.index(), *b.nparticipants(), sort, &mut u)?;
             *b_unique(b) = u;
         }
         let mut reltuples = 0.0f64;
@@ -177,10 +167,7 @@ pub unsafe fn sift_r3_f2_build_scan(
             &eb,
         )?;
         if !(*b_unique(b)).is_null() {
-            check_host(
-                sift_r3_bld_unique_end_try(*b_unique(b), !sort.is_null(), &mut eb),
-                &eb,
-            )?;
+            sift_r3_bld_unique_end_try(*b_unique(b), !sort.is_null())?;
         }
         *b_unique(b) = ptr::null_mut();
         sift_r3_bld_f2_progress_rows_flush(b_tick(b));
@@ -461,15 +448,11 @@ pub unsafe fn sift_r3_f2_ambuild(
                 if !(*b.stage()).is_null() {
                     let p1 = sift_r3_f2_build_stage_p1_summary(bs_raw);
                     let mut uok = false;
-                    check_host(
-                        sift_r3_bld_stage_check_unique_try(
-                            *b.stage(),
-                            bs_raw,
-                            ptr::null_mut(),
-                            &mut uok,
-                            &mut eb,
-                        ),
-                        &eb,
+                    sift_r3_bld_stage_check_unique_try(
+                        *b.stage(),
+                        bs_raw,
+                        ptr::null_mut(),
+                        &mut uok,
                     )?;
                     sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
                     let mut sc = ptr::null_mut();

@@ -5,6 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -16,7 +17,6 @@ use crate::f2::storage::abi::structs::CSiftCompactCut;
 use crate::f2::storage::abi::{
     SIFT_PARTENTRY_HAS_COL_DELTA, sift_f2_pg_next_full_xid, sift_f2st_phase_visit,
 };
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::exec_core::pg_try::{part_has_col_delta, pg_try, pg_try_into_err};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
@@ -56,8 +56,8 @@ unsafe extern "C" fn file_put_tramp(
     tier_err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_file_put(be, key, src, sha256_hex, info, tier_err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_file_put(be, key, src, sha256_hex, info, tier_err, rc)
         })
     }
 }
@@ -69,8 +69,8 @@ unsafe extern "C" fn file_list_tramp(
     tier_err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), SIFT_TIER_OK, |rc, eb| {
-            sift_rs_tier_file_list(be, prefix, page, tier_err, rc, eb)
+        pg_result_out(ptr::null_mut(), SIFT_TIER_OK, |rc| {
+            sift_rs_tier_file_list(be, prefix, page, tier_err, rc)
         })
     }
 }

@@ -3,6 +3,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
@@ -25,8 +27,8 @@ use crate::f2::storage::l0::delvec::{
 pub unsafe fn sift_dv_row_deleted(g: *const CDvGran, row: u16, xc: *mut CXidCacheBuf) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_r3_dv_row_deleted(g, row, xc, out, eb)
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_r3_dv_row_deleted(g, row, xc, out)
         })
     }
 }
@@ -58,8 +60,8 @@ pub unsafe extern "C" fn sift_dv_visible_rows(
 ) -> u16 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u16, |out, eb| {
-            sift_r3_dv_visible_rows(g, snap, out_rows, max, out, eb)
+        pg_result_out(ptr::null_mut(), 0u16, |out| {
+            sift_r3_dv_visible_rows(g, snap, out_rows, max, out)
         })
     }
 }
@@ -70,8 +72,8 @@ pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: *mut u64) -
     let mut s = 0u64;
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     let out = unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
-            sift_r3_dv_settle(dv, horizon, &mut s, o, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |o| {
+            sift_r3_dv_settle(dv, horizon, &mut s, o)
         })
     };
     // SAFETY: caller guarantees `stripped` is a valid writable `FullTransactionId *`.
@@ -88,7 +90,7 @@ pub unsafe extern "C" fn sift_dv_extents(
     out_ext: *mut *mut CExtent,
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call_out(rel, 0, |n, eb| sift_r3_dv_extents(rel, d, out_ext, n, eb)) }
+    unsafe { pg_result_out(rel, 0, |n| sift_r3_dv_extents(rel, d, out_ext, n)) }
 }
 
 /// # Safety
@@ -100,7 +102,7 @@ pub unsafe fn sift_dv_extents_push(
     n: *mut c_int,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| sift_r3_dv_extents_push(rel, d, v, n, eb)) };
+    unsafe { pg_result(rel, || sift_r3_dv_extents_push(rel, d, v, n)) };
 }
 
 /// # Safety
@@ -115,8 +117,8 @@ pub unsafe extern "C" fn sift_dv_settle_part(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_r3_dv_settle_part(rel, part_id, d, horizon, release, nrelease, eb)
+        pg_result(rel, || {
+            sift_r3_dv_settle_part(rel, part_id, d, horizon, release, nrelease)
         });
     }
 }
@@ -207,7 +209,7 @@ pub unsafe fn sift_dv_image_merge(
 ) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |p, eb| {
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |p| {
             sift_r3_dv_image_merge(
                 img,
                 marks,
@@ -218,7 +220,6 @@ pub unsafe fn sift_dv_image_merge(
                 granule_rows,
                 len,
                 p,
-                eb,
             )
         })
     }
@@ -258,8 +259,8 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
 ) -> *mut CDv {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |dv, eb| {
-            sift_r3_dvd_deserialize_packed(bytes, len, nrows, grow, dir, ops, why, dv, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |dv| {
+            sift_r3_dvd_deserialize_packed(bytes, len, nrows, grow, dir, ops, why, dv)
         })
     }
 }
@@ -268,7 +269,7 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_dv_stamp`.
 pub unsafe fn sift_dv_stamp(rel: *mut c_void, dv_blk: u32) -> CChainStamp {
     // SAFETY: `CChainStamp` is POD; `pg_rs_call_out` handles PG errors safely.
-    unsafe { pg_rs_call_out(rel, zeroed(), |c, eb| sift_r3_dv_stamp(rel, dv_blk, c, eb)) }
+    unsafe { pg_result_out(rel, zeroed(), |c| sift_r3_dv_stamp(rel, dv_blk, c)) }
 }
 
 /// # Safety
@@ -284,7 +285,7 @@ pub unsafe extern "C" fn sift_dv_stream_len(rel: *mut c_void, dv_blk: u32) -> u3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dv_part_ndead(rel: *mut c_void, d: *const CPartDesc) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call_out(rel, 0u64, |n, eb| sift_r3_dv_part_ndead(rel, d, n, eb)) }
+    unsafe { pg_result_out(rel, 0u64, |n| sift_r3_dv_part_ndead(rel, d, n)) }
 }
 
 /// # Safety
@@ -307,8 +308,8 @@ pub unsafe extern "C" fn sift_dv_dirty_granules(
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, 0u32, |n, eb| {
-            sift_r3_dv_dirty_granules(rel, d, granule_rows, ngranules, dirty_bits, n, eb)
+        pg_result_out(rel, 0u32, |n| {
+            sift_r3_dv_dirty_granules(rel, d, granule_rows, ngranules, dirty_bits, n)
         })
     }
 }
@@ -321,11 +322,7 @@ pub unsafe extern "C" fn sift_dv_consolidate(
     key_lo: *const u8,
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        pg_rs_call_out(rel, 0, |t, eb| {
-            sift_r3_dv_consolidate(rel, part_id, key_lo, t, eb)
-        })
-    }
+    unsafe { pg_result_out(rel, 0, |t| sift_r3_dv_consolidate(rel, part_id, key_lo, t)) }
 }
 
 /// # Safety
@@ -339,8 +336,8 @@ pub unsafe extern "C" fn sift_dvd_serialize(
     let mut l = 0u64;
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     let p = unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            super::write::sift_r3_dvd_serialize(dv, ptr::null(), ops, &mut l, out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            super::write::sift_r3_dvd_serialize(dv, ptr::null(), ops, &mut l, out)
         })
     };
     // SAFETY: caller provides writable `len`.

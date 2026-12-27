@@ -12,6 +12,7 @@ use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
     TIMESTAMPTZOID,
 };
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -455,67 +456,64 @@ pub unsafe extern "C" fn sift_f2_kll_add_granule(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f2_kll_add_granule(b, v, kinds, scales, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_f2_kll_add_granule(b, v, kinds, scales)
         });
     }
 }
 
 /// # Safety
-/// `b`, `v`, `kinds`, `scales` (null or valid), `err` valid.
+/// `b`, `v`, `kinds`, `scales` (null or valid) valid.
 pub unsafe fn sift_rs_f2_kll_add_granule(
     b: *mut CSiftF2KllBuild,
     v: *const CGranuleView,
     kinds: *const c_int,
     scales: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `v.hdr` is valid.
-        let nrows = usize::from(unsafe { (*(*v).hdr).nrows });
-        let mut isnull = vec![false; nrows.max(1)];
-        let mut values = vec![0u64; nrows.max(1)];
-        // SAFETY: `b` is valid.
-        let n = unsafe { (*b).n.max(0) as usize };
-        for slot in 0..n {
-            // SAFETY: `slot < n`.
-            let col = usize::from(unsafe { *(*b).col.add(slot) });
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let kind = unsafe { *kinds.add(col) };
-            let scale = if scales.is_null() {
-                0
-            } else {
-                // SAFETY: `col` is valid in `scales`.
-                unsafe { *scales.add(col) }
-            };
-            // SAFETY: decodes column `col` of granule `v` into `values`/`isnull`.
-            host_try(|eb| unsafe {
-                sift_r3_kll_granule_read_col(
-                    v,
-                    col as c_int,
-                    kind as u32 == SIFT_CELL_F8,
-                    values.as_mut_ptr().cast(),
-                    isnull.as_mut_ptr(),
-                    eb,
-                )
-            })?;
-            let cin = CSiftColInPrefix {
-                kind,
-                i: values.as_ptr().cast::<i64>(),
-                f: values.as_ptr().cast::<f64>(),
-                s: ptr::null(),
-                slen: ptr::null(),
-                isnull: isnull.as_ptr(),
-                tag: ptr::null(),
-                hint: 0,
-                key_leaf: false,
-                scale,
-            };
-            // SAFETY: feeds `nrows` values into `b.sk[slot]`.
-            unsafe { sift_f2_kll_add_col(b, slot as c_int, &cin, nrows as u32) };
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `v.hdr` is valid.
+    let nrows = usize::from(unsafe { (*(*v).hdr).nrows });
+    let mut isnull = vec![false; nrows.max(1)];
+    let mut values = vec![0u64; nrows.max(1)];
+    // SAFETY: `b` is valid.
+    let n = unsafe { (*b).n.max(0) as usize };
+    for slot in 0..n {
+        // SAFETY: `slot < n`.
+        let col = usize::from(unsafe { *(*b).col.add(slot) });
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let kind = unsafe { *kinds.add(col) };
+        let scale = if scales.is_null() {
+            0
+        } else {
+            // SAFETY: `col` is valid in `scales`.
+            unsafe { *scales.add(col) }
+        };
+        // SAFETY: decodes column `col` of granule `v` into `values`/`isnull`.
+        host_try(|eb| unsafe {
+            sift_r3_kll_granule_read_col(
+                v,
+                col as c_int,
+                kind as u32 == SIFT_CELL_F8,
+                values.as_mut_ptr().cast(),
+                isnull.as_mut_ptr(),
+                eb,
+            )
+        })?;
+        let cin = CSiftColInPrefix {
+            kind,
+            i: values.as_ptr().cast::<i64>(),
+            f: values.as_ptr().cast::<f64>(),
+            s: ptr::null(),
+            slen: ptr::null(),
+            isnull: isnull.as_ptr(),
+            tag: ptr::null(),
+            hint: 0,
+            key_leaf: false,
+            scale,
+        };
+        // SAFETY: feeds `nrows` values into `b.sk[slot]`.
+        unsafe { sift_f2_kll_add_col(b, slot as c_int, &cin, nrows as u32) };
+    }
+    Ok(())
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_kll_add_section`.

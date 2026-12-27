@@ -15,7 +15,6 @@ use sift_granule::skip::{
 use sift_sketches::sbbf::nblocks as sbbf_nblocks;
 use sift_sketches::{SBBF_BPK, SBBF_BPK_LEAN, Sbbf};
 
-use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CColIn, CColPromo, CDictEnc, CPartBuf, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
     SIFT_CHINT_BOOL, SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, sift_f2d_aux_bloom_ok,
@@ -444,7 +443,7 @@ unsafe fn distinct_trigrams(
             if bytes_since_check >= TRI_CANCEL_BYTES {
                 bytes_since_check = 0;
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                crate::guard::host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+                sift_pg_base::pg::check_interrupts()?;
             }
             let t = skip_trigram([s[i], s[i + 1], s[i + 2]]) + 1;
             let mut at = (t.wrapping_mul(0x9E37_79B1) >> 17) as usize;

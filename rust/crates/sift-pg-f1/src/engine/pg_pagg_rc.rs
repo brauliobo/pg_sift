@@ -5,11 +5,12 @@
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try};
 use crate::abi::ws::SiftSrcUnitC;
 use crate::amscan::pg_ops::status_from_res;
 use crate::core::store_card::SiftSrcLayoutC;
@@ -49,16 +50,14 @@ fn oid_is_int(t: u32) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_pagg_spec(index: *mut c_void, spec: *mut SiftCPaggSpecC) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut r = SiftF1APgReq::sub(2).p(0, index);
-                call3(5, &mut r)?;
-                let pagg = &*r.p[4].cast::<SiftCPaggSpecC>();
-                let schema = r.p[3].cast::<SiftColSchema>();
-                *spec = *pagg;
-                sift_ktab_spec(schema, spec.cast());
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut r = SiftF1APgReq::sub(2).p(0, index);
+            call3(5, &mut r)?;
+            let pagg = &*r.p[4].cast::<SiftCPaggSpecC>();
+            let schema = r.p[3].cast::<SiftColSchema>();
+            *spec = *pagg;
+            sift_ktab_spec(schema, spec.cast());
+            Ok(())
         });
     }
 }
@@ -225,14 +224,10 @@ unsafe fn check_arg_required(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut c_void) -> usize {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                check_arg_required(fcinfo, 0, "sift.col_unit_agg", "index")?;
-                check_arg_required(fcinfo, 1, "sift.col_unit_agg", "leaf")?;
-                let mut eb2 = SiftErrBuf::zeroed();
-                let st = sift_rs_col_unit_pagg_sql(fcinfo, false, &PAGG_SQL_CBS, &mut eb2);
-                crate::common::check_host_st(st, &eb2)
-            })
+        pg_result(ptr::null_mut(), || {
+            check_arg_required(fcinfo, 0, "sift.col_unit_agg", "index")?;
+            check_arg_required(fcinfo, 1, "sift.col_unit_agg", "leaf")?;
+            sift_rs_col_unit_pagg_sql(fcinfo, false, &PAGG_SQL_CBS)
         });
     }
     0
@@ -242,14 +237,10 @@ pub unsafe extern "C" fn sift_rs_f1a2_col_unit_aggs_sql(fcinfo: *mut c_void) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_unit_hists_sql(fcinfo: *mut c_void) -> usize {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                check_arg_required(fcinfo, 0, "sift.col_unit_hist", "index")?;
-                check_arg_required(fcinfo, 1, "sift.col_unit_hist", "dim")?;
-                let mut eb2 = SiftErrBuf::zeroed();
-                let st = sift_rs_col_unit_pagg_sql(fcinfo, true, &PAGG_SQL_CBS, &mut eb2);
-                crate::common::check_host_st(st, &eb2)
-            })
+        pg_result(ptr::null_mut(), || {
+            check_arg_required(fcinfo, 0, "sift.col_unit_hist", "index")?;
+            check_arg_required(fcinfo, 1, "sift.col_unit_hist", "dim")?;
+            sift_rs_col_unit_pagg_sql(fcinfo, true, &PAGG_SQL_CBS)
         });
     }
     0
@@ -632,11 +623,9 @@ unsafe extern "C" fn rc_offer_c_tramp(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = rc_offer_impl(arg, rd, src, unit)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = rc_offer_impl(arg, rd, src, unit)?;
+            Ok(())
         });
     }
     out

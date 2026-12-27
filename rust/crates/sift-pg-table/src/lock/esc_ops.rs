@@ -23,7 +23,7 @@ use crate::lock::esc::{
     sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_tmfd_set_xmax,
     sift_r3_esc_xact_wait_try, sift_xact_touch,
 };
-use sift_pg_base::c_host::{sift_host_check_interrupts, sift_host_limit_get};
+use sift_pg_base::c_host::sift_host_limit_get;
 use sift_pg_base::guard::host_try;
 
 fn take_page(
@@ -136,7 +136,7 @@ fn take_coarse(
             break;
         }
         // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        sift_pg_base::pg::check_interrupts()?;
         if wait_policy != LOCK_WAIT_BLOCK {
             r = TM_BEING_MODIFIED;
         } else {

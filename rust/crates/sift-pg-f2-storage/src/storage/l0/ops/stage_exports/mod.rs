@@ -299,10 +299,7 @@ pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 unsafe { sift_stage_updates_end_sub(st, my_subid, parent) };
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                let rc = unsafe { sift_r3_stage_del_end_sub(st, my_subid, parent, &mut eb) };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                unsafe { sift_r3_stage_del_end_sub(st, my_subid, parent) }?;
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe { *st_sub_max_mut(st) = parent_subid };
             }
@@ -412,15 +409,9 @@ pub unsafe fn sift_r3_stage_row_added(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_stage_host_staged(
-    st: *mut c_void,
-    bytes: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        host_mem_set(st, bytes);
-        bound_stages(st)
-    })
+pub unsafe fn sift_r3_stage_host_staged(st: *mut c_void, bytes: u64) -> Result<(), SiftError> {
+    host_mem_set(st, bytes);
+    bound_stages(st)
 }
 
 /// # Safety
@@ -444,12 +435,7 @@ pub unsafe extern "C" fn sift_r3_stage_add(
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_stg_update_pool_set_budget((wm / 4) as usize) };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_stage_queue_update(st, sift_r3_stg_update_pool_ptr(), tid, by, &mut eb)
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            unsafe { sift_r3_stage_queue_update(st, sift_r3_stg_update_pool_ptr(), tid, by) }?;
             return Ok(());
         }
         let mut p = ptr::null_mut();

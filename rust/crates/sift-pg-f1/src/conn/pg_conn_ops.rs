@@ -5,6 +5,7 @@
 use crate::leaf::pg;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -12,7 +13,7 @@ use sift_host::SiftError;
 use crate::abi::bm::{SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_V43};
 use crate::abi::engine::CErrCtx;
 use crate::abi::pg_req::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try, pg_rs_call,
+    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, SiftF1APgReq, f1a2_try,
 };
 
 use crate::col::track::swap::sift_rs_col_swap_origin;
@@ -436,12 +437,10 @@ pub(super) unsafe fn vec_to_oid_list(oids: &[u32]) -> Result<*mut c_void, SiftEr
 pub unsafe extern "C" fn sift_conn_children(parent_index: u32) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let v = conn_children_vec(parent_index)?;
-                out = vec_to_oid_list(&v)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let v = conn_children_vec(parent_index)?;
+            out = vec_to_oid_list(&v)?;
+            Ok(())
         });
     }
     out
@@ -456,29 +455,27 @@ pub unsafe extern "C" fn sift_conn_build_children(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let im = rel_meta_info(index)?;
-                let mut origin = im.oid;
-                let mut v = conn_children_vec(origin)?;
-                if v.is_empty() {
-                    let mut swap = 0u32;
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    check_host_st(
-                        sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2),
-                        &eb2,
-                    )?;
-                    if swap != 0 {
-                        origin = swap;
-                        v = conn_children_vec(origin)?;
-                    }
+        pg_result(ptr::null_mut(), || {
+            let im = rel_meta_info(index)?;
+            let mut origin = im.oid;
+            let mut v = conn_children_vec(origin)?;
+            if v.is_empty() {
+                let mut swap = 0u32;
+                let mut eb2 = SiftErrBuf::zeroed();
+                check_host_st(
+                    sift_rs_col_swap_origin(heap, index, false, &mut swap, &mut eb2),
+                    &eb2,
+                )?;
+                if swap != 0 {
+                    origin = swap;
+                    v = conn_children_vec(origin)?;
                 }
-                if !origin_out.is_null() {
-                    *origin_out = origin;
-                }
-                out = vec_to_oid_list(&v)?;
-                Ok(())
-            })
+            }
+            if !origin_out.is_null() {
+                *origin_out = origin;
+            }
+            out = vec_to_oid_list(&v)?;
+            Ok(())
         });
     }
     out
@@ -648,19 +645,17 @@ pub unsafe extern "C" fn sift_conn_record(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = journal_record(
-                    index,
-                    keytype,
-                    key,
-                    false,
-                    SIFT_TOMB_KEYCHG as u16,
-                    flags,
-                    rec,
-                )?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = journal_record(
+                index,
+                keytype,
+                key,
+                false,
+                SIFT_TOMB_KEYCHG as u16,
+                flags,
+                rec,
+            )?;
+            Ok(())
         });
     }
     out
@@ -675,43 +670,41 @@ pub unsafe extern "C" fn sift_conn_ended_row(
     hot: bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let im = rel_meta_info(index)?;
-                let att0 = i32::from(*im.indkey);
-                let mut rk = SiftF1APgReq::sub(0)
+        pg_result(ptr::null_mut(), || {
+            let im = rel_meta_info(index)?;
+            let att0 = i32::from(*im.indkey);
+            let mut rk = SiftF1APgReq::sub(0)
+                .i(1, 1)
+                .i(2, 0)
+                .p(0, old)
+                .p(1, heap)
+                .i(3, att0);
+            f1a2_try(1, &mut rk)?;
+            let (key, isnull) = (rk.u64s[0] as usize, rk.b[0]);
+            let _ = journal_lineage(index)?;
+            let cr = conn_rel_info(index)?;
+            let (mut tag, mut tagnull) = (0usize, true);
+            if cr.i32s[3] != 0 {
+                let mut rt = SiftF1APgReq::sub(0)
                     .i(1, 1)
                     .i(2, 0)
                     .p(0, old)
                     .p(1, heap)
-                    .i(3, att0);
-                f1a2_try(1, &mut rk)?;
-                let (key, isnull) = (rk.u64s[0] as usize, rk.b[0]);
-                let _ = journal_lineage(index)?;
-                let cr = conn_rel_info(index)?;
-                let (mut tag, mut tagnull) = (0usize, true);
-                if cr.i32s[3] != 0 {
-                    let mut rt = SiftF1APgReq::sub(0)
-                        .i(1, 1)
-                        .i(2, 0)
-                        .p(0, old)
-                        .p(1, heap)
-                        .i(3, cr.i32s[3]);
-                    f1a2_try(1, &mut rt)?;
-                    tag = rt.u64s[0] as usize;
-                    tagnull = rt.b[0];
-                }
-                journal_row(
-                    index,
-                    heap,
-                    SIFT_TOMB_KEYCHG as u16,
-                    key,
-                    isnull,
-                    tag,
-                    tagnull,
-                    if hot { SIFT_TOMB_KEY_WITNESS } else { 0 },
-                )
-            })
+                    .i(3, cr.i32s[3]);
+                f1a2_try(1, &mut rt)?;
+                tag = rt.u64s[0] as usize;
+                tagnull = rt.b[0];
+            }
+            journal_row(
+                index,
+                heap,
+                SIFT_TOMB_KEYCHG as u16,
+                key,
+                isnull,
+                tag,
+                tagnull,
+                if hot { SIFT_TOMB_KEY_WITNESS } else { 0 },
+            )
         });
     }
 }
@@ -725,32 +718,30 @@ pub unsafe extern "C" fn sift_conn_added_row(
     isnull: *const bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let _ = journal_lineage(index)?;
-                let cr = conn_rel_info(index)?;
-                let tagatt = cr.i32s[3] as i16;
-                let im = rel_meta_info(index)?;
-                let (mut tag, mut tagnull) = (0usize, true);
-                if tagatt != 0 {
-                    for i in 0..im.natts as usize {
-                        if *im.indkey.add(i) == tagatt {
-                            tag = *values.add(i);
-                            tagnull = *isnull.add(i);
-                        }
+        pg_result(ptr::null_mut(), || {
+            let _ = journal_lineage(index)?;
+            let cr = conn_rel_info(index)?;
+            let tagatt = cr.i32s[3] as i16;
+            let im = rel_meta_info(index)?;
+            let (mut tag, mut tagnull) = (0usize, true);
+            if tagatt != 0 {
+                for i in 0..im.natts as usize {
+                    if *im.indkey.add(i) == tagatt {
+                        tag = *values.add(i);
+                        tagnull = *isnull.add(i);
                     }
                 }
-                journal_row(
-                    index,
-                    heap,
-                    SIFT_TOMB_KEYADD as u16,
-                    *values,
-                    *isnull,
-                    tag,
-                    tagnull,
-                    0,
-                )
-            })
+            }
+            journal_row(
+                index,
+                heap,
+                SIFT_TOMB_KEYADD as u16,
+                *values,
+                *isnull,
+                tag,
+                tagnull,
+                0,
+            )
         });
     }
 }
@@ -760,11 +751,9 @@ pub unsafe extern "C" fn sift_conn_added_row(
 pub unsafe extern "C" fn sift_conn_journal_on(index: *mut c_void) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = sift_col_track_on(index) && journal_lineage(index)? != 0;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = sift_col_track_on(index) && journal_lineage(index)? != 0;
+            Ok(())
         });
     }
     out
@@ -775,12 +764,10 @@ pub unsafe extern "C" fn sift_conn_journal_on(index: *mut c_void) -> bool {
 pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut c_void) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let _ = journal_lineage(index)?;
-                out = conn_rel_info(index)?.i32s[3] as i16;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let _ = journal_lineage(index)?;
+            out = conn_rel_info(index)?.i32s[3] as i16;
+            Ok(())
         });
     }
     out
@@ -791,11 +778,9 @@ pub unsafe extern "C" fn sift_conn_journal_tagatt(index: *mut c_void) -> i16 {
 pub unsafe extern "C" fn sift_conn_specs(child_index: *mut c_void) -> *mut SiftConnSpecsC {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = conn_specs_impl(child_index)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = conn_specs_impl(child_index)?;
+            Ok(())
         });
     }
     out
@@ -806,33 +791,30 @@ pub unsafe extern "C" fn sift_conn_specs(child_index: *mut c_void) -> *mut SiftC
 pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: u32) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let specs = conn_specs_impl(child_index)?;
-                if !specs.is_null() {
-                    let im = rel_meta_info(child_index)?;
-                    let n = (*specs).n as usize;
-                    for i in 0..n {
-                        let s = &*(*specs).c[i];
-                        if conn_relation_oid_impl(
-                            im.indrelid,
-                            s.parent_schema,
-                            s.parent_table,
-                            NO_LOCK,
-                            true,
-                        )? == parent
-                        {
-                            let mut r =
-                                SiftF1APgReq::sub(10).u(0, parent).p(0, s.parent_key.cast());
-                            call3(2, &mut r)?;
-                            out = r.i32s[2] as i16;
-                            break;
-                        }
+        pg_result(ptr::null_mut(), || {
+            let specs = conn_specs_impl(child_index)?;
+            if !specs.is_null() {
+                let im = rel_meta_info(child_index)?;
+                let n = (*specs).n as usize;
+                for i in 0..n {
+                    let s = &*(*specs).c[i];
+                    if conn_relation_oid_impl(
+                        im.indrelid,
+                        s.parent_schema,
+                        s.parent_table,
+                        NO_LOCK,
+                        true,
+                    )? == parent
+                    {
+                        let mut r = SiftF1APgReq::sub(10).u(0, parent).p(0, s.parent_key.cast());
+                        call3(2, &mut r)?;
+                        out = r.i32s[2] as i16;
+                        break;
                     }
-                    sift_conn_specs_free(specs);
                 }
-                Ok(())
-            })
+                sift_conn_specs_free(specs);
+            }
+            Ok(())
         });
     }
     out
@@ -843,11 +825,9 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut c_void, parent: 
 pub unsafe extern "C" fn sift_conn_index_column(index: *mut c_void, heap_att: i16) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = conn_index_column_impl(index, heap_att)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = conn_index_column_impl(index, heap_att)?;
+            Ok(())
         });
     }
     out
@@ -866,12 +846,10 @@ pub unsafe extern "C" fn sift_conn_is_consumer_edge(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_depend(child_index: *mut c_void, parent_index: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let cm = rel_meta_info(child_index)?;
-                let pm = rel_meta_info(parent_index)?;
-                conn_depend_impl(cm.oid, pm.oid)
-            })
+        pg_result(ptr::null_mut(), || {
+            let cm = rel_meta_info(child_index)?;
+            let pm = rel_meta_info(parent_index)?;
+            conn_depend_impl(cm.oid, pm.oid)
         });
     }
 }

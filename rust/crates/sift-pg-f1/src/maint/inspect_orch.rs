@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
             let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
             let (mut s_pb, mut s_pu) = (0u64, 0u32);
             let step = (|| -> Result<(), SiftError> {
-                host_try(|eb| unsafe { sift_rs_cseg_preagg_bytes(seg, &mut s_pb, eb) })?;
+                unsafe { sift_rs_cseg_preagg_bytes(seg, &mut s_pb) }?;
                 unsafe { sift_rs_cseg_preagg_units(seg, &mut s_pu) }
             })();
             let nsb = unsafe { (*seg).nsb };
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
             let (mut live, mut pb) = (0u64, 0u64);
             let step = (|| -> Result<(), SiftError> {
                 live = unsafe { cseg_live_rows(seg) }?;
-                host_try(|eb| unsafe { sift_rs_cseg_preagg_bytes(seg, &mut pb, eb) })
+                unsafe { sift_rs_cseg_preagg_bytes(seg, &mut pb) }
             })();
             let nsb = unsafe { (*seg).nsb };
             let nextents = unsafe { (*(*seg).hdr).nextents };

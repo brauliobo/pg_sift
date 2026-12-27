@@ -318,24 +318,22 @@ pub unsafe fn sift_rs_col_track_deaf(
 }
 
 /// # Safety
-/// `out` and `err` writable.
-pub unsafe fn sift_rs_col_track_awaits_update(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads PG `IsBinaryUpgrade` global.
-        if !unsafe { sift_r3_th_is_binary_upgrade() } {
-            // SAFETY: `out` is writable.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        let mut funcoid = INVALID_OID;
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks whether trigger function exists.
-            unsafe { sift_r3_th_track_function(true, &mut funcoid, eb) }
-        })?;
+/// `out` writable.
+pub unsafe fn sift_rs_col_track_awaits_update(out: *mut bool) -> Result<(), SiftError> {
+    // SAFETY: reads PG `IsBinaryUpgrade` global.
+    if !unsafe { sift_r3_th_is_binary_upgrade() } {
         // SAFETY: `out` is writable.
-        unsafe { *out = funcoid == INVALID_OID };
-        Ok(())
-    })
+        unsafe { *out = false };
+        return Ok(());
+    }
+    let mut funcoid = INVALID_OID;
+    crate::guard::host_try(|eb| {
+        // SAFETY: checks whether trigger function exists.
+        unsafe { sift_r3_th_track_function(true, &mut funcoid, eb) }
+    })?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = funcoid == INVALID_OID };
+    Ok(())
 }
 
 /// # Safety
@@ -377,35 +375,33 @@ pub extern "C" fn sift_rs_col_ric_clear() {
 
 /// # Safety
 /// `err` writable.
-pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let (seen, need_cb) = REINDEX_PAIRS.with(|cell| {
-            let v = cell.borrow();
-            (
-                v.iter().map(|p| p.origin).collect::<Vec<u32>>(),
-                v.is_empty(),
+pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError> {
+    let (seen, need_cb) = REINDEX_PAIRS.with(|cell| {
+        let v = cell.borrow();
+        (
+            v.iter().map(|p| p.origin).collect::<Vec<u32>>(),
+            v.is_empty(),
+        )
+    });
+    let mut origin = INVALID_OID;
+    crate::guard::host_try(|eb| {
+        // SAFETY: scans `pg_index` for locked source index and registers portal cleanup if `need_cb`.
+        unsafe {
+            sift_r3_th_ric_find_origin(
+                copy,
+                am,
+                seen.as_ptr(),
+                seen.len() as c_int,
+                &mut origin,
+                need_cb,
+                eb,
             )
-        });
-        let mut origin = INVALID_OID;
-        crate::guard::host_try(|eb| {
-            // SAFETY: scans `pg_index` for locked source index and registers portal cleanup if `need_cb`.
-            unsafe {
-                sift_r3_th_ric_find_origin(
-                    copy,
-                    am,
-                    seen.as_ptr(),
-                    seen.len() as c_int,
-                    &mut origin,
-                    need_cb,
-                    eb,
-                )
-            }
-        })?;
-        if origin != INVALID_OID {
-            REINDEX_PAIRS.with(|cell| cell.borrow_mut().push(ReindexPair { copy, origin }));
         }
-        Ok(())
-    })
+    })?;
+    if origin != INVALID_OID {
+        REINDEX_PAIRS.with(|cell| cell.borrow_mut().push(ReindexPair { copy, origin }));
+    }
+    Ok(())
 }
 
 /// # Safety

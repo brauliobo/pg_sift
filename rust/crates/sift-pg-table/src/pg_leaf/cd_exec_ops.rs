@@ -392,7 +392,7 @@ pub unsafe fn cds_point_read_try(
             }
         }
         if c {
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_col_delta_scan_granule_tv(
                     ds.cast::<SiftColDeltaScanRs>(),
                     ptr::from_ref(&now).cast(),
@@ -401,9 +401,8 @@ pub unsafe fn cds_point_read_try(
                     ptr::from_ref(&tv).cast(),
                     0,
                     mo,
-                    eb,
                 )
-            })?;
+            }?;
         }
         unsafe { *cur = c };
         Ok(())

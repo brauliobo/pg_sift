@@ -11,7 +11,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_MVCC, err_from_buf};
-use crate::ffi_guard;
 use sift_pg_base::guard::host_try;
 
 #[repr(C)]
@@ -465,7 +464,7 @@ fn scan_granule_impl(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_col_delta_scan_granule_tv(
+pub unsafe fn sift_rs_col_delta_scan_granule_tv(
     ds: *mut SiftColDeltaScanRs,
     entry: *const c_void,
     pin: *const c_void,
@@ -473,15 +472,12 @@ pub unsafe extern "C" fn sift_rs_col_delta_scan_granule_tv(
     tv: *const c_void,
     ver: u64,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ds` is valid.
-        let gm = scan_granule_impl(unsafe { &mut *ds }, entry, pin, granule_id, tv, ver)?;
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = gm };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ds` is valid.
+    let gm = scan_granule_impl(unsafe { &mut *ds }, entry, pin, granule_id, tv, ver)?;
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = gm };
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_scan_granule`.

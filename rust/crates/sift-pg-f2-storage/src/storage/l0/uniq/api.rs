@@ -2,6 +2,8 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::l0::uniq::shm::sift_r3_uniq_shm_reserve;
@@ -21,8 +23,8 @@ pub unsafe fn sift_uniq_shm_reserve(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
-            sift_r3_uniq_shm_reserve(k, xid, tid, ok, eb)
+        pg_result_out(ptr::null_mut(), false, |ok| {
+            sift_r3_uniq_shm_reserve(k, xid, tid, ok)
         })
     }
 }
@@ -51,8 +53,8 @@ pub unsafe fn sift_f2_unique_order_begin(
 ) -> *mut CUniqueOrdered {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |u, eb| {
-            sift_r3_f2_unique_order_begin(heap, index, f, u, eb)
+        pg_result_out(index, ptr::null_mut(), |u| {
+            sift_r3_f2_unique_order_begin(heap, index, f, u)
         })
     }
 }
@@ -83,8 +85,8 @@ pub unsafe extern "C" fn sift_f2_unique_insert(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(index, false, |ok, eb| {
-            sift_r3_f2_unique_insert(index, heap, values, isnull, heap_tid, check, info, ok, eb)
+        pg_result_out(index, false, |ok| {
+            sift_r3_f2_unique_insert(index, heap, values, isnull, heap_tid, check, info, ok)
         })
     }
 }
@@ -100,8 +102,8 @@ pub unsafe extern "C" fn sift_f2_unique_build_begin(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |u, eb| {
-            sift_r3_f2_unique_build_begin(heap, index, nparticipants, sort, u, eb)
+        pg_result_out(index, ptr::null_mut(), |u| {
+            sift_r3_f2_unique_build_begin(heap, index, nparticipants, sort, u)
         })
     }
 }
@@ -128,9 +130,7 @@ pub unsafe extern "C" fn sift_f2_unique_build_add(
 pub unsafe extern "C" fn sift_f2_unique_build_end(u: *mut c_void, partial: bool) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_f2_unique_build_end(u, partial, eb)
-        });
+        pg_result(ptr::null_mut(), || sift_r3_f2_unique_build_end(u, partial));
     }
 }
 
@@ -145,8 +145,8 @@ pub unsafe fn sift_f2_unique_lookup(
     let index = unsafe { *scan.cast::<*mut c_void>().add(1) };
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(index, false, |ok, eb| {
-            sift_r3_f2_unique_lookup(scan, cx, out, ok, eb)
+        pg_result_out(index, false, |ok| {
+            sift_r3_f2_unique_lookup(scan, cx, out, ok)
         })
     }
 }

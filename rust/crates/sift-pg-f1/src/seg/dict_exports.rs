@@ -39,8 +39,6 @@ pub unsafe fn sift_rs_cseg_dict_stored(
     Ok(())
 }
 
-/// FFI entrypoint for `dict_load` (used by `sift_cseg_dict_cached` trampoline).
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_dict_load(
@@ -48,15 +46,12 @@ pub unsafe fn sift_rs_dict_load(
     col: c_int,
     mcxt: *mut HostMemCtx,
     out: *mut *mut SiftCDictC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `dict_load_impl`.
-        let d = unsafe { dict_load_impl(seg, col, mcxt)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = d };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `dict_load_impl`.
+    let d = unsafe { dict_load_impl(seg, col, mcxt)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = d };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_dict`.
@@ -299,26 +294,21 @@ pub unsafe fn sift_rs_lazy_get(
     })
 }
 
-/// FFI entrypoint for `sift_col_dict_full`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_dict_full(
     gctx: *const c_void,
     self_view: *mut SiftColDictC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `gctx.cast` is valid and properly aligned per caller contract.
-        let l = unsafe { &*gctx.cast::<DictLookC>() };
-        // SAFETY: `self_view` is valid and non-null per caller contract.
-        let id = unsafe { (*self_view).id };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
-        let d = unsafe { cseg_dict_impl(l.seg, l.col)? };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_view`.
-        unsafe { sift_cdict_view(d, id, self_view) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `gctx.cast` is valid and properly aligned per caller contract.
+    let l = unsafe { &*gctx.cast::<DictLookC>() };
+    // SAFETY: `self_view` is valid and non-null per caller contract.
+    let id = unsafe { (*self_view).id };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
+    let d = unsafe { cseg_dict_impl(l.seg, l.col)? };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_view`.
+    unsafe { sift_cdict_view(d, id, self_view) };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_dict_view_lazy`.

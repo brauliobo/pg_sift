@@ -792,9 +792,7 @@ pub unsafe fn sift_f2d_tier_release_one_try(
             unsafe { sift_ext_append(ext_vec.cast(), ext_n, blocks.cast(), nb) };
         }
         if dropped {
-            host_try(|eb| unsafe {
-                sift_r3_dv_extents_push(rel, desc.cast(), ext_vec, ext_n, eb)
-            })?;
+            unsafe { sift_r3_dv_extents_push(rel, desc.cast(), ext_vec, ext_n) }?;
         }
         Ok(())
     })()

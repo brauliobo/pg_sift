@@ -1,5 +1,7 @@
 use super::pg_ops::*;
 use crate::leaf::pg;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use core::ffi::{c_char, c_int, c_void};
@@ -517,8 +519,8 @@ pub unsafe fn sift_col_scope_key(
 ) -> *const c_char {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(index, ptr::null(), |out, eb| {
-            crate::keycols::sift_rs_col_scope_key(heap, index, build, out, eb)
+        pg_result_out(index, ptr::null(), |out| {
+            crate::keycols::sift_rs_col_scope_key(heap, index, build, out)
         })
     }
 }
@@ -526,8 +528,8 @@ pub unsafe fn sift_col_scope_key(
 pub unsafe fn sift_col_auto_keys(heap: *mut c_void, index: *mut c_void) -> bool {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(index, false, |out, eb| {
-            crate::keycols::sift_rs_col_auto_keys(heap, index, out, eb)
+        pg_result_out(index, false, |out| {
+            crate::keycols::sift_rs_col_auto_keys(heap, index, out)
         })
     }
 }
@@ -549,8 +551,8 @@ pub unsafe extern "C" fn sift_col_auto_paths(
 ) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample, eb)
+        pg_result(index, || {
+            crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample)
         })
     };
 }
@@ -558,8 +560,8 @@ pub unsafe extern "C" fn sift_col_auto_paths(
 pub unsafe fn sift_col_auto_cube(heap: *mut c_void, index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::cube::sift_rs_col_auto_cube(heap, index, eb)
+        pg_result(index, || {
+            crate::keycols::cube::sift_rs_col_auto_cube(heap, index)
         })
     };
 }
@@ -567,8 +569,8 @@ pub unsafe fn sift_col_auto_cube(heap: *mut c_void, index: *mut c_void) {
 pub unsafe fn sift_col_auto_arrlen(index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::cube::sift_rs_col_auto_arrlen(index, eb)
+        pg_result(index, || {
+            crate::keycols::cube::sift_rs_col_auto_arrlen(index)
         })
     };
 }
@@ -576,8 +578,8 @@ pub unsafe fn sift_col_auto_arrlen(index: *mut c_void) {
 pub unsafe fn sift_col_auto_rows(heap: *mut c_void, index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::keycols::cube::sift_rs_col_auto_rows(heap, index, eb)
+        pg_result(index, || {
+            crate::keycols::cube::sift_rs_col_auto_rows(heap, index)
         })
     };
 }
@@ -616,8 +618,8 @@ pub unsafe fn sift_col_auto_point(heap: *mut c_void, index: *mut c_void) {
 pub unsafe fn sift_col_build_gap(heap: *mut c_void, index: *mut c_void) -> u32 {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(index, 0u32, |out, eb| {
-            crate::keycols::point_auto::sift_rs_col_build_gap(heap, index, out, eb)
+        pg_result_out(index, 0u32, |out| {
+            crate::keycols::point_auto::sift_rs_col_build_gap(heap, index, out)
         })
     }
 }

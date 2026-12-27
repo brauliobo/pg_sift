@@ -3,6 +3,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::HostMemCtx;
@@ -64,7 +65,7 @@ pub unsafe fn sift_colw_begin(
     let mut out = ptr::null_mut();
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             crate::seg_write::begin::sift_rs_colw_begin(
                 wt,
                 seg_gen,
@@ -74,7 +75,6 @@ pub unsafe fn sift_colw_begin(
                 parent,
                 budget,
                 &mut out,
-                eb,
             )
         });
     }
@@ -84,8 +84,8 @@ pub unsafe fn sift_colw_begin(
 pub unsafe fn sift_colw_set_preagg(w: *mut c_void, spec: *const c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::seg_write::sift_rs_colw_set_preagg(w.cast(), spec.cast(), eb)
+        pg_result(ptr::null_mut(), || {
+            crate::seg_write::sift_rs_colw_set_preagg(w.cast(), spec.cast())
         });
     }
 }
@@ -93,8 +93,8 @@ pub unsafe fn sift_colw_set_preagg(w: *mut c_void, spec: *const c_void) {
 pub unsafe fn sift_colw_set_keyed(w: *mut c_void, aim_rows: u32, cut: *const c_int, ncut: c_int) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::seg_write::sift_rs_colw_set_keyed(w.cast(), aim_rows, cut, ncut, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::seg_write::sift_rs_colw_set_keyed(w.cast(), aim_rows, cut, ncut)
         });
     }
 }
@@ -102,8 +102,8 @@ pub unsafe fn sift_colw_set_keyed(w: *mut c_void, aim_rows: u32, cut: *const c_i
 pub unsafe fn sift_colw_set_fill(w: *mut c_void, fill: *mut SiftColFillC) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::seg_write::sift_rs_colw_set_fill(w.cast(), fill, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::seg_write::sift_rs_colw_set_fill(w.cast(), fill)
         });
     }
 }
@@ -120,8 +120,8 @@ pub unsafe fn sift_colw_add(w: *mut c_void, b: *const SiftColBatchC) {
 pub unsafe fn sift_colw_finish(w: *mut c_void, entry: *mut SiftSegEntry) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::seg_write::finish::sift_rs_colw_finish(w.cast(), entry, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::seg_write::finish::sift_rs_colw_finish(w.cast(), entry)
         });
     }
 }
@@ -192,8 +192,8 @@ pub unsafe fn sift_scope_fill_expand(
 pub unsafe fn sift_scope_floor_after_build(index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::scope::floor_sample::sift_rs_scope_floor_after_build(index, eb)
+        pg_result(index, || {
+            crate::scope::floor_sample::sift_rs_scope_floor_after_build(index)
         });
     }
 }
@@ -201,8 +201,8 @@ pub unsafe fn sift_scope_floor_after_build(index: *mut c_void) {
 pub unsafe fn sift_scope_precheck(heap: *mut c_void, index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::scope::floor_sample::sift_rs_scope_precheck(heap, index, eb)
+        pg_result(index, || {
+            crate::scope::floor_sample::sift_rs_scope_precheck(heap, index)
         });
     }
 }
@@ -212,8 +212,8 @@ pub unsafe fn sift_scope_precheck(heap: *mut c_void, index: *mut c_void) {
 pub unsafe fn sift_cseg_ver_range(seg: *mut SiftColSegmentC, xmin_lo: *mut u32, xmin_hi: *mut u32) {
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
-        seg_rs_call(seg, |eb| {
-            crate::seg::vers_live::sift_rs_cseg_ver_range(seg, xmin_lo, xmin_hi, eb)
+        crate::leaf::segment_callbacks::seg_result(seg, || {
+            crate::seg::vers_live::sift_rs_cseg_ver_range(seg, xmin_lo, xmin_hi)
         });
     }
 }
@@ -241,8 +241,8 @@ pub unsafe extern "C" fn sift_cseg_live_dead(
 ) -> u32 {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
-        seg_rs_call_out(seg, 0u32, |o, eb| {
-            crate::seg::net_exports::sift_rs_cseg_live_dead(seg, u, live, o, eb)
+        crate::leaf::segment_callbacks::seg_result_out(seg, 0u32, |o| {
+            crate::seg::net_exports::sift_rs_cseg_live_dead(seg, u, live, o)
         })
     }
 }
@@ -251,8 +251,8 @@ pub unsafe extern "C" fn sift_cseg_live_dead(
 pub unsafe extern "C" fn sift_cseg_net_has(seg: *mut SiftColSegmentC, u: u32, ndead: u32) -> bool {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
-        seg_rs_call_out(seg, false, |o, eb| {
-            crate::seg::net_exports::sift_rs_cseg_net_has(seg, u, ndead, o, eb)
+        crate::leaf::segment_callbacks::seg_result_out(seg, false, |o| {
+            crate::seg::net_exports::sift_rs_cseg_net_has(seg, u, ndead, o)
         })
     }
 }
@@ -261,8 +261,8 @@ pub unsafe extern "C" fn sift_cseg_net_has(seg: *mut SiftColSegmentC, u: u32, nd
 pub unsafe extern "C" fn sift_cseg_net_due(seg: *mut SiftColSegmentC) -> bool {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
-        seg_rs_call_out(seg, false, |o, eb| {
-            crate::seg::net_exports::sift_rs_cseg_net_due(seg, o, eb)
+        crate::leaf::segment_callbacks::seg_result_out(seg, false, |o| {
+            crate::seg::net_exports::sift_rs_cseg_net_due(seg, o)
         })
     }
 }
@@ -271,8 +271,8 @@ pub unsafe extern "C" fn sift_cseg_net_due(seg: *mut SiftColSegmentC) -> bool {
 pub unsafe extern "C" fn sift_cseg_net_build(seg: *mut SiftColSegmentC) -> *mut StringInfoDataC {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
-        seg_rs_call_out(seg, ptr::null_mut(), |o, eb| {
-            crate::seg::net_exports::sift_rs_cseg_net_build(seg, o, eb)
+        crate::leaf::segment_callbacks::seg_result_out(seg, ptr::null_mut(), |o| {
+            crate::seg::net_exports::sift_rs_cseg_net_build(seg, o)
         })
     }
 }
@@ -281,8 +281,8 @@ pub unsafe extern "C" fn sift_cseg_net_build(seg: *mut SiftColSegmentC) -> *mut 
 pub unsafe extern "C" fn sift_cseg_verify_super(seg: *mut SiftColSegmentC) {
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
-        seg_rs_call(seg, |eb| {
-            crate::seg::verify_super::sift_rs_cseg_verify_super(seg, eb)
+        crate::leaf::segment_callbacks::seg_result(seg, || {
+            crate::seg::verify_super::sift_rs_cseg_verify_super(seg)
         });
     }
 }
@@ -290,8 +290,8 @@ pub unsafe extern "C" fn sift_cseg_verify_super(seg: *mut SiftColSegmentC) {
 pub unsafe fn sift_cseg_preagg_bytes(seg: *mut SiftColSegmentC) -> u64 {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
-        seg_rs_call_out(seg, 0u64, |o, eb| {
-            crate::seg::pagg::sift_rs_cseg_preagg_bytes(seg, o, eb)
+        crate::leaf::segment_callbacks::seg_result_out(seg, 0u64, |o| {
+            crate::seg::pagg::sift_rs_cseg_preagg_bytes(seg, o)
         })
     }
 }
@@ -304,8 +304,8 @@ pub unsafe extern "C" fn sift_cseg_unit_room(
 ) {
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
-        seg_rs_call(seg, |eb| {
-            crate::seg::unitbuf::sift_rs_cseg_unit_room(seg, pv, len, eb)
+        crate::leaf::segment_callbacks::seg_result(seg, || {
+            crate::seg::unitbuf::sift_rs_cseg_unit_room(seg, pv, len)
         });
     }
 }
@@ -384,8 +384,8 @@ pub unsafe extern "C" fn sift_col_dir_read_families(
 ) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::seg::seg_core_exports::sift_rs_col_dir_read_families(index, entity, scope, eb)
+        pg_result(index, || {
+            crate::seg::seg_core_exports::sift_rs_col_dir_read_families(index, entity, scope)
         });
     }
 }
@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
 ) {
     // SAFETY: zero live Drops across `seg_rs_call`.
     unsafe {
-        seg_rs_call(seg, |eb| {
+        crate::leaf::segment_callbacks::seg_result(seg, || {
             crate::seg::maint_exports::sift_rs_cseg_decode_unit(
                 seg,
                 u,
@@ -426,7 +426,6 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
                 want,
                 ptr::null(),
                 ptr::null_mut(),
-                eb,
             )
         });
     }
@@ -436,8 +435,8 @@ pub unsafe extern "C" fn sift_cseg_decode_unit_leaves(
 pub unsafe extern "C" fn sift_cseg_verify(seg: *mut SiftColSegmentC) -> u64 {
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
-        seg_rs_call_out(seg, 0u64, |o, eb| {
-            crate::seg::maint_verify::sift_rs_cseg_verify(seg, o, eb)
+        crate::leaf::segment_callbacks::seg_result_out(seg, 0u64, |o| {
+            crate::seg::maint_verify::sift_rs_cseg_verify(seg, o)
         })
     }
 }
@@ -453,8 +452,8 @@ pub unsafe extern "C" fn sift_col_dict_full(gctx: *const c_void, self_p: *mut c_
         }
     };
     unsafe {
-        pg_rs_call(idx, |eb| {
-            crate::seg::dict_exports::sift_rs_col_dict_full(gctx, self_p.cast(), eb)
+        pg_result(idx, || {
+            crate::seg::dict_exports::sift_rs_col_dict_full(gctx, self_p.cast())
         });
     }
 }

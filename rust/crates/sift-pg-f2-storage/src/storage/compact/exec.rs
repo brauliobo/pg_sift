@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_compact_filter_row_cls(
 /// # Safety
 /// `slots_base` holds `nshares` slots of stride `slot_stride`, with `nout` at `nout_off` and `out` at `out_off`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_par_collect_slot_outputs(
+pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
     slots_base: *const u8,
     slot_stride: usize,
     nout_off: usize,
@@ -134,29 +134,26 @@ pub(crate) unsafe extern "C" fn sift_rs_par_collect_slot_outputs(
     nshares: u32,
     out_ptr: *mut *mut CSiftPartDesc,
     nout_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out_ptr.is_null() || nout_out.is_null() {
-            return Err(invalid_err("null collect_slot_outputs arg"));
+) -> Result<(), sift_host::SiftError> {
+    if out_ptr.is_null() || nout_out.is_null() {
+        return Err(invalid_err("null collect_slot_outputs arg"));
+    }
+    let mut all: Vec<CSiftPartDesc> = Vec::new();
+    for s in 0..(nshares as usize) {
+        // SAFETY: `slots_base + s * slot_stride` is a valid `CompactSlot`.
+        let slot_p = unsafe { slots_base.add(s * slot_stride) };
+        // SAFETY: `nout_off` points to `uint32 nout`.
+        let cnt = unsafe { *slot_p.add(nout_off).cast::<u32>() } as usize;
+        if cnt > 0 {
+            // SAFETY: `out_off` points to `CSiftPartDesc out[cnt]`.
+            let parts = unsafe { opt_slice(slot_p.add(out_off).cast::<CSiftPartDesc>(), cnt) };
+            all.extend_from_slice(parts);
         }
-        let mut all: Vec<CSiftPartDesc> = Vec::new();
-        for s in 0..(nshares as usize) {
-            // SAFETY: `slots_base + s * slot_stride` is a valid `CompactSlot`.
-            let slot_p = unsafe { slots_base.add(s * slot_stride) };
-            // SAFETY: `nout_off` points to `uint32 nout`.
-            let cnt = unsafe { *slot_p.add(nout_off).cast::<u32>() } as usize;
-            if cnt > 0 {
-                // SAFETY: `out_off` points to `CSiftPartDesc out[cnt]`.
-                let parts = unsafe { opt_slice(slot_p.add(out_off).cast::<CSiftPartDesc>(), cnt) };
-                all.extend_from_slice(parts);
-            }
-        }
-        // SAFETY: allocates output array in PG MemoryContext and writes out params.
-        unsafe {
-            *out_ptr = pg_dup_array(&all)?;
-            *nout_out = all.len() as c_int;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: allocates output array in PG MemoryContext and writes out params.
+    unsafe {
+        *out_ptr = pg_dup_array(&all)?;
+        *nout_out = all.len() as c_int;
+    }
+    Ok(())
 }

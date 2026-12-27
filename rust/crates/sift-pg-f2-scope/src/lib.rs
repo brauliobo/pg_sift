@@ -22,13 +22,7 @@ use sift_pg_core::{kll, kll_wire};
 mod pg_args;
 
 #[cfg(feature = "host-pg")]
-unsafe fn pg_result(
-    rel: *mut core::ffi::c_void,
-    f: impl FnOnce() -> Result<(), sift_host::SiftError>,
-) {
-    // SAFETY: the PG frame remains installed until the guard has dropped all Rust locals.
-    unsafe { pg::frame::pg_rs_call(rel, |err| guard::run_ffi(err, f)) }
-}
+use sift_pg_base::pg::frame::pg_result;
 
 #[cfg(feature = "host-pg")]
 unsafe fn pg_status(

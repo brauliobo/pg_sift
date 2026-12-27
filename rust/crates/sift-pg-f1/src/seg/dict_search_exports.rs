@@ -2,7 +2,6 @@
 
 use super::dict_search::*;
 use crate::abi::bm::SIFT_COL_FORMAT_TSIG;
-use crate::c_host::sift_host_check_interrupts;
 use crate::core::ctest::{SIFT_COLOP_CONTAINS, SIFT_COLOP_ICONTAINS};
 use crate::host::{sift_cseg_dict_asked, sift_cseg_dict_nokeep, sift_cseg_dict_spent};
 use crate::seg::dict::{
@@ -43,8 +42,6 @@ pub unsafe fn sift_rs_look_str(
     })
 }
 
-/// FFI entrypoint for `seg_look_find` callback.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_look_find(
@@ -52,36 +49,33 @@ pub unsafe fn sift_rs_look_find(
     s: *const c_char,
     len: u32,
     out: &mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let l = look as *mut DictLookC;
-        // SAFETY: `l` is valid and non-null per caller contract.
-        let code = if unsafe { (*l).hash_at } != 0 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_find_hash`.
-            unsafe { look_find_hash(l, s, len)? }
+) -> Result<(), sift_host::SiftError> {
+    let l = look as *mut DictLookC;
+    // SAFETY: `l` is valid and non-null per caller contract.
+    let code = if unsafe { (*l).hash_at } != 0 {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_find_hash`.
+        unsafe { look_find_hash(l, s, len)? }
+    } else {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cache`.
+        unsafe { look_cache(l) };
+        let key = if len == 0 {
+            &[][..]
         } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cache`.
-            unsafe { look_cache(l) };
-            let key = if len == 0 {
-                &[][..]
-            } else {
-                // SAFETY: `s.cast::<u8>()` is valid and readable for the slice length.
-                unsafe { core::slice::from_raw_parts(s.cast::<u8>(), len as usize) }
-            };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sorted_bound`.
-            let pos = unsafe { sorted_bound(l, key, false)? };
-            // SAFETY: `l` is valid and non-null per caller contract.
-            if pos < unsafe { (*l).n } && unsafe { sorted_cmp(l, pos, key)? } == Ordering::Equal {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_perm`.
-                i64::from(unsafe { look_perm(l, pos)? })
-            } else {
-                -1
-            }
+            // SAFETY: `s.cast::<u8>()` is valid and readable for the slice length.
+            unsafe { core::slice::from_raw_parts(s.cast::<u8>(), len as usize) }
         };
-        *out = code;
-        Ok(())
-    })
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sorted_bound`.
+        let pos = unsafe { sorted_bound(l, key, false)? };
+        // SAFETY: `l` is valid and non-null per caller contract.
+        if pos < unsafe { (*l).n } && unsafe { sorted_cmp(l, pos, key)? } == Ordering::Equal {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_perm`.
+            i64::from(unsafe { look_perm(l, pos)? })
+        } else {
+            -1
+        }
+    };
+    *out = code;
+    Ok(())
 }
 
 /// FFI entrypoint for `look_match` callback.
@@ -258,10 +252,7 @@ pub unsafe fn sift_rs_cseg_dict_count_check(
             cum += vals[i];
         }
         // SAFETY: checks interrupts.
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_host_check_interrupts`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
     }
     let mut last = [0u32; 2];
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.

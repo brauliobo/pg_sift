@@ -75,8 +75,8 @@ pub struct CVacSettlePart {
 }
 
 use crate::pg_leaf::vac::{
-    vac_compact_chunks_try as sift_r3_vac_compact_chunks_try, vac_compact_dead_due,
-    vac_cutoff_allowable as sift_r3_vac_cutoff_allowable, vac_io_try, vac_part_info,
+    vac_compact_dead_due, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable, vac_io_try,
+    vac_part_info,
 };
 
 struct VacPartInfo {
@@ -681,42 +681,4 @@ pub extern "C" fn sift_rs_f2_vac_should_flush_l0(
         slab_rows,
         flush_rows_thresh,
     )
-}
-
-/// Entrypoint for `sift_vac_compact_chunks`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_vac_compact_chunks(
-    rel: *mut c_void,
-    store: *mut c_void,
-    entry: *const c_void,
-    parts: *const c_void,
-    np: c_int,
-    gens: *const u64,
-    ngens: c_int,
-    keep_dead: bool,
-    oldest_fx: u64,
-    rewrite_left: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: executes age-ordered chunk compaction inside `SIFT_HOST_TRY`.
-    unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_r3_vac_compact_chunks_try(
-                rel,
-                store,
-                entry,
-                parts,
-                np,
-                gens,
-                ngens,
-                keep_dead,
-                oldest_fx,
-                rewrite_left,
-                eb,
-            )
-        })
-    }
 }

@@ -2,6 +2,8 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -721,10 +723,8 @@ fn dv_write_streams_body_impl(
             *sfl = (*sfl & !SIFT_PART_DESC_HAS_DELTA_TAIL as u32)
                 | SIFT_PART_DESC_DV_TAIL_KNOWN as u32;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_dv_set_meta_try(rel, part_id, h, desc, eb) }
-        })?;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_dv_set_meta_try(rel, part_id, h, desc) }?;
         if fail {
             use crate::f2::storage::root::stor_pg::sift_r3_raise_disk_full_try;
             let mut feb = SiftErrBuf::zeroed();
@@ -803,11 +803,9 @@ pub unsafe fn sift_r3_dvb_raw(
 pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder, p_1: *mut u32) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| sift_r3_dvb_finish(p_0, p_1, out, eb),
-        )
+        pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
+            sift_r3_dvb_finish(p_0, p_1, out)
+        })
     }
 }
 
@@ -815,19 +813,16 @@ pub unsafe fn sift_r3_dvb_finish(
     b: *mut CDvBuilder,
     len_out: *mut u32,
     out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: pointer was previously allocated via Box::into_raw and is uniquely owned.
-        let mut bx = unsafe { Box::from_raw(b) };
-        let (p, l) = dvb_finish_impl(&mut bx, ptr::null())?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *len_out = l;
-            *out = p;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: pointer was previously allocated via Box::into_raw and is uniquely owned.
+    let mut bx = unsafe { Box::from_raw(b) };
+    let (p, l) = dvb_finish_impl(&mut bx, ptr::null())?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *len_out = l;
+        *out = p;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -843,11 +838,9 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
 ) -> *mut c_char {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| sift_r3_dvd_serialize(p_0, p_1, p_2, p_3, out, eb),
-        )
+        pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
+            sift_r3_dvd_serialize(p_0, p_1, p_2, p_3, out)
+        })
     }
 }
 
@@ -857,18 +850,15 @@ pub unsafe fn sift_r3_dvd_serialize(
     ops: *const CDvOps,
     len_out: *mut u64,
     out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let (p, l) = serialize_dv(unsafe { &*dv }, dir, ops)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *len_out = l as u64;
-            *out = p;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let (p, l) = serialize_dv(unsafe { &*dv }, dir, ops)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *len_out = l as u64;
+        *out = p;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -887,8 +877,8 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_r3_dv_write_streams_body(p_0, p_1, p_2, p_3, p_4, p_5, p_6, eb)
+        pg_result(p_0, || {
+            sift_r3_dv_write_streams_body(p_0, p_1, p_2, p_3, p_4, p_5, p_6)
         })
     };
 }
@@ -901,9 +891,6 @@ pub unsafe fn sift_r3_dv_write_streams_body(
     n: c_int,
     g: *mut c_void,
     write_fn: CDvWriteFn,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        dv_write_streams_body_impl(rel, part_id, streams, descs, n, g, write_fn)
-    })
+) -> Result<(), SiftError> {
+    dv_write_streams_body_impl(rel, part_id, streams, descs, n, g, write_fn)
 }

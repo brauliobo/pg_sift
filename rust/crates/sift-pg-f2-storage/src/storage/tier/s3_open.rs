@@ -4,7 +4,6 @@ use crate::f2::storage::tier::s3_api::sift_r3_s3_ops;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::s3::{parse_list_v2_xml, retryable_http_status};
 use sift_f2_tier::sigv4::uri_encode;
@@ -15,7 +14,6 @@ use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_URI, SIFT_TIER_OK, SiftTierErrC, map_tier_status,
     write_tier_err,
 };
-use crate::ffi_guard;
 
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::tier::io::{
@@ -49,112 +47,109 @@ use crate::f2::storage::tier::remote_api::{
 use crate::f2::storage::tier::curl_policy::{sift_curl_close, sift_curl_open};
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `s3_ops.list`.
-pub(crate) unsafe extern "C" fn sift_rs_s3_list(
+/// Caller upholds the pointer contract of `s3_ops.list`.
+pub(crate) unsafe fn sift_rs_s3_list(
     be: *mut CTierBackend,
     prefix: *const c_char,
     page: *mut CTierListing,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `be` points to a `CS3Be`; `page` is valid writable storage.
-        let (b, pg) = unsafe { (&mut *be.cast::<CS3Be>(), &mut *page) };
-        let pref_s = cstr_str(prefix);
-        pg.n = 0;
-        let full = if b.prefix.is_empty() {
-            pref_s.to_owned()
-        } else {
-            format!("{}/{pref_s}", b.prefix)
-        };
-        let enc = uri_encode(&full, false);
-        let token = if !pg.cursor.is_null() {
-            Some(uri_encode(cstr_str(pg.cursor.cast()), false))
-        } else {
-            None
-        };
-        let query = match token {
-            Some(ref t) => {
-                format!("continuation-token={t}&list-type=2&max-keys={LISTING_CAP}&prefix={enc}")
-            }
-            None => format!("list-type=2&max-keys={LISTING_CAP}&prefix={enc}"),
-        };
-        // SAFETY: closes previous S3 cursor if any.
-        unsafe { sift_tier_list_close(be, page) };
-        let mut body_ptr: *mut c_char = ptr::null_mut();
-        let mut r = CCurlReq {
-            grow: &mut body_ptr,
-            ..CCurlReq::default()
-        };
-        let mut rc = s3_request(
-            b,
-            "GET",
-            None,
-            &query,
-            0,
-            0,
-            EMPTY_SHA256_HEX,
-            &mut r,
-            tier_err,
-        )?;
-        if rc == SIFT_TIER_OK && r.status != 200 {
-            rc = http_fail(&r, tier_err, "the listing", pref_s);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `be` points to a `CS3Be`; `page` is valid writable storage.
+    let (b, pg) = unsafe { (&mut *be.cast::<CS3Be>(), &mut *page) };
+    let pref_s = cstr_str(prefix);
+    pg.n = 0;
+    let full = if b.prefix.is_empty() {
+        pref_s.to_owned()
+    } else {
+        format!("{}/{pref_s}", b.prefix)
+    };
+    let enc = uri_encode(&full, false);
+    let token = if !pg.cursor.is_null() {
+        Some(uri_encode(cstr_str(pg.cursor.cast()), false))
+    } else {
+        None
+    };
+    let query = match token {
+        Some(ref t) => {
+            format!("continuation-token={t}&list-type=2&max-keys={LISTING_CAP}&prefix={enc}")
         }
-        let body_s = if body_ptr.is_null() {
-            ""
-        } else {
-            cstr_str(body_ptr)
-        };
-        if rc == SIFT_TIER_OK {
-            match parse_list_v2_xml(body_s, &b.prefix, pref_s) {
-                Ok(parsed) => {
-                    if let Some(next_tok) = parsed.next_cursor {
-                        let bytes = next_tok.as_bytes();
-                        let dst = pg_alloc_cur(bytes.len() + 1, false)?;
-                        // SAFETY: `dst` holds `bytes.len() + 1` writable bytes.
-                        unsafe {
-                            sift_pg_base::guard::write_slice(dst, bytes.as_ref());
-                            dst.add(bytes.len()).write(0);
-                        }
-                        pg.cursor = dst.cast();
+        None => format!("list-type=2&max-keys={LISTING_CAP}&prefix={enc}"),
+    };
+    // SAFETY: closes previous S3 cursor if any.
+    unsafe { sift_tier_list_close(be, page) };
+    let mut body_ptr: *mut c_char = ptr::null_mut();
+    let mut r = CCurlReq {
+        grow: &mut body_ptr,
+        ..CCurlReq::default()
+    };
+    let mut rc = s3_request(
+        b,
+        "GET",
+        None,
+        &query,
+        0,
+        0,
+        EMPTY_SHA256_HEX,
+        &mut r,
+        tier_err,
+    )?;
+    if rc == SIFT_TIER_OK && r.status != 200 {
+        rc = http_fail(&r, tier_err, "the listing", pref_s);
+    }
+    let body_s = if body_ptr.is_null() {
+        ""
+    } else {
+        cstr_str(body_ptr)
+    };
+    if rc == SIFT_TIER_OK {
+        match parse_list_v2_xml(body_s, &b.prefix, pref_s) {
+            Ok(parsed) => {
+                if let Some(next_tok) = parsed.next_cursor {
+                    let bytes = next_tok.as_bytes();
+                    let dst = pg_alloc_cur(bytes.len() + 1, false)?;
+                    // SAFETY: `dst` holds `bytes.len() + 1` writable bytes.
+                    unsafe {
+                        sift_pg_base::guard::write_slice(dst, bytes.as_ref());
+                        dst.add(bytes.len()).write(0);
                     }
-                    for rel_k in &parsed.keys {
-                        if (pg.n as usize) == LISTING_CAP {
-                            // SAFETY: `tier_err` is null or writable.
-                            rc = unsafe {
-                                write_tier_err(
-                                    tier_err,
-                                    SIFT_TIER_E_IO,
-                                    &format!("the listing of {pref_s} exceeds its page size"),
-                                )
-                            };
-                            break;
-                        }
-                        let slot = &mut pg.keys[pg.n as usize];
-                        slot.fill(0);
-                        let kb = rel_k.as_bytes();
-                        let n = kb.len().min(KEY_SLOT_LEN - 1);
-                        for (d, &ch) in slot[..n].iter_mut().zip(&kb[..n]) {
-                            *d = ch as c_char;
-                        }
-                        pg.n += 1;
-                    }
+                    pg.cursor = dst.cast();
                 }
-                Err(e) => {
-                    // SAFETY: `tier_err` is null or writable.
-                    rc = unsafe { write_tier_err(tier_err, map_tier_status(e.status), &e.msg) };
+                for rel_k in &parsed.keys {
+                    if (pg.n as usize) == LISTING_CAP {
+                        // SAFETY: `tier_err` is null or writable.
+                        rc = unsafe {
+                            write_tier_err(
+                                tier_err,
+                                SIFT_TIER_E_IO,
+                                &format!("the listing of {pref_s} exceeds its page size"),
+                            )
+                        };
+                        break;
+                    }
+                    let slot = &mut pg.keys[pg.n as usize];
+                    slot.fill(0);
+                    let kb = rel_k.as_bytes();
+                    let n = kb.len().min(KEY_SLOT_LEN - 1);
+                    for (d, &ch) in slot[..n].iter_mut().zip(&kb[..n]) {
+                        *d = ch as c_char;
+                    }
+                    pg.n += 1;
                 }
             }
+            Err(e) => {
+                // SAFETY: `tier_err` is null or writable.
+                rc = unsafe { write_tier_err(tier_err, map_tier_status(e.status), &e.msg) };
+            }
         }
-        if !body_ptr.is_null() {
-            // SAFETY: `body_ptr` was `palloc`'d by curl grow callback.
-            unsafe { sift_host_free(body_ptr.cast()) };
-        }
-        // SAFETY: `rc_out` writable.
-        unsafe { rc_out.write(rc) };
-        Ok(())
-    })
+    }
+    if !body_ptr.is_null() {
+        // SAFETY: `body_ptr` was `palloc`'d by curl grow callback.
+        unsafe { sift_host_free(body_ptr.cast()) };
+    }
+    // SAFETY: `rc_out` writable.
+    unsafe { rc_out.write(rc) };
+    Ok(())
 }
 
 ///
@@ -247,65 +242,62 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_step(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `s3_ops.async_pop`.
-pub(crate) unsafe extern "C" fn sift_rs_s3_async_pop(
+/// Caller upholds the pointer contract of `s3_ops.async_pop`.
+pub(crate) unsafe fn sift_rs_s3_async_pop(
     be: *mut CTierBackend,
     owner: *mut c_void,
     done: *mut CTierAsyncDone,
     popped_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `be` points to a `CS3Be`.
-        let b = unsafe { &mut *be.cast::<CS3Be>() };
-        let mut creq: *mut CCurlReq = ptr::null_mut();
-        let mut ud: *mut c_void = ptr::null_mut();
-        let mut st_tier = SIFT_TIER_OK;
-        let mut terr = SiftTierErrC::default();
-        // SAFETY: non-throwing pop.
-        if !unsafe {
-            sift_curl_multi_pop(
-                b.curl,
-                owner,
-                (&raw mut creq).cast(),
-                &mut ud,
-                &mut st_tier,
-                &mut terr,
-            )
-        } {
-            // SAFETY: `popped_out` writable.
-            unsafe { popped_out.write(false) };
-            return Ok(());
-        }
-        // SAFETY: `ud` was created via `Box::into_raw` in `sift_r3_s3_async_submit`.
-        let req = unsafe { Box::from_raw(ud.cast::<S3AsyncReq>()) };
-        if st_tier == SIFT_TIER_OK {
-            st_tier = validate_range_response(&req.curl_req, &req.key, req.off, req.len, &mut terr);
-            let code = req.curl_req.status as u16;
-            if st_tier != SIFT_TIER_OK
-                && (retryable_http_status(code)
-                    || ((req.curl_req.status == 400 || req.curl_req.status == 403)
-                        && reload_credentials(b)))
-            {
-                terr = SiftTierErrC::default();
-                st_tier = s3_get_impl(b, &req.key, req.off, req.len, req.dst, &mut terr)?;
-            }
-        // SAFETY: non-throwing interrupt flag read.
-        } else if !unsafe { sift_host_interrupt_pending() } {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `be` points to a `CS3Be`.
+    let b = unsafe { &mut *be.cast::<CS3Be>() };
+    let mut creq: *mut CCurlReq = ptr::null_mut();
+    let mut ud: *mut c_void = ptr::null_mut();
+    let mut st_tier = SIFT_TIER_OK;
+    let mut terr = SiftTierErrC::default();
+    // SAFETY: non-throwing pop.
+    if !unsafe {
+        sift_curl_multi_pop(
+            b.curl,
+            owner,
+            (&raw mut creq).cast(),
+            &mut ud,
+            &mut st_tier,
+            &mut terr,
+        )
+    } {
+        // SAFETY: `popped_out` writable.
+        unsafe { popped_out.write(false) };
+        return Ok(());
+    }
+    // SAFETY: `ud` was created via `Box::into_raw` in `sift_r3_s3_async_submit`.
+    let req = unsafe { Box::from_raw(ud.cast::<S3AsyncReq>()) };
+    if st_tier == SIFT_TIER_OK {
+        st_tier = validate_range_response(&req.curl_req, &req.key, req.off, req.len, &mut terr);
+        let code = req.curl_req.status as u16;
+        if st_tier != SIFT_TIER_OK
+            && (retryable_http_status(code)
+                || ((req.curl_req.status == 400 || req.curl_req.status == 403)
+                    && reload_credentials(b)))
+        {
             terr = SiftTierErrC::default();
             st_tier = s3_get_impl(b, &req.key, req.off, req.len, req.dst, &mut terr)?;
         }
-        // SAFETY: `done` and `popped_out` writable.
-        unsafe {
-            done.write(CTierAsyncDone {
-                ud: req.user_ud,
-                status: st_tier,
-                err: terr,
-            });
-            popped_out.write(true);
-        }
-        Ok(())
-    })
+    // SAFETY: non-throwing interrupt flag read.
+    } else if !unsafe { sift_host_interrupt_pending() } {
+        terr = SiftTierErrC::default();
+        st_tier = s3_get_impl(b, &req.key, req.off, req.len, req.dst, &mut terr)?;
+    }
+    // SAFETY: `done` and `popped_out` writable.
+    unsafe {
+        done.write(CTierAsyncDone {
+            ud: req.user_ud,
+            status: st_tier,
+            err: terr,
+        });
+        popped_out.write(true);
+    }
+    Ok(())
 }
 
 /// Cancels an in-flight S3 async request.

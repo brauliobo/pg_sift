@@ -132,12 +132,8 @@ unsafe fn find_part(
 unsafe fn dv_stamp_try(rel: *mut c_void, blk: u32) -> Result<CChainStamp, SiftError> {
     // SAFETY: `CChainStamp` is POD.
     let mut stamp: CChainStamp = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_dv_stamp` returns `SiftStatus` without longjmping.
-    let st = unsafe { sift_r3_dv_stamp(rel, blk, &mut stamp, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_r3_dv_stamp(rel, blk, &mut stamp) }?;
     Ok(stamp)
 }
 
@@ -211,11 +207,7 @@ unsafe fn check_meta_room_or_release(
     to: &[CExtent],
 ) -> Result<bool, SiftError> {
     let mut ok = false;
-    let mut eb = SiftErrBuf::zeroed();
-    check_eb(
-        unsafe { sift_f2s3_tail_fsm_move_meta_below_try(rel, below, pages, &mut ok, &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_f2s3_tail_fsm_move_meta_below_try(rel, below, pages, &mut ok) }?;
     if !ok {
         unsafe { release_extents(rel, to)? };
     }
@@ -255,18 +247,14 @@ unsafe fn move_dv(
     let mut nfrom: c_int = 0;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_dv_extents` returns `SiftStatus` without longjmping.
-    let st = unsafe {
+    unsafe {
         sift_r3_dv_extents(
             rel,
             (planned as *const CSiftPartDesc).cast(),
             &mut from_ptr,
             &mut nfrom,
-            &mut eb,
         )
-    };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    }?;
     let nf = usize::try_from(nfrom).unwrap_or(0);
     // SAFETY: `from_ptr` holds `nf` extents.
     let from = unsafe { opt_slice(from_ptr, nf) }.to_vec();
@@ -473,18 +461,7 @@ unsafe fn move_pieces_locked(
         if planned.dv_blk != INVALID_BLOCK_NUMBER {
             let mut dvp = ptr::null_mut();
             let mut ndv: c_int = 0;
-            let st = unsafe {
-                sift_r3_dv_extents(
-                    rel,
-                    (&raw const planned).cast(),
-                    &mut dvp,
-                    &mut ndv,
-                    &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+            unsafe { sift_r3_dv_extents(rel, (&raw const planned).cast(), &mut dvp, &mut ndv) }?;
             let dv_blocks = tail_blocks_from(
                 // SAFETY: `dvp` holds `ndv` extents.
                 unsafe { opt_slice(dvp.cast(), usize::try_from(ndv).unwrap_or(0)) },

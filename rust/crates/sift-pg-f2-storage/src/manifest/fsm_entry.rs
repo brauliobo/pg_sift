@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -41,7 +42,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 pub unsafe extern "C" fn sift_fsm_quarantine_peek(rel: *mut c_void) -> CSiftFsmQuarantinePeek {
     let mut p = CSiftFsmQuarantinePeek::default();
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_quarantine_peek(rel, &mut p, eb)) };
+    unsafe { pg_result(rel, || sift_rs_fsm_quarantine_peek(rel, &mut p)) };
     p
 }
 
@@ -56,7 +57,7 @@ pub unsafe extern "C" fn sift_fsm_reclaim_blocker(
 ) -> *const c_char {
     let mut s = c"none".as_ptr();
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_reclaim_blocker(rel, p, &mut s, eb)) };
+    unsafe { pg_result(rel, || sift_rs_fsm_reclaim_blocker(rel, p, &mut s)) };
     s
 }
 
@@ -68,7 +69,7 @@ pub unsafe extern "C" fn sift_fsm_reclaim_blocker(
 pub unsafe extern "C" fn sift_fsm_tail_blocker(rel: *mut c_void) -> c_int {
     let mut b: c_int = 0;
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_fsm_tail_blocker(rel, &mut b, eb)) };
+    unsafe { pg_result(rel, || sift_rs_fsm_tail_blocker(rel, &mut b)) };
     b
 }
 
@@ -81,8 +82,8 @@ pub unsafe extern "C" fn sift_fsm_shrink_block(rel: *mut c_void, shrink_blocked:
     let mut b: c_int = 0;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_shrink_block(rel, shrink_blocked, &mut b, eb)
+        pg_result(rel, || {
+            sift_rs_fsm_shrink_block(rel, shrink_blocked, &mut b)
         })
     };
     b
@@ -153,8 +154,8 @@ pub unsafe fn sift_uncommitted_guard_transfer(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_uncommitted_guard_transfer(dst, src, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_uncommitted_guard_transfer(dst, src)
         })
     };
 }
@@ -167,8 +168,8 @@ pub unsafe fn sift_fsm_move_meta_below(rel: *mut c_void, cut: u32, pages: u32) -
     let mut ok = false;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_move_meta_below(rel, cut, pages, &mut ok, eb)
+        pg_result(rel, || {
+            sift_rs_fsm_move_meta_below(rel, cut, pages, &mut ok)
         })
     };
     ok
@@ -205,8 +206,8 @@ pub unsafe extern "C" fn sift_fsm_rehome_list_page(
     let rel = unsafe { (*c.cast::<CFsmCtx>()).rel };
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_rehome_list_page(c, cls, prev, blk, &mut out, eb)
+        pg_result(rel, || {
+            sift_rs_fsm_rehome_list_page(c, cls, prev, blk, &mut out)
         })
     };
     out
@@ -272,8 +273,8 @@ pub unsafe extern "C" fn sift_fsm_tail_pending_meta_blocks(rel: *mut c_void, end
     let mut b = 0u64;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_fsm_tail_pending_meta_blocks(rel, end, &mut b, eb)
+        pg_result(rel, || {
+            sift_rs_fsm_tail_pending_meta_blocks(rel, end, &mut b)
         })
     };
     b
@@ -382,14 +383,13 @@ pub(crate) unsafe fn sift_fsm_tail_blocks_and_slab(
     let mut out = 0u64;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_fsm_tail_blocks_and_slab(
                 rel.cast::<HostRel>(),
                 hw,
                 nblocks,
                 has_end_slab,
                 &mut out,
-                eb,
             )
         })
     };

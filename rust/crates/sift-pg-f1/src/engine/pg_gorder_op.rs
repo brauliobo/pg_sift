@@ -4,15 +4,15 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::ws::{SiftCHeadEntC, SiftF1ScanC, SiftSrcUnitC};
 
 use crate::col::pg_prim::CpgCall;
-use crate::common::check_host_st;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::engine::cube_abi::SiftF1UnitSinkC;
 use crate::engine::gorder::{GWalkRunSpec, GWalkWinnersOut};
@@ -106,32 +106,30 @@ unsafe extern "C" fn rows_emit_tramp(
     av: *const *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let f = &*arg.cast::<RowsFoldCtx>();
-                let mut rt = SiftF1APgReq::sub(0).i(1, 3).i(2, 4).p(0, f.fold.get());
-                f1a2_try(3, &mut rt)?;
-                let mut ru = SiftF1APgReq::sub(0)
+        pg_result(ptr::null_mut(), || {
+            let f = &*arg.cast::<RowsFoldCtx>();
+            let mut rt = SiftF1APgReq::sub(0).i(1, 3).i(2, 4).p(0, f.fold.get());
+            f1a2_try(3, &mut rt)?;
+            let mut ru = SiftF1APgReq::sub(0)
+                .i(1, 4)
+                .i(2, 3)
+                .p(0, f.rows)
+                .p(1, bs.cast_mut())
+                .p(2, kv.cast_mut().cast())
+                .p(3, rt.p[1])
+                .b(2, true);
+            f1a2_try(3, &mut ru)?;
+            if !f.totals.is_null() {
+                let mut rg = SiftF1APgReq::sub(0)
                     .i(1, 4)
                     .i(2, 3)
-                    .p(0, f.rows)
+                    .p(0, f.totals)
                     .p(1, bs.cast_mut())
                     .p(2, kv.cast_mut().cast())
-                    .p(3, rt.p[1])
-                    .b(2, true);
-                f1a2_try(3, &mut ru)?;
-                if !f.totals.is_null() {
-                    let mut rg = SiftF1APgReq::sub(0)
-                        .i(1, 4)
-                        .i(2, 3)
-                        .p(0, f.totals)
-                        .p(1, bs.cast_mut())
-                        .p(2, kv.cast_mut().cast())
-                        .p(3, av.cast_mut().cast());
-                    f1a2_try(3, &mut rg)?;
-                }
-                Ok(())
-            })
+                    .p(3, av.cast_mut().cast());
+                f1a2_try(3, &mut rg)?;
+            }
+            Ok(())
         });
     }
 }
@@ -150,23 +148,21 @@ unsafe extern "C" fn rows_open_tramp(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let o = &*arg.cast::<RowsOpenCtx>();
-                let mut sc = o.scan;
-                sc.texts = texts;
-                let mut ro = SiftF1APgReq::sub(0)
-                    .i(1, 1)
-                    .i(2, 4)
-                    .p(0, o.cx.cast())
-                    .p(1, o.snap)
-                    .p(2, in_p.cast_mut())
-                    .p(3, quals.cast_mut())
-                    .p(4, ptr::from_ref(&sc).cast_mut().cast());
-                f1a2_try(3, &mut ro)?;
-                out = ro.p[2];
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let o = &*arg.cast::<RowsOpenCtx>();
+            let mut sc = o.scan;
+            sc.texts = texts;
+            let mut ro = SiftF1APgReq::sub(0)
+                .i(1, 1)
+                .i(2, 4)
+                .p(0, o.cx.cast())
+                .p(1, o.snap)
+                .p(2, in_p.cast_mut())
+                .p(3, quals.cast_mut())
+                .p(4, ptr::from_ref(&sc).cast_mut().cast());
+            f1a2_try(3, &mut ro)?;
+            out = ro.p[2];
+            Ok(())
         });
     }
     out
@@ -189,41 +185,39 @@ unsafe extern "C" fn head_offer_tramp(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let h = &mut *arg.cast::<HeadSink>();
-                let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = core::mem::zeroed();
-                let mut r = SiftF1APgReq::sub(1)
-                    .i(1, 1)
-                    .i(2, 13)
-                    .p(0, rd.cast_mut())
-                    .p(1, src)
-                    .p(2, unit.cast_mut().cast())
-                    .i(3, h.leaf)
-                    .b(1, h.desc)
-                    .u(0, h.want)
-                    .p(3, ents.as_mut_ptr().cast());
-                f1a2_try(2, &mut r)?;
-                if !r.b[0] {
-                    out = false;
-                    return Ok(());
-                }
-                let isnull = false;
-                for i in 0..h.want as usize {
-                    let mut rp = SiftF1APgReq::sub(0)
-                        .i(1, 4)
-                        .i(2, 3)
-                        .p(0, h.rows)
-                        .p(1, ptr::addr_of!(ents[i].key).cast_mut().cast())
-                        .p(2, ptr::from_ref(&isnull).cast_mut().cast())
-                        .u64v(0, ents[i].addr)
-                        .b(1, true);
-                    f1a2_try(3, &mut rp)?;
-                }
-                (*h.stats).run_heads += 1;
-                out = true;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let h = &mut *arg.cast::<HeadSink>();
+            let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = core::mem::zeroed();
+            let mut r = SiftF1APgReq::sub(1)
+                .i(1, 1)
+                .i(2, 13)
+                .p(0, rd.cast_mut())
+                .p(1, src)
+                .p(2, unit.cast_mut().cast())
+                .i(3, h.leaf)
+                .b(1, h.desc)
+                .u(0, h.want)
+                .p(3, ents.as_mut_ptr().cast());
+            f1a2_try(2, &mut r)?;
+            if !r.b[0] {
+                out = false;
+                return Ok(());
+            }
+            let isnull = false;
+            for i in 0..h.want as usize {
+                let mut rp = SiftF1APgReq::sub(0)
+                    .i(1, 4)
+                    .i(2, 3)
+                    .p(0, h.rows)
+                    .p(1, ptr::addr_of!(ents[i].key).cast_mut().cast())
+                    .p(2, ptr::from_ref(&isnull).cast_mut().cast())
+                    .u64v(0, ents[i].addr)
+                    .b(1, true);
+                f1a2_try(3, &mut rp)?;
+            }
+            (*h.stats).run_heads += 1;
+            out = true;
+            Ok(())
         });
     }
     out
@@ -557,15 +551,8 @@ pub(super) unsafe fn gord_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> 
 
             let mut scan: SiftF1ScanC = unsafe { MaybeUninit::zeroed().assume_init() };
             if !is_table {
-                let mut eb2 = SiftErrBuf::zeroed();
-                check_host_st(
-                    unsafe { sift_rs_f1_key_scan(index, keys, nkeys, c.p[1], &mut scan, &mut eb2) },
-                    &eb2,
-                )?;
-                check_host_st(
-                    unsafe { sift_rs_f1_star_prunes(index, star, &mut scan, &mut eb2) },
-                    &eb2,
-                )?;
+                unsafe { sift_rs_f1_key_scan(index, keys, nkeys, c.p[1], &mut scan) }?;
+                unsafe { sift_rs_f1_star_prunes(index, star, &mut scan) }?;
             }
             let q_list = if is_table {
                 unsafe { (*quals).clauses }

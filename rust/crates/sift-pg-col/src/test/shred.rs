@@ -369,7 +369,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
         let res = (|| -> Result<(), SiftError> {
             let cur = unsafe { sift_cpg_mcxt_current() };
             let mut rc: *mut CSiftShredRecheck = ptr::null_mut();
-            host_try(|eb| unsafe { sift_rs_shred_recheck_create(cur, spec, &mut rc, eb) })?;
+            unsafe { sift_rs_shred_recheck_create(cur, spec, &mut rc) }?;
             let ncols = unsafe { (*spec).ncols as usize };
             // SAFETY: sets mode byte for every column.
             unsafe { ptr::write_bytes((*rc).col, mode_byte, ncols) };

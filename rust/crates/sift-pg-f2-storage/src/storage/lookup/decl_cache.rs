@@ -6,7 +6,6 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_part::lookup_cache::{
     DirtyViewCache, EntitySetAssocCache, LookupCacheKey, LookupLruCache, StrPoolIndex,
 };
@@ -15,7 +14,6 @@ use sift_f2_part::lookup_decl::{
     match_schema_leaf, parse_lookup_decl,
 };
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::f2::storage::common::pg_alloc_cur;
@@ -89,7 +87,7 @@ fn pg_strdup_pair(p: &[Option<String>; 2]) -> Result<[*mut c_char; 2], sift_host
 /// `rc_out`: 0 = ok, 1 = unclosed quote, 2 = syntax error (`expected_out` set).
 ///
 /// # Safety
-/// `input`, `out`, `where_tail_out`, `expected_out`, `rc_out`, and `err` must be valid.
+/// `input`, `out`, `where_tail_out`, `expected_out`, `rc_out` must be valid.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_lookup_decl_parse(
     input: *const c_char,
@@ -98,78 +96,72 @@ pub unsafe fn sift_rs_lookup_decl_parse(
     where_tail_out: *mut *mut c_char,
     expected_out: *mut *const c_char,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `input` is a valid C string; `unnest` is optional.
-        let inp = unsafe { CStr::from_ptr(input) }.to_str().unwrap_or("");
-        let unn = if unnest.is_null() {
-            None
-        } else {
-            // SAFETY: `unnest` is a valid C string.
-            Some(unsafe { CStr::from_ptr(unnest) }.to_str().unwrap_or(""))
-        };
-        match parse_lookup_decl(inp, unn) {
-            Ok(d) => {
-                let cdecl = CListLookupDecl {
-                    list_path: pg_strdup(&d.list_path)?,
-                    fk: pg_strdup(&d.fk)?,
-                    schema: pg_strdup_pair(&d.schema)?,
-                    relation: [pg_strdup(&d.relation[0])?, pg_strdup(&d.relation[1])?],
-                    entity_pk: pg_strdup(&d.entity_pk)?,
-                    entity_attr: pg_strdup(&d.entity_attr)?,
-                    lk_attr: pg_strdup(&d.lk_attr)?,
-                    key: pg_strdup_pair(&d.key)?,
-                    raw: pg_strdup_pair(&d.raw)?,
-                    out: pg_strdup_pair(&d.out)?,
-                    where_sql: ptr::null_mut(),
-                    bypass: pg_strdup_opt(d.bypass.as_deref())?,
-                };
-                let wt = pg_strdup_opt(d.where_tail.as_deref())?;
-                // SAFETY: out pointers are writable.
-                unsafe {
-                    out.write(cdecl);
-                    where_tail_out.write(wt);
-                    expected_out.write(ptr::null());
-                    rc_out.write(0);
-                }
-            }
-            Err(LookupDeclErr::UnclosedQuote) => {
-                // SAFETY: out pointers are writable.
-                unsafe {
-                    expected_out.write(c"unterminated quoted identifier".as_ptr());
-                    rc_out.write(1);
-                }
-            }
-            Err(LookupDeclErr::Expected(tok)) => {
-                let p = pg_strdup(tok)?;
-                // SAFETY: out pointers are writable.
-                unsafe {
-                    expected_out.write(p);
-                    rc_out.write(2);
-                }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `input` is a valid C string; `unnest` is optional.
+    let inp = unsafe { CStr::from_ptr(input) }.to_str().unwrap_or("");
+    let unn = if unnest.is_null() {
+        None
+    } else {
+        // SAFETY: `unnest` is a valid C string.
+        Some(unsafe { CStr::from_ptr(unnest) }.to_str().unwrap_or(""))
+    };
+    match parse_lookup_decl(inp, unn) {
+        Ok(d) => {
+            let cdecl = CListLookupDecl {
+                list_path: pg_strdup(&d.list_path)?,
+                fk: pg_strdup(&d.fk)?,
+                schema: pg_strdup_pair(&d.schema)?,
+                relation: [pg_strdup(&d.relation[0])?, pg_strdup(&d.relation[1])?],
+                entity_pk: pg_strdup(&d.entity_pk)?,
+                entity_attr: pg_strdup(&d.entity_attr)?,
+                lk_attr: pg_strdup(&d.lk_attr)?,
+                key: pg_strdup_pair(&d.key)?,
+                raw: pg_strdup_pair(&d.raw)?,
+                out: pg_strdup_pair(&d.out)?,
+                where_sql: ptr::null_mut(),
+                bypass: pg_strdup_opt(d.bypass.as_deref())?,
+            };
+            let wt = pg_strdup_opt(d.where_tail.as_deref())?;
+            // SAFETY: out pointers are writable.
+            unsafe {
+                out.write(cdecl);
+                where_tail_out.write(wt);
+                expected_out.write(ptr::null());
+                rc_out.write(0);
             }
         }
-        Ok(())
-    })
+        Err(LookupDeclErr::UnclosedQuote) => {
+            // SAFETY: out pointers are writable.
+            unsafe {
+                expected_out.write(c"unterminated quoted identifier".as_ptr());
+                rc_out.write(1);
+            }
+        }
+        Err(LookupDeclErr::Expected(tok)) => {
+            let p = pg_strdup(tok)?;
+            // SAFETY: out pointers are writable.
+            unsafe {
+                expected_out.write(p);
+                rc_out.write(2);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Checks `bypass_suffix(s)` (`decl.c`).
 ///
 /// # Safety
-/// `s`, `ok_out`, and `err` must be valid.
+/// `s`, `ok_out` must be valid.
 pub unsafe fn sift_rs_lookup_is_bypass_suffix(
     s: *const c_char,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` is null or a valid C string.
-        let text = unsafe { crate::f2::storage::common::opt_cstr_str(s) };
-        // SAFETY: `ok_out` is writable.
-        unsafe { ok_out.write(is_bypass_suffix(text)) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `s` is null or a valid C string.
+    let text = unsafe { crate::f2::storage::common::opt_cstr_str(s) };
+    // SAFETY: `ok_out` is writable.
+    unsafe { ok_out.write(is_bypass_suffix(text)) };
+    Ok(())
 }
 
 /// Matches a schema leaf name (`leaf()` in `decl.c`).
@@ -182,37 +174,34 @@ pub unsafe fn sift_rs_lookup_match_leaf(
     name: *const c_char,
     parent: c_int,
     idx_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `cols` holds `ncols` readable entries and `name` is a valid C string.
-        let (cslice, name_s) = unsafe {
-            (
-                opt_slice(cols, ncols.max(0) as usize),
-                CStr::from_ptr(name).to_str().unwrap_or(""),
-            )
-        };
-        let metas: Vec<SchemaLeafMeta<'_>> = cslice
-            .iter()
-            .map(|c| {
-                // SAFETY: `c.att_name` and `c.path` are valid NUL-terminated C strings.
-                let att = unsafe { CStr::from_ptr(c.att_name) }.to_str().unwrap_or("");
-                // SAFETY: `c.path` is null or a valid NUL-terminated C string.
-                let path = unsafe { crate::f2::storage::common::opt_cstr_str(c.path) };
-                SchemaLeafMeta {
-                    parent: c.parent,
-                    lane: c.lane,
-                    derived: c.derived,
-                    att_name: att,
-                    path,
-                }
-            })
-            .collect();
-        let idx = match_schema_leaf(&metas, name_s, parent).map_or(-1, |i| i as c_int);
-        // SAFETY: `idx_out` is writable.
-        unsafe { idx_out.write(idx) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `cols` holds `ncols` readable entries and `name` is a valid C string.
+    let (cslice, name_s) = unsafe {
+        (
+            opt_slice(cols, ncols.max(0) as usize),
+            CStr::from_ptr(name).to_str().unwrap_or(""),
+        )
+    };
+    let metas: Vec<SchemaLeafMeta<'_>> = cslice
+        .iter()
+        .map(|c| {
+            // SAFETY: `c.att_name` and `c.path` are valid NUL-terminated C strings.
+            let att = unsafe { CStr::from_ptr(c.att_name) }.to_str().unwrap_or("");
+            // SAFETY: `c.path` is null or a valid NUL-terminated C string.
+            let path = unsafe { crate::f2::storage::common::opt_cstr_str(c.path) };
+            SchemaLeafMeta {
+                parent: c.parent,
+                lane: c.lane,
+                derived: c.derived,
+                att_name: att,
+                path,
+            }
+        })
+        .collect();
+    let idx = match_schema_leaf(&metas, name_s, parent).map_or(-1, |i| i as c_int);
+    // SAFETY: `idx_out` is writable.
+    unsafe { idx_out.write(idx) };
+    Ok(())
 }
 
 /* ---- Base zone pruning (`f2_lookup_pg.c`) ---- */
@@ -227,21 +216,18 @@ pub unsafe fn sift_rs_deps_base_zones_pruned(
     dirty_ids: *const i64,
     ndirty: u32,
     pruned_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `zones` and `dirty_ids` are valid slices.
-        let (zs, ids) = unsafe {
-            (
-                opt_slice(zones, ng as usize),
-                opt_slice(dirty_ids, ndirty as usize),
-            )
-        };
-        let tuples: Vec<(u32, i64, i64)> = zs.iter().map(|z| (z.flags, z.min, z.max)).collect();
-        // SAFETY: `pruned_out` is writable.
-        unsafe { pruned_out.write(base_part_zones_pruned(&tuples, ids)) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `zones` and `dirty_ids` are valid slices.
+    let (zs, ids) = unsafe {
+        (
+            opt_slice(zones, ng as usize),
+            opt_slice(dirty_ids, ndirty as usize),
+        )
+    };
+    let tuples: Vec<(u32, i64, i64)> = zs.iter().map(|z| (z.flags, z.min, z.max)).collect();
+    // SAFETY: `pruned_out` is writable.
+    unsafe { pruned_out.write(base_part_zones_pruned(&tuples, ids)) };
+    Ok(())
 }
 
 /* ---- Lookup caches (`cache.c`, `probe.c`) ---- */
@@ -257,19 +243,17 @@ struct LookupCacheHost {
 /// Allocates a `LookupCacheHost`.
 ///
 /// # Safety
-/// `out` and `err` must be valid.
-pub unsafe fn sift_rs_lookup_cache_new(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let h = Box::new(LookupCacheHost {
-            entity: EntitySetAssocCache::new(),
-            str_pool: StrPoolIndex::new(),
-            lookup: LookupLruCache::new(),
-            dirty: DirtyViewCache::new(),
-        });
-        // SAFETY: `out` is writable.
-        unsafe { out.write(Box::into_raw(h).cast::<c_void>()) };
-        Ok(())
-    })
+/// `out` must be valid.
+pub unsafe fn sift_rs_lookup_cache_new(out: *mut *mut c_void) -> Result<(), sift_host::SiftError> {
+    let h = Box::new(LookupCacheHost {
+        entity: EntitySetAssocCache::new(),
+        str_pool: StrPoolIndex::new(),
+        lookup: LookupLruCache::new(),
+        dirty: DirtyViewCache::new(),
+    });
+    // SAFETY: `out` is writable.
+    unsafe { out.write(Box::into_raw(h).cast::<c_void>()) };
+    Ok(())
 }
 
 /// Probes `DirtyViewCache` for `key32` and reports whether reset is needed (`sift_derived_list_dirty_view`).
@@ -282,27 +266,24 @@ pub unsafe fn sift_rs_dirty_view_probe(
     budget: usize,
     entry_out: *mut *mut c_void,
     reset_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` and `key32` (32 bytes) are valid.
-        let (host, ksl) = unsafe { (&mut *h.cast::<LookupCacheHost>(), opt_slice(key32, 32)) };
-        let mut key = [0u8; 32];
-        key.copy_from_slice(ksl);
-        let found = host.dirty.find(&key);
-        let reset = if found == 0 && host.dirty.needs_reset(budget) {
-            host.dirty.clear();
-            true
-        } else {
-            false
-        };
-        // SAFETY: out pointers are writable.
-        unsafe {
-            entry_out.write(found as *mut c_void);
-            reset_out.write(reset);
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` and `key32` (32 bytes) are valid.
+    let (host, ksl) = unsafe { (&mut *h.cast::<LookupCacheHost>(), opt_slice(key32, 32)) };
+    let mut key = [0u8; 32];
+    key.copy_from_slice(ksl);
+    let found = host.dirty.find(&key);
+    let reset = if found == 0 && host.dirty.needs_reset(budget) {
+        host.dirty.clear();
+        true
+    } else {
+        false
+    };
+    // SAFETY: out pointers are writable.
+    unsafe {
+        entry_out.write(found as *mut c_void);
+        reset_out.write(reset);
+    }
+    Ok(())
 }
 
 /// Inserts `(key32, entry, entry_bytes)` into `DirtyViewCache`.
@@ -314,16 +295,13 @@ pub unsafe fn sift_rs_dirty_view_insert(
     key32: *const u8,
     entry: *mut c_void,
     entry_bytes: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` and `key32` (32 bytes) are valid.
-        let (host, ksl) = unsafe { (&mut *h.cast::<LookupCacheHost>(), opt_slice(key32, 32)) };
-        let mut key = [0u8; 32];
-        key.copy_from_slice(ksl);
-        host.dirty.insert(key, entry as usize, entry_bytes);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` and `key32` (32 bytes) are valid.
+    let (host, ksl) = unsafe { (&mut *h.cast::<LookupCacheHost>(), opt_slice(key32, 32)) };
+    let mut key = [0u8; 32];
+    key.copy_from_slice(ksl);
+    host.dirty.insert(key, entry as usize, entry_bytes);
+    Ok(())
 }
 
 /// Frees a `LookupCacheHost`.
@@ -346,21 +324,18 @@ pub unsafe fn sift_rs_str_pool_find(
     bytes: *const c_char,
     len: u32,
     atom_out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` and `bytes` are valid.
-        let (host, sl) = unsafe {
-            (
-                &*h.cast::<LookupCacheHost>(),
-                opt_slice(bytes.cast::<u8>(), len as usize),
-            )
-        };
-        let p = host.str_pool.find(sl) as *const c_void;
-        // SAFETY: `atom_out` is writable.
-        unsafe { atom_out.write(p) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` and `bytes` are valid.
+    let (host, sl) = unsafe {
+        (
+            &*h.cast::<LookupCacheHost>(),
+            opt_slice(bytes.cast::<u8>(), len as usize),
+        )
+    };
+    let p = host.str_pool.find(sl) as *const c_void;
+    // SAFETY: `atom_out` is writable.
+    unsafe { atom_out.write(p) };
+    Ok(())
 }
 
 /// Inserts `(bytes[..len], atom)` into `StrPoolIndex`.
@@ -372,19 +347,16 @@ pub unsafe fn sift_rs_str_pool_insert(
     bytes: *const c_char,
     len: u32,
     atom: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` and `bytes` are valid.
-        let (host, sl) = unsafe {
-            (
-                &mut *h.cast::<LookupCacheHost>(),
-                opt_slice(bytes.cast::<u8>(), len as usize),
-            )
-        };
-        host.str_pool.insert(sl, atom as usize);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` and `bytes` are valid.
+    let (host, sl) = unsafe {
+        (
+            &mut *h.cast::<LookupCacheHost>(),
+            opt_slice(bytes.cast::<u8>(), len as usize),
+        )
+    };
+    host.str_pool.insert(sl, atom as usize);
+    Ok(())
 }
 
 /// Finds `key` in the 4-way set-associative entity cache.
@@ -395,16 +367,13 @@ pub unsafe fn sift_rs_entity_cache_find(
     h: *const c_void,
     key: i64,
     attr_out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` is a valid `LookupCacheHost`.
-        let host = unsafe { &*h.cast::<LookupCacheHost>() };
-        let p = host.entity.find(key) as *const c_void;
-        // SAFETY: `attr_out` is writable.
-        unsafe { attr_out.write(p) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` is a valid `LookupCacheHost`.
+    let host = unsafe { &*h.cast::<LookupCacheHost>() };
+    let p = host.entity.find(key) as *const c_void;
+    // SAFETY: `attr_out` is writable.
+    unsafe { attr_out.write(p) };
+    Ok(())
 }
 
 /// Puts `(key, attr)` into the 4-way entity cache (`allow_grow` controls validation budget).
@@ -416,14 +385,11 @@ pub unsafe fn sift_rs_entity_cache_put(
     key: i64,
     attr: *const c_void,
     allow_grow: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` is a valid `LookupCacheHost`.
-        let host = unsafe { &mut *h.cast::<LookupCacheHost>() };
-        host.entity.put(key, attr as usize, |_| allow_grow);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` is a valid `LookupCacheHost`.
+    let host = unsafe { &mut *h.cast::<LookupCacheHost>() };
+    host.entity.put(key, attr as usize, |_| allow_grow);
+    Ok(())
 }
 
 /// Erases `key` from the 4-way entity cache.
@@ -433,14 +399,11 @@ pub unsafe fn sift_rs_entity_cache_put(
 pub unsafe fn sift_rs_entity_cache_erase(
     h: *mut c_void,
     key: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` is a valid `LookupCacheHost`.
-        let host = unsafe { &mut *h.cast::<LookupCacheHost>() };
-        host.entity.erase(key);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` is a valid `LookupCacheHost`.
+    let host = unsafe { &mut *h.cast::<LookupCacheHost>() };
+    host.entity.erase(key);
+    Ok(())
 }
 
 /// Filters `fks[0..nfks)` to uncached distinct sorted keys (`sift_derived_cache_prefetch_fks`).
@@ -454,23 +417,20 @@ pub unsafe fn sift_rs_entity_filter_missing_fks(
     has_last: bool,
     last_fk: i64,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` and `fks` are valid.
-        let (host, sl) = unsafe {
-            (
-                &*h.cast::<LookupCacheHost>(),
-                opt_slice_mut(fks, nfks.max(0) as usize),
-            )
-        };
-        let n = host
-            .entity
-            .filter_missing_fks(sl, has_last.then_some(last_fk));
-        // SAFETY: `out_n` is writable.
-        unsafe { out_n.write(n as c_int) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` and `fks` are valid.
+    let (host, sl) = unsafe {
+        (
+            &*h.cast::<LookupCacheHost>(),
+            opt_slice_mut(fks, nfks.max(0) as usize),
+        )
+    };
+    let n = host
+        .entity
+        .filter_missing_fks(sl, has_last.then_some(last_fk));
+    // SAFETY: `out_n` is writable.
+    unsafe { out_n.write(n as c_int) };
+    Ok(())
 }
 
 unsafe fn build_lookup_key(
@@ -507,21 +467,18 @@ pub unsafe fn sift_rs_lookup_lru_find(
     l2: u32,
     touch_lru: bool,
     entry_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` and key pointers are valid.
-        let (host, key) = unsafe {
-            (
-                &mut *h.cast::<LookupCacheHost>(),
-                build_lookup_key(p0, l0, p1, l1, p2, l2),
-            )
-        };
-        let ptr = host.lookup.find(&key, touch_lru) as *mut c_void;
-        // SAFETY: `entry_out` is writable.
-        unsafe { entry_out.write(ptr) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` and key pointers are valid.
+    let (host, key) = unsafe {
+        (
+            &mut *h.cast::<LookupCacheHost>(),
+            build_lookup_key(p0, l0, p1, l1, p2, l2),
+        )
+    };
+    let ptr = host.lookup.find(&key, touch_lru) as *mut c_void;
+    // SAFETY: `entry_out` is writable.
+    unsafe { entry_out.write(ptr) };
+    Ok(())
 }
 
 /// Inserts `(key, entry, charge)` into `LookupLruCache`.
@@ -540,19 +497,16 @@ pub unsafe fn sift_rs_lookup_lru_insert(
     entry: *mut c_void,
     charge: usize,
     track_lru: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` and key pointers are valid.
-        let (host, key) = unsafe {
-            (
-                &mut *h.cast::<LookupCacheHost>(),
-                build_lookup_key(p0, l0, p1, l1, p2, l2),
-            )
-        };
-        host.lookup.insert(key, entry as usize, charge, track_lru);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` and key pointers are valid.
+    let (host, key) = unsafe {
+        (
+            &mut *h.cast::<LookupCacheHost>(),
+            build_lookup_key(p0, l0, p1, l1, p2, l2),
+        )
+    };
+    host.lookup.insert(key, entry as usize, charge, track_lru);
+    Ok(())
 }
 
 /// Evicts the LRU entry from `LookupLruCache` and returns its handle (`lookup_evict`).
@@ -562,19 +516,16 @@ pub unsafe fn sift_rs_lookup_lru_insert(
 pub unsafe fn sift_rs_lookup_lru_evict(
     h: *mut c_void,
     victim_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` is valid.
-        let host = unsafe { &mut *h.cast::<LookupCacheHost>() };
-        let v = host
-            .lookup
-            .evict_lru()
-            .map_or(ptr::null_mut(), |p| p as *mut c_void);
-        // SAFETY: `victim_out` is writable.
-        unsafe { victim_out.write(v) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` is valid.
+    let host = unsafe { &mut *h.cast::<LookupCacheHost>() };
+    let v = host
+        .lookup
+        .evict_lru()
+        .map_or(ptr::null_mut(), |p| p as *mut c_void);
+    // SAFETY: `victim_out` is writable.
+    unsafe { victim_out.write(v) };
+    Ok(())
 }
 
 /// Queries `(members, total_bytes)` of `LookupLruCache`.
@@ -585,22 +536,19 @@ pub unsafe fn sift_rs_lookup_lru_stats(
     h: *const c_void,
     members_out: *mut usize,
     bytes_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `h` is valid.
-        let host = unsafe { &*h.cast::<LookupCacheHost>() };
-        // SAFETY: non-null out pointers are writable.
-        unsafe {
-            if !members_out.is_null() {
-                members_out.write(host.lookup.len());
-            }
-            if !bytes_out.is_null() {
-                bytes_out.write(host.lookup.total_bytes);
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `h` is valid.
+    let host = unsafe { &*h.cast::<LookupCacheHost>() };
+    // SAFETY: non-null out pointers are writable.
+    unsafe {
+        if !members_out.is_null() {
+            members_out.write(host.lookup.len());
         }
-        Ok(())
-    })
+        if !bytes_out.is_null() {
+            bytes_out.write(host.lookup.total_bytes);
+        }
+    }
+    Ok(())
 }
 
 /// Returns static C string for `lookup_stage` (`f2_lookup_pg.c`).

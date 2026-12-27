@@ -4,7 +4,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 
 use crate::bm25::SiftSegEntry;
 use crate::build::{ColRangesC, sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
@@ -209,41 +209,35 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
 /// Sorts segments by `(sb_lo, seg_gen)` and publishes them to the directory.
 ///
 /// # Safety
-/// `index`, `segs`, `eb` must be valid per the C-ABI contract.
+/// `index`, `segs` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_colb_publish(
     index: *mut c_void,
     segs: *mut SiftSegEntry,
     nsegs: c_int,
     stamped: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        if nsegs <= 0 || segs.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `segs` has `nsegs` valid `SiftSegEntry` elements.
-        let slice = unsafe { core::slice::from_raw_parts_mut(segs, nsegs as usize) };
-        slice.sort_unstable_by(|a, b| {
-            a.sb_lo
-                .cmp(&b.sb_lo)
-                .then_with(|| a.seg_gen.cmp(&b.seg_gen))
-        });
-        // SAFETY: sets `SIFT_SEG_ROOTS_NOW`, optional xstamp, and updates directory.
-        unsafe { sift_r3_bld_publish_dir(index, segs, nsegs, stamped) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    if nsegs <= 0 || segs.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `segs` has `nsegs` valid `SiftSegEntry` elements.
+    let slice = unsafe { core::slice::from_raw_parts_mut(segs, nsegs as usize) };
+    slice.sort_unstable_by(|a, b| {
+        a.sb_lo
+            .cmp(&b.sb_lo)
+            .then_with(|| a.seg_gen.cmp(&b.seg_gen))
+    });
+    // SAFETY: sets `SIFT_SEG_ROOTS_NOW`, optional xstamp, and updates directory.
+    unsafe { sift_r3_bld_publish_dir(index, segs, nsegs, stamped) }
 }
 
 /// # Safety
-/// `index`, `eb` must be valid per the C-ABI contract.
+/// `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_colb_init_meta(
     index: *mut c_void,
     is_empty: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: initializes metapage on `index`.
-        unsafe { sift_r3_bld_init_meta(index, is_empty) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: initializes metapage on `index`.
+    unsafe { sift_r3_bld_init_meta(index, is_empty) }
 }
 
 /// Pure helper: formats `2291000` as `"2,291,000"` into caller buffer.

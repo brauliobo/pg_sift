@@ -325,7 +325,7 @@ pub(crate) unsafe fn slab_pick_inner(
     let mut new_hint = 0u32;
     unsafe { *page = root };
     let prefer_partial = !unsafe { sift_fsm_meta_move_active(rel) };
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_fsm_slab_pick(
             root.cast_const(),
             prefer_partial,
@@ -336,9 +336,8 @@ pub(crate) unsafe fn slab_pick_inner(
             &mut owner,
             &mut idx,
             &mut new_hint,
-            eb,
         )
-    })?;
+    }?;
     if !found {
         return Ok(ptr::null_mut());
     }

@@ -7,6 +7,7 @@ pub use self::tail::{
 };
 
 use super::*;
+use sift_pg_base::pg::frame::pg_result_out;
 
 // ---- Direct non-throwing C exports ----
 
@@ -196,11 +197,7 @@ pub unsafe fn sift_r3_part_write_version(
 /// Caller upholds C-ABI invariants for `sift_part_write_cost`.
 pub unsafe extern "C" fn sift_part_write_cost(p_0: *mut c_void, p_1: u64, p_2: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_r3_part_write_cost(p_0, p_1, p_2, out, eb)
-        })
-    }
+    unsafe { pg_result_out(p_0, 0, |out| sift_r3_part_write_cost(p_0, p_1, p_2, out)) }
 }
 
 pub unsafe fn sift_r3_part_write_cost(
@@ -208,17 +205,14 @@ pub unsafe fn sift_r3_part_write_cost(
     pages: u64,
     ninline: u32,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_pf_part_write_cost_try(rel, pages, ninline, out, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_pf_part_write_cost_try(rel, pages, ninline, out, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -228,17 +222,14 @@ pub unsafe fn sift_r3_part_admission_accept(
     adm: *const CPartAdmission,
     bytes: u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let rc = unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out, &mut eb) };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety

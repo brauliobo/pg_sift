@@ -3,6 +3,7 @@
 use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -11,7 +12,7 @@ use crate::abi::bm::{
     BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS,
     SIFT_SEG_IMMUTABLE, SiftSegHeaderDataC,
 };
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::bm25::SiftSegEntry;
 use crate::common::corrupt_err;
 use crate::core::SiftCUnitViewC;
@@ -123,10 +124,8 @@ fn add_segment(
     let mut sets_u: u64 = 0;
     let mut runs_u: u64 = 0;
     let mut hlls_u: u64 = 0;
-    crate::guard::host_try(|eb_s| {
-        // SAFETY: `seg` is valid for all segment accounting helpers.
-        unsafe { sift_rs_cseg_preagg_bytes(seg, &mut preagg_u, eb_s) }
-    })?;
+    // SAFETY: `seg` is valid for all segment accounting helpers.
+    unsafe { sift_rs_cseg_preagg_bytes(seg, &mut preagg_u) }?;
     // SAFETY: `seg` is valid.
     unsafe { sift_rs_cseg_point_bytes(seg, &mut point_u) }?;
     // SAFETY: `seg` is valid.
@@ -346,9 +345,7 @@ unsafe fn run_sections_sql(fcinfo: *mut c_void, has_gen_arg: bool) -> Result<(),
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut c_void) -> u64 {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { run_sections_sql(fcinfo, false) })
-        });
+        pg_result(ptr::null_mut(), || run_sections_sql(fcinfo, false));
     }
     0
 }
@@ -361,9 +358,7 @@ pub unsafe extern "C" fn sift_col_f1_sections(fcinfo: *mut c_void) -> u64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_test_col_sections(fcinfo: *mut c_void) -> u64 {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { run_sections_sql(fcinfo, true) })
-        });
+        pg_result(ptr::null_mut(), || run_sections_sql(fcinfo, true));
     }
     0
 }

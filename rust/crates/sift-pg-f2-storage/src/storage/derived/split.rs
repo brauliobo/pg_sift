@@ -22,7 +22,6 @@ use crate::f2::storage::common::{
     compact_lineage_read_for_ledger as sift_compact_lineage_read_for_ledger,
     dv_read as sift_dv_read, part_open_desc,
 };
-use crate::ffi_guard;
 use crate::host::sift_format_write_ceiling;
 
 use crate::f2::storage::common::pg_alloc_cur;
@@ -684,7 +683,7 @@ fn split_lineage_part(
 /* ---- SIFT_RS_CALL Entrypoints ---- */
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_derived_split_dirty_part`.
+/// Caller upholds the pointer contract of `sift_derived_split_dirty_part`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_derived_split_dirty_part(
     base_rel: *mut c_void,
@@ -693,204 +692,182 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
     previous: *const c_void,
     att_bloom: u64,
     out: *mut CPreaggSplitOut,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pp` and `out` are valid.
-        let (desc, part_id, dirty_bits, out_ref) = unsafe {
-            let p = pp.cast::<u8>();
+) -> Result<(), SiftError> {
+    // SAFETY: `pp` and `out` are valid.
+    let (desc, part_id, dirty_bits, out_ref) = unsafe {
+        let p = pp.cast::<u8>();
+        (
+            *p.cast::<SiftPartDesc>(),
+            p.add(OFF_SPART_PART_ID).cast::<u32>().read(),
+            p.add(OFF_PP_DIRTY_BITS).cast::<*const u64>().read(),
+            &mut *out,
+        )
+    };
+    let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
+    let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
+    let mut it = [0u8; SIZEOF_RITER];
+    crate::guard::host_try(|eb| {
+        // SAFETY: wraps `sift_derived_range_iter_init` in `SIFT_HOST_TRY`.
+        unsafe { sift_r3_derived_range_iter_init_try(it.as_mut_ptr(), previous, desc.part_gen, eb) }
+    })?;
+    let mut has_next = false;
+    if !previous.is_null() && !dirty_bits.is_null() {
+        crate::guard::host_try(|eb| {
+            // SAFETY: wraps `sift_derived_range_iter_next` in `SIFT_HOST_TRY`.
+            unsafe { sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next, eb) }
+        })?;
+    }
+    if !has_next {
+        if split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out_ref)? {
+            return Ok(());
+        }
+        push_dirty(
+            out_ref,
+            CPreaggDirtyRange {
+                part_idx,
+                first: 0,
+                end: desc.ngranules,
+                prior_idx: -1,
+            },
+        )?;
+        return Ok(());
+    }
+    let mut dir: *const CGranuleDesc = ptr::null();
+    let mut covered = 0u32;
+    loop {
+        // SAFETY: reads `it.range` and `it.record`.
+        let (pr, rec_ptr, rflags, r_dv_gen) = unsafe {
+            let ip = it.as_ptr();
+            let rp = ip.add(OFF_RITER_RECORD);
             (
-                *p.cast::<SiftPartDesc>(),
-                p.add(OFF_SPART_PART_ID).cast::<u32>().read(),
-                p.add(OFF_PP_DIRTY_BITS).cast::<*const u64>().read(),
-                &mut *out,
+                ip.add(OFF_RITER_RANGE)
+                    .cast::<CDerivedPayloadRange>()
+                    .read(),
+                rp,
+                rp.add(OFF_REC_FLAGS).cast::<u32>().read(),
+                rp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read(),
             )
         };
-        let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
-        let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
-        let mut it = [0u8; SIZEOF_RITER];
-        crate::guard::host_try(|eb| {
-            // SAFETY: wraps `sift_derived_range_iter_init` in `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_derived_range_iter_init_try(it.as_mut_ptr(), previous, desc.part_gen, eb)
-            }
-        })?;
-        let mut has_next = false;
-        if !previous.is_null() && !dirty_bits.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: wraps `sift_derived_range_iter_next` in `SIFT_HOST_TRY`.
-                unsafe { sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next, eb) }
-            })?;
-        }
-        if !has_next {
-            if split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out_ref)? {
-                return Ok(());
-            }
+        let end = pr.logical_start + pr.len;
+        let batched = pr.payload_id != 0
+            && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0
+            && end <= desc.ngranules;
+        if pr.logical_start > covered {
             push_dirty(
                 out_ref,
                 CPreaggDirtyRange {
                     part_idx,
-                    first: 0,
-                    end: desc.ngranules,
+                    first: covered,
+                    end: pr.logical_start,
                     prior_idx: -1,
                 },
             )?;
-            return Ok(());
         }
-        let mut dir: *const CGranuleDesc = ptr::null();
-        let mut covered = 0u32;
-        loop {
-            // SAFETY: reads `it.range` and `it.record`.
-            let (pr, rec_ptr, rflags, r_dv_gen) = unsafe {
-                let ip = it.as_ptr();
-                let rp = ip.add(OFF_RITER_RECORD);
-                (
-                    ip.add(OFF_RITER_RANGE)
-                        .cast::<CDerivedPayloadRange>()
-                        .read(),
-                    rp,
-                    rp.add(OFF_REC_FLAGS).cast::<u32>().read(),
-                    rp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read(),
-                )
-            };
-            let end = pr.logical_start + pr.len;
-            let batched = pr.payload_id != 0
-                && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0
-                && end <= desc.ngranules;
-            if pr.logical_start > covered {
-                push_dirty(
-                    out_ref,
-                    CPreaggDirtyRange {
-                        part_idx,
-                        first: covered,
-                        end: pr.logical_start,
-                        prior_idx: -1,
-                    },
-                )?;
+        // SAFETY: pure Rust helper.
+        let any_dirty =
+            unsafe { sift_derived_range_has_dirty(dirty_bits, pr.logical_start, pr.len) };
+        // SAFETY: PG GUC integer.
+        let write_ceil = unsafe { sift_format_write_ceiling };
+        if batched && !any_dirty {
+            let carry_unsettled =
+                unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
+            let mut kept = [0u8; SIZEOF_DERIVED_REC];
+            // SAFETY: copies `it.record`.
+            unsafe {
+                ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
+                    | if carry_unsettled {
+                        SIFT_DERIVED_UNSETTLED_DV
+                    } else {
+                        0
+                    }
+                    | SIFT_DERIVED_BATCH_DV;
+                kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
             }
-            // SAFETY: pure Rust helper.
-            let any_dirty =
-                unsafe { sift_derived_range_has_dirty(dirty_bits, pr.logical_start, pr.len) };
-            // SAFETY: PG GUC integer.
-            let write_ceil = unsafe { sift_format_write_ceiling };
-            if batched && !any_dirty {
+            push_carried(out_ref, kept.as_ptr())?;
+        } else if batched
+            && write_ceil >= 4
+            && (rflags & SIFT_DERIVED_BATCH_DV) != 0
+            && desc.ngranules <= u32::from(u16::MAX)
+        {
+            if dir.is_null() {
+                let mut part: *const c_void = ptr::null();
+                crate::guard::host_try(|eb| {
+                    // SAFETY: wraps `sift_part_open_desc` + `sift_part_granule_dir` in `SIFT_HOST_TRY`.
+                    unsafe {
+                        sift_r3_derived_open_part_dir_try(
+                            base_rel, &desc, part_id, &mut part, &mut dir, eb,
+                        )
+                    }
+                })?;
+            }
+            let prior_idx = out_ref.npriors;
+            push_prior(out_ref, rec_ptr)?;
+            if !dir.is_null() {
                 let carry_unsettled =
                     unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
-                let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                // SAFETY: copies `it.record`.
-                unsafe {
-                    ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
-                    let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
-                        | if carry_unsettled {
-                            SIFT_DERIVED_UNSETTLED_DV
-                        } else {
-                            0
+                let mut g = pr.logical_start;
+                while g < end {
+                    let mut run_end = g;
+                    // SAFETY: pure Rust helper.
+                    if !unsafe { sift_derived_range_has_dirty(dirty_bits, g, 1) } {
+                        let mut rows = 0u64;
+                        while run_end < end {
+                            // SAFETY: pure Rust helper.
+                            if unsafe { sift_derived_range_has_dirty(dirty_bits, run_end, 1) } {
+                                break;
+                            }
+                            // SAFETY: `run_end < desc.ngranules`.
+                            rows += u64::from(unsafe { (*dir.add(run_end as usize)).nrows });
+                            run_end += 1;
                         }
-                        | SIFT_DERIVED_BATCH_DV;
-                    kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
-                }
-                push_carried(out_ref, kept.as_ptr())?;
-            } else if batched
-                && write_ceil >= 4
-                && (rflags & SIFT_DERIVED_BATCH_DV) != 0
-                && desc.ngranules <= u32::from(u16::MAX)
-            {
-                if dir.is_null() {
-                    let mut part: *const c_void = ptr::null();
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: wraps `sift_part_open_desc` + `sift_part_granule_dir` in `SIFT_HOST_TRY`.
+                        let mut kept = [0u8; SIZEOF_DERIVED_REC];
+                        // SAFETY: copies and slices `it.record`.
                         unsafe {
-                            sift_r3_derived_open_part_dir_try(
-                                base_rel, &desc, part_id, &mut part, &mut dir, eb,
-                            )
-                        }
-                    })?;
-                }
-                let prior_idx = out_ref.npriors;
-                push_prior(out_ref, rec_ptr)?;
-                if !dir.is_null() {
-                    let carry_unsettled =
-                        unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
-                    let mut g = pr.logical_start;
-                    while g < end {
-                        let mut run_end = g;
-                        // SAFETY: pure Rust helper.
-                        if !unsafe { sift_derived_range_has_dirty(dirty_bits, g, 1) } {
-                            let mut rows = 0u64;
-                            while run_end < end {
-                                // SAFETY: pure Rust helper.
-                                if unsafe { sift_derived_range_has_dirty(dirty_bits, run_end, 1) } {
-                                    break;
+                            ptr::copy_nonoverlapping(
+                                rec_ptr,
+                                kept.as_mut_ptr(),
+                                SIZEOF_DERIVED_REC,
+                            );
+                            let part_p = kept.as_mut_ptr().add(OFF_REC_PART).cast::<SiftPartDesc>();
+                            (*part_p).nrows = rows;
+                            let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
+                                | if carry_unsettled {
+                                    SIFT_DERIVED_UNSETTLED_DV
+                                } else {
+                                    0
                                 }
-                                // SAFETY: `run_end < desc.ngranules`.
-                                rows += u64::from(unsafe { (*dir.add(run_end as usize)).nrows });
-                                run_end += 1;
-                            }
-                            let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                            // SAFETY: copies and slices `it.record`.
-                            unsafe {
-                                ptr::copy_nonoverlapping(
-                                    rec_ptr,
-                                    kept.as_mut_ptr(),
-                                    SIZEOF_DERIVED_REC,
-                                );
-                                let part_p =
-                                    kept.as_mut_ptr().add(OFF_REC_PART).cast::<SiftPartDesc>();
-                                (*part_p).nrows = rows;
-                                let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
-                                    | if carry_unsettled {
-                                        SIFT_DERIVED_UNSETTLED_DV
-                                    } else {
-                                        0
-                                    }
-                                    | SIFT_DERIVED_BATCH_DV;
-                                kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
-                                let _ = sift_r3_derived_range_slice(
-                                    kept.as_mut_ptr(),
-                                    g,
-                                    run_end - g,
-                                    false,
-                                );
-                            }
-                            push_carried(out_ref, kept.as_ptr())?;
-                        } else {
-                            while run_end < end {
-                                // SAFETY: pure Rust helper.
-                                if !unsafe { sift_derived_range_has_dirty(dirty_bits, run_end, 1) }
-                                {
-                                    break;
-                                }
-                                run_end += 1;
-                            }
-                            push_dirty(
-                                out_ref,
-                                CPreaggDirtyRange {
-                                    part_idx,
-                                    first: g,
-                                    end: run_end,
-                                    prior_idx,
-                                },
-                            )?;
+                                | SIFT_DERIVED_BATCH_DV;
+                            kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
+                            let _ = sift_r3_derived_range_slice(
+                                kept.as_mut_ptr(),
+                                g,
+                                run_end - g,
+                                false,
+                            );
                         }
-                        g = run_end;
+                        push_carried(out_ref, kept.as_ptr())?;
+                    } else {
+                        while run_end < end {
+                            // SAFETY: pure Rust helper.
+                            if !unsafe { sift_derived_range_has_dirty(dirty_bits, run_end, 1) } {
+                                break;
+                            }
+                            run_end += 1;
+                        }
+                        push_dirty(
+                            out_ref,
+                            CPreaggDirtyRange {
+                                part_idx,
+                                first: g,
+                                end: run_end,
+                                prior_idx,
+                            },
+                        )?;
                     }
-                } else {
-                    push_dirty(
-                        out_ref,
-                        CPreaggDirtyRange {
-                            part_idx,
-                            first: pr.logical_start,
-                            end,
-                            prior_idx,
-                        },
-                    )?;
+                    g = run_end;
                 }
             } else {
-                let mut prior_idx = -1;
-                if pr.payload_id != 0 && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0 {
-                    prior_idx = out_ref.npriors;
-                    push_prior(out_ref, rec_ptr)?;
-                }
                 push_dirty(
                     out_ref,
                     CPreaggDirtyRange {
@@ -901,74 +878,86 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                     },
                 )?;
             }
-            covered = end;
-            crate::guard::host_try(|eb| {
-                // SAFETY: wraps `sift_derived_range_iter_next` in `SIFT_HOST_TRY`.
-                unsafe { sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next, eb) }
-            })?;
-            if !has_next {
-                break;
+        } else {
+            let mut prior_idx = -1;
+            if pr.payload_id != 0 && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0 {
+                prior_idx = out_ref.npriors;
+                push_prior(out_ref, rec_ptr)?;
             }
-        }
-        if covered < desc.ngranules {
             push_dirty(
                 out_ref,
                 CPreaggDirtyRange {
                     part_idx,
-                    first: covered,
-                    end: desc.ngranules,
-                    prior_idx: -1,
+                    first: pr.logical_start,
+                    end,
+                    prior_idx,
                 },
             )?;
         }
-        Ok(())
-    })
+        covered = end;
+        crate::guard::host_try(|eb| {
+            // SAFETY: wraps `sift_derived_range_iter_next` in `SIFT_HOST_TRY`.
+            unsafe { sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next, eb) }
+        })?;
+        if !has_next {
+            break;
+        }
+    }
+    if covered < desc.ngranules {
+        push_dirty(
+            out_ref,
+            CPreaggDirtyRange {
+                part_idx,
+                first: covered,
+                end: desc.ngranules,
+                prior_idx: -1,
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_derived_split_add_part`.
+/// Caller upholds the pointer contract of `sift_derived_split_add_part`.
 pub unsafe fn sift_rs_derived_split_add_part(
     pp: *const c_void,
     part_idx: c_int,
     previous: *const c_void,
     out: *mut CPreaggSplitOut,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pp` and `out` are valid.
-        let (has_old, part_gen, ngranules, out_ref) = unsafe {
-            let p = pp.cast::<u8>();
-            (
-                p.add(OFF_PP_HAS_OLD).cast::<bool>().read(),
-                p.cast::<SiftPartDesc>().read().part_gen,
-                p.add(OFF_PP_NGRANULES).cast::<u32>().read(),
-                &mut *out,
-            )
-        };
-        let mut prior_idx = -1;
-        if has_old && !previous.is_null() {
-            let mut old_rec: *const u8 = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: wraps `sift_derived_record` in `SIFT_HOST_TRY`.
-                unsafe { sift_r3_derived_rec_try(previous, part_gen, &mut old_rec, eb) }
-            })?;
-            if !old_rec.is_null() {
-                // SAFETY: `old_rec` is valid `SiftDerivedRecord`.
-                let dgen = unsafe { old_rec.add(OFF_REC_DERIVED_GEN).cast::<u64>().read() };
-                if dgen != 0 {
-                    prior_idx = out_ref.npriors;
-                    push_prior(out_ref, old_rec)?;
-                }
+) -> Result<(), SiftError> {
+    // SAFETY: `pp` and `out` are valid.
+    let (has_old, part_gen, ngranules, out_ref) = unsafe {
+        let p = pp.cast::<u8>();
+        (
+            p.add(OFF_PP_HAS_OLD).cast::<bool>().read(),
+            p.cast::<SiftPartDesc>().read().part_gen,
+            p.add(OFF_PP_NGRANULES).cast::<u32>().read(),
+            &mut *out,
+        )
+    };
+    let mut prior_idx = -1;
+    if has_old && !previous.is_null() {
+        let mut old_rec: *const u8 = ptr::null();
+        crate::guard::host_try(|eb| {
+            // SAFETY: wraps `sift_derived_record` in `SIFT_HOST_TRY`.
+            unsafe { sift_r3_derived_rec_try(previous, part_gen, &mut old_rec, eb) }
+        })?;
+        if !old_rec.is_null() {
+            // SAFETY: `old_rec` is valid `SiftDerivedRecord`.
+            let dgen = unsafe { old_rec.add(OFF_REC_DERIVED_GEN).cast::<u64>().read() };
+            if dgen != 0 {
+                prior_idx = out_ref.npriors;
+                push_prior(out_ref, old_rec)?;
             }
         }
-        push_dirty(
-            out_ref,
-            CPreaggDirtyRange {
-                part_idx,
-                first: 0,
-                end: ngranules,
-                prior_idx,
-            },
-        )
-    })
+    }
+    push_dirty(
+        out_ref,
+        CPreaggDirtyRange {
+            part_idx,
+            first: 0,
+            end: ngranules,
+            prior_idx,
+        },
+    )
 }

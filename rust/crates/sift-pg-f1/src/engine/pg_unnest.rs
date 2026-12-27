@@ -5,14 +5,14 @@ use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try,
-    pg_rs_call,
 };
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 pub(super) use crate::abi::ws::SIFT_AGG_MAX_COLS;
@@ -364,11 +364,9 @@ pub(super) unsafe extern "C" fn un_col_idx_tramp(
 ) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = un_col_index_impl(&mut *arg.cast::<UnRun>(), &*col, month)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = un_col_index_impl(&mut *arg.cast::<UnRun>(), &*col, month)?;
+            Ok(())
         });
     }
     out
@@ -380,14 +378,12 @@ pub(super) unsafe extern "C" fn un_test_col_tramp(
 ) -> c_int {
     let mut out = 0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let u = &mut *arg.cast::<UnRun>();
-                let i = un_col_index_impl(u, &*col, false)?;
-                u.cols[i as usize].nan_refused = true;
-                out = i;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let u = &mut *arg.cast::<UnRun>();
+            let i = un_col_index_impl(u, &*col, false)?;
+            u.cols[i as usize].nan_refused = true;
+            out = i;
+            Ok(())
         });
     }
     out
@@ -399,35 +395,33 @@ pub(super) unsafe extern "C" fn un_bq_col_tramp(
 ) -> *const SiftVecC {
     let mut out = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let u = &mut *arg.cast::<UnRun>();
-                let c = &*c_p;
-                let col = if sift_agg_vatt_is_json(c_int::from(c.attno)) {
-                    crate::host::sift_agg_spec_vatt_col(
-                        u.spec,
-                        c_int::from(c.attno),
-                        c.typid,
-                        c_int::from(c.scale),
-                    )
-                } else {
-                    let mut x: CSiftAggCol = MaybeUninit::zeroed().assume_init();
-                    x.attno = c_int::from(c.attno);
-                    x.typid = c.typid;
-                    x.scale = c_int::from(c.scale);
-                    x
-                };
-                let nbq = u.nbq as usize;
-                let is_card = sift_agg_unnest_cardinality_input(ptr::addr_of!((*u.x).elem), c_p);
-                u.bqcol[nbq] = if is_card {
-                    -1
-                } else {
-                    un_col_index_impl(u, &col, false)?
-                };
-                u.nbq += 1;
-                out = ptr::addr_of!(u.bqv[nbq]);
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let u = &mut *arg.cast::<UnRun>();
+            let c = &*c_p;
+            let col = if sift_agg_vatt_is_json(c_int::from(c.attno)) {
+                crate::host::sift_agg_spec_vatt_col(
+                    u.spec,
+                    c_int::from(c.attno),
+                    c.typid,
+                    c_int::from(c.scale),
+                )
+            } else {
+                let mut x: CSiftAggCol = MaybeUninit::zeroed().assume_init();
+                x.attno = c_int::from(c.attno);
+                x.typid = c.typid;
+                x.scale = c_int::from(c.scale);
+                x
+            };
+            let nbq = u.nbq as usize;
+            let is_card = sift_agg_unnest_cardinality_input(ptr::addr_of!((*u.x).elem), c_p);
+            u.bqcol[nbq] = if is_card {
+                -1
+            } else {
+                un_col_index_impl(u, &col, false)?
+            };
+            u.nbq += 1;
+            out = ptr::addr_of!(u.bqv[nbq]);
+            Ok(())
         });
     }
     out
@@ -521,8 +515,8 @@ pub(super) unsafe extern "C" fn un_cube_offer_tramp(
     u: *const SiftSrcUnitC,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_f1_un_cube_offer(arg, rd, src, u, out, eb)
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_f1_un_cube_offer(arg, rd, src, u, out)
         })
     }
 }
@@ -534,8 +528,8 @@ pub(super) unsafe extern "C" fn un_cnt_offer_tramp(
     u: *const SiftSrcUnitC,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_f1_un_cnt_offer(arg, rd, src, u, out, eb)
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_f1_un_cnt_offer(arg, rd, src, u, out)
         })
     }
 }

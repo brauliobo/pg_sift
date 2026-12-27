@@ -4,7 +4,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_fsm::pages::FsmRootPage;
 use sift_f2_fsm::slab::SlabDirectory;
 use sift_f2_fsm::slab_ops::{
@@ -22,7 +22,6 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, SiftError};
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::fsm_ops::{CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim};
@@ -341,9 +340,9 @@ impl SparseRehomeHost for PgSparseHost {
 /// Live `sift_fsm_rehome_sparse_lists` backed by `sift_f2_fsm::slab_ops::rehome_sparse_lists`.
 ///
 /// # Safety
-/// `ctx` and `rel` are valid PG pointers; `loc`, `out_moved`, `out_scanned`, `err` valid.
+/// `ctx` and `rel` are valid PG pointers; `loc`, `out_moved`, `out_scanned` valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_fsm_rehome_sparse_lists(
+pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists(
     ctx: *mut c_void,
     rel: *mut c_void,
     loc: *const CRsRelLocator,
@@ -352,31 +351,28 @@ pub(crate) unsafe extern "C" fn sift_rs_fsm_rehome_sparse_lists(
     scan_max: u32,
     out_moved: *mut u32,
     out_scanned: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        let (l, m_dst, s_dst) = unsafe {
-            (
-                req_ref(loc, "sift_rs_fsm_rehome_sparse_lists")?,
-                req_mut(out_moved, "sift_rs_fsm_rehome_sparse_lists")?,
-                req_mut(out_scanned, "sift_rs_fsm_rehome_sparse_lists")?,
-            )
-        };
-        let host = PgSparseHost { ctx, rel, hw };
-        let (moved, scanned) = SPARSE_CURSORS.with(|cell| {
-            rehome_sparse_lists(
-                &mut cell.borrow_mut(),
-                (*l).into(),
-                &host,
-                max_pages,
-                scan_max,
-            )
-        })?;
-        *m_dst = moved;
-        *s_dst = scanned;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller passes valid pointers.
+    let (l, m_dst, s_dst) = unsafe {
+        (
+            req_ref(loc, "sift_rs_fsm_rehome_sparse_lists")?,
+            req_mut(out_moved, "sift_rs_fsm_rehome_sparse_lists")?,
+            req_mut(out_scanned, "sift_rs_fsm_rehome_sparse_lists")?,
+        )
+    };
+    let host = PgSparseHost { ctx, rel, hw };
+    let (moved, scanned) = SPARSE_CURSORS.with(|cell| {
+        rehome_sparse_lists(
+            &mut cell.borrow_mut(),
+            (*l).into(),
+            &host,
+            max_pages,
+            scan_max,
+        )
+    })?;
+    *m_dst = moved;
+    *s_dst = scanned;
+    Ok(())
 }
 
 /// Live `meta_batch_record` reserve evaluation (`slab.c`).

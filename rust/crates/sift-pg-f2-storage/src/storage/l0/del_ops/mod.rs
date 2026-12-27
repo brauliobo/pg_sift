@@ -29,6 +29,8 @@ pub use pend_xlog::*;
 pub use route_slab::*;
 
 use core::ffi::{c_int, c_void};
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -192,8 +194,8 @@ pub unsafe extern "C" fn sift_pd_apply(
     enc: *const CPendDelRec,
 ) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            pend_xlog::sift_r3_pd_apply(page, rec, enc, eb)
+        pg_result(core::ptr::null_mut(), || {
+            pend_xlog::sift_r3_pd_apply(page, rec, enc)
         });
     }
 }
@@ -211,7 +213,7 @@ pub unsafe fn sift_pend_del_chain_ready_at(
     blocked_slab: *mut u32,
 ) -> bool {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(rel, false, |r, eb| {
+        pg_result_out(rel, false, |r| {
             route_slab::sift_r3_pend_del_chain_ready_at(
                 rel,
                 e,
@@ -223,7 +225,6 @@ pub unsafe fn sift_pend_del_chain_ready_at(
                 urgent,
                 blocked_slab,
                 r,
-                eb,
             )
         })
     }
@@ -255,8 +256,8 @@ pub(crate) unsafe fn sift_l0_slab_due(
     horizon: u64,
 ) -> CSlabDue {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(rel, core::mem::zeroed(), |d, eb| {
-            route_slab::sift_r3_l0_slab_due(rel, entry, horizon, d, eb)
+        pg_result_out(rel, core::mem::zeroed(), |d| {
+            route_slab::sift_r3_l0_slab_due(rel, entry, horizon, d)
         })
     }
 }

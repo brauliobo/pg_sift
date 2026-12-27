@@ -406,7 +406,7 @@ unsafe fn dv_fold_current(
         return Ok(false);
     }
     let mut st = CChainStamp::default();
-    host_try(|eb| unsafe { sift_r3_dv_stamp(rel, n.dv_blk, &mut st, eb) })?;
+    unsafe { sift_r3_dv_stamp(rel, n.dv_blk, &mut st) }?;
     Ok(st.lsn == fold.stamp.lsn && st.pages == fold.stamp.pages && st.count == fold.stamp.count)
 }
 
@@ -450,9 +450,7 @@ unsafe fn dv_folds_flush(
             }
             let mut u = unsafe { *now };
             u.dv_blk = INVALID_BLOCK_NUMBER;
-            host_try(|eb| unsafe {
-                sift_r3_dv_extents_push(rel, now, &mut release, &mut nrel, eb)
-            })?;
+            unsafe { sift_r3_dv_extents_push(rel, now, &mut release, &mut nrel) }?;
             updated.push(u);
             streams.push(f.stream);
         }
@@ -565,8 +563,7 @@ unsafe fn dv_fold_prepare(
         unsafe { sift_r3_mcxt_switch(held) };
         let mut len: u32 = 0;
         let mut bytes: *mut core::ffi::c_char = ptr::null_mut();
-        let fin_res =
-            host_try(|eb| unsafe { sift_r3_dvb_finish(builder, &mut len, &mut bytes, eb) });
+        let fin_res = unsafe { sift_r3_dvb_finish(builder, &mut len, &mut bytes) };
         builder = ptr::null_mut();
         let _ = builder;
         fin_res?;

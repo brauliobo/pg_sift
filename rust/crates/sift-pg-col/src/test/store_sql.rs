@@ -643,7 +643,7 @@ fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usi
             let n = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
             let seed = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
             let (mut framed, mut ab, mut bb, mut fail) = (0, 0u32, 0u32, 0);
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_test_f2_framed_chunks(
                     is_str,
                     n,
@@ -652,9 +652,8 @@ fn dispatch_store(id: i32, fcinfo: *mut c_void, isnull: &mut bool) -> Result<usi
                     &mut ab,
                     &mut bb,
                     &mut fail,
-                    eb,
                 )
-            })?;
+            }?;
             let s = format!("{framed} {ab} {bb} {fail}");
             f1t_text_datum(&s)
         }

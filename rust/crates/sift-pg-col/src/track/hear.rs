@@ -15,7 +15,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
-use sift_pg_core::{c_host::sift_host_check_interrupts, c_host::sift_host_free};
+use sift_pg_core::c_host::sift_host_free;
 
 pub const HEAR_EVENT_0: c_int = 1;
 pub const HEAR_EVENT_1: c_int = 2;
@@ -351,7 +351,7 @@ pub fn lock_briefly_impl(relid: u32, mode: c_int) -> Result<bool, SiftError> {
         // SAFETY: sleeps 10ms between conditional lock probes.
         unsafe { sift_r3_th_usleep(PARENT_LOCK_NAP_US) };
         // SAFETY: checks PG query cancel / die interrupts.
-        host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        sift_pg_base::pg::check_interrupts()?;
     }
     Ok(false)
 }

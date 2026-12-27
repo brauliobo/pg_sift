@@ -18,7 +18,6 @@ use crate::am::vm_recycle::{
 };
 use crate::common::{tbl_pg_ptr, tbl_pg_val};
 use sift_abi::ffi::CItemPointerData;
-use sift_pg_base::c_host::sift_host_check_interrupts;
 use sift_pg_base::guard::{host_try, opt_slice};
 use sift_pg_core::sys::common::CFullTransactionId;
 
@@ -355,7 +354,7 @@ impl VmSweepHost for PgVmHost {
     }
     fn check_interrupts(&mut self) -> Result<(), Self::Err> {
         // SAFETY: checks PG interrupts inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        sift_pg_base::pg::check_interrupts()?;
         Ok(())
     }
     fn plan_reset_arena(&mut self) -> Result<(), Self::Err> {

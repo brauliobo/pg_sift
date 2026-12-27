@@ -132,25 +132,22 @@ unsafe extern "C" fn disk_dir_add_cb(
                 },
             )?;
             d.tail_committed = false;
-            host_try(|eb| {
-                sift_rs_disk_dir_add(
-                    ptr::from_mut(&mut dc).cast(),
-                    rel,
-                    dd_op_rs,
-                    pid,
-                    is_idx,
-                    dh,
-                    blks,
-                    parts.cast(),
-                    n,
-                    d.alloc_blks.as_ptr(),
-                    d.alloc_blks.len() as c_int,
-                    !d.capture.is_null(),
-                    d.tail_blk,
-                    &mut head,
-                    eb,
-                )
-            })?;
+            sift_rs_disk_dir_add(
+                ptr::from_mut(&mut dc).cast(),
+                rel,
+                dd_op_rs,
+                pid,
+                is_idx,
+                dh,
+                blks,
+                parts.cast(),
+                n,
+                d.alloc_blks.as_ptr(),
+                d.alloc_blks.len() as c_int,
+                !d.capture.is_null(),
+                d.tail_blk,
+                &mut head,
+            )?;
             Ok(head)
         })
     }

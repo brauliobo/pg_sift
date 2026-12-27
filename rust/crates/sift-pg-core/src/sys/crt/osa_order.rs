@@ -3,7 +3,6 @@
 
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::osa::{
     ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mode_type_countable,
     osa_accum_fused_cached, osa_lerp as osa_lerp_impl, osa_prop as osa_prop_impl, osa_round_cached,
@@ -11,7 +10,6 @@ use sift_col_am::osa::{
 use sift_host::SiftError;
 
 use super::host_cb::{PgHost, PgOpCb};
-use crate::ffi_guard;
 
 /* ---- 1. agg/osa/mode.c ---- */
 
@@ -94,22 +92,18 @@ pub unsafe fn osa_mode_count_run(
     value: u64,
     count: i64,
     kept_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `ModeTable` handle and writable `kept_out`.
-        let t =
-            unsafe { tbl.cast::<ModeTable>().as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-                msg: "null ModeTable".into(),
-            })?;
-        let mut host = CModeHost(PgHost::new(ctx, cb));
-        let kept = t.count_pair(&mut host, sid, value, count)?;
-        // SAFETY: `kept_out` is a valid stack pointer when non-null.
-        if let Some(p) = unsafe { kept_out.as_mut() } {
-            *p = kept;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `ModeTable` handle and writable `kept_out`.
+    let t = unsafe { tbl.cast::<ModeTable>().as_mut() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "null ModeTable".into(),
+    })?;
+    let mut host = CModeHost(PgHost::new(ctx, cb));
+    let kept = t.count_pair(&mut host, sid, value, count)?;
+    // SAFETY: `kept_out` is a valid stack pointer when non-null.
+    if let Some(p) = unsafe { kept_out.as_mut() } {
+        *p = kept;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -118,17 +112,13 @@ pub unsafe fn osa_mode_spill_run(
     tbl: *mut c_void,
     ctx: *mut c_void,
     cb: PgOpCb,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `ModeTable` handle.
-        let t =
-            unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-                msg: "null ModeTable".into(),
-            })?;
-        let mut host = CModeHost(PgHost::new(ctx, cb));
-        t.spill(&mut host)
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `ModeTable` handle.
+    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "null ModeTable".into(),
+    })?;
+    let mut host = CModeHost(PgHost::new(ctx, cb));
+    t.spill(&mut host)
 }
 
 /// # Safety
@@ -138,17 +128,13 @@ pub unsafe fn osa_mode_finish_run(
     ctx: *mut c_void,
     cb: PgOpCb,
     nsid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `ModeTable` handle.
-        let t =
-            unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-                msg: "null ModeTable".into(),
-            })?;
-        let mut host = CModeHost(PgHost::new(ctx, cb));
-        t.finish(&mut host, nsid)
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees valid `ModeTable` handle.
+    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "null ModeTable".into(),
+    })?;
+    let mut host = CModeHost(PgHost::new(ctx, cb));
+    t.finish(&mut host, nsid)
 }
 
 /* ---- 2. agg/osa/ship.c ---- */
@@ -268,56 +254,50 @@ pub extern "C" fn osa_lerp(lo: f64, hi: f64, prop: f64, fused: bool) -> f64 {
 
 /// # Safety
 /// `cb` must be a valid `SIFT_HOST_TRY`-guarded probe callback; out pointers writable.
-pub unsafe extern "C" fn sift_rs_osa_round_probe(
+pub unsafe fn sift_rs_osa_round_probe(
     ctx: *mut c_void,
     cb: PgOpCb,
     array: bool,
     prop_out: *mut bool,
     lerp_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let host = PgHost::new(ctx, cb);
-        let flags = osa_round_cached(array, |is_arr, frac, n, zeros, lo, hi| {
-            // Pack (is_arr, n, zeros) into `a`, `frac` bits into `b`, and select probe kind in `c`.
-            let kind = if n == 2 { 1i64 } else { 0i64 };
-            let _ = (frac, zeros, lo, hi);
-            let bits = host.call(1, u64::from(is_arr), 0, kind)?;
-            Ok(f64::from_bits(bits))
-        })?;
-        // SAFETY: output pointers are valid stack pointers from C.
-        unsafe {
-            if let Some(p) = prop_out.as_mut() {
-                *p = flags.prop;
-            }
-            if let Some(p) = lerp_out.as_mut() {
-                *p = flags.lerp;
-            }
+) -> Result<(), SiftError> {
+    let host = PgHost::new(ctx, cb);
+    let flags = osa_round_cached(array, |is_arr, frac, n, zeros, lo, hi| {
+        // Pack (is_arr, n, zeros) into `a`, `frac` bits into `b`, and select probe kind in `c`.
+        let kind = if n == 2 { 1i64 } else { 0i64 };
+        let _ = (frac, zeros, lo, hi);
+        let bits = host.call(1, u64::from(is_arr), 0, kind)?;
+        Ok(f64::from_bits(bits))
+    })?;
+    // SAFETY: output pointers are valid stack pointers from C.
+    unsafe {
+        if let Some(p) = prop_out.as_mut() {
+            *p = flags.prop;
         }
-        Ok(())
-    })
+        if let Some(p) = lerp_out.as_mut() {
+            *p = flags.lerp;
+        }
+    }
+    Ok(())
 }
 
 /// # Safety
 /// `cb` must be a valid `SIFT_HOST_TRY`-guarded probe callback; `fused_out` writable.
-pub unsafe extern "C" fn sift_rs_osa_accum_fused_probe(
+pub unsafe fn sift_rs_osa_accum_fused_probe(
     ctx: *mut c_void,
     cb: PgOpCb,
     fused_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let host = PgHost::new(ctx, cb);
-        let fused = osa_accum_fused_cached(|| {
-            let bits = host.call(2, 0, 0, 0)?;
-            Ok(f64::from_bits(bits))
-        })?;
-        // SAFETY: `fused_out` is a valid stack pointer from C.
-        if let Some(p) = unsafe { fused_out.as_mut() } {
-            *p = fused;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let host = PgHost::new(ctx, cb);
+    let fused = osa_accum_fused_cached(|| {
+        let bits = host.call(2, 0, 0, 0)?;
+        Ok(f64::from_bits(bits))
+    })?;
+    // SAFETY: `fused_out` is a valid stack pointer from C.
+    if let Some(p) = unsafe { fused_out.as_mut() } {
+        *p = fused;
+    }
+    Ok(())
 }
 
 /* ---- 4. agg/group/order.c ---- */

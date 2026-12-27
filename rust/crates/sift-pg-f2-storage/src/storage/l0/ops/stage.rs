@@ -476,10 +476,7 @@ fn flush_stage_rows_impl(rel: *mut c_void, st: *mut c_void, at_end: bool) -> Res
     }
     stage_compact(st)?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    let rc = unsafe { sift_r3_stage_flush_rows(rel, st, at_end, &mut eb) };
-    if rc != SiftStatus::Ok {
-        return Err(err_from_buf(rc, &eb));
-    }
+    unsafe { sift_r3_stage_flush_rows(rel, st, at_end) }?;
     host_mem_set(st, 0);
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let loc = unsafe { sift_r3_uniq_rel_locator(rel) };
@@ -504,9 +501,9 @@ fn flush_rows_and_deletes_impl(
     }
     flush_stage_rows_impl(rel, st, at_end)?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    crate::guard::host_try(|eb| unsafe { sift_r3_stage_flush_deletes(rel, st, at_end, eb) })?;
+    unsafe { sift_r3_stage_flush_deletes(rel, st, at_end) }?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    crate::guard::host_try(|eb| unsafe { sift_r3_stage_conflict_in(rel, pages, npages, eb) })?;
+    unsafe { sift_r3_stage_conflict_in(rel, pages, npages) }?;
     Ok(())
 }
 
@@ -793,10 +790,7 @@ fn stage_row_impl(
     if unsafe { *st_bulk_rows_mut(st) } > 0 {
         stage_compact(st)?;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let rc = unsafe { sift_r3_stage_bulk_check(rel, st, p, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(err_from_buf(rc, &eb));
-        }
+        unsafe { sift_r3_stage_bulk_check(rel, st, p) }?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     } else if stage_mem(st) >= unsafe { sift_r3_stg_work_mem_bytes() } {
         flush_stage_rows_impl(rel, st, false)?;

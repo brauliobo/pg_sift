@@ -258,16 +258,15 @@ pub(super) fn preagg_spec(
         let mut set_idx = [0; SIFT_PREAGG_MAX_CUBES * SIFT_PREAGG_MAX_DIMS];
         let mut nsets = 0;
         let mut why_gs: *const c_char = ptr::null();
-        crate::guard::host_try(|eb| unsafe {
+        unsafe {
             sift_rs_preagg_parse_grouping_sets(
                 grouping_sets,
                 dim_names.as_mut_ptr(),
                 set_ndims.as_mut_ptr(),
                 &mut nsets,
                 &mut why_gs,
-                eb,
             )
-        })?;
+        }?;
         if !why_gs.is_null() {
             return Ok(Some(unsafe { cstr_to_str(why_gs) }.to_owned()));
         }
@@ -402,16 +401,15 @@ pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char
     }
     pg_call(|| {
         let mut why: *const c_char = ptr::null();
-        crate::guard::host_try(|eb| unsafe {
+        unsafe {
             sift_rs_preagg_parse_grouping_sets(
                 value,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut why,
-                eb,
             )
-        })?;
+        }?;
         if !why.is_null() {
             ereport_err(
                 PDL_ERR_INVALID_PARAM,

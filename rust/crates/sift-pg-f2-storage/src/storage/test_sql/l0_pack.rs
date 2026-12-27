@@ -264,10 +264,8 @@ fn first_part_id(rel: *mut c_void) -> Result<u64, SiftError> {
 pub fn sql_l0_hot_hold_fatal(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let pid = first_part_id(rel.raw())?;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_l0_hot_test_hold_fatal` returns `SiftStatus`.
-    let st = unsafe { sift_r3_l0_hot_test_hold_fatal(rel.raw(), pid, &mut eb) };
-    check_st(st, &eb)?;
+    unsafe { sift_r3_l0_hot_test_hold_fatal(rel.raw(), pid) }?;
     Ok(SqlRet::Void)
 }
 
@@ -287,18 +285,15 @@ pub fn sql_l0_hot_promote(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     fc.p[2] = (&raw mut first).cast();
     host_call(50, &mut fc)?;
     let mut hot = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_l0_hot_test_promote` returns `SiftStatus`.
-    let st = unsafe {
+    unsafe {
         sift_r3_l0_hot_test_promote(
             rel.raw(),
             (&raw const first).cast(),
             arg_bool(fcinfo, 1)?,
             &mut hot,
-            &mut eb,
         )
-    };
-    check_st(st, &eb)?;
+    }?;
     Ok(SqlRet::bool(hot))
 }
 
@@ -332,25 +327,13 @@ pub fn sql_l0_totals(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let mut draining = INVALID_BLOCK_NUMBER;
     if is_dir {
         // SAFETY: `sift_r3_l0_hot_test_draining` returns `SiftStatus`.
-        let st3 = unsafe {
-            sift_r3_l0_hot_test_draining(rel.raw(), e.part_id, tv.l0_head, &mut draining, &mut eb)
-        };
-        check_st(st3, &eb)?;
+        unsafe { sift_r3_l0_hot_test_draining(rel.raw(), e.part_id, tv.l0_head, &mut draining) }?;
     }
     // SAFETY: `CChainStamp` is POD.
     let mut sealed: CChainStamp = unsafe { zeroed() };
     if draining != INVALID_BLOCK_NUMBER {
         // SAFETY: `sift_r3_l0_dir_stamp` returns `SiftStatus`.
-        let st4 = unsafe {
-            sift_r3_l0_dir_stamp(
-                rel.raw(),
-                e.part_id,
-                draining,
-                (&raw mut sealed).cast(),
-                &mut eb,
-            )
-        };
-        check_st(st4, &eb)?;
+        unsafe { sift_r3_l0_dir_stamp(rel.raw(), e.part_id, draining, (&raw mut sealed).cast()) }?;
     }
     drop(rel);
     let vals = [
@@ -452,9 +435,8 @@ fn drain_parts(
             }
             let mut ext: *mut CExtent = ptr::null_mut();
             let mut next: c_int = 0;
-            let mut eb = SiftErrBuf::zeroed();
             // SAFETY: `sift_rs_tier_release_extents` returns `SiftStatus`.
-            let st = unsafe {
+            unsafe {
                 sift_rs_tier_release_extents(
                     rel,
                     1,
@@ -465,10 +447,8 @@ fn drain_parts(
                     true,
                     &mut ext,
                     &mut next,
-                    &mut eb,
                 )
-            };
-            check_st(st, &eb)?;
+            }?;
             if next > 0 {
                 let mut rc2 = F2tCall::default()
                     .with_ptrs([batch, ext.cast()])

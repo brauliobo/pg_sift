@@ -493,9 +493,7 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
                 let tc = ((*spec).time_cols[0] - 1) as usize;
                 sift_r3_bs_daymask_add_try(*w.daymask(), (*w.gcols()).add(tc), cnt)?;
             }
-            crate::guard::host_try(|eb| {
-                sift_r3_stream_skip_add(w.0.cast(), g, *w.gcols(), cnt, eb)
-            })?;
+            sift_r3_stream_skip_add(w.0.cast(), g, *w.gcols(), cnt)?;
             sift_r3_stream_point_add(w.0.cast(), g, *w.gcols(), cnt)?;
             if *w.has_kll() {
                 let kn = *w.kll_cols().cast::<c_int>();

@@ -5,6 +5,7 @@
 
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::preagg::pdl_pg::preagg_core::sift_host_preagg_set_cancel_pending;
+use sift_pg_base::pg::frame::pg_result;
 
 pub(crate) use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 #[inline]
@@ -481,8 +482,8 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
 ) {
     // SAFETY: delegates directly to `sift_rs_preagg_gran_dist_batch_read`.
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_preagg_gran_dist_batch_read(rel, gran, refs, n, out, eb)
+        pg_result(rel, || {
+            sift_rs_preagg_gran_dist_batch_read(rel, gran, refs, n, out)
         });
     }
 }
@@ -521,11 +522,7 @@ pub unsafe extern "C" fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) 
 /// `b` must be valid.
 pub(crate) unsafe fn sift_preagg_v2_skip_granule(b: *mut CPreaggBuild, g: u32) {
     // SAFETY: delegates directly to `sift_rs_preagg_v2_skip_granule`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_v2_skip_granule(b, g, eb)
-        })
-    };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_preagg_v2_skip_granule(b, g)) };
 }
 
 /// Folds selected rows of granule `g` into `b` (`sift_preagg_v2_add_selected`).
@@ -545,7 +542,7 @@ pub unsafe extern "C" fn sift_preagg_v2_add_selected(
     let mut all = false;
     // SAFETY: delegates directly to `sift_rs_preagg_v2_add_selected`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_preagg_v2_add_selected(
                 b,
                 g,
@@ -555,7 +552,6 @@ pub unsafe extern "C" fn sift_preagg_v2_add_selected(
                 selected,
                 granule_bytes,
                 &mut all,
-                eb,
             )
         });
     }
@@ -592,8 +588,8 @@ pub(crate) unsafe extern "C" fn sift_preagg_v2_remap_images(
     let mut fits = false;
     // SAFETY: delegates directly to `sift_rs_preagg_v2_remap_images`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_v2_remap_images(b, ng, dicts, ndicts, &mut fits, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_v2_remap_images(b, ng, dicts, ndicts, &mut fits)
         });
     }
     fits
@@ -618,7 +614,7 @@ pub(crate) unsafe fn sift_preagg_v2_copy_granule(
     let mut ok = false;
     // SAFETY: delegates directly to `sift_rs_preagg_v2_copy_granule`.
     unsafe {
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_preagg_v2_copy_granule(
                 b,
                 rel,
@@ -630,7 +626,6 @@ pub(crate) unsafe fn sift_preagg_v2_copy_granule(
                 map_key,
                 arg,
                 &mut ok,
-                eb,
             )
         });
     }

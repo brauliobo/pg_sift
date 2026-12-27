@@ -1,6 +1,7 @@
 use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use crate::am::index_api::sift_col_is_index;
 use crate::am::index_options::CSiftColRel;
@@ -473,8 +474,8 @@ pub unsafe extern "C" fn sift_col_track_ctid(index: *mut c_void) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_end(s: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::admin::sift_rs_ixscan_end(s.cast(), eb)
+        pg_result(ptr::null_mut(), || {
+            crate::admin::sift_rs_ixscan_end(s.cast())
         });
     }
 }

@@ -5,6 +5,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_col_api::ConnWhy;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -12,7 +14,7 @@ use sift_host::SiftError;
 
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::amscan::pg_ops::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_build_ops::{pg_mem_assert_within, pg_mem_init_sub};
@@ -108,11 +110,7 @@ pub(crate) unsafe fn sift_r3_conn_journal_info(
             return Ok(());
         }
         let mut ok_log = false;
-        let mut eb2 = SiftErrBuf::zeroed();
-        check_host_st(
-            unsafe { sift_rs_col_track_ok_log(index, heap, snap, log_p, &mut ok_log, &mut eb2) },
-            &eb2,
-        )?;
+        unsafe { sift_rs_col_track_ok_log(index, heap, snap, log_p, &mut ok_log) }?;
         if !ok_log {
             *why_out = ConnWhy::NotComplete as c_int;
         } else {
@@ -191,20 +189,16 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
             } else {
                 ptr::null()
             };
-            check_host_st(
-                unsafe {
-                    sift_rs_f1_journal_begin(
-                        index,
-                        log.cast(),
-                        xmin,
-                        page_tags,
-                        walkcx.cast(),
-                        &mut h.pages,
-                        &mut eb2,
-                    )
-                },
-                &eb2,
-            )?;
+            unsafe {
+                sift_rs_f1_journal_begin(
+                    index,
+                    log.cast(),
+                    xmin,
+                    page_tags,
+                    walkcx.cast(),
+                    &mut h.pages,
+                )
+            }?;
         } else {
             let full_log = col_log_impl(index, true)?;
             check_host_st(
@@ -403,19 +397,15 @@ pub unsafe extern "C" fn sift_conn_inserted_rows(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_resolve(heap: *mut c_void, index: *mut c_void) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_conn_lifecycle(0, heap, index, eb)) };
+    unsafe { pg_result(index, || sift_rs_conn_lifecycle(0, heap, index)) };
 }
 
 pub unsafe fn sift_conn_start(heap: *mut c_void, index: *mut c_void) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_conn_lifecycle(1, heap, index, eb)) };
+    unsafe { pg_result(index, || sift_rs_conn_lifecycle(1, heap, index)) };
 }
 
 pub unsafe fn sift_conn_alter(index: *mut c_void) {
-    unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_conn_lifecycle(2, ptr::null_mut(), index, eb)
-        })
-    };
+    unsafe { pg_result(index, || sift_rs_conn_lifecycle(2, ptr::null_mut(), index)) };
 }
 
 #[unsafe(no_mangle)]
@@ -428,8 +418,8 @@ pub unsafe extern "C" fn sift_conn_leaves(
     nconn: *mut c_int,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(index, n, |out, eb| {
-            sift_rs_conn_leaves(index, defs, n, max, found, nconn, out, eb)
+        pg_result_out(index, n, |out| {
+            sift_rs_conn_leaves(index, defs, n, max, found, nconn, out)
         })
     }
 }
@@ -444,7 +434,7 @@ pub unsafe fn sift_conn_find(
     parent_index: *mut u32,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(index, -1, |out, eb| {
+        pg_result_out(index, -1, |out| {
             sift_rs_conn_find(
                 heap,
                 index,
@@ -454,7 +444,6 @@ pub unsafe fn sift_conn_find(
                 found,
                 parent_index,
                 out,
-                eb,
             )
         })
     }
@@ -462,7 +451,7 @@ pub unsafe fn sift_conn_find(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_auto(heap: *mut c_void, index: *mut c_void) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_conn_auto(heap, index, eb)) };
+    unsafe { pg_result(index, || sift_rs_conn_auto(heap, index)) };
 }
 
 #[unsafe(no_mangle)]
@@ -481,7 +470,7 @@ pub unsafe extern "C" fn sift_conn_enable(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_horizon(index: *mut c_void) -> u32 {
-    unsafe { pg_rs_call_out(index, 0u32, |out, eb| sift_rs_conn_horizon(index, out, eb)) }
+    unsafe { pg_result_out(index, 0u32, |out| sift_rs_conn_horizon(index, out)) }
 }
 
 #[unsafe(no_mangle)]
@@ -492,8 +481,8 @@ pub unsafe extern "C" fn sift_conn_tags(
     km: *mut c_void,
 ) -> *mut SiftConnTagsC {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_conn_tags(att, keys, nkeys, km, out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_conn_tags(att, keys, nkeys, km, out)
         })
     }
 }
@@ -529,8 +518,8 @@ pub unsafe extern "C" fn sift_conn_vouches(
     snap: *mut c_void,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(index, 0, |out, eb| {
-            sift_rs_conn_vouches(heap, index, stamp, snap, out, eb)
+        pg_result_out(index, 0, |out| {
+            sift_rs_conn_vouches(heap, index, stamp, snap, out)
         })
     }
 }
@@ -624,7 +613,7 @@ pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut c_void, index: *mut c
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_jops_fill(index: *mut c_void, fcinfo: *mut c_void) -> usize {
-    unsafe { pg_rs_call(index, |eb| sift_rs_conn_fill_srf(index, fcinfo, eb)) };
+    unsafe { pg_result(index, || sift_rs_conn_fill_srf(index, fcinfo)) };
     0
 }
 
@@ -649,8 +638,8 @@ pub unsafe extern "C" fn sift_rs_f1_cops_proof(
     clean: *mut bool,
 ) -> *const c_char {
     unsafe {
-        pg_rs_call_out(index, ptr::null(), |out, eb| {
-            sift_rs_conn_found_proof(index, c, oldest, clean, out, eb)
+        pg_result_out(index, ptr::null(), |out| {
+            sift_rs_conn_found_proof(index, c, oldest, clean, out)
         })
     }
 }
@@ -663,25 +652,23 @@ pub unsafe extern "C" fn sift_f1_found_leaf(
 ) -> *const SiftSrcLeafC {
     let mut out = ptr::null();
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::ffi_guard!(eb, {
-                let mut ra = SiftF1APgReq::sub(0).i(1, 1).i(2, 5).i(3, attno);
-                f1a2_try(1, &mut ra)?;
-                let c = ra.i32s[3];
-                let cr = conn_rel_info(index)?;
-                if c < 0 || c >= cr.i32s[4] {
-                    let im = rel_meta_info(index)?;
-                    return Err(SiftError::Invariant {
-                        msg: format!(
-                            "index {} has no connection {c} to read the found flag of",
-                            im.oid
-                        ),
-                    });
-                }
-                let idx = *cr.p[1].cast::<c_int>().add(c as usize);
-                out = (*lay).leaf.add(idx as usize);
-                Ok(())
-            })
+        pg_result(index, || {
+            let mut ra = SiftF1APgReq::sub(0).i(1, 1).i(2, 5).i(3, attno);
+            f1a2_try(1, &mut ra)?;
+            let c = ra.i32s[3];
+            let cr = conn_rel_info(index)?;
+            if c < 0 || c >= cr.i32s[4] {
+                let im = rel_meta_info(index)?;
+                return Err(SiftError::Invariant {
+                    msg: format!(
+                        "index {} has no connection {c} to read the found flag of",
+                        im.oid
+                    ),
+                });
+            }
+            let idx = *cr.p[1].cast::<c_int>().add(c as usize);
+            out = (*lay).leaf.add(idx as usize);
+            Ok(())
         });
     }
     out

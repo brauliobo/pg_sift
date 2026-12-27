@@ -504,151 +504,147 @@ pub unsafe fn sift_rs_skip_open(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_skip_check`.
+/// Caller upholds the pointer contract of `sift_skip_check`.
 pub unsafe fn sift_rs_skip_check(
     rel: *mut c_void,
     part: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut r: *mut CSkipReader = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
+) -> Result<(), sift_host::SiftError> {
+    let mut r: *mut CSkipReader = ptr::null_mut();
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let st = unsafe { sift_rs_skip_open(rel, part, &mut r, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    if r.is_null() {
+        return Ok(());
+    }
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let rr = unsafe { &*r };
+    let ng = rr.h.ngranules;
+    let off_bytes = (u64::from(ng) + 1) * 4;
+    let mut off_buf = vec![0u32; SKIP_CHECK_CHUNK + 1];
+    let mut fl_buf = vec![0u8; SKIP_CHECK_CHUNK];
+    let res = (|| -> Result<(), sift_host::SiftError> {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let st = unsafe { sift_rs_skip_open(rel, part, &mut r, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        if r.is_null() {
-            return Ok(());
-        }
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let rr = unsafe { &*r };
-        let ng = rr.h.ngranules;
-        let off_bytes = (u64::from(ng) + 1) * 4;
-        let mut off_buf = vec![0u32; SKIP_CHECK_CHUNK + 1];
-        let mut fl_buf = vec![0u8; SKIP_CHECK_CHUNK];
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let descs = unsafe { slice::from_raw_parts(rr.desc, rr.h.nentries as usize) };
-            for d in descs {
-                let flags_off = u64::from(d.meta_off) + off_bytes;
-                let mut last_off = 0u32;
-                if ng == 0 {
-                    let mut seb = SiftErrBuf::zeroed();
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let sst = unsafe {
-                        sift_f2d_part_read_sec_bytes_try(
-                            rel,
-                            part,
-                            &rr.sec,
-                            u64::from(d.meta_off),
-                            4,
-                            (&raw mut last_off).cast::<c_void>(),
-                            &mut seb,
-                        )
-                    };
-                    if sst != SiftStatus::Ok {
-                        return Err(err_from_buf(sst, &seb));
-                    }
-                    if last_off != 0 {
-                        return Err(corrupt_err(format!(
-                            "An entry of the skipping indexes of the part has nonzero initial offset {last_off}."
-                        )));
-                    }
+        let descs = unsafe { slice::from_raw_parts(rr.desc, rr.h.nentries as usize) };
+        for d in descs {
+            let flags_off = u64::from(d.meta_off) + off_bytes;
+            let mut last_off = 0u32;
+            if ng == 0 {
+                let mut seb = SiftErrBuf::zeroed();
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                let sst = unsafe {
+                    sift_f2d_part_read_sec_bytes_try(
+                        rel,
+                        part,
+                        &rr.sec,
+                        u64::from(d.meta_off),
+                        4,
+                        (&raw mut last_off).cast::<c_void>(),
+                        &mut seb,
+                    )
+                };
+                if sst != SiftStatus::Ok {
+                    return Err(err_from_buf(sst, &seb));
                 }
-                let mut at = 0u64;
-                while at < u64::from(ng) {
-                    let n = (SKIP_CHECK_CHUNK as u64).min(u64::from(ng) - at) as usize;
-                    let mut ieb = SiftErrBuf::zeroed();
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let ist = unsafe { sift_host_check_interrupts(&mut ieb) };
-                    if ist != SiftStatus::Ok {
-                        return Err(err_from_buf(ist, &ieb));
-                    }
-                    let mut oeb = SiftErrBuf::zeroed();
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let ost = unsafe {
-                        sift_f2d_part_read_sec_bytes_try(
-                            rel,
-                            part,
-                            &rr.sec,
-                            u64::from(d.meta_off) + at * 4,
-                            ((n + 1) * 4) as u64,
-                            off_buf.as_mut_ptr().cast::<c_void>(),
-                            &mut oeb,
-                        )
-                    };
-                    if ost != SiftStatus::Ok {
-                        return Err(err_from_buf(ost, &oeb));
-                    }
-                    let mut feb = SiftErrBuf::zeroed();
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let fst = unsafe {
-                        sift_f2d_part_read_sec_bytes_try(
-                            rel,
-                            part,
-                            &rr.sec,
-                            flags_off + at,
-                            n as u64,
-                            fl_buf.as_mut_ptr().cast::<c_void>(),
-                            &mut feb,
-                        )
-                    };
-                    if fst != SiftStatus::Ok {
-                        return Err(err_from_buf(fst, &feb));
-                    }
-                    if at == 0 && off_buf[0] != 0 {
-                        return Err(corrupt_err(format!(
-                            "An entry of the skipping indexes of the part has nonzero initial offset {}.",
-                            off_buf[0]
-                        )));
-                    }
-                    for i in 0..n {
-                        let fl = fl_buf[i];
-                        let from = off_buf[i];
-                        let to = off_buf[i + 1];
-                        let gi = at + (i as u64);
-                        if fl != SKIP_GRAN_PRESENT && fl != SKIP_GRAN_EMPTY && fl != SKIP_GRAN_NONE
-                        {
-                            return Err(corrupt_err(format!(
-                                "An entry of the skipping indexes of the part has invalid flag {fl} at granule {gi}."
-                            )));
-                        }
-                        if to < from {
-                            return Err(corrupt_err(format!(
-                                "An entry of the skipping indexes of the part has descending offsets at granule {gi}."
-                            )));
-                        }
-                        if fl == SKIP_GRAN_PRESENT && to == from {
-                            return Err(corrupt_err(format!(
-                                "An entry of the skipping indexes of the part has an empty payload for present granule {gi}."
-                            )));
-                        }
-                        if fl != SKIP_GRAN_PRESENT && to != from {
-                            return Err(corrupt_err(format!(
-                                "An entry of the skipping indexes of the part has payload bytes for absent granule {gi}."
-                            )));
-                        }
-                    }
-                    last_off = off_buf[n];
-                    at += n as u64;
-                }
-                if u64::from(d.data_off) + u64::from(last_off) > rr.sec.len {
-                    return Err(corrupt_err(
-                        "An entry of the skipping indexes of the part extends past its section.",
-                    ));
+                if last_off != 0 {
+                    return Err(corrupt_err(format!(
+                        "An entry of the skipping indexes of the part has nonzero initial offset {last_off}."
+                    )));
                 }
             }
-            Ok(())
-        })();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe {
-            pg_free(rr.desc.cast::<c_void>());
-            pg_free(rr.meta.cast::<c_void>());
-            pg_free(r.cast::<c_void>());
+            let mut at = 0u64;
+            while at < u64::from(ng) {
+                let n = (SKIP_CHECK_CHUNK as u64).min(u64::from(ng) - at) as usize;
+                let mut ieb = SiftErrBuf::zeroed();
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                let ist = unsafe { sift_host_check_interrupts(&mut ieb) };
+                if ist != SiftStatus::Ok {
+                    return Err(err_from_buf(ist, &ieb));
+                }
+                let mut oeb = SiftErrBuf::zeroed();
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                let ost = unsafe {
+                    sift_f2d_part_read_sec_bytes_try(
+                        rel,
+                        part,
+                        &rr.sec,
+                        u64::from(d.meta_off) + at * 4,
+                        ((n + 1) * 4) as u64,
+                        off_buf.as_mut_ptr().cast::<c_void>(),
+                        &mut oeb,
+                    )
+                };
+                if ost != SiftStatus::Ok {
+                    return Err(err_from_buf(ost, &oeb));
+                }
+                let mut feb = SiftErrBuf::zeroed();
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                let fst = unsafe {
+                    sift_f2d_part_read_sec_bytes_try(
+                        rel,
+                        part,
+                        &rr.sec,
+                        flags_off + at,
+                        n as u64,
+                        fl_buf.as_mut_ptr().cast::<c_void>(),
+                        &mut feb,
+                    )
+                };
+                if fst != SiftStatus::Ok {
+                    return Err(err_from_buf(fst, &feb));
+                }
+                if at == 0 && off_buf[0] != 0 {
+                    return Err(corrupt_err(format!(
+                        "An entry of the skipping indexes of the part has nonzero initial offset {}.",
+                        off_buf[0]
+                    )));
+                }
+                for i in 0..n {
+                    let fl = fl_buf[i];
+                    let from = off_buf[i];
+                    let to = off_buf[i + 1];
+                    let gi = at + (i as u64);
+                    if fl != SKIP_GRAN_PRESENT && fl != SKIP_GRAN_EMPTY && fl != SKIP_GRAN_NONE {
+                        return Err(corrupt_err(format!(
+                            "An entry of the skipping indexes of the part has invalid flag {fl} at granule {gi}."
+                        )));
+                    }
+                    if to < from {
+                        return Err(corrupt_err(format!(
+                            "An entry of the skipping indexes of the part has descending offsets at granule {gi}."
+                        )));
+                    }
+                    if fl == SKIP_GRAN_PRESENT && to == from {
+                        return Err(corrupt_err(format!(
+                            "An entry of the skipping indexes of the part has an empty payload for present granule {gi}."
+                        )));
+                    }
+                    if fl != SKIP_GRAN_PRESENT && to != from {
+                        return Err(corrupt_err(format!(
+                            "An entry of the skipping indexes of the part has payload bytes for absent granule {gi}."
+                        )));
+                    }
+                }
+                last_off = off_buf[n];
+                at += n as u64;
+            }
+            if u64::from(d.data_off) + u64::from(last_off) > rr.sec.len {
+                return Err(corrupt_err(
+                    "An entry of the skipping indexes of the part extends past its section.",
+                ));
+            }
         }
-        res
-    })
+        Ok(())
+    })();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe {
+        pg_free(rr.desc.cast::<c_void>());
+        pg_free(rr.meta.cast::<c_void>());
+        pg_free(r.cast::<c_void>());
+    }
+    res
 }
 
 mod query;

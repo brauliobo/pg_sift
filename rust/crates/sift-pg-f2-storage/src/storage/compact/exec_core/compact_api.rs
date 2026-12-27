@@ -155,7 +155,6 @@ pub unsafe fn sift_compact_write_slice(
                 (re, ci)
             })?;
             let _guard = MemTrackerGuard { old, mem: mem_ptr };
-            let mut eb = sift_abi::SiftErrBuf::default();
             for (i, sl) in sift_pg_base::guard::opt_slice(in_slices, nin.max(0) as usize)
                 .iter()
                 .enumerate()
@@ -167,18 +166,14 @@ pub unsafe fn sift_compact_write_slice(
                 dst.g_lo = sl.lo;
                 dst.g_hi = sl.hi;
                 dst.share = true;
-                let st = sift_rs_compact_bits_of(
+                sift_rs_compact_bits_of(
                     rel,
                     sl.part.cast(),
                     sl.count,
                     sl.rows,
                     hc_ptr.cast(),
                     (&raw mut dst.dead).cast(),
-                    &mut eb,
-                );
-                if st != sift_abi::SiftStatus::Ok {
-                    return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-                }
+                )?;
             }
             let mut rel_ext = rel_ext_init;
             let mut nrel: c_int = 0;

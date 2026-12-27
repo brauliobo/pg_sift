@@ -5,13 +5,14 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg::frame::pg_result;
 use std::collections::HashMap;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftConnStampC;
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::pg_callbacks::{
     ERRCODE_OBJ_NOT_IN_PREREQ, call3, dir_read_snap, dir_version, mcxt_allocated, mcxt_switch,
@@ -626,11 +627,9 @@ pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut
 pub unsafe extern "C" fn sift_col_log(index: *mut c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_log_impl(index, true)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = col_log_impl(index, true)?;
+            Ok(())
         });
     }
     out
@@ -644,11 +643,9 @@ pub unsafe extern "C" fn sift_col_log(index: *mut c_void) -> *mut c_void {
 pub unsafe extern "C" fn sift_col_log_header(index: *mut c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_log_impl(index, false)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = col_log_impl(index, false)?;
+            Ok(())
         });
     }
     out
@@ -662,11 +659,9 @@ pub unsafe extern "C" fn sift_col_log_header(index: *mut c_void) -> *mut c_void 
 pub unsafe extern "C" fn sift_col_log_appender(index: *mut c_void) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_log_appender_impl(index)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = col_log_appender_impl(index)?;
+            Ok(())
         });
     }
     out
@@ -679,9 +674,7 @@ pub unsafe extern "C" fn sift_col_log_appender(index: *mut c_void) -> *mut c_voi
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_log_create(index: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { col_log_create_impl(index) })
-        });
+        pg_result(ptr::null_mut(), || col_log_create_impl(index));
     }
 }
 
@@ -698,10 +691,8 @@ pub unsafe extern "C" fn maint_bulkdelete_tomb(
     stats: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                maint_bulkdelete_tomb_impl(index, cb, cb_state, stats)
-            })
+        pg_result(ptr::null_mut(), || {
+            maint_bulkdelete_tomb_impl(index, cb, cb_state, stats)
         });
     }
 }
@@ -713,12 +704,10 @@ pub unsafe extern "C" fn maint_bulkdelete_tomb(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn maint_vacuum_log(info: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut r_v = SiftF1APgReq::sub(4).p(0, info);
-                call3(17, &mut r_v)?;
-                maint_bulkdelete_tomb_impl(r_v.p[1], ptr::null(), ptr::null_mut(), ptr::null_mut())
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut r_v = SiftF1APgReq::sub(4).p(0, info);
+            call3(17, &mut r_v)?;
+            maint_bulkdelete_tomb_impl(r_v.p[1], ptr::null(), ptr::null_mut(), ptr::null_mut())
         });
     }
 }

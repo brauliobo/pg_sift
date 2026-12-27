@@ -10,8 +10,7 @@ use sift_table_am::page_sample::{
 };
 
 use crate::host::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
-use sift_pg_base::c_host::{sift_host_check_interrupts, sift_host_free};
-use sift_pg_base::guard::host_try;
+use sift_pg_base::c_host::sift_host_free;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -174,7 +173,7 @@ fn page_load_impl(
 ) -> Result<(), sift_host::SiftError> {
     page_clear_rows(pg);
     let pg_ptr: *mut c_void = (pg as *mut SiftTblF2PageRs).cast();
-    host_try(|eb| {
+    {
         // SAFETY: runs predicate lock and TID scan visitor inside `SIFT_HOST_TRY`.
         unsafe {
             pg_load_visit_try(
@@ -190,10 +189,9 @@ fn page_load_impl(
                 vblock,
                 offsets,
                 noffsets,
-                eb,
             )
         }
-    })?;
+    }?;
     pg.rows.sort_by_offset(|r| r.off);
     Ok(())
 }
@@ -450,10 +448,7 @@ pub unsafe fn sift_rs_tbl_f2_scan_sample_next_tuple(
             unsafe { *ok_out = false };
             return Ok(());
         }
-        host_try(|eb| {
-            // SAFETY: checks for PG query cancellation inside `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         if pg.rows.seek_offset(off, |r| r.off) {
             let emitted = page_emit_impl(Some(pg), slot)?;
             // SAFETY: caller provides writable `ok_out`.

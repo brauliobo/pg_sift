@@ -519,14 +519,11 @@ pub unsafe fn sift_r3_dv_prepare_delta(
     n: c_int,
     cx: *mut c_void,
     out: *mut *mut CDvAppend,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let app = dv_prepare_delta_impl(d, img, marks, n, cx)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = app };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let app = dv_prepare_delta_impl(d, img, marks, n, cx)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = app };
+    Ok(())
 }
 
 pub unsafe fn sift_r3_dv_write_delta(

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::frame::pg_result_out;
 
 /* ---- 5. compact/outputs.c ---- */
 
@@ -21,8 +22,8 @@ pub unsafe fn sift_compact_open_input(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_compact_open_input(p_0, p_1, p_2, p_3, out, eb)
+        pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_compact_open_input(p_0, p_1, p_2, p_3, out)
         })
     }
 }
@@ -33,18 +34,14 @@ pub unsafe fn sift_rs_compact_open_input(
     part_id: u32,
     cx: *mut *mut c_void,
     part_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: opens input part in dedicated context under SIFT_HOST_TRY.
-        let st =
-            unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx, part_out, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: opens input part in dedicated context under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_compact_open_input_raw_try(rel, d, part_id, cx, part_out, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -382,70 +379,62 @@ pub unsafe fn sift_compact_neighbours_due(mr: *const c_void) -> bool {
 /// Caller upholds C-ABI invariants for `sift_compact_merge_due`.
 pub unsafe fn sift_compact_merge_due(p_0: *mut c_void, p_1: *const u8) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_rs_compact_merge_due(p_0, p_1, out, eb)
-        })
-    }
+    unsafe { pg_result_out(p_0, false, |out| sift_rs_compact_merge_due(p_0, p_1, out)) }
 }
 
 pub unsafe fn sift_rs_compact_merge_due(
     rel: *mut c_void,
     e: *const u8,
     due_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `due_out` is writable.
-        unsafe { *due_out = false };
-        // SAFETY: `e` points to a valid `SiftPartitionEntry`.
-        let er = unsafe { &*e.cast::<CSiftPartitionEntry>() };
-        // SAFETY: checks idle status and `total_bytes`.
-        if !unsafe { sift_f2d_partentry_idle(e.cast()) }
-            || er.total_bytes >= SIFT_PARTITION_MERGE_BYTES
-        {
-            return Ok(());
-        }
-        let mut neighbour = [0u8; PART_ENTRY_SIZE];
-        // SAFETY: `e->key_hi` @48.
-        let ehi = unsafe { e.add(48) };
-        // SAFETY: C-ABI pointers and verified offsets.
-        if unsafe { *ehi } != 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: looks up right neighbour under SIFT_HOST_TRY.
-                unsafe { sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr(), eb) }
-            })?;
-            // SAFETY: C-ABI pointers and verified offsets.
-            if unsafe { can_join_entries(e, neighbour.as_ptr()) } {
-                // SAFETY: `due_out` is writable.
-                unsafe { *due_out = true };
-                return Ok(());
-            }
-        }
-        // SAFETY: `e->key_lo` @8.
-        let elo = unsafe { e.add(8) };
-        // SAFETY: C-ABI pointers and verified offsets.
-        if unsafe { *elo } == 0 {
-            return Ok(());
-        }
-        let mut left = [0u8; SIFT_BOUND_BYTES];
-        // SAFETY: copies `e->key_lo`.
-        unsafe { ptr::copy_nonoverlapping(elo, left.as_mut_ptr(), SIFT_BOUND_BYTES) };
-        for b in left.iter_mut().rev() {
-            let prev = *b;
-            *b = prev.wrapping_sub(1);
-            if prev != 0 {
-                break;
-            }
-        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `due_out` is writable.
+    unsafe { *due_out = false };
+    // SAFETY: `e` points to a valid `SiftPartitionEntry`.
+    let er = unsafe { &*e.cast::<CSiftPartitionEntry>() };
+    // SAFETY: checks idle status and `total_bytes`.
+    if !unsafe { sift_f2d_partentry_idle(e.cast()) } || er.total_bytes >= SIFT_PARTITION_MERGE_BYTES
+    {
+        return Ok(());
+    }
+    let mut neighbour = [0u8; PART_ENTRY_SIZE];
+    // SAFETY: `e->key_hi` @48.
+    let ehi = unsafe { e.add(48) };
+    // SAFETY: C-ABI pointers and verified offsets.
+    if unsafe { *ehi } != 0 {
         crate::guard::host_try(|eb| {
-            // SAFETY: looks up left neighbour under SIFT_HOST_TRY.
-            unsafe { sift_f2d_mf_find_key_try(rel, left.as_ptr(), neighbour.as_mut_ptr(), eb) }
+            // SAFETY: looks up right neighbour under SIFT_HOST_TRY.
+            unsafe { sift_f2d_mf_find_key_try(rel, ehi, neighbour.as_mut_ptr(), eb) }
         })?;
-        // SAFETY: checks left neighbour joinability.
-        unsafe { *due_out = can_join_entries(neighbour.as_ptr(), e) };
-        Ok(())
-    })
+        // SAFETY: C-ABI pointers and verified offsets.
+        if unsafe { can_join_entries(e, neighbour.as_ptr()) } {
+            // SAFETY: `due_out` is writable.
+            unsafe { *due_out = true };
+            return Ok(());
+        }
+    }
+    // SAFETY: `e->key_lo` @8.
+    let elo = unsafe { e.add(8) };
+    // SAFETY: C-ABI pointers and verified offsets.
+    if unsafe { *elo } == 0 {
+        return Ok(());
+    }
+    let mut left = [0u8; SIFT_BOUND_BYTES];
+    // SAFETY: copies `e->key_lo`.
+    unsafe { ptr::copy_nonoverlapping(elo, left.as_mut_ptr(), SIFT_BOUND_BYTES) };
+    for b in left.iter_mut().rev() {
+        let prev = *b;
+        *b = prev.wrapping_sub(1);
+        if prev != 0 {
+            break;
+        }
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: looks up left neighbour under SIFT_HOST_TRY.
+        unsafe { sift_f2d_mf_find_key_try(rel, left.as_ptr(), neighbour.as_mut_ptr(), eb) }
+    })?;
+    // SAFETY: checks left neighbour joinability.
+    unsafe { *due_out = can_join_entries(neighbour.as_ptr(), e) };
+    Ok(())
 }
 
 /// # Safety

@@ -4,6 +4,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -184,7 +185,7 @@ unsafe fn trail_finish(
         }
         let mut rs_why = ptr::null();
         let pre_rs = pre.map_or(ptr::null(), |p| p.rs.cast_const());
-        rs_void(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_trail_open(
                 pid,
                 (&raw const a).cast(),
@@ -196,7 +197,6 @@ unsafe fn trail_finish(
                 (t as *mut Trail).cast(),
                 &mut t.rs,
                 &mut rs_why,
-                eb,
             )
         });
         if !ent.is_null() {
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
             f.idx =
                 sift_col_delta_fold_idx_new(f.gens.as_ptr(), f.gens.len() as c_int, f.trail.npages);
             let f_ptr: *mut FoldState = &mut *f;
-            rs_void(rel, |eb| {
+            pg_result(rel, || {
                 sift_rs_fold_open_scan(
                     f.trail.rs,
                     f.gens.as_ptr(),
@@ -427,7 +427,6 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
                     &mut f.delta_cut,
                     &mut f.nrecords,
                     &mut why,
-                    eb,
                 )
             });
             sift_host_free(live.cast());
@@ -666,8 +665,8 @@ unsafe extern "C" fn fo_pl_at_cb(
     unsafe {
         sift_pg_cd_phase_visit(7);
         let mut found = false;
-        rs_void(ptr::null_mut(), |eb| {
-            sift_rs_fold_store_lookup(c, tid, pg, g, r, &mut found, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_fold_store_lookup(c, tid, pg, g, r, &mut found)
         });
         found
     }
@@ -692,7 +691,7 @@ pub unsafe fn fo_carry_plan(
                 let mut nwant = 0;
                 let mut next_id = 0u32;
                 sift_pg_cd_phase_visit(9);
-                rs_void(f.rel, |eb| {
+                pg_result(f.rel, || {
                     sift_rs_fold_store_leaf_keys(
                         plan.want,
                         id,
@@ -700,7 +699,6 @@ pub unsafe fn fo_carry_plan(
                         SIFT_FOLD_PAGE_ITEMS as c_int,
                         &mut nwant,
                         &mut next_id,
-                        eb,
                     )
                 });
                 let mut pl = ptr::null_mut();
@@ -718,8 +716,8 @@ pub unsafe fn fo_carry_plan(
                     &mut twice,
                 );
                 let mut leaf_dup = false;
-                rs_void(f.rel, |eb| {
-                    sift_rs_fold_store_leaf_apply(plan.want, id, pl.cast(), npl, &mut leaf_dup, eb)
+                pg_result(f.rel, || {
+                    sift_rs_fold_store_leaf_apply(plan.want, id, pl.cast(), npl, &mut leaf_dup)
                 });
                 if !pl.is_null() {
                     sift_host_free(pl);

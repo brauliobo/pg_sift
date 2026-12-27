@@ -1,6 +1,5 @@
 //! Format 1 segment zone sampling and zone-based unit pruning (`seg/prune.c` + tail of `seg/zone.c`).
 
-use crate::common::host_out;
 use crate::seg::pagg::cseg_cube_impl;
 use core::ffi::c_int;
 use core::ptr;
@@ -207,9 +206,8 @@ pub(crate) unsafe fn sift_rs_cseg_preagg_units(
             continue;
         }
         // SAFETY: calls `sift_cseg_ecube`.
-        let ec = host_out(ptr::null(), |output, err| unsafe {
-            sift_r3_cseg_ecube(seg, u, &mut len, output, err)
-        })?;
+        let mut ec = ptr::null();
+        unsafe { sift_r3_cseg_ecube(seg, u, &mut len, &mut ec) }?;
         if !ec.is_null() {
             n += 1;
         }
@@ -244,10 +242,8 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
         let mut ecube = ptr::null();
         // SAFETY: reads unit cube and element cube.
         let cube = unsafe { cseg_cube_impl(seg, u, &mut len) }?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads unit element cube.
-            unsafe { sift_r3_cseg_ecube(seg, u, &mut elen, &mut ecube, eb) }
-        })?;
+        // SAFETY: reads unit element cube.
+        unsafe { sift_r3_cseg_ecube(seg, u, &mut elen, &mut ecube) }?;
         // SAFETY: `sift_cpagg_census` is a Rust FFI helper.
         unsafe {
             sift_cpagg_census(

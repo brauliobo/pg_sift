@@ -151,131 +151,128 @@ pub unsafe fn sift_rs_preagg_dist_span_read(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_gran_dist_batch_read`.
+/// Caller upholds the pointer contract of `sift_preagg_gran_dist_batch_read`.
 pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
     rel: *mut c_void,
     gran: *const CPreaggGran,
     refs: *const *const SiftPreaggDistRef,
     n: c_int,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if n <= 0 {
-            return Ok(());
-        }
-        let nu = n as usize;
-        // SAFETY: `gran`, `refs[..nu]`, and `out[..nu]` are valid per caller contract.
-        let (gr, ref_s, out_s) = unsafe {
-            (
-                &*gran,
-                slice::from_raw_parts(refs, nu),
-                slice::from_raw_parts_mut(out, nu),
-            )
-        };
-        let mut min_off = u64::MAX;
-        let mut max_end = 0u64;
-        let mut n_disk = 0usize;
-        for i in 0..nu {
-            let rp = ref_s[i];
-            if rp.is_null() {
-                out_s[i] = ptr::null();
-                continue;
-            }
-            // SAFETY: `rp` is non-null valid `SiftPreaggDistRef`.
-            let r = unsafe { &*rp };
-            if r.len == 0 {
-                out_s[i] = ptr::null();
-                continue;
-            }
-            if (r.mode & SIFT_PDIST_PATCHED) != 0 {
-                // SAFETY: `r.off + r.len <= gr.dist.len` per invariant.
-                out_s[i] = unsafe { gr.dist.data.add(r.off as usize).cast_const() };
-                continue;
-            }
+) -> Result<(), sift_host::SiftError> {
+    if n <= 0 {
+        return Ok(());
+    }
+    let nu = n as usize;
+    // SAFETY: `gran`, `refs[..nu]`, and `out[..nu]` are valid per caller contract.
+    let (gr, ref_s, out_s) = unsafe {
+        (
+            &*gran,
+            slice::from_raw_parts(refs, nu),
+            slice::from_raw_parts_mut(out, nu),
+        )
+    };
+    let mut min_off = u64::MAX;
+    let mut max_end = 0u64;
+    let mut n_disk = 0usize;
+    for i in 0..nu {
+        let rp = ref_s[i];
+        if rp.is_null() {
             out_s[i] = ptr::null();
-            let ro = u64::from(r.off);
-            let re = ro + u64::from(r.len);
-            if ro < min_off {
-                min_off = ro;
-            }
-            if re > max_end {
-                max_end = re;
-            }
-            n_disk += 1;
+            continue;
         }
-        if n_disk == 0 {
-            return Ok(());
+        // SAFETY: `rp` is non-null valid `SiftPreaggDistRef`.
+        let r = unsafe { &*rp };
+        if r.len == 0 {
+            out_s[i] = ptr::null();
+            continue;
         }
-        // SAFETY: `gr.pp` is valid.
-        let pp = unsafe { &*gr.pp };
-        // SAFETY: non-throwing section lookup.
-        let sec = unsafe { sift_f2d_part_section(pp.part, pp.sec_tag) };
-        // SAFETY: `sec` is null or valid `CSecDirEntry`.
-        let is_blocked = !sec.is_null() && (unsafe { (*sec).flags } & SIFT_SEC_FLAG_BLOCKED) != 0;
-        let max_span = if is_blocked {
-            SIFT_SEC_BLOCK_SIZE
-        } else {
-            PREAGG_SPAN_BYTES
-        };
-        if max_end - min_off <= max_span {
-            let span = dist_span_read_impl(rel, pp, min_off, max_end - min_off)?;
-            for i in 0..nu {
-                // SAFETY: `ref_s[i]` is null or valid.
-                let r_opt = unsafe { ref_s[i].as_ref() };
-                if let Some(r) = r_opt
-                    && r.len > 0
-                    && (r.mode & SIFT_PDIST_PATCHED) == 0
-                {
-                    // SAFETY: `r.off >= min_off` and within `span`.
-                    out_s[i] = unsafe { span.add((u64::from(r.off) - min_off) as usize) };
-                }
-            }
-            return Ok(());
+        if (r.mode & SIFT_PDIST_PATCHED) != 0 {
+            // SAFETY: `r.off + r.len <= gr.dist.len` per invariant.
+            out_s[i] = unsafe { gr.dist.data.add(r.off as usize).cast_const() };
+            continue;
         }
-        let mut i = 0usize;
-        while i < nu {
+        out_s[i] = ptr::null();
+        let ro = u64::from(r.off);
+        let re = ro + u64::from(r.len);
+        if ro < min_off {
+            min_off = ro;
+        }
+        if re > max_end {
+            max_end = re;
+        }
+        n_disk += 1;
+    }
+    if n_disk == 0 {
+        return Ok(());
+    }
+    // SAFETY: `gr.pp` is valid.
+    let pp = unsafe { &*gr.pp };
+    // SAFETY: non-throwing section lookup.
+    let sec = unsafe { sift_f2d_part_section(pp.part, pp.sec_tag) };
+    // SAFETY: `sec` is null or valid `CSecDirEntry`.
+    let is_blocked = !sec.is_null() && (unsafe { (*sec).flags } & SIFT_SEC_FLAG_BLOCKED) != 0;
+    let max_span = if is_blocked {
+        SIFT_SEC_BLOCK_SIZE
+    } else {
+        PREAGG_SPAN_BYTES
+    };
+    if max_end - min_off <= max_span {
+        let span = dist_span_read_impl(rel, pp, min_off, max_end - min_off)?;
+        for i in 0..nu {
             // SAFETY: `ref_s[i]` is null or valid.
-            let Some(r0) = (unsafe { ref_s[i].as_ref() }) else {
-                i += 1;
-                continue;
-            };
-            if r0.len == 0 || (r0.mode & SIFT_PDIST_PATCHED) != 0 {
-                i += 1;
-                continue;
+            let r_opt = unsafe { ref_s[i].as_ref() };
+            if let Some(r) = r_opt
+                && r.len > 0
+                && (r.mode & SIFT_PDIST_PATCHED) == 0
+            {
+                // SAFETY: `r.off >= min_off` and within `span`.
+                out_s[i] = unsafe { span.add((u64::from(r.off) - min_off) as usize) };
             }
-            let mut lo = u64::from(r0.off);
-            let mut hi = lo + u64::from(r0.len);
-            let mut end = i + 1;
-            while end < nu {
-                // SAFETY: `ref_s[end]` is null or valid.
-                if let Some(rk) = unsafe { ref_s[end].as_ref() }
-                    && rk.len > 0
-                    && (rk.mode & SIFT_PDIST_PATCHED) == 0
-                {
-                    let nlo = lo.min(u64::from(rk.off));
-                    let nhi = hi.max(u64::from(rk.off) + u64::from(rk.len));
-                    if nhi - nlo > max_span {
-                        break;
-                    }
-                    lo = nlo;
-                    hi = nhi;
-                }
-                end += 1;
-            }
-            let span = dist_span_read_impl(rel, pp, lo, hi - lo)?;
-            for k in i..end {
-                // SAFETY: `ref_s[k]` is null or valid.
-                if let Some(rk) = unsafe { ref_s[k].as_ref() }
-                    && rk.len > 0
-                    && (rk.mode & SIFT_PDIST_PATCHED) == 0
-                {
-                    // SAFETY: `rk.off >= lo` within `span`.
-                    out_s[k] = unsafe { span.add((u64::from(rk.off) - lo) as usize) };
-                }
-            }
-            i = end;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let mut i = 0usize;
+    while i < nu {
+        // SAFETY: `ref_s[i]` is null or valid.
+        let Some(r0) = (unsafe { ref_s[i].as_ref() }) else {
+            i += 1;
+            continue;
+        };
+        if r0.len == 0 || (r0.mode & SIFT_PDIST_PATCHED) != 0 {
+            i += 1;
+            continue;
+        }
+        let mut lo = u64::from(r0.off);
+        let mut hi = lo + u64::from(r0.len);
+        let mut end = i + 1;
+        while end < nu {
+            // SAFETY: `ref_s[end]` is null or valid.
+            if let Some(rk) = unsafe { ref_s[end].as_ref() }
+                && rk.len > 0
+                && (rk.mode & SIFT_PDIST_PATCHED) == 0
+            {
+                let nlo = lo.min(u64::from(rk.off));
+                let nhi = hi.max(u64::from(rk.off) + u64::from(rk.len));
+                if nhi - nlo > max_span {
+                    break;
+                }
+                lo = nlo;
+                hi = nhi;
+            }
+            end += 1;
+        }
+        let span = dist_span_read_impl(rel, pp, lo, hi - lo)?;
+        for k in i..end {
+            // SAFETY: `ref_s[k]` is null or valid.
+            if let Some(rk) = unsafe { ref_s[k].as_ref() }
+                && rk.len > 0
+                && (rk.mode & SIFT_PDIST_PATCHED) == 0
+            {
+                // SAFETY: `rk.off >= lo` within `span`.
+                out_s[k] = unsafe { span.add((u64::from(rk.off) - lo) as usize) };
+            }
+        }
+        i = end;
+    }
+    Ok(())
 }

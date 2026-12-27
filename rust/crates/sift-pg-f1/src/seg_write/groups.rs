@@ -262,14 +262,10 @@ unsafe fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
             )
         }
     })?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: initializes `g.cube` in `w.mcxt`.
-        unsafe { sift_r3_si_init(w.mcxt, &mut g.cube, eb) }
-    })?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: initializes `g.sets` in `w.mcxt`.
-        unsafe { sift_r3_si_init(w.mcxt, &mut g.sets, eb) }
-    })?;
+    // SAFETY: initializes `g.cube` in `w.mcxt`.
+    unsafe { sift_r3_si_init(w.mcxt, &mut g.cube) }?;
+    // SAFETY: initializes `g.sets` in `w.mcxt`.
+    unsafe { sift_r3_si_init(w.mcxt, &mut g.sets) }?;
     w.kg = Some(g);
     Ok(true)
 }
@@ -397,10 +393,8 @@ unsafe fn kg_sets(
     // SAFETY: initializes temporary StringInfos in current `g.cx`.
     let cur = unsafe { sift_r3_mcxt_current() };
     for si in [&mut days, &mut none, &mut sets] {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `cur` is valid.
-            unsafe { sift_r3_si_init(cur, si, eb) }
-        })?;
+        // SAFETY: `cur` is valid.
+        unsafe { sift_r3_si_init(cur, si) }?;
     }
     // SAFETY: `w` and `g` are valid.
     let cols = unsafe { kg_cols(w, g) };

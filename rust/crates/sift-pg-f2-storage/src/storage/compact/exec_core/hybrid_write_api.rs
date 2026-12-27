@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_CELL_INT;
@@ -16,7 +17,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{
     CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartSpec, CSiftRowBuf,
 };
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid_emit::CSiftHybridIn;
 use crate::f2::storage::compact::hybrid_ops::{
@@ -196,7 +196,7 @@ pub(super) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
         let mut reset = false;
         let mut steps: *mut CHybFillStep = ptr::null_mut();
         let mut nsteps = 0u32;
-        pg_rs_call(hx.rel, |eb| {
+        pg_result(hx.rel, || {
             sift_rs_hyb_fill_plan(
                 fr.dir,
                 fr.ng,
@@ -206,7 +206,6 @@ pub(super) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                 &mut reset,
                 &mut steps,
                 &mut nsteps,
-                eb,
             )
         });
         if reset {

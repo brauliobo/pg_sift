@@ -107,10 +107,8 @@ pub(super) unsafe fn is_scope_journal_rel(rel: *mut c_void) -> Result<bool, Sift
 
 pub(super) unsafe fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
     let mut out = false;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_scope_journal_managed` runs in Rust under `ffi_guard!`.
-    let st = unsafe { sift_rs_scope_journal_managed(oid, &mut out, &mut eb) };
-    check_host_st(st, &eb)?;
+    unsafe { sift_rs_scope_journal_managed(oid, &mut out) }?;
     Ok(out)
 }
 

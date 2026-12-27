@@ -164,35 +164,30 @@ pub unsafe extern "C" fn sift_rs_col_track_concurrent_valid() -> bool {
 }
 
 /// # Safety
-/// `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_track_delete_trigger(trigger: u32, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: deletes trigger object via PG hook.
-        crate::guard::host_try(|heb| unsafe { sift_r3_drop_delete_trigger(trigger, heb) })
-    })
+/// Caller must uphold the PostgreSQL backend context requirements.
+pub unsafe fn sift_rs_col_track_delete_trigger(trigger: u32) -> Result<(), SiftError> {
+    // SAFETY: deletes trigger object via PG hook.
+    crate::guard::host_try(|heb| unsafe { sift_r3_drop_delete_trigger(trigger, heb) })
 }
 
 /// # Safety
-/// `eb` must be valid per the C-ABI contract.
+/// Caller must uphold the PostgreSQL backend context requirements.
 pub unsafe fn sift_rs_col_track_dropping(
     indexoid: u32,
     heapoid: u32,
     concurrent: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        crate::guard::host_try(|heb| {
-            // SAFETY: updates stats, arena, keystore/xact hook.
-            unsafe { sift_r3_drop_on_dropping(indexoid, heapoid, concurrent, heb) }
-        })?;
-        if concurrent {
-            // SAFETY: single-threaded backend state.
-            let st = unsafe { &mut *DROP_ST.0.get() };
-            st.concurrent_index = indexoid;
-            st.concurrent_heap = heapoid;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|heb| {
+        // SAFETY: updates stats, arena, keystore/xact hook.
+        unsafe { sift_r3_drop_on_dropping(indexoid, heapoid, concurrent, heb) }
+    })?;
+    if concurrent {
+        // SAFETY: single-threaded backend state.
+        let st = unsafe { &mut *DROP_ST.0.get() };
+        st.concurrent_index = indexoid;
+        st.concurrent_heap = heapoid;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -292,151 +287,147 @@ pub unsafe extern "C" fn sift_rs_col_track_gone_xact(
 }
 
 /// # Safety
-/// `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_track_init(eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut in_xact = false;
-        // SAFETY: registers xact callback and reads statement start ts.
-        let stmt_ts = host_out(0i64, |output, err| unsafe {
-            sift_r3_drop_init_callbacks(&mut in_xact, output, err)
-        })?;
-        if in_xact {
-            // SAFETY: single-threaded backend state.
-            let st = unsafe { &mut *DROP_ST.0.get() };
-            st.loaded_stmt = stmt_ts;
-        }
-        Ok(())
-    })
+/// Caller must uphold the PostgreSQL backend context requirements.
+pub unsafe fn sift_rs_col_track_init() -> Result<(), SiftError> {
+    let mut in_xact = false;
+    // SAFETY: registers xact callback and reads statement start ts.
+    let stmt_ts = host_out(0i64, |output, err| unsafe {
+        sift_r3_drop_init_callbacks(&mut in_xact, output, err)
+    })?;
+    if in_xact {
+        // SAFETY: single-threaded backend state.
+        let st = unsafe { &mut *DROP_ST.0.get() };
+        st.loaded_stmt = stmt_ts;
+    }
+    Ok(())
 }
 
 /// # Safety
-/// `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_track_orphans_main(xid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut run = false;
-        let mut funcoid = INVALID_OID;
-        // SAFETY: acquires worker advisory lock, registers exit handler & shm slot.
-        let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_r3_drop_worker_enter(xid, &mut run, &mut funcoid, output, err)
-        })?;
-        if !run {
-            return Ok(());
+/// Caller must uphold the PostgreSQL backend context requirements.
+pub unsafe fn sift_rs_col_track_orphans_main(xid: u32) -> Result<(), SiftError> {
+    let mut run = false;
+    let mut funcoid = INVALID_OID;
+    // SAFETY: acquires worker advisory lock, registers exit handler & shm slot.
+    let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_r3_drop_worker_enter(xid, &mut run, &mut funcoid, output, err)
+    })?;
+    if !run {
+        return Ok(());
+    }
+
+    let res: Result<(), SiftError> = (|| {
+        let mut pending = [0u32; 9];
+        let mut npending: usize = 0;
+        if xid_is_valid(xid) {
+            pending[0] = xid;
+            npending = 1;
         }
+        // SAFETY: reads current timestamp.
+        let mut deadline = unsafe { sift_r3_trk_now_us() } + ORPHAN_RETRY_MAX_US;
+        let mut nap_ms = ORPHAN_NAP_START_MS;
+        let mut first = true;
+        let mut last_seq = 0u64;
 
-        let res: Result<(), SiftError> = (|| {
-            let mut pending = [0u32; 9];
-            let mut npending: usize = 0;
-            if xid_is_valid(xid) {
-                pending[0] = xid;
-                npending = 1;
-            }
-            // SAFETY: reads current timestamp.
-            let mut deadline = unsafe { sift_r3_trk_now_us() } + ORPHAN_RETRY_MAX_US;
-            let mut nap_ms = ORPHAN_NAP_START_MS;
-            let mut first = true;
-            let mut last_seq = 0u64;
-
-            loop {
-                let mut seen_seq = 0u64;
-                if !slot.is_null() {
-                    let mut take_n: c_int = 0;
-                    let mut new_work = false;
-                    // SAFETY: `slot` is valid shared-memory slot from `worker_enter`.
-                    unsafe {
-                        sift_r3_drop_worker_take_work(
-                            slot,
-                            first,
-                            &mut last_seq,
-                            &mut seen_seq,
-                            pending.as_mut_ptr().add(npending),
-                            (pending.len() - npending) as c_int,
-                            &mut take_n,
-                            &mut new_work,
-                        );
-                    }
-                    npending += take_n.max(0) as usize;
-                    first = false;
-                    if new_work {
-                        nap_ms = ORPHAN_NAP_START_MS;
-                        // SAFETY: reads current timestamp.
-                        deadline = unsafe { sift_r3_trk_now_us() } + ORPHAN_RETRY_MAX_US;
-                    }
+        loop {
+            let mut seen_seq = 0u64;
+            if !slot.is_null() {
+                let mut take_n: c_int = 0;
+                let mut new_work = false;
+                // SAFETY: `slot` is valid shared-memory slot from `worker_enter`.
+                unsafe {
+                    sift_r3_drop_worker_take_work(
+                        slot,
+                        first,
+                        &mut last_seq,
+                        &mut seen_seq,
+                        pending.as_mut_ptr().add(npending),
+                        (pending.len() - npending) as c_int,
+                        &mut take_n,
+                        &mut new_work,
+                    );
                 }
-                if npending > 0 {
-                    crate::guard::host_try(|eb_w| {
-                        // SAFETY: waits for pending xids in a short transaction.
-                        unsafe {
-                            sift_r3_drop_worker_wait_xids(pending.as_ptr(), npending as c_int, eb_w)
-                        }
-                    })?;
-                    npending = 0;
+                npending += take_n.max(0) as usize;
+                first = false;
+                if new_work {
                     nap_ms = ORPHAN_NAP_START_MS;
                     // SAFETY: reads current timestamp.
                     deadline = unsafe { sift_r3_trk_now_us() } + ORPHAN_RETRY_MAX_US;
                 }
-
-                // One pass over orphan triggers.
-                let mut arr: *mut TrackTriggerC = ptr::null_mut();
-                // SAFETY: lists orphans in its own transaction.
-                let n: c_int = host_out(0, |output, err| unsafe {
-                    sift_r3_drop_worker_list_orphans_tx(funcoid, &mut arr, output, err)
+            }
+            if npending > 0 {
+                crate::guard::host_try(|eb_w| {
+                    // SAFETY: waits for pending xids in a short transaction.
+                    unsafe {
+                        sift_r3_drop_worker_wait_xids(pending.as_ptr(), npending as c_int, eb_w)
+                    }
                 })?;
-                // SAFETY: `arr` has `n` valid entries allocated by `sift_r3_drop_worker_list_orphans_tx`.
-                let orphans = unsafe { take_triggers(arr, n) };
-
-                let mut busy = HashSet::new();
-                let mut all = true;
-                for t in &orphans {
-                    if busy.contains(&t.relid) {
-                        continue;
-                    }
-                    // SAFETY: drops one orphan trigger under lock_timeout.
-                    let done = unsafe { sift_r3_drop_worker_drop_one(t.oid, t.relid, funcoid) }?;
-                    if !done {
-                        busy.insert(t.relid);
-                        all = false;
-                    }
-                }
-
+                npending = 0;
+                nap_ms = ORPHAN_NAP_START_MS;
                 // SAFETY: reads current timestamp.
-                let now = unsafe { sift_r3_trk_now_us() };
-                if !slot.is_null() {
-                    let mut done = false;
-                    // SAFETY: checks shm seq under spinlock and clears slot when finished.
-                    let rerun = host_out(false, |output, err| unsafe {
-                        sift_r3_drop_worker_check_done(
-                            slot,
-                            seen_seq,
-                            all,
-                            now >= deadline,
-                            &mut done,
-                            output,
-                            err,
-                        )
-                    })?;
-                    if done {
-                        break;
-                    }
-                    if rerun {
-                        nap_ms = ORPHAN_NAP_START_MS;
-                        deadline = now + ORPHAN_RETRY_MAX_US;
-                        continue;
-                    }
-                } else if all || now >= deadline {
+                deadline = unsafe { sift_r3_trk_now_us() } + ORPHAN_RETRY_MAX_US;
+            }
+
+            // One pass over orphan triggers.
+            let mut arr: *mut TrackTriggerC = ptr::null_mut();
+            // SAFETY: lists orphans in its own transaction.
+            let n: c_int = host_out(0, |output, err| unsafe {
+                sift_r3_drop_worker_list_orphans_tx(funcoid, &mut arr, output, err)
+            })?;
+            // SAFETY: `arr` has `n` valid entries allocated by `sift_r3_drop_worker_list_orphans_tx`.
+            let orphans = unsafe { take_triggers(arr, n) };
+
+            let mut busy = HashSet::new();
+            let mut all = true;
+            for t in &orphans {
+                if busy.contains(&t.relid) {
+                    continue;
+                }
+                // SAFETY: drops one orphan trigger under lock_timeout.
+                let done = unsafe { sift_r3_drop_worker_drop_one(t.oid, t.relid, funcoid) }?;
+                if !done {
+                    busy.insert(t.relid);
+                    all = false;
+                }
+            }
+
+            // SAFETY: reads current timestamp.
+            let now = unsafe { sift_r3_trk_now_us() };
+            if !slot.is_null() {
+                let mut done = false;
+                // SAFETY: checks shm seq under spinlock and clears slot when finished.
+                let rerun = host_out(false, |output, err| unsafe {
+                    sift_r3_drop_worker_check_done(
+                        slot,
+                        seen_seq,
+                        all,
+                        now >= deadline,
+                        &mut done,
+                        output,
+                        err,
+                    )
+                })?;
+                if done {
                     break;
                 }
-                // SAFETY: sleeps on latch for `nap_ms`.
-                unsafe { sift_r3_drop_worker_nap(nap_ms) }?;
-                nap_ms = (nap_ms * 2).min(ORPHAN_NAP_CAP_MS);
+                if rerun {
+                    nap_ms = ORPHAN_NAP_START_MS;
+                    deadline = now + ORPHAN_RETRY_MAX_US;
+                    continue;
+                }
+            } else if all || now >= deadline {
+                break;
             }
-            Ok(())
-        })();
+            // SAFETY: sleeps on latch for `nap_ms`.
+            unsafe { sift_r3_drop_worker_nap(nap_ms) }?;
+            nap_ms = (nap_ms * 2).min(ORPHAN_NAP_CAP_MS);
+        }
+        Ok(())
+    })();
 
-        let mut eb_lv = SiftErrBuf::default();
-        // SAFETY: releases worker advisory lock.
-        let _ = unsafe { sift_r3_drop_worker_leave(&mut eb_lv) };
-        res
-    })
+    let mut eb_lv = SiftErrBuf::default();
+    // SAFETY: releases worker advisory lock.
+    let _ = unsafe { sift_r3_drop_worker_leave(&mut eb_lv) };
+    res
 }
 
 /// # Safety

@@ -5,14 +5,12 @@ use crate::plan::maint::orch::SIFT_JOB_PROMOTE;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_maint::orch::{
     LauncherAction, MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds,
     eval_launcher_round, eval_vacuum_merge_step, f1_step_should_defer, room_segments_threshold,
 };
 use sift_maint::types::MaintMode;
 
-use crate::ffi_guard;
 use crate::guard::{host_try, opt_slice};
 use crate::hooks::{
     host_check_interrupts_try as sift_maint_host_check_interrupts_try,
@@ -38,147 +36,133 @@ thread_local! {
     static SERVER_CFG: RefCell<MaintServerCfg> = const { RefCell::new(MaintServerCfg::new()) };
 }
 
-/// FFI entrypoint for `sift_mops_f1_step`.
-///
 /// # Safety
-/// `ops`, `index`, `errctx_buf`, `out`, `err` must be valid.
-pub unsafe extern "C" fn sift_rs_mops_f1_step(
+/// `ops`, `index`, `errctx_buf`, `out` must be valid.
+pub unsafe fn sift_rs_mops_f1_step(
     ops: *const c_void,
     index: *mut c_void,
     errctx_buf: *mut c_void,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let began = sift_maint_host_now_us();
-        // SAFETY: reads directory snapshot summary.
-        let snap = unsafe { read_dir_snap_info(index)? };
-        let backoff_active = if snap.nsealed > 0 {
-            snap.in_p0
-        } else {
-            snap.in_bo
-        };
-        if f1_step_should_defer(snap.flags, backoff_active) {
-            host_try(|eb| {
-                // SAFETY: schedules deferred F1 retry.
-                unsafe { sift_maint_host_schedule_f1_retry_try(index, snap.retry_at, eb) }
-            })?;
-            // SAFETY: `out` is writable.
-            if let Some(o) = unsafe { out.as_mut() } {
-                *o = SIFT_MSTEP_DEFERRED;
-            }
-            return Ok(());
-        }
-        let mut promoted = 0;
+) -> Result<(), sift_host::SiftError> {
+    let began = sift_maint_host_now_us();
+    // SAFETY: reads directory snapshot summary.
+    let snap = unsafe { read_dir_snap_info(index)? };
+    let backoff_active = if snap.nsealed > 0 {
+        snap.in_p0
+    } else {
+        snap.in_bo
+    };
+    if f1_step_should_defer(snap.flags, backoff_active) {
         host_try(|eb| {
-            // SAFETY: promotes up to 1 sealed segment.
-            unsafe { sift_rs_mops_promote(ops, index, false, 1, errctx_buf, &mut promoted, eb) }
+            // SAFETY: schedules deferred F1 retry.
+            unsafe { sift_maint_host_schedule_f1_retry_try(index, snap.retry_at, eb) }
         })?;
-        if promoted > 0 {
-            host_try(|eb| {
-                // SAFETY: records worker success for promote.
-                unsafe { sift_maint_host_worker_ok_try(index, SIFT_JOB_PROMOTE, began, eb) }
-            })?;
-            // SAFETY: `out` is writable.
-            if let Some(o) = unsafe { out.as_mut() } {
-                *o = SIFT_MSTEP_MORE;
-            }
-            return Ok(());
-        }
-        let mut merged = false;
-        host_try(|eb| {
-            // SAFETY: runs one merge step.
-            unsafe { sift_rs_mops_merge_step(ops, index, false, errctx_buf, &mut merged, eb) }
-        })?;
-        if merged {
-            host_try(|eb| {
-                // SAFETY: records worker success for merge.
-                unsafe { sift_maint_host_worker_ok_try(index, SIFT_JOB_MERGE, began, eb) }
-            })?;
-            // SAFETY: `out` is writable.
-            if let Some(o) = unsafe { out.as_mut() } {
-                *o = SIFT_MSTEP_MORE;
-            }
-            return Ok(());
-        }
         // SAFETY: `out` is writable.
         if let Some(o) = unsafe { out.as_mut() } {
-            *o = SIFT_MSTEP_DONE;
+            *o = SIFT_MSTEP_DEFERRED;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let mut promoted = 0;
+    // SAFETY: promotes up to 1 sealed segment.
+    unsafe { sift_rs_mops_promote(ops, index, false, 1, errctx_buf, &mut promoted) }?;
+    if promoted > 0 {
+        host_try(|eb| {
+            // SAFETY: records worker success for promote.
+            unsafe { sift_maint_host_worker_ok_try(index, SIFT_JOB_PROMOTE, began, eb) }
+        })?;
+        // SAFETY: `out` is writable.
+        if let Some(o) = unsafe { out.as_mut() } {
+            *o = SIFT_MSTEP_MORE;
+        }
+        return Ok(());
+    }
+    let mut merged = false;
+    // SAFETY: runs one merge step.
+    unsafe { sift_rs_mops_merge_step(ops, index, false, errctx_buf, &mut merged) }?;
+    if merged {
+        host_try(|eb| {
+            // SAFETY: records worker success for merge.
+            unsafe { sift_maint_host_worker_ok_try(index, SIFT_JOB_MERGE, began, eb) }
+        })?;
+        // SAFETY: `out` is writable.
+        if let Some(o) = unsafe { out.as_mut() } {
+            *o = SIFT_MSTEP_MORE;
+        }
+        return Ok(());
+    }
+    // SAFETY: `out` is writable.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = SIFT_MSTEP_DONE;
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `vacuum_merge` in `src/core/maint/vacuum.c`.
-///
 /// # Safety
-/// `ops`, `index`, `deferred_out`, `err` must be valid.
+/// `ops`, `index`, `deferred_out` must be valid.
 pub unsafe fn sift_rs_maint_vacuum_merge(
     ops: *const c_void,
     index: *mut c_void,
     message_level: c_int,
     deferred_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let start = maint_written_bytes();
-        let mut limit = 0u64;
+) -> Result<(), sift_host::SiftError> {
+    let start = maint_written_bytes();
+    let mut limit = 0u64;
+    host_try(|eb| {
+        // SAFETY: queries VACUUM rewrite budget.
+        unsafe { sift_maint_host_vac_budget_try(&mut limit, eb) }
+    })?;
+    let (mut to_fixed, mut has_budget) = (false, false);
+    // SAFETY: reads `ops->vacuum_to_fixed_point` and `ops->vacuum_budget`.
+    unsafe { sift_maint_host_vac_ops_flags(ops, &mut to_fixed, &mut has_budget) };
+    let mut deferred = false;
+    loop {
+        let mut busy = 0u64;
+        let mut r = SIFT_STEP_IDLE;
         host_try(|eb| {
-            // SAFETY: queries VACUUM rewrite budget.
-            unsafe { sift_maint_host_vac_budget_try(&mut limit, eb) }
+            // SAFETY: runs one VACUUM merge step.
+            unsafe {
+                sift_maint_host_merge_next_try(
+                    ops,
+                    index,
+                    false,
+                    SIFT_GOAL_VACUUM,
+                    false,
+                    &mut busy,
+                    &mut r,
+                    eb,
+                )
+            }
         })?;
-        let (mut to_fixed, mut has_budget) = (false, false);
-        // SAFETY: reads `ops->vacuum_to_fixed_point` and `ops->vacuum_budget`.
-        unsafe { sift_maint_host_vac_ops_flags(ops, &mut to_fixed, &mut has_budget) };
-        let mut deferred = false;
-        loop {
-            let mut busy = 0u64;
-            let mut r = SIFT_STEP_IDLE;
-            host_try(|eb| {
-                // SAFETY: runs one VACUUM merge step.
-                unsafe {
-                    sift_maint_host_merge_next_try(
-                        ops,
-                        index,
-                        false,
-                        SIFT_GOAL_VACUUM,
-                        false,
-                        &mut busy,
-                        &mut r,
-                        eb,
-                    )
-                }
-            })?;
-            host_try(|eb| {
-                // SAFETY: checks interrupts.
-                unsafe { sift_maint_host_check_interrupts_try(eb) }
-            })?;
-            let written = maint_written_bytes().saturating_sub(start);
-            match eval_vacuum_merge_step(r, busy, to_fixed, has_budget, written, limit) {
-                VacMergeAction::WaitClaim(sgen) => {
-                    host_try(|eb| {
-                        // SAFETY: waits for concurrent segment claim.
-                        unsafe { sift_maint_host_claim_wait_try(index, sgen, eb) }
-                    })?;
-                }
-                VacMergeAction::Continue => {}
-                VacMergeAction::StopDone => break,
-                VacMergeAction::StopDeferred(w) => {
-                    host_try(|eb| {
-                        // SAFETY: emits VACUUM deferred message.
-                        unsafe { sift_maint_host_vac_say_deferred_try(message_level, w, eb) }
-                    })?;
-                    deferred = true;
-                    break;
-                }
+        host_try(|eb| {
+            // SAFETY: checks interrupts.
+            unsafe { sift_maint_host_check_interrupts_try(eb) }
+        })?;
+        let written = maint_written_bytes().saturating_sub(start);
+        match eval_vacuum_merge_step(r, busy, to_fixed, has_budget, written, limit) {
+            VacMergeAction::WaitClaim(sgen) => {
+                host_try(|eb| {
+                    // SAFETY: waits for concurrent segment claim.
+                    unsafe { sift_maint_host_claim_wait_try(index, sgen, eb) }
+                })?;
+            }
+            VacMergeAction::Continue => {}
+            VacMergeAction::StopDone => break,
+            VacMergeAction::StopDeferred(w) => {
+                host_try(|eb| {
+                    // SAFETY: emits VACUUM deferred message.
+                    unsafe { sift_maint_host_vac_say_deferred_try(message_level, w, eb) }
+                })?;
+                deferred = true;
+                break;
             }
         }
-        // SAFETY: `deferred_out` is writable.
-        if let Some(o) = unsafe { deferred_out.as_mut() } {
-            *o = deferred;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: `deferred_out` is writable.
+    if let Some(o) = unsafe { deferred_out.as_mut() } {
+        *o = deferred;
+    }
+    Ok(())
 }
 
 /// Counts sealed segments and computes room threshold for C snapshot readers.

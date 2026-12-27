@@ -340,10 +340,7 @@ pub unsafe fn sift_r3_granule_key_range(
     spec: *const CPartSpec,
     v: *const CGranuleView,
     out: *mut CGranuleKeyRange,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        granule_key_range_impl(unsafe { &*spec }, unsafe { &*v }, unsafe { &mut *out })
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    granule_key_range_impl(unsafe { &*spec }, unsafe { &*v }, unsafe { &mut *out })
 }

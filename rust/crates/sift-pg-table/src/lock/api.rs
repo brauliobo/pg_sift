@@ -3,13 +3,14 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 
 use crate::common::{
-    CSiftHoldOutside, CSiftMxMembers, CSiftRowLockPeek, CSiftTouched, CSiftXidAsk, rs_out,
+    CSiftHoldOutside, CSiftMxMembers, CSiftRowLockPeek, CSiftTouched, CSiftXidAsk,
 };
 use crate::lock::mxid::{
     sift_rs_ask_running, sift_rs_hold_add, sift_rs_hold_ask, sift_rs_hold_conflict,
@@ -49,7 +50,7 @@ unsafe extern "C" fn touched_spill_cb(
 pub unsafe fn sift_touched_add_by(k: *const RowLockKey, part_id: u64, xid: u32, sub: u32) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(ptr::null_mut(), false, |added, eb| {
+        pg_result_out(ptr::null_mut(), false, |added| {
             sift_rs_touched_add_by(
                 k,
                 part_id,
@@ -58,7 +59,6 @@ pub unsafe fn sift_touched_add_by(k: *const RowLockKey, part_id: u64, xid: u32, 
                 sift_rowlock_spill_can_write(),
                 Some(touched_spill_cb),
                 added,
-                eb,
             )
         })
     }
@@ -269,7 +269,6 @@ use crate::lock::touched::{
     sift_touched_count, sift_touched_key, sift_touched_staged_count, sift_touched_trim,
 };
 use sift_pg_base::abi::consts::{SIFT_ESC_PART_ALL, SIFT_SPEC_NONE};
-use sift_pg_base::c_host::sift_host_check_interrupts;
 use sift_pg_base::guard::host_try;
 use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
 
@@ -474,7 +473,7 @@ fn probe_staged_key_rs(
                 break ent;
             }
             sift_tbl_rowlock_unlock(si);
-            host_try(|eb| sift_host_check_interrupts(eb))?;
+            sift_pg_base::pg::check_interrupts()?;
             inserter = now;
             running = inserter != 0 && sift_fi_host_xid_in_progress(inserter as u32);
         };
@@ -551,7 +550,7 @@ pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut c_void, oldest_mxact: u32) 
                 refs: Vec::new(),
             };
             for si in 0..SIFT_ROWLOCK_PARTITIONS as c_int {
-                host_try(|eb| sift_host_check_interrupts(eb))?;
+                sift_pg_base::pg::check_interrupts()?;
                 col.refs.clear();
                 if sift_r3_t1_stripe_empty(rows, si) {
                     continue;

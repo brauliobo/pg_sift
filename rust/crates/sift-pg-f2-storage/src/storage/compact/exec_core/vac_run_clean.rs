@@ -7,6 +7,8 @@
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -18,7 +20,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::compact::vac_orch::CSiftMaintCursor;
 use crate::f2::storage::compact::vac_run::{
     CSiftMaintCleanStamp, sift_rs_vac_clean_and_reloc, sift_rs_vac_fold_high_cd,
@@ -213,8 +214,8 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut c_void, _arg: *const c_void,
 unsafe fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u64, |reusable, eb| {
-            sift_rs_vac_fsm_reusable(fs.class_blocks.as_ptr(), SIFT_FSM_NCLASSES, reusable, eb)
+        pg_result_out(ptr::null_mut(), 0u64, |reusable| {
+            sift_rs_vac_fsm_reusable(fs.class_blocks.as_ptr(), SIFT_FSM_NCLASSES, reusable)
         })
     }
 }
@@ -270,7 +271,7 @@ pub(crate) unsafe fn clean_maint_fast_path(
             fsm_reusable_from_stats(&fs),
         ];
         let i0 = cut.at;
-        let matched = pg_rs_call_out(rel, false, |m_out, eb| {
+        let matched = pg_result_out(rel, false, |m_out| {
             sift_rs_vac_clean_and_reloc(
                 &clean,
                 ptr::null(),
@@ -281,7 +282,6 @@ pub(crate) unsafe fn clean_maint_fast_path(
                 &i0,
                 m_out,
                 ptr::null_mut(),
-                eb,
             )
         });
         if !matched {
@@ -333,7 +333,7 @@ pub(crate) unsafe fn clean_maint_record(
             return;
         }
         let (mut all_clean, mut has_hot) = (false, false);
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_vac_clean_and_reloc(
                 ptr::null(),
                 r.entries,
@@ -344,7 +344,6 @@ pub(crate) unsafe fn clean_maint_record(
                 ptr::null(),
                 &mut all_clean,
                 &mut has_hot,
-                eb,
             )
         });
         if !all_clean {
@@ -411,14 +410,13 @@ pub(crate) unsafe fn hand_off_entries(
         hctx.mr = *mr;
         hctx.backpressure = backpressure;
         let mut ok = false;
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_vac_hand_off(
                 (&raw mut hctx).cast(),
                 mr.entries,
                 mr.n,
                 backpressure,
                 &mut ok,
-                eb,
             )
         });
         ok
@@ -458,7 +456,7 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
         hctx.keep_dead = keep_dead;
         hctx.scoped = n > 0 && sift_f2s_bridge_needed(rel);
         let mut step = SIFT_MSTEP_DONE;
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_vac_fold_high_cd(
                 (&raw mut hctx).cast(),
                 n,
@@ -467,7 +465,6 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
                 written,
                 progress,
                 &mut step,
-                eb,
             )
         });
         pg_free(gens.cast());

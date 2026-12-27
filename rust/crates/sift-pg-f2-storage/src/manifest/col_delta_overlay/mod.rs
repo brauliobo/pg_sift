@@ -297,20 +297,15 @@ unsafe fn collect_record_inner(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_col_delta_collect_record`.
-///
 /// # Safety
-/// `c`, `rec`, `h` must be valid; `err` valid or null.
+/// `c`, `rec`, `h` must be valid.
 pub unsafe fn sift_rs_col_delta_collect_record(
     c: *mut CSiftColDeltaCollector,
     rec: *const u8,
     h: *const SiftColDeltaEntryHdr,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { collect_record_inner(&mut *c, rec, &*h) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { collect_record_inner(&mut *c, rec, &*h) }
 }
 
 unsafe fn collect_batch_row(

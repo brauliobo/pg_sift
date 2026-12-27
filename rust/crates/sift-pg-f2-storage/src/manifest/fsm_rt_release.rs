@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_fsm_check(rel: *mut c_void) -> CSiftFsmStats {
     pg_call_res(rel, || {
         let mut st = CSiftFsmStats::default();
         let is_index = unsafe { sift_f2_pg_rel_is_index(rel) };
-        host_try(|eb| unsafe { sift_rs_fsm_check(rel.cast::<HostRel>(), is_index, &mut st, eb) })?;
+        unsafe { sift_rs_fsm_check(rel.cast::<HostRel>(), is_index, &mut st) }?;
         Ok(st)
     })
 }

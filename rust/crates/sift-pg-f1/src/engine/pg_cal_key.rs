@@ -4,11 +4,12 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SIFT_AGG_MAX_COLS;
 
@@ -248,11 +249,9 @@ pub(crate) unsafe fn sift_f1_cal_key_open(
 ) -> *mut SiftF1CalKeyC {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = cal_key_open_impl(cx, spec, lay, leaf)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = cal_key_open_impl(cx, spec, lay, leaf)?;
+            Ok(())
         });
     }
     out
@@ -361,19 +360,19 @@ unsafe fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, 
 unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let hr = &*h;
-                if !(hr.grain == 0 || cal_null_group(hr, r)) {
-                    return Err(SiftError::Invariant {
-                        msg: "a calendar test is made on a cell by its verdict, not as a group of values".into(),
-                    });
-                }
-                let isnull = cal_null_group(hr, r);
-                let v = if isnull { 0 } else { *hr.key.add(r as usize) };
-                out = cal_test_at(&*cal.cast::<SiftF1CalTestC>(), v, isnull)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let hr = &*h;
+            if !(hr.grain == 0 || cal_null_group(hr, r)) {
+                return Err(SiftError::Invariant {
+                    msg:
+                        "a calendar test is made on a cell by its verdict, not as a group of values"
+                            .into(),
+                });
+            }
+            let isnull = cal_null_group(hr, r);
+            let v = if isnull { 0 } else { *hr.key.add(r as usize) };
+            out = cal_test_at(&*cal.cast::<SiftF1CalTestC>(), v, isnull)?;
+            Ok(())
         });
     }
     out
@@ -382,19 +381,17 @@ unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: 
 unsafe extern "C" fn ph_cal_cell(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> c_int {
     let mut out = SF1V_SOME;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let t = &*cal.cast::<SiftF1CalTestC>();
-                let hr = &*h;
-                if !sift_rs_eng_grain_in(t.cells, hr.grain) {
-                    out = SF1V_SOME;
-                } else if cal_test_at(t, cal_group_value(t.typid, hr, r), false)? {
-                    out = SF1V_ALL;
-                } else {
-                    out = SF1V_NONE;
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let t = &*cal.cast::<SiftF1CalTestC>();
+            let hr = &*h;
+            if !sift_rs_eng_grain_in(t.cells, hr.grain) {
+                out = SF1V_SOME;
+            } else if cal_test_at(t, cal_group_value(t.typid, hr, r), false)? {
+                out = SF1V_ALL;
+            } else {
+                out = SF1V_NONE;
+            }
+            Ok(())
         });
     }
     out

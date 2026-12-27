@@ -438,158 +438,155 @@ pub unsafe fn sift_rs_col_amcostestimate(
     sel: *mut f64,
     corr: *mut f64,
     pages: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut inp = CostPlanInC {
-            skip_stale: false,
-            is_ordered: false,
-            ordered_whole: false,
-            is_index_scan: false,
-            is_index_only: false,
-            _pad: [0; 3],
-            nkeycolumns: 0,
-            nleaves: 0,
-            ios_var_cols: 0,
-            nquals: 0,
-            rel_pages: 0.0,
-            rel_tuples: 0.0,
-            index_pages: 0.0,
-            num_index_tuples: 0.0,
-            index_selectivity: 0.0,
-            num_sa_scans: 0.0,
-            ordered_groups: 0.0,
-            scale: 0.0,
-            seq_page_cost: 0.0,
-            cpu_tuple_cost: 0.0,
-            cpu_index_tuple_cost: 0.0,
-            rescan: 0.0,
-            ls: ptr::null(),
-            z: ptr::null(),
-            first: ptr::null(),
-            quals: ptr::null(),
-        };
-        unsafe { sift_cpg_amcost_extract(root, path, loop_count, &mut inp) }?;
-        if inp.skip_stale {
-            unsafe {
-                *startup = 1.0e10;
-                *total = 1.0e10;
-                *sel = 1.0;
-                *corr = 0.0;
-                *pages = 1.0;
-            }
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let mut inp = CostPlanInC {
+        skip_stale: false,
+        is_ordered: false,
+        ordered_whole: false,
+        is_index_scan: false,
+        is_index_only: false,
+        _pad: [0; 3],
+        nkeycolumns: 0,
+        nleaves: 0,
+        ios_var_cols: 0,
+        nquals: 0,
+        rel_pages: 0.0,
+        rel_tuples: 0.0,
+        index_pages: 0.0,
+        num_index_tuples: 0.0,
+        index_selectivity: 0.0,
+        num_sa_scans: 0.0,
+        ordered_groups: 0.0,
+        scale: 0.0,
+        seq_page_cost: 0.0,
+        cpu_tuple_cost: 0.0,
+        cpu_index_tuple_cost: 0.0,
+        rescan: 0.0,
+        ls: ptr::null(),
+        z: ptr::null(),
+        first: ptr::null(),
+        quals: ptr::null(),
+    };
+    unsafe { sift_cpg_amcost_extract(root, path, loop_count, &mut inp) }?;
+    if inp.skip_stale {
+        unsafe {
+            *startup = 1.0e10;
+            *total = 1.0e10;
+            *sel = 1.0;
+            *corr = 0.0;
+            *pages = 1.0;
         }
-        if inp.is_ordered {
-            let walk = inp.num_index_tuples * inp.scale;
-            unsafe {
-                *startup = inp.scale * 24.0 + if inp.ordered_whole { 0.0 } else { walk * 0.042 };
-                *total = inp.scale * 24.0
-                    + if inp.ordered_whole {
-                        walk * 0.045
-                    } else {
-                        walk * 0.042
-                    }
-                    + inp.ordered_groups * inp.scale * 0.6
-                    + inp.num_index_tuples * inp.cpu_index_tuple_cost;
-                *sel = inp.index_selectivity;
-                *corr = 0.0;
-                *pages = inp.index_pages.max(1.0);
-            }
-            return Ok(());
-        }
-        let quals = unsafe { crate::guard::opt_slice(inp.quals, inp.nquals.max(0) as usize) };
-        let nk = inp.nkeycolumns.max(0) as usize;
-        let mut narrowed = vec![false; nk];
-        let mut redundant = 1.0f64;
-        for (col, nar) in narrowed.iter_mut().enumerate() {
-            let mut product = 1.0f64;
-            let mut fewest = 0.0f64;
-            let mut tests = 0usize;
-            for q in quals {
-                if q.col != col as c_int {
-                    continue;
-                }
-                let keys = if q.is_sao && q.use_or && q.strategy == BT_EQUAL {
-                    let k = q.arr_len.max(1.0);
-                    product *= k;
-                    k
-                } else if q.is_op && q.strategy == BT_EQUAL {
-                    1.0
+        return Ok(());
+    }
+    if inp.is_ordered {
+        let walk = inp.num_index_tuples * inp.scale;
+        unsafe {
+            *startup = inp.scale * 24.0 + if inp.ordered_whole { 0.0 } else { walk * 0.042 };
+            *total = inp.scale * 24.0
+                + if inp.ordered_whole {
+                    walk * 0.045
                 } else {
-                    0.0
-                };
-                if keys > 0.0 {
-                    fewest = if tests == 0 { keys } else { fewest.min(keys) };
-                    tests += 1;
+                    walk * 0.042
                 }
-            }
-            if tests > 1 {
-                redundant *= product / fewest;
-                *nar = true;
-            }
+                + inp.ordered_groups * inp.scale * 0.6
+                + inp.num_index_tuples * inp.cpu_index_tuple_cost;
+            *sel = inp.index_selectivity;
+            *corr = 0.0;
+            *pages = inp.index_pages.max(1.0);
         }
-        let mut cols = vec![false; nk];
-        let mut slow = vec![false; nk];
+        return Ok(());
+    }
+    let quals = unsafe { crate::guard::opt_slice(inp.quals, inp.nquals.max(0) as usize) };
+    let nk = inp.nkeycolumns.max(0) as usize;
+    let mut narrowed = vec![false; nk];
+    let mut redundant = 1.0f64;
+    for (col, nar) in narrowed.iter_mut().enumerate() {
+        let mut product = 1.0f64;
+        let mut fewest = 0.0f64;
+        let mut tests = 0usize;
         for q in quals {
-            let c = q.col as usize;
-            if c >= nk {
+            if q.col != col as c_int {
                 continue;
             }
-            cols[c] = true;
-            let fast_range = q.is_op && (BT_LESS..=BT_GREATER).contains(&q.strategy);
-            if !fast_range && !q.is_nulltest && !(q.is_sao && narrowed[c]) {
-                slow[c] = true;
+            let keys = if q.is_sao && q.use_or && q.strategy == BT_EQUAL {
+                let k = q.arr_len.max(1.0);
+                product *= k;
+                k
+            } else if q.is_op && q.strategy == BT_EQUAL {
+                1.0
+            } else {
+                0.0
+            };
+            if keys > 0.0 {
+                fewest = if tests == 0 { keys } else { fewest.min(keys) };
+                tests += 1;
             }
         }
-        let fast_cols = (0..nk).filter(|&c| cols[c] && !slow[c]).count();
-        let mut row_cost = (fast_cols as f64) * 0.0005;
-        let mut seen_ic_col = vec![false; nk];
-        for q in quals {
-            let c = q.col as usize;
-            if c < nk && slow[c] && !seen_ic_col[c] {
-                row_cost += 0.009;
-                seen_ic_col[c] = true;
-            }
+        if tests > 1 {
+            redundant *= product / fewest;
+            *nar = true;
         }
-        let units = (inp.rel_pages / 256.0).ceil().max(1.0);
-        let (pkept, nprobes, tid, extra) = compute_point_kept(root, path, &inp, quals, units)?;
-        let zkept = compute_zones_kept(inp.z, quals);
-        let skept = compute_sets_kept(inp.ls, quals);
-        let kept = zkept.min(skept).min(pkept);
-        let idx_rows = inp.num_index_tuples * (inp.num_sa_scans / redundant).max(1.0);
-        unsafe {
-            sift_rs_col_cost_combine(
-                units,
-                kept,
-                nprobes,
-                tid,
-                extra,
-                idx_rows,
-                inp.rel_tuples,
-                inp.index_pages,
-                inp.num_sa_scans,
-                redundant,
-                loop_count,
-                row_cost,
-                inp.scale,
-                inp.seq_page_cost,
-                inp.cpu_tuple_cost,
-                inp.cpu_index_tuple_cost,
-                inp.is_index_scan,
-                inp.is_index_only,
-                inp.nkeycolumns,
-                inp.ios_var_cols,
-                inp.rescan,
-                startup,
-                total,
-            );
-            *sel = inp.index_selectivity;
-            *corr = if nprobes > 0 { tid } else { 0.0 };
-            *pages = (kept * inp.index_pages).max(1.0);
+    }
+    let mut cols = vec![false; nk];
+    let mut slow = vec![false; nk];
+    for q in quals {
+        let c = q.col as usize;
+        if c >= nk {
+            continue;
         }
-        Ok(())
-    })
+        cols[c] = true;
+        let fast_range = q.is_op && (BT_LESS..=BT_GREATER).contains(&q.strategy);
+        if !fast_range && !q.is_nulltest && !(q.is_sao && narrowed[c]) {
+            slow[c] = true;
+        }
+    }
+    let fast_cols = (0..nk).filter(|&c| cols[c] && !slow[c]).count();
+    let mut row_cost = (fast_cols as f64) * 0.0005;
+    let mut seen_ic_col = vec![false; nk];
+    for q in quals {
+        let c = q.col as usize;
+        if c < nk && slow[c] && !seen_ic_col[c] {
+            row_cost += 0.009;
+            seen_ic_col[c] = true;
+        }
+    }
+    let units = (inp.rel_pages / 256.0).ceil().max(1.0);
+    let (pkept, nprobes, tid, extra) = compute_point_kept(root, path, &inp, quals, units)?;
+    let zkept = compute_zones_kept(inp.z, quals);
+    let skept = compute_sets_kept(inp.ls, quals);
+    let kept = zkept.min(skept).min(pkept);
+    let idx_rows = inp.num_index_tuples * (inp.num_sa_scans / redundant).max(1.0);
+    unsafe {
+        sift_rs_col_cost_combine(
+            units,
+            kept,
+            nprobes,
+            tid,
+            extra,
+            idx_rows,
+            inp.rel_tuples,
+            inp.index_pages,
+            inp.num_sa_scans,
+            redundant,
+            loop_count,
+            row_cost,
+            inp.scale,
+            inp.seq_page_cost,
+            inp.cpu_tuple_cost,
+            inp.cpu_index_tuple_cost,
+            inp.is_index_scan,
+            inp.is_index_only,
+            inp.nkeycolumns,
+            inp.ios_var_cols,
+            inp.rescan,
+            startup,
+            total,
+        );
+        *sel = inp.index_selectivity;
+        *corr = if nprobes > 0 { tid } else { 0.0 };
+        *pages = (kept * inp.index_pages).max(1.0);
+    }
+    Ok(())
 }
 
 /// # Safety

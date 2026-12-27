@@ -5,12 +5,11 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::{FLOAT4OID, NUMERICOID};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_check_interrupts;
-use crate::ffi_guard;
 use crate::hooks::sift_distinct_f64_bits;
 use crate::plan::abi::star::{
     CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR, star_period,
@@ -25,7 +24,6 @@ use crate::plan::star::row::{
 };
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use crate::plan::bridge::pg_common::{
     SiftPmLeafArgs, err_sqlstate, leaf_op, leaf_q, sift_f2_tid, sift_f4_datum_wide,
@@ -191,12 +189,10 @@ pub unsafe fn sift_jpar_guard_push(dsm: *mut c_void, attached: *mut bool, is_bui
     if need_hook {
         // SAFETY: no Drop locals live across `pg_rs_call`.
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                ffi_guard!(eb, {
-                    let mut a = SiftPmLeafArgs::default();
-                    a.i[0] = 4;
-                    leaf_op(8, &mut a)
-                })
+            pg_result(ptr::null_mut(), || {
+                let mut a = SiftPmLeafArgs::default();
+                a.i[0] = 4;
+                leaf_op(8, &mut a)
             });
         }
         JPAR_GUARDS.with(|g| g.borrow_mut().hooked = true);
@@ -407,10 +403,7 @@ pub fn replay_into_impl(dsm: *const c_void, gj: *mut CSiftGraceJoin) -> Result<(
         if off >= buf_used {
             break;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         let (mut key, mut pay) = (ptr::null(), ptr::null());
         let (mut klen, mut plen) = (0u32, 0u32);
         let mut key_null = false;

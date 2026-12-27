@@ -93,10 +93,8 @@ unsafe fn serialize_dict(
             let mut alt = zero_si();
             // SAFETY: initializes `alt` in current context.
             let cur = unsafe { sift_r3_mcxt_current() };
-            crate::guard::host_try(|eb| {
-                // SAFETY: pointers and bounds validated by segment writer invariants.
-                unsafe { sift_r3_si_init(cur, &mut alt, eb) }
-            })?;
+            // SAFETY: pointers and bounds validated by segment writer invariants.
+            unsafe { sift_r3_si_init(cur, &mut alt) }?;
             // SAFETY: `sift_cdict_serialize` is a Rust FFI helper.
             unsafe {
                 sift_cdict_serialize(d, pol, 0, (one as *mut StringInfoDataC).cast());
@@ -304,10 +302,8 @@ pub(crate) unsafe fn segw_write_dicts(
     let mut one = zero_si();
     // SAFETY: initializes `one` in current context.
     let cur = unsafe { sift_r3_mcxt_current() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe { sift_r3_si_init(cur, &mut one, eb) }
-    })?;
+    // SAFETY: pointers and bounds validated by segment writer invariants.
+    unsafe { sift_r3_si_init(cur, &mut one) }?;
 
     let zeros = [0u8; 8];
     let loop_res = (|| -> Result<(), SiftError> {

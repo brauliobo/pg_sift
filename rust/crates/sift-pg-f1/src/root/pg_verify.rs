@@ -4,13 +4,14 @@
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_MAX_COLS, SIFT_SCOPE_MAX};
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::bm25::SiftSegEntry;
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -819,12 +820,10 @@ unsafe fn verify_open_and_run(
 pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut c_void) -> u64 {
     // SAFETY: `pg_rs_call` runs inner closure and raises only after dropping all Rust locals.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut r = SiftF1APgReq::sub(0).p(0, fcinfo).b(0, true).b(3, true);
-                call3(11, &mut r)?;
-                verify_open_and_run(ptr::null_mut(), r.u32s[0], r.b[4])
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut r = SiftF1APgReq::sub(0).p(0, fcinfo).b(0, true).b(3, true);
+            call3(11, &mut r)?;
+            verify_open_and_run(ptr::null_mut(), r.u32s[0], r.b[4])
         });
     }
     0
@@ -838,8 +837,8 @@ pub unsafe extern "C" fn sift_col_f1_verify(fcinfo: *mut c_void) -> u64 {
 pub unsafe extern "C" fn sift_col_f1_check(ck: *mut c_void, indexoid: u32, heapallindexed: bool) {
     // SAFETY: `pg_rs_call` runs inner closure and raises only after dropping all Rust locals.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { verify_open_and_run(ck, indexoid, heapallindexed) })
+        pg_result(ptr::null_mut(), || {
+            verify_open_and_run(ck, indexoid, heapallindexed)
         });
     }
 }

@@ -4,6 +4,8 @@
 use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::admin::{
     CSiftIxScan, sift_rs_ix_att_pos, sift_rs_ixscan_init, sift_rs_ixscan_next,
@@ -350,7 +352,7 @@ pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ix_att_pos(ix: *mut c_void, att: i16) -> c_int {
-    unsafe { pg_rs_call_out(ix, 0, |out, eb| sift_rs_ix_att_pos(ix, att, out, eb)) }
+    unsafe { pg_result_out(ix, 0, |out| sift_rs_ix_att_pos(ix, att, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_init(
@@ -363,8 +365,8 @@ pub unsafe extern "C" fn sift_ixscan_init(
     natts: c_int,
 ) {
     unsafe {
-        pg_rs_call(ix, |eb| {
-            sift_rs_ixscan_init(s, rel, ix, snap, nkeys, atts, natts, eb)
+        pg_result(ix, || {
+            sift_rs_ixscan_init(s, rel, ix, snap, nkeys, atts, natts)
         })
     };
 }
@@ -384,16 +386,12 @@ pub unsafe extern "C" fn sift_ixscan_init2(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_rescan(s: *mut CSiftIxScan, keys: *mut c_void) {
     let ix = unsafe { (*s).ix };
-    unsafe { pg_rs_call(ix, |eb| sift_rs_ixscan_rescan(s, keys, eb)) };
+    unsafe { pg_result(ix, || sift_rs_ixscan_rescan(s, keys)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_next_slot(s: *mut CSiftIxScan) -> *mut c_void {
     let ix = unsafe { (*s).ix };
-    unsafe {
-        pg_rs_call_out(ix, ptr::null_mut(), |out, eb| {
-            sift_rs_ixscan_next_slot(s, out, eb)
-        })
-    }
+    unsafe { pg_result_out(ix, ptr::null_mut(), |out| sift_rs_ixscan_next_slot(s, out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ixscan_next(
@@ -404,11 +402,7 @@ pub unsafe extern "C" fn sift_ixscan_next(
     nb: *mut bool,
 ) -> bool {
     let ix = unsafe { (*s).ix };
-    unsafe {
-        pg_rs_call_out(ix, false, |out, eb| {
-            sift_rs_ixscan_next(s, a, na, b, nb, out, eb)
-        })
-    }
+    unsafe { pg_result_out(ix, false, |out| sift_rs_ixscan_next(s, a, na, b, nb, out)) }
 }
 
 #[unsafe(no_mangle)]

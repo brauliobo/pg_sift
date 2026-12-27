@@ -30,7 +30,6 @@ use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::spill_orch::sift_rs_colb_old_build_bufs;
 use crate::build::{COLB_BTREE, COLB_OLD};
 use crate::col::pg_prim::CpgCall;
-use crate::common::check_host_st;
 use crate::core::SiftColBatchC;
 use crate::host::sift_index_quarantined;
 use crate::root::pg_callbacks::{
@@ -195,8 +194,7 @@ unsafe fn colb_old_open(
                     rs_old_same_leaves
                 };
                 let _ = env;
-                let mut eb = SiftErrBuf::zeroed();
-                let st = unsafe {
+                unsafe {
                     sift_rs_colb_old_check_segs(
                         view,
                         cr.schema,
@@ -216,10 +214,8 @@ unsafe fn colb_old_open(
                         &mut nbuf,
                         &mut o.rows,
                         &mut why,
-                        &mut eb,
                     )
-                };
-                check_host_st(st, &eb)?;
+                }?;
                 in_buf.truncate(nin.max(0) as usize);
                 bf_buf.truncate(nbuf.max(0) as usize);
                 o.in_segs = in_buf;
@@ -336,14 +332,10 @@ unsafe fn colb_old_build(
         let mut wt: *mut c_void = ptr::null_mut();
         let mut rel: *mut sift_pg_core::sys::root::extent::SiftExtent = ptr::null_mut();
         let mut nrel = 0;
-        let mut eb = SiftErrBuf::zeroed();
-        check_host_st(
-            unsafe { sift_rs_colb_init_meta(index, false, &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_colb_init_meta(index, false) }?;
         if n_bufs > 0 {
             wt = unsafe { pg_wt_begin(index, SIFT_WRITE_SHARED)? };
-            let st = unsafe {
+            unsafe {
                 sift_rs_colb_old_build_bufs(
                     index,
                     o.view,
@@ -366,10 +358,8 @@ unsafe fn colb_old_build(
                     rs_ob_set_xstamp,
                     &mut rel,
                     &mut nrel,
-                    &mut eb,
                 )
-            };
-            check_host_st(st, &eb)?;
+            }?;
         }
         let rmf = unsafe {
             pg::col_merge_from(
@@ -391,10 +381,7 @@ unsafe fn colb_old_build(
         for i in 0..nin as usize {
             rows += in_arr[i].ndocs as f64;
         }
-        check_host_st(
-            unsafe { sift_rs_colb_publish(index, out_segs, nout, false, &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_colb_publish(index, out_segs, nout, false) }?;
         let rh = unsafe { pg::get_heapam_table_am_routine(heap) };
         let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
         unsafe { pg_mem_assert_within(&mut mt)? };

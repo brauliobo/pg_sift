@@ -284,36 +284,31 @@ pub unsafe fn sift_rs_col_dir_read(
     })
 }
 
-/// FFI entrypoint for `sift_col_dir_read_families`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_col_dir_read_families(
     index: *mut c_void,
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut ent: *mut c_void = ptr::null_mut();
-        let mut scp: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads segments snapshot and copies for scope family.
-            unsafe { sift_r3_dir_read(index, 1, ptr::null(), &mut ent, eb) }
-        })?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_retire`.
-        unsafe { sift_cdict_retire(index, ent) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_copy`.
-        crate::guard::host_try(|eb| unsafe { sift_r3_dir_copy(ent, &mut scp, eb) })?;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_col_dir_family`.
-        unsafe {
-            sift_col_dir_family(ent, false);
-            sift_col_dir_family(scp, true);
-            *entity = ent;
-            *scope = scp;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut ent: *mut c_void = ptr::null_mut();
+    let mut scp: *mut c_void = ptr::null_mut();
+    crate::guard::host_try(|eb| {
+        // SAFETY: reads segments snapshot and copies for scope family.
+        unsafe { sift_r3_dir_read(index, 1, ptr::null(), &mut ent, eb) }
+    })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_retire`.
+    unsafe { sift_cdict_retire(index, ent) };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_dir_copy`.
+    crate::guard::host_try(|eb| unsafe { sift_r3_dir_copy(ent, &mut scp, eb) })?;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_col_dir_family`.
+    unsafe {
+        sift_col_dir_family(ent, false);
+        sift_col_dir_family(scp, true);
+        *entity = ent;
+        *scope = scp;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `unit_dirty` and `sift_cseg_dirty`.
@@ -501,34 +496,29 @@ pub unsafe fn sift_rs_cseg_page_rows(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_unit_keys`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_unit_keys(
     seg: *mut SiftColSegmentC,
     u: u32,
     keys: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut len = 0u32;
-        // SAFETY: reads full unit.
-        let rec = unsafe { cseg_unit_impl(seg, u, &mut len)? };
-        // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        let r = unsafe { &*(*seg).sbdir.add(u as usize) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
-        if !unsafe { sift_cunit_parse(rec, len, (*seg).schema, &mut v) } || v.nrows != r.nrows {
-            return Err(seg_corrupt(format!(
-                "Unit {u} (SB {}) does not parse.",
-                r.id
-            )));
-        }
-        // SAFETY: decodes unit keys.
-        crate::guard::host_try(|eb| unsafe { sift_rs_cunit_keys(&v, r.id, keys, eb) })?;
-        let _ = (host_free, SIFT_PAGE_PAYLOAD);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut len = 0u32;
+    // SAFETY: reads full unit.
+    let rec = unsafe { cseg_unit_impl(seg, u, &mut len)? };
+    // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
+    let mut v: SiftCUnitViewC = unsafe { core::mem::zeroed() };
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    let r = unsafe { &*(*seg).sbdir.add(u as usize) };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cunit_parse`.
+    if !unsafe { sift_cunit_parse(rec, len, (*seg).schema, &mut v) } || v.nrows != r.nrows {
+        return Err(seg_corrupt(format!(
+            "Unit {u} (SB {}) does not parse.",
+            r.id
+        )));
+    }
+    // SAFETY: decodes unit keys.
+    crate::guard::host_try(|eb| unsafe { sift_rs_cunit_keys(&v, r.id, keys, eb) })?;
+    let _ = (host_free, SIFT_PAGE_PAYLOAD);
+    Ok(())
 }

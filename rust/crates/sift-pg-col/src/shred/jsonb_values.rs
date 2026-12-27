@@ -2,6 +2,7 @@ use crate::am::relation_access::attribute_info;
 use crate::leaves::values;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -399,23 +400,19 @@ pub unsafe extern "C" fn sift_shred_enter(sh: *mut CSiftShred, is_array: bool) -
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_null(sh: *mut CSiftShred) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_shred_null(sh, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_shred_null(sh)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_bool(sh: *mut CSiftShred, b: bool) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_shred_bool(sh, b, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_shred_bool(sh, b)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_string(sh: *mut CSiftShred, s: *const c_char, len: c_int) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_shred_string(sh, s, len, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_shred_string(sh, s, len)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_number(sh: *mut CSiftShred, text: *const c_char, len: c_int) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_shred_number(sh, text, len, eb)
-        })
-    };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_shred_number(sh, text, len)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shred_finish(sh: *mut CSiftShred) {

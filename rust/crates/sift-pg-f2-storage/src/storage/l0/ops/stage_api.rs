@@ -2,6 +2,8 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::l0::ops::CStageBy;
@@ -28,9 +30,7 @@ pub unsafe extern "C" fn sift_stage_get(rel: *mut c_void, spec: *const c_void) -
 pub unsafe extern "C" fn sift_stage_host_staged(st: *mut c_void, bytes: u64) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_stage_host_staged(st, bytes, eb)
-        });
+        pg_result(ptr::null_mut(), || sift_r3_stage_host_staged(st, bytes));
     }
 }
 
@@ -70,8 +70,8 @@ pub unsafe extern "C" fn sift_stage_dead(
 ) -> *mut u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |d, eb| {
-            sift_r3_stage_dead(rel, snap, n, d, eb)
+        pg_result_out(rel, ptr::null_mut(), |d| {
+            sift_r3_stage_dead(rel, snap, n, d)
         })
     }
 }
@@ -88,12 +88,12 @@ pub unsafe extern "C" fn sift_stage_flush(rel: *mut c_void) {
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_stage_flush_all`.
 pub unsafe fn sift_stage_flush_all() {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_stage_flush_all(eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_r3_stage_flush_all()) };
 }
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_stage_conflict_in`.
 pub unsafe extern "C" fn sift_stage_conflict_in(rel: *mut c_void, pages: *mut u32, n: c_int) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| sift_r3_stage_conflict_in(rel, pages, n, eb)) };
+    unsafe { pg_result(rel, || sift_r3_stage_conflict_in(rel, pages, n)) };
 }

@@ -416,9 +416,7 @@ fn fill_att(
         };
         d2_op(3, &mut pio)?;
         let mut out_d = 0usize;
-        host_try(|eb| unsafe {
-            sift_rs_tbl_blob_read(rel, pio.cp1.cast(), pio.u0 as u32, cx, &mut out_d, eb)
-        })?;
+        unsafe { sift_rs_tbl_blob_read(rel, pio.cp1.cast(), pio.u0 as u32, cx, &mut out_d) }?;
         out_d
     } else {
         let lazy_ptr = if (*src.gb).is_null() {

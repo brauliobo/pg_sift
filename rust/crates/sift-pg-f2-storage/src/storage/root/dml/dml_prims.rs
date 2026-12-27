@@ -41,15 +41,12 @@ pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
             };
             let mut rows = 0u64;
             if want_rows && tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER {
-                crate::guard::host_try(|eb| {
-                    crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
-                        rel,
-                        (*e).part_id,
-                        tv.l0_head,
-                        &mut rows,
-                        eb,
-                    )
-                })?;
+                crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
+                    rel,
+                    (*e).part_id,
+                    tv.l0_head,
+                    &mut rows,
+                )?;
             }
             *slab_rows_out = rows;
             Ok(())
@@ -100,15 +97,12 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
                 n > 0
             } else {
                 let mut total = 0;
-                crate::guard::host_try(|eb| {
-                    crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_consolidate(
-                        rel,
-                        (*e).part_id,
-                        (*e).key_lo.as_ptr(),
-                        &mut total,
-                        eb,
-                    )
-                })?;
+                crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_consolidate(
+                    rel,
+                    (*e).part_id,
+                    (*e).key_lo.as_ptr(),
+                    &mut total,
+                )?;
                 total > 0
             };
             *changed_out = changed;

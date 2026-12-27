@@ -371,49 +371,39 @@ pub unsafe fn sift_rs_shred_enter(
 }
 
 /// # Safety
-/// `sh` valid; `err` null or writable.
-pub unsafe fn sift_rs_shred_null(sh: *mut CSiftShred, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh`.
-        unsafe { shred_null_impl(sh) }
-    })
+/// `sh` valid.
+pub unsafe fn sift_rs_shred_null(sh: *mut CSiftShred) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh`.
+    unsafe { shred_null_impl(sh) }
 }
 
 /// # Safety
-/// `sh` valid; `err` null or writable.
-pub unsafe fn sift_rs_shred_bool(sh: *mut CSiftShred, b: bool, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh`.
-        unsafe { shred_bool_impl(sh, b) }
-    })
+/// `sh` valid.
+pub unsafe fn sift_rs_shred_bool(sh: *mut CSiftShred, b: bool) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh`.
+    unsafe { shred_bool_impl(sh, b) }
 }
 
 /// # Safety
-/// `sh` valid; `s[..len]` readable; `err` null or writable.
+/// `sh` valid; `s[..len]` readable.
 pub unsafe fn sift_rs_shred_string(
     sh: *mut CSiftShred,
     s: *const c_char,
     len: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh` and `s[..len]`.
-        unsafe { shred_string_impl(sh, s, len) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh` and `s[..len]`.
+    unsafe { shred_string_impl(sh, s, len) }
 }
 
 /// # Safety
-/// `sh` valid; `text[..len]` readable when non-null; `err` null or writable.
+/// `sh` valid; `text[..len]` readable when non-null.
 pub unsafe fn sift_rs_shred_number(
     sh: *mut CSiftShred,
     text: *const c_char,
     len: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `sh` and `text`.
-        unsafe { shred_number_impl(sh, text, len) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `sh` and `text`.
+    unsafe { shred_number_impl(sh, text, len) }
 }
 
 /// # Safety

@@ -669,7 +669,7 @@ pub unsafe fn cdf_flush_part_try(
                 }
             }
             let mut b = CSiftColDeltaBatch::default();
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_cdf_build_batch(
                     cd_p.cast(),
                     ord,
@@ -677,9 +677,8 @@ pub unsafe fn cdf_flush_part_try(
                     hi,
                     next_u64,
                     ptr::from_mut(&mut b).cast(),
-                    eb,
                 )
-            })?;
+            }?;
             unsafe { sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN) };
             pbytes = e.total_bytes;
             let mut stable = false;
@@ -752,17 +751,9 @@ pub unsafe fn cdf_flush_part_try(
                         };
                         if rem > 0 {
                             let mut sp = hi;
-                            host_try(|eb| unsafe {
-                                sift_rs_cdf_split_fallback(
-                                    cd_p.cast(),
-                                    ord,
-                                    lo,
-                                    hi,
-                                    rem,
-                                    &mut sp,
-                                    eb,
-                                )
-                            })?;
+                            unsafe {
+                                sift_rs_cdf_split_fallback(cd_p.cast(), ord, lo, hi, rem, &mut sp)
+                            }?;
                             fallback_lo = Some(sp);
                             return Ok(());
                         }

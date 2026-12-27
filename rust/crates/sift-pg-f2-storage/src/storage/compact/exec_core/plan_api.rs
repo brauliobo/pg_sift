@@ -5,6 +5,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::structs::{
@@ -87,8 +88,8 @@ pub unsafe extern "C" fn sift_compact_candidates(
 ) -> *mut u64 {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_compact_candidates(parts.cast(), nparts, n, out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_compact_candidates(parts.cast(), nparts, n, out)
         })
     }
 }
@@ -105,7 +106,7 @@ pub unsafe extern "C" fn sift_compact_plan_cut(
 ) -> *mut CSiftCompactGroup {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
             sift_rs_compact_plan_groups(
                 parts.cast(),
                 nparts,
@@ -117,7 +118,6 @@ pub unsafe extern "C" fn sift_compact_plan_cut(
                 ptr::null(),
                 ngroups,
                 ptr::from_mut(out).cast(),
-                eb,
             )
         })
     }
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_compact_plan_chained_cut(
         } else {
             ptr::null_mut()
         };
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
+        pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_compact_plan_groups(
                 parts.cast(),
                 nparts,
@@ -169,7 +169,6 @@ pub unsafe extern "C" fn sift_compact_plan_chained_cut(
                 chain.cast(),
                 ngroups,
                 ptr::from_mut(out).cast(),
-                eb,
             )
         })
     }
@@ -189,7 +188,7 @@ pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
 ) -> *mut CSiftCompactGroup {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
             sift_rs_compact_plan_groups(
                 parts.cast(),
                 nparts,
@@ -201,7 +200,6 @@ pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
                 ptr::null(),
                 ngroups,
                 ptr::from_mut(out).cast(),
-                eb,
             )
         })
     }

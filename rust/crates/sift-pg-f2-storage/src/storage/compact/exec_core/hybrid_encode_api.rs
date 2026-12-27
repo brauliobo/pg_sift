@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::format::SIFT_F2_FMT_2_4;
@@ -255,14 +256,13 @@ pub unsafe fn sift_hybrid_encode_slice(
         let ogr = &mut *og;
         ogr.epoch_id = epoch_id;
         let mut xinfo = CHybXidOut::default();
-        pg_rs_call(h.rel, |eb| {
+        pg_result(h.rel, || {
             sift_rs_hyb_classify_xids(
                 rows.xmin.add(from as usize),
                 rows.cmin.add(from as usize),
                 cnt,
                 &mut xinfo,
                 (&raw mut ogr.vers).cast(),
-                eb,
             )
         });
         let mut is_f2 = false;
@@ -348,7 +348,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             *encs.add(c) = *chunks_base.add((c + 1) * 16 + 8).cast::<u16>();
         }
         let km_ncols = c_int::from(h.km_spec_ncols);
-        pg_rs_call(h.rel, |eb| {
+        pg_result(h.rel, || {
             sift_rs_hyb_encode_zones_and_strides(
                 gcols,
                 nc,
@@ -361,7 +361,6 @@ pub unsafe fn sift_hybrid_encode_slice(
                 &mut ogr.km_broken,
                 (&raw mut ogr.tstrides).cast(),
                 &mut ogr.ntstrides,
-                eb,
             )
         });
         pg_free(encs.cast());

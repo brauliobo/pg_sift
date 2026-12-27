@@ -4,7 +4,6 @@ use super::maint::*;
 use crate::abi::bm::{
     SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
-use crate::c_host::sift_host_check_interrupts;
 use crate::core::batch::sift_cbatch_create;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC, SiftColBatchC};
@@ -20,8 +19,6 @@ use sift_host::SiftError;
 
 /* ---------- FFI entrypoints ---------- */
 
-/// FFI entrypoint for `sift_cseg_decode_unit_freeze` / `_unit` / `_leaves`.
-///
 /// # Safety
 /// All pointers must be valid.
 pub unsafe fn sift_rs_cseg_decode_unit(
@@ -31,12 +28,9 @@ pub unsafe fn sift_rs_cseg_decode_unit(
     want: *const bool,
     freeze: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `decode_unit_impl`, `null`.
-        unsafe { decode_unit_impl(seg, u, dst, want, ptr::null(), 0, freeze, arg) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `decode_unit_impl`, `null`.
+    unsafe { decode_unit_impl(seg, u, dst, want, ptr::null(), 0, freeze, arg) }
 }
 
 unsafe fn mark_dead_and_check(
@@ -393,7 +387,7 @@ pub unsafe fn sift_rs_cseg_find_live(
                     rows.len() as u32,
                     arg,
                 )?;
-                crate::guard::host_try(|eb| sift_host_check_interrupts(eb))
+                sift_pg_base::pg::check_interrupts()
             })
         }
     })

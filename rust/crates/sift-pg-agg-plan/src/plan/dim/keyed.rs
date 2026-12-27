@@ -10,8 +10,7 @@ use sift_agg_vexpr::dim_cache_keyed::{
 };
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_hash_bytes_ext};
-use crate::guard::host_try;
+use crate::c_host::sift_host_hash_bytes_ext;
 use crate::hooks::pg_op;
 use crate::hooks::sift_cache_resync_context;
 use crate::hooks::sift_dsm_note_mapped_bytes;
@@ -422,7 +421,7 @@ pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
             }
         }
         18 => {
-            host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+            sift_pg_base::pg::check_interrupts()?;
             let ec = ps_ec(k.loop_ps)?;
             reset_ec(ec)?;
             clear_slot(k.hit_slot)?;

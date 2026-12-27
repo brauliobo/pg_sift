@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/core/quarantine/sql.c` collection, active-count audit,
 //! and relfile-matching helpers, delegating to `sift-quarantine::shm_ops`.
 
-use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::plan::quarantine::orch::{
     shm_view_zero, sift_quar_publish, sift_quar_reap, with_shm_lock,
@@ -13,7 +12,6 @@ use crate::plan::quarantine::pg_entry::{
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_quarantine::orch::should_retry_rows_after_reap;
 
 use sift_quarantine::inspection::rel_file_matches;
@@ -163,47 +161,30 @@ pub fn sift_rs_quar_rel_file_matches(
 /// Collects and reaps stale quarantine rows for `sift_quarantine_rows` in `qset_host.c`.
 ///
 /// # Safety
-/// `copy_out` must hold `QUAR_ENTRIES` writable slots; `live_out` and `err` must be valid.
+/// `copy_out` must hold `QUAR_ENTRIES` writable slots; `live_out` must be valid.
 pub unsafe fn sift_rs_quar_collect_and_reap(
     my_db: u32,
     copy_out: *mut CQuarEntry,
     live_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: publishes pending local entries before reading.
-        unsafe { sift_quar_publish(sift_quar_table()) };
-        // SAFETY: fetches shared table.
-        let q = unsafe { sift_quar_table() };
-        let mut foreign = vec![CQuarEntry::default(); QUAR_ENTRIES];
-        let mut spill = [CQuarKey::default(); QUAR_SPILL];
-        let collect_once = |copy_p: *mut CQuarEntry,
-                            foreign_v: &mut [CQuarEntry],
-                            spill_a: &mut [CQuarKey; QUAR_SPILL]|
-         -> (usize, usize, usize) {
-            let (mut nf, mut ns) = (0i32, 0i32);
-            let n = if !q.is_null() {
-                // SAFETY: collects rows under shared LWLock.
-                unsafe {
-                    with_shm_lock(q, false, |v| {
-                        sift_rs_quar_collect_rows(
-                            v,
-                            ptr::null(),
-                            my_db,
-                            copy_p,
-                            foreign_v.as_mut_ptr(),
-                            &mut nf,
-                            spill_a.as_mut_ptr(),
-                            &mut ns,
-                        )
-                    })
-                }
-            } else {
-                // SAFETY: collects from backend-local table.
-                unsafe {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: publishes pending local entries before reading.
+    unsafe { sift_quar_publish(sift_quar_table()) };
+    // SAFETY: fetches shared table.
+    let q = unsafe { sift_quar_table() };
+    let mut foreign = vec![CQuarEntry::default(); QUAR_ENTRIES];
+    let mut spill = [CQuarKey::default(); QUAR_SPILL];
+    let collect_once = |copy_p: *mut CQuarEntry,
+                        foreign_v: &mut [CQuarEntry],
+                        spill_a: &mut [CQuarKey; QUAR_SPILL]|
+     -> (usize, usize, usize) {
+        let (mut nf, mut ns) = (0i32, 0i32);
+        let n = if !q.is_null() {
+            // SAFETY: collects rows under shared LWLock.
+            unsafe {
+                with_shm_lock(q, false, |v| {
                     sift_rs_quar_collect_rows(
+                        v,
                         ptr::null(),
-                        ptr::addr_of!(sift_quar_local).cast(),
                         my_db,
                         copy_p,
                         foreign_v.as_mut_ptr(),
@@ -211,93 +192,107 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
                         spill_a.as_mut_ptr(),
                         &mut ns,
                     )
-                }
-            };
-            (n.max(0) as usize, nf.max(0) as usize, ns.max(0) as usize)
-        };
-        let reap_once = |copy_p: *mut CQuarEntry,
-                         n: usize,
-                         nf: usize,
-                         foreign_v: &[CQuarEntry],
-                         ns: usize,
-                         spill_a: &[CQuarKey; QUAR_SPILL]|
-         -> Result<(usize, bool), sift_host::SiftError> {
-            // SAFETY: `copy_p` holds `n` entries.
-            let copy_sl = unsafe { opt_slice_mut(copy_p, n) };
-            let mut gone = Vec::new();
-            let mut live = 0usize;
-            for i in 0..n {
-                let ent = copy_sl[i];
-                let mut cur = false;
-                host_try(|eb| {
-                    // SAFETY: checks whether entry file still matches catalog.
-                    unsafe { quar_host_file_current_try(&ent, &mut cur, eb) }
-                })?;
-                if cur {
-                    copy_sl[live] = ent;
-                    live += 1;
-                } else {
-                    gone.push(ent);
-                }
+                })
             }
-            for f in foreign_v.iter().take(nf) {
-                let mut exists = false;
-                host_try(|eb| {
-                    // SAFETY: checks whether foreign database still exists.
-                    unsafe { quar_host_db_exists_try(f.file.db, &mut exists, eb) }
-                })?;
-                if !exists {
-                    gone.push(*f);
-                }
-            }
-            for k in spill_a.iter().take(ns) {
-                let mut is_live = false;
-                host_try(|eb| {
-                    // SAFETY: checks whether spilled relfile still exists.
-                    unsafe { quar_host_spill_live_try(k, &mut is_live, eb) }
-                })?;
-                if !is_live {
-                    gone.push(CQuarEntry {
-                        file: *k,
-                        indexoid: 0,
-                        ..CQuarEntry::default()
-                    });
-                }
-            }
-            let mut reaped = false;
-            let has_xid = quar_host_has_top_xid();
-            if !gone.is_empty() && !has_xid {
-                // SAFETY: reaps stale entries from `q` and local table.
-                unsafe { sift_quar_reap(q, gone.as_ptr(), gone.len() as c_int) };
-                reaped = true;
-            }
-            Ok((live, reaped))
-        };
-
-        let (n, nf, ns) = collect_once(copy_out, &mut foreign, &mut spill);
-        let (mut live, reaped) = reap_once(copy_out, n, nf, &foreign, ns, &spill)?;
-        let overflowed = if !q.is_null() {
-            // SAFETY: reads atomic overflowed counter.
-            let mut v = unsafe { shm_view_zero() };
-            // SAFETY: fills view pointers.
-            unsafe { quar_host_view(q, &mut v) };
-            // SAFETY: reads atomic overflow counter.
-            unsafe { (*v.overflowed.cast::<AtomicU32>()).load(Ordering::Relaxed) }
         } else {
-            0
+            // SAFETY: collects from backend-local table.
+            unsafe {
+                sift_rs_quar_collect_rows(
+                    ptr::null(),
+                    ptr::addr_of!(sift_quar_local).cast(),
+                    my_db,
+                    copy_p,
+                    foreign_v.as_mut_ptr(),
+                    &mut nf,
+                    spill_a.as_mut_ptr(),
+                    &mut ns,
+                )
+            }
         };
+        (n.max(0) as usize, nf.max(0) as usize, ns.max(0) as usize)
+    };
+    let reap_once = |copy_p: *mut CQuarEntry,
+                     n: usize,
+                     nf: usize,
+                     foreign_v: &[CQuarEntry],
+                     ns: usize,
+                     spill_a: &[CQuarKey; QUAR_SPILL]|
+     -> Result<(usize, bool), sift_host::SiftError> {
+        // SAFETY: `copy_p` holds `n` entries.
+        let copy_sl = unsafe { opt_slice_mut(copy_p, n) };
+        let mut gone = Vec::new();
+        let mut live = 0usize;
+        for i in 0..n {
+            let ent = copy_sl[i];
+            let mut cur = false;
+            host_try(|eb| {
+                // SAFETY: checks whether entry file still matches catalog.
+                unsafe { quar_host_file_current_try(&ent, &mut cur, eb) }
+            })?;
+            if cur {
+                copy_sl[live] = ent;
+                live += 1;
+            } else {
+                gone.push(ent);
+            }
+        }
+        for f in foreign_v.iter().take(nf) {
+            let mut exists = false;
+            host_try(|eb| {
+                // SAFETY: checks whether foreign database still exists.
+                unsafe { quar_host_db_exists_try(f.file.db, &mut exists, eb) }
+            })?;
+            if !exists {
+                gone.push(*f);
+            }
+        }
+        for k in spill_a.iter().take(ns) {
+            let mut is_live = false;
+            host_try(|eb| {
+                // SAFETY: checks whether spilled relfile still exists.
+                unsafe { quar_host_spill_live_try(k, &mut is_live, eb) }
+            })?;
+            if !is_live {
+                gone.push(CQuarEntry {
+                    file: *k,
+                    indexoid: 0,
+                    ..CQuarEntry::default()
+                });
+            }
+        }
+        let mut reaped = false;
         let has_xid = quar_host_has_top_xid();
-        if should_retry_rows_after_reap(!q.is_null(), reaped, has_xid, overflowed) {
-            // SAFETY: re-publishes overflowed entries.
-            unsafe { sift_quar_publish(q) };
-            let (n2, nf2, ns2) = collect_once(copy_out, &mut foreign, &mut spill);
-            let (live2, _) = reap_once(copy_out, n2, nf2, &foreign, ns2, &spill)?;
-            live = live2;
+        if !gone.is_empty() && !has_xid {
+            // SAFETY: reaps stale entries from `q` and local table.
+            unsafe { sift_quar_reap(q, gone.as_ptr(), gone.len() as c_int) };
+            reaped = true;
         }
-        // SAFETY: `live_out` is writable.
-        if let Some(o) = unsafe { live_out.as_mut() } {
-            *o = live as c_int;
-        }
-        Ok(())
-    })
+        Ok((live, reaped))
+    };
+
+    let (n, nf, ns) = collect_once(copy_out, &mut foreign, &mut spill);
+    let (mut live, reaped) = reap_once(copy_out, n, nf, &foreign, ns, &spill)?;
+    let overflowed = if !q.is_null() {
+        // SAFETY: reads atomic overflowed counter.
+        let mut v = unsafe { shm_view_zero() };
+        // SAFETY: fills view pointers.
+        unsafe { quar_host_view(q, &mut v) };
+        // SAFETY: reads atomic overflow counter.
+        unsafe { (*v.overflowed.cast::<AtomicU32>()).load(Ordering::Relaxed) }
+    } else {
+        0
+    };
+    let has_xid = quar_host_has_top_xid();
+    if should_retry_rows_after_reap(!q.is_null(), reaped, has_xid, overflowed) {
+        // SAFETY: re-publishes overflowed entries.
+        unsafe { sift_quar_publish(q) };
+        let (n2, nf2, ns2) = collect_once(copy_out, &mut foreign, &mut spill);
+        let (live2, _) = reap_once(copy_out, n2, nf2, &foreign, ns2, &spill)?;
+        live = live2;
+    }
+    // SAFETY: `live_out` is writable.
+    if let Some(o) = unsafe { live_out.as_mut() } {
+        *o = live as c_int;
+    }
+    Ok(())
 }

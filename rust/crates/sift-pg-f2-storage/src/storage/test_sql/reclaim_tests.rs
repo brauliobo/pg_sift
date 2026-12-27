@@ -297,20 +297,16 @@ pub fn sql_f2_dv_append(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
         };
         let cx = pg_xact_ctx(0)?.cur_cx;
         // SAFETY: `sift_r3_dv_prepare_delta` returns `SiftStatus`.
-        check_st(
-            unsafe {
-                sift_r3_dv_prepare_delta(
-                    (&raw const d).cast::<CPartDesc>(),
-                    image.cast(),
-                    &mark,
-                    1,
-                    cx,
-                    &mut append,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )?;
+        unsafe {
+            sift_r3_dv_prepare_delta(
+                (&raw const d).cast::<CPartDesc>(),
+                image.cast(),
+                &mark,
+                1,
+                cx,
+                &mut append,
+            )
+        }?;
         if !append.is_null() {
             // SAFETY: `sift_r3_dv_write_delta` returns `SiftStatus`.
             check_st(
@@ -378,27 +374,22 @@ pub fn sql_f2_visible(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     } else {
         (ptr::null_mut(), 0)
     };
-    let mut eb = SiftErrBuf::zeroed();
     let snap = pg_xact_ctx(8)?.snap;
     let mut st_vis = CVisStats::default();
     let mut count = 0u64;
     // SAFETY: `sift_rs_part_count_visible` returns `SiftStatus`.
-    check_st(
-        unsafe {
-            sift_rs_part_count_visible(
-                rel.raw(),
-                (&raw const d).cast::<CPartDesc>(),
-                entry.part_id as u32,
-                pend,
-                npend,
-                snap,
-                &mut st_vis,
-                &mut count,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
+    unsafe {
+        sift_rs_part_count_visible(
+            rel.raw(),
+            (&raw const d).cast::<CPartDesc>(),
+            entry.part_id as u32,
+            pend,
+            npend,
+            snap,
+            &mut st_vis,
+            &mut count,
+        )
+    }?;
     let summary = format!(
         "clean={} settled_dv={} granule_settled={} per_row={} rows_checked={}",
         st_vis.parts_clean,

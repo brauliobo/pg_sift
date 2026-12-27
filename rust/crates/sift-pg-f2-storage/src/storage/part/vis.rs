@@ -290,86 +290,82 @@ pub unsafe fn sift_rs_part_inserts_visible(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_try_seal`.
+/// Caller upholds the pointer contract of `sift_part_try_seal`.
 pub unsafe fn sift_rs_part_try_seal(
     rel: *mut c_void,
     part_id: u32,
     d: *mut CPartDesc,
     hc: *mut c_void,
     out_sealed: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_sealed` is writable.
-        unsafe { *out_sealed = false };
-        // SAFETY: reads `hc->horizon.value`.
-        let horizon = unsafe { sift_f2d_xid_horizon_value(hc) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        if !unsafe { sift_part_seal_due(d, horizon) } {
-            return Ok(());
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: creates scratch MemoryContext.
-        let cx =
-            unsafe { sift_f2d_mcxt_create(ptr::null_mut(), c"sift part seal".as_ptr(), &mut eb) };
-        if cx.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        // SAFETY: switches into scratch context and guarantees restoration before returning.
-        let old = unsafe { sift_f2d_mcxt_switch(cx) };
-        let res = (|| -> Result<bool, sift_host::SiftError> {
-            // SAFETY: opens part and granule directory inside scratch context.
-            let (part_ptr, dir_ptr, ng) = unsafe { open_part_and_gdir(rel, d, part_id)? };
-            for g in 0..ng {
-                let mut vers: *mut CRowVer = ptr::null_mut();
-                let mut veb = SiftErrBuf::zeroed();
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let vst = unsafe {
-                    sift_f2d_part_read_vers_try(rel, part_ptr, dir_ptr, g, &mut vers, &mut veb)
-                };
-                if vst != SiftStatus::Ok {
-                    return Err(err_from_buf(vst, &veb));
-                }
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let nrows = usize::from(unsafe { (*dir_ptr.add(g as usize)).nrows });
-                if !vers.is_null() {
-                    let mut all_ok = true;
-                    for r in 0..nrows {
-                        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                        let xmin = unsafe { (*vers.add(r)).xmin };
-                        if !xid_is_normal(xmin) {
-                            continue;
-                        }
-                        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                        let hst = unsafe { sift_f2d_xid_horizon_status(hc, xmin) };
-                        if hst != SIFT_H_COMMITTED_OLD && hst != SIFT_H_COMMITTED_NEW {
-                            all_ok = false;
-                            break;
-                        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_sealed` is writable.
+    unsafe { *out_sealed = false };
+    // SAFETY: reads `hc->horizon.value`.
+    let horizon = unsafe { sift_f2d_xid_horizon_value(hc) };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    if !unsafe { sift_part_seal_due(d, horizon) } {
+        return Ok(());
+    }
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: creates scratch MemoryContext.
+    let cx = unsafe { sift_f2d_mcxt_create(ptr::null_mut(), c"sift part seal".as_ptr(), &mut eb) };
+    if cx.is_null() {
+        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
+    }
+    // SAFETY: switches into scratch context and guarantees restoration before returning.
+    let old = unsafe { sift_f2d_mcxt_switch(cx) };
+    let res = (|| -> Result<bool, sift_host::SiftError> {
+        // SAFETY: opens part and granule directory inside scratch context.
+        let (part_ptr, dir_ptr, ng) = unsafe { open_part_and_gdir(rel, d, part_id)? };
+        for g in 0..ng {
+            let mut vers: *mut CRowVer = ptr::null_mut();
+            let mut veb = SiftErrBuf::zeroed();
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let vst = unsafe {
+                sift_f2d_part_read_vers_try(rel, part_ptr, dir_ptr, g, &mut vers, &mut veb)
+            };
+            if vst != SiftStatus::Ok {
+                return Err(err_from_buf(vst, &veb));
+            }
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let nrows = usize::from(unsafe { (*dir_ptr.add(g as usize)).nrows });
+            if !vers.is_null() {
+                let mut all_ok = true;
+                for r in 0..nrows {
+                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                    let xmin = unsafe { (*vers.add(r)).xmin };
+                    if !xid_is_normal(xmin) {
+                        continue;
                     }
                     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { pg_free(vers.cast::<c_void>()) };
-                    if !all_ok {
-                        return Ok(false);
+                    let hst = unsafe { sift_f2d_xid_horizon_status(hc, xmin) };
+                    if hst != SIFT_H_COMMITTED_OLD && hst != SIFT_H_COMMITTED_NEW {
+                        all_ok = false;
+                        break;
                     }
                 }
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                unsafe { pg_free(vers.cast::<c_void>()) };
+                if !all_ok {
+                    return Ok(false);
+                }
             }
-            Ok(true)
-        })();
-        // SAFETY: always restore old MemoryContext and delete scratch context.
-        unsafe {
-            sift_f2d_mcxt_switch(old);
-            sift_f2d_mcxt_delete(cx);
         }
-        let sealed = res?;
-        if sealed {
-            // SAFETY: `d` is writable.
-            unsafe { (*d).flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16 };
-        }
-        // SAFETY: `out_sealed` is writable.
-        unsafe { *out_sealed = sealed };
-        Ok(())
-    })
+        Ok(true)
+    })();
+    // SAFETY: always restore old MemoryContext and delete scratch context.
+    unsafe {
+        sift_f2d_mcxt_switch(old);
+        sift_f2d_mcxt_delete(cx);
+    }
+    let sealed = res?;
+    if sealed {
+        // SAFETY: `d` is writable.
+        unsafe { (*d).flags |= SIFT_PART_FLAG_ALL_VISIBLE as u16 };
+    }
+    // SAFETY: `out_sealed` is writable.
+    unsafe { *out_sealed = sealed };
+    Ok(())
 }
 
 unsafe fn open_part_and_gdir(
@@ -393,7 +389,7 @@ unsafe fn open_part_and_gdir(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_part_count_visible`.
+/// Caller upholds the pointer contract of `sift_part_count_visible`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_part_count_visible(
     rel: *mut c_void,
@@ -404,225 +400,213 @@ pub unsafe fn sift_rs_part_count_visible(
     snap: *const c_void,
     st: &mut CVisStats,
     out_count: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `snap` and `d_in` are valid.
-        let sx = unsafe { sift_vis_snap_xmin(snap) };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let mut d = unsafe { *d_in };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let mut pc = unsafe { sift_vis_part_class(&d, npend > 0, sx) };
-        if pc == SIFT_VIS_PART_CLEAN {
-            st.parts_clean += 1;
-            *out_count = d.nrows;
-            return Ok(());
-        }
-        let mut xc = [0u64; 67];
-        let xc_ptr = xc.as_mut_ptr().cast::<c_void>();
-        // SAFETY: initializes xid cache.
-        unsafe { sift_f2d_xid_cache_init(xc_ptr, snap) };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `snap` and `d_in` are valid.
+    let sx = unsafe { sift_vis_snap_xmin(snap) };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let mut d = unsafe { *d_in };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let mut pc = unsafe { sift_vis_part_class(&d, npend > 0, sx) };
+    if pc == SIFT_VIS_PART_CLEAN {
+        st.parts_clean += 1;
+        *out_count = d.nrows;
+        return Ok(());
+    }
+    let mut xc = [0u64; 67];
+    let xc_ptr = xc.as_mut_ptr().cast::<c_void>();
+    // SAFETY: initializes xid cache.
+    unsafe { sift_f2d_xid_cache_init(xc_ptr, snap) };
 
-        let px = if npend > 0 && !pend.is_null() {
-            // SAFETY: `pend` has `npend` entries.
-            let pslice = unsafe { slice::from_raw_parts(pend, npend as usize) };
-            let mut seen: Vec<u64> = Vec::with_capacity(pslice.len());
-            for rec in pslice {
-                if (rec.tid & SIFT_PD_TID_SUCC) == 0
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    && unsafe { sift_vis_deleted_cached(xc_ptr, rec.xmax, rec.cmax) }
-                {
-                    seen.push(rec.tid & SIFT_PD_TID_MASK);
-                }
+    let px = if npend > 0 && !pend.is_null() {
+        // SAFETY: `pend` has `npend` entries.
+        let pslice = unsafe { slice::from_raw_parts(pend, npend as usize) };
+        let mut seen: Vec<u64> = Vec::with_capacity(pslice.len());
+        for rec in pslice {
+            if (rec.tid & SIFT_PD_TID_SUCC) == 0
+// SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+&& unsafe { sift_vis_deleted_cached(xc_ptr, rec.xmax, rec.cmax) }
+            {
+                seen.push(rec.tid & SIFT_PD_TID_MASK);
             }
-            if seen.is_empty() {
-                ptr::null_mut()
-            } else {
-                // SAFETY: builds pending delete index from `seen`.
-                unsafe { sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as c_int) }
-            }
-        } else {
+        }
+        if seen.is_empty() {
             ptr::null_mut()
-        };
+        } else {
+            // SAFETY: builds pending delete index from `seen`.
+            unsafe { sift_f2d_pdel_idx_build(seen.as_ptr(), seen.len() as c_int) }
+        }
+    } else {
+        ptr::null_mut()
+    };
 
-        // SAFETY: opens part and granule directory under `SIFT_HOST_TRY`.
-        let (part_ptr, dir_ptr, ng) = unsafe { open_part_and_gdir(rel, &d, part_id)? };
-        let mut grows: Vec<u16> = Vec::with_capacity((ng as usize).max(1));
-        for g in 0..ng {
+    // SAFETY: opens part and granule directory under `SIFT_HOST_TRY`.
+    let (part_ptr, dir_ptr, ng) = unsafe { open_part_and_gdir(rel, &d, part_id)? };
+    let mut grows: Vec<u16> = Vec::with_capacity((ng as usize).max(1));
+    for g in 0..ng {
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        grows.push(unsafe { (*dir_ptr.add(g as usize)).nrows });
+    }
+
+    let mut tix: *mut c_void = ptr::null_mut();
+    if !px.is_null() {
+        let mut tlen = 0u64;
+        let mut teb = SiftErrBuf::zeroed();
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let tst = unsafe {
+            sift_f2d_part_read_sec_try(rel, part_ptr, SEC_TID_INDEX, &mut tlen, &mut tix, &mut teb)
+        };
+        if tst != SiftStatus::Ok {
+            return Err(err_from_buf(tst, &teb));
+        }
+        if tix.is_null() || tlen != u64::from(ng) * (TID_INDEX_ENTRY_SIZE as u64) {
+            return Err(corrupt_err("The part has no usable TID index."));
+        }
+    }
+
+    let mut dv: *mut CDv = ptr::null_mut();
+    if d.dv_blk != INVALID_BLOCK_NUMBER {
+        let mut dveb = SiftErrBuf::zeroed();
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let dvst =
+            unsafe { sift_f2d_dv_read_try(rel, &d, part_id, grows.as_ptr(), &mut dv, &mut dveb) };
+        if dvst != SiftStatus::Ok {
+            return Err(err_from_buf(dvst, &dveb));
+        }
+        // SAFETY: `dv` is valid.
+        let dvr = unsafe { &*dv };
+        d.dv_max_xid = dvr.stream_xid_max;
+        d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
+            | if (dvr.stream_flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
+                SIFT_PART_FLAG_DV_SETTLED as u16
+            } else {
+                0
+            };
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        pc = unsafe { sift_vis_part_class(&d, npend > 0, sx) };
+    }
+    if pc == SIFT_VIS_PART_SETTLED_DV {
+        st.parts_settled_dv += 1;
+    }
+
+    let mut count = 0u64;
+    for g in 0..ng {
+        // SAFETY: `g < ng`.
+        let gd = unsafe { &*dir_ptr.add(g as usize) };
+        let dg = if dv.is_null() {
+            ptr::null()
+        } else {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            grows.push(unsafe { (*dir_ptr.add(g as usize)).nrows });
+            unsafe { sift_f2d_dv_granule(dv, g) }
+        };
+        let hit = !px.is_null()
+// SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+&& unsafe {
+sift_f2d_pdel_idx_may_hit(
+px,
+tix.cast::<u8>().add((g as usize) * TID_INDEX_ENTRY_SIZE).cast::<c_void>(),
+)
+};
+        let dv_xid = if dg.is_null() {
+            0
+        } else {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { (*dg).xid_max }
+        };
+        let gc = if pc == SIFT_VIS_PART_SETTLED_DV {
+            pc
+        } else {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { sift_vis_granule_class(&d, gd, dv_xid, hit, sx) }
+        };
+        let dv_outright = pc == SIFT_VIS_PART_SETTLED_DV
+            || (fxid_is_valid(sx) && granule_dv_settled(&d, dv_xid, sx));
+
+        if gc == SIFT_VIS_GRANULE_SETTLED {
+            st.granules_settled += 1;
+        } else if gc == SIFT_VIS_PER_ROW {
+            st.granules_per_row += 1;
         }
 
-        let mut tix: *mut c_void = ptr::null_mut();
-        if !px.is_null() {
-            let mut tlen = 0u64;
+        let mut vers: *mut CRowVer = ptr::null_mut();
+        if !granule_inserts_settled(&d, gd, sx) {
+            let mut veb = SiftErrBuf::zeroed();
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let vst = unsafe {
+                sift_f2d_part_read_vers_try(rel, part_ptr, dir_ptr, g, &mut vers, &mut veb)
+            };
+            if vst != SiftStatus::Ok {
+                return Err(err_from_buf(vst, &veb));
+            }
+        }
+        let mut tids: *mut u64 = ptr::null_mut();
+        if hit {
             let mut teb = SiftErrBuf::zeroed();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             let tst = unsafe {
-                sift_f2d_part_read_sec_try(
-                    rel,
-                    part_ptr,
-                    SEC_TID_INDEX,
-                    &mut tlen,
-                    &mut tix,
-                    &mut teb,
-                )
+                sift_f2d_part_read_tids_try(rel, part_ptr, dir_ptr, g, &mut tids, &mut teb)
             };
             if tst != SiftStatus::Ok {
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                unsafe { pg_free(vers.cast::<c_void>()) };
                 return Err(err_from_buf(tst, &teb));
             }
-            if tix.is_null() || tlen != u64::from(ng) * (TID_INDEX_ENTRY_SIZE as u64) {
-                return Err(corrupt_err("The part has no usable TID index."));
+        }
+        let nrows = usize::from(gd.nrows);
+        if vers.is_null() && tids.is_null() && (dg.is_null() || dv_outright) {
+            if gc == SIFT_VIS_PER_ROW {
+                (st.rows_checked += nrows as u64);
             }
-        }
-
-        let mut dv: *mut CDv = ptr::null_mut();
-        if d.dv_blk != INVALID_BLOCK_NUMBER {
-            let mut dveb = SiftErrBuf::zeroed();
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let dvst = unsafe {
-                sift_f2d_dv_read_try(rel, &d, part_id, grows.as_ptr(), &mut dv, &mut dveb)
-            };
-            if dvst != SiftStatus::Ok {
-                return Err(err_from_buf(dvst, &dveb));
-            }
-            // SAFETY: `dv` is valid.
-            let dvr = unsafe { &*dv };
-            d.dv_max_xid = dvr.stream_xid_max;
-            d.flags = (d.flags & !(SIFT_PART_FLAG_DV_SETTLED as u16))
-                | if (dvr.stream_flags & SIFT_DV_FLAG_ALL_SETTLED) != 0 {
-                    SIFT_PART_FLAG_DV_SETTLED as u16
-                } else {
-                    0
-                };
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            pc = unsafe { sift_vis_part_class(&d, npend > 0, sx) };
-        }
-        if pc == SIFT_VIS_PART_SETTLED_DV {
-            st.parts_settled_dv += 1;
-        }
-
-        let mut count = 0u64;
-        for g in 0..ng {
-            // SAFETY: `g < ng`.
-            let gd = unsafe { &*dir_ptr.add(g as usize) };
-            let dg = if dv.is_null() {
-                ptr::null()
+            let ndead = if dg.is_null() {
+                0u64
             } else {
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { sift_f2d_dv_granule(dv, g) }
+                unsafe { (*dg).ndead }.max(0) as u64
             };
-            let hit = !px.is_null()
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                && unsafe {
-                    sift_f2d_pdel_idx_may_hit(
-                        px,
-                        tix.cast::<u8>().add((g as usize) * TID_INDEX_ENTRY_SIZE).cast::<c_void>(),
-                    )
-                };
-            let dv_xid = if dg.is_null() {
-                0
-            } else {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { (*dg).xid_max }
-            };
-            let gc = if pc == SIFT_VIS_PART_SETTLED_DV {
-                pc
-            } else {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe { sift_vis_granule_class(&d, gd, dv_xid, hit, sx) }
-            };
-            let dv_outright = pc == SIFT_VIS_PART_SETTLED_DV
-                || (fxid_is_valid(sx) && granule_dv_settled(&d, dv_xid, sx));
-
-            if gc == SIFT_VIS_GRANULE_SETTLED {
-                st.granules_settled += 1;
-            } else if gc == SIFT_VIS_PER_ROW {
-                st.granules_per_row += 1;
-            }
-
-            let mut vers: *mut CRowVer = ptr::null_mut();
-            if !granule_inserts_settled(&d, gd, sx) {
-                let mut veb = SiftErrBuf::zeroed();
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let vst = unsafe {
-                    sift_f2d_part_read_vers_try(rel, part_ptr, dir_ptr, g, &mut vers, &mut veb)
-                };
-                if vst != SiftStatus::Ok {
-                    return Err(err_from_buf(vst, &veb));
-                }
-            }
-            let mut tids: *mut u64 = ptr::null_mut();
-            if hit {
-                let mut teb = SiftErrBuf::zeroed();
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let tst = unsafe {
-                    sift_f2d_part_read_tids_try(rel, part_ptr, dir_ptr, g, &mut tids, &mut teb)
-                };
-                if tst != SiftStatus::Ok {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { pg_free(vers.cast::<c_void>()) };
-                    return Err(err_from_buf(tst, &teb));
-                }
-            }
-            let nrows = usize::from(gd.nrows);
-            if vers.is_null() && tids.is_null() && (dg.is_null() || dv_outright) {
-                if gc == SIFT_VIS_PER_ROW {
-                    (st.rows_checked += nrows as u64);
-                }
-                let ndead = if dg.is_null() {
-                    0u64
-                } else {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { (*dg).ndead }.max(0) as u64
-                };
-                count += (nrows as u64).saturating_sub(ndead);
-                continue;
-            }
-            let mut dc = [0u64; 2]; // 16 bytes == sizeof(SiftDvCursor)
-            // SAFETY: initializes DV cursor for `dg`.
-            unsafe { sift_f2d_dv_cursor_init(dc.as_mut_ptr().cast::<c_void>(), dg) };
-            for r in 0..nrows {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                let x = unsafe {
-                    sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast::<c_void>(), r as c_int)
-                };
-                if gc == SIFT_VIS_PER_ROW {
-                    st.rows_checked += 1;
-                }
-                if !vers.is_null() {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let rv = unsafe { *vers.add(r) };
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    if !unsafe { sift_vis_inserted_cached(xc_ptr, rv.xmin, rv.cmin) } {
-                        continue;
-                    }
-                }
-                if !x.is_null() {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let xr = unsafe { *x };
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    if dv_outright || unsafe { sift_vis_deleted_cached(xc_ptr, xr.xmax, xr.cmax) } {
-                        continue;
-                    }
-                }
-                if !tids.is_null() {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    let tid = unsafe { *tids.add(r) };
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    if unsafe { sift_f2d_pdel_idx_has(px, tid) } {
-                        continue;
-                    }
-                }
-                count += 1;
-            }
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe {
-                pg_free(vers.cast::<c_void>());
-                pg_free(tids.cast::<c_void>());
-            }
+            count += (nrows as u64).saturating_sub(ndead);
+            continue;
         }
-        *out_count = count;
-        Ok(())
-    })
+        let mut dc = [0u64; 2]; // 16 bytes == sizeof(SiftDvCursor)
+        // SAFETY: initializes DV cursor for `dg`.
+        unsafe { sift_f2d_dv_cursor_init(dc.as_mut_ptr().cast::<c_void>(), dg) };
+        for r in 0..nrows {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            let x =
+                unsafe { sift_f2d_dv_cursor_find(dc.as_mut_ptr().cast::<c_void>(), r as c_int) };
+            if gc == SIFT_VIS_PER_ROW {
+                st.rows_checked += 1;
+            }
+            if !vers.is_null() {
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                let rv = unsafe { *vers.add(r) };
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                if !unsafe { sift_vis_inserted_cached(xc_ptr, rv.xmin, rv.cmin) } {
+                    continue;
+                }
+            }
+            if !x.is_null() {
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                let xr = unsafe { *x };
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                if dv_outright || unsafe { sift_vis_deleted_cached(xc_ptr, xr.xmax, xr.cmax) } {
+                    continue;
+                }
+            }
+            if !tids.is_null() {
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                let tid = unsafe { *tids.add(r) };
+                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+                if unsafe { sift_f2d_pdel_idx_has(px, tid) } {
+                    continue;
+                }
+            }
+            count += 1;
+        }
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        unsafe {
+            pg_free(vers.cast::<c_void>());
+            pg_free(tids.cast::<c_void>());
+        }
+    }
+    *out_count = count;
+    Ok(())
 }

@@ -10,6 +10,7 @@ use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -22,7 +23,6 @@ use crate::col::pg_prim::CpgCall;
 use crate::col::scope::decl::sift_rs_scope_coded;
 use crate::col::scope::journal::sift_rs_scope_two_paths;
 use crate::col::track::swap::sift_col_ric_origin;
-use crate::common::check_host_st;
 use crate::keycols::point_auto::sift_rs_col_group_reason;
 use crate::keycols::sift_rs_col_scope_key;
 use crate::pagg::opt::sift_cpagg_auto_list;
@@ -83,11 +83,9 @@ pub(crate) unsafe fn col_index_ref_impl(index: *mut c_void) -> Result<*const c_c
 pub unsafe extern "C" fn sift_col_final_name(index: *mut c_void) -> *const c_char {
     let mut out = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_final_name_impl(index)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = col_final_name_impl(index)?;
+            Ok(())
         });
     }
     out
@@ -98,11 +96,9 @@ pub unsafe extern "C" fn sift_col_final_name(index: *mut c_void) -> *const c_cha
 pub unsafe extern "C" fn sift_col_index_ref(index: *mut c_void) -> *const c_char {
     let mut out = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_index_ref_impl(index)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = col_index_ref_impl(index)?;
+            Ok(())
         });
     }
     out
@@ -310,11 +306,7 @@ pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         3 => {
             let mut out: *const c_char = ptr::null();
-            let mut eb2 = SiftErrBuf::zeroed();
-            check_host_st(
-                unsafe { sift_rs_col_scope_key(c.p[0], c.p[1], false, &mut out, &mut eb2) },
-                &eb2,
-            )?;
+            unsafe { sift_rs_col_scope_key(c.p[0], c.p[1], false, &mut out) }?;
             c.p[2] = out.cast_mut().cast();
         }
         4 => {
@@ -396,11 +388,7 @@ pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let ctid = on && unsafe { sift_col_track_ctid(idx) };
             let mut inc = false;
             if on {
-                let mut eb2 = SiftErrBuf::zeroed();
-                check_host_st(
-                    unsafe { sift_rs_col_track_incomplete(idx, &mut inc, &mut eb2) },
-                    &eb2,
-                )?;
+                unsafe { sift_rs_col_track_incomplete(idx, &mut inc) }?;
             }
             let why =
                 if !on && !heap.is_null() && unsafe { CStr::from_ptr(rk).to_bytes() } == b"auto" {
@@ -493,17 +481,10 @@ pub(super) unsafe fn ch_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             let has = !rsp.is_null();
             let mut coded = false;
             let mut two = false;
-            let mut eb2 = SiftErrBuf::zeroed();
             if has {
-                check_host_st(
-                    unsafe { sift_rs_scope_coded(idx, &mut coded, &mut eb2) },
-                    &eb2,
-                )?;
+                unsafe { sift_rs_scope_coded(idx, &mut coded) }?;
                 if !coded {
-                    check_host_st(
-                        unsafe { sift_rs_scope_two_paths(idx, &mut two, &mut eb2) },
-                        &eb2,
-                    )?;
+                    unsafe { sift_rs_scope_two_paths(idx, &mut two) }?;
                 }
             }
             c.b[0] = has;
@@ -662,8 +643,8 @@ pub unsafe extern "C" fn sift_col_choices_say(
     build: bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_choices_say(heap, index, kinds, build, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_choices_say(heap, index, kinds, build)
         });
     }
 }
@@ -672,7 +653,7 @@ pub unsafe extern "C" fn sift_col_choices_say(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1a2_col_index_choices(fcinfo: *mut c_void) -> usize {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_rs_col_index_choices(fcinfo, eb));
+        pg_result(ptr::null_mut(), || sift_rs_col_index_choices(fcinfo));
     }
     // `PG_RETURN_NULL()` sets `fcinfo->isnull = true` and returns 0; materialized SRF ignores return value.
     0

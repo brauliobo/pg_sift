@@ -127,39 +127,36 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
     rec: *const c_void,
     seg_out: *mut *mut SiftColSegmentC,
     live_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
-        let seg = st.open_seg(seg_gen)?;
-        if !seg_out.is_null() {
-            unsafe { *seg_out = seg };
-        }
-        if seg.is_null() {
-            unsafe { *live_out = false };
-            return Ok(());
-        }
-        let nsb = unsafe { (*seg).nsb };
-        if part >= nsb {
-            unsafe { *live_out = false };
-            return Ok(());
-        }
-        let nrows = unsafe { (*(*seg).sbdir.add(part as usize)).nrows };
-        if row_lo + span > nrows {
-            unsafe { *live_out = false };
-            return Ok(());
-        }
-        let nw = ((nrows as usize) + 63) / 64;
-        st.mask[..nw].fill(0);
-        unsafe { or_bits_cb(rec, st.mask.as_mut_ptr()) };
-        unsafe { cseg_live_impl(seg, part, st.live.as_mut_ptr()) }?;
-        let any = st.mask[..nw]
-            .iter()
-            .zip(st.live[..nw].iter())
-            .any(|(&m, &l)| (m & l) != 0);
-        unsafe { *live_out = any };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let st = unsafe { &mut *st_p.cast::<DvSettleRs>() };
+    let seg = st.open_seg(seg_gen)?;
+    if !seg_out.is_null() {
+        unsafe { *seg_out = seg };
+    }
+    if seg.is_null() {
+        unsafe { *live_out = false };
+        return Ok(());
+    }
+    let nsb = unsafe { (*seg).nsb };
+    if part >= nsb {
+        unsafe { *live_out = false };
+        return Ok(());
+    }
+    let nrows = unsafe { (*(*seg).sbdir.add(part as usize)).nrows };
+    if row_lo + span > nrows {
+        unsafe { *live_out = false };
+        return Ok(());
+    }
+    let nw = ((nrows as usize) + 63) / 64;
+    st.mask[..nw].fill(0);
+    unsafe { or_bits_cb(rec, st.mask.as_mut_ptr()) };
+    unsafe { cseg_live_impl(seg, part, st.live.as_mut_ptr()) }?;
+    let any = st.mask[..nw]
+        .iter()
+        .zip(st.live[..nw].iter())
+        .any(|(&m, &l)| (m & l) != 0);
+    unsafe { *live_out = any };
+    Ok(())
 }
 
 impl DvSettleRs {
@@ -352,9 +349,9 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             let mut due = false;
             let mut net: *mut StringInfoDataC = ptr::null_mut();
             let inner = (|| -> Result<(), SiftError> {
-                host_try(|eb| unsafe { sift_rs_cseg_net_due(seg, &mut due, eb) })?;
+                unsafe { sift_rs_cseg_net_due(seg, &mut due) }?;
                 if due {
-                    host_try(|eb| unsafe { sift_rs_cseg_net_build(seg, &mut net, eb) })?;
+                    unsafe { sift_rs_cseg_net_build(seg, &mut net) }?;
                 }
                 Ok(())
             })();

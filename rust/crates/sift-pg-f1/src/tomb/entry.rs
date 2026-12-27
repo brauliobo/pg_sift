@@ -5,6 +5,8 @@
 use crate::store::shims::sift_f1lt_stats_add;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::ffi::CItemPointerData;
@@ -45,7 +47,7 @@ pub unsafe extern "C" fn sift_lane_iter_init(
     index: *mut c_void,
     entry: *const CSiftSegEntry,
 ) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_f1_lane_iter_init(it, index, entry, eb)) };
+    unsafe { pg_result(index, || sift_rs_f1_lane_iter_init(it, index, entry)) };
 }
 
 #[unsafe(no_mangle)]
@@ -335,43 +337,43 @@ pub unsafe extern "C" fn sift_lane_verify(
 /* ---- F1 Tombstone & Journal entrypoints ---- */
 
 pub unsafe fn tomb_flatten(t: *mut CSiftTombLog) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f1_tomb_flatten(t, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_tomb_flatten(t)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_sync(rel: *mut c_void, t: *mut CSiftTombLog) {
     let dir = unsafe { *(*t).dir };
-    unsafe { pg_rs_call(rel, |eb| sift_rs_f1_tomb_sync(rel, t, dir, false, eb)) };
+    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, false)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_sync_header(rel: *mut c_void, t: *mut CSiftTombLog) {
     let dir = unsafe { *(*t).dir };
-    unsafe { pg_rs_call(rel, |eb| sift_rs_f1_tomb_sync_hdr(rel, t, dir, eb)) };
+    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync_hdr(rel, t, dir)) };
 }
 
 pub unsafe fn sift_tomb_sync_at(rel: *mut c_void, t: *mut CSiftTombLog, dir: *const c_void) {
-    unsafe { pg_rs_call(rel, |eb| sift_rs_f1_tomb_sync(rel, t, dir, false, eb)) };
+    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, false)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_sync_all(rel: *mut c_void, t: *mut CSiftTombLog) {
     let dir = unsafe { *(*t).dir };
-    unsafe { pg_rs_call(rel, |eb| sift_rs_f1_tomb_sync(rel, t, dir, true, eb)) };
+    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, true)) };
 }
 
 pub unsafe fn sift_tomb_find(t: *const CSiftTombLog, key: u64, n: *mut c_int) -> *const CSiftTomb {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |res, eb| {
-            sift_rs_f1_tomb_find(t, key, n, res, eb)
+        pg_result_out(ptr::null_mut(), ptr::null(), |res| {
+            sift_rs_f1_tomb_find(t, key, n, res)
         })
     }
 }
 
 pub unsafe fn sift_tomb_any(t: *const CSiftTombLog, lo: u64, hi: u64) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
-            sift_rs_f1_tomb_any(t, lo, hi, ok, eb)
+        pg_result_out(ptr::null_mut(), false, |ok| {
+            sift_rs_f1_tomb_any(t, lo, hi, ok)
         })
     }
 }
@@ -397,8 +399,8 @@ pub unsafe fn sift_tomb_hot_offsets(
     mask: *mut u64,
 ) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f1_tomb_hot_offsets(rel, t, block, pos, mask, eb)
+        pg_result(rel, || {
+            sift_rs_f1_tomb_hot_offsets(rel, t, block, pos, mask)
         })
     };
 }
@@ -406,11 +408,7 @@ pub unsafe fn sift_tomb_hot_offsets(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_xid_state(xid: u32) -> u32 {
     let mut out = 0;
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_xid_state(xid, &mut out, eb)
-        })
-    };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_xid_state(xid, &mut out)) };
     out as u32
 }
 
@@ -427,8 +425,8 @@ pub unsafe extern "C" fn sift_tomb_verdict(snap: *const c_void, e: *const CSiftT
 
 pub unsafe fn sift_tomb_deletes(snap: *mut c_void, e: *const CSiftTomb) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_f1_tomb_deletes(snap, e, out, eb)
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_f1_tomb_deletes(snap, e, out)
         })
     }
 }
@@ -504,14 +502,14 @@ pub unsafe extern "C" fn sift_tomb_key_next(w: *mut CSiftTombKeyWalk) -> *const 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_walk_begin(w: *mut CSiftTombWalk, t: *mut CSiftTombLog) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_f1_tomb_walk_begin(w, t, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_tomb_walk_begin(w, t)) };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tomb_walk_next(w: *mut CSiftTombWalk) -> *mut CSiftTomb {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_f1_tomb_walk_next(w, out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_f1_tomb_walk_next(w, out)
         })
     }
 }
@@ -523,8 +521,8 @@ pub unsafe extern "C" fn sift_tomb_walk_next_rec(
     n: *mut u32,
 ) -> *mut CSiftTomb {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_f1_tomb_walk_next_rec(w, buf, n, out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_f1_tomb_walk_next_rec(w, buf, n, out)
         })
     }
 }
@@ -535,11 +533,7 @@ pub unsafe extern "C" fn sift_tomb_each_begin(
     t: *const CSiftTombLog,
     cxt: *mut c_void,
 ) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_tomb_each_begin(e, t, cxt, eb)
-        })
-    };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_f1_tomb_each_begin(e, t, cxt)) };
 }
 
 #[unsafe(no_mangle)]
@@ -548,8 +542,8 @@ pub unsafe extern "C" fn sift_tomb_each_next(
     n: *mut u32,
 ) -> *const CSiftTomb {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null(), |out, eb| {
-            sift_rs_f1_tomb_each_next(e, n, out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null(), |out| {
+            sift_rs_f1_tomb_each_next(e, n, out)
         })
     }
 }

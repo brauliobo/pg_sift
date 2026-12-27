@@ -3,11 +3,12 @@
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::conn::SIFT_TOMB_KEPT;
 use crate::root::am::{batch_hook_impl, stmt_cid_impl};
 use crate::root::pg_callbacks::{
@@ -323,11 +324,9 @@ pub unsafe fn sift_col_is_speculative(heap: *mut c_void, newtid: *const CItemPoi
     let (blk, off) = tid_parts(newtid);
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = is_speculative_impl(heap, blk, off)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = is_speculative_impl(heap, blk, off)?;
+            Ok(())
         });
     }
     out
@@ -337,9 +336,7 @@ pub unsafe fn sift_col_is_speculative(heap: *mut c_void, newtid: *const CItemPoi
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_tombs_flush() {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { tombs_flush_impl() })
-        });
+        pg_result(ptr::null_mut(), || tombs_flush_impl());
     }
 }
 
@@ -347,9 +344,7 @@ pub unsafe fn sift_col_tombs_flush() {
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_tomb_hold_rec(index: *mut c_void, rec: *const SiftTombC) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { tomb_hold_impl(index, &*rec) })
-        });
+        pg_result(ptr::null_mut(), || tomb_hold_impl(index, &*rec));
     }
 }
 
@@ -361,19 +356,17 @@ pub unsafe fn sift_col_tomb_hold_rec(index: *mut c_void, rec: *const SiftTombC) 
 pub unsafe extern "C" fn sift_col_tomb_hold_tid(index: *mut c_void, tid: *const CItemPointerData) {
     let (blk, off) = tid_parts(tid);
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let ent = SiftTombC {
-                    key: tid_to_key(blk, off),
-                    xid: xid_op(1)?,
-                    cid: stmt_cid_impl()?,
-                    succ: 0,
-                    kind: SIFT_TOMB_DELETE as u16,
-                    flags: 0,
-                    seq: 0,
-                };
-                tomb_hold_impl(index, &ent)
-            })
+        pg_result(ptr::null_mut(), || {
+            let ent = SiftTombC {
+                key: tid_to_key(blk, off),
+                xid: xid_op(1)?,
+                cid: stmt_cid_impl()?,
+                succ: 0,
+                kind: SIFT_TOMB_DELETE as u16,
+                flags: 0,
+                seq: 0,
+            };
+            tomb_hold_impl(index, &ent)
         });
     }
 }
@@ -390,10 +383,8 @@ pub unsafe fn sift_col_supersede(
 ) {
     let (blk, off) = tid_parts(newtid);
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                supersede_impl(index, heap, values, isnull, blk, off, speculative_stmt)
-            })
+        pg_result(ptr::null_mut(), || {
+            supersede_impl(index, heap, values, isnull, blk, off, speculative_stmt)
         });
     }
 }

@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCompactPlan, CSiftColDeltaHorizon,
@@ -348,8 +349,8 @@ pub unsafe extern "C" fn sift_cddir_chain_read(
 ) -> *const c_char {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
-            sift_rs_cddir_chain_read_full(a.cast(), r.cast(), p.cast(), o.cast(), why, eb)
+        pg_result_out(ptr::null_mut(), ptr::null(), |why| {
+            sift_rs_cddir_chain_read_full(a.cast(), r.cast(), p.cast(), o.cast(), why)
         })
     }
 }

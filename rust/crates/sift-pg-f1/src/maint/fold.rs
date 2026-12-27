@@ -223,18 +223,15 @@ pub unsafe extern "C" fn sift_rs_col_fold_due(
 }
 
 /// # Safety
-/// `index`, `log`, `out_cleared`, `eb` must be valid per the C-ABI contract.
+/// `index`, `log`, `out_cleared` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dv_fold(
     index: *mut c_void,
     log: *mut c_void,
     horizon: u32,
     out_cleared: *mut u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let cleared = dv_fold(index, log, horizon)?;
-        // SAFETY: `out_cleared` is valid.
-        unsafe { *out_cleared = cleared };
-        Ok::<(), SiftError>(())
-    })
+) -> Result<(), SiftError> {
+    let cleared = dv_fold(index, log, horizon)?;
+    // SAFETY: `out_cleared` is valid.
+    unsafe { *out_cleared = cleared };
+    Ok::<(), SiftError>(())
 }

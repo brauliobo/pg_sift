@@ -107,8 +107,7 @@ unsafe extern "C" fn wbuf_scored_ok_cb(arg: *mut c_void, bloom: *const u64, nwor
     unsafe {
         let p = &*arg.cast::<CSiftPlan>();
         for l in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize) {
-            if l.scoring
-                && (!l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash))
+            if l.scoring && (!l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash))
             {
                 return true;
             }

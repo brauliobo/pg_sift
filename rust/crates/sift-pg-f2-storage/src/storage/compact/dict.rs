@@ -4,6 +4,7 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use core::{ptr, slice};
+use sift_pg_base::pg::frame::pg_result_out;
 use std::collections::BinaryHeap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -14,7 +15,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::{err_from_buf, oom_err};
-use crate::ffi_guard;
 
 const PART_DICT_SIZE: usize = 40;
 use crate::f2::storage::abi::consts::COL_IN_SIZE;
@@ -223,8 +223,8 @@ pub unsafe fn sift_dict_merge_plan_from(
 ) -> *mut CDictMerge {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_dict_merge_plan_from(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out, eb)
+        pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_dict_merge_plan_from(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out)
         })
     }
 }
@@ -240,187 +240,183 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
     remaps: *const *const c_void,
     max_bytes: usize,
     out_ptr: *mut *mut CDictMerge,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `spec` points to a valid `SiftPartSpec`.
-        let sp = unsafe { &*spec.cast::<CSiftPartSpec>() };
-        let ncols = sp.ncols as usize;
-        let spec_kinds = sp.kinds;
-        let nsort = sp.nsort.max(0) as usize;
-        let sort_cols = sp.sort_cols;
-        let np = nparts.max(0) as usize;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `spec` points to a valid `SiftPartSpec`.
+    let sp = unsafe { &*spec.cast::<CSiftPartSpec>() };
+    let ncols = sp.ncols as usize;
+    let spec_kinds = sp.kinds;
+    let nsort = sp.nsort.max(0) as usize;
+    let sort_cols = sp.sort_cols;
+    let np = nparts.max(0) as usize;
 
-        // SAFETY: allocates `SiftDictMerge` and its member arrays in CurrentMemoryContext.
-        let m = unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictMerge>(), true) }
-            .cast::<CDictMerge>();
-        // SAFETY: allocates `kinds`.
-        let kinds = unsafe { pg_alloc(ptr::null_mut(), ncols.max(1) * 4, false) }.cast::<i32>();
-        // SAFETY: allocates `dict`.
-        let dict = unsafe { pg_alloc(ptr::null_mut(), ncols.max(1) * PART_DICT_SIZE, true) }
-            .cast::<CPartDict>();
-        // SAFETY: allocates `map`.
-        let map = unsafe {
-            pg_alloc(
-                ptr::null_mut(),
-                (np * ncols).max(1) * core::mem::size_of::<CCodeMap>(),
-                true,
-            )
-        }
-        .cast::<CCodeMap>();
-        if m.is_null() || kinds.is_null() || dict.is_null() || map.is_null() {
-            return Err(oom_err());
-        }
-        if ncols > 0 {
-            // SAFETY: copies `spec->kinds`.
-            unsafe { ptr::copy_nonoverlapping(spec_kinds, kinds, ncols) };
-        }
-        // SAFETY: initializes `m`.
-        let mr = unsafe { &mut *m };
-        mr.ncols = ncols as c_int;
-        mr.nparts = nparts;
-        mr.kinds = kinds;
-        mr.dict = dict;
-        mr.map = map;
+    // SAFETY: allocates `SiftDictMerge` and its member arrays in CurrentMemoryContext.
+    let m = unsafe { pg_alloc(ptr::null_mut(), core::mem::size_of::<CDictMerge>(), true) }
+        .cast::<CDictMerge>();
+    // SAFETY: allocates `kinds`.
+    let kinds = unsafe { pg_alloc(ptr::null_mut(), ncols.max(1) * 4, false) }.cast::<i32>();
+    // SAFETY: allocates `dict`.
+    let dict = unsafe { pg_alloc(ptr::null_mut(), ncols.max(1) * PART_DICT_SIZE, true) }
+        .cast::<CPartDict>();
+    // SAFETY: allocates `map`.
+    let map = unsafe {
+        pg_alloc(
+            ptr::null_mut(),
+            (np * ncols).max(1) * core::mem::size_of::<CCodeMap>(),
+            true,
+        )
+    }
+    .cast::<CCodeMap>();
+    if m.is_null() || kinds.is_null() || dict.is_null() || map.is_null() {
+        return Err(oom_err());
+    }
+    if ncols > 0 {
+        // SAFETY: copies `spec->kinds`.
+        unsafe { ptr::copy_nonoverlapping(spec_kinds, kinds, ncols) };
+    }
+    // SAFETY: initializes `m`.
+    let mr = unsafe { &mut *m };
+    mr.ncols = ncols as c_int;
+    mr.nparts = nparts;
+    mr.kinds = kinds;
+    mr.dict = dict;
+    mr.map = map;
 
-        let remap_on = sift_compact_dict_remap.load(AtomicOrdering::Relaxed);
-        let mut merged = vec![false; ncols];
-        let mut any = false;
-        for (c, slot) in merged.iter_mut().enumerate() {
-            // SAFETY: C-ABI pointers and verified offsets.
-            let is_sort = (0..nsort)
-                .any(|k| !sort_cols.is_null() && usize::from(unsafe { *sort_cols.add(k) }) == c);
-            // SAFETY: `keep_strings` holds `ncols` bools when non-null.
-            let keep = !keep_strings.is_null() && unsafe { *keep_strings.add(c) };
-            // SAFETY: `spec_kinds` holds `ncols` kinds.
-            let is_str = unsafe { *spec_kinds.add(c) } == (SIFT_CELL_STR as i32);
-            *slot = remap_on && !keep && !is_sort && is_str && np > 0;
-            any |= *slot;
-        }
+    let remap_on = sift_compact_dict_remap.load(AtomicOrdering::Relaxed);
+    let mut merged = vec![false; ncols];
+    let mut any = false;
+    for (c, slot) in merged.iter_mut().enumerate() {
+        // SAFETY: C-ABI pointers and verified offsets.
+        let is_sort = (0..nsort)
+            .any(|k| !sort_cols.is_null() && usize::from(unsafe { *sort_cols.add(k) }) == c);
+        // SAFETY: `keep_strings` holds `ncols` bools when non-null.
+        let keep = !keep_strings.is_null() && unsafe { *keep_strings.add(c) };
+        // SAFETY: `spec_kinds` holds `ncols` kinds.
+        let is_str = unsafe { *spec_kinds.add(c) } == (SIFT_CELL_STR as i32);
+        *slot = remap_on && !keep && !is_sort && is_str && np > 0;
+        any |= *slot;
+    }
 
-        if any {
-            let mut per_col: Vec<Vec<OwnedDict>> = (0..ncols).map(|_| Vec::new()).collect();
-            let mut sizes = vec![0usize; ncols];
-            for k in 0..np {
-                let mut icx: *mut c_void = ptr::null_mut();
-                let opened_k = if !opened.is_null() {
-                    // SAFETY: `k < np`.
-                    unsafe { *opened.add(k) }
-                } else {
-                    ptr::null_mut()
+    if any {
+        let mut per_col: Vec<Vec<OwnedDict>> = (0..ncols).map(|_| Vec::new()).collect();
+        let mut sizes = vec![0usize; ncols];
+        for k in 0..np {
+            let mut icx: *mut c_void = ptr::null_mut();
+            let opened_k = if !opened.is_null() {
+                // SAFETY: `k < np`.
+                unsafe { *opened.add(k) }
+            } else {
+                ptr::null_mut()
+            };
+            let part = if !opened_k.is_null() {
+                opened_k
+            } else {
+                let mut p: *mut c_void = ptr::null_mut();
+                let mut eb = SiftErrBuf::zeroed();
+                // SAFETY: opens input part under SIFT_HOST_TRY.
+                let st = unsafe {
+                    sift_f2d_compact_open_input_try(
+                        rel,
+                        *at.add(k),
+                        part_id,
+                        &mut icx,
+                        &mut p,
+                        &mut eb,
+                    )
                 };
-                let part = if !opened_k.is_null() {
-                    opened_k
-                } else {
-                    let mut p: *mut c_void = ptr::null_mut();
-                    let mut eb = SiftErrBuf::zeroed();
-                    // SAFETY: opens input part under SIFT_HOST_TRY.
-                    let st = unsafe {
-                        sift_f2d_compact_open_input_try(
-                            rel,
-                            *at.add(k),
-                            part_id,
-                            &mut icx,
-                            &mut p,
-                            &mut eb,
-                        )
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
-                    p
-                };
-                let mut held = 0usize;
-                let mut load_err: Option<sift_host::SiftError> = None;
-                for c in 0..ncols {
-                    if !merged[c] {
-                        continue;
-                    }
-                    let phys_col = if !remaps.is_null() {
-                        // SAFETY: `remaps[k]` is null or `SiftColRemap` (`phys` @8).
-                        let rk = unsafe { *remaps.add(k) };
-                        if rk.is_null() {
-                            c as c_int
-                        } else {
-                            // SAFETY: `rk` points to a valid `SiftColRemap`.
-                            let phys = unsafe { (*rk.cast::<CSiftColRemap>()).phys };
-                            // SAFETY: `c < ncols`.
-                            c_int::from(unsafe { *phys.add(c) })
-                        }
-                    } else {
-                        c as c_int
-                    };
-                    let mut dptr: *const CPartDict = ptr::null();
-                    if phys_col >= 0 {
-                        let mut eb = SiftErrBuf::zeroed();
-                        // SAFETY: loads string dictionary under SIFT_HOST_TRY.
-                        let st = unsafe {
-                            sift_f2d_part_dict_load_str_try(rel, part, phys_col, &mut dptr, &mut eb)
-                        };
-                        if st != SiftStatus::Ok {
-                            load_err = Some(err_from_buf(st, &eb));
-                            break;
-                        }
-                    }
-                    if dptr.is_null() {
-                        merged[c] = false;
-                        per_col[c].clear();
-                        continue;
-                    }
-                    // SAFETY: `dptr` is readable.
-                    let dr = unsafe { &*dptr };
-                    let dn = dr.n as usize;
-                    // SAFETY: `dr.off` holds `dn + 1` entries.
-                    let total_bytes = unsafe { *dr.off.add(dn) } as usize;
-                    let col_sz = total_bytes + 8 * dn;
-                    if col_sz > PG_MAX_ALLOC_SIZE
-                        || sizes[c] + col_sz > PG_MAX_ALLOC_SIZE
-                        || held + sizes[c] + col_sz > max_bytes
-                    {
-                        merged[c] = false;
-                        per_col[c].clear();
-                        continue;
-                    }
-                    sizes[c] += col_sz;
-                    held += sizes[c];
-                    // SAFETY: copies `off[0..=dn]` and `bytes[0..total_bytes]`.
-                    let off_vec = unsafe { slice::from_raw_parts(dr.off, dn + 1) }.to_vec();
-                    let bytes_vec = if total_bytes == 0 {
-                        Vec::new()
-                    } else {
-                        // SAFETY: `dr.bytes` holds `total_bytes` bytes.
-                        unsafe { slice::from_raw_parts(dr.bytes.cast::<u8>(), total_bytes) }
-                            .to_vec()
-                    };
-                    per_col[c].push(OwnedDict {
-                        off: off_vec,
-                        bytes: bytes_vec,
-                    });
+                if st != SiftStatus::Ok {
+                    return Err(err_from_buf(st, &eb));
                 }
-                if !icx.is_null() {
-                    // SAFETY: deletes temporary input memory context.
-                    unsafe { crate::f2::storage::common::pg_mcxt_delete(icx) };
-                }
-                if let Some(e) = load_err {
-                    return Err(e);
-                }
-            }
-            for (c, &do_merge) in merged.iter().enumerate() {
-                if !do_merge {
+                p
+            };
+            let mut held = 0usize;
+            let mut load_err: Option<sift_host::SiftError> = None;
+            for c in 0..ncols {
+                if !merged[c] {
                     continue;
                 }
-                // SAFETY: merges dictionaries for column `c`.
-                unsafe { merge_column(mr, c, &per_col[c])? };
-                // SAFETY: marks merged column as `SIFT_CELL_INT` in `mr.kinds`.
-                unsafe { *mr.kinds.add(c) = SIFT_CELL_INT as i32 };
-                per_col[c].clear();
+                let phys_col = if !remaps.is_null() {
+                    // SAFETY: `remaps[k]` is null or `SiftColRemap` (`phys` @8).
+                    let rk = unsafe { *remaps.add(k) };
+                    if rk.is_null() {
+                        c as c_int
+                    } else {
+                        // SAFETY: `rk` points to a valid `SiftColRemap`.
+                        let phys = unsafe { (*rk.cast::<CSiftColRemap>()).phys };
+                        // SAFETY: `c < ncols`.
+                        c_int::from(unsafe { *phys.add(c) })
+                    }
+                } else {
+                    c as c_int
+                };
+                let mut dptr: *const CPartDict = ptr::null();
+                if phys_col >= 0 {
+                    let mut eb = SiftErrBuf::zeroed();
+                    // SAFETY: loads string dictionary under SIFT_HOST_TRY.
+                    let st = unsafe {
+                        sift_f2d_part_dict_load_str_try(rel, part, phys_col, &mut dptr, &mut eb)
+                    };
+                    if st != SiftStatus::Ok {
+                        load_err = Some(err_from_buf(st, &eb));
+                        break;
+                    }
+                }
+                if dptr.is_null() {
+                    merged[c] = false;
+                    per_col[c].clear();
+                    continue;
+                }
+                // SAFETY: `dptr` is readable.
+                let dr = unsafe { &*dptr };
+                let dn = dr.n as usize;
+                // SAFETY: `dr.off` holds `dn + 1` entries.
+                let total_bytes = unsafe { *dr.off.add(dn) } as usize;
+                let col_sz = total_bytes + 8 * dn;
+                if col_sz > PG_MAX_ALLOC_SIZE
+                    || sizes[c] + col_sz > PG_MAX_ALLOC_SIZE
+                    || held + sizes[c] + col_sz > max_bytes
+                {
+                    merged[c] = false;
+                    per_col[c].clear();
+                    continue;
+                }
+                sizes[c] += col_sz;
+                held += sizes[c];
+                // SAFETY: copies `off[0..=dn]` and `bytes[0..total_bytes]`.
+                let off_vec = unsafe { slice::from_raw_parts(dr.off, dn + 1) }.to_vec();
+                let bytes_vec = if total_bytes == 0 {
+                    Vec::new()
+                } else {
+                    // SAFETY: `dr.bytes` holds `total_bytes` bytes.
+                    unsafe { slice::from_raw_parts(dr.bytes.cast::<u8>(), total_bytes) }.to_vec()
+                };
+                per_col[c].push(OwnedDict {
+                    off: off_vec,
+                    bytes: bytes_vec,
+                });
+            }
+            if !icx.is_null() {
+                // SAFETY: deletes temporary input memory context.
+                unsafe { crate::f2::storage::common::pg_mcxt_delete(icx) };
+            }
+            if let Some(e) = load_err {
+                return Err(e);
             }
         }
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = m };
-        let _ = pg_free;
-        Ok(())
-    })
+        for (c, &do_merge) in merged.iter().enumerate() {
+            if !do_merge {
+                continue;
+            }
+            // SAFETY: merges dictionaries for column `c`.
+            unsafe { merge_column(mr, c, &per_col[c])? };
+            // SAFETY: marks merged column as `SIFT_CELL_INT` in `mr.kinds`.
+            unsafe { *mr.kinds.add(c) = SIFT_CELL_INT as i32 };
+            per_col[c].clear();
+        }
+    }
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = m };
+    let _ = pg_free;
+    Ok(())
 }
 
 /// # Safety

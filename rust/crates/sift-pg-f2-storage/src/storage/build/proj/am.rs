@@ -16,7 +16,7 @@ use super::{
     ProjCursor, sift_proj_cursor_close, sift_r3_proj_rowbuf_free, sift_rs_proj_cursor_next,
 };
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use crate::f2::storage::common::{err_from_buf, raw_slice, scope_free, write_opt};
+use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
 use crate::f2::storage::l0::rowbuf::{CCell, FROZEN_TRANSACTION_ID};
 use crate::ffi_guard;
 
@@ -342,223 +342,210 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
     part: *const c_void,
     part_id: u32,
     build: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut cursor = ptr::null_mut();
-        let mut pred = ptr::null_mut();
-        let mut source = ptr::null_mut();
-        let mut want = ptr::null_mut();
-        let mut ncols: c_int = 0;
-        let mut kinds_ptr: *const c_int = ptr::null();
-        let mut budget = 0u64;
-        // SAFETY: initializes cursor, predicate, source desc, and column want mask.
-        unsafe {
-            sift_r3_pa_write_setup_try(
-                heap,
-                index,
-                base,
-                layout,
-                part,
-                part_id,
-                build,
-                &mut cursor,
-                &mut pred,
-                &mut source,
-                &mut want,
-                &mut ncols,
-                &mut kinds_ptr,
-                &mut budget,
-            )
-        }?;
-        // SAFETY: `kinds_ptr` holds `ncols` column kinds.
-        let kinds: Vec<c_int> = unsafe { raw_slice(kinds_ptr, ncols.max(0) as usize) }.to_vec();
-        let mut rows = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: allocates output `SiftRowBuf`.
-            unsafe { sift_r3_pa_rowbuf_new_try(layout, &mut rows, eb) }
-        })?;
-        let mut runs: Vec<SpilledRun> = Vec::new();
-        let mut part_writer = ptr::null_mut();
-        let mut part_gen = 0u64;
-        let mut where_exc = false;
-        let mut cells = vec![CCell::default(); kinds.len().max(1)];
-        let mut key = [0u8; SIFT_BOUND_BYTES];
+) -> Result<(), SiftError> {
+    let mut cursor = ptr::null_mut();
+    let mut pred = ptr::null_mut();
+    let mut source = ptr::null_mut();
+    let mut want = ptr::null_mut();
+    let mut ncols: c_int = 0;
+    let mut kinds_ptr: *const c_int = ptr::null();
+    let mut budget = 0u64;
+    // SAFETY: initializes cursor, predicate, source desc, and column want mask.
+    unsafe {
+        sift_r3_pa_write_setup_try(
+            heap,
+            index,
+            base,
+            layout,
+            part,
+            part_id,
+            build,
+            &mut cursor,
+            &mut pred,
+            &mut source,
+            &mut want,
+            &mut ncols,
+            &mut kinds_ptr,
+            &mut budget,
+        )
+    }?;
+    // SAFETY: `kinds_ptr` holds `ncols` column kinds.
+    let kinds: Vec<c_int> = unsafe { raw_slice(kinds_ptr, ncols.max(0) as usize) }.to_vec();
+    let mut rows = ptr::null_mut();
+    crate::guard::host_try(|eb| {
+        // SAFETY: allocates output `SiftRowBuf`.
+        unsafe { sift_r3_pa_rowbuf_new_try(layout, &mut rows, eb) }
+    })?;
+    let mut runs: Vec<SpilledRun> = Vec::new();
+    let mut part_writer = ptr::null_mut();
+    let mut part_gen = 0u64;
+    let mut where_exc = false;
+    let mut cells = vec![CCell::default(); kinds.len().max(1)];
+    let mut key = [0u8; SIFT_BOUND_BYTES];
 
-        let run_res: Result<(), SiftError> = (|| {
-            loop {
-                let mut src_rb: *const c_void = ptr::null();
-                let mut r: c_int = 0;
-                let mut has = false;
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: advances Rust-owned `ProjCursor`.
-                let st = unsafe {
-                    sift_rs_proj_cursor_next(
-                        cursor.cast::<ProjCursor>(),
-                        &mut src_rb,
-                        &mut r,
-                        &mut has,
-                        &mut eb,
-                    )
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
-                if !has {
-                    break;
-                }
-                let mut pass = false;
-                let mut row_exc = false;
-                let mut tid = 0u64;
-                // SAFETY: evaluates predicate and builds key/cells for row `r`.
+    let run_res: Result<(), SiftError> = (|| {
+        loop {
+            let mut src_rb: *const c_void = ptr::null();
+            let mut r: c_int = 0;
+            let mut has = false;
+            // SAFETY: advances Rust-owned `ProjCursor`.
+            unsafe {
+                sift_rs_proj_cursor_next(cursor.cast::<ProjCursor>(), &mut src_rb, &mut r, &mut has)
+            }?;
+            if !has {
+                break;
+            }
+            let mut pass = false;
+            let mut row_exc = false;
+            let mut tid = 0u64;
+            // SAFETY: evaluates predicate and builds key/cells for row `r`.
+            unsafe {
+                sift_r3_pa_eval_row_try(
+                    pred,
+                    base,
+                    spec,
+                    layout,
+                    build,
+                    src_rb,
+                    r,
+                    &mut pass,
+                    &mut row_exc,
+                    &mut tid,
+                    key.as_mut_ptr(),
+                    cells.as_mut_ptr(),
+                )
+            }?;
+            where_exc |= row_exc;
+            if !pass {
+                continue;
+            }
+            let mut cur_n = 0;
+            let mut cur_mem = 0u64;
+            // SAFETY: reads `rows` count and memory bytes.
+            unsafe { sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut cur_mem) };
+            if cur_n > 0 && cur_mem >= budget {
+                spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
+            }
+            crate::guard::host_try(|eb| {
+                // SAFETY: appends row into `rows`.
                 unsafe {
-                    sift_r3_pa_eval_row_try(
-                        pred,
-                        base,
-                        spec,
-                        layout,
-                        build,
-                        src_rb,
-                        r,
-                        &mut pass,
-                        &mut row_exc,
-                        &mut tid,
-                        key.as_mut_ptr(),
-                        cells.as_mut_ptr(),
+                    sift_r3_pa_rowbuf_add_try(
+                        rows,
+                        tid,
+                        FROZEN_TRANSACTION_ID,
+                        key.as_ptr(),
+                        cells.as_ptr(),
+                        eb,
                     )
-                }?;
-                where_exc |= row_exc;
-                if !pass {
-                    continue;
                 }
+            })?;
+        }
+        // SAFETY: closes cursor after reading all rows.
+        unsafe { sift_proj_cursor_close(cursor.cast::<ProjCursor>()) };
+        cursor = ptr::null_mut();
+
+        if !runs.is_empty() {
+            let mut cur_n = 0;
+            let mut _cur_mem = 0u64;
+            // SAFETY: checks whether residual rows need spilling.
+            unsafe { sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut _cur_mem) };
+            if cur_n > 0 {
+                spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
+            }
+            let nc = kinds.len();
+            let mut heap_m = ProjRunMergeHeap::with_runs(runs.len());
+            for (i, run) in runs.iter_mut().enumerate() {
+                run.cells = vec![CCell::default(); nc];
+                run.str_bufs = vec![Vec::new(); nc];
+                // SAFETY: rewinds spilled run spool.
+                unsafe { sift_r3_pa_spool_rewind_try(run.spool) }?;
+                if run_read_row(run, &kinds)? {
+                    heap_m.push_initial(i, run.key, run.tid);
+                } else {
+                    run.close();
+                }
+            }
+            heap_m.build();
+            while let Some(idx) = heap_m.peek_min() {
                 let mut cur_n = 0;
                 let mut cur_mem = 0u64;
-                // SAFETY: reads `rows` count and memory bytes.
+                // SAFETY: checks whether merged `rows` reached flush budget.
                 unsafe { sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut cur_mem) };
                 if cur_n > 0 && cur_mem >= budget {
-                    spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
+                    flush_rows_buf(
+                        index,
+                        layout,
+                        source,
+                        &mut rows,
+                        &mut part_writer,
+                        &mut part_gen,
+                        budget,
+                    )?;
                 }
+                let run = &mut runs[idx];
                 crate::guard::host_try(|eb| {
-                    // SAFETY: appends row into `rows`.
+                    // SAFETY: adds run head row into `rows`.
                     unsafe {
                         sift_r3_pa_rowbuf_add_try(
                             rows,
-                            tid,
+                            run.tid,
                             FROZEN_TRANSACTION_ID,
-                            key.as_ptr(),
-                            cells.as_ptr(),
+                            run.key.as_ptr(),
+                            run.cells.as_ptr(),
                             eb,
                         )
                     }
                 })?;
-            }
-            // SAFETY: closes cursor after reading all rows.
-            unsafe { sift_proj_cursor_close(cursor.cast::<ProjCursor>()) };
-            cursor = ptr::null_mut();
-
-            if !runs.is_empty() {
-                let mut cur_n = 0;
-                let mut _cur_mem = 0u64;
-                // SAFETY: checks whether residual rows need spilling.
-                unsafe { sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut _cur_mem) };
-                if cur_n > 0 {
-                    spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
+                if run_read_row(run, &kinds)? {
+                    heap_m.update_head(run.key, run.tid);
+                } else {
+                    run.close();
+                    heap_m.pop_head();
                 }
-                let nc = kinds.len();
-                let mut heap_m = ProjRunMergeHeap::with_runs(runs.len());
-                for (i, run) in runs.iter_mut().enumerate() {
-                    run.cells = vec![CCell::default(); nc];
-                    run.str_bufs = vec![Vec::new(); nc];
-                    // SAFETY: rewinds spilled run spool.
-                    unsafe { sift_r3_pa_spool_rewind_try(run.spool) }?;
-                    if run_read_row(run, &kinds)? {
-                        heap_m.push_initial(i, run.key, run.tid);
-                    } else {
-                        run.close();
-                    }
-                }
-                heap_m.build();
-                while let Some(idx) = heap_m.peek_min() {
-                    let mut cur_n = 0;
-                    let mut cur_mem = 0u64;
-                    // SAFETY: checks whether merged `rows` reached flush budget.
-                    unsafe { sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut cur_mem) };
-                    if cur_n > 0 && cur_mem >= budget {
-                        flush_rows_buf(
-                            index,
-                            layout,
-                            source,
-                            &mut rows,
-                            &mut part_writer,
-                            &mut part_gen,
-                            budget,
-                        )?;
-                    }
-                    let run = &mut runs[idx];
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: adds run head row into `rows`.
-                        unsafe {
-                            sift_r3_pa_rowbuf_add_try(
-                                rows,
-                                run.tid,
-                                FROZEN_TRANSACTION_ID,
-                                run.key.as_ptr(),
-                                run.cells.as_ptr(),
-                                eb,
-                            )
-                        }
-                    })?;
-                    if run_read_row(run, &kinds)? {
-                        heap_m.update_head(run.key, run.tid);
-                    } else {
-                        run.close();
-                        heap_m.pop_head();
-                    }
-                }
-                runs.clear();
             }
-
-            let mut cur_n = 0;
-            let mut _cur_mem = 0u64;
-            // SAFETY: checks whether final `rows` batch needs flushing.
-            unsafe { sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut _cur_mem) };
-            if cur_n > 0 {
-                flush_rows_buf(
-                    index,
-                    layout,
-                    source,
-                    &mut rows,
-                    &mut part_writer,
-                    &mut part_gen,
-                    budget,
-                )?;
-            }
-            // SAFETY: closes `part_writer`, records derived links, and frees predicate/want.
-            unsafe {
-                sift_r3_pa_write_finish_try(
-                    build,
-                    part,
-                    source,
-                    part_writer,
-                    part_gen,
-                    PROJ_PART_ID,
-                    where_exc,
-                    pred,
-                    want,
-                )
-            }
-        })();
-
-        if !cursor.is_null() {
-            // SAFETY: closes cursor on error path.
-            unsafe { sift_proj_cursor_close(cursor.cast::<ProjCursor>()) };
+            runs.clear();
         }
-        if !rows.is_null() {
-            // SAFETY: frees final `rows`.
-            unsafe { sift_r3_proj_rowbuf_free(rows) };
+
+        let mut cur_n = 0;
+        let mut _cur_mem = 0u64;
+        // SAFETY: checks whether final `rows` batch needs flushing.
+        unsafe { sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut _cur_mem) };
+        if cur_n > 0 {
+            flush_rows_buf(
+                index,
+                layout,
+                source,
+                &mut rows,
+                &mut part_writer,
+                &mut part_gen,
+                budget,
+            )?;
         }
-        run_res
-    })
+        // SAFETY: closes `part_writer`, records derived links, and frees predicate/want.
+        unsafe {
+            sift_r3_pa_write_finish_try(
+                build,
+                part,
+                source,
+                part_writer,
+                part_gen,
+                PROJ_PART_ID,
+                where_exc,
+                pred,
+                want,
+            )
+        }
+    })();
+
+    if !cursor.is_null() {
+        // SAFETY: closes cursor on error path.
+        unsafe { sift_proj_cursor_close(cursor.cast::<ProjCursor>()) };
+    }
+    if !rows.is_null() {
+        // SAFETY: frees final `rows`.
+        unsafe { sift_r3_proj_rowbuf_free(rows) };
+    }
+    run_res
 }
 
 /// # Safety
@@ -570,60 +557,57 @@ pub(crate) unsafe fn sift_rs_proj_merge_part(
     previous: *const c_void,
     build: *mut c_void,
     merged_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ok = false;
-        let mut gens_ptr: *mut u64 = ptr::null_mut();
-        let mut recs_ptr: *mut c_void = ptr::null_mut();
-        let mut ncarried: c_int = 0;
-        let mut nrows: u64 = 0;
-        // SAFETY: reads lineage and collects candidate carried records.
-        unsafe {
-            sift_r3_pa_merge_setup_try(
-                base,
-                opaque,
-                src,
-                previous,
-                &mut ok,
-                &mut gens_ptr,
-                &mut recs_ptr,
-                &mut ncarried,
-                &mut nrows,
-            )
-        }?;
-        let mut merged = false;
-        if ok {
-            let nc = ncarried.max(0) as usize;
-            // SAFETY: `gens_ptr` holds `nc` generation numbers when `nc > 0`.
-            let gens = unsafe { raw_slice(gens_ptr, nc) };
-            let mut pairs: Vec<(u64, usize)> = gens
-                .iter()
-                .copied()
-                .enumerate()
-                .map(|(i, g)| (g, i))
-                .collect();
-            if proj_carried_sort_unique(&mut pairs) {
-                let order: Vec<c_int> = pairs.iter().map(|&(_, orig)| orig as c_int).collect();
-                // SAFETY: emits sorted carried records and advances progress.
-                unsafe {
-                    sift_r3_pa_merge_emit_try(build, src, recs_ptr, order.as_ptr(), ncarried, nrows)
-                }?;
-                merged = true;
-            }
-            if !gens_ptr.is_null() {
-                // SAFETY: `gens_ptr` was `palloc`'d by `sift_r3_pa_merge_setup_try`.
-                unsafe { scope_free(gens_ptr.cast()) };
-            }
-            if !recs_ptr.is_null() {
-                // SAFETY: `recs_ptr` was `palloc`'d by `sift_r3_pa_merge_setup_try`.
-                unsafe { scope_free(recs_ptr) };
-            }
+) -> Result<(), SiftError> {
+    let mut ok = false;
+    let mut gens_ptr: *mut u64 = ptr::null_mut();
+    let mut recs_ptr: *mut c_void = ptr::null_mut();
+    let mut ncarried: c_int = 0;
+    let mut nrows: u64 = 0;
+    // SAFETY: reads lineage and collects candidate carried records.
+    unsafe {
+        sift_r3_pa_merge_setup_try(
+            base,
+            opaque,
+            src,
+            previous,
+            &mut ok,
+            &mut gens_ptr,
+            &mut recs_ptr,
+            &mut ncarried,
+            &mut nrows,
+        )
+    }?;
+    let mut merged = false;
+    if ok {
+        let nc = ncarried.max(0) as usize;
+        // SAFETY: `gens_ptr` holds `nc` generation numbers when `nc > 0`.
+        let gens = unsafe { raw_slice(gens_ptr, nc) };
+        let mut pairs: Vec<(u64, usize)> = gens
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, g)| (g, i))
+            .collect();
+        if proj_carried_sort_unique(&mut pairs) {
+            let order: Vec<c_int> = pairs.iter().map(|&(_, orig)| orig as c_int).collect();
+            // SAFETY: emits sorted carried records and advances progress.
+            unsafe {
+                sift_r3_pa_merge_emit_try(build, src, recs_ptr, order.as_ptr(), ncarried, nrows)
+            }?;
+            merged = true;
         }
-        // SAFETY: `merged_out` is null-checked by `write_opt`.
-        unsafe { write_opt(merged_out, merged) };
-        Ok(())
-    })
+        if !gens_ptr.is_null() {
+            // SAFETY: `gens_ptr` was `palloc`'d by `sift_r3_pa_merge_setup_try`.
+            unsafe { scope_free(gens_ptr.cast()) };
+        }
+        if !recs_ptr.is_null() {
+            // SAFETY: `recs_ptr` was `palloc`'d by `sift_r3_pa_merge_setup_try`.
+            unsafe { scope_free(recs_ptr) };
+        }
+    }
+    // SAFETY: `merged_out` is null-checked by `write_opt`.
+    unsafe { write_opt(merged_out, merged) };
+    Ok(())
 }
 
 /// # Safety

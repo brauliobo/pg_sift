@@ -8,8 +8,8 @@ use crate::pg::mcxt::host_mcxt_reset;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
+use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftVecC;
@@ -360,20 +360,17 @@ pub(crate) fn un_cube_create_impl(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f1_un_cube_offer(
+pub unsafe fn sift_rs_f1_un_cube_offer(
     arg: *mut c_void,
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
     out_done: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let c = unsafe { &mut *arg.cast::<UnCubeState>() };
-        let done = c.offer(rd, src, unsafe { &*unit })?;
-        unsafe { *out_done = done };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let c = unsafe { &mut *arg.cast::<UnCubeState>() };
+    let done = c.offer(rd, src, unsafe { &*unit })?;
+    unsafe { *out_done = done };
+    Ok(())
 }
 
 pub(crate) fn un_cnt_create_impl(
@@ -398,25 +395,22 @@ pub(crate) fn un_cnt_create_impl(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_f1_un_cnt_offer(
+pub unsafe fn sift_rs_f1_un_cnt_offer(
     arg: *mut c_void,
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
     out_done: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let c = unsafe { &mut *arg.cast::<UnCountState>() };
-        let pred_ptr = c.pred_ptr;
-        let done = c.seg.offer(rd, src, unit, || {
-            let (mut rows, mut ok) = (0u64, false);
-            host_try(|heb| unsafe {
-                sift_cpg_f1rd_seg_elem_count(rd, src, unit, pred_ptr, &mut rows, &mut ok, heb)
-            })?;
-            Ok(ok.then_some(rows))
+) -> Result<(), SiftError> {
+    let c = unsafe { &mut *arg.cast::<UnCountState>() };
+    let pred_ptr = c.pred_ptr;
+    let done = c.seg.offer(rd, src, unit, || {
+        let (mut rows, mut ok) = (0u64, false);
+        host_try(|heb| unsafe {
+            sift_cpg_f1rd_seg_elem_count(rd, src, unit, pred_ptr, &mut rows, &mut ok, heb)
         })?;
-        unsafe { *out_done = done };
-        Ok(())
-    })
+        Ok(ok.then_some(rows))
+    })?;
+    unsafe { *out_done = done };
+    Ok(())
 }

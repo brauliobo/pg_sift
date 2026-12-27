@@ -76,15 +76,12 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
         crate::guard::run_ffi(err, || {
             let mut exc = core::ptr::null();
             let mut nexc: c_int = 0;
-            crate::guard::host_try(|eb| {
-                crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
-                    rel,
-                    pin.cast_mut().cast(),
-                    &mut nexc,
-                    &mut exc,
-                    eb,
-                )
-            })?;
+            crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
+                rel,
+                pin.cast_mut().cast(),
+                &mut nexc,
+                &mut exc,
+            )?;
             let ntp = usize::try_from(ntpreds).unwrap_or(0);
             for k in 0..ntp {
                 let col = *tpreds.cast::<u8>().add(k * 32).cast::<c_int>();

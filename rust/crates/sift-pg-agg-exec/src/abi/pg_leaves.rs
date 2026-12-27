@@ -168,10 +168,7 @@ pub fn phase_visit(idx: u64) {
 
 #[inline]
 pub fn check_interrupts() -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: `sift_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS` in `SIFT_HOST_TRY`.
-        unsafe { crate::c_host::sift_host_check_interrupts(eb) }
-    })
+    sift_pg_base::pg::check_interrupts()
 }
 
 #[inline]

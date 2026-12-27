@@ -191,12 +191,8 @@ unsafe fn dv_extents_try(
 ) -> Result<(*mut Extent, usize), SiftError> {
     let mut ext = ptr::null_mut();
     let mut n: c_int = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_dv_extents` returns `SiftStatus` without longjmping.
-    let st = unsafe { sift_r3_dv_extents(rel, d.cast(), &mut ext, &mut n, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
+    unsafe { sift_r3_dv_extents(rel, d.cast(), &mut ext, &mut n) }?;
     Ok((ext.cast::<Extent>(), usize::try_from(n).unwrap_or(0)))
 }
 
@@ -641,12 +637,7 @@ pub(super) unsafe fn tail_rehome_manifest(
                 let used = unsafe { fsm_action_u64(rel, 7, u64::from(lo))? };
                 let mut moved = false;
                 let pages = (used as u32).saturating_add(SIFT_FSM_REHOME_SLACK);
-                let st = unsafe {
-                    sift_f2s3_tail_fsm_move_meta_below_try(rel, lo, pages, &mut moved, &mut eb)
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &eb));
-                }
+                unsafe { sift_f2s3_tail_fsm_move_meta_below_try(rel, lo, pages, &mut moved) }?;
                 relist_reserved = true;
             }
             // SAFETY: reads current manifest version.

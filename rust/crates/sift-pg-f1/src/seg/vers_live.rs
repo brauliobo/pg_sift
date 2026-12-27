@@ -127,148 +127,133 @@ pub(crate) unsafe fn vers_units_impl(
     Ok(vu)
 }
 
-/// FFI entrypoint for `sift_cseg_ver_range`.
-///
 /// # Safety
-/// `seg`, `xmin_lo`, `xmin_hi`, and `err` must be valid pointers.
+/// `seg`, `xmin_lo`, `xmin_hi` must be valid pointers.
 pub unsafe fn sift_rs_cseg_ver_range(
     seg: *mut SiftColSegmentC,
     xmin_lo: *mut u32,
     xmin_hi: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let s = unsafe { &*seg };
-        if vers_tag(s) {
-            // SAFETY: `xmin_lo` and `xmin_hi` are valid.
-            unsafe {
-                *xmin_lo = s.entry.reserved;
-                *xmin_hi = s.entry.reserved;
-            }
-        } else {
-            // SAFETY: loads version header/units.
-            let _ = unsafe { vers_units_impl(seg) }?;
-            // SAFETY: `s.priv_ptr`, `xmin_lo`, `xmin_hi` are valid.
-            unsafe {
-                *xmin_lo = (*s.priv_ptr).vmin;
-                *xmin_hi = (*s.priv_ptr).vmax;
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` is valid.
+    let s = unsafe { &*seg };
+    if vers_tag(s) {
+        // SAFETY: `xmin_lo` and `xmin_hi` are valid.
+        unsafe {
+            *xmin_lo = s.entry.reserved;
+            *xmin_hi = s.entry.reserved;
         }
-        Ok(())
-    })
+    } else {
+        // SAFETY: loads version header/units.
+        let _ = unsafe { vers_units_impl(seg) }?;
+        // SAFETY: `s.priv_ptr`, `xmin_lo`, `xmin_hi` are valid.
+        unsafe {
+            *xmin_lo = (*s.priv_ptr).vmin;
+            *xmin_hi = (*s.priv_ptr).vmax;
+        }
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_ver_sum`.
-///
 /// # Safety
-/// `seg`, `sum`, and `err` must be valid pointers.
+/// `seg`, `sum` must be valid pointers.
 pub unsafe fn sift_rs_cseg_ver_sum(
     seg: *mut SiftColSegmentC,
     u: u32,
     sum: *mut SiftColVerSumC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `sum` and `seg` are valid.
-        let out = unsafe { &mut *sum };
-        *out = SiftColVerSumC::default();
-        // SAFETY: `seg` is valid.
-        let s = unsafe { &*seg };
-        if vers_tag(s) {
-            out.any = true;
-            out.xmin_lo = s.entry.reserved;
-            out.xmin_hi = s.entry.reserved;
-            // SAFETY: `s.hdr` is valid.
-            out.cmin_hi = unsafe { (*s.hdr).sum_dl as u32 };
-            return Ok(());
-        }
-        // SAFETY: `seg` is valid.
-        if !unsafe { sift_cseg_vers(seg) } {
-            return Ok(());
-        }
-        // SAFETY: `u < s.nsb`.
-        let vu_base = unsafe { vers_units_impl(seg) }?;
-        // SAFETY: `u < s.nsb`.
-        let vu = unsafe { &*vu_base.add(u as usize) };
-        out.any = (vu.flags & VU_VEC) != 0;
-        out.frozen_rows = (vu.flags & VU_VEC) == 0 || (vu.flags & VU_FROZEN) != 0;
-        out.xmin_lo = vu.xmin_lo;
-        out.xmin_hi = vu.xmin_hi;
-        out.cmin_hi = vu.cmin_hi;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `sum` and `seg` are valid.
+    let out = unsafe { &mut *sum };
+    *out = SiftColVerSumC::default();
+    // SAFETY: `seg` is valid.
+    let s = unsafe { &*seg };
+    if vers_tag(s) {
+        out.any = true;
+        out.xmin_lo = s.entry.reserved;
+        out.xmin_hi = s.entry.reserved;
+        // SAFETY: `s.hdr` is valid.
+        out.cmin_hi = unsafe { (*s.hdr).sum_dl as u32 };
+        return Ok(());
+    }
+    // SAFETY: `seg` is valid.
+    if !unsafe { sift_cseg_vers(seg) } {
+        return Ok(());
+    }
+    // SAFETY: `u < s.nsb`.
+    let vu_base = unsafe { vers_units_impl(seg) }?;
+    // SAFETY: `u < s.nsb`.
+    let vu = unsafe { &*vu_base.add(u as usize) };
+    out.any = (vu.flags & VU_VEC) != 0;
+    out.frozen_rows = (vu.flags & VU_VEC) == 0 || (vu.flags & VU_FROZEN) != 0;
+    out.xmin_lo = vu.xmin_lo;
+    out.xmin_hi = vu.xmin_hi;
+    out.cmin_hi = vu.cmin_hi;
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_ver_unit`.
-///
 /// # Safety
-/// `seg`, `xmin`, `cmin`, and `err` must be valid pointers.
+/// `seg`, `xmin`, `cmin` must be valid pointers.
 pub unsafe fn sift_rs_cseg_ver_unit(
     seg: *mut SiftColSegmentC,
     u: u32,
     xmin: *mut u32,
     cmin: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `seg.sbdir[u]` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-        let sbref = unsafe { &*s.sbdir.add(u as usize) };
-        let n = sbref.nrows;
-        if vers_tag(s) {
-            // SAFETY: `s.hdr`, `xmin`, and `cmin` cover `n` entries.
-            let cm = unsafe { (*s.hdr).sum_dl as u32 };
-            for i in 0..(n as usize) {
-                // SAFETY: `i < n`.
-                unsafe {
-                    *xmin.add(i) = s.entry.reserved;
-                    *cmin.add(i) = cm;
-                }
+) -> Result<(), SiftError> {
+    // SAFETY: `seg` and `seg.sbdir[u]` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
+    let sbref = unsafe { &*s.sbdir.add(u as usize) };
+    let n = sbref.nrows;
+    if vers_tag(s) {
+        // SAFETY: `s.hdr`, `xmin`, and `cmin` cover `n` entries.
+        let cm = unsafe { (*s.hdr).sum_dl as u32 };
+        for i in 0..(n as usize) {
+            // SAFETY: `i < n`.
+            unsafe {
+                *xmin.add(i) = s.entry.reserved;
+                *cmin.add(i) = cm;
+            }
+        }
+        return Ok(());
+    }
+    // SAFETY: `seg` is valid.
+    if unsafe { sift_cseg_vers(seg) } {
+        // SAFETY: loads version units.
+        let vu_base = unsafe { vers_units_impl(seg) }?;
+        // SAFETY: `u < s.nsb`.
+        let vu = unsafe { &*vu_base.add(u as usize) };
+        if (vu.flags & VU_VEC) != 0 {
+            let total = (vu.xlen as usize) + (vu.clen as usize);
+            let mut buf = vec![0u8; total];
+            // SAFETY: reads version vector bytes from stream.
+            let vblob_at = unsafe { (*s.priv_ptr).vblob_at };
+            // SAFETY: `buf` has `total` writable bytes.
+            unsafe { seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr().cast()) }?;
+            // SAFETY: `sift_cver_decode` is a Rust FFI helper.
+            let ok_x = unsafe { sift_cver_decode(buf.as_ptr(), vu.xlen as usize, n, xmin) };
+            // SAFETY: `vu.xlen + vu.clen == buf.len()`.
+            let ok_c = unsafe {
+                sift_cver_decode(
+                    buf.as_ptr().add(vu.xlen as usize),
+                    vu.clen as usize,
+                    n,
+                    cmin,
+                )
+            };
+            if !ok_x || !ok_c {
+                return Err(seg_corrupt(format!(
+                    "The versions of unit {} (SB {}) do not decode as {} rows.",
+                    u, sbref.id, n
+                )));
             }
             return Ok(());
         }
-        // SAFETY: `seg` is valid.
-        if unsafe { sift_cseg_vers(seg) } {
-            // SAFETY: loads version units.
-            let vu_base = unsafe { vers_units_impl(seg) }?;
-            // SAFETY: `u < s.nsb`.
-            let vu = unsafe { &*vu_base.add(u as usize) };
-            if (vu.flags & VU_VEC) != 0 {
-                let total = (vu.xlen as usize) + (vu.clen as usize);
-                let mut buf = vec![0u8; total];
-                // SAFETY: reads version vector bytes from stream.
-                let vblob_at = unsafe { (*s.priv_ptr).vblob_at };
-                // SAFETY: `buf` has `total` writable bytes.
-                unsafe { seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr().cast()) }?;
-                // SAFETY: `sift_cver_decode` is a Rust FFI helper.
-                let ok_x = unsafe { sift_cver_decode(buf.as_ptr(), vu.xlen as usize, n, xmin) };
-                // SAFETY: `vu.xlen + vu.clen == buf.len()`.
-                let ok_c = unsafe {
-                    sift_cver_decode(
-                        buf.as_ptr().add(vu.xlen as usize),
-                        vu.clen as usize,
-                        n,
-                        cmin,
-                    )
-                };
-                if !ok_x || !ok_c {
-                    return Err(seg_corrupt(format!(
-                        "The versions of unit {} (SB {}) do not decode as {} rows.",
-                        u, sbref.id, n
-                    )));
-                }
-                return Ok(());
-            }
-        }
-        // SAFETY: zeroes `n` entries in `xmin` and `cmin`.
-        unsafe {
-            ptr::write_bytes(xmin, 0, n as usize);
-            ptr::write_bytes(cmin, 0, n as usize);
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: zeroes `n` entries in `xmin` and `cmin`.
+    unsafe {
+        ptr::write_bytes(xmin, 0, n as usize);
+        ptr::write_bytes(cmin, 0, n as usize);
+    }
+    Ok(())
 }
 
 /* ---------- live.c ---------- */

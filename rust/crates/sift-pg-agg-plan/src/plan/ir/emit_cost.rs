@@ -4,10 +4,10 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 use crate::hooks::sift_f2d_granule_rows;
 use crate::plan::abi::star::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR};
 use crate::plan::cost::scope::{
@@ -19,7 +19,6 @@ use crate::plan::star::exec::{sift_star_dense_est, sift_star_table_est};
 use crate::plan::star::row::sift_star_int_width;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use crate::plan::bridge::pg_common::{
     SiftPmLeafArgs, leaf_op, leaf_q, list_len, list_nth, sift_agg_rel_card_view, sift_star_chunks,
@@ -269,16 +268,14 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
         let mut rshare = read;
         // SAFETY: no Drop locals live across `pg_rs_call`.
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                ffi_guard!(eb, {
-                    let mut a = SiftPmLeafArgs::default();
-                    a.i[0] = 4;
-                    a.p[0] = p.cast_mut();
-                    a.u[0] = (join_rows / denom).min(1.0).to_bits();
-                    leaf_op(21, &mut a)?;
-                    rshare = f64::from_bits(a.u[0]);
-                    Ok(())
-                })
+            pg_result(ptr::null_mut(), || {
+                let mut a = SiftPmLeafArgs::default();
+                a.i[0] = 4;
+                a.p[0] = p.cast_mut();
+                a.u[0] = (join_rows / denom).min(1.0).to_bits();
+                leaf_op(21, &mut a)?;
+                rshare = f64::from_bits(a.u[0]);
+                Ok(())
             });
         }
         read = read.min(rshare);

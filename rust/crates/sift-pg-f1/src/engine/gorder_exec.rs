@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_rs_f1_gwalk_exec(
 
 /// Rust orchestration for `order_scan_rows` (`f1_order_ops.scan_rows`).
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f1_order_scan_rows(
+pub unsafe fn sift_rs_f1_order_scan_rows(
     spec: *const c_void,
     rows: *mut c_void,
     totals: *mut c_void,
@@ -83,81 +83,78 @@ pub unsafe extern "C" fn sift_rs_f1_order_scan_rows(
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
     keep: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let mut answered = false;
-        let caller = unsafe { sift_cpg_mcxt_current() };
-        let mut try_gord = CpgCall::default()
-            .p(0, spec.cast_mut())
-            .p(1, index)
-            .p(2, keys)
-            .i(0, i64::from(nkeys))
-            .b(
-                0,
-                totals.is_null() && star.is_null() && next_chunk.is_null(),
-            );
-        unsafe { gord_op(3, &mut try_gord) }?;
-        if try_gord.b[1] {
-            let cx = unsafe { create_context(caller, c"sift f1 gorder", false) }?;
-            let mut w: GWalkWinnersOut = unsafe { MaybeUninit::zeroed().assume_init() };
-            let r = (|| -> Result<(), SiftError> {
-                let mut pc = CpgCall::default()
-                    .p(0, cx.cast())
-                    .p(1, spec.cast_mut())
-                    .p(2, index)
-                    .p(3, keys)
-                    .p(4, keep)
-                    .i(0, i64::from(nkeys));
-                unsafe { gord_op(4, &mut pc) }?;
-                let (sh_p, keep_p) = (pc.p[0], pc.p[1]);
-                host_try(|heb| unsafe {
-                    sift_rs_f1_gwalk_exec(
-                        cx,
-                        sh_p,
-                        heap,
-                        index,
-                        snap,
-                        keep_p,
-                        &mut w,
-                        &mut answered,
-                        heb,
-                    )
-                })?;
-                let mut ec = CpgCall::default()
-                    .p(0, rows)
-                    .p(1, stats)
-                    .p(2, (&raw mut w).cast())
-                    .p(3, spec.cast_mut())
-                    .b(0, answered);
-                unsafe { gord_op(5, &mut ec) }
-            })();
-            let dr = unsafe { host_mcxt_delete(cx) };
-            r.and(dr)?;
-        }
-        if !answered {
-            let cx = unsafe { create_context(caller, c"sift f1 rows", false) }?;
-            let r = (|| -> Result<(), SiftError> {
-                let mut fc = CpgCall::default()
-                    .p(0, cx.cast())
-                    .p(1, spec.cast_mut())
-                    .p(2, rows)
-                    .p(3, totals)
-                    .p(4, star)
-                    .p(5, heap)
-                    .u(0, index as usize as u64)
-                    .u(1, keys as usize as u64)
-                    .u(2, quals as usize as u64)
-                    .u(3, snap as usize as u64)
-                    .u(4, stats as usize as u64)
-                    .u(5, next_chunk as usize as u64)
-                    .i(0, i64::from(nkeys))
-                    .i(1, chunk_arg as usize as i64);
-                unsafe { gord_op(6, &mut fc) }
-            })();
-            let dr = unsafe { host_mcxt_delete(cx) };
-            r.and(dr)?;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut answered = false;
+    let caller = unsafe { sift_cpg_mcxt_current() };
+    let mut try_gord = CpgCall::default()
+        .p(0, spec.cast_mut())
+        .p(1, index)
+        .p(2, keys)
+        .i(0, i64::from(nkeys))
+        .b(
+            0,
+            totals.is_null() && star.is_null() && next_chunk.is_null(),
+        );
+    unsafe { gord_op(3, &mut try_gord) }?;
+    if try_gord.b[1] {
+        let cx = unsafe { create_context(caller, c"sift f1 gorder", false) }?;
+        let mut w: GWalkWinnersOut = unsafe { MaybeUninit::zeroed().assume_init() };
+        let r = (|| -> Result<(), SiftError> {
+            let mut pc = CpgCall::default()
+                .p(0, cx.cast())
+                .p(1, spec.cast_mut())
+                .p(2, index)
+                .p(3, keys)
+                .p(4, keep)
+                .i(0, i64::from(nkeys));
+            unsafe { gord_op(4, &mut pc) }?;
+            let (sh_p, keep_p) = (pc.p[0], pc.p[1]);
+            host_try(|heb| unsafe {
+                sift_rs_f1_gwalk_exec(
+                    cx,
+                    sh_p,
+                    heap,
+                    index,
+                    snap,
+                    keep_p,
+                    &mut w,
+                    &mut answered,
+                    heb,
+                )
+            })?;
+            let mut ec = CpgCall::default()
+                .p(0, rows)
+                .p(1, stats)
+                .p(2, (&raw mut w).cast())
+                .p(3, spec.cast_mut())
+                .b(0, answered);
+            unsafe { gord_op(5, &mut ec) }
+        })();
+        let dr = unsafe { host_mcxt_delete(cx) };
+        r.and(dr)?;
+    }
+    if !answered {
+        let cx = unsafe { create_context(caller, c"sift f1 rows", false) }?;
+        let r = (|| -> Result<(), SiftError> {
+            let mut fc = CpgCall::default()
+                .p(0, cx.cast())
+                .p(1, spec.cast_mut())
+                .p(2, rows)
+                .p(3, totals)
+                .p(4, star)
+                .p(5, heap)
+                .u(0, index as usize as u64)
+                .u(1, keys as usize as u64)
+                .u(2, quals as usize as u64)
+                .u(3, snap as usize as u64)
+                .u(4, stats as usize as u64)
+                .u(5, next_chunk as usize as u64)
+                .i(0, i64::from(nkeys))
+                .i(1, chunk_arg as usize as i64);
+            unsafe { gord_op(6, &mut fc) }
+        })();
+        let dr = unsafe { host_mcxt_delete(cx) };
+        r.and(dr)?;
+    }
+    Ok(())
 }

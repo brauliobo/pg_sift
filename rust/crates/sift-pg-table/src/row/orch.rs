@@ -29,7 +29,7 @@ use crate::row::state::{
     SiftRowStateC, sift_rs_row_state_judge, sift_rs_row_succ_followable,
     sift_rs_row_sysattr_finalize, sift_rs_row_version_apply,
 };
-use sift_pg_base::c_host::{sift_host_check_interrupts, sift_host_free, sift_host_limit_get};
+use sift_pg_base::c_host::{sift_host_free, sift_host_limit_get};
 use sift_pg_base::guard::host_try;
 
 #[repr(C)]
@@ -284,7 +284,7 @@ pub unsafe fn row_pack_check_rs(
         let mut seen = 0u64;
         for blk in 0..hdr.nblocks {
             let b = row_pack_read_block_rs(rel, part, blk)?;
-            host_try(|eb| sift_host_check_interrupts(eb))?;
+            sift_pg_base::pg::check_interrupts()?;
             let bnrows = (*b).nrows;
             for r in 0..bnrows {
                 let mut row_p: *mut SiftRowPackRowC = ptr::null_mut();

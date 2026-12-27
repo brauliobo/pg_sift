@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -529,9 +530,7 @@ pub unsafe fn sift_r3_l0h_gc_submit_href_try(
     };
     unsafe extern "C" fn apply_cb(c: *mut c_void, items: *const *mut c_void, n: u32) {
         unsafe {
-            crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
-                sift_r3_l0_shard_apply(c, items, n, eb)
-            });
+            pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(c, items, n));
         }
     }
     let rv = unsafe {

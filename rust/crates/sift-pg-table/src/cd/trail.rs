@@ -88,49 +88,46 @@ pub unsafe fn sift_rs_trail_open(
     read_ctx: *mut c_void,
     out_handle: *mut *mut c_void,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `anchor`, `out_handle`, and `why_out` are valid.
-        let (anc, ent_blks_opt, d_blks, pre_ref) = unsafe {
-            *out_handle = ptr::null_mut();
-            *why_out = ptr::null();
-            let a = *anchor;
-            let walk_a = WalkAnchor {
-                magic: a.magic,
-                version: a.version,
-                npages: a.npages,
-                delta_head_blkno: a.delta_head_blkno,
-                flags: a.flags,
-                pad: a.pad,
-            };
-            let eb_opt = if !entries.is_null() {
-                Some(
-                    opt_slice(entries, usize::from(a.npages))
-                        .iter()
-                        .map(|e| e.blkno)
-                        .collect::<Vec<u32>>(),
-                )
-            } else {
-                None
-            };
-            let db = opt_slice(dir_blks, ndir.max(0) as usize).to_vec();
-            let pr = pre.cast::<TrailState>().as_ref();
-            (walk_a, eb_opt, db, pr)
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `anchor`, `out_handle`, and `why_out` are valid.
+    let (anc, ent_blks_opt, d_blks, pre_ref) = unsafe {
+        *out_handle = ptr::null_mut();
+        *why_out = ptr::null();
+        let a = *anchor;
+        let walk_a = WalkAnchor {
+            magic: a.magic,
+            version: a.version,
+            npages: a.npages,
+            delta_head_blkno: a.delta_head_blkno,
+            flags: a.flags,
+            pad: a.pad,
         };
-        let mut trail = Box::new(TrailState::new(part_id));
-        let mut host = PgTrailHost { read_fn, read_ctx };
-        if let Some(why) =
-            trail.finish_open(&mut host, anc, ent_blks_opt.as_deref(), d_blks, pre_ref)?
-        {
-            // SAFETY: `why_out` is writable and `why` is a static C string.
-            unsafe { *why_out = why.as_ptr() };
-            return Ok(());
-        }
-        // SAFETY: `out_handle` is writable.
-        unsafe { *out_handle = Box::into_raw(trail).cast::<c_void>() };
-        Ok(())
-    })
+        let eb_opt = if !entries.is_null() {
+            Some(
+                opt_slice(entries, usize::from(a.npages))
+                    .iter()
+                    .map(|e| e.blkno)
+                    .collect::<Vec<u32>>(),
+            )
+        } else {
+            None
+        };
+        let db = opt_slice(dir_blks, ndir.max(0) as usize).to_vec();
+        let pr = pre.cast::<TrailState>().as_ref();
+        (walk_a, eb_opt, db, pr)
+    };
+    let mut trail = Box::new(TrailState::new(part_id));
+    let mut host = PgTrailHost { read_fn, read_ctx };
+    if let Some(why) =
+        trail.finish_open(&mut host, anc, ent_blks_opt.as_deref(), d_blks, pre_ref)?
+    {
+        // SAFETY: `why_out` is writable and `why` is a static C string.
+        unsafe { *why_out = why.as_ptr() };
+        return Ok(());
+    }
+    // SAFETY: `out_handle` is writable.
+    unsafe { *out_handle = Box::into_raw(trail).cast::<c_void>() };
+    Ok(())
 }
 
 /// Drops a `TrailState` handle.

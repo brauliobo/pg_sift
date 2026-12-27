@@ -17,6 +17,7 @@ pub use crate::host::{
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -27,7 +28,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftF2Store, CSiftManifestRead, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::compact::core::{sift_compact_dead_l0, sift_compact_l0_crowded_count};
 use crate::f2::storage::compact::exec_core::part_io::sift_compact_neighbours_due;
 use crate::f2::storage::compact::vac_orch::{
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut c_void) -> CSiftCompac
         let mut p = CSiftCompactPolicy::default();
         let mut pct = 0;
         sift_f2v_policy_raw(rel, &mut p.l0_threshold, &mut p.dead_scale, &mut pct);
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_vac_policy_and_job(
                 p.l0_threshold,
                 p.dead_scale,
@@ -181,7 +181,6 @@ pub unsafe extern "C" fn sift_f2_compact_policy(rel: *mut c_void) -> CSiftCompac
                 &mut p.l0_threshold,
                 &mut p.dead_scale,
                 ptr::null_mut(),
-                eb,
             )
         });
         p
@@ -293,7 +292,7 @@ pub(crate) unsafe fn sift_f2_vac_request_compact(
         let pdd = !keep_dead && partition_dead_due(rel, e);
         let cdp = sift_f2_fold_pages(rel, e);
         let (mut cls, mut urg) = (0, 0u32);
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_vac_classify_compact_req(
                 u32::from((*e).l0_count),
                 l0_thr,
@@ -305,7 +304,6 @@ pub(crate) unsafe fn sift_f2_vac_request_compact(
                 planned,
                 &mut cls,
                 &mut urg,
-                eb,
             )
         });
         match cls {
@@ -507,7 +505,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(
             2u32
         };
         let mut waits = false;
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_vac_note_flushes(
                 (&raw mut hctx).cast(),
                 entries,
@@ -515,7 +513,6 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(
                 l0_thr,
                 settle_min,
                 &mut waits,
-                eb,
             )
         });
         if waits && sift_f2_l0_crowded(rel) {
@@ -680,19 +677,14 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                     plan,
                     cx,
                 };
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let st = sift_rs_vac_maint_step(
+                sift_rs_vac_maint_step(
                     (&raw mut hctx).cast(),
                     &in_ctx,
                     &mut step,
                     &mut job,
                     &mut standby_skipped,
                     &mut note_ok,
-                    &mut eb,
-                );
-                if st != sift_abi::SiftStatus::Ok {
-                    return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-                }
+                )?;
             }
             sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
             let db = cl.db;

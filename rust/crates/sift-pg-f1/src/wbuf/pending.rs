@@ -103,56 +103,50 @@ pub fn sift_cwbuf_discard(index: u32) {
 /// C-ABI FFI entrypoint for `sift_cwbuf_pending`.
 ///
 /// # Safety
-/// `index`, `out`, and `err` must be valid pointers.
-pub unsafe fn sift_rs_cwbuf_pending(
-    index: *mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        for i in 0..PEND_SLOTS {
-            let (oid, spc, relnum) = PEND.with(|cell| {
-                let p = &cell.borrow().slots[i];
-                (p.index, p.tablespace, p.loc.rel_number)
-            });
-            if oid == 0 {
-                continue;
-            }
-            // SAFETY: checks historic snapshot flag.
-            if unsafe { crate::leaf::write_buffer_hooks::HistoricSnapshotActive() } {
-                // SAFETY: `index` and `out` are valid.
-                unsafe {
-                    *index = oid;
-                    *out = true;
-                }
-                return Ok(());
-            }
-            // SAFETY: maps relfilenumber to OID via `SIFT_HOST_TRY`.
-            let file_oid = unsafe { relid_by_filenumber_try(spc, relnum) }?;
-            if file_oid != 0 {
-                // SAFETY: `index` and `out` are valid.
-                unsafe {
-                    *index = file_oid;
-                    *out = true;
-                }
-                return Ok(());
-            }
-            // SAFETY: checks RELOID syscache via `SIFT_HOST_TRY`.
-            let exists = unsafe { reloid_exists_try(oid) }?;
-            if exists {
-                // SAFETY: `index` and `out` are valid.
-                unsafe {
-                    *index = oid;
-                    *out = true;
-                }
-                return Ok(());
-            }
-            PEND.with(|cell| slot_clear(&mut cell.borrow_mut(), i));
+/// `index`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(), SiftError> {
+    for i in 0..PEND_SLOTS {
+        let (oid, spc, relnum) = PEND.with(|cell| {
+            let p = &cell.borrow().slots[i];
+            (p.index, p.tablespace, p.loc.rel_number)
+        });
+        if oid == 0 {
+            continue;
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = false };
-        Ok(())
-    })
+        // SAFETY: checks historic snapshot flag.
+        if unsafe { crate::leaf::write_buffer_hooks::HistoricSnapshotActive() } {
+            // SAFETY: `index` and `out` are valid.
+            unsafe {
+                *index = oid;
+                *out = true;
+            }
+            return Ok(());
+        }
+        // SAFETY: maps relfilenumber to OID via `SIFT_HOST_TRY`.
+        let file_oid = unsafe { relid_by_filenumber_try(spc, relnum) }?;
+        if file_oid != 0 {
+            // SAFETY: `index` and `out` are valid.
+            unsafe {
+                *index = file_oid;
+                *out = true;
+            }
+            return Ok(());
+        }
+        // SAFETY: checks RELOID syscache via `SIFT_HOST_TRY`.
+        let exists = unsafe { reloid_exists_try(oid) }?;
+        if exists {
+            // SAFETY: `index` and `out` are valid.
+            unsafe {
+                *index = oid;
+                *out = true;
+            }
+            return Ok(());
+        }
+        PEND.with(|cell| slot_clear(&mut cell.borrow_mut(), i));
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = false };
+    Ok(())
 }
 
 unsafe fn pend_find(index: *mut c_void) -> Result<Option<usize>, SiftError> {
@@ -437,18 +431,12 @@ pub(crate) unsafe fn wbuf_flush_for_read_impl(index: *mut c_void) -> Result<(), 
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-pub unsafe fn sift_rs_cwbuf_flush(
-    index: *mut c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `index` is valid.
-        let crossed = unsafe { cwbuf_flush_impl(index)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = crossed };
-        Ok(())
-    })
+pub unsafe fn sift_rs_cwbuf_flush(index: *mut c_void, out: *mut bool) -> Result<(), SiftError> {
+    // SAFETY: `index` is valid.
+    let crossed = unsafe { cwbuf_flush_impl(index)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = crossed };
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_pend`.
@@ -465,133 +453,130 @@ pub unsafe fn sift_rs_cwbuf_pend(
     is_ref: bool,
     crossed: *mut bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `crossed` is valid.
-        unsafe { *crossed = false };
-        let flags = wbuf_rec_flags(xmin, is_ref);
-        // SAFETY: computes empty page room for `index`.
-        let empty = wbuf_room(wbuf_hs(unsafe { wbuf_new_format(index) }));
+) -> Result<(), SiftError> {
+    // SAFETY: `crossed` is valid.
+    unsafe { *crossed = false };
+    let flags = wbuf_rec_flags(xmin, is_ref);
+    // SAFETY: computes empty page room for `index`.
+    let empty = wbuf_room(wbuf_hs(unsafe { wbuf_new_format(index) }));
 
-        let (ovf, jnull, len, too_big) = PEND.with(|cell| {
-            let mut st = cell.borrow_mut();
-            st.enc.clear();
-            if (flags & SIFT_COLR_XMIN) != 0 {
-                st.enc.extend_from_slice(&xmin.to_ne_bytes());
-            }
-            // SAFETY: `schema` and `row` are valid.
-            let (ovf, jnull) = unsafe { encode_row_vec(&mut st.enc, &*schema, &*row) };
-            let len = st.enc.len();
-            let big = recsize(len) > empty;
-            if big && st.enc.capacity() > empty * 4 {
-                st.enc = Vec::new();
-            }
-            (ovf, jnull, len, big)
-        });
-        if too_big {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
+    let (ovf, jnull, len, too_big) = PEND.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.enc.clear();
+        if (flags & SIFT_COLR_XMIN) != 0 {
+            st.enc.extend_from_slice(&xmin.to_ne_bytes());
         }
-        // SAFETY: searches for existing pending slot.
-        let slot_idx = match unsafe { pend_find(index)? } {
-            Some(i) => i,
-            None => {
-                let mut loc = CRelFileLocator::default();
-                // SAFETY: reads `index` relid, tablespace, locator.
-                let (oid, spc) = unsafe {
-                    rel_locator(index, &mut loc);
-                    (
-                        crate::col::pg_prim::sift_cpg_rel_oid(index),
-                        rel_tablespace(index),
-                    )
-                };
-                let alloc = PEND.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    if st.used == PEND_SLOTS {
-                        return None;
-                    }
-                    for i in 0..PEND_SLOTS {
-                        if st.slots[i].index == 0 {
-                            st.slots[i].index = oid;
-                            st.slots[i].tablespace = spc;
-                            st.slots[i].loc = loc;
-                            st.used += 1;
-                            return Some(i);
-                        }
-                    }
-                    None
-                });
-                let Some(i) = alloc else {
-                    // SAFETY: `out` is valid.
-                    unsafe { *out = false };
-                    return Ok(());
-                };
-                i
-            }
-        };
-        // SAFETY: `h` and `schema` are valid.
-        let href = unsafe { &mut *h };
-        if href.seg_gen == 0 {
-            // SAFETY: refreshes active write buffer.
-            unsafe { wbuf_refresh_impl(index, &*schema, href)? };
+        // SAFETY: `schema` and `row` are valid.
+        let (ovf, jnull) = unsafe { encode_row_vec(&mut st.enc, &*schema, &*row) };
+        let len = st.enc.len();
+        let big = recsize(len) > empty;
+        if big && st.enc.capacity() > empty * 4 {
+            st.enc = Vec::new();
         }
-        // SAFETY: flags overflow/jnull bits.
-        unsafe { wbuf_flag_overflow_impl(index, href, ovf, jnull)? };
-        let stored: u32 = (len as u32)
-            | (if (flags & SIFT_COLR_XMIN) != 0 {
-                PEND_XMIN
-            } else {
-                0
-            })
-            | (if (flags & SIFT_COLR_REF) != 0 {
-                PEND_REF
-            } else {
-                0
-            });
-        // SAFETY: `row` is valid.
-        let tid = unsafe { (*row).tid };
-        let need_flush = PEND.with(|cell| {
-            let mut st = cell.borrow_mut();
-            let enc_ptr = st.enc.as_ptr();
-            let enc_len = st.enc.len();
-            let p = &mut st.slots[slot_idx];
-            p.buf.reserve(PEND_HEAD + enc_len);
-            // SAFETY: `tid` is `Copy` 6-byte struct.
-            let tid_bytes = unsafe {
-                core::slice::from_raw_parts(
-                    (&tid as *const CItemPointerData).cast::<u8>(),
-                    size_of::<CItemPointerData>(),
+        (ovf, jnull, len, big)
+    });
+    if too_big {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: searches for existing pending slot.
+    let slot_idx = match unsafe { pend_find(index)? } {
+        Some(i) => i,
+        None => {
+            let mut loc = CRelFileLocator::default();
+            // SAFETY: reads `index` relid, tablespace, locator.
+            let (oid, spc) = unsafe {
+                rel_locator(index, &mut loc);
+                (
+                    crate::col::pg_prim::sift_cpg_rel_oid(index),
+                    rel_tablespace(index),
                 )
             };
-            p.buf.extend_from_slice(tid_bytes);
-            p.buf.extend_from_slice(&stored.to_ne_bytes());
-            // SAFETY: `enc_ptr` and `p.buf` are disjoint Vecs.
-            let enc_slice = unsafe { core::slice::from_raw_parts(enc_ptr, enc_len) };
-            p.buf.extend_from_slice(enc_slice);
-            p.ovf |= ovf;
-            p.jnull |= jnull;
-            p.has_ref |= (flags & SIFT_COLR_REF) != 0;
-            p.buf.len() >= empty
-        });
-        if need_flush {
-            // SAFETY: writes hint before flushing, then refreshes caller's hint.
-            unsafe { rel_set_hint(index, href) };
-            // SAFETY: flushes slot to lanes.
-            let c = unsafe { pend_flush_slot(index, slot_idx)? };
-            // SAFETY: `crossed` is valid.
-            unsafe { *crossed = c };
-            let mut dummy_schema: *const SiftColSchema = ptr::null();
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads updated hint back into caller's `*h`.
-                unsafe { rel_schema_and_hint(index, &mut dummy_schema, href, eb) }
-            })?;
+            let alloc = PEND.with(|cell| {
+                let mut st = cell.borrow_mut();
+                if st.used == PEND_SLOTS {
+                    return None;
+                }
+                for i in 0..PEND_SLOTS {
+                    if st.slots[i].index == 0 {
+                        st.slots[i].index = oid;
+                        st.slots[i].tablespace = spc;
+                        st.slots[i].loc = loc;
+                        st.used += 1;
+                        return Some(i);
+                    }
+                }
+                None
+            });
+            let Some(i) = alloc else {
+                // SAFETY: `out` is valid.
+                unsafe { *out = false };
+                return Ok(());
+            };
+            i
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = true };
-        Ok(())
-    })
+    };
+    // SAFETY: `h` and `schema` are valid.
+    let href = unsafe { &mut *h };
+    if href.seg_gen == 0 {
+        // SAFETY: refreshes active write buffer.
+        unsafe { wbuf_refresh_impl(index, &*schema, href)? };
+    }
+    // SAFETY: flags overflow/jnull bits.
+    unsafe { wbuf_flag_overflow_impl(index, href, ovf, jnull)? };
+    let stored: u32 = (len as u32)
+        | (if (flags & SIFT_COLR_XMIN) != 0 {
+            PEND_XMIN
+        } else {
+            0
+        })
+        | (if (flags & SIFT_COLR_REF) != 0 {
+            PEND_REF
+        } else {
+            0
+        });
+    // SAFETY: `row` is valid.
+    let tid = unsafe { (*row).tid };
+    let need_flush = PEND.with(|cell| {
+        let mut st = cell.borrow_mut();
+        let enc_ptr = st.enc.as_ptr();
+        let enc_len = st.enc.len();
+        let p = &mut st.slots[slot_idx];
+        p.buf.reserve(PEND_HEAD + enc_len);
+        // SAFETY: `tid` is `Copy` 6-byte struct.
+        let tid_bytes = unsafe {
+            core::slice::from_raw_parts(
+                (&tid as *const CItemPointerData).cast::<u8>(),
+                size_of::<CItemPointerData>(),
+            )
+        };
+        p.buf.extend_from_slice(tid_bytes);
+        p.buf.extend_from_slice(&stored.to_ne_bytes());
+        // SAFETY: `enc_ptr` and `p.buf` are disjoint Vecs.
+        let enc_slice = unsafe { core::slice::from_raw_parts(enc_ptr, enc_len) };
+        p.buf.extend_from_slice(enc_slice);
+        p.ovf |= ovf;
+        p.jnull |= jnull;
+        p.has_ref |= (flags & SIFT_COLR_REF) != 0;
+        p.buf.len() >= empty
+    });
+    if need_flush {
+        // SAFETY: writes hint before flushing, then refreshes caller's hint.
+        unsafe { rel_set_hint(index, href) };
+        // SAFETY: flushes slot to lanes.
+        let c = unsafe { pend_flush_slot(index, slot_idx)? };
+        // SAFETY: `crossed` is valid.
+        unsafe { *crossed = c };
+        let mut dummy_schema: *const SiftColSchema = ptr::null();
+        crate::guard::host_try(|eb| {
+            // SAFETY: reads updated hint back into caller's `*h`.
+            unsafe { rel_schema_and_hint(index, &mut dummy_schema, href, eb) }
+        })?;
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = true };
+    Ok(())
 }
 
 pub(crate) unsafe fn wbuf_count_rows_impl(
@@ -603,17 +588,16 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
     let mut it: SiftLaneIterC = unsafe { core::mem::zeroed() };
     let mut page = vec![0u8; BLCKSZ];
     let hs = wbuf_hs(u16::from(entry.format));
-    crate::guard::host_try(|eb| {
+    {
         // SAFETY: initializes lane iterator via `SIFT_HOST_TRY`.
         unsafe {
             crate::tomb::journal::sift_rs_f1_lane_iter_init(
                 (&raw mut it).cast(),
                 index,
                 core::ptr::from_ref(entry).cast(),
-                eb,
             )
         }
-    })?;
+    }?;
     let mut n: u64 = 0;
     while !first_only || n == 0 {
         // SAFETY: steps lane iterator via `SIFT_HOST_TRY`.
@@ -644,15 +628,12 @@ pub unsafe fn sift_rs_wbuf_count_rows(
     entry: *const SiftSegEntryC,
     first_only: bool,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let n = unsafe { wbuf_count_rows_impl(index, &*entry, first_only)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = n };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let n = unsafe { wbuf_count_rows_impl(index, &*entry, first_only)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = n };
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_seal`.
@@ -689,22 +670,16 @@ pub unsafe extern "C" fn sift_rs_cwbuf_seal(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-pub unsafe fn sift_rs_cwbuf_rotate(
-    index: *mut c_void,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `index` is valid.
-        let format = unsafe { wbuf_new_format(index) };
-        // SAFETY: flushes pending rows.
-        unsafe { wbuf_flush_for_read_impl(index)? };
-        crate::guard::host_try(|eb| {
-            // SAFETY: rotates lane via `SIFT_HOST_TRY`.
-            unsafe { lane_rotate_try(index, wbuf_hs(format), format, out, eb) }
-        })?;
-        Ok(())
-    })
+pub unsafe fn sift_rs_cwbuf_rotate(index: *mut c_void, out: *mut u64) -> Result<(), SiftError> {
+    // SAFETY: `index` is valid.
+    let format = unsafe { wbuf_new_format(index) };
+    // SAFETY: flushes pending rows.
+    unsafe { wbuf_flush_for_read_impl(index)? };
+    crate::guard::host_try(|eb| {
+        // SAFETY: rotates lane via `SIFT_HOST_TRY`.
+        unsafe { lane_rotate_try(index, wbuf_hs(format), format, out, eb) }
+    })?;
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_seal_vacuum`.
@@ -714,49 +689,46 @@ pub unsafe fn sift_rs_cwbuf_rotate(
 pub unsafe fn sift_rs_cwbuf_seal_vacuum(
     index: *mut c_void,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `index` is valid.
-        let format = unsafe { wbuf_new_format(index) };
-        // SAFETY: flushes pending rows.
-        unsafe { wbuf_flush_for_read_impl(index)? };
-        // SAFETY: `index` is valid.
-        let lim = (unsafe { wbuf_limit_pages(index) } / 4).max((2 * SIFT_LANES) as u32);
-        // SAFETY: seals lane by page threshold via `SIFT_HOST_TRY`.
-        let mut seg_gen: u64 = host_out(0, |output, err| unsafe {
-            lane_seal_try(
-                index,
-                false,
-                wbuf_hs(format),
-                format,
-                lim,
-                false,
-                output,
-                err,
-            )
+) -> Result<(), SiftError> {
+    // SAFETY: `index` is valid.
+    let format = unsafe { wbuf_new_format(index) };
+    // SAFETY: flushes pending rows.
+    unsafe { wbuf_flush_for_read_impl(index)? };
+    // SAFETY: `index` is valid.
+    let lim = (unsafe { wbuf_limit_pages(index) } / 4).max((2 * SIFT_LANES) as u32);
+    // SAFETY: seals lane by page threshold via `SIFT_HOST_TRY`.
+    let mut seg_gen: u64 = host_out(0, |output, err| unsafe {
+        lane_seal_try(
+            index,
+            false,
+            wbuf_hs(format),
+            format,
+            lim,
+            false,
+            output,
+            err,
+        )
+    })?;
+    if seg_gen == 0 {
+        crate::guard::host_try(|eb| {
+            // SAFETY: seals lane by quarter-unit row threshold via `SIFT_HOST_TRY`.
+            unsafe {
+                lane_seal_try(
+                    index,
+                    true,
+                    wbuf_hs(format),
+                    format,
+                    0,
+                    true,
+                    &mut seg_gen,
+                    eb,
+                )
+            }
         })?;
-        if seg_gen == 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: seals lane by quarter-unit row threshold via `SIFT_HOST_TRY`.
-                unsafe {
-                    lane_seal_try(
-                        index,
-                        true,
-                        wbuf_hs(format),
-                        format,
-                        0,
-                        true,
-                        &mut seg_gen,
-                        eb,
-                    )
-                }
-            })?;
-        }
-        // SAFETY: `out` is valid.
-        unsafe { *out = seg_gen };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = seg_gen };
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_cwbuf_flag_sealed`.

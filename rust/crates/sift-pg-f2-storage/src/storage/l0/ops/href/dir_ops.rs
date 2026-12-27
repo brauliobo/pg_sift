@@ -1,6 +1,7 @@
 //! Split submodule of `href`.
 
 use super::*;
+use sift_pg_base::pg::frame::pg_result;
 
 pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -222,44 +223,30 @@ pub unsafe fn sift_r3_l0_href_submit(
 
 pub unsafe extern "C" fn sift_href_io_spare_fill(h: *mut c_void) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_href_io_spare_fill(h, eb)
-        });
+        pg_result(core::ptr::null_mut(), || sift_r3_href_io_spare_fill(h));
     }
 }
 
 pub unsafe extern "C" fn sift_href_io_spare_release(h: *mut c_void) {
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_r3_href_io_spare_release(h, eb)
-        });
+        pg_result(core::ptr::null_mut(), || sift_r3_href_io_spare_release(h));
     }
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub(crate) unsafe fn sift_r3_href_io_spare_fill(
-    h: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0h_spare_fill_try(h) }?;
-        Ok(())
-    })
+pub(crate) unsafe fn sift_r3_href_io_spare_fill(h: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_l0h_spare_fill_try(h) }?;
+    Ok(())
 }
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub(crate) unsafe fn sift_r3_href_io_spare_release(
-    h: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_l0h_spare_release_try(h) }?;
-        Ok(())
-    })
+pub(crate) unsafe fn sift_r3_href_io_spare_release(h: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_l0h_spare_release_try(h) }?;
+    Ok(())
 }
 
 /// # Safety
@@ -298,7 +285,7 @@ pub unsafe fn sift_r3_l0_href_append(
             let mut hot = SIFT_L0_NOT_HOT;
             if hot_ok {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
+                unsafe {
                     sift_r3_l0_hot_refs(
                         rel,
                         part_id,
@@ -309,12 +296,8 @@ pub unsafe fn sift_r3_l0_href_append(
                         bounds,
                         &mut applied,
                         &mut hot,
-                        &mut eb,
                     )
-                };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
+                }?;
             }
             let mut res = 0;
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
@@ -324,10 +307,7 @@ pub unsafe fn sift_r3_l0_href_append(
             }
             let mut busy = false;
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let rc = unsafe { sift_r3_l0_lock_busy(rel, part_id, &mut busy, &mut eb) };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
+            unsafe { sift_r3_l0_lock_busy(rel, part_id, &mut busy) }?;
             if !lock_range_impl(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast())? {
                 *out = SIFT_L0_MOVED;
                 return Ok(());

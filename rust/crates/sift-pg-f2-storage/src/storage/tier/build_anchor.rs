@@ -4,6 +4,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -228,8 +230,8 @@ pub unsafe fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
 pub unsafe fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut c_int) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_rs_loser_tree_advance(p_0, p_1, eb)
+        pg_result(core::ptr::null_mut(), || {
+            sift_rs_loser_tree_advance(p_0, p_1)
         })
     };
 }
@@ -237,42 +239,39 @@ pub unsafe fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut c_int) {
 pub unsafe fn sift_rs_loser_tree_advance(
     lt: *mut CLoserTree,
     exhausted_idx: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `lt` and `exhausted_idx` are valid.
-        let ltr = unsafe { &mut *lt };
-        // SAFETY: `tree[0]` holds winner.
-        let idx = unsafe { (*ltr.tree).cursor_idx };
-        // SAFETY: `idx` is valid cursor index.
-        let cur = unsafe { *ltr.cursors.add(idx as usize) };
-        // SAFETY: `exhausted_idx` is writable.
-        unsafe { *exhausted_idx = -1 };
-        let mut has_next = false;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: advances winning cursor under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_stage_cursor_advance_try(cur.cast(), &mut has_next, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `lt` and `exhausted_idx` are valid.
+    let ltr = unsafe { &mut *lt };
+    // SAFETY: `tree[0]` holds winner.
+    let idx = unsafe { (*ltr.tree).cursor_idx };
+    // SAFETY: `idx` is valid cursor index.
+    let cur = unsafe { *ltr.cursors.add(idx as usize) };
+    // SAFETY: `exhausted_idx` is writable.
+    unsafe { *exhausted_idx = -1 };
+    let mut has_next = false;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: advances winning cursor under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_stage_cursor_advance_try(cur.cast(), &mut has_next, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    let cand = if has_next {
+        // SAFETY: reads new key/epoch from `cur`.
+        unsafe { node_for_cursor(ltr, idx) }
+    } else {
+        // SAFETY: marks cursor exhausted.
+        unsafe { *exhausted_idx = idx };
+        CLoserNode {
+            cursor_idx: -1,
+            _pad: 0,
+            epoch: 0,
+            key_hi: u64::MAX,
+            key_lo: u64::MAX,
         }
-        let cand = if has_next {
-            // SAFETY: reads new key/epoch from `cur`.
-            unsafe { node_for_cursor(ltr, idx) }
-        } else {
-            // SAFETY: marks cursor exhausted.
-            unsafe { *exhausted_idx = idx };
-            CLoserNode {
-                cursor_idx: -1,
-                _pad: 0,
-                epoch: 0,
-                key_hi: u64::MAX,
-                key_lo: u64::MAX,
-            }
-        };
-        // SAFETY: replays tournament from leaf `idx`.
-        unsafe { replay_from_leaf(ltr, cand, idx) };
-        Ok(())
-    })
+    };
+    // SAFETY: replays tournament from leaf `idx`.
+    unsafe { replay_from_leaf(ltr, cand, idx) };
+    Ok(())
 }
 
 /* ---- 2. build/stage_validate.c ---- */
@@ -287,8 +286,8 @@ pub unsafe extern "C" fn sift_f2_stage_check_unique(
 ) -> bool {
     let idx = unsafe { *bs.cast::<*mut c_void>().add(1) };
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(idx, false, |r, eb| {
-            sift_rs_f2_stage_check_unique(st_ptr, bs, next, r, eb)
+        pg_result_out(idx, false, |r| {
+            sift_rs_f2_stage_check_unique(st_ptr, bs, next, r)
         })
     }
 }
@@ -298,17 +297,14 @@ pub unsafe fn sift_rs_f2_stage_check_unique(
     bs: *mut c_void,
     next: *mut c_void,
     ran_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: runs staged unique validation under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_stage_check_unique_try(st_ptr, bs, next, ran_out, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: runs staged unique validation under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_stage_check_unique_try(st_ptr, bs, next, ran_out, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }
 
 /* ---- 3. tier/check.c + tier/host.c ---- */
@@ -325,93 +321,83 @@ fn tier_is_damage(st: c_int) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_check_remote(p_0: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_rs_tier_check_remote(p_0, eb)) };
+    unsafe { pg_result(p_0, || sift_rs_tier_check_remote(p_0)) };
 }
 
-pub unsafe fn sift_rs_tier_check_remote(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut nents: c_int = 0;
-        let mut ents: *mut c_void = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads all manifest entries under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_mf_read_all_entries_try(rel, &mut nents, &mut ents, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
+pub unsafe fn sift_rs_tier_check_remote(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+    let mut nents: c_int = 0;
+    let mut ents: *mut c_void = ptr::null_mut();
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: reads all manifest entries under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_mf_read_all_entries_try(rel, &mut nents, &mut ents, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    let mut nrefs: c_int = 0;
+    let mut refs: *const u8 = ptr::null();
+    // SAFETY: reads tier refs under SIFT_HOST_TRY.
+    unsafe { sift_f2d_tier_refs_try(rel, &mut nrefs, &mut refs) }?;
+    let mut msg: [c_char; 256] = [0; 256];
+    for i in 0..(nents.max(0) as usize) {
+        // SAFETY: `i < nents`.
+        let entry = unsafe { ents.cast::<u8>().add(i * PART_ENTRY_SIZE) }.cast::<c_void>();
+        let mut np: c_int = 0;
+        let mut parts: *mut c_void = ptr::null_mut();
+        let mut peb = SiftErrBuf::zeroed();
+        // SAFETY: reads parts for entry under SIFT_HOST_TRY.
+        let pst = unsafe { sift_f2d_mf_read_parts_try(rel, entry, &mut np, &mut parts, &mut peb) };
+        if pst != SiftStatus::Ok {
+            return Err(err_from_buf(pst, &peb));
         }
-        let mut nrefs: c_int = 0;
-        let mut refs: *const u8 = ptr::null();
-        // SAFETY: reads tier refs under SIFT_HOST_TRY.
-        unsafe { sift_f2d_tier_refs_try(rel, &mut nrefs, &mut refs) }?;
-        let mut msg: [c_char; 256] = [0; 256];
-        for i in 0..(nents.max(0) as usize) {
-            // SAFETY: `i < nents`.
-            let entry = unsafe { ents.cast::<u8>().add(i * PART_ENTRY_SIZE) }.cast::<c_void>();
-            let mut np: c_int = 0;
-            let mut parts: *mut c_void = ptr::null_mut();
-            let mut peb = SiftErrBuf::zeroed();
-            // SAFETY: reads parts for entry under SIFT_HOST_TRY.
-            let pst =
-                unsafe { sift_f2d_mf_read_parts_try(rel, entry, &mut np, &mut parts, &mut peb) };
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
+        for p in 0..(np.max(0) as usize) {
+            // SAFETY: `p < np`, `parts` points to `SiftPartDesc` array.
+            let desc = unsafe { &*parts.cast::<CSiftPartDesc>().add(p) };
+            if (desc.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
+                continue;
             }
-            for p in 0..(np.max(0) as usize) {
-                // SAFETY: `p < np`, `parts` points to `SiftPartDesc` array.
-                let desc = unsafe { &*parts.cast::<CSiftPartDesc>().add(p) };
-                if (desc.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-                    continue;
-                }
-                let pgen = desc.part_gen;
-                let tref = if refs.is_null() {
-                    ptr::null()
-                } else {
-                    // SAFETY: searches sorted tier refs.
-                    unsafe { sift_f2d_tier_refs_find(refs, nrefs, pgen) }
-                };
-                if tref.is_null() {
-                    return Err(corrupt_err(format!(
-                        "Part {pgen} is in object storage and the tier directory has no ref for it."
-                    )));
-                }
-                let mut tst: c_int = 0;
-                // SAFETY: verifies remote object under SIFT_HOST_TRY.
-                unsafe {
-                    sift_f2d_tier_check_one_try(
-                        rel,
-                        pgen,
-                        tref,
-                        &mut tst,
-                        msg.as_mut_ptr(),
-                        msg.len(),
+            let pgen = desc.part_gen;
+            let tref = if refs.is_null() {
+                ptr::null()
+            } else {
+                // SAFETY: searches sorted tier refs.
+                unsafe { sift_f2d_tier_refs_find(refs, nrefs, pgen) }
+            };
+            if tref.is_null() {
+                return Err(corrupt_err(format!(
+                    "Part {pgen} is in object storage and the tier directory has no ref for it."
+                )));
+            }
+            let mut tst: c_int = 0;
+            // SAFETY: verifies remote object under SIFT_HOST_TRY.
+            unsafe {
+                sift_f2d_tier_check_one_try(rel, pgen, tref, &mut tst, msg.as_mut_ptr(), msg.len())
+            }?;
+            if tier_is_damage(tst) {
+                // SAFETY: `msg` is NUL-terminated.
+                let m = unsafe { core::ffi::CStr::from_ptr(msg.as_ptr()) }
+                    .to_str()
+                    .unwrap_or("damaged object");
+                return Err(corrupt_err(format!(
+                    "Part {pgen}: its object in the store is not sound: {m}."
+                )));
+            }
+            if tst != SIFT_TIER_OK {
+                let mut teb = SiftErrBuf::zeroed();
+                // SAFETY: raises non-damage tier error under SIFT_HOST_TRY.
+                let rst2 = unsafe {
+                    sift_f2d_tier_raise_try(
+                        tst,
+                        msg.as_ptr(),
+                        c"cannot check a part in object storage".as_ptr(),
+                        &mut teb,
                     )
-                }?;
-                if tier_is_damage(tst) {
-                    // SAFETY: `msg` is NUL-terminated.
-                    let m = unsafe { core::ffi::CStr::from_ptr(msg.as_ptr()) }
-                        .to_str()
-                        .unwrap_or("damaged object");
-                    return Err(corrupt_err(format!(
-                        "Part {pgen}: its object in the store is not sound: {m}."
-                    )));
-                }
-                if tst != SIFT_TIER_OK {
-                    let mut teb = SiftErrBuf::zeroed();
-                    // SAFETY: raises non-damage tier error under SIFT_HOST_TRY.
-                    let rst2 = unsafe {
-                        sift_f2d_tier_raise_try(
-                            tst,
-                            msg.as_ptr(),
-                            c"cannot check a part in object storage".as_ptr(),
-                            &mut teb,
-                        )
-                    };
-                    return Err(err_from_buf(rst2, &teb));
-                }
+                };
+                return Err(err_from_buf(rst2, &teb));
             }
         }
-        let _ = (TIER_REF_SIZE, SIFT_TIER_FETCH_BATCH, oom_err);
-        Ok(())
-    })
+    }
+    let _ = (TIER_REF_SIZE, SIFT_TIER_FETCH_BATCH, oom_err);
+    Ok(())
 }
 
 /// # Safety
@@ -427,11 +413,7 @@ pub unsafe extern "C" fn sift_tier_host_open(
     p_4: *mut *mut c_void,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4, eb)
-        })
-    };
+    unsafe { pg_result(p_0, || sift_rs_tier_host_open(p_0, p_1, p_2, p_3, p_4)) };
 }
 
 pub unsafe fn sift_rs_tier_host_open(
@@ -440,15 +422,12 @@ pub unsafe fn sift_rs_tier_host_open(
     image: *mut *mut c_char,
     image_len: *mut u32,
     remote: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `d` points to a valid `SiftPartDesc`.
-        let pgen = unsafe { (*d.cast::<CSiftPartDesc>()).part_gen };
-        // SAFETY: opens remote tiered part under SIFT_HOST_TRY.
-        unsafe { sift_f2d_tier_host_open_try(rel, pgen, image, image_len, remote) }?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `d` points to a valid `SiftPartDesc`.
+    let pgen = unsafe { (*d.cast::<CSiftPartDesc>()).part_gen };
+    // SAFETY: opens remote tiered part under SIFT_HOST_TRY.
+    unsafe { sift_f2d_tier_host_open_try(rel, pgen, image, image_len, remote) }?;
+    Ok(())
 }
 
 /// # Safety
@@ -462,22 +441,17 @@ pub unsafe extern "C" fn sift_tier_host_prime(
     p_2: c_int,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| sift_rs_tier_host_prime(p_0, p_1, p_2, eb))
-    };
+    unsafe { pg_result(p_0, || sift_rs_tier_host_prime(p_0, p_1, p_2)) };
 }
 
 pub unsafe fn sift_rs_tier_host_prime(
     rel: *mut c_void,
     parts: *const *const c_void,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: primes batch of remote parts under SIFT_HOST_TRY.
-        unsafe { sift_f2d_tier_host_prime_try(rel, parts, n) }?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: primes batch of remote parts under SIFT_HOST_TRY.
+    unsafe { sift_f2d_tier_host_prime_try(rel, parts, n) }?;
+    Ok(())
 }
 
 /// # Safety
@@ -488,8 +462,8 @@ pub unsafe fn sift_rs_tier_host_prime(
 pub unsafe extern "C" fn sift_tier_host_pf_open(p_0: *mut c_void, p_1: *mut c_void) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_tier_host_pf_open(p_0, p_1, out, eb)
+        pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_tier_host_pf_open(p_0, p_1, out)
         })
     }
 }
@@ -498,18 +472,15 @@ pub unsafe fn sift_rs_tier_host_pf_open(
     rel: *mut c_void,
     remote: *mut c_void,
     pf_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if remote.is_null() {
-            // SAFETY: `pf_out` is writable.
-            unsafe { *pf_out = ptr::null_mut() };
-            return Ok(());
-        }
-        // SAFETY: opens tier prefetcher under SIFT_HOST_TRY.
-        unsafe { sift_f2d_tier_host_pf_open_try(rel, remote, pf_out) }?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if remote.is_null() {
+        // SAFETY: `pf_out` is writable.
+        unsafe { *pf_out = ptr::null_mut() };
+        return Ok(());
+    }
+    // SAFETY: opens tier prefetcher under SIFT_HOST_TRY.
+    unsafe { sift_f2d_tier_host_pf_open_try(rel, remote, pf_out) }?;
+    Ok(())
 }
 
 /// # Safety
@@ -611,8 +582,8 @@ pub unsafe fn sift_tier_release_extents(
 ) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_rs_tier_release_extents(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out, eb)
+        pg_result_out(p_0, 0, |out| {
+            sift_rs_tier_release_extents(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, out)
         })
     }
 }
@@ -627,62 +598,59 @@ pub unsafe fn sift_rs_tier_release_extents(
     dropped: bool,
     out_ptr: *mut *mut CExtent,
     n_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut by_gen: Vec<(u64, usize)> = Vec::with_capacity(nparts.max(0) as usize);
-        let parts_p = parts.cast::<CSiftPartDesc>();
-        for i in 0..(nparts.max(0) as usize) {
-            // SAFETY: `i < nparts`.
-            let pgen = unsafe { (*parts_p.add(i)).part_gen };
-            by_gen.push((pgen, i));
-        }
-        by_gen.sort_unstable_by_key(|&(g, _)| g);
+) -> Result<(), sift_host::SiftError> {
+    let mut by_gen: Vec<(u64, usize)> = Vec::with_capacity(nparts.max(0) as usize);
+    let parts_p = parts.cast::<CSiftPartDesc>();
+    for i in 0..(nparts.max(0) as usize) {
+        // SAFETY: `i < nparts`.
+        let pgen = unsafe { (*parts_p.add(i)).part_gen };
+        by_gen.push((pgen, i));
+    }
+    by_gen.sort_unstable_by_key(|&(g, _)| g);
 
-        let gslice = if ngens <= 0 || gens.is_null() {
-            &[]
-        } else {
-            // SAFETY: `gens` holds `ngens` entries.
-            unsafe { slice::from_raw_parts(gens, ngens as usize) }
+    let gslice = if ngens <= 0 || gens.is_null() {
+        &[]
+    } else {
+        // SAFETY: `gens` holds `ngens` entries.
+        unsafe { slice::from_raw_parts(gens, ngens as usize) }
+    };
+    let mut v: *mut CExtent = ptr::null_mut();
+    let mut n: c_int = 0;
+    let mut checked = false;
+    for &g in gslice {
+        let Ok(pos) = by_gen.binary_search_by_key(&g, |&(pg, _)| pg) else {
+            continue;
         };
-        let mut v: *mut CExtent = ptr::null_mut();
-        let mut n: c_int = 0;
-        let mut checked = false;
-        for &g in gslice {
-            let Ok(pos) = by_gen.binary_search_by_key(&g, |&(pg, _)| pg) else {
-                continue;
-            };
-            // SAFETY: `by_gen[pos].1 < nparts`.
-            let dp = unsafe { parts_p.add(by_gen[pos].1) };
-            // SAFETY: `dp` points to a valid `SiftPartDesc`.
-            let (flags, eflags) = unsafe { ((*dp).flags, (*dp).ext_flags) };
-            let d = dp.cast::<c_void>();
-            if !dropped
-                && ((eflags & SIFT_PART_EXT_REMOTE) != 0
-                    || (flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0)
-            {
-                continue;
-            }
-            // SAFETY: collects extents for one part under SIFT_HOST_TRY.
-            unsafe {
-                sift_f2d_tier_release_one_try(
-                    rel,
-                    part_id as u32,
-                    d,
-                    dropped,
-                    &mut checked,
-                    &mut v,
-                    &mut n,
-                )
-            }?;
+        // SAFETY: `by_gen[pos].1 < nparts`.
+        let dp = unsafe { parts_p.add(by_gen[pos].1) };
+        // SAFETY: `dp` points to a valid `SiftPartDesc`.
+        let (flags, eflags) = unsafe { ((*dp).flags, (*dp).ext_flags) };
+        let d = dp.cast::<c_void>();
+        if !dropped
+            && ((eflags & SIFT_PART_EXT_REMOTE) != 0
+                || (flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0)
+        {
+            continue;
         }
-        // SAFETY: writes outputs.
+        // SAFETY: collects extents for one part under SIFT_HOST_TRY.
         unsafe {
-            *out_ptr = v;
-            *n_out = n;
-        }
-        Ok(())
-    })
+            sift_f2d_tier_release_one_try(
+                rel,
+                part_id as u32,
+                d,
+                dropped,
+                &mut checked,
+                &mut v,
+                &mut n,
+            )
+        }?;
+    }
+    // SAFETY: writes outputs.
+    unsafe {
+        *out_ptr = v;
+        *n_out = n;
+    }
+    Ok(())
 }
 
 /* ---- 4. core/f2/manifest/anchor.c ---- */

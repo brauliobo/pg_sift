@@ -121,7 +121,8 @@ fn dv_rekey_impl(
             if plan == 0 || nc.b[1] {
                 continue;
             }
-            let live = host_out(false, |output, err| unsafe {
+            let mut live = false;
+            unsafe {
                 sift_rs_dv_settle_rec_live(
                     settle_rs,
                     seg_gen,
@@ -131,10 +132,9 @@ fn dv_rekey_impl(
                     sift_cpg_mnt_dv_or_bits_cb,
                     rec_ptr,
                     ptr::null_mut(),
-                    output,
-                    err,
+                    &mut live,
                 )
-            })?;
+            }?;
             if !live {
                 continue;
             }
@@ -303,17 +303,14 @@ pub unsafe fn sift_rs_col_build_merge(
 }
 
 /// # Safety
-/// `index`, `out_step`, `eb` must be valid per the C-ABI contract.
+/// `index`, `out_step` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_f1_track_step(
     index: *mut c_void,
     out_step: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let s = track_step_impl(index)?;
-        unsafe { *out_step = s };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let s = track_step_impl(index)?;
+    unsafe { *out_step = s };
+    Ok(())
 }
 
 /// # Safety
@@ -369,100 +366,89 @@ pub unsafe fn sift_rs_col_stats(
 }
 
 /// # Safety
-/// `index`, `old`, `moves`, `eb` must be valid per the C-ABI contract.
+/// `index`, `old`, `moves` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_dv_rekey(
     index: *mut c_void,
     old: *const u64,
     nold: c_int,
     moves: *const c_void,
     nmoves: c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        dv_rekey_impl(index, old, nold, moves.cast::<SiftDvMoveC>(), nmoves)
-    })
+) -> Result<(), SiftError> {
+    dv_rekey_impl(index, old, nold, moves.cast::<SiftDvMoveC>(), nmoves)
 }
 
 /// # Safety
-/// `index`, `eb` must be valid per the C-ABI contract.
+/// `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_relocated(
     index: *mut c_void,
     seg_gen: u64,
     gen2: u64,
     recut: u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut moves = [SiftDvMoveC {
-            seg_gen: 0,
-            unit: 0,
-            nunits: 0,
-            gen2: 0,
-            unit2: 0,
-            _pad: 0,
-        }; 65];
-        let n = unsafe { sift_rs_maint_relocated_moves(seg_gen, gen2, recut, moves.as_mut_ptr()) };
-        dv_rekey_impl(index, &seg_gen, 1, moves.as_ptr(), n)
-    })
+) -> Result<(), SiftError> {
+    let mut moves = [SiftDvMoveC {
+        seg_gen: 0,
+        unit: 0,
+        nunits: 0,
+        gen2: 0,
+        unit2: 0,
+        _pad: 0,
+    }; 65];
+    let n = unsafe { sift_rs_maint_relocated_moves(seg_gen, gen2, recut, moves.as_mut_ptr()) };
+    dv_rekey_impl(index, &seg_gen, 1, moves.as_ptr(), n)
 }
 
 /// # Safety
-/// `index`, `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_maint_net_refresh(index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut bc = CpgCall::default().p(0, index);
-        mnt_op(MNT_OP_NET_BEGIN, &mut bc)?;
-        if !bc.b[0] {
-            return Ok(());
-        }
-        let scx = bc.p[0].cast::<HostMemCtx>();
-        let snap = bc.p[2];
-        let res = unsafe {
-            sift_rs_maint_net_refresh_scan(
-                index,
-                scx,
-                bc.p[1].cast::<SiftSegEntry>(),
-                bc.i[0] as c_int,
-                sift_cpg_mnt_net_write_cb,
-                sift_cpg_mnt_mcxt_switch_cb,
-            )
-        };
-        let _ = unsafe { host_mcxt_delete(scx) };
-        unsafe { crate::col::pg_prim::sift_cpg_dir_free(snap) };
-        res
-    })
+/// `index` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_maint_net_refresh(index: *mut c_void) -> Result<(), SiftError> {
+    let mut bc = CpgCall::default().p(0, index);
+    mnt_op(MNT_OP_NET_BEGIN, &mut bc)?;
+    if !bc.b[0] {
+        return Ok(());
+    }
+    let scx = bc.p[0].cast::<HostMemCtx>();
+    let snap = bc.p[2];
+    let res = unsafe {
+        sift_rs_maint_net_refresh_scan(
+            index,
+            scx,
+            bc.p[1].cast::<SiftSegEntry>(),
+            bc.i[0] as c_int,
+            sift_cpg_mnt_net_write_cb,
+            sift_cpg_mnt_mcxt_switch_cb,
+        )
+    };
+    let _ = unsafe { host_mcxt_delete(scx) };
+    unsafe { crate::col::pg_prim::sift_cpg_dir_free(snap) };
+    res
 }
 
 /// # Safety
-/// `index`, `heap`, `eb` must be valid per the C-ABI contract.
+/// `index`, `heap` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_reap_overflow(
     index: *mut c_void,
     heap: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let mut bc = CpgCall::default().p(0, index).p(1, heap);
-        mnt_op(MNT_OP_REAP_BEGIN, &mut bc)?;
-        if !bc.b[0] {
-            return Ok(());
-        }
-        let state = bc.p[4];
-        let res = unsafe {
-            sift_rs_maint_reap_overflow_scan(
-                index,
-                bc.p[0].cast::<HostMemCtx>(),
-                bc.p[1].cast::<SiftSegEntry>(),
-                bc.p[2].cast::<c_int>(),
-                bc.i[0] as c_int,
-                bc.p[3],
-                state,
-            )
-        };
-        let mut ec = CpgCall::default().p(0, state);
-        let end_res = mnt_op(MNT_OP_REAP_END, &mut ec);
-        res?;
-        end_res
-    })
+) -> Result<(), SiftError> {
+    let mut bc = CpgCall::default().p(0, index).p(1, heap);
+    mnt_op(MNT_OP_REAP_BEGIN, &mut bc)?;
+    if !bc.b[0] {
+        return Ok(());
+    }
+    let state = bc.p[4];
+    let res = unsafe {
+        sift_rs_maint_reap_overflow_scan(
+            index,
+            bc.p[0].cast::<HostMemCtx>(),
+            bc.p[1].cast::<SiftSegEntry>(),
+            bc.p[2].cast::<c_int>(),
+            bc.i[0] as c_int,
+            bc.p[3],
+            state,
+        )
+    };
+    let mut ec = CpgCall::default().p(0, state);
+    let end_res = mnt_op(MNT_OP_REAP_END, &mut ec);
+    res?;
+    end_res
 }
 
 /// # Safety
@@ -476,17 +462,14 @@ pub unsafe fn sift_rs_maint_roots_verify(
 }
 
 /// # Safety
-/// `index`, `out_step`, `eb` must be valid per the C-ABI contract.
+/// `index`, `out_step` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_maint_promote_next(
     index: *mut c_void,
     out_step: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let s = promote_next_impl(index)?;
-        unsafe { *out_step = s };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let s = promote_next_impl(index)?;
+    unsafe { *out_step = s };
+    Ok(())
 }
 
 /// # Safety

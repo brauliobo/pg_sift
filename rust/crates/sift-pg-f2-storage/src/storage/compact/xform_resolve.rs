@@ -3,10 +3,10 @@
 use core::ffi::c_void;
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::compact::xform_ops::{
     CSiftCompactLineageView, CSiftLineageLog, CSiftTransformPreaggCorrs, sift_f2_pg_xform_visit,
     sift_rs_xform_has_folded, sift_rs_xform_read_preagg_corrs, sift_rs_xform_resolve_preagg,
@@ -25,7 +25,7 @@ pub unsafe fn sift_transform_resolve_preagg(
     unsafe {
         sift_f2_pg_xform_visit(1);
         let p = &*part;
-        pg_rs_call_out(base_rel, false, |ok, eb| {
+        pg_result_out(base_rel, false, |ok| {
             sift_rs_xform_resolve_preagg(
                 base_rel,
                 p.hdr.part_gen,
@@ -36,7 +36,6 @@ pub unsafe fn sift_transform_resolve_preagg(
                 previous,
                 out,
                 ok,
-                eb,
             )
         })
     }
@@ -53,7 +52,7 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
     // SAFETY: `desc` is valid; zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         let d = &*desc;
-        pg_rs_call_out(base_rel, false, |ok, eb| {
+        pg_result_out(base_rel, false, |ok| {
             sift_rs_xform_resolve_preagg(
                 base_rel,
                 d.part_gen,
@@ -64,7 +63,6 @@ pub unsafe fn sift_transform_resolve_preagg_desc(
                 previous,
                 out,
                 ok,
-                eb,
             )
         })
     }
@@ -81,8 +79,8 @@ pub unsafe fn sift_transform_source_gens(
     unsafe {
         sift_f2_pg_xform_visit(2);
         let pgen = (*part).hdr.part_gen;
-        pg_rs_call_out(base_rel, false, |ok, eb| {
-            sift_rs_xform_source_gens(base_rel, part.cast(), pgen, gens, ok, eb)
+        pg_result_out(base_rel, false, |ok| {
+            sift_rs_xform_source_gens(base_rel, part.cast(), pgen, gens, ok)
         })
     }
 }
@@ -93,9 +91,7 @@ pub unsafe fn sift_transform_to_scope_log(rel: *mut c_void, log: *mut CSiftLinea
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_f2_pg_xform_visit(3);
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_rs_xform_to_scope_log(rel, log, ok, eb)
-        })
+        pg_result_out(rel, false, |ok| sift_rs_xform_to_scope_log(rel, log, ok))
     }
 }
 
@@ -111,8 +107,8 @@ pub unsafe fn sift_transform_has_folded(
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_f2_pg_xform_visit(4);
-        pg_rs_call_out(rel, false, |folded, eb| {
-            sift_rs_xform_has_folded(rel, retired, nretired, deltas_only, rows, folded, eb)
+        pg_result_out(rel, false, |folded| {
+            sift_rs_xform_has_folded(rel, retired, nretired, deltas_only, rows, folded)
         })
     }
 }
@@ -150,8 +146,8 @@ pub unsafe fn sift_transform_read_preagg_corrs(
             return false;
         }
         let pgen = (*part).hdr.part_gen;
-        pg_rs_call_out(base_rel, false, |ok, eb| {
-            sift_rs_xform_read_preagg_corrs(base_rel, pgen, previous, out, ok, eb)
+        pg_result_out(base_rel, false, |ok| {
+            sift_rs_xform_read_preagg_corrs(base_rel, pgen, previous, out, ok)
         })
     }
 }

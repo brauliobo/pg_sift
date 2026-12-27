@@ -4,11 +4,12 @@ use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicU64};
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::root::pg_callbacks::{
     NO_LOCK, ROW_EXCLUSIVE_LOCK, call3, call3_infallible, list_free, list_member_oid, xid_op,
 };
@@ -318,9 +319,7 @@ unsafe fn aminsert_impl(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_batch_hook() {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { batch_hook_impl() })
-        });
+        pg_result(ptr::null_mut(), || batch_hook_impl());
     }
 }
 
@@ -331,9 +330,7 @@ pub unsafe fn sift_col_batch_hook() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_flush_held() {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { flush_held_impl() })
-        });
+        pg_result(ptr::null_mut(), || flush_held_impl());
     }
 }
 
@@ -344,17 +341,15 @@ pub unsafe extern "C" fn sift_col_f1_flush_held() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stmt_loaded() {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let (active, in_copy) = load_in_copy_rs()?;
-                if active {
-                    let b = &mut *BATCH.0.get();
-                    b.blind = true;
-                    b.blind_copy = in_copy;
-                    batch_hook_impl()?;
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let (active, in_copy) = load_in_copy_rs()?;
+            if active {
+                let b = &mut *BATCH.0.get();
+                b.blind = true;
+                b.blind_copy = in_copy;
+                batch_hook_impl()?;
+            }
+            Ok(())
         });
     }
 }
@@ -366,9 +361,7 @@ pub unsafe extern "C" fn sift_col_stmt_loaded() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { stmt_note_pg_rs(qd, false) })
-        });
+        pg_result(ptr::null_mut(), || stmt_note_pg_rs(qd, false));
     }
 }
 
@@ -379,15 +372,13 @@ pub unsafe extern "C" fn sift_col_stmt_start(qd: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut r_qd = SiftF1APgReq::sub(0).p(0, qd);
-                call3(16, &mut r_qd)?;
-                if r_qd.b[0] && !stmt_is_open_impl(r_qd.p[1]) {
-                    stmt_note_pg_rs(qd, true)?;
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut r_qd = SiftF1APgReq::sub(0).p(0, qd);
+            call3(16, &mut r_qd)?;
+            if r_qd.b[0] && !stmt_is_open_impl(r_qd.p[1]) {
+                stmt_note_pg_rs(qd, true)?;
+            }
+            Ok(())
         });
     }
 }
@@ -400,11 +391,9 @@ pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut c_void) {
 pub unsafe extern "C" fn sift_col_stmt_cid() -> u32 {
     let mut cid = 0u32;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                cid = stmt_cid_impl()?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            cid = stmt_cid_impl()?;
+            Ok(())
         });
     }
     cid
@@ -464,8 +453,8 @@ pub unsafe extern "C" fn sift_col_aminsert(
     _index_info: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { aminsert_impl(index, values, isnull, heap_tid, heap) })
+        pg_result(ptr::null_mut(), || {
+            aminsert_impl(index, values, isnull, heap_tid, heap)
         });
     }
     false

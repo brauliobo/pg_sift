@@ -3,6 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::digest::CompactLineageGran;
@@ -13,7 +14,6 @@ use crate::f2::storage::abi::structs::{
     CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftHybClassItem, CSiftHybridCtx,
     CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf, CSiftTransformEventView, CSiftTransformState,
 };
-use crate::ffi_guard;
 
 const SIFT_GSTATE_HASH_SEED0: u64 = 0x9E37_79B9_7F4A_7C15;
 const SIFT_GSTATE_HASH_SEED1: u64 = 0xBF58_476D_1CE4_E5B9;
@@ -201,8 +201,8 @@ unsafe fn digest_one_col(
 pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut c_void) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
-            sift_rs_col_lineage_write_allowed(p_0, out, eb)
+        pg_result_out(p_0, false, |out| {
+            sift_rs_col_lineage_write_allowed(p_0, out)
         })
     }
 }
@@ -210,24 +210,21 @@ pub unsafe fn sift_col_lineage_write_allowed(p_0: *mut c_void) -> bool {
 pub unsafe fn sift_rs_col_lineage_write_allowed(
     rel: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks global toggle and relation format minor version.
-        if rel.is_null() || !unsafe { sift_f2d_f24_ext_write_allowed() } {
-            // SAFETY: `ok_out` is writable.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        let mut minor = 0u16;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads meta minor version under SIFT_HOST_TRY.
-            unsafe { sift_f2d_meta_resolve_minor_try(rel, &mut minor, eb) }
-        })?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks global toggle and relation format minor version.
+    if rel.is_null() || !unsafe { sift_f2d_f24_ext_write_allowed() } {
         // SAFETY: `ok_out` is writable.
-        unsafe { *ok_out = minor >= SIFT_F2_FMT_2_4 };
-        Ok(())
-    })
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    let mut minor = 0u16;
+    crate::guard::host_try(|eb| {
+        // SAFETY: reads meta minor version under SIFT_HOST_TRY.
+        unsafe { sift_f2d_meta_resolve_minor_try(rel, &mut minor, eb) }
+    })?;
+    // SAFETY: `ok_out` is writable.
+    unsafe { *ok_out = minor >= SIFT_F2_FMT_2_4 };
+    Ok(())
 }
 
 /// # Safety
@@ -242,8 +239,8 @@ pub unsafe fn sift_col_digest_cols(
 ) -> *mut CTransformColDigest {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out, eb)
+        pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_col_digest_cols(p_0, p_1, p_2, p_3, out)
         })
     }
 }
@@ -254,51 +251,48 @@ pub unsafe fn sift_rs_col_digest_cols(
     ncols: c_int,
     nrows: c_int,
     out_ptr: *mut *mut CTransformColDigest,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = ptr::null_mut() };
-        if cols.is_null() || ncols <= 0 {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = ptr::null_mut() };
+    if cols.is_null() || ncols <= 0 {
+        return Ok(());
+    }
+    let mut store: *const c_void = ptr::null();
+    crate::guard::host_try(|eb| {
+        // SAFETY: opens F2 store under SIFT_HOST_TRY.
+        unsafe { sift_f2d_store_open_try(rel, &mut store, eb) }
+    })?;
+    if store.is_null() {
+        return Ok(());
+    }
+    let nc = ncols as usize;
+    let mut tmp = Vec::with_capacity(nc);
+    for c in 0..nc {
+        // SAFETY: resolves attnum for column `c`.
+        let att = unsafe { sift_f2d_store_delta_attnum(store, c as c_int) };
+        // SAFETY: computes 128-bit digest for column `c`.
+        let Some(d) = (unsafe { digest_one_col(cols, c, nrows, att) }) else {
             return Ok(());
+        };
+        tmp.push(d);
+    }
+    // SAFETY: allocates output digest array in CurrentMemoryContext.
+    let out = unsafe {
+        pg_alloc(
+            ptr::null_mut(),
+            nc * core::mem::size_of::<CTransformColDigest>(),
+            false,
+        )
+    }
+    .cast::<CTransformColDigest>();
+    if !out.is_null() {
+        // SAFETY: copies computed digests.
+        unsafe {
+            ptr::copy_nonoverlapping(tmp.as_ptr(), out, nc);
+            *out_ptr = out;
         }
-        let mut store: *const c_void = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: opens F2 store under SIFT_HOST_TRY.
-            unsafe { sift_f2d_store_open_try(rel, &mut store, eb) }
-        })?;
-        if store.is_null() {
-            return Ok(());
-        }
-        let nc = ncols as usize;
-        let mut tmp = Vec::with_capacity(nc);
-        for c in 0..nc {
-            // SAFETY: resolves attnum for column `c`.
-            let att = unsafe { sift_f2d_store_delta_attnum(store, c as c_int) };
-            // SAFETY: computes 128-bit digest for column `c`.
-            let Some(d) = (unsafe { digest_one_col(cols, c, nrows, att) }) else {
-                return Ok(());
-            };
-            tmp.push(d);
-        }
-        // SAFETY: allocates output digest array in CurrentMemoryContext.
-        let out = unsafe {
-            pg_alloc(
-                ptr::null_mut(),
-                nc * core::mem::size_of::<CTransformColDigest>(),
-                false,
-            )
-        }
-        .cast::<CTransformColDigest>();
-        if !out.is_null() {
-            // SAFETY: copies computed digests.
-            unsafe {
-                ptr::copy_nonoverlapping(tmp.as_ptr(), out, nc);
-                *out_ptr = out;
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -312,8 +306,8 @@ pub unsafe fn sift_col_digest_rowbuf(
 ) -> *mut CTransformColDigest {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_col_digest_rowbuf(p_0, p_1, p_2, out, eb)
+        pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_col_digest_rowbuf(p_0, p_1, p_2, out)
         })
     }
 }
@@ -323,31 +317,26 @@ pub unsafe fn sift_rs_col_digest_rowbuf(
     rb: *mut c_void,
     spec: *const c_void,
     out_ptr: *mut *mut CTransformColDigest,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = ptr::null_mut() };
-        if rb.is_null() || spec.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `rb` and `spec` point to valid C structs.
-        let n = unsafe { (*rb.cast::<CSiftRowBuf>()).n };
-        // SAFETY: `spec` points to a valid `SiftPartSpec`.
-        let ncols = unsafe { (*spec.cast::<CSiftPartSpec>()).ncols };
-        if n <= 0 || ncols <= 0 {
-            return Ok(());
-        }
-        let mut cols_buf = vec![0u8; (ncols as usize) * COL_IN_SIZE];
-        let mut rcols: *const u8 = ptr::null();
-        // SAFETY: fills `SiftColIn` array from `SiftRowBuf`.
-        unsafe { sift_f2d_rowbuf_to_col_in(rb, cols_buf.as_mut_ptr(), spec, &mut rcols) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: delegates to `sift_rs_col_digest_cols`.
-            unsafe { sift_rs_col_digest_cols(rel, rcols, ncols, n, out_ptr, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = ptr::null_mut() };
+    if rb.is_null() || spec.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `rb` and `spec` point to valid C structs.
+    let n = unsafe { (*rb.cast::<CSiftRowBuf>()).n };
+    // SAFETY: `spec` points to a valid `SiftPartSpec`.
+    let ncols = unsafe { (*spec.cast::<CSiftPartSpec>()).ncols };
+    if n <= 0 || ncols <= 0 {
+        return Ok(());
+    }
+    let mut cols_buf = vec![0u8; (ncols as usize) * COL_IN_SIZE];
+    let mut rcols: *const u8 = ptr::null();
+    // SAFETY: fills `SiftColIn` array from `SiftRowBuf`.
+    unsafe { sift_f2d_rowbuf_to_col_in(rb, cols_buf.as_mut_ptr(), spec, &mut rcols) };
+    // SAFETY: delegates to `sift_rs_col_digest_cols`.
+    unsafe { sift_rs_col_digest_cols(rel, rcols, ncols, n, out_ptr) }?;
+    Ok(())
 }
 
 /// # Safety

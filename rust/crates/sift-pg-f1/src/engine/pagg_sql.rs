@@ -16,7 +16,6 @@ use crate::col::pg_prim::{
     sift_cpg_index_close, sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_rel_name,
     sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
 };
-use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC};
@@ -289,80 +288,76 @@ fn find_leaf_rs(
 /// (`is_hist == true`), replacing `pagg_open`/`pagg_close`/`find_leaf` in `f1_pg_pagg.c`.
 ///
 /// # Safety
-/// `fcinfo`, `cbs`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_col_unit_pagg_sql(
+/// `fcinfo`, `cbs` must be valid.
+pub unsafe fn sift_rs_col_unit_pagg_sql(
     fcinfo: *mut c_void,
     is_hist: bool,
     cbs: *const PaggSqlCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let rsi = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_cpg_srf_init(fcinfo, output, err)
-        })?;
-        let index = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_cpg_col_open_index(sift_cpg_arg_oid(fcinfo, 0), ACCESS_SHARE_I, output, err)
-        })?;
-        let mut heap = ptr::null_mut();
-        let hoid = unsafe { sift_cpg_rel_indrelid(index) };
-        let open_r =
-            host_try(|eb| unsafe { sift_cpg_table_open(hoid, ACCESS_SHARE_I, &mut heap, eb) });
-        if let Err(e) = open_r {
-            unsafe { sift_cpg_index_close(index, ACCESS_SHARE_I) };
-            return Err(e);
+) -> Result<(), SiftError> {
+    let rsi = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_cpg_srf_init(fcinfo, output, err)
+    })?;
+    let index = host_out(ptr::null_mut(), |output, err| unsafe {
+        sift_cpg_col_open_index(sift_cpg_arg_oid(fcinfo, 0), ACCESS_SHARE_I, output, err)
+    })?;
+    let mut heap = ptr::null_mut();
+    let hoid = unsafe { sift_cpg_rel_indrelid(index) };
+    let open_r = host_try(|eb| unsafe { sift_cpg_table_open(hoid, ACCESS_SHARE_I, &mut heap, eb) });
+    if let Err(e) = open_r {
+        unsafe { sift_cpg_index_close(index, ACCESS_SHARE_I) };
+        return Err(e);
+    }
+    let work = (|| -> Result<(), SiftError> {
+        let (mut major, mut sc, mut desc) = (0u16, ptr::null(), ptr::null_mut());
+        unsafe { sift_cpg_pagg_index_info(index, &mut major, &mut sc, &mut desc) }?;
+        if major == 2 {
+            return host_try(|eb| unsafe { sift_rs_col_check_access(heap, 0, eb) });
         }
-        let work = (|| -> Result<(), SiftError> {
-            let (mut major, mut sc, mut desc) = (0u16, ptr::null(), ptr::null_mut());
-            unsafe { sift_cpg_pagg_index_info(index, &mut major, &mut sc, &mut desc) }?;
-            if major == 2 {
-                return host_try(|eb| unsafe { sift_rs_col_check_access(heap, 0, eb) });
-            }
-            let mut snap = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_active_snap(&mut snap, eb) })?;
-            let mcxt = unsafe { sift_cpg_mcxt_current() };
-            let src = host_out(ptr::null_mut(), |output, err| unsafe {
-                sift_rs_col_open(
-                    heap,
-                    index,
-                    snap,
-                    mcxt,
-                    0,
-                    ptr::null(),
-                    ptr::null(),
-                    output,
-                    err,
-                )
+        let mut snap = ptr::null_mut();
+        host_try(|eb| unsafe { sift_cpg_active_snap(&mut snap, eb) })?;
+        let mcxt = unsafe { sift_cpg_mcxt_current() };
+        let src = host_out(ptr::null_mut(), |output, err| unsafe {
+            sift_rs_col_open(
+                heap,
+                index,
+                snap,
+                mcxt,
+                0,
+                ptr::null(),
+                ptr::null(),
+                output,
+                err,
+            )
+        })?;
+        let run = (|| -> Result<(), SiftError> {
+            host_try(|eb| unsafe {
+                sift_rs_col_begin_zones(src, ptr::null(), 0, ptr::null(), 0, 0, u32::MAX, eb)
             })?;
-            let run = (|| -> Result<(), SiftError> {
-                host_try(|eb| unsafe {
-                    sift_rs_col_begin_zones(src, ptr::null(), 0, ptr::null(), 0, 0, u32::MAX, eb)
-                })?;
-                let n1 = host_out(ptr::null_mut(), |output, err| unsafe {
-                    sift_cpg_arg_cstr(fcinfo, 1, output, err)
-                })?;
-                if !is_hist {
-                    let leaf = find_leaf_rs(index, sc, desc, n1, false)?;
-                    unsafe { sift_rs_col_unit_aggs_sql(rsi, index, src, sc, leaf, cbs) }
+            let n1 = host_out(ptr::null_mut(), |output, err| unsafe {
+                sift_cpg_arg_cstr(fcinfo, 1, output, err)
+            })?;
+            if !is_hist {
+                let leaf = find_leaf_rs(index, sc, desc, n1, false)?;
+                unsafe { sift_rs_col_unit_aggs_sql(rsi, index, src, sc, leaf, cbs) }
+            } else {
+                let dim = find_leaf_rs(index, sc, desc, n1, true)?;
+                let meas = if !unsafe { sift_cpg_arg_isnull(fcinfo, 2) } {
+                    let n2 = host_out(ptr::null_mut(), |output, err| unsafe {
+                        sift_cpg_arg_cstr(fcinfo, 2, output, err)
+                    })?;
+                    find_leaf_rs(index, sc, desc, n2, true)?
                 } else {
-                    let dim = find_leaf_rs(index, sc, desc, n1, true)?;
-                    let meas = if !unsafe { sift_cpg_arg_isnull(fcinfo, 2) } {
-                        let n2 = host_out(ptr::null_mut(), |output, err| unsafe {
-                            sift_cpg_arg_cstr(fcinfo, 2, output, err)
-                        })?;
-                        find_leaf_rs(index, sc, desc, n2, true)?
-                    } else {
-                        -1
-                    };
-                    unsafe { sift_rs_col_unit_hists_sql(rsi, index, src, mcxt, sc, dim, meas, cbs) }
-                }
-            })();
-            let cr = host_try(|eb| unsafe { sift_rs_col_close(src, eb) });
-            run.and(cr)
+                    -1
+                };
+                unsafe { sift_rs_col_unit_hists_sql(rsi, index, src, mcxt, sc, dim, meas, cbs) }
+            }
         })();
-        unsafe {
-            sift_cpg_table_close(heap, ACCESS_SHARE_I);
-            sift_cpg_index_close(index, ACCESS_SHARE_I);
-        }
-        work
-    })
+        let cr = host_try(|eb| unsafe { sift_rs_col_close(src, eb) });
+        run.and(cr)
+    })();
+    unsafe {
+        sift_cpg_table_close(heap, ACCESS_SHARE_I);
+        sift_cpg_index_close(index, ACCESS_SHARE_I);
+    }
+    work
 }

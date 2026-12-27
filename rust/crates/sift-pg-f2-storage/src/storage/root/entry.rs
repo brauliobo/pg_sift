@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::Crc32cHasher;
@@ -411,20 +412,15 @@ pub unsafe fn sift_rs_f2_part_key_sig(
             let h1 = unsafe { ptr::read_unaligned(schema.add(2).cast::<u16>()) };
             let mut nids: c_int = 0;
             let mut ids_ptr: *const c_void = ptr::null();
-            let mut ieb = SiftErrBuf::zeroed();
             // SAFETY: parses schema column identities (attnum array stride 8).
-            let ist = unsafe {
+            unsafe {
                 crate::host::sift_rs_tbl_f2_schema_identities(
                     schema.cast(),
                     len,
                     &mut nids,
                     &mut ids_ptr,
-                    &mut ieb,
                 )
-            };
-            if ist != SiftStatus::Ok {
-                return Err(err_from_buf(ist, &ieb));
-            }
+            }?;
             let ids = ids_ptr.cast::<i16>();
             if ids.is_null() {
                 return Ok(0);
@@ -476,46 +472,39 @@ pub unsafe fn sift_rs_f2_part_key_sig(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_key_trusted_gen(p_0: *mut c_void, p_1: u32) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_rs_f2_key_trusted_gen(p_0, p_1, out, eb)
-        })
-    }
+    unsafe { pg_result_out(p_0, 0, |out| sift_rs_f2_key_trusted_gen(p_0, p_1, out)) }
 }
 
 pub unsafe fn sift_rs_f2_key_trusted_gen(
     rel: *mut c_void,
     sig: u32,
     gen_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if sig == 0 {
-            // SAFETY: `gen_out` is writable.
-            unsafe { *gen_out = 0 };
-            return Ok(());
-        }
-        let mut active_hash = 0u32;
-        let mut change_gen = 0u64;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads active key order hash and change gen from meta page.
-        let st =
+) -> Result<(), sift_host::SiftError> {
+    if sig == 0 {
+        // SAFETY: `gen_out` is writable.
+        unsafe { *gen_out = 0 };
+        return Ok(());
+    }
+    let mut active_hash = 0u32;
+    let mut change_gen = 0u64;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: reads active key order hash and change gen from meta page.
+    let st =
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             unsafe { sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        let out = if active_hash == 0 {
-            0
-        } else if active_hash == sig {
-            change_gen
-        } else {
-            u64::MAX
-        };
-        // SAFETY: `gen_out` is writable.
-        unsafe { *gen_out = out };
-        Ok(())
-    })
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    let out = if active_hash == 0 {
+        0
+    } else if active_hash == sig {
+        change_gen
+    } else {
+        u64::MAX
+    };
+    // SAFETY: `gen_out` is writable.
+    unsafe { *gen_out = out };
+    Ok(())
 }
 
 /* ---- 4. pending.c ---- */
@@ -620,26 +609,22 @@ pub unsafe fn sift_rs_f2_pending_dead(
     snap: *const c_void,
     n_out: *mut c_int,
     out_ptr: *mut *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut head = INVALID_BLOCK_NUMBER;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads `pd_head` for partition entry `entry`.
-            unsafe { sift_f2d_part_pd_head_try(rel, entry, &mut head, eb) }
-        })?;
-        // SAFETY: `entry` points to a valid `SiftPartitionEntry`.
-        let part_id = unsafe { (*entry.cast::<CSiftPartitionEntry>()).part_id };
-        let mut deb = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let dst = unsafe {
-            sift_rs_f2_pending_dead_head(rel, part_id, head, snap, n_out, out_ptr, &mut deb)
-        };
-        if dst != SiftStatus::Ok {
-            return Err(err_from_buf(dst, &deb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut head = INVALID_BLOCK_NUMBER;
+    crate::guard::host_try(|eb| {
+        // SAFETY: reads `pd_head` for partition entry `entry`.
+        unsafe { sift_f2d_part_pd_head_try(rel, entry, &mut head, eb) }
+    })?;
+    // SAFETY: `entry` points to a valid `SiftPartitionEntry`.
+    let part_id = unsafe { (*entry.cast::<CSiftPartitionEntry>()).part_id };
+    let mut deb = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let dst =
+        unsafe { sift_rs_f2_pending_dead_head(rel, part_id, head, snap, n_out, out_ptr, &mut deb) };
+    if dst != SiftStatus::Ok {
+        return Err(err_from_buf(dst, &deb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -677,8 +662,8 @@ pub unsafe extern "C" fn sift_f2_pending_index_head(
 ) -> *mut c_void {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_f2_pending_index_head(p_0, p_1, p_2, p_3, p_4, out, eb)
+        pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_f2_pending_index_head(p_0, p_1, p_2, p_3, p_4, out)
         })
     }
 }
@@ -690,25 +675,22 @@ pub unsafe fn sift_rs_f2_pending_index_head(
     snap: *const c_void,
     staged_px: *const c_void,
     out_px: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let dead = unsafe { collect_unsorted_pending_dead(rel, part_id, pd_head, snap)? };
-        let px = match dead {
-            Some(ref v) => {
-                // SAFETY: builds pending delete index chained onto `staged_px`.
-                unsafe { sift_f2d_pdel_idx_chain(v.as_ptr(), v.len() as c_int, staged_px) }
-            }
-            None => {
-                // SAFETY: builds pending delete index chained onto `staged_px`.
-                unsafe { sift_f2d_pdel_idx_chain(ptr::null(), 0, staged_px) }
-            }
-        };
-        // SAFETY: `out_px` is writable.
-        unsafe { *out_px = px };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let dead = unsafe { collect_unsorted_pending_dead(rel, part_id, pd_head, snap)? };
+    let px = match dead {
+        Some(ref v) => {
+            // SAFETY: builds pending delete index chained onto `staged_px`.
+            unsafe { sift_f2d_pdel_idx_chain(v.as_ptr(), v.len() as c_int, staged_px) }
+        }
+        None => {
+            // SAFETY: builds pending delete index chained onto `staged_px`.
+            unsafe { sift_f2d_pdel_idx_chain(ptr::null(), 0, staged_px) }
+        }
+    };
+    // SAFETY: `out_px` is writable.
+    unsafe { *out_px = px };
+    Ok(())
 }
 
 /* ---- 5. check_objects.c ---- */

@@ -107,18 +107,15 @@ pub(super) unsafe fn loc_slab_check_rs(
                 })?;
 
                 let (mut tmin, mut tmax) = (0u64, 0u64);
-                host_try(|eb| {
-                    crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_tid_bounds(
-                        rel,
-                        e.part_id,
-                        lh,
-                        spec,
-                        stamp_inout.cast(),
-                        &mut tmin,
-                        &mut tmax,
-                        eb,
-                    )
-                })?;
+                crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_tid_bounds(
+                    rel,
+                    e.part_id,
+                    lh,
+                    spec,
+                    stamp_inout.cast(),
+                    &mut tmin,
+                    &mut tmax,
+                )?;
                 *tid_min_inout = tmin;
                 *tid_max_inout = tmax;
                 *head_inout = lh;
@@ -207,11 +204,7 @@ pub(super) unsafe fn loc_cb_inner(
             let mut r: c_int = -1;
             loop {
                 let mut nxt: c_int = -1;
-                host_try(|eb| {
-                    crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(
-                        gb, a.tid, r, &mut nxt, eb,
-                    )
-                })?;
+                crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(gb, a.tid, r, &mut nxt)?;
                 if nxt < 0 {
                     break;
                 }
@@ -224,15 +217,12 @@ pub(super) unsafe fn loc_cb_inner(
                 })?;
                 let mut dead = false;
                 if !dg.is_null() {
-                    host_try(|eb| {
-                        crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
-                            dg,
-                            r as u16,
-                            a.xc.cast(),
-                            &mut dead,
-                            eb,
-                        )
-                    })?;
+                    crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
+                        dg,
+                        r as u16,
+                        a.xc.cast(),
+                        &mut dead,
+                    )?;
                 }
                 if !dead {
                     let ok = if a.accept.is_null() {
@@ -259,11 +249,7 @@ pub(super) unsafe fn loc_cb_inner(
                 }
             }
         } else {
-            host_try(|eb| {
-                crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(
-                    gb, a.tid, -1, &mut row, eb,
-                )
-            })?;
+            crate::f2::storage::l0::gbuf::gbuf::sift_r3_gbuf_row_next(gb, a.tid, -1, &mut row)?;
         }
         if row < 0 {
             return Ok(false);
@@ -385,7 +371,7 @@ pub(super) unsafe fn loc_point_rs(
                             if found {
                                 break;
                             }
-                            host_try(|eb| crate::c_host::sift_host_check_interrupts(eb))?;
+                            sift_pg_base::pg::check_interrupts()?;
                             let entry = (*v).partitions.add(pi);
                             let pl = &*(*v).partlists.add(pi);
                             let parts = pl.parts;

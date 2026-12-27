@@ -11,6 +11,8 @@ use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -23,7 +25,6 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::compact::core::{sift_compact_group_l0, sift_compact_pressure_target};
 use crate::f2::storage::compact::exec_core::{sift_compact_ranges_begin, sift_compact_ranges_end};
 use crate::f2::storage::compact::vac_req_seal::{
@@ -167,11 +168,7 @@ unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
     unsafe {
         run_pg_call(ptr::null_mut(), || {
             let _g = ResetAskedGuard;
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let st = sift_rs_vac_req_drain(mode, &mut eb);
-            if st != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-            }
+            sift_rs_vac_req_drain(mode)?;
             Ok(())
         });
     }
@@ -204,7 +201,7 @@ unsafe fn maint_request_opts(rel: *mut c_void, req: CVacuumMaintRequest) -> bool
             cx = sift_cache_create_context(c"sift cache maintenance requests".as_ptr()).cast();
             ASKED_CX.with(|c| c.set(cx));
         }
-        let inserted = pg_rs_call_out(rel, false, |ins, eb| {
+        let inserted = pg_result_out(rel, false, |ins| {
             sift_rs_vac_req_push(
                 req.db,
                 req.rel,
@@ -213,7 +210,6 @@ unsafe fn maint_request_opts(rel: *mut c_void, req: CVacuumMaintRequest) -> bool
                 (&raw const req).cast(),
                 size_of::<CVacuumMaintRequest>(),
                 ins,
-                eb,
             )
         });
         if inserted {
@@ -544,7 +540,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
             sift_f2v_my_db_rel(rel, &mut db, &mut relid);
             let now = sift_f2v_now_us();
             let built = sift_maint_last_run(relid, BUILD_REQUEST_KIND as u32);
-            let defer = pg_rs_call_out(rel, false, |d_out, eb| {
+            let defer = pg_result_out(rel, false, |d_out| {
                 sift_rs_vac_defer_l2_tiered(
                     (*e).total_bytes,
                     (*e).total_rows,
@@ -552,7 +548,6 @@ pub unsafe fn sift_f2_vac_plan_partition(
                     now,
                     built,
                     d_out,
-                    eb,
                 )
             });
             chain.defer_l2_tiered = defer;
@@ -590,7 +585,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
         let mut settled_crowded = false;
         let mut applied = false;
         let l0_max = sift_f2c_l0_max() as u32;
-        pg_rs_call(rel, |eb| {
+        pg_result(rel, || {
             sift_rs_vac_filter_settled_l0(
                 parts,
                 settled,
@@ -600,7 +595,6 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 &mut nfiltered,
                 &mut settled_crowded,
                 &mut applied,
-                eb,
             )
         });
         let groups = if applied {
@@ -654,7 +648,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
                     *settled.add(i) = part_settled(rel, parts.add(i), horizon);
                 }
             }
-            pg_rs_call(rel, |eb| {
+            pg_result(rel, || {
                 sift_rs_vac_drop_hopeless_light(
                     mode,
                     compact,
@@ -663,7 +657,6 @@ pub unsafe fn sift_f2_vac_plan_partition(
                     parts,
                     settled,
                     np,
-                    eb,
                 )
             });
         }

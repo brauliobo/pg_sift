@@ -66,11 +66,7 @@ pub(super) fn syntax_error(expected: &str) -> Result<(), SiftError> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_is_bypass_suffix(p: *const c_char) -> bool {
     let mut ok = false;
-    pg_call(|| {
-        crate::guard::host_try(|eb| unsafe {
-            crate::host::sift_rs_lookup_is_bypass_suffix(p, &mut ok, eb)
-        })
-    });
+    pg_call(|| unsafe { crate::host::sift_rs_lookup_is_bypass_suffix(p, &mut ok) });
     ok
 }
 
@@ -82,7 +78,7 @@ pub(crate) fn list_lookup_parse_rs(
     let mut where_tail: *mut c_char = ptr::null_mut();
     let mut expected: *const c_char = ptr::null();
     let mut rc = 0i32;
-    crate::guard::host_try(|eb| unsafe {
+    unsafe {
         crate::host::sift_rs_lookup_decl_parse(
             p,
             unnest,
@@ -90,9 +86,8 @@ pub(crate) fn list_lookup_parse_rs(
             &mut where_tail,
             &mut expected,
             &mut rc,
-            eb,
         )
-    })?;
+    }?;
     if rc == 1 {
         ereport_err(
             PDL_ERR_INVALID_PARAM,

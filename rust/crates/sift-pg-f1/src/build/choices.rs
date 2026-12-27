@@ -24,25 +24,20 @@ pub unsafe extern "C" fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
 }
 
 /// # Safety
-/// `heap`, `index`, `eb` must be valid per the C-ABI contract.
+/// `heap`, `index` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_col_choices_say(
     heap: *mut c_void,
     index: *mut c_void,
     kinds: c_int,
     build: bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        crate::build::choices_driver::choices_say_impl(heap, index, kinds, build)
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::build::choices_driver::choices_say_impl(heap, index, kinds, build)
 }
 
 /// # Safety
-/// `fcinfo`, `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_index_choices(fcinfo: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        crate::build::choices_driver::index_choices_impl(fcinfo)
-    })
+/// `fcinfo` must be valid per the C-ABI contract.
+pub unsafe fn sift_rs_col_index_choices(fcinfo: *mut c_void) -> Result<(), sift_host::SiftError> {
+    crate::build::choices_driver::index_choices_impl(fcinfo)
 }
 
 /// # Safety
@@ -52,7 +47,7 @@ pub unsafe fn sift_rs_help(fcinfo: *mut c_void, eb: *mut SiftErrBuf) -> SiftStat
 }
 
 /// # Safety
-/// `what`, `eb` must be valid per the C-ABI contract.
+/// `what` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_scope_refuse(
     what: *const c_char,
     limit: f64,
@@ -61,20 +56,17 @@ pub unsafe fn sift_rs_scope_refuse(
     estimated: bool,
     before: f64,
     added: f64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let ws = unsafe { core::ffi::CStr::from_ptr(what) }
-            .to_str()
-            .unwrap_or("");
-        Err(crate::build::spill_orch::scope_refuse_err(
-            ws, limit, entries, rows, estimated, before, added,
-        ))
-    })
+) -> Result<(), sift_host::SiftError> {
+    let ws = unsafe { core::ffi::CStr::from_ptr(what) }
+        .to_str()
+        .unwrap_or("");
+    Err(crate::build::spill_orch::scope_refuse_err(
+        ws, limit, entries, rows, estimated, before, added,
+    ))
 }
 
 /// # Safety
-/// `index`, `r`, `eb` must be valid per the C-ABI contract.
+/// `index`, `r` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_scope_report(
     index: *mut c_void,
     r: *const c_void,
@@ -83,10 +75,7 @@ pub unsafe fn sift_rs_scope_report(
     entries: u64,
     before: u64,
     added: u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: checks multiplicity limit and emits scope build NOTICE.
-        unsafe { sift_r3_ch_scope_report(index, r, s, rows, entries, before, added) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks multiplicity limit and emits scope build NOTICE.
+    unsafe { sift_r3_ch_scope_report(index, r, s, rows, entries, before, added) }
 }

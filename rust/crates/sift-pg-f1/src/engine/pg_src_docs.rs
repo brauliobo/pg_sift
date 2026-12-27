@@ -5,16 +5,15 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{SIFT_AGG_MAX_COLS, SiftAggBatchC};
 
-use crate::common::check_host_st;
 use crate::core::store_card::SiftSrcLeafC;
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::engine::{SVEC_F64, SVEC_I64, SVEC_STRVIEW};
@@ -115,11 +114,9 @@ unsafe fn src_fetch_row_impl(s: &mut SiftF1SrcC, tag: u64) -> Result<bool, SiftE
 pub unsafe extern "C" fn sift_f1_src_fetch_row(s: *mut SiftF1SrcC, tag: u64) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = src_fetch_row_impl(&mut *s, tag)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = src_fetch_row_impl(&mut *s, tag)?;
+            Ok(())
         });
     }
     out
@@ -285,41 +282,39 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let s = &mut *s_p;
-                let l = &*l_p;
-                let nw = nwords(s.unit.nrow);
-                let mut given = vec![0u64; nw + 8];
-                ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw);
-                let mut rft = SiftF1APgReq::sub(1)
-                    .i(1, 1)
-                    .i(2, 16)
-                    .p(0, s.rd.cast_mut())
-                    .p(1, s.src)
-                    .p(2, ptr::addr_of_mut!(s.unit).cast())
-                    .i(3, l.id)
-                    .u(0, types)
-                    .p(3, bits.cast());
-                f1a2_try(2, &mut rft)?;
-                if rft.b[1] {
-                    out = rft.b[0];
-                    return Ok(());
-                }
-                ptr::copy_nonoverlapping(given.as_ptr(), bits, nw);
-                let mut tags = vec![0u8; (s.unit.nrow.max(1)) as usize + 64];
-                heap_types(s, l, bits, tags.as_mut_ptr())?;
-                out = sift_rs_eng_filter_json_types(
-                    bits,
-                    nw as u32,
-                    tags.as_ptr(),
-                    s.unit.nrow as u32,
-                    SIFT_SRC_JT_MASKS.as_ptr(),
-                    SIFT_SRC_JT_MASKS.len() as u32,
-                    types,
-                );
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let s = &mut *s_p;
+            let l = &*l_p;
+            let nw = nwords(s.unit.nrow);
+            let mut given = vec![0u64; nw + 8];
+            ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw);
+            let mut rft = SiftF1APgReq::sub(1)
+                .i(1, 1)
+                .i(2, 16)
+                .p(0, s.rd.cast_mut())
+                .p(1, s.src)
+                .p(2, ptr::addr_of_mut!(s.unit).cast())
+                .i(3, l.id)
+                .u(0, types)
+                .p(3, bits.cast());
+            f1a2_try(2, &mut rft)?;
+            if rft.b[1] {
+                out = rft.b[0];
+                return Ok(());
+            }
+            ptr::copy_nonoverlapping(given.as_ptr(), bits, nw);
+            let mut tags = vec![0u8; (s.unit.nrow.max(1)) as usize + 64];
+            heap_types(s, l, bits, tags.as_mut_ptr())?;
+            out = sift_rs_eng_filter_json_types(
+                bits,
+                nw as u32,
+                tags.as_ptr(),
+                s.unit.nrow as u32,
+                SIFT_SRC_JT_MASKS.as_ptr(),
+                SIFT_SRC_JT_MASKS.len() as u32,
+                types,
+            );
+            Ok(())
         });
     }
     out
@@ -328,47 +323,45 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let s = &mut *s_p;
-                let nw = nwords(s.unit.nrow);
-                let old = mcxt_switch(s.unit_cx);
-                let jtag_res = palloc_cur(s.unit.nrow.max(1) as usize, true);
-                mcxt_switch(old);
-                let jtag = jtag_res?;
-                s.jtag[i as usize] = jtag;
-                let jl = &*s.jleaf[i as usize];
-                let mut bits = vec![0u64; nw + 8];
-                for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
-                    ptr::copy_nonoverlapping(s.bits, bits.as_mut_ptr(), nw);
-                    let mut rft = SiftF1APgReq::sub(1)
-                        .i(1, 1)
-                        .i(2, 16)
-                        .p(0, s.rd.cast_mut())
-                        .p(1, s.src)
-                        .p(2, ptr::addr_of_mut!(s.unit).cast())
-                        .i(3, jl.id)
-                        .u(0, mask)
-                        .p(3, bits.as_mut_ptr().cast());
-                    f1a2_try(2, &mut rft)?;
-                    if !rft.b[0] && rft.b[1] {
-                        continue;
-                    }
-                    if !rft.b[1] {
-                        let sbits = s.bits;
-                        heap_types(s, jl, sbits, jtag)?;
-                        return Ok(());
-                    }
-                    sift_rs_eng_scatter_json_tag(
-                        bits.as_ptr(),
-                        nw as u32,
-                        jtag,
-                        s.unit.nrow as u32,
-                        t as u8,
-                    );
+        pg_result(ptr::null_mut(), || {
+            let s = &mut *s_p;
+            let nw = nwords(s.unit.nrow);
+            let old = mcxt_switch(s.unit_cx);
+            let jtag_res = palloc_cur(s.unit.nrow.max(1) as usize, true);
+            mcxt_switch(old);
+            let jtag = jtag_res?;
+            s.jtag[i as usize] = jtag;
+            let jl = &*s.jleaf[i as usize];
+            let mut bits = vec![0u64; nw + 8];
+            for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
+                ptr::copy_nonoverlapping(s.bits, bits.as_mut_ptr(), nw);
+                let mut rft = SiftF1APgReq::sub(1)
+                    .i(1, 1)
+                    .i(2, 16)
+                    .p(0, s.rd.cast_mut())
+                    .p(1, s.src)
+                    .p(2, ptr::addr_of_mut!(s.unit).cast())
+                    .i(3, jl.id)
+                    .u(0, mask)
+                    .p(3, bits.as_mut_ptr().cast());
+                f1a2_try(2, &mut rft)?;
+                if !rft.b[0] && rft.b[1] {
+                    continue;
                 }
-                Ok(())
-            })
+                if !rft.b[1] {
+                    let sbits = s.bits;
+                    heap_types(s, jl, sbits, jtag)?;
+                    return Ok(());
+                }
+                sift_rs_eng_scatter_json_tag(
+                    bits.as_ptr(),
+                    nw as u32,
+                    jtag,
+                    s.unit.nrow as u32,
+                    t as u8,
+                );
+            }
+            Ok(())
         });
     }
 }
@@ -588,44 +581,38 @@ pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u64) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let s = &mut *base.cast::<SiftF1SrcC>();
-                let c = col as usize;
-                if !s.col_mem[c].is_null() {
-                    let mut doc = 0usize;
-                    let mut isnull = false;
-                    if src_fetch_doc_impl(s, tag, i32::from(s.mem_att[c]), &mut doc, &mut isnull)?
-                        && !isnull
-                    {
-                        let mut eb2 = SiftErrBuf::zeroed();
-                        check_host_st(
-                            sift_rs_f1_member_raise(s.col_mem[c], doc, s.batch_cx, &mut eb2),
-                            &eb2,
-                        )?;
-                    }
-                } else if s.jkind[c] == SIFT_F1_JSON_VALUE {
-                    let m = exception_member(s, c, tag)?;
-                    if !m.is_null() {
-                        let mlen = varlena_size(m);
-                        let mut rr = SiftF1APgReq::sub(1)
-                            .i(1, 1)
-                            .i(2, 21)
-                            .u(0, exception_type(s, c))
-                            .u(1, mlen)
-                            .p(1, m.cast_mut())
-                            .p(2, s.batch_cx.cast())
-                            .b(0, true)
-                            .b(1, s.r#in.col[c].jsonb_cast);
-                        f1a2_try(2, &mut rr)?;
-                    }
+        pg_result(ptr::null_mut(), || {
+            let s = &mut *base.cast::<SiftF1SrcC>();
+            let c = col as usize;
+            if !s.col_mem[c].is_null() {
+                let mut doc = 0usize;
+                let mut isnull = false;
+                if src_fetch_doc_impl(s, tag, i32::from(s.mem_att[c]), &mut doc, &mut isnull)?
+                    && !isnull
+                {
+                    sift_rs_f1_member_raise(s.col_mem[c], doc, s.batch_cx)?;
                 }
-                Err(SiftError::Invariant {
-                    msg: format!(
-                        "row {tag} of relation {} has a value whose cast raises",
-                        s.r#in.indexoid
-                    ),
-                })
+            } else if s.jkind[c] == SIFT_F1_JSON_VALUE {
+                let m = exception_member(s, c, tag)?;
+                if !m.is_null() {
+                    let mlen = varlena_size(m);
+                    let mut rr = SiftF1APgReq::sub(1)
+                        .i(1, 1)
+                        .i(2, 21)
+                        .u(0, exception_type(s, c))
+                        .u(1, mlen)
+                        .p(1, m.cast_mut())
+                        .p(2, s.batch_cx.cast())
+                        .b(0, true)
+                        .b(1, s.r#in.col[c].jsonb_cast);
+                    f1a2_try(2, &mut rr)?;
+                }
+            }
+            Err(SiftError::Invariant {
+                msg: format!(
+                    "row {tag} of relation {} has a value whose cast raises",
+                    s.r#in.indexoid
+                ),
             })
         });
     }
@@ -634,9 +621,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const SiftAggBatchC) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { fill_docs_impl(&mut *s, &*b) })
-        });
+        pg_result(ptr::null_mut(), || fill_docs_impl(&mut *s, &*b));
     }
 }
 
@@ -717,7 +702,6 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
 
     let nc = s.r#in.ncols as usize;
     let bn = b.n as usize;
-    let mut eb2 = SiftErrBuf::zeroed();
     for i in 0..nc {
         if s.col_mem[i].is_null() {
             continue;
@@ -742,7 +726,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
             }
             let mut ok_doc = false;
             if !isnull {
-                let st = unsafe {
+                unsafe {
                     sift_rs_f1_member_doc(
                         s.col_mem[i],
                         doc,
@@ -752,10 +736,8 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                         s.raises[i],
                         &mut s.has_raises,
                         &mut ok_doc,
-                        &mut eb2,
                     )
-                };
-                check_host_st(st, &eb2)?;
+                }?;
             }
             unsafe {
                 if ok_doc {

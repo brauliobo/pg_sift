@@ -216,25 +216,15 @@ fn lock_spec_touched_spill_and_mxid() {
     // Touched-row table + subtransaction promotion
     sift_touched_reset();
     let mut added = false;
-    let mut eb = SiftErrBuf::zeroed();
+    let key2 = RowLockKey::new(loc, (3u64 << 16) | 8);
     // SAFETY: pointers are valid.
     unsafe {
-        assert_eq!(
-            sift_rs_touched_add_by(&key, 1, 100, 1, false, None, &mut added, &mut eb),
-            SiftStatus::Ok
-        );
-        assert!(added);
-        assert_eq!(
-            sift_rs_touched_add_by(&key, 1, 100, 1, false, None, &mut added, &mut eb),
-            SiftStatus::Ok
-        );
-        assert!(!added);
-        let key2 = RowLockKey::new(loc, (3u64 << 16) | 8);
-        assert_eq!(
-            sift_rs_touched_add_by(&key2, 0, 100, 2, false, None, &mut added, &mut eb),
-            SiftStatus::Ok
-        );
-        assert!(added);
+        for (row, part, sub, expected) in
+            [(&key, 1, 1, true), (&key, 1, 1, false), (&key2, 0, 2, true)]
+        {
+            assert!(sift_rs_touched_add_by(row, part, 100, sub, false, None, &mut added).is_ok());
+            assert_eq!(added, expected);
+        }
         assert_eq!(sift_touched_count(), 2);
         assert_eq!(sift_touched_staged_count(), 1);
         assert_eq!(sift_touched_sub_first(2), 1);

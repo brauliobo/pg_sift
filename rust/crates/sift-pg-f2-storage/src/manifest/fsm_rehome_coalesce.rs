@@ -87,61 +87,56 @@ pub(crate) unsafe extern "C" fn sift_fsm_meta_move_active(rel: *mut c_void) -> b
     ptr::eq(MOVING_META.load(Ordering::Relaxed), rel)
 }
 
-/// FFI entrypoint for `sift_fsm_move_meta_below`.
-///
 /// # Safety
-/// `rel` and `out_ok` must be valid; `err` valid or null.
+/// `rel` and `out_ok` must be valid.
 pub unsafe fn sift_rs_fsm_move_meta_below(
     rel: *mut c_void,
     cut: u32,
     pages: u32,
     out_ok: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let exclusive = unsafe { sift_fsm_meta_move_active(rel) };
-        let hrel = rel.cast::<HostRel>();
-        let mut lack = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, &mut lack, eb) }
-        })?;
-        if lack == 0 {
-            *out_ok = true;
-            return Ok(());
-        }
-        if lack > SIFT_FSM_META_SLAB {
-            *out_ok = false;
-            return Ok(());
-        }
-        let want = next_power_of_two_u32(lack.max(SIFT_FSM_SLAB_FIRST)).min(SIFT_FSM_META_SLAB);
-        let mut ext = [CSiftExtent::default(); 16];
-        let mut n = alloc_below_inner(rel, u64::from(want), cut, true, ext.as_mut_ptr(), 1)?;
-        if n == 0 {
-            let max_pieces = lack.min(ext.len() as u32) as c_int;
-            n = alloc_below_inner(
-                rel,
-                u64::from(lack),
-                cut,
-                true,
-                ext.as_mut_ptr(),
-                max_pieces,
-            )?;
-        }
-        if n == 0 {
-            *out_ok = false;
-            return Ok(());
-        }
-        unsafe { adopt_below(rel, ext.as_ptr(), n)? };
-        let mut rem = 0u32;
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, &mut rem, eb) }
-        })?;
-        *out_ok = rem == 0;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let exclusive = unsafe { sift_fsm_meta_move_active(rel) };
+    let hrel = rel.cast::<HostRel>();
+    let mut lack = 0u32;
+    crate::guard::host_try(|eb| {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, &mut lack, eb) }
+    })?;
+    if lack == 0 {
+        *out_ok = true;
+        return Ok(());
+    }
+    if lack > SIFT_FSM_META_SLAB {
+        *out_ok = false;
+        return Ok(());
+    }
+    let want = next_power_of_two_u32(lack.max(SIFT_FSM_SLAB_FIRST)).min(SIFT_FSM_META_SLAB);
+    let mut ext = [CSiftExtent::default(); 16];
+    let mut n = alloc_below_inner(rel, u64::from(want), cut, true, ext.as_mut_ptr(), 1)?;
+    if n == 0 {
+        let max_pieces = lack.min(ext.len() as u32) as c_int;
+        n = alloc_below_inner(
+            rel,
+            u64::from(lack),
+            cut,
+            true,
+            ext.as_mut_ptr(),
+            max_pieces,
+        )?;
+    }
+    if n == 0 {
+        *out_ok = false;
+        return Ok(());
+    }
+    unsafe { adopt_below(rel, ext.as_ptr(), n)? };
+    let mut rem = 0u32;
+    crate::guard::host_try(|eb| {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { sift_rs_fsm_meta_move_short_below(hrel, cut, pages, exclusive, &mut rem, eb) }
+    })?;
+    *out_ok = rem == 0;
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_fsm_slab_room_below`.
@@ -193,23 +188,18 @@ pub unsafe fn sift_rs_fsm_slab_room_below(
     })
 }
 
-/// FFI entrypoint for `sift_fsm_rehome_list_page`.
-///
 /// # Safety
-/// `ctx` and `out_blk` must be valid; `err` valid or null.
+/// `ctx` and `out_blk` must be valid.
 pub unsafe fn sift_rs_fsm_rehome_list_page(
     ctx: *mut c_void,
     cls: c_int,
     prev: u32,
     blk: u32,
     out_blk: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let res = unsafe { rehome_list_page(&mut *ctx.cast::<CFsmCtx>(), cls, prev, blk)? };
-        *out_blk = res;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let res = unsafe { rehome_list_page(&mut *ctx.cast::<CFsmCtx>(), cls, prev, blk)? };
+    *out_blk = res;
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_fsm_rehome_lists`.

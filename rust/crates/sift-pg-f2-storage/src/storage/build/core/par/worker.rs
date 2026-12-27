@@ -22,19 +22,15 @@ pub(super) unsafe fn check_unique(
         let b = CBuildPtr(leader.cast());
         sort.is_worker = false;
         sort.n_participants = nparticipants;
-        let mut eb = SiftErrBuf::zeroed();
         let mut u = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            sift_r3_bld_unique_begin_try(
-                b.heap(),
-                b.index(),
-                1,
-                (sort as *mut CSortCoordinateData).cast(),
-                &mut u,
-                eb,
-            )
-        })?;
-        check_host(sift_r3_bld_unique_end_try(u, false, &mut eb), &eb)
+        sift_r3_bld_unique_begin_try(
+            b.heap(),
+            b.index(),
+            1,
+            (sort as *mut CSortCoordinateData).cast(),
+            &mut u,
+        )?;
+        sift_r3_bld_unique_end_try(u, false)
     }
 }
 
@@ -321,15 +317,12 @@ unsafe fn stage_check_unique_step(
     unsafe {
         let b = CBuildPtr(bs.cast());
         let mut uchecked = false;
-        crate::guard::host_try(|eb| {
-            sift_r3_bld_stage_check_unique_try(
-                *b.stage(),
-                bs,
-                (&mut sh.unique_next as *mut AtomicU32).cast(),
-                &mut uchecked,
-                eb,
-            )
-        })?;
+        sift_r3_bld_stage_check_unique_try(
+            *b.stage(),
+            bs,
+            (&mut sh.unique_next as *mut AtomicU32).cast(),
+            &mut uchecked,
+        )?;
         Ok(uchecked)
     }
 }

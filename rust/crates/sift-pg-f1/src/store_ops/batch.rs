@@ -836,8 +836,6 @@ pub unsafe extern "C" fn sift_rs_f1_next(
     })
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
@@ -849,37 +847,29 @@ pub(crate) unsafe fn sift_rs_f1_src_fetch(
     values: *mut usize,
     isnull: *mut bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: fetches row and extracts requested attributes via `SIFT_HOST_TRY`.
-        // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        host_try(|eb| unsafe { src_fetch_row_try(base, tag, attnos, n, values, isnull, out, eb) })
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: fetches row and extracts requested attributes via `SIFT_HOST_TRY`.
+    // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+    host_try(|eb| unsafe { src_fetch_row_try(base, tag, attnos, n, values, isnull, out, eb) })
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub(crate) unsafe fn sift_rs_f1_granules(
     base: *mut c_void,
     out: *mut SiftAggGranCountsC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let sp = base as *const SiftF1SrcC;
-        // SAFETY: reads counters from `SiftF1Src` and adds to `out`.
-        let (rd, src) = unsafe {
-            let o = &mut *out;
-            o.read += (*sp).units_read;
-            o.pruned_search += (*sp).units_search;
-            o.bridge_rows += (*sp).rows_bridge;
-            o.rows += (*sp).rows_read;
-            o.reread += (*sp).rows_reread;
-            ((*sp).rd, (*sp).src)
-        };
-        // SAFETY: calls `rd->pruned` via `SIFT_HOST_TRY`.
-        unsafe { rd_pruned_try(rd, src, out) }
-    })
+) -> Result<(), SiftError> {
+    let sp = base as *const SiftF1SrcC;
+    // SAFETY: reads counters from `SiftF1Src` and adds to `out`.
+    let (rd, src) = unsafe {
+        let o = &mut *out;
+        o.read += (*sp).units_read;
+        o.pruned_search += (*sp).units_search;
+        o.bridge_rows += (*sp).rows_bridge;
+        o.rows += (*sp).rows_read;
+        o.reread += (*sp).rows_reread;
+        ((*sp).rd, (*sp).src)
+    };
+    // SAFETY: calls `rd->pruned` via `SIFT_HOST_TRY`.
+    unsafe { rd_pruned_try(rd, src, out) }
 }

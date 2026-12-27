@@ -37,7 +37,6 @@ use crate::f2::manifest::pg_io::{
     rel_nblocks, sift_f2_pg_horizon_try, sift_f2_pg_phase_visit, sift_f2_pg_standby_blocks_tail,
     sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
 };
-use crate::ffi_guard;
 
 use super::{INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, internal_err};
 

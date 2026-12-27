@@ -3,6 +3,8 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -74,8 +76,8 @@ pub unsafe fn sift_l0_gc_submit(
 ) -> u32 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), 0, |out, eb| {
-            sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out, eb)
+        pg_result_out(core::ptr::null_mut(), 0, |out| {
+            sift_rs_l0_gc_submit(p_0, p_1, p_2, p_3, out)
         })
     }
 }
@@ -86,13 +88,10 @@ pub unsafe fn sift_rs_l0_gc_submit(
     apply: *const c_void,
     ctx: *mut c_void,
     res_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: submits batch via combiner under SIFT_HOST_TRY.
-        unsafe { sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, res_out) }?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: submits batch via combiner under SIFT_HOST_TRY.
+    unsafe { sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, res_out) }?;
+    Ok(())
 }
 
 /// # Safety
@@ -144,8 +143,8 @@ pub unsafe fn sift_l0_gc_unlock_shards(_gc: *mut c_void, held: *const u32, nheld
 pub unsafe fn sift_l0_dir_release(p_0: *const c_void, p_1: u32, p_2: bool) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_rs_l0_dir_release(p_0, p_1, p_2, eb)
+        pg_result(core::ptr::null_mut(), || {
+            sift_rs_l0_dir_release(p_0, p_1, p_2)
         })
     };
 }
@@ -154,17 +153,14 @@ pub unsafe fn sift_rs_l0_dir_release(
     io: *const c_void,
     anchor: u32,
     follow_draining: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: scans and releases pages in batches under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_l0_dir_release_try(io, anchor, follow_draining, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: scans and releases pages in batches under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_l0_dir_release_try(io, anchor, follow_draining, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -173,40 +169,34 @@ pub unsafe fn sift_rs_l0_dir_release(
 /// Caller upholds C-ABI invariants for `sift_l0_flush_retire`.
 pub unsafe fn sift_l0_flush_retire(p_0: *mut c_void) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(core::ptr::null_mut(), |eb| {
-            sift_rs_l0_flush_retire(p_0, eb)
-        })
-    };
+    unsafe { pg_result(core::ptr::null_mut(), || sift_rs_l0_flush_retire(p_0)) };
 }
 
-pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `f` points to a valid `SiftL0Flush`.
-        let fl = unsafe { &*f.cast::<CSiftL0Flush>() };
-        let io = fl.io;
-        let old_dir = fl.old_dir;
-        let active_dir = fl.active_dir;
-        let repl = fl.replacement;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: releases `old_dir` and its draining chain.
-        let st = unsafe { sift_f2d_l0_dir_release_try(io, old_dir, true, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        let mut eb2 = SiftErrBuf::zeroed();
-        let st2 = if repl == INVALID_BLOCK_NUMBER {
-            // SAFETY: releases entire `active_dir`.
-            unsafe { sift_f2d_l0_dir_release_try(io, active_dir, false, &mut eb2) }
-        } else {
-            // SAFETY: releases only `active_dir` block itself.
-            unsafe { sift_f2d_l0_io_release_one_try(io, active_dir, &mut eb2) }
-        };
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb2));
-        }
-        Ok(())
-    })
+pub unsafe fn sift_rs_l0_flush_retire(f: *mut c_void) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `f` points to a valid `SiftL0Flush`.
+    let fl = unsafe { &*f.cast::<CSiftL0Flush>() };
+    let io = fl.io;
+    let old_dir = fl.old_dir;
+    let active_dir = fl.active_dir;
+    let repl = fl.replacement;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: releases `old_dir` and its draining chain.
+    let st = unsafe { sift_f2d_l0_dir_release_try(io, old_dir, true, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    let mut eb2 = SiftErrBuf::zeroed();
+    let st2 = if repl == INVALID_BLOCK_NUMBER {
+        // SAFETY: releases entire `active_dir`.
+        unsafe { sift_f2d_l0_dir_release_try(io, active_dir, false, &mut eb2) }
+    } else {
+        // SAFETY: releases only `active_dir` block itself.
+        unsafe { sift_f2d_l0_io_release_one_try(io, active_dir, &mut eb2) }
+    };
+    if st2 != SiftStatus::Ok {
+        return Err(err_from_buf(st2, &eb2));
+    }
+    Ok(())
 }
 
 /// # Safety

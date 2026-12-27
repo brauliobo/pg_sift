@@ -356,15 +356,12 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     let probe_l0 = use_probe && probe_all;
                     let n = if cb.is_null() && !probe_l0 {
                         let mut nr = 0u64;
-                        host_try(|eb| {
-                            crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
-                                rel,
-                                (*e).part_id,
-                                l0_head,
-                                &mut nr,
-                                eb,
-                            )
-                        })?;
+                        crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
+                            rel,
+                            (*e).part_id,
+                            l0_head,
+                            &mut nr,
+                        )?;
                         nr
                     } else {
                         let mut is_href = false;

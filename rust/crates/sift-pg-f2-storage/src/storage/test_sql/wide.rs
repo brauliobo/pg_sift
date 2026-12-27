@@ -158,10 +158,8 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
 
         let inner = (|| -> Result<(), SiftError> {
             let mut dp = ptr::null();
-            let mut deb = SiftErrBuf::zeroed();
             // SAFETY: `sift_rs_f2_pin_dyn` returns `SiftStatus`.
-            let dst = unsafe { sift_rs_f2_pin_dyn(rel.raw(), pin, &mut dp, &mut deb) };
-            check_st(dst, &deb)?;
+            unsafe { sift_rs_f2_pin_dyn(rel.raw(), pin, &mut dp) }?;
             if !dp.is_null() {
                 // SAFETY: `dp` is a valid `SiftDynPart`; `sift_rs_dyn_*` are pure Rust.
                 let dp = unsafe { crate::f2::storage::root::api::handle_rs(dp) };
@@ -519,12 +517,8 @@ pub fn sql_blocked_sec_info(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                 nblocks = bh.nblocks as i32;
                 blk_sz = bh.block_size as i32;
             } else if (se.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                let mut eb = SiftErrBuf::zeroed();
                 // SAFETY: `sift_rs_part_decoded_size` returns `SiftStatus`.
-                let st = unsafe {
-                    sift_rs_part_decoded_size(rel.raw(), p.cast(), se, &mut raw_len, &mut eb)
-                };
-                check_st(st, &eb)?;
+                unsafe { sift_rs_part_decoded_size(rel.raw(), p.cast(), se, &mut raw_len) }?;
             }
             let v = [
                 d_i64(pd.part_gen as i64),

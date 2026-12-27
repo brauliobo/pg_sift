@@ -446,18 +446,13 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_load(
 /// Rust backend for `sift_cunit_page_offsets_all`.
 ///
 /// # Safety
-/// `v` must be valid with `kbody` present; `err` null or writable.
-pub unsafe fn sift_rs_cunit_page_offsets_all(
-    v: *const SiftCUnitViewC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if v.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `v`.
-        unsafe { page_offsets_all_inner(v.cast_mut()) }
-    })
+/// `v` must be valid with `kbody` present.
+pub unsafe fn sift_rs_cunit_page_offsets_all(v: *const SiftCUnitViewC) -> Result<(), SiftError> {
+    if v.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees valid `v`.
+    unsafe { page_offsets_all_inner(v.cast_mut()) }
 }
 
 /// Rust backend for `sift_cunit_page_offsets`.
@@ -468,34 +463,31 @@ pub unsafe fn sift_rs_cunit_page_offsets(
     v: *const SiftCUnitViewC,
     p: u32,
     offs: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if v.is_null() || offs.is_null() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees valid `v`.
-        let vr = unsafe { &*v };
-        if vr.keyed {
-            // SAFETY: caller guarantees `kbody` is present.
-            let ko = unsafe { keyed_page_offsets_inner(v.cast_mut(), p)? };
-            // SAFETY: `offs` has room for `ko.len()` entries.
-            unsafe { sift_pg_base::guard::write_slice(offs, ko.as_ref()) };
+) -> Result<(), SiftError> {
+    if v.is_null() || offs.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees valid `v`.
+    let vr = unsafe { &*v };
+    if vr.keyed {
+        // SAFETY: caller guarantees `kbody` is present.
+        let ko = unsafe { keyed_page_offsets_inner(v.cast_mut(), p)? };
+        // SAFETY: `offs` has room for `ko.len()` entries.
+        unsafe { sift_pg_base::guard::write_slice(offs, ko.as_ref()) };
+    } else {
+        let sl = page_sparse_len_inner(vr, p);
+        let bm = if sl > 0 {
+            let soff = page_sparse_off(vr, p) as usize;
+            // SAFETY: `vr.sparse` covers all sparse bitmaps in the unit.
+            Some(unsafe { slice::from_raw_parts(vr.sparse.add(soff), sl as usize) })
         } else {
-            let sl = page_sparse_len_inner(vr, p);
-            let bm = if sl > 0 {
-                let soff = page_sparse_off(vr, p) as usize;
-                // SAFETY: `vr.sparse` covers all sparse bitmaps in the unit.
-                Some(unsafe { slice::from_raw_parts(vr.sparse.add(soff), sl as usize) })
-            } else {
-                None
-            };
-            // SAFETY: `offs` has room for `MaxHeapTuplesPerPage` entries.
-            let dst = unsafe { slice::from_raw_parts_mut(offs, MAX_HEAP_TUPLES_PER_PAGE as usize) };
-            page_offsets_plain(vr, p, bm, dst);
-        }
-        Ok(())
-    })
+            None
+        };
+        // SAFETY: `offs` has room for `MaxHeapTuplesPerPage` entries.
+        let dst = unsafe { slice::from_raw_parts_mut(offs, MAX_HEAP_TUPLES_PER_PAGE as usize) };
+        page_offsets_plain(vr, p, bm, dst);
+    }
+    Ok(())
 }
 
 /// Rust backend for `sift_cunit_keyed_walk_begin` (caller loads `kbody` before calling).

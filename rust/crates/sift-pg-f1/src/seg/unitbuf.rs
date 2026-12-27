@@ -4,7 +4,7 @@ use core::ffi::c_void;
 use core::ptr;
 use std::sync::Mutex;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 
 use crate::seg::{SIFT_COL_PAD, SegPrivC, SiftColSegmentC};
 use crate::table::host_helpers::host_free;
@@ -195,18 +195,13 @@ pub(crate) unsafe fn cseg_unit_room_impl(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_unit_room`.
-///
 /// # Safety
-/// `seg`, `pv`, and `err` must be valid pointers.
+/// `seg`, `pv` must be valid pointers.
 pub(crate) unsafe fn sift_rs_cseg_unit_room(
     seg: *mut SiftColSegmentC,
     pv: *mut SegPrivC,
     len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `pv` are valid.
-        unsafe { cseg_unit_room_impl(seg, pv, len) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `pv` are valid.
+    unsafe { cseg_unit_room_impl(seg, pv, len) }
 }

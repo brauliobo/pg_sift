@@ -6,6 +6,7 @@
 //! `sift_rs_collect_ref_prefetch_fks`).
 
 use crate::host::{sift_derived_str_hash, sift_host_lookup_seg_corrupt};
+use sift_pg_base::pg::frame::pg_result;
 
 #[cfg(feature = "testing")]
 #[inline]
@@ -66,7 +67,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
 use sift_f2_part::lookup_cache::{GranuleRefDeduper, lookup_bloom_union};
@@ -77,7 +77,6 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::l0::rdep::{SiftRdepBuilder, sift_rdep_builder_init};
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::host::sift_derived_list_granule_dependent;
 use crate::host::sift_lookup_granule_current_rdep;
@@ -92,7 +91,7 @@ use crate::f2::storage::abi::{
     mcxt_delete_raw as MemoryContextDelete, mcxt_register_cb as MemoryContextRegisterResetCallback,
     mcxt_reset_raw as MemoryContextReset,
 };
-use crate::f2::storage::common::{pg_rs_call, sift_f2c_current_mem_ctx};
+use crate::f2::storage::common::sift_f2c_current_mem_ctx;
 use crate::f2::storage::lookup::codecs::{
     SiftLookupRawCubeBuild, lookup_dicts_used_bytes, sift_lookup_raw_begin,
     sift_lookup_raw_copy_granule, sift_lookup_raw_skip_granule,
@@ -203,20 +202,17 @@ unsafe extern "C" {
 /// Computes the 64-bit bloom union over `keys[0..n)` (`fill_dirty_view` in `f2_lookup_pg.c`).
 ///
 /// # Safety
-/// `keys` holds `n` readable `i64`s when non-null; `union_out` and `err` are writable.
+/// `keys` holds `n` readable `i64`s when non-null; `union_out` is writable.
 pub unsafe fn sift_rs_lookup_bloom_union(
     keys: *const i64,
     n: u32,
     union_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `keys` holds `n` readable `i64`s.
-        let ks = unsafe { opt_slice(keys, n as usize) };
-        // SAFETY: `union_out` is writable.
-        unsafe { union_out.write(lookup_bloom_union(ks)) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `keys` holds `n` readable `i64`s.
+    let ks = unsafe { opt_slice(keys, n as usize) };
+    // SAFETY: `union_out` is writable.
+    unsafe { union_out.write(lookup_bloom_union(ks)) };
+    Ok(())
 }
 
 #[inline]
@@ -604,7 +600,7 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
         let pa = (*b).pa;
         let rel = (*src).source;
         let pp = (*src).preagg.cast::<CPreaggPart>();
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_preagg_v2_copy_granule(
                 pa,
                 rel,
@@ -616,7 +612,6 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
                 Some(copy_key),
                 (&raw mut copy).cast(),
                 &mut ok,
-                eb,
             )
         });
         ok
@@ -813,9 +808,7 @@ pub unsafe fn sift_derived_list_skip_granule(b: *mut SiftDerivedListBuild, g: u3
     unsafe {
         if !(*b).pa.is_null() {
             let pa = (*b).pa;
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_rs_preagg_v2_skip_granule(pa, g, eb)
-            });
+            pg_result(ptr::null_mut(), || sift_rs_preagg_v2_skip_granule(pa, g));
         }
         if !(*b).raw_cube.is_null() {
             sift_lookup_raw_skip_granule((*b).raw_cube, g);

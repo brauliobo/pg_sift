@@ -264,9 +264,8 @@ struct ScopeOutRs {
 }
 
 fn sout_finish(o: &mut ScopeOutRs) -> Result<(), SiftError> {
-    let mut e = host_out(SiftSegEntry::default(), |output, err| unsafe {
-        sift_rs_colw_finish(o.w, output, err)
-    })?;
+    let mut e = SiftSegEntry::default();
+    unsafe { sift_rs_colw_finish(o.w, &mut e) }?;
     e.flags |= SIFT_SEG_SCOPE | if o.roots { SIFT_SEG_ROOTS } else { 0 };
     e.pad = o.scope as u32;
     o.out.push(e);
@@ -299,10 +298,8 @@ fn sout_next_rs(
             o.fill,
         )?;
         unsafe { sift_colw_set_index_rows(nw, o.index_rows) };
-        host_try(|eb| unsafe { sift_rs_colw_set_preagg(nw, &o.pagg, eb) })?;
-        host_try(|eb| unsafe {
-            sift_rs_colw_set_keyed(nw, o.info.aim_rows, o.cut.as_ptr(), o.ncut, eb)
-        })?;
+        unsafe { sift_rs_colw_set_preagg(nw, &o.pagg) }?;
+        unsafe { sift_rs_colw_set_keyed(nw, o.info.aim_rows, o.cut.as_ptr(), o.ncut) }?;
         o.w = nw;
     } else if unsafe {
         sift_rs_maint_out_full(w.cast(), o.budget, 0, o.rows_done, o.live_rows, open)
@@ -373,16 +370,15 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
                 .i(0, s as i64);
             cpg_call(sift_cpg_mrg_exec_op, 2, &mut cc)?;
             let ncut = cc.i[1] as c_int;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_colsort_begin(
                     info.schema,
                     cut.as_ptr(),
                     ncut,
                     skb / (ns as c_int),
                     &mut sorters[s],
-                    eb,
                 )
-            })?;
+            }?;
             fk_l[s] = unsafe { sift_scope_fill_fk_leaf(sf.cast(), s as c_int) };
         }
         let run_pass = |is_sample: bool,
@@ -421,7 +417,7 @@ pub(crate) fn scope_refill_rs(index: *mut c_void, report: bool) -> Result<bool, 
             if sampled > 0 {
                 for s in 0..ns {
                     let est = ((entries[s] as f64) * (rows as f64) / (sampled as f64)) as u64;
-                    host_try(|eb| unsafe { sift_rs_colsort_sample_end(sorters[s], est, eb) })?;
+                    unsafe { sift_rs_colsort_sample_end(sorters[s], est) }?;
                 }
             }
         }

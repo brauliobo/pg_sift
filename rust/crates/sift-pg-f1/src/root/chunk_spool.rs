@@ -27,7 +27,6 @@ use crate::core::batch_unit::{sift_cbatch_reserve, sift_rs_cunit_decode};
 use crate::core::enc::{sift_cbatch_str_inline, sift_rs_cunit_encode};
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SiftCUnitViewC, SiftColBatchC};
-use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, sift_cdict_create, sift_rs_cdict_intern};
@@ -661,7 +660,7 @@ impl ColSpoolHost for PlanHostDirect {
 /// Builds a `SiftChunkPlanRs` completely in Rust (`sift_chunkplan_make`).
 ///
 /// # Safety
-/// `sc`, `rref`, `out`, and `err` must be valid pointers.
+/// `sc`, `rref`, `out` must be valid pointers.
 pub unsafe fn sift_rs_chunkplan_make(
     sc: *const SiftColSchema,
     rref: *const SiftColRowRefC,
@@ -669,142 +668,133 @@ pub unsafe fn sift_rs_chunkplan_make(
     nspools: c_int,
     #[allow(unused_mut)] mut share: usize,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads `sc->ncols` and current context.
-        let (ncols, caller) = unsafe { ((*sc).ncols as usize, sift_cpg_mcxt_current()) };
-        let tcx = unsafe { create_context(caller, c"sift_col spool plan", false) }?;
-        // SAFETY: creates probe batch to identify string columns.
-        let shape = unsafe { sift_cbatch_create(tcx, sc) };
-        let mut str_cols = vec![false; ncols];
-        for (c, slot) in str_cols.iter_mut().enumerate() {
-            // SAFETY: `(*shape).dict` has `ncols` entries.
-            *slot = !unsafe { *(*shape).dict.add(c) }.is_null();
-        }
-        let mut scratch = StringInfoDataC {
-            data: ptr::null_mut(),
-            len: 0,
-            maxlen: 0,
-            cursor: 0,
-        };
-        // SAFETY: initializes `scratch` in `caller` context.
-        host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut scratch).cast(), eb) })?;
-        #[cfg(feature = "testing")]
-        let (tlayer, tunb, tchunk) = {
-            // SAFETY: reads PG testing GUCs.
-            unsafe {
-                if sift_test_col_spool_share_kb > 0 {
-                    share = (sift_test_col_spool_share_kb as usize) * 1024;
-                }
-                (
-                    sift_test_col_spool_layer,
-                    sift_test_col_spool_unbounded != 0,
-                    sift_test_col_spool_chunk_rows,
-                )
+) -> Result<(), SiftError> {
+    // SAFETY: reads `sc->ncols` and current context.
+    let (ncols, caller) = unsafe { ((*sc).ncols as usize, sift_cpg_mcxt_current()) };
+    let tcx = unsafe { create_context(caller, c"sift_col spool plan", false) }?;
+    // SAFETY: creates probe batch to identify string columns.
+    let shape = unsafe { sift_cbatch_create(tcx, sc) };
+    let mut str_cols = vec![false; ncols];
+    for (c, slot) in str_cols.iter_mut().enumerate() {
+        // SAFETY: `(*shape).dict` has `ncols` entries.
+        *slot = !unsafe { *(*shape).dict.add(c) }.is_null();
+    }
+    let mut scratch = StringInfoDataC {
+        data: ptr::null_mut(),
+        len: 0,
+        maxlen: 0,
+        cursor: 0,
+    };
+    // SAFETY: initializes `scratch` in `caller` context.
+    host_try(|eb| unsafe { sift_cpg_strinfo_init((&raw mut scratch).cast(), eb) })?;
+    #[cfg(feature = "testing")]
+    let (tlayer, tunb, tchunk) = {
+        // SAFETY: reads PG testing GUCs.
+        unsafe {
+            if sift_test_col_spool_share_kb > 0 {
+                share = (sift_test_col_spool_share_kb as usize) * 1024;
             }
-        };
-        #[cfg(not(feature = "testing"))]
-        let (tlayer, tunb, tchunk) = (0, false, 0);
-        // SAFETY: `SiftCcPolicy` is plain POD C struct where all-zero is valid default.
-        let zero_pol = unsafe { MaybeUninit::<SiftCcPolicy>::zeroed().assume_init() };
-        let plan_box = Box::into_raw(Box::new(SiftChunkPlanRs {
-            sc,
-            pol: vec![zero_pol; ncols],
-            str_cols: str_cols.clone(),
+            (
+                sift_test_col_spool_layer,
+                sift_test_col_spool_unbounded != 0,
+                sift_test_col_spool_chunk_rows,
+            )
+        }
+    };
+    #[cfg(not(feature = "testing"))]
+    let (tlayer, tunb, tchunk) = (0, false, 0);
+    // SAFETY: `SiftCcPolicy` is plain POD C struct where all-zero is valid default.
+    let zero_pol = unsafe { MaybeUninit::<SiftCcPolicy>::zeroed().assume_init() };
+    let plan_box = Box::into_raw(Box::new(SiftChunkPlanRs {
+        sc,
+        pol: vec![zero_pol; ncols],
+        str_cols: str_cols.clone(),
+        chunk_rows: 0,
+        mem_cap: 0,
+        dict_cap: 0,
+        scratch,
+        state: ChunkPlanState {
+            ncols: 0,
+            str_cols: Vec::new(),
+            nstr: 0,
             chunk_rows: 0,
             mem_cap: 0,
             dict_cap: 0,
-            scratch,
-            state: ChunkPlanState {
-                ncols: 0,
-                str_cols: Vec::new(),
-                nstr: 0,
-                chunk_rows: 0,
-                mem_cap: 0,
-                dict_cap: 0,
-                row_bytes: 0.0,
-                layer: 0,
-            },
-            drop_slot: ptr::null_mut(),
-        }));
-        // SAFETY: switches into `tcx` for pricing probes.
-        let _ = unsafe { sift_cpg_mcxt_switch(tcx) };
-        let mut host = PlanHostDirect {
-            plan: plan_box,
-            rref,
-        };
-        let built = ChunkPlanState::build(
-            &mut host,
-            str_cols,
-            n,
-            nspools,
-            share,
-            CHUNK_ROWS_MAX,
-            tlayer,
-            tunb,
-            tchunk,
-        );
-        // SAFETY: restores `caller` context and deletes `tcx`.
-        let _ = unsafe { sift_cpg_mcxt_switch(caller) };
-        let del_res = unsafe { host_mcxt_delete(tcx) };
-        let built = match built {
-            Ok(v) => v,
-            Err(e) => {
-                // SAFETY: `plan_box` is not registered yet.
+            row_bytes: 0.0,
+            layer: 0,
+        },
+        drop_slot: ptr::null_mut(),
+    }));
+    // SAFETY: switches into `tcx` for pricing probes.
+    let _ = unsafe { sift_cpg_mcxt_switch(tcx) };
+    let mut host = PlanHostDirect {
+        plan: plan_box,
+        rref,
+    };
+    let built = ChunkPlanState::build(
+        &mut host,
+        str_cols,
+        n,
+        nspools,
+        share,
+        CHUNK_ROWS_MAX,
+        tlayer,
+        tunb,
+        tchunk,
+    );
+    // SAFETY: restores `caller` context and deletes `tcx`.
+    let _ = unsafe { sift_cpg_mcxt_switch(caller) };
+    let del_res = unsafe { host_mcxt_delete(tcx) };
+    let built = match built {
+        Ok(v) => v,
+        Err(e) => {
+            // SAFETY: `plan_box` is not registered yet.
+            drop(unsafe { Box::from_raw(plan_box) });
+            return Err(e);
+        }
+    };
+    del_res?;
+    match built {
+        Some(st) => {
+            // SAFETY: updates `plan_box` fields and registers PG cleanup.
+            unsafe {
+                (*plan_box).chunk_rows = st.chunk_rows;
+                (*plan_box).mem_cap = st.mem_cap;
+                (*plan_box).dict_cap = st.dict_cap;
+                (*plan_box).state = st;
+                #[cfg(feature = "testing")]
+                {
+                    sift_test_col_spool_used_rows = (*plan_box).chunk_rows as c_int;
+                }
+            }
+            let mut slot = ptr::null_mut();
+            let reg = host_try(|eb| unsafe {
+                sift_cpg_mcxt_register_drop(caller, plan_box.cast(), drop_plan_cb, &mut slot, eb)
+            });
+            if let Err(e) = reg {
+                // SAFETY: callback registration failed.
                 drop(unsafe { Box::from_raw(plan_box) });
                 return Err(e);
             }
-        };
-        del_res?;
-        match built {
-            Some(st) => {
-                // SAFETY: updates `plan_box` fields and registers PG cleanup.
-                unsafe {
-                    (*plan_box).chunk_rows = st.chunk_rows;
-                    (*plan_box).mem_cap = st.mem_cap;
-                    (*plan_box).dict_cap = st.dict_cap;
-                    (*plan_box).state = st;
-                    #[cfg(feature = "testing")]
-                    {
-                        sift_test_col_spool_used_rows = (*plan_box).chunk_rows as c_int;
-                    }
-                }
-                let mut slot = ptr::null_mut();
-                let reg = host_try(|eb| unsafe {
-                    sift_cpg_mcxt_register_drop(
-                        caller,
-                        plan_box.cast(),
-                        drop_plan_cb,
-                        &mut slot,
-                        eb,
-                    )
-                });
-                if let Err(e) = reg {
-                    // SAFETY: callback registration failed.
-                    drop(unsafe { Box::from_raw(plan_box) });
-                    return Err(e);
-                }
-                // SAFETY: stores callback slot and output pointer.
-                unsafe {
-                    (*plan_box).drop_slot = slot;
-                    *out = plan_box.cast();
-                }
-            }
-            None => {
-                #[cfg(feature = "testing")]
-                {
-                    // SAFETY: updates testing GUC.
-                    unsafe { sift_test_col_spool_used_rows = 0 };
-                }
-                // SAFETY: plan declined; free `plan_box`.
-                drop(unsafe { Box::from_raw(plan_box) });
-                // SAFETY: writes null output.
-                unsafe { *out = ptr::null_mut() };
+            // SAFETY: stores callback slot and output pointer.
+            unsafe {
+                (*plan_box).drop_slot = slot;
+                *out = plan_box.cast();
             }
         }
-        Ok(())
-    })
+        None => {
+            #[cfg(feature = "testing")]
+            {
+                // SAFETY: updates testing GUC.
+                unsafe { sift_test_col_spool_used_rows = 0 };
+            }
+            // SAFETY: plan declined; free `plan_box`.
+            drop(unsafe { Box::from_raw(plan_box) });
+            // SAFETY: writes null output.
+            unsafe { *out = ptr::null_mut() };
+        }
+    }
+    Ok(())
 }
 
 /// # Safety

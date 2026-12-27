@@ -4,12 +4,12 @@
 
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
 
 use crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE;
-use crate::crt::pg_rs_call;
 use crate::crt::test_harnesses::{
     sift_rs_ring_test_clear, sift_rs_ring_test_count, sift_rs_ring_test_get,
     sift_rs_ring_test_note, sift_rs_ring_test_walk,
@@ -151,7 +151,7 @@ pub extern "C" fn sift_crash_point(cp: i32) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ring_test_note(site: *const c_char, at: u32) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_ring_test_note(site, at, eb)) };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_ring_test_note(site, at)) };
 }
 
 fn filter_block_has(f: *const c_void, key: u64) -> bool {

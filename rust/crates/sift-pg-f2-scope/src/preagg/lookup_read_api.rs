@@ -2,6 +2,7 @@
 //! backed by `#![forbid(unsafe_code)]` `sift-f2-part::{lookup_cache, lookup_decl, lookup_dict}`.
 
 use crate::f2::preagg::pdl_pg::lookup_core::sift_host_lookup_seg_corrupt;
+use sift_pg_base::pg::frame::pg_result;
 
 #[inline]
 unsafe fn sift_f2c_current_mem_ctx() -> *mut sift_abi::HostMemCtx {
@@ -525,8 +526,8 @@ pub unsafe fn sift_derived_list_open_plan(
         let (hdr, len) = read_dl_hdr_checked(rel, part, sec, true);
         let mut rc: c_int = 0;
         let ncols = (*part).hdr.ncols as c_int;
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc)
         });
         if rc == 1 || rc == 2 {
             let msg = if rc == 1 {

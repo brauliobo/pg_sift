@@ -4,12 +4,13 @@ use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COLK_SCALAR, SIFT_SEG_IMMUTABLE};
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::bm25::SiftSegEntry;
 use crate::common::invalid_err;
 use crate::core::{SIFT_COLZ_OVERFLOW, SiftCZoneC};
@@ -145,11 +146,9 @@ pub unsafe fn sift_col_zone_point(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                ok = col_zone_point_impl(segs_ptr, nseg, c, units, point_out)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            ok = col_zone_point_impl(segs_ptr, nseg, c, units, point_out)?;
+            Ok(())
         });
     }
     ok
@@ -226,27 +225,25 @@ unsafe fn col_f1_clustering_impl(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut c_void) -> u64 {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut r_arg = SiftF1APgReq::sub(0).p(0, fcinfo).b(0, true).b(2, true);
-                call3(11, &mut r_arg)?;
-                let idxoid = r_arg.u32s[0];
-                let width_pct = r_arg.f64s[0];
-                let mut r_op = SiftF1APgReq::sub(0).u(0, idxoid);
-                call3(8, &mut r_op)?;
-                let index = r_op.p[0];
-                let res = (|| -> Result<(), SiftError> {
-                    if !(0.0..=1.0).contains(&(width_pct / 100.0)) {
-                        return Err(invalid_err("width_pct must be between 0 and 100"));
-                    }
-                    let mut r_srf = SiftF1APgReq::sub(0).p(0, fcinfo).b(5, true);
-                    call3(11, &mut r_srf)?;
-                    col_f1_clustering_impl(index, r_srf.p[1], cur_mcxt(), width_pct)
-                })();
-                let mut r_cl = SiftF1APgReq::sub(6).p(0, index).i(2, ACCESS_SHARE_LOCK);
-                call3_infallible(8, &mut r_cl);
-                res
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut r_arg = SiftF1APgReq::sub(0).p(0, fcinfo).b(0, true).b(2, true);
+            call3(11, &mut r_arg)?;
+            let idxoid = r_arg.u32s[0];
+            let width_pct = r_arg.f64s[0];
+            let mut r_op = SiftF1APgReq::sub(0).u(0, idxoid);
+            call3(8, &mut r_op)?;
+            let index = r_op.p[0];
+            let res = (|| -> Result<(), SiftError> {
+                if !(0.0..=1.0).contains(&(width_pct / 100.0)) {
+                    return Err(invalid_err("width_pct must be between 0 and 100"));
+                }
+                let mut r_srf = SiftF1APgReq::sub(0).p(0, fcinfo).b(5, true);
+                call3(11, &mut r_srf)?;
+                col_f1_clustering_impl(index, r_srf.p[1], cur_mcxt(), width_pct)
+            })();
+            let mut r_cl = SiftF1APgReq::sub(6).p(0, index).i(2, ACCESS_SHARE_LOCK);
+            call3_infallible(8, &mut r_cl);
+            res
         });
     }
     0
@@ -369,11 +366,9 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut c_void) -> Result<*mut c_
 pub unsafe fn sift_col_key_cut_note(index: *mut c_void) -> *mut c_char {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = col_key_cut_note_impl(index)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = col_key_cut_note_impl(index)?;
+            Ok(())
         });
     }
     out

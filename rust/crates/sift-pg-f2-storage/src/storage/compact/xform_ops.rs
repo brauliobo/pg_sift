@@ -30,7 +30,6 @@ use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
 use crate::f2::storage::compact::xform_root_cache::{
     CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 pub use sift_abi::ffi::CSiftCompactLineageHdr;
@@ -474,82 +473,79 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
     previous: *const c_void,
     out_view: *mut CSiftCompactLineageView,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out_view.is_null() || ok_out.is_null() {
-            return Err(invalid_err("null resolve_preagg arg"));
-        }
-        // SAFETY: `ok_out` is non-null.
-        unsafe { *ok_out = false };
-        let mut host = PgResolveHost {
-            rel: base_rel,
-            part,
-            prev: previous,
-        };
-        let Some(res) = resolve_preagg_chain(
-            &mut host,
-            part_gen,
-            header_blk,
-            ngranules,
-            nrows,
-            !part.is_null(),
-            !previous.is_null(),
-        )?
-        else {
-            return Ok(());
-        };
+) -> Result<(), SiftError> {
+    if out_view.is_null() || ok_out.is_null() {
+        return Err(invalid_err("null resolve_preagg arg"));
+    }
+    // SAFETY: `ok_out` is non-null.
+    unsafe { *ok_out = false };
+    let mut host = PgResolveHost {
+        rel: base_rel,
+        part,
+        prev: previous,
+    };
+    let Some(res) = resolve_preagg_chain(
+        &mut host,
+        part_gen,
+        header_blk,
+        ngranules,
+        nrows,
+        !part.is_null(),
+        !previous.is_null(),
+    )?
+    else {
+        return Ok(());
+    };
 
-        let mut folded_gs: *mut c_void = ptr::null_mut();
-        if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
-            // SAFETY: zero-initialized C view struct populated with slices into `res.initial_event`.
-            let mut ev_c: CSiftTransformEventView = unsafe { core::mem::zeroed() };
-            ev_c.hdr.version = res.initial_event.version;
-            ev_c.hdr.flags = res.initial_event.flags;
-            ev_c.hdr.nsrc = res.initial_event.srcs.len() as u32;
-            ev_c.hdr.nstates = res.initial_event.states.len() as u32;
-            ev_c.hdr.ncol_digests = res.initial_event.col_digests.len() as u32;
-            ev_c.states = res.initial_event.states.as_ptr().cast();
-            ev_c.col_digests = res.initial_event.col_digests.as_ptr().cast();
-            ev_c.ncol_digests = res.initial_event.col_digests.len() as u32;
-            let c_srcs: Vec<CSiftCompactLineageSrc> =
-                res.initial_srcs.iter().map(rust_src_to_c).collect();
-            // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_build_folded_gs`.
-            unsafe {
-                crate::f2::storage::compact::digest::sift_rs_xform_build_folded_gs(
-                    (&raw const ev_c).cast(),
-                    c_srcs.len() as u32,
-                    c_srcs.as_ptr().cast(),
-                    &mut folded_gs,
-                )
-            }?;
-        }
-
-        // SAFETY: copies packed wire buffer into PG MemoryContext.
-        let raw = unsafe { pg_dup_slice(&res.backing)? };
-        let h = res.hdr;
-        let srcs_off = CLNG_HDR_BYTES;
-        let grans_off = srcs_off + (h.nsources as usize) * CLNG_SRC_BYTES;
-        let dicts_off = grans_off + (h.ngranules as usize) * CLNG_GRAN_BYTES;
-        let codes_off = dicts_off + (h.ndicts as usize) * CLNG_DICT_BYTES;
-        // SAFETY: offsets come from `ResolvedChainState::pack_wire`.
+    let mut folded_gs: *mut c_void = ptr::null_mut();
+    if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
+        // SAFETY: zero-initialized C view struct populated with slices into `res.initial_event`.
+        let mut ev_c: CSiftTransformEventView = unsafe { core::mem::zeroed() };
+        ev_c.hdr.version = res.initial_event.version;
+        ev_c.hdr.flags = res.initial_event.flags;
+        ev_c.hdr.nsrc = res.initial_event.srcs.len() as u32;
+        ev_c.hdr.nstates = res.initial_event.states.len() as u32;
+        ev_c.hdr.ncol_digests = res.initial_event.col_digests.len() as u32;
+        ev_c.states = res.initial_event.states.as_ptr().cast();
+        ev_c.col_digests = res.initial_event.col_digests.as_ptr().cast();
+        ev_c.ncol_digests = res.initial_event.col_digests.len() as u32;
+        let c_srcs: Vec<CSiftCompactLineageSrc> =
+            res.initial_srcs.iter().map(rust_src_to_c).collect();
+        // SAFETY: direct Rust-to-Rust call to `sift_rs_xform_build_folded_gs`.
         unsafe {
-            *out_view = CSiftCompactLineageView {
-                hdr: to_c_clng_hdr(h),
-                sources: opt_off_ptr(raw, srcs_off, h.nsources),
-                grans: opt_off_ptr(raw, grans_off, h.ngranules),
-                dicts: opt_off_ptr(raw, dicts_off, h.ndicts),
-                codes: opt_off_ptr(raw, codes_off, h.ncodes),
-                gran_att_bloom: opt_off_ptr(raw, res.bloom_off, u32::from(res.bloom_off > 0)),
-                event_folded_gs: folded_gs,
-                backing: raw.cast(),
-                legacy_join: false,
-                _pad: [0; 7],
-            };
-            *ok_out = true;
-        }
-        Ok(())
-    })
+            crate::f2::storage::compact::digest::sift_rs_xform_build_folded_gs(
+                (&raw const ev_c).cast(),
+                c_srcs.len() as u32,
+                c_srcs.as_ptr().cast(),
+                &mut folded_gs,
+            )
+        }?;
+    }
+
+    // SAFETY: copies packed wire buffer into PG MemoryContext.
+    let raw = unsafe { pg_dup_slice(&res.backing)? };
+    let h = res.hdr;
+    let srcs_off = CLNG_HDR_BYTES;
+    let grans_off = srcs_off + (h.nsources as usize) * CLNG_SRC_BYTES;
+    let dicts_off = grans_off + (h.ngranules as usize) * CLNG_GRAN_BYTES;
+    let codes_off = dicts_off + (h.ndicts as usize) * CLNG_DICT_BYTES;
+    // SAFETY: offsets come from `ResolvedChainState::pack_wire`.
+    unsafe {
+        *out_view = CSiftCompactLineageView {
+            hdr: to_c_clng_hdr(h),
+            sources: opt_off_ptr(raw, srcs_off, h.nsources),
+            grans: opt_off_ptr(raw, grans_off, h.ngranules),
+            dicts: opt_off_ptr(raw, dicts_off, h.ndicts),
+            codes: opt_off_ptr(raw, codes_off, h.ncodes),
+            gran_att_bloom: opt_off_ptr(raw, res.bloom_off, u32::from(res.bloom_off > 0)),
+            event_folded_gs: folded_gs,
+            backing: raw.cast(),
+            legacy_join: false,
+            _pad: [0; 7],
+        };
+        *ok_out = true;
+    }
+    Ok(())
 }
 
 /// Collects ancestor source generations via BFS (`sift_transform_source_gens`).
@@ -562,34 +558,31 @@ pub unsafe fn sift_rs_xform_source_gens(
     part_gen: u64,
     gens_set: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if ok_out.is_null() {
-            return Err(invalid_err("null source_gens ok_out"));
+) -> Result<(), SiftError> {
+    if ok_out.is_null() {
+        return Err(invalid_err("null source_gens ok_out"));
+    }
+    // SAFETY: `ok_out` is non-null.
+    unsafe { *ok_out = false };
+    let mut host = PgResolveHost {
+        rel: base_rel,
+        part,
+        prev: ptr::null(),
+    };
+    let Some(gens) = collect_source_gens_bfs(&mut host, part_gen)? else {
+        return Ok(());
+    };
+    for g in gens {
+        let mut eb = SiftErrBuf::default();
+        // SAFETY: adds `g` to caller's `SiftU64Set`.
+        let st = unsafe { sift_f2_pg_u64set_add_try(gens_set, g, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-        // SAFETY: `ok_out` is non-null.
-        unsafe { *ok_out = false };
-        let mut host = PgResolveHost {
-            rel: base_rel,
-            part,
-            prev: ptr::null(),
-        };
-        let Some(gens) = collect_source_gens_bfs(&mut host, part_gen)? else {
-            return Ok(());
-        };
-        for g in gens {
-            let mut eb = SiftErrBuf::default();
-            // SAFETY: adds `g` to caller's `SiftU64Set`.
-            let st = unsafe { sift_f2_pg_u64set_add_try(gens_set, g, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-        }
-        // SAFETY: `ok_out` is non-null.
-        unsafe { *ok_out = true };
-        Ok(())
-    })
+    }
+    // SAFETY: `ok_out` is non-null.
+    unsafe { *ok_out = true };
+    Ok(())
 }
 
 /// Converts the transform log into a `SiftLineageLog` (`sift_transform_to_scope_log`).
@@ -600,101 +593,97 @@ pub unsafe fn sift_rs_xform_to_scope_log(
     rel: *mut c_void,
     log_out: *mut CSiftLineageLog,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validate output pointers via `as_mut()`.
-        let (Some(lo), Some(ok)) = (unsafe { log_out.as_mut() }, unsafe { ok_out.as_mut() }) else {
-            return Err(invalid_err("null to_scope_log arg"));
-        };
-        // SAFETY: zero-initializes caller's `SiftLineageLog`.
-        *lo = unsafe { core::mem::zeroed() };
-        *ok = false;
-        let mut host = PgResolveHost {
-            rel,
-            part: ptr::null(),
-            prev: ptr::null(),
-        };
-        let Some(built) = build_scope_log_wire(&mut host)? else {
-            return Ok(());
-        };
-        let ndir = built.events.len() as u32;
-        // SAFETY: copies packed raw buffer into PG MemoryContext.
-        let raw_ptr = unsafe { pg_dup_slice(&built.raw)? };
-        let evs_ptr = if ndir > 0 {
-            let bytes = (ndir as usize) * core::mem::size_of::<CSiftLineageEvent>();
-            // SAFETY: allocates `ndir` `SiftLineageEvent` structs in PG MemoryContext.
-            let p = unsafe { pg_alloc(ptr::null_mut(), bytes, false) }.cast::<CSiftLineageEvent>();
-            if p.is_null() {
-                return Err(oom_err());
-            }
-            for (i, m) in built.events.iter().enumerate() {
-                // SAFETY: `raw_ptr` has length `built.raw.len()`, offsets were built inside it.
-                let ev = unsafe {
-                    CSiftLineageEvent {
-                        hdr: CSiftLineageEventHdr {
-                            seq: m.seq,
-                            base_manifest_version: m.base_manifest_version,
-                            part_id: m.part_id,
-                            flags: m.flags,
-                            nold: m.nold,
-                            nnew: m.nnew,
-                            nmap: m.nmap,
-                            nfolded_del: 0,
-                            nfolded_upd: 0,
-                            pad: 0,
-                        },
-                        old_parts: opt_off_ptr::<super::xform_draft::CSiftLineagePartRef>(
-                            raw_ptr,
-                            m.old_off,
-                            u32::from(m.nold),
-                        )
-                        .cast_mut(),
-                        old_fold: opt_off_ptr::<u64>(raw_ptr, m.fold_off, u32::from(m.nold))
-                            .cast_mut(),
-                        folded_att_bloom: m.folded_att_bloom,
-                        has_folded_bloom: m.has_folded_bloom,
-                        _pad: [0; 7],
-                        new_parts: opt_off_ptr::<super::xform_draft::CSiftLineagePartRef>(
-                            raw_ptr,
-                            m.new_off,
-                            u32::from(m.nnew),
-                        )
-                        .cast_mut(),
-                        gran_map: opt_off_ptr::<super::xform_draft::CSiftLineageGranMap>(
-                            raw_ptr,
-                            m.map_off,
-                            u32::from(m.nmap),
-                        )
-                        .cast_mut(),
-                        folded: ptr::null_mut(),
-                    }
-                };
-                // SAFETY: `i < ndir`.
-                unsafe { *p.add(i) = ev };
-            }
-            p
-        } else {
-            ptr::null_mut()
-        };
-        // SAFETY: `log_out` and `ok_out` are non-null.
-        unsafe {
-            *log_out = CSiftLineageLog {
-                hdr: CSiftLineageLogHdr {
-                    magic: SIFT_LINEAGE_MAGIC,
-                    version: SIFT_LINEAGE_VERSION,
-                    nevents: ndir.min(u32::from(u16::MAX)) as u16,
-                    next_seq: built.next_seq,
-                },
-                nevents: ndir,
-                pad: 0,
-                events: evs_ptr.cast(),
-                raw: raw_ptr,
-            };
-            *ok_out = true;
+) -> Result<(), SiftError> {
+    // SAFETY: validate output pointers via `as_mut()`.
+    let (Some(lo), Some(ok)) = (unsafe { log_out.as_mut() }, unsafe { ok_out.as_mut() }) else {
+        return Err(invalid_err("null to_scope_log arg"));
+    };
+    // SAFETY: zero-initializes caller's `SiftLineageLog`.
+    *lo = unsafe { core::mem::zeroed() };
+    *ok = false;
+    let mut host = PgResolveHost {
+        rel,
+        part: ptr::null(),
+        prev: ptr::null(),
+    };
+    let Some(built) = build_scope_log_wire(&mut host)? else {
+        return Ok(());
+    };
+    let ndir = built.events.len() as u32;
+    // SAFETY: copies packed raw buffer into PG MemoryContext.
+    let raw_ptr = unsafe { pg_dup_slice(&built.raw)? };
+    let evs_ptr = if ndir > 0 {
+        let bytes = (ndir as usize) * core::mem::size_of::<CSiftLineageEvent>();
+        // SAFETY: allocates `ndir` `SiftLineageEvent` structs in PG MemoryContext.
+        let p = unsafe { pg_alloc(ptr::null_mut(), bytes, false) }.cast::<CSiftLineageEvent>();
+        if p.is_null() {
+            return Err(oom_err());
         }
-        Ok(())
-    })
+        for (i, m) in built.events.iter().enumerate() {
+            // SAFETY: `raw_ptr` has length `built.raw.len()`, offsets were built inside it.
+            let ev = unsafe {
+                CSiftLineageEvent {
+                    hdr: CSiftLineageEventHdr {
+                        seq: m.seq,
+                        base_manifest_version: m.base_manifest_version,
+                        part_id: m.part_id,
+                        flags: m.flags,
+                        nold: m.nold,
+                        nnew: m.nnew,
+                        nmap: m.nmap,
+                        nfolded_del: 0,
+                        nfolded_upd: 0,
+                        pad: 0,
+                    },
+                    old_parts: opt_off_ptr::<super::xform_draft::CSiftLineagePartRef>(
+                        raw_ptr,
+                        m.old_off,
+                        u32::from(m.nold),
+                    )
+                    .cast_mut(),
+                    old_fold: opt_off_ptr::<u64>(raw_ptr, m.fold_off, u32::from(m.nold)).cast_mut(),
+                    folded_att_bloom: m.folded_att_bloom,
+                    has_folded_bloom: m.has_folded_bloom,
+                    _pad: [0; 7],
+                    new_parts: opt_off_ptr::<super::xform_draft::CSiftLineagePartRef>(
+                        raw_ptr,
+                        m.new_off,
+                        u32::from(m.nnew),
+                    )
+                    .cast_mut(),
+                    gran_map: opt_off_ptr::<super::xform_draft::CSiftLineageGranMap>(
+                        raw_ptr,
+                        m.map_off,
+                        u32::from(m.nmap),
+                    )
+                    .cast_mut(),
+                    folded: ptr::null_mut(),
+                }
+            };
+            // SAFETY: `i < ndir`.
+            unsafe { *p.add(i) = ev };
+        }
+        p
+    } else {
+        ptr::null_mut()
+    };
+    // SAFETY: `log_out` and `ok_out` are non-null.
+    unsafe {
+        *log_out = CSiftLineageLog {
+            hdr: CSiftLineageLogHdr {
+                magic: SIFT_LINEAGE_MAGIC,
+                version: SIFT_LINEAGE_VERSION,
+                nevents: ndir.min(u32::from(u16::MAX)) as u16,
+                next_seq: built.next_seq,
+            },
+            nevents: ndir,
+            pad: 0,
+            events: evs_ptr.cast(),
+            raw: raw_ptr,
+        };
+        *ok_out = true;
+    }
+    Ok(())
 }
 
 /// Checks if any retired generation has folded deletes/deltas (`sift_transform_has_folded`).
@@ -709,30 +698,27 @@ pub unsafe fn sift_rs_xform_has_folded(
     deltas_only: bool,
     rows_inout: *mut u64,
     folded_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if folded_out.is_null() {
-            return Err(invalid_err("null folded_out"));
+) -> Result<(), SiftError> {
+    if folded_out.is_null() {
+        return Err(invalid_err("null folded_out"));
+    }
+    // SAFETY: `retired` holds `nretired` entries.
+    let ret_slice = unsafe { opt_slice(retired, nretired as usize) };
+    let mut host = PgResolveHost {
+        rel,
+        part: ptr::null(),
+        prev: ptr::null(),
+    };
+    let (folded, add_rows) =
+        check_has_folded_events(&mut host, ret_slice, deltas_only, !rows_inout.is_null())?;
+    // SAFETY: `folded_out` is non-null; `rows_inout` checked non-null.
+    unsafe {
+        *folded_out = folded;
+        if !rows_inout.is_null() {
+            *rows_inout = (*rows_inout).wrapping_add(add_rows);
         }
-        // SAFETY: `retired` holds `nretired` entries.
-        let ret_slice = unsafe { opt_slice(retired, nretired as usize) };
-        let mut host = PgResolveHost {
-            rel,
-            part: ptr::null(),
-            prev: ptr::null(),
-        };
-        let (folded, add_rows) =
-            check_has_folded_events(&mut host, ret_slice, deltas_only, !rows_inout.is_null())?;
-        // SAFETY: `folded_out` is non-null; `rows_inout` checked non-null.
-        unsafe {
-            *folded_out = folded;
-            if !rows_inout.is_null() {
-                *rows_inout = (*rows_inout).wrapping_add(add_rows);
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Collects preagg corrections via BFS (`sift_transform_read_preagg_corrs`).
@@ -745,70 +731,64 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
     previous: *const c_void,
     out: *mut CSiftTransformPreaggCorrs,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out.is_null() || ok_out.is_null() {
-            return Err(invalid_err("null read_preagg_corrs arg"));
-        }
-        // SAFETY: zero-initializes caller output struct.
-        unsafe {
-            *out = core::mem::zeroed();
-            *ok_out = false;
-        }
-        let mut host = PgResolveHost {
-            rel: base_rel,
-            part: ptr::null(),
-            prev: previous,
+) -> Result<(), SiftError> {
+    if out.is_null() || ok_out.is_null() {
+        return Err(invalid_err("null read_preagg_corrs arg"));
+    }
+    // SAFETY: zero-initializes caller output struct.
+    unsafe {
+        *out = core::mem::zeroed();
+        *ok_out = false;
+    }
+    let mut host = PgResolveHost {
+        rel: base_rel,
+        part: ptr::null(),
+        prev: previous,
+    };
+    let Some(res) = collect_preagg_corrs_bfs(&mut host, part_gen, !previous.is_null())? else {
+        return Ok(());
+    };
+    // SAFETY: allocates copies in caller PG MemoryContext.
+    let corrs_ptr = unsafe { pg_dup_slice(&res.corrs)? };
+    // SAFETY: allocates copy in caller PG MemoryContext.
+    let pay_ptr = unsafe { pg_dup_slice(&res.payload)? };
+    // SAFETY: `out` and `ok_out` are non-null.
+    unsafe {
+        *out = CSiftTransformPreaggCorrs {
+            complete: res.complete,
+            _pad0: [0; 7],
+            max_seq: res.max_seq,
+            ncorrs: res.corrs.len() as u32,
+            _pad1: 0,
+            corrs: corrs_ptr.cast(),
+            payload: pay_ptr,
+            payload_bytes: res.payload.len() as u32,
+            _pad2: 0,
         };
-        let Some(res) = collect_preagg_corrs_bfs(&mut host, part_gen, !previous.is_null())? else {
-            return Ok(());
-        };
-        // SAFETY: allocates copies in caller PG MemoryContext.
-        let corrs_ptr = unsafe { pg_dup_slice(&res.corrs)? };
-        // SAFETY: allocates copy in caller PG MemoryContext.
-        let pay_ptr = unsafe { pg_dup_slice(&res.payload)? };
-        // SAFETY: `out` and `ok_out` are non-null.
-        unsafe {
-            *out = CSiftTransformPreaggCorrs {
-                complete: res.complete,
-                _pad0: [0; 7],
-                max_seq: res.max_seq,
-                ncorrs: res.corrs.len() as u32,
-                _pad1: 0,
-                corrs: corrs_ptr.cast(),
-                payload: pay_ptr,
-                payload_bytes: res.payload.len() as u32,
-                _pad2: 0,
-            };
-            *ok_out = true;
-        }
-        Ok(())
-    })
+        *ok_out = true;
+    }
+    Ok(())
 }
 
 /// Computes `sift_transform_max_seq_at_version`.
 ///
 /// # Safety
 /// `dir` holds `ndir` entries; `seq_out` is writable.
-pub(crate) unsafe extern "C" fn sift_rs_xform_max_seq_at_ver(
+pub(crate) unsafe fn sift_rs_xform_max_seq_at_ver(
     dir: *const CSiftTransformDirEntry,
     ndir: u32,
     max_manifest_version: u64,
     seq_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if seq_out.is_null() {
-            return Err(invalid_err("null seq_out"));
-        }
-        // SAFETY: `dir` holds `ndir` entries.
-        let entries: Vec<SiftTransformDirEntry> = unsafe { opt_slice(dir, ndir as usize) }
-            .iter()
-            .map(c_dir_to_rust)
-            .collect();
-        // SAFETY: `seq_out` is non-null.
-        unsafe { *seq_out = max_seq_at_manifest_version(&entries, max_manifest_version) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    if seq_out.is_null() {
+        return Err(invalid_err("null seq_out"));
+    }
+    // SAFETY: `dir` holds `ndir` entries.
+    let entries: Vec<SiftTransformDirEntry> = unsafe { opt_slice(dir, ndir as usize) }
+        .iter()
+        .map(c_dir_to_rust)
+        .collect();
+    // SAFETY: `seq_out` is non-null.
+    unsafe { *seq_out = max_seq_at_manifest_version(&entries, max_manifest_version) };
+    Ok(())
 }

@@ -247,16 +247,14 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
 /// Entrypoint for `sift_col_prepare_connect`.
 ///
 /// # Safety
-/// `parse` must be a valid PG `Node *`; `err` must be writable.
-pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: inspects PG `NodeTag` and `IndexStmt` fields.
-        let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse) };
-        if !stmt.is_null() {
-            prepare_connect_impl(stmt)?;
-        }
-        Ok(())
-    })
+/// `parse` must be a valid PG `Node *`.
+pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift_host::SiftError> {
+    // SAFETY: inspects PG `NodeTag` and `IndexStmt` fields.
+    let stmt = unsafe { sift_r3_lock_ordinary_col_index(parse) };
+    if !stmt.is_null() {
+        prepare_connect_impl(stmt)?;
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_drain_writers`.

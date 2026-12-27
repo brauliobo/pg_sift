@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_rs_extlist_fill_page(
 /// Validates and copies one `SIFT_PT_EXTLIST` page during `sift_f2_chain_read`.
 ///
 /// # Safety
-/// `page`, `out_ext`, `got`, `np`, `next_out` must be valid; `out_pages` and `err` valid or null.
+/// `page`, `out_ext`, `got`, `np`, `next_out` must be valid; `out_pages` valid or null.
 pub(crate) unsafe fn sift_rs_extlist_decode_page(
     blk: u32,
     page: *const u8,
@@ -98,29 +98,26 @@ pub(crate) unsafe fn sift_rs_extlist_decode_page(
     got: &mut c_int,
     np: &mut c_int,
     next_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `page` is a readable `BLCKSZ` buffer and `got` is valid.
-        let (buf, cur_got) = unsafe { (&*page.cast::<[u8; BLCKSZ]>(), *got) };
-        let remaining = (n - cur_got).max(0) as usize;
-        let (next_blk, exts) = decode_extlist_page(blk, buf, part_gen, remaining)?;
-        // SAFETY: caller allocated `out_ext` for `n >= cur_got + exts.len()` and valid output pointers.
-        unsafe {
-            let dst = core::slice::from_raw_parts_mut(out_ext.add(cur_got as usize), exts.len());
-            for (d, (start, nblocks)) in dst.iter_mut().zip(exts.iter().copied()) {
-                *d = CSiftExtent { start, nblocks };
-            }
-            *got = cur_got + exts.len() as c_int;
-            let cur_np = *np;
-            if !out_pages.is_null() {
-                *out_pages.add(cur_np as usize) = blk;
-            }
-            *np = cur_np + 1;
-            *next_out = next_blk;
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `page` is a readable `BLCKSZ` buffer and `got` is valid.
+    let (buf, cur_got) = unsafe { (&*page.cast::<[u8; BLCKSZ]>(), *got) };
+    let remaining = (n - cur_got).max(0) as usize;
+    let (next_blk, exts) = decode_extlist_page(blk, buf, part_gen, remaining)?;
+    // SAFETY: caller allocated `out_ext` for `n >= cur_got + exts.len()` and valid output pointers.
+    unsafe {
+        let dst = core::slice::from_raw_parts_mut(out_ext.add(cur_got as usize), exts.len());
+        for (d, (start, nblocks)) in dst.iter_mut().zip(exts.iter().copied()) {
+            *d = CSiftExtent { start, nblocks };
         }
-        Ok(())
-    })
+        *got = cur_got + exts.len() as c_int;
+        let cur_np = *np;
+        if !out_pages.is_null() {
+            *out_pages.add(cur_np as usize) = blk;
+        }
+        *np = cur_np + 1;
+        *next_out = next_blk;
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_extlist_write_guarded`.
@@ -187,14 +184,14 @@ pub unsafe fn sift_rs_extlist_read(
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         let cx = unsafe { sift_r3_current_mcxt() };
         let ext_buf: *mut CSiftExtent =
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { try_alloc(cx, count * size_of::<CSiftExtent>(), false, false)?.cast() };
+// SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+unsafe { try_alloc(cx, count * size_of::<CSiftExtent>(), false, false)?.cast() };
         let pages_buf: *mut u32 = if pages.is_null() {
             ptr::null_mut()
         } else {
             let p: *mut u32 =
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { try_alloc(cx, count * size_of::<u32>(), false, false)?.cast() };
+// SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+unsafe { try_alloc(cx, count * size_of::<u32>(), false, false)?.cast() };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *pages = p };
             p
@@ -254,41 +251,36 @@ pub unsafe extern "C" fn sift_vis_f2_begin(
     }
 }
 
-/// FFI entrypoint for `sift_vis_f2_part`.
-///
 /// # Safety
-/// `g`, `e`, `d` must be valid; `err` valid or null.
+/// `g`, `e`, `d` must be valid.
 pub unsafe fn sift_rs_vis_f2_part(
     g: *mut CSiftVisF2Guard,
     e: *const c_void,
     d: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let guard = unsafe { &mut *g };
+    crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let guard = unsafe { &mut *g };
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_vis_f2_part_try(
-                    guard.index,
-                    e,
-                    d,
-                    &mut guard.part_id,
-                    guard.key_lo.as_mut_ptr(),
-                    &mut guard.part_gen,
-                    &mut guard.dv_gen,
-                    &mut guard.dv_blk,
-                    &mut guard.dv_len,
-                    &mut guard.moved,
-                    eb,
-                )
-            }
-        })?;
-        guard.checked_ver = guard.scan_ver;
-        guard.remapped = false;
-        Ok(())
-    })
+        unsafe {
+            sift_r3_vis_f2_part_try(
+                guard.index,
+                e,
+                d,
+                &mut guard.part_id,
+                guard.key_lo.as_mut_ptr(),
+                &mut guard.part_gen,
+                &mut guard.dv_gen,
+                &mut guard.dv_blk,
+                &mut guard.dv_len,
+                &mut guard.moved,
+                eb,
+            )
+        }
+    })?;
+    guard.checked_ver = guard.scan_ver;
+    guard.remapped = false;
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_vis_f2_manifest_now`.
@@ -375,21 +367,16 @@ unsafe fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftErro
     Ok(!g.moved)
 }
 
-/// FFI entrypoint for `sift_vis_f2_current`.
-///
 /// # Safety
-/// `g` and `out_cur` must be valid; `err` valid or null.
+/// `g` and `out_cur` must be valid.
 pub unsafe fn sift_rs_vis_f2_current(
     g: *mut CSiftVisF2Guard,
     out_cur: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let cur = unsafe { vis_f2_current_inner(&mut *g)? };
-        *out_cur = cur;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let cur = unsafe { vis_f2_current_inner(&mut *g)? };
+    *out_cur = cur;
+    Ok(())
 }
 
 unsafe extern "C" fn dirty_next(arg: *mut c_void) -> u32 {
@@ -448,10 +435,8 @@ unsafe fn filter_run(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_vis_f2_granule_filter`.
-///
 /// # Safety
-/// `v`, `g`, `tids`, `sel`, `out_left` must be valid; `err` valid or null.
+/// `v`, `g`, `tids`, `sel`, `out_left` must be valid.
 pub unsafe fn sift_rs_vis_f2_granule_filter(
     v: *mut c_void,
     g: *mut CSiftVisF2Guard,
@@ -461,122 +446,113 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
     nrows: u16,
     sel: *mut u64,
     out_left: &mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vis_ptr = v.cast::<CSiftVis>();
+) -> Result<(), SiftError> {
+    let vis_ptr = v.cast::<CSiftVis>();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let guard = unsafe { &mut *g };
+    let mut range_av = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: calls Rust visibility range check directly with validated `CSiftVis`.
+        unsafe {
+            sift_rs_vis_range_allvisible(
+                vis_ptr,
+                (tid_min >> 16) as u32,
+                (tid_max >> 16) as u32,
+                &mut range_av,
+                eb,
+            )
+        }
+    })?;
+    let fast_ok = if range_av {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let guard = unsafe { &mut *g };
-        let mut range_av = false;
+        unsafe { vis_f2_current_inner(guard)? }
+    } else {
+        false
+    };
+    let nwords = usize::from(nrows).div_ceil(64);
+    if !fast_ok {
+        let mut cand: Vec<(u32, u16)> = Vec::new();
+        for w in 0..nwords {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let mut m = unsafe { *sel.add(w) };
+            while m != 0 {
+                let tz = m.trailing_zeros() as usize;
+                m &= m - 1;
+                let r = w * 64 + tz;
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                let blk = (unsafe { *tids.add(r) } >> 16) as u32;
+                cand.push((blk, r as u16));
+            }
+        }
+        cand.sort_unstable();
+        let blks: Vec<u32> = cand.iter().map(|c| c.0).collect();
+        let mut bits = vec![0u64; cand.len().div_ceil(64) + 1];
         crate::guard::host_try(|eb| {
-            // SAFETY: calls Rust visibility range check directly with validated `CSiftVis`.
+            // SAFETY: calls Rust visibility blocks check directly with validated `CSiftVis`.
             unsafe {
-                sift_rs_vis_range_allvisible(
+                sift_rs_vis_blocks_allvisible(
                     vis_ptr,
-                    (tid_min >> 16) as u32,
-                    (tid_max >> 16) as u32,
-                    &mut range_av,
+                    blks.as_ptr(),
+                    blks.len() as u32,
+                    bits.as_mut_ptr(),
                     eb,
                 )
             }
         })?;
-        let fast_ok = if range_av {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { vis_f2_current_inner(guard)? }
-        } else {
-            false
-        };
-        let nwords = usize::from(nrows).div_ceil(64);
-        if !fast_ok {
-            let mut cand: Vec<(u32, u16)> = Vec::new();
-            for w in 0..nwords {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let mut m = unsafe { *sel.add(w) };
-                while m != 0 {
-                    let tz = m.trailing_zeros() as usize;
-                    m &= m - 1;
-                    let r = w * 64 + tz;
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let blk = (unsafe { *tids.add(r) } >> 16) as u32;
-                    cand.push((blk, r as u16));
-                }
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        if !unsafe { vis_f2_current_inner(guard)? } {
+            for w in &mut bits[..cand.len().div_ceil(64)] {
+                *w = 0;
             }
-            cand.sort_unstable();
-            let blks: Vec<u32> = cand.iter().map(|c| c.0).collect();
-            let mut bits = vec![0u64; cand.len().div_ceil(64) + 1];
+        }
+        let mut dirty: Vec<u32> = Vec::new();
+        for (i, &(blk, _)) in cand.iter().enumerate() {
+            if ((bits[i / 64] >> (i % 64)) & 1) == 0 && (i == 0 || blk != cand[i - 1].0) {
+                dirty.push(blk);
+            }
+        }
+        // SAFETY: `vis_ptr` points to a valid `CSiftVis`.
+        let own_stream = unsafe { (*vis_ptr).stream.is_null() } && dirty.len() > 1;
+        let mut db = DirtyBlocks {
+            blks: dirty.as_ptr(),
+            n: dirty.len() as c_int,
+            i: 0,
+        };
+        if own_stream {
             crate::guard::host_try(|eb| {
-                // SAFETY: calls Rust visibility blocks check directly with validated `CSiftVis`.
+                // SAFETY: calls Rust visibility stream begin directly with validated `CSiftVis`.
                 unsafe {
-                    sift_rs_vis_blocks_allvisible(
-                        vis_ptr,
-                        blks.as_ptr(),
-                        blks.len() as u32,
-                        bits.as_mut_ptr(),
-                        eb,
-                    )
+                    sift_rs_vis_stream_begin(vis_ptr, dirty_next, (&raw mut db).cast(), false, eb)
                 }
             })?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if !unsafe { vis_f2_current_inner(guard)? } {
-                for w in &mut bits[..cand.len().div_ceil(64)] {
-                    *w = 0;
-                }
-            }
-            let mut dirty: Vec<u32> = Vec::new();
-            for (i, &(blk, _)) in cand.iter().enumerate() {
-                if ((bits[i / 64] >> (i % 64)) & 1) == 0 && (i == 0 || blk != cand[i - 1].0) {
-                    dirty.push(blk);
-                }
-            }
-            // SAFETY: `vis_ptr` points to a valid `CSiftVis`.
-            let own_stream = unsafe { (*vis_ptr).stream.is_null() } && dirty.len() > 1;
-            let mut db = DirtyBlocks {
-                blks: dirty.as_ptr(),
-                n: dirty.len() as c_int,
-                i: 0,
-            };
-            if own_stream {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: calls Rust visibility stream begin directly with validated `CSiftVis`.
-                    unsafe {
-                        sift_rs_vis_stream_begin(
-                            vis_ptr,
-                            dirty_next,
-                            (&raw mut db).cast(),
-                            false,
-                            eb,
-                        )
-                    }
-                })?;
-            }
-            let mut run_res = Ok(());
-            let mut i = 0usize;
-            while i < cand.len() {
-                let mut j = i + 1;
-                while j < cand.len() && cand[j].0 == cand[i].0 {
-                    j += 1;
-                }
-                if ((bits[i / 64] >> (i % 64)) & 1) == 0
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    && let Err(e) = unsafe { filter_run(v, tids, &cand[i..j], sel) }
-                {
-                    run_res = Err(e);
-                    break;
-                }
-                i = j;
-            }
-            if own_stream {
-                // SAFETY: `vis_ptr` points to a valid `CSiftVis` with active stream.
-                unsafe { sift_vis_stream_end(vis_ptr) };
-            }
-            run_res?;
         }
-        let mut left = 0u16;
-        for w in 0..nwords {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            left += unsafe { *sel.add(w) }.count_ones() as u16;
+        let mut run_res = Ok(());
+        let mut i = 0usize;
+        while i < cand.len() {
+            let mut j = i + 1;
+            while j < cand.len() && cand[j].0 == cand[i].0 {
+                j += 1;
+            }
+            if ((bits[i / 64] >> (i % 64)) & 1) == 0
+// SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+&& let Err(e) = unsafe { filter_run(v, tids, &cand[i..j], sel) }
+            {
+                run_res = Err(e);
+                break;
+            }
+            i = j;
         }
-        *out_left = left;
-        Ok(())
-    })
+        if own_stream {
+            // SAFETY: `vis_ptr` points to a valid `CSiftVis` with active stream.
+            unsafe { sift_vis_stream_end(vis_ptr) };
+        }
+        run_res?;
+    }
+    let mut left = 0u16;
+    for w in 0..nwords {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        left += unsafe { *sel.add(w) }.count_ones() as u16;
+    }
+    *out_left = left;
+    Ok(())
 }

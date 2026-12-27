@@ -50,86 +50,76 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_free(
     })
 }
 
-/// FFI entrypoint for `sift_col_delta_part_map_context`.
-///
 /// # Safety
-/// `cx` and `out` must be valid; `err` valid or null.
+/// `cx` and `out` must be valid.
 pub unsafe fn sift_rs_col_delta_part_map_context(
     cx: *mut HostMemCtx,
     out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let res = unsafe {
-            sift_r3_cache_create_context_in_try(
-                cx,
-                c"sift cache f2 column delta part map".as_ptr(),
-                &mut eb,
-            )
-        };
-        if res.is_null() {
-            return Err(err_from_buf_u32(eb.status, &eb));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = res };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::default();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let res = unsafe {
+        sift_r3_cache_create_context_in_try(
+            cx,
+            c"sift cache f2 column delta part map".as_ptr(),
+            &mut eb,
+        )
+    };
+    if res.is_null() {
+        return Err(err_from_buf_u32(eb.status, &eb));
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = res };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_col_delta_part_map_share`.
-///
 /// # Safety
-/// `map_cx` and `out` must be valid; `map` and `err` valid or null.
+/// `map_cx` and `out` must be valid; `map` valid or null.
 pub unsafe fn sift_rs_col_delta_part_map_share(
     map_cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
     out: *mut *mut CSiftColDeltaPartMap,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if map.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_mcxt_delete(map_cx);
-                *out = ptr::null_mut();
-            }
-            return Ok(());
-        }
-        let mut root = PM_ROOT.load(AtomicOrdering::Relaxed);
-        if root.is_null() {
-            let mut eb = SiftErrBuf::default();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            root = unsafe {
-                sift_r3_cache_create_context_try(
-                    c"sift cache f2 column delta part maps".as_ptr(),
-                    &mut eb,
-                )
-            };
-            if root.is_null() {
-                return Err(err_from_buf_u32(eb.status, &eb));
-            }
-            PM_ROOT.store(root, AtomicOrdering::Relaxed);
-        }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_mcxt_set_parent(map_cx, root) };
+) -> Result<(), SiftError> {
+    if map.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let m = unsafe { &mut *map };
-        m.cx = map_cx;
-        m.refcnt = 1;
-        let under_bytes = if m.under.is_null() {
-            0
-        } else {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { (*m.under).bytes }
+        unsafe {
+            sift_r3_mcxt_delete(map_cx);
+            *out = ptr::null_mut();
+        }
+        return Ok(());
+    }
+    let mut root = PM_ROOT.load(AtomicOrdering::Relaxed);
+    if root.is_null() {
+        let mut eb = SiftErrBuf::default();
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        root = unsafe {
+            sift_r3_cache_create_context_try(
+                c"sift cache f2 column delta part maps".as_ptr(),
+                &mut eb,
+            )
         };
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        m.bytes = unsafe { sift_r3_mcxt_mem_allocated(map_cx, true) } + under_bytes;
+        if root.is_null() {
+            return Err(err_from_buf_u32(eb.status, &eb));
+        }
+        PM_ROOT.store(root, AtomicOrdering::Relaxed);
+    }
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_mcxt_set_parent(map_cx, root) };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let m = unsafe { &mut *map };
+    m.cx = map_cx;
+    m.refcnt = 1;
+    let under_bytes = if m.under.is_null() {
+        0
+    } else {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = map };
-        Ok(())
-    })
+        unsafe { (*m.under).bytes }
+    };
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    m.bytes = unsafe { sift_r3_mcxt_mem_allocated(map_cx, true) } + under_bytes;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = map };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_col_delta_part_map_unref`.
@@ -188,31 +178,26 @@ pub unsafe extern "C" fn sift_rs_col_delta_part_map_unref(
     })
 }
 
-/// FFI entrypoint for `sift_col_delta_part_map_hold_in`.
-///
 /// # Safety
-/// `cx` must be valid; `map` and `err` valid or null.
+/// `cx` must be valid; `map` valid or null.
 pub unsafe fn sift_rs_col_delta_part_map_hold_in(
     cx: *mut HostMemCtx,
     map: *mut CSiftColDeltaPartMap,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let held = unsafe { part_map_ref(map) };
-        if let Err(e) =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_register_pm_hold_try(cx, held) }
-        {
-            if !held.is_null() {
-                let mut eb2 = SiftErrBuf::default();
-                // SAFETY: releases the reference taken above after callback registration failed.
-                let _ = unsafe { sift_rs_col_delta_part_map_unref(held, &mut eb2) };
-            }
-            return Err(e);
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let held = unsafe { part_map_ref(map) };
+    if let Err(e) =
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_register_pm_hold_try(cx, held) }
+    {
+        if !held.is_null() {
+            let mut eb2 = SiftErrBuf::default();
+            // SAFETY: releases the reference taken above after callback registration failed.
+            let _ = unsafe { sift_rs_col_delta_part_map_unref(held, &mut eb2) };
         }
-        Ok(())
-    })
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_gran_map`.
@@ -370,50 +355,45 @@ unsafe fn apply_cell(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_col_delta_apply_cells`.
-///
 /// # Safety
-/// `cells` must be valid; `gm` and `err` valid or null.
+/// `cells` must be valid; `gm` valid or null.
 pub unsafe fn sift_rs_col_delta_apply_cells(
     cells: *mut COverlayCells,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let c = unsafe { &mut *cells };
-        let mut it = CSiftColDeltaPatchIter {
-            n: 0,
-            at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
-            end: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { iter_init(&mut it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
-        if c.kind == SIFT_CELL_STR {
-            loop {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let p = unsafe { patch_next(&mut it) };
-                if p.is_null() {
-                    break;
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { apply_cell(c, &*p, attnum)? };
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let c = unsafe { &mut *cells };
+    let mut it = CSiftColDeltaPatchIter {
+        n: 0,
+        at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
+        end: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { iter_init(&mut it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
+    if c.kind == SIFT_CELL_STR {
+        loop {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let p = unsafe { patch_next(&mut it) };
+            if p.is_null() {
+                break;
             }
-            return Ok(());
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { apply_cell(c, &*p, attnum)? };
         }
-        let mut i = it.n;
-        while i > 0 {
-            i -= 1;
-            let mut p = it.at[i as usize];
-            let end = it.end[i as usize];
-            while p < end {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { apply_cell(c, &*p, attnum)? };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                p = unsafe { p.add(1) };
-            }
+        return Ok(());
+    }
+    let mut i = it.n;
+    while i > 0 {
+        i -= 1;
+        let mut p = it.at[i as usize];
+        let end = it.end[i as usize];
+        while p < end {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe { apply_cell(c, &*p, attnum)? };
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            p = unsafe { p.add(1) };
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }

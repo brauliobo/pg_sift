@@ -20,7 +20,6 @@ use crate::cd::dir_cov_pg::{
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
 use crate::ffi_guard;
-use sift_pg_base::c_host::sift_host_check_interrupts;
 
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
@@ -209,25 +208,21 @@ fn build_run(
     let mut run_next = cur;
 
     'outer: while cur.left > stop {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         let start = items.len();
         let next = read_data(rel, part_id, ver, cur.prev, cur.left, page)?;
         let mut recs: *mut CPointRecInfo = ptr::null_mut();
         let mut n = 0u32;
-        crate::guard::host_try(|eb| {
+        {
             // SAFETY: extracts postings from `page` inside `SIFT_HOST_TRY`.
             unsafe {
                 sift_rs_cdp_scan_page_postings(
                     page.as_ptr().cast::<c_char>(),
                     (&raw mut recs).cast(),
                     &mut n,
-                    eb,
                 )
             }
-        })?;
+        }?;
         let mut last_row = 0u32;
         let mut last_tid = 0u32;
         let mut have_tid = false;
@@ -335,10 +330,7 @@ fn match_run(
         }
         let item = run.items[lo];
         if item.blk != last_blk {
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            sift_pg_base::pg::check_interrupts()?;
             let _ = read_data(rel, part_id, ver, item.blk, item.depth, page)?;
             crate::guard::host_try(|eb| {
                 // SAFETY: visits records on `page` inside `SIFT_HOST_TRY`.
@@ -546,10 +538,7 @@ pub unsafe fn sift_rs_col_delta_point(
                         if wanted[i as usize] == 0 {
                             continue;
                         }
-                        crate::guard::host_try(|eb| {
-                            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-                            unsafe { sift_host_check_interrupts(eb) }
-                        })?;
+                        sift_pg_base::pg::check_interrupts()?;
                         // SAFETY: `ent` has `nent` entries.
                         let blk = unsafe { (*ent.add(i as usize)).blkno };
                         let _ = read_data(rel, part_id, ver, blk, (i + 1) as u32, &mut page)?;
@@ -634,10 +623,7 @@ pub unsafe fn sift_rs_col_delta_point(
             cur
         };
         if next.left == cur.left {
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            sift_pg_base::pg::check_interrupts()?;
             let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
             crate::guard::host_try(|eb| {
                 // SAFETY: visits page inside `SIFT_HOST_TRY`.

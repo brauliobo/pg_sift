@@ -8,7 +8,7 @@ use sift_host::SiftError;
 
 use crate::c_host::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write, sift_host_check_interrupts, sift_host_log,
+    sift_host_buffile_seek, sift_host_buffile_write, sift_host_log,
 };
 use crate::guard::host_try;
 use crate::hooks::sift_cache_cx_bytes;
@@ -127,7 +127,7 @@ unsafe extern "C" fn mode_cb(
                     res = i64::from(ca.s[0]) as u64;
                 }
                 6 => {
-                    host_try(|eb| sift_host_check_interrupts(eb))?;
+                    sift_pg_base::pg::check_interrupts()?;
                 }
                 7 => {
                     let mut ca = CoreAArgs::default();
@@ -237,7 +237,7 @@ fn mode_spill_res(ga: *mut c_void) -> Result<(), SiftError> {
         accs: ptr::null_mut(),
     };
     let tbl = unsafe { (*m).tbl };
-    host_try(|eb| unsafe { osa_mode_spill_run(tbl, (&raw mut ctx).cast(), mode_cb, eb) })?;
+    unsafe { osa_mode_spill_run(tbl, (&raw mut ctx).cast(), mode_cb) }?;
     mode_free_res(m);
     let mut clr = CoreAArgs::default();
     clr.w[0] = 8;
@@ -267,7 +267,7 @@ fn mode_take_count_res(
     };
     let tbl = unsafe { (*m).tbl };
     let mut kept = false;
-    host_try(|eb| unsafe {
+    unsafe {
         osa_mode_count_run(
             tbl,
             (&raw mut ctx).cast(),
@@ -276,9 +276,8 @@ fn mode_take_count_res(
             value as u64,
             count,
             &mut kept,
-            eb,
         )
-    })?;
+    }?;
     if kept {
         return Ok(true);
     }
@@ -307,7 +306,7 @@ pub unsafe extern "C" fn agg_mode_finish(
         let m = info.p[1].cast::<RsAggMode>();
         let mut ctx = ModeCbCtx { m, agen, ga, accs };
         let tbl = unsafe { (*m).tbl };
-        host_try(|eb| unsafe { osa_mode_finish_run(tbl, (&raw mut ctx).cast(), mode_cb, nsid, eb) })
+        unsafe { osa_mode_finish_run(tbl, (&raw mut ctx).cast(), mode_cb, nsid) }
     });
 }
 
@@ -440,7 +439,7 @@ pub unsafe extern "C" fn agg_osa_put(
         pa.w[1] = 4;
         ca_op(34, &mut pa)?;
         loop {
-            host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+            sift_pg_base::pg::check_interrupts()?;
             let mut count = 0i64;
             let mut len = 0u32;
             host_try(|eb| unsafe {
@@ -507,7 +506,7 @@ pub unsafe extern "C" fn agg_osa_take(
         ca_op(31, &mut sn)?;
         tail = unsafe { tail.add(4) };
         for _ in 0..npairs {
-            host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+            sift_pg_base::pg::check_interrupts()?;
             let old = unsafe { sift_r3_mcxt_switch(tmp_ptm.cast::<HostMemCtx>()) };
             let step: Result<(), SiftError> = (|| {
                 let mut count = 0i64;

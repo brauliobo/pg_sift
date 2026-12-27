@@ -356,7 +356,7 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_mark_pass_epochs(
 /// # Safety
 /// All pointers match `hybrid_dict.c` invariants.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_hyb_remap_pass_full(
+pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
     hx_opaque: *const c_void,
     in_part: *const CSiftHybridIn,
     dp: *const CSiftHybridDictPlan,
@@ -368,173 +368,170 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_remap_pass_full(
     rec_out: *mut *mut c_char,
     res: *mut CSiftCompactResult,
     remapped_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if in_part.is_null() || dp.is_null() || remapped_out.is_null() {
-            return Err(invalid_err("null remap_pass_full arg"));
-        }
-        // SAFETY: `remapped_out` non-null.
-        unsafe { *remapped_out = false };
-        let nc = ncols.max(0) as usize;
-        let pu = p as usize;
-        // SAFETY: `dp` and `in_part` non-null.
-        let (dplan, hin) = unsafe { (&*dp, &*in_part) };
-        let mut col_needs = vec![false; nc];
-        let mut any_col = false;
-        for (c, slot) in col_needs.iter_mut().enumerate() {
-            let idx = pu * nc + c;
-            // SAFETY: `code_map` and `map_identity` hold `nparts * nc` entries.
-            let need =
-                unsafe { !(*dplan.code_map.add(idx)).is_null() && !*dplan.map_identity.add(idx) };
-            *slot = need;
-            any_col |= need;
-        }
-        if !any_col {
-            return Ok(());
-        }
-        let nchunks = nc + 1;
-        let mut raw_rec: *mut c_char = ptr::null_mut();
-        let mut got_nchunks = 0;
-        let mut nrows = 0u32;
-        let mut c_refs = vec![CSiftChunkRef::default(); nchunks];
-        let want_ptr = if rec_out.is_null() {
-            col_needs.as_ptr()
-        } else {
-            ptr::null()
-        };
-        // SAFETY: reads granule and header chunk refs directly in Rust.
-        unsafe {
-            hyb_remap_chunk_try(
-                hx_opaque,
-                p,
-                g,
-                want_ptr,
-                &mut raw_rec,
-                &mut got_nchunks,
-                &mut nrows,
-                c_refs.as_mut_ptr(),
-            )?;
-        }
-        let needs_chunk = (0..nc).any(|c| {
-            let cr = &c_refs[c + 1];
-            col_needs[c]
-                && (cr.enc & SIFT_ENC_MASK) == SIFT_CENC_DICT_CODE
-                && (cr.enc & SIFT_ENC_PART_DICT) != 0
-                && cr.nnonnull > 0
-        });
-        if !needs_chunk {
-            // SAFETY: frees PG-allocated `raw_rec`.
-            unsafe { pg_free(raw_rec.cast()) };
-            return Ok(());
-        }
-
-        // SAFETY: `hin.dir[g]` in bounds.
-        let orig_gd = unsafe { *hin.dir.add(g as usize) };
-        let mut r_refs = Vec::with_capacity(nchunks);
-        let mut heads: Vec<(*const u8, usize)> = Vec::with_capacity(nchunks);
-        let mut owned_codes: Vec<(*mut u8, usize)> = vec![(ptr::null_mut(), 0); nchunks];
-        let mut remapped_cols = 0u64;
-        let mut remapped_codes = 0u64;
-
-        let loop_res = (|| -> Result<(), sift_host::SiftError> {
-            for k in 0..nchunks {
-                let mut cr = c_refs[k];
-                let is_remap_col = k > 0
-                    && col_needs[k - 1]
-                    && (cr.enc & SIFT_ENC_MASK) == SIFT_CENC_DICT_CODE
-                    && (cr.enc & SIFT_ENC_PART_DICT) != 0
-                    && cr.nnonnull > 0;
-                if is_remap_col {
-                    let mut hptr: *const u8 = ptr::null();
-                    let mut hlen = 0u64;
-                    let mut cptr: *mut u8 = ptr::null_mut();
-                    let mut clen = 0u64;
-                    let mut nnn = 0u32;
-                    // SAFETY: decodes, remaps, and re-encodes dict codes for chunk `k` directly in Rust.
-                    unsafe {
-                        hyb_remap_encode_col_try(
-                            hx_opaque, raw_rec, &orig_gd, p, k as c_int, &mut hptr, &mut hlen,
-                            &mut cptr, &mut clen, &mut nnn,
-                        )?;
-                    }
-                    cr.flags &= !SIFT_CHUNK_COMPRESSED;
-                    heads.push((hptr, hlen as usize));
-                    owned_codes[k] = (cptr, clen as usize);
-                    remapped_cols += 1;
-                    remapped_codes += u64::from(nnn);
-                } else {
-                    // SAFETY: `raw_rec + cr.off` holds `cr.len` bytes.
-                    heads.push((
-                        unsafe { raw_rec.cast::<u8>().add(cr.off as usize) },
-                        cr.len as usize,
-                    ));
-                }
-                r_refs.push(RemapChunkRef {
-                    off: cr.off,
-                    len: cr.len,
-                    enc: cr.enc,
-                    flags: cr.flags,
-                    nnonnull: cr.nnonnull,
-                });
-            }
-            let mut body_slices = Vec::with_capacity(nchunks);
-            for k in 0..nchunks {
-                // SAFETY: `heads[k]` and `owned_codes[k]` hold declared byte lengths.
-                let hs = unsafe { opt_slice(heads[k].0, heads[k].1) };
-                // SAFETY: `owned_codes[k]` holds `owned_codes[k].1` bytes.
-                let cs = unsafe { opt_slice(owned_codes[k].0, owned_codes[k].1) };
-                body_slices.push((hs, cs));
-            }
-            let laid = build_remap_granule_layout(nrows, &r_refs, &body_slices, !rec_out.is_null())
-                .ok_or_else(|| corrupt_err("granule remap layout overflow"))?;
-            // SAFETY: writes updated granule desc, tid_end, rec, and stats.
-            unsafe {
-                if !gd_out.is_null() {
-                    let mut new_gd = orig_gd;
-                    new_gd.data_len = laid.data_len;
-                    new_gd.crc32c = laid.crc32c;
-                    *gd_out = new_gd;
-                }
-                if !tid_end_out.is_null() {
-                    *tid_end_out = laid.tid_end;
-                }
-                if let Some(rec) = laid.record {
-                    let mut aeb = SiftErrBuf::default();
-                    // SAFETY: `sift_host_alloc_huge` wraps `MCXT_ALLOC_HUGE` in `SIFT_HOST_TRY`.
-                    let rptr = crate::host::sift_host_alloc_huge(
-                        ptr::null_mut(),
-                        rec.len().max(1),
-                        0,
-                        false,
-                        &mut aeb,
-                    )
-                    .cast::<u8>();
-                    if rptr.is_null() {
-                        return Err(oom_err());
-                    }
-                    sift_pg_base::guard::write_slice(rptr, rec.as_ref());
-                    *rec_out = rptr.cast();
-                }
-                if !res.is_null() {
-                    (*res).dict_cols_remapped += remapped_cols;
-                    (*res).dict_codes_remapped += remapped_codes;
-                }
-                *remapped_out = true;
-            }
-            Ok(())
-        })();
-
-        for (p_c, _) in owned_codes {
-            if !p_c.is_null() {
-                // SAFETY: frees PG-allocated encoded codes buffer.
-                unsafe { pg_free(p_c.cast()) };
-            }
-        }
+) -> Result<(), sift_host::SiftError> {
+    if in_part.is_null() || dp.is_null() || remapped_out.is_null() {
+        return Err(invalid_err("null remap_pass_full arg"));
+    }
+    // SAFETY: `remapped_out` non-null.
+    unsafe { *remapped_out = false };
+    let nc = ncols.max(0) as usize;
+    let pu = p as usize;
+    // SAFETY: `dp` and `in_part` non-null.
+    let (dplan, hin) = unsafe { (&*dp, &*in_part) };
+    let mut col_needs = vec![false; nc];
+    let mut any_col = false;
+    for (c, slot) in col_needs.iter_mut().enumerate() {
+        let idx = pu * nc + c;
+        // SAFETY: `code_map` and `map_identity` hold `nparts * nc` entries.
+        let need =
+            unsafe { !(*dplan.code_map.add(idx)).is_null() && !*dplan.map_identity.add(idx) };
+        *slot = need;
+        any_col |= need;
+    }
+    if !any_col {
+        return Ok(());
+    }
+    let nchunks = nc + 1;
+    let mut raw_rec: *mut c_char = ptr::null_mut();
+    let mut got_nchunks = 0;
+    let mut nrows = 0u32;
+    let mut c_refs = vec![CSiftChunkRef::default(); nchunks];
+    let want_ptr = if rec_out.is_null() {
+        col_needs.as_ptr()
+    } else {
+        ptr::null()
+    };
+    // SAFETY: reads granule and header chunk refs directly in Rust.
+    unsafe {
+        hyb_remap_chunk_try(
+            hx_opaque,
+            p,
+            g,
+            want_ptr,
+            &mut raw_rec,
+            &mut got_nchunks,
+            &mut nrows,
+            c_refs.as_mut_ptr(),
+        )?;
+    }
+    let needs_chunk = (0..nc).any(|c| {
+        let cr = &c_refs[c + 1];
+        col_needs[c]
+            && (cr.enc & SIFT_ENC_MASK) == SIFT_CENC_DICT_CODE
+            && (cr.enc & SIFT_ENC_PART_DICT) != 0
+            && cr.nnonnull > 0
+    });
+    if !needs_chunk {
         // SAFETY: frees PG-allocated `raw_rec`.
         unsafe { pg_free(raw_rec.cast()) };
-        loop_res
-    })
+        return Ok(());
+    }
+
+    // SAFETY: `hin.dir[g]` in bounds.
+    let orig_gd = unsafe { *hin.dir.add(g as usize) };
+    let mut r_refs = Vec::with_capacity(nchunks);
+    let mut heads: Vec<(*const u8, usize)> = Vec::with_capacity(nchunks);
+    let mut owned_codes: Vec<(*mut u8, usize)> = vec![(ptr::null_mut(), 0); nchunks];
+    let mut remapped_cols = 0u64;
+    let mut remapped_codes = 0u64;
+
+    let loop_res = (|| -> Result<(), sift_host::SiftError> {
+        for k in 0..nchunks {
+            let mut cr = c_refs[k];
+            let is_remap_col = k > 0
+                && col_needs[k - 1]
+                && (cr.enc & SIFT_ENC_MASK) == SIFT_CENC_DICT_CODE
+                && (cr.enc & SIFT_ENC_PART_DICT) != 0
+                && cr.nnonnull > 0;
+            if is_remap_col {
+                let mut hptr: *const u8 = ptr::null();
+                let mut hlen = 0u64;
+                let mut cptr: *mut u8 = ptr::null_mut();
+                let mut clen = 0u64;
+                let mut nnn = 0u32;
+                // SAFETY: decodes, remaps, and re-encodes dict codes for chunk `k` directly in Rust.
+                unsafe {
+                    hyb_remap_encode_col_try(
+                        hx_opaque, raw_rec, &orig_gd, p, k as c_int, &mut hptr, &mut hlen,
+                        &mut cptr, &mut clen, &mut nnn,
+                    )?;
+                }
+                cr.flags &= !SIFT_CHUNK_COMPRESSED;
+                heads.push((hptr, hlen as usize));
+                owned_codes[k] = (cptr, clen as usize);
+                remapped_cols += 1;
+                remapped_codes += u64::from(nnn);
+            } else {
+                // SAFETY: `raw_rec + cr.off` holds `cr.len` bytes.
+                heads.push((
+                    unsafe { raw_rec.cast::<u8>().add(cr.off as usize) },
+                    cr.len as usize,
+                ));
+            }
+            r_refs.push(RemapChunkRef {
+                off: cr.off,
+                len: cr.len,
+                enc: cr.enc,
+                flags: cr.flags,
+                nnonnull: cr.nnonnull,
+            });
+        }
+        let mut body_slices = Vec::with_capacity(nchunks);
+        for k in 0..nchunks {
+            // SAFETY: `heads[k]` and `owned_codes[k]` hold declared byte lengths.
+            let hs = unsafe { opt_slice(heads[k].0, heads[k].1) };
+            // SAFETY: `owned_codes[k]` holds `owned_codes[k].1` bytes.
+            let cs = unsafe { opt_slice(owned_codes[k].0, owned_codes[k].1) };
+            body_slices.push((hs, cs));
+        }
+        let laid = build_remap_granule_layout(nrows, &r_refs, &body_slices, !rec_out.is_null())
+            .ok_or_else(|| corrupt_err("granule remap layout overflow"))?;
+        // SAFETY: writes updated granule desc, tid_end, rec, and stats.
+        unsafe {
+            if !gd_out.is_null() {
+                let mut new_gd = orig_gd;
+                new_gd.data_len = laid.data_len;
+                new_gd.crc32c = laid.crc32c;
+                *gd_out = new_gd;
+            }
+            if !tid_end_out.is_null() {
+                *tid_end_out = laid.tid_end;
+            }
+            if let Some(rec) = laid.record {
+                let mut aeb = SiftErrBuf::default();
+                // SAFETY: `sift_host_alloc_huge` wraps `MCXT_ALLOC_HUGE` in `SIFT_HOST_TRY`.
+                let rptr = crate::host::sift_host_alloc_huge(
+                    ptr::null_mut(),
+                    rec.len().max(1),
+                    0,
+                    false,
+                    &mut aeb,
+                )
+                .cast::<u8>();
+                if rptr.is_null() {
+                    return Err(oom_err());
+                }
+                sift_pg_base::guard::write_slice(rptr, rec.as_ref());
+                *rec_out = rptr.cast();
+            }
+            if !res.is_null() {
+                (*res).dict_cols_remapped += remapped_cols;
+                (*res).dict_codes_remapped += remapped_codes;
+            }
+            *remapped_out = true;
+        }
+        Ok(())
+    })();
+
+    for (p_c, _) in owned_codes {
+        if !p_c.is_null() {
+            // SAFETY: frees PG-allocated encoded codes buffer.
+            unsafe { pg_free(p_c.cast()) };
+        }
+    }
+    // SAFETY: frees PG-allocated `raw_rec`.
+    unsafe { pg_free(raw_rec.cast()) };
+    loop_res
 }
 
 /// # Safety

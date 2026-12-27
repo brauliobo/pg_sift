@@ -6,6 +6,8 @@ pub mod am;
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::ProjCursorState;
@@ -204,11 +206,9 @@ pub unsafe extern "C" fn sift_proj_cursor_on(
 ) -> *mut ProjCursor {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| sift_rs_proj_cursor_on(p_0, p_1, p_2, out, eb),
-        )
+        pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
+            sift_rs_proj_cursor_on(p_0, p_1, p_2, out)
+        })
     }
 }
 
@@ -217,14 +217,11 @@ pub unsafe fn sift_rs_proj_cursor_on(
     spec: *const c_void,
     dead_only: bool,
     out: *mut *mut ProjCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cur = create_cursor_impl(ptr::null_mut(), ptr::null(), 0, read, spec, dead_only)?;
-        // SAFETY: `out` is null-checked by `write_opt`.
-        unsafe { write_opt(out, cur) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let cur = create_cursor_impl(ptr::null_mut(), ptr::null(), 0, read, spec, dead_only)?;
+    // SAFETY: `out` is null-checked by `write_opt`.
+    unsafe { write_opt(out, cur) };
+    Ok(())
 }
 
 pub unsafe fn sift_rs_proj_cursor_open(
@@ -253,8 +250,8 @@ pub unsafe extern "C" fn sift_proj_cursor_seek(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
-            sift_rs_proj_cursor_seek(p_0, p_1, p_2, out, eb)
+        pg_result_out(core::ptr::null_mut(), false, |out| {
+            sift_rs_proj_cursor_seek(p_0, p_1, p_2, out)
         })
     }
 }
@@ -264,43 +261,40 @@ pub unsafe fn sift_rs_proj_cursor_seek(
     ks: *const c_void,
     plan: *const c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` is a live `ProjCursor`.
-        let cur = unsafe { &mut *c };
-        let mut spans_ptr: *mut [u32; 2] = ptr::null_mut();
-        let mut nspans: c_int = 0;
-        let mut ng: u32 = 0;
-        let mut found = false;
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads key marks and computes granule spans via host hook.
-            unsafe {
-                sift_r3_proj_seek_try(
-                    cur.read,
-                    ks,
-                    plan,
-                    &mut spans_ptr,
-                    &mut nspans,
-                    &mut ng,
-                    &mut found,
-                    eb,
-                )
-            }
-        })?;
-        if found {
-            // SAFETY: `spans_ptr` holds `nspans` entries allocated in PG context.
-            let spans = unsafe { raw_slice(spans_ptr, nspans.max(0) as usize) };
-            cur.state.spans.set(spans, ng);
-            if !spans_ptr.is_null() {
-                // SAFETY: `spans_ptr` was `palloc`'d by `sift_r3_proj_seek_try`.
-                unsafe { scope_free(spans_ptr.cast()) };
-            }
+) -> Result<(), SiftError> {
+    // SAFETY: `c` is a live `ProjCursor`.
+    let cur = unsafe { &mut *c };
+    let mut spans_ptr: *mut [u32; 2] = ptr::null_mut();
+    let mut nspans: c_int = 0;
+    let mut ng: u32 = 0;
+    let mut found = false;
+    crate::guard::host_try(|eb| {
+        // SAFETY: reads key marks and computes granule spans via host hook.
+        unsafe {
+            sift_r3_proj_seek_try(
+                cur.read,
+                ks,
+                plan,
+                &mut spans_ptr,
+                &mut nspans,
+                &mut ng,
+                &mut found,
+                eb,
+            )
         }
-        // SAFETY: `found_out` is null-checked by `write_opt`.
-        unsafe { write_opt(found_out, found) };
-        Ok(())
-    })
+    })?;
+    if found {
+        // SAFETY: `spans_ptr` holds `nspans` entries allocated in PG context.
+        let spans = unsafe { raw_slice(spans_ptr, nspans.max(0) as usize) };
+        cur.state.spans.set(spans, ng);
+        if !spans_ptr.is_null() {
+            // SAFETY: `spans_ptr` was `palloc`'d by `sift_r3_proj_seek_try`.
+            unsafe { scope_free(spans_ptr.cast()) };
+        }
+    }
+    // SAFETY: `found_out` is null-checked by `write_opt`.
+    unsafe { write_opt(found_out, found) };
+    Ok(())
 }
 
 /// # Safety
@@ -313,26 +307,19 @@ pub unsafe fn sift_rs_proj_cursor_seek(
 pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut ProjCursor) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_proj_cursor_progressive(c, eb)
-        });
+        pg_result(ptr::null_mut(), || sift_rs_proj_cursor_progressive(c));
     }
 }
 
-pub(crate) unsafe fn sift_rs_proj_cursor_progressive(
-    c: *mut ProjCursor,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` is a live `ProjCursor`.
-        let cur = unsafe { &mut *c };
-        crate::guard::host_try(|eb| {
-            // SAFETY: verifies projection part spec has no arrays.
-            unsafe { sift_r3_proj_assert_no_arrays_try(cur.spec, eb) }
-        })?;
-        cur.state.progressive = true;
-        Ok(())
-    })
+pub(crate) unsafe fn sift_rs_proj_cursor_progressive(c: *mut ProjCursor) -> Result<(), SiftError> {
+    // SAFETY: `c` is a live `ProjCursor`.
+    let cur = unsafe { &mut *c };
+    crate::guard::host_try(|eb| {
+        // SAFETY: verifies projection part spec has no arrays.
+        unsafe { sift_r3_proj_assert_no_arrays_try(cur.spec, eb) }
+    })?;
+    cur.state.progressive = true;
+    Ok(())
 }
 
 /// # Safety
@@ -347,8 +334,8 @@ pub unsafe extern "C" fn sift_proj_cursor_next(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), false, |out, eb| {
-            sift_rs_proj_cursor_next(p_0, p_1, p_2, out, eb)
+        pg_result_out(core::ptr::null_mut(), false, |out| {
+            sift_rs_proj_cursor_next(p_0, p_1, p_2, out)
         })
     }
 }
@@ -358,41 +345,38 @@ pub unsafe fn sift_rs_proj_cursor_next(
     rows_out: *mut *const c_void,
     r_out: *mut c_int,
     has_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` is a live `ProjCursor`.
-        let cur = unsafe { &mut *c };
-        loop {
-            while !cur.one.is_null() {
-                let Some((at, row)) = cur.state.step_row() else {
-                    break;
-                };
-                // SAFETY: checks DV liveness for `row` in active granule.
-                let dead = unsafe { sift_r3_proj_dv_dead(cur.io, row, cur.state.backward) };
-                if dead == cur.state.dead_only {
-                    // SAFETY: output pointers are null-checked by `write_opt`.
-                    unsafe {
-                        write_opt(rows_out, cur.one.cast_const());
-                        write_opt(r_out, at);
-                        write_opt(has_out, true);
-                    }
-                    return Ok(());
+) -> Result<(), SiftError> {
+    // SAFETY: `c` is a live `ProjCursor`.
+    let cur = unsafe { &mut *c };
+    loop {
+        while !cur.one.is_null() {
+            let Some((at, row)) = cur.state.step_row() else {
+                break;
+            };
+            // SAFETY: checks DV liveness for `row` in active granule.
+            let dead = unsafe { sift_r3_proj_dv_dead(cur.io, row, cur.state.backward) };
+            if dead == cur.state.dead_only {
+                // SAFETY: output pointers are null-checked by `write_opt`.
+                unsafe {
+                    write_opt(rows_out, cur.one.cast_const());
+                    write_opt(r_out, at);
+                    write_opt(has_out, true);
                 }
-            }
-            if !cur.one.is_null() {
-                // SAFETY: frees exhausted `SiftRowBuf`.
-                unsafe { sift_r3_proj_rowbuf_free(cur.one) };
-                cur.one = ptr::null_mut();
-                cur.state.clear_buf();
-            }
-            if !load_next_impl(cur)? {
-                // SAFETY: `has_out` is null-checked by `write_opt`.
-                unsafe { write_opt(has_out, false) };
                 return Ok(());
             }
         }
-    })
+        if !cur.one.is_null() {
+            // SAFETY: frees exhausted `SiftRowBuf`.
+            unsafe { sift_r3_proj_rowbuf_free(cur.one) };
+            cur.one = ptr::null_mut();
+            cur.state.clear_buf();
+        }
+        if !load_next_impl(cur)? {
+            // SAFETY: `has_out` is null-checked by `write_opt`.
+            unsafe { write_opt(has_out, false) };
+            return Ok(());
+        }
+    }
 }
 
 /// # Safety

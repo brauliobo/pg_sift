@@ -67,9 +67,9 @@ pub(super) fn refresh(
                 let d = unsafe { list.parts.add(p).cast::<CPartDesc>() };
                 let id = desc_part_id(d);
                 if desc_nrows(d) <= PART_ROWS_MAX
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    && unsafe { sift_r3_uniq_part_overlaps(d, &probe.keys) }
-                    && covered_find(f, &id).is_none()
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+&& unsafe { sift_r3_uniq_part_overlaps(d, &probe.keys) }
+&& covered_find(f, &id).is_none()
                 {
                     // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
                     let mut c: Covered = unsafe { core::mem::zeroed() };
@@ -331,157 +331,154 @@ pub unsafe fn sift_r3_uniq_parts_prune(
     allow_cover: bool,
     cx: *mut c_void,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let first = unsafe {
+        sift_r3_uniq_first_reaching(plan, if r.has_lo { r.lo.as_ptr() } else { ptr::null() })
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let last = unsafe {
+        sift_r3_uniq_last_overlapping(
+            plan,
+            first,
+            if r.has_hi { r.hi.as_ptr() } else { ptr::null() },
+        )
+    };
+    // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
+    let mut keys: CF2KeySet = unsafe { core::mem::zeroed() };
+    keys.n = 1;
+    keys.range[0] =
+        unsafe { *(r as *const _ as *const crate::f2::storage::part::prune::CF2KeyRange) };
+    let probe = ProbeRange {
+        first,
+        count: last - first + 1,
+        keys,
+    };
+
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let loc = unsafe { sift_r3_uniq_rel_locator(index) };
+    let part_key = if probe.count == 1 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let first = unsafe {
-            sift_r3_uniq_first_reaching(plan, if r.has_lo { r.lo.as_ptr() } else { ptr::null() })
-        };
+        pe_part_id(unsafe {
+            plan_partitions(plan).add((probe.first as usize) * SIZEOF_PARTITION_ENTRY)
+        })
+    } else {
+        0
+    };
+    let mut entry = ptr::null_mut();
+    let mut used = 0u64;
+    let mut f_ptr =
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+unsafe { sift_r3_uniq_parts_lru_find(&loc, part_key, &mut entry, &mut used) }
+.cast::<PartsFilter>();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    if f_ptr.is_null() && allow_cover && unsafe { sift_r3_uniq_cache_room(8192) } {
+        let nf = filter_make()?;
+        let mut eb = SiftErrBuf::zeroed();
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let last = unsafe {
-            sift_r3_uniq_last_overlapping(
-                plan,
-                first,
-                if r.has_hi { r.hi.as_ptr() } else { ptr::null() },
+        let rc = unsafe {
+            sift_r3_uniq_parts_lru_enter_try(
+                &loc,
+                part_key,
+                nf.cast(),
+                &mut entry,
+                &mut used,
+                &mut eb,
             )
         };
-        // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
-        let mut keys: CF2KeySet = unsafe { core::mem::zeroed() };
-        keys.n = 1;
-        keys.range[0] =
-            unsafe { *(r as *const _ as *const crate::f2::storage::part::prune::CF2KeyRange) };
-        let probe = ProbeRange {
-            first,
-            count: last - first + 1,
-            keys,
-        };
-
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let loc = unsafe { sift_r3_uniq_rel_locator(index) };
-        let part_key = if probe.count == 1 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            pe_part_id(unsafe {
-                plan_partitions(plan).add((probe.first as usize) * SIZEOF_PARTITION_ENTRY)
-            })
-        } else {
-            0
-        };
-        let mut entry = ptr::null_mut();
-        let mut used = 0u64;
-        let mut f_ptr =
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_uniq_parts_lru_find(&loc, part_key, &mut entry, &mut used) }
-                .cast::<PartsFilter>();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if f_ptr.is_null() && allow_cover && unsafe { sift_r3_uniq_cache_room(8192) } {
-            let nf = filter_make()?;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_uniq_parts_lru_enter_try(
-                    &loc,
-                    part_key,
-                    nf.cast(),
-                    &mut entry,
-                    &mut used,
-                    &mut eb,
-                )
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-            f_ptr = nf;
+        if rc != SiftStatus::Ok {
+            return Err(err_from_buf(rc, &eb));
         }
-        let lists = if f_ptr.is_null() {
+        f_ptr = nf;
+    }
+    let lists = if f_ptr.is_null() {
+        plan_partlists(plan)
+    } else {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        if unsafe { (*f_ptr).torn } {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let old_cx = unsafe { (*f_ptr).cx };
+            let fresh = filter_make()?;
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                sift_r3_uniq_parts_lru_set_filter(entry, fresh.cast());
+                sift_r3_uniq_cache_delete_cx(old_cx);
+            }
+            f_ptr = fresh;
+        }
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let f = unsafe { &mut *f_ptr };
+        let pfp = plan_parts_fp(plan);
+        let mut bypass = false;
+        if f.tombstone {
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            if f.tomb_budget_bytes == unsafe { sift_r3_uniq_cache_limit_bytes() }
+                && (f.parts_fp == pfp
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+|| unsafe { sift_r3_uniq_cache_used_in_xact(f.tomb_xact_used) })
+            {
+                bypass = true;
+            } else {
+                f.tombstone = false;
+                f.full = false;
+                f.parts_fp_valid = false;
+            }
+        }
+        if bypass {
             plan_partlists(plan)
         } else {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            if unsafe { (*f_ptr).torn } {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let old_cx = unsafe { (*f_ptr).cx };
-                let fresh = filter_make()?;
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_uniq_parts_lru_set_filter(entry, fresh.cast());
-                    sift_r3_uniq_cache_delete_cx(old_cx);
-                }
-                f_ptr = fresh;
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let f = unsafe { &mut *f_ptr };
-            let pfp = plan_parts_fp(plan);
-            let mut bypass = false;
-            if f.tombstone {
+            let mut committed = true;
+            if !f.parts_fp_valid || f.parts_fp != pfp {
+                refresh(f, index, heap, plan, &probe, pfp, allow_cover, key_fp, arg)?;
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                if f.tomb_budget_bytes == unsafe { sift_r3_uniq_cache_limit_bytes() }
-                    && (f.parts_fp == pfp
-                        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                        || unsafe { sift_r3_uniq_cache_used_in_xact(f.tomb_xact_used) })
-                {
-                    bypass = true;
-                } else {
-                    f.tombstone = false;
-                    f.full = false;
-                    f.parts_fp_valid = false;
+                if allow_cover && !unsafe { sift_r3_uniq_cache_commit() } {
+                    let old_cx = f.cx;
+                    let tomb = filter_make()?;
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe {
+                        (*tomb).full = true;
+                        (*tomb).tombstone = true;
+                        (*tomb).parts_fp_valid = true;
+                        (*tomb).parts_fp = pfp;
+                        (*tomb).tomb_budget_bytes = sift_r3_uniq_cache_limit_bytes();
+                        (*tomb).tomb_xact_used = used;
+                        sift_r3_uniq_parts_lru_set_filter(entry, tomb.cast());
+                        sift_r3_uniq_cache_delete_cx(old_cx);
+                        sift_r3_uniq_cache_commit();
+                    }
+                    committed = false;
                 }
+            } else if !f.all_covered && plan_vis_fp(plan) != f.visibility_fp {
+                build_rest_partlists(f, plan)?;
             }
-            if bypass {
+            if !committed || (f.full && f.ncovered == 0) {
                 plan_partlists(plan)
             } else {
-                let mut committed = true;
-                if !f.parts_fp_valid || f.parts_fp != pfp {
-                    refresh(f, index, heap, plan, &probe, pfp, allow_cover, key_fp, arg)?;
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    if allow_cover && !unsafe { sift_r3_uniq_cache_commit() } {
-                        let old_cx = f.cx;
-                        let tomb = filter_make()?;
-                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                        unsafe {
-                            (*tomb).full = true;
-                            (*tomb).tombstone = true;
-                            (*tomb).parts_fp_valid = true;
-                            (*tomb).parts_fp = pfp;
-                            (*tomb).tomb_budget_bytes = sift_r3_uniq_cache_limit_bytes();
-                            (*tomb).tomb_xact_used = used;
-                            sift_r3_uniq_parts_lru_set_filter(entry, tomb.cast());
-                            sift_r3_uniq_cache_delete_cx(old_cx);
-                            sift_r3_uniq_cache_commit();
+                let tag = uniq_bloom_tag(fp64);
+                let mut hit = !f.ubits.is_null() && union_has(f, tag);
+                if !hit && f.has_direct {
+                    let cov =
+// SAFETY: caller guarantees pointer is valid and aligned for the slice length.
+unsafe { core::slice::from_raw_parts(f.covered, f.ncovered as usize) };
+                    for c in cov {
+                        if c.tags.is_null()
+// SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+&& unsafe { uniq_bloom_has(c.bloom, c.nblocks, tag) }
+                        {
+                            hit = true;
+                            break;
                         }
-                        committed = false;
                     }
-                } else if !f.all_covered && plan_vis_fp(plan) != f.visibility_fp {
-                    build_rest_partlists(f, plan)?;
                 }
-                if !committed || (f.full && f.ncovered == 0) {
-                    plan_partlists(plan)
+                if hit {
+                    narrowed(f, plan, tag, cx)?
                 } else {
-                    let tag = uniq_bloom_tag(fp64);
-                    let mut hit = !f.ubits.is_null() && union_has(f, tag);
-                    if !hit && f.has_direct {
-                        let cov =
-                            // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-                            unsafe { core::slice::from_raw_parts(f.covered, f.ncovered as usize) };
-                        for c in cov {
-                            if c.tags.is_null()
-                                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                                && unsafe { uniq_bloom_has(c.bloom, c.nblocks, tag) }
-                            {
-                                hit = true;
-                                break;
-                            }
-                        }
-                    }
-                    if hit {
-                        narrowed(f, plan, tag, cx)?
-                    } else {
-                        f.rest_partlists
-                    }
+                    f.rest_partlists
                 }
             }
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = candidate_parts(plan, lists, &probe, cx)? };
-        Ok(())
-    })
+        }
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = candidate_parts(plan, lists, &probe, cx)? };
+    Ok(())
 }

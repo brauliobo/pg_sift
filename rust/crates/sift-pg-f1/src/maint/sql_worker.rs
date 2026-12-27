@@ -567,7 +567,7 @@ fn promote_write_impl(
     let ovr =
         unsafe { sift_rs_maint_overlay_rows(imm.as_ptr(), imm.len() as c_int, ptr::null(), 0) };
     unsafe { sift_rs_maint_set_unordered(p.pagg, p.schema, nbr + ovr, idx_rows) };
-    host_try(|eb| unsafe { sift_rs_colw_set_preagg(w, p.pagg, eb) })?;
+    unsafe { sift_rs_colw_set_preagg(w, p.pagg) }?;
     let use_floor = !p.key_cut
         && unsafe { sift_rs_maint_unit_floor_applies(p.unit_floor, nbr, nb.max(0) as u64) };
     if p.key_cut || use_floor {
@@ -576,7 +576,7 @@ fn promote_write_impl(
         } else {
             (ptr::null(), 0, p.unit_floor)
         };
-        host_try(|eb| unsafe { sift_rs_colw_set_keyed(w, p.aim, c_ptr, c_n, eb) })?;
+        unsafe { sift_rs_colw_set_keyed(w, p.aim, c_ptr, c_n) }?;
         let mut bs = ptr::null_mut();
         unsafe { sift_rs_cwbuf_stream_collect(p.st, p.cx, &mut bs) }?;
         host_out(0i32, |output, err| unsafe {
@@ -606,7 +606,7 @@ fn promote_write_impl(
         }
     }
     let rows = unsafe { sift_colw_rows(w) };
-    host_try(|eb| unsafe { sift_rs_colw_finish(w, p.neu0, eb) })?;
+    unsafe { sift_rs_colw_finish(w, p.neu0) }?;
     unsafe { (*p.neu0).flags |= p.s_flags & SIFT_SEG_ROOTS };
     Ok((rows, fmt, idx_rows))
 }

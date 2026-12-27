@@ -408,19 +408,16 @@ unsafe fn append_keys(
         key.xplen = xplen.as_mut_ptr();
 
         let mut raw_len = 0usize;
-        crate::guard::host_try(|eb| {
-            sift_r3_stage_append_slice_perm(
-                &key,
-                st.perm,
-                lo,
-                hi,
-                st.dels_tmp,
-                slice.ndels as c_int,
-                &mut st.slice_buf,
-                &mut raw_len,
-                eb,
-            )
-        })?;
+        sift_r3_stage_append_slice_perm(
+            &key,
+            st.perm,
+            lo,
+            hi,
+            st.dels_tmp,
+            slice.ndels as c_int,
+            &mut st.slice_buf,
+            &mut raw_len,
+        )?;
         slice.key_raw_len = raw_len as u32;
         slice.key_comp_len = (st.slice_buf.len as u32) - slice.comp_len;
         Ok(())
@@ -504,19 +501,16 @@ unsafe fn store_run(
         slice.ndels = run_deletes(st, rb, dh, payload, n)? as u32;
         sift_host_stringinfo_reset((&raw mut st.slice_buf).cast());
         let mut raw_len = 0usize;
-        crate::guard::host_try(|eb| {
-            sift_r3_stage_append_slice_perm(
-                rb,
-                payload,
-                0,
-                n,
-                st.dels_tmp,
-                slice.ndels as c_int,
-                &mut st.slice_buf,
-                &mut raw_len,
-                eb,
-            )
-        })?;
+        sift_r3_stage_append_slice_perm(
+            rb,
+            payload,
+            0,
+            n,
+            st.dels_tmp,
+            slice.ndels as c_int,
+            &mut st.slice_buf,
+            &mut raw_len,
+        )?;
         slice.raw_len = raw_len as u32;
         slice.comp_len = st.slice_buf.len as u32;
         if st.key_spec.ncols > 0 {

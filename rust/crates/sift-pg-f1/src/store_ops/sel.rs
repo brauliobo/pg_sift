@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
 use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::ws::{
@@ -24,7 +24,6 @@ use crate::common::err_from_buf;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{pg_free, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
-use crate::ffi_guard;
 use crate::table::col::dict::SiftColDictC;
 
 const SEL_SPARSE: u64 = 8;
@@ -181,24 +180,19 @@ pub(crate) unsafe fn srcsel_unit_impl(
     Ok(true)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_unit(
+pub(crate) unsafe fn sift_rs_srcsel_unit(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
     nrow: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { srcsel_unit_impl(&mut *a, cu, nrow)? };
-        // SAFETY: `out` is a valid output pointer.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { srcsel_unit_impl(&mut *a, cu, nrow)? };
+    // SAFETY: `out` is a valid output pointer.
+    unsafe { *out = r };
+    Ok(())
 }
 
 pub(crate) unsafe fn srcsel_read_impl(
@@ -221,21 +215,16 @@ pub(crate) unsafe fn srcsel_read_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_read(
+pub(crate) unsafe fn sift_rs_srcsel_read(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
     col: c_int,
     vec: *mut SiftColVecC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { srcsel_read_impl(&*a, cu, col, vec) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { srcsel_read_impl(&*a, cu, col, vec) }
 }
 
 pub(crate) unsafe fn srcsel_live_impl(
@@ -273,20 +262,15 @@ pub(crate) unsafe fn srcsel_live_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_live(
+pub(crate) unsafe fn sift_rs_srcsel_live(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { srcsel_live_impl(&*a, cu, bits) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { srcsel_live_impl(&*a, cu, bits) }
 }
 
 unsafe fn srcsel_stored<F>(
@@ -358,22 +342,17 @@ pub(crate) unsafe fn srcsel_vet_needed_impl(cu: *const SiftColUnitC) -> Result<b
     Ok(!av)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_srcsel_vet_needed(
     cu: *const SiftColUnitC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { srcsel_vet_needed_impl(cu)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { srcsel_vet_needed_impl(cu)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = r };
+    Ok(())
 }
 
 pub(crate) unsafe fn srcsel_vet_impl(
@@ -394,21 +373,16 @@ pub(crate) unsafe fn srcsel_vet_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_vet(
+pub(crate) unsafe fn sift_rs_srcsel_vet(
     a: *mut SiftSrcSelC,
     src: *mut c_void,
     cu: *const SiftColUnitC,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { srcsel_vet_impl(&*a, src, cu, bits) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { srcsel_vet_impl(&*a, src, cu, bits) }
 }
 
 pub(crate) unsafe fn srcsel_leaf_buf_impl(
@@ -436,20 +410,15 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_leaf_buf(
+pub(crate) unsafe fn sift_rs_srcsel_leaf_buf(
     cxt: *mut HostMemCtx,
     b: *mut SiftSrcLeafBufC,
     n: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { srcsel_leaf_buf_impl(cxt, &mut *b, n) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { srcsel_leaf_buf_impl(cxt, &mut *b, n) }
 }
 
 pub(crate) unsafe fn srcsel_fill_impl(
@@ -523,63 +492,53 @@ pub(crate) unsafe fn srcsel_fill_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_fill(
+pub(crate) unsafe fn sift_rs_srcsel_fill(
     a: *mut SiftSrcSelC,
     l: *const SiftSrcLeafC,
     v: *const SiftColVecC,
     buf: *const SiftSrcBufC,
     dict: *mut SiftSrcDictC,
     vec: *mut SiftSrcVecC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { srcsel_fill_impl(&*a, &*l, &*v, &*buf, dict, &mut *vec) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { srcsel_fill_impl(&*a, &*l, &*v, &*buf, dict, &mut *vec) }
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_ords(
+pub(crate) unsafe fn sift_rs_srcsel_ords(
     a: *const SiftSrcSelC,
     rows: *const u32,
     n: c_int,
     out: *mut *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `a` is valid; allocates in `CurrentMemoryContext`.
-        let a_ref = unsafe { &*a };
-        let count = n.max(0) as usize;
-        let alloc_n = count.max(1) + SIFT_COL_IDXPAD;
-        // SAFETY: allocates in `CurrentMemoryContext` via `sift_host_alloc`.
-        let ords =
+) -> Result<(), SiftError> {
+    // SAFETY: `a` is valid; allocates in `CurrentMemoryContext`.
+    let a_ref = unsafe { &*a };
+    let count = n.max(0) as usize;
+    let alloc_n = count.max(1) + SIFT_COL_IDXPAD;
+    // SAFETY: allocates in `CurrentMemoryContext` via `sift_host_alloc`.
+    let ords =
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
             unsafe { pg_alloc(ptr::null_mut(), alloc_n * size_of::<u32>(), 8, false)? } as *mut u32;
-        for i in 0..count {
-            // SAFETY: `rows` has `count` elements; when compact, `a_ref.idx` holds mapped ordinals.
-            unsafe {
-                let r = *rows.add(i);
-                *ords.add(i) = if a_ref.compact {
-                    *a_ref.idx.add(r as usize)
-                } else {
-                    r
-                };
-            }
-        }
-        // SAFETY: zero-pads trailing `SIFT_COL_IDXPAD` slots.
+    for i in 0..count {
+        // SAFETY: `rows` has `count` elements; when compact, `a_ref.idx` holds mapped ordinals.
         unsafe {
-            ptr::write_bytes(ords.add(count), 0, SIFT_COL_IDXPAD);
-            *out = ords;
+            let r = *rows.add(i);
+            *ords.add(i) = if a_ref.compact {
+                *a_ref.idx.add(r as usize)
+            } else {
+                r
+            };
         }
-        Ok(())
-    })
+    }
+    // SAFETY: zero-pads trailing `SIFT_COL_IDXPAD` slots.
+    unsafe {
+        ptr::write_bytes(ords.add(count), 0, SIFT_COL_IDXPAD);
+        *out = ords;
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn srcsel_read_lane_impl(
@@ -661,11 +620,9 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_read_lane(
+pub(crate) unsafe fn sift_rs_srcsel_read_lane(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
     col: c_int,
@@ -673,12 +630,9 @@ pub(crate) unsafe extern "C" fn sift_rs_srcsel_read_lane(
     buf: *const SiftSrcBufC,
     dict: *mut SiftSrcDictC,
     vec: *mut SiftSrcVecC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { srcsel_read_lane_impl(&*a, cu, col, &*l, &*buf, dict, &mut *vec) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { srcsel_read_lane_impl(&*a, cu, col, &*l, &*buf, dict, &mut *vec) }
 }
 
 #[inline]
@@ -714,11 +668,9 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
     Ok(known)
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_srcsel_filter_types(
+pub(crate) unsafe fn sift_rs_srcsel_filter_types(
     a: *mut SiftSrcSelC,
     cs: *mut c_void,
     cu: *const SiftColUnitC,
@@ -728,14 +680,10 @@ pub(crate) unsafe extern "C" fn sift_rs_srcsel_filter_types(
     types: u32,
     bits: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let known =
-            unsafe { srcsel_filter_types_impl(&*a, cs, cu, col, typid, astext, types, bits)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = known };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let known = unsafe { srcsel_filter_types_impl(&*a, cs, cu, col, typid, astext, types, bits)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = known };
+    Ok(())
 }

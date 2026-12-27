@@ -457,7 +457,7 @@ pub unsafe fn vac_io_try(
                         let _ = d2_op(11, &mut pio);
                         let is_av = (pio.u0 & 4) != 0;
                         unsafe { crate::pg_leaf::cd_fold::cd_phase_visit(2) };
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_col_delta_fold_gens(
                                 sc.rel,
                                 ptr::from_ref(&sc.entry).cast(),
@@ -468,12 +468,11 @@ pub unsafe fn vac_io_try(
                                 gs.as_mut_ptr(),
                                 ng,
                                 &mut ng,
-                                eb,
                             )
-                        })?;
+                        }?;
                     }
                     if ng > 0 {
-                        host_try(|eb| unsafe {
+                        unsafe {
                             vac_compact_chunks_try(
                                 sc.rel,
                                 sc.st.cast(),
@@ -485,9 +484,8 @@ pub unsafe fn vac_io_try(
                                 sc.kd,
                                 sc.old,
                                 &mut io.a,
-                                eb,
                             )
-                        })?;
+                        }?;
                     }
                     vc_cmp_planned(
                         sc.rel,
@@ -517,16 +515,15 @@ pub unsafe fn vac_io_try(
                     }
                     if io.b0 {
                         let mut gc: CSiftColDeltaGc = unsafe { zeroed() };
-                        host_try(|eb| unsafe {
+                        unsafe {
                             sift_rs_col_delta_gc(
                                 sc.rel,
                                 sc.entry.part_id,
                                 sc.entry.key_lo.as_ptr(),
                                 sc.old,
                                 &mut gc,
-                                eb,
                             )
-                        })?;
+                        }?;
                     }
                 }
                 18 => host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })?,

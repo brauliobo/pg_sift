@@ -3,11 +3,12 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{sift_host_check_interrupts, sift_host_limit_get};
+use crate::c_host::sift_host_limit_get;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::del_ops::slab_flush::{del_slab_flush_impl, l0_slab_due_impl};
@@ -45,8 +46,8 @@ fn xid_resolved(page: *const u8) -> bool {
     let recs = unsafe { page.add(24 + hdr_sz).cast::<CPendDelRec>() };
     for &r in unsafe { sift_pg_base::guard::opt_slice(recs, n) } {
         if (r.tid & SIFT_PD_TID_SUCC) == 0
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            && (!xid_is_normal(r.xmax) || !unsafe { sift_r3_del_xid_in_progress(r.xmax) })
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+&& (!xid_is_normal(r.xmax) || !unsafe { sift_r3_del_xid_in_progress(r.xmax) })
         {
             return true;
         }
@@ -77,8 +78,8 @@ fn chain_ready_impl(
         unsafe { &*tv_in }
     };
     let index_ready =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        (unsafe { sift_pend_del_wait_reason(rel, false) } & SIFT_PEND_DEL_WAIT_INDEX) == 0;
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+(unsafe { sift_pend_del_wait_reason(rel, false) } & SIFT_PEND_DEL_WAIT_INDEX) == 0;
     let mut check_slab = tv.l0_head() != INVALID_BLOCK_NUMBER;
     let mut due = false;
     let mut ready = false;
@@ -96,10 +97,7 @@ fn chain_ready_impl(
             if steps > WALK_MAX {
                 return Err(corrupt_err("the pending deletes chain loops".to_string()));
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
+            sift_pg_base::pg::check_interrupts()?;
             // SAFETY: `head_page` is a valid pending-delete page.
             (
                 unsafe { *head_page.add(24).cast::<CPendDelPageData>() },
@@ -138,9 +136,9 @@ fn chain_ready_impl(
         }
         if (flags & SIFT_PEND_DEL_WAITING) == 0 {
             due |= min_normal == 0
-                || (flags & SIFT_PEND_DEL_PLAIN) != 0
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                || unsafe { sift_r3_del_global_vis_removable_fxid(min_xid) };
+|| (flags & SIFT_PEND_DEL_PLAIN) != 0
+// SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+|| unsafe { sift_r3_del_global_vis_removable_fxid(min_xid) };
             normal += 1;
             ready |= transactional || (normal >= min_normal && due);
         } else if (flags & SIFT_PEND_DEL_WAIT_INDEX) == 0 || index_ready {
@@ -288,10 +286,7 @@ fn route_finish_impl(
         if !more {
             break;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         if blocked_slab != INVALID_BLOCK_NUMBER {
             crate::guard::host_try(|eb| {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -391,24 +386,21 @@ pub unsafe fn sift_r3_pend_del_chain_ready_at(
     urgent: bool,
     blocked_slab: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let r = chain_ready_impl(
-            rel,
-            e,
-            tv,
-            head_page,
-            min_normal,
-            growing,
-            may_flush_slab,
-            urgent,
-            blocked_slab,
-        )?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let r = chain_ready_impl(
+        rel,
+        e,
+        tv,
+        head_page,
+        min_normal,
+        growing,
+        may_flush_slab,
+        urgent,
+        blocked_slab,
+    )?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = r };
+    Ok(())
 }
 
 /// # Safety
@@ -457,26 +449,19 @@ pub unsafe fn sift_r3_pend_del_foldable(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_pend_del_request_ready(p_0: *mut c_void, p_1: u64, p_2: *const u8) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_r3_pend_del_request_ready(p_0, p_1, p_2, eb)
-        })
-    };
+    unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready(p_0, p_1, p_2)) };
 }
 
 pub unsafe fn sift_r3_pend_del_request_ready(
     rel: *mut c_void,
     part_id: u64,
     key_lo: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if !unsafe { sift_r3_del_maint_here_available() } {
-            return Ok(());
-        }
-        request_fold_if_chain_ready(rel, part_id, key_lo)
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    if !unsafe { sift_r3_del_maint_here_available() } {
+        return Ok(());
+    }
+    request_fold_if_chain_ready(rel, part_id, key_lo)
 }
 
 fn request_fold_if_chain_ready(
@@ -518,8 +503,8 @@ pub unsafe extern "C" fn sift_pend_del_request_ready_at(
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_r3_pend_del_request_ready_at(p_0, p_1, p_2, p_3, eb)
+        pg_result(p_0, || {
+            sift_r3_pend_del_request_ready_at(p_0, p_1, p_2, p_3)
         })
     };
 }
@@ -529,40 +514,31 @@ pub unsafe fn sift_r3_pend_del_request_ready_at(
     e: *const CPartitionEntryBuf,
     tv: *const CPartTailViewBuf,
     head_ready: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        if !unsafe { sift_r3_del_maint_here_available() } {
-            return Ok(());
-        }
-        let do_req = head_ready
-            || chain_ready_impl(
-                rel,
-                e,
-                tv,
-                ptr::null(),
-                SIFT_PEND_DEL_FOLD_PAGES,
-                0,
-                true,
-                true,
-                ptr::null_mut(),
-            )?;
-        if do_req {
-            let mut ok = false;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_maint_request_fold_try(
-                    rel,
-                    (*e).part_id(),
-                    (*e).key_lo(),
-                    false,
-                    &mut ok,
-                )
-            }?;
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    if !unsafe { sift_r3_del_maint_here_available() } {
+        return Ok(());
+    }
+    let do_req = head_ready
+        || chain_ready_impl(
+            rel,
+            e,
+            tv,
+            ptr::null(),
+            SIFT_PEND_DEL_FOLD_PAGES,
+            0,
+            true,
+            true,
+            ptr::null_mut(),
+        )?;
+    if do_req {
+        let mut ok = false;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_del_maint_request_fold_try(rel, (*e).part_id(), (*e).key_lo(), false, &mut ok)
+        }?;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -767,11 +743,7 @@ pub unsafe extern "C" fn sift_del_route_finish(
     p_4: u32,
 ) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call(p_0, |eb| {
-            sift_r3_del_route_finish(p_0, p_1, p_2, p_3, p_4, eb)
-        })
-    };
+    unsafe { pg_result(p_0, || sift_r3_del_route_finish(p_0, p_1, p_2, p_3, p_4)) };
 }
 
 pub unsafe fn sift_r3_del_route_finish(
@@ -780,11 +752,8 @@ pub unsafe fn sift_r3_del_route_finish(
     key_lo: *const u8,
     spec: *const c_void,
     blocked_slab: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        route_finish_impl(rel, part_id, key_lo, spec, blocked_slab)
-    })
+) -> Result<(), SiftError> {
+    route_finish_impl(rel, part_id, key_lo, spec, blocked_slab)
 }
 
 pub unsafe fn sift_r3_del_slab_flush(
@@ -797,18 +766,15 @@ pub unsafe fn sift_r3_del_slab_flush(
     n: c_int,
     done: *mut bool,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if n == 0 {
-            *out = -1;
-            return Ok(());
-        }
-        // SAFETY: delegates slab flush orchestration to Rust `del_slab_flush_impl`.
-        let r = unsafe { del_slab_flush_impl(rel, part_id, key_lo, spec, tail, recs, n, done)? };
-        *out = r;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    if n == 0 {
+        *out = -1;
+        return Ok(());
+    }
+    // SAFETY: delegates slab flush orchestration to Rust `del_slab_flush_impl`.
+    let r = unsafe { del_slab_flush_impl(rel, part_id, key_lo, spec, tail, recs, n, done)? };
+    *out = r;
+    Ok(())
 }
 
 /// # Safety
@@ -818,13 +784,10 @@ pub unsafe fn sift_r3_l0_slab_due(
     entry: *const CPartitionEntryBuf,
     horizon: u64,
     out: *mut CSlabDue,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: computes slab grace status in Rust `l0_slab_due_impl`.
-        let d = unsafe { l0_slab_due_impl(rel, entry, horizon)? };
-        // SAFETY: `out` is writable.
-        unsafe { *out = d };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: computes slab grace status in Rust `l0_slab_due_impl`.
+    let d = unsafe { l0_slab_due_impl(rel, entry, horizon)? };
+    // SAFETY: `out` is writable.
+    unsafe { *out = d };
+    Ok(())
 }

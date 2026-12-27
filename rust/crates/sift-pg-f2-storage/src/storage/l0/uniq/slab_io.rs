@@ -120,41 +120,38 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     prows_out: *mut u32,
     prev_out: *mut u32,
     refs_out: *mut CL0HeapRef,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let bg = BufGuard::read_share(index, blk)?;
-        let page = bg.page();
-        let pr = PageReader::open(page)?;
-        pr.expect(SiftPageType::L0Slab, 0, part_id as u32)?;
-        let hdr = L0SlabPageHeader::decode(pr.payload())?;
-        let prows = usize::from(hdr.page_rows);
-        if hdr.magic != SIFT_L0_SLAB_MAGIC
-            || (hdr.flags & SIFT_L0_SLAB_HEAPREF) == 0
-            || prows > SIFT_L0_HEAPREF_CAP
-            || !l0_slab_sum_ok(page, false)
-        {
-            return Err(corrupt_err(format!(
-                "Block {blk}: the slab of partition {} is damaged.",
-                part_id as u32
-            )));
+) -> Result<(), sift_host::SiftError> {
+    let bg = BufGuard::read_share(index, blk)?;
+    let page = bg.page();
+    let pr = PageReader::open(page)?;
+    pr.expect(SiftPageType::L0Slab, 0, part_id as u32)?;
+    let hdr = L0SlabPageHeader::decode(pr.payload())?;
+    let prows = usize::from(hdr.page_rows);
+    if hdr.magic != SIFT_L0_SLAB_MAGIC
+        || (hdr.flags & SIFT_L0_SLAB_HEAPREF) == 0
+        || prows > SIFT_L0_HEAPREF_CAP
+        || !l0_slab_sum_ok(page, false)
+    {
+        return Err(corrupt_err(format!(
+            "Block {blk}: the slab of partition {} is damaged.",
+            part_id as u32
+        )));
+    }
+    let pgen = pr.opaque().generation;
+    // SAFETY: output pointers are valid; `refs_out` holds `>= prows` `CL0HeapRef` items.
+    unsafe {
+        write_opt(pgen_out, pgen);
+        write_opt(prows_out, prows as u32);
+        write_opt(prev_out, hdr.link_blk);
+        if prows > 0 {
+            ptr::copy_nonoverlapping(
+                page.as_ptr().add(24 + SIFT_L0_SLAB_HDR_SIZE),
+                refs_out.cast::<u8>(),
+                prows * core::mem::size_of::<CL0HeapRef>(),
+            );
         }
-        let pgen = pr.opaque().generation;
-        // SAFETY: output pointers are valid; `refs_out` holds `>= prows` `CL0HeapRef` items.
-        unsafe {
-            write_opt(pgen_out, pgen);
-            write_opt(prows_out, prows as u32);
-            write_opt(prev_out, hdr.link_blk);
-            if prows > 0 {
-                ptr::copy_nonoverlapping(
-                    page.as_ptr().add(24 + SIFT_L0_SLAB_HDR_SIZE),
-                    refs_out.cast::<u8>(),
-                    prows * core::mem::size_of::<CL0HeapRef>(),
-                );
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Pure-Rust replacement for `sift_r3_uniq_refresh_batches_try`.
@@ -250,7 +247,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
             for i in start_b..nb {
                 let mut bptr: *const c_void = ptr::null();
                 // SAFETY: validates batch offset via Rust `sift_r3_l0_page_batch_at`.
-                let rc1 = unsafe {
+                unsafe {
                     sift_r3_l0_page_batch_at(
                         index,
                         blk,
@@ -259,12 +256,8 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                         info.used,
                         off,
                         &mut bptr,
-                        &mut eb,
                     )
-                };
-                if rc1 != SiftStatus::Ok {
-                    return Err(err_from_buf(rc1, &eb));
-                }
+                }?;
                 // SAFETY: decodes full batch via Rust `sift_rs_l0_decode_batch_cols`.
                 let rc2 = unsafe {
                     sift_rs_l0_decode_batch_cols(

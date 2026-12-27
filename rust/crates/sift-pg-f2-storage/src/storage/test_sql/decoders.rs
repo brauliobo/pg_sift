@@ -296,19 +296,16 @@ fn blob_case(rel: *mut c_void, mode: i32) -> Result<(), SiftError> {
     unaligned.extend_from_slice(&ref_bytes);
     let cx = pg_xact_ctx(0)?.cur_cx;
     let mut out_datum = 0usize;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_tbl_blob_read` returns `SiftStatus`.
-    let st = unsafe {
+    unsafe {
         sift_rs_tbl_blob_read(
             rel,
             unaligned[1..].as_ptr().cast(),
             ref_bytes.len() as u32,
             cx,
             &mut out_datum,
-            &mut eb,
         )
-    };
-    check_st(st, &eb)
+    }
 }
 
 fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranuleView) {

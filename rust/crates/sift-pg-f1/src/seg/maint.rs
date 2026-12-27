@@ -175,17 +175,13 @@ pub(crate) unsafe fn decode_unit_impl(
     }
     if want.is_null() && seg_has_vers(s) {
         let mut sum = SiftColVerSumC::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_sum`.
-            unsafe { sift_rs_cseg_ver_sum(seg, u, (&mut sum as *mut SiftColVerSumC).cast(), eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_sum`.
+        unsafe { sift_rs_cseg_ver_sum(seg, u, (&mut sum as *mut SiftColVerSumC).cast()) }?;
         if sum.any {
             let mut xm = vec![0u32; r.nrows as usize];
             let mut cm = vec![0u32; r.nrows as usize];
-            crate::guard::host_try(|eb| {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_unit`.
-                unsafe { sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr(), eb) }
-            })?;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_unit`.
+            unsafe { sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr()) }?;
             let mut k = 0u32;
             for i in 0..r.nrows {
                 if dirty && ((live[(i / 64) as usize] >> (i % 64)) & 1) == 0 {
@@ -369,10 +365,8 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
         }
         // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
         let n = unsafe { (*s.sbdir.add(u as usize)).nrows };
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_unit`.
-            unsafe { sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr(), eb) }
-        })?;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_ver_unit`.
+        unsafe { sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr()) }?;
         let mut ulo = 0u32;
         let mut uhi = 0u32;
         let mut cmax = 0u32;

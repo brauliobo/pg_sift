@@ -1,6 +1,7 @@
 //! Split submodule of `pend`.
 
 use super::*;
+use sift_pg_base::pg::frame::pg_result_out;
 
 pub(crate) fn pend_del_stamp_impl(
     rel: *mut c_void,
@@ -18,10 +19,7 @@ pub(crate) fn pend_del_stamp_impl(
             return Err(corrupt_err("the pending deletes chain loops".to_string()));
         }
         let mut eb = SiftErrBuf::zeroed();
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let sr = unsafe {
             sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_buf.as_mut_ptr(), &mut eb)
@@ -137,11 +135,9 @@ pub unsafe fn sift_pdel_idx_chain(
 ) -> *mut CPendDelIndex {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            |out, eb| sift_r3_pdel_idx_chain(p_0, p_1, p_2, out, eb),
-        )
+        pg_result_out(core::ptr::null_mut(), core::ptr::null_mut(), |out| {
+            sift_r3_pdel_idx_chain(p_0, p_1, p_2, out)
+        })
     }
 }
 
@@ -150,29 +146,26 @@ pub unsafe fn sift_r3_pdel_idx_chain(
     ndisk: c_int,
     parent: *const CPendDelIndex,
     out: *mut *mut CPendDelIndex,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if ndisk == 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out = parent.cast_mut() };
-            return Ok(());
-        }
-        let px = pdel_idx_build_impl(disk, ndisk)?;
-        if !parent.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                let p = &*parent;
-                (*px).parent = parent;
-                (*px).tid_min = (*px).tid_min.min(p.tid_min);
-                (*px).tid_max = (*px).tid_max.max(p.tid_max);
-                (*px).blk_bloom |= p.blk_bloom;
-            }
-        }
+) -> Result<(), SiftError> {
+    if ndisk == 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = px };
-        Ok(())
-    })
+        unsafe { *out = parent.cast_mut() };
+        return Ok(());
+    }
+    let px = pdel_idx_build_impl(disk, ndisk)?;
+    if !parent.is_null() {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            let p = &*parent;
+            (*px).parent = parent;
+            (*px).tid_min = (*px).tid_min.min(p.tid_min);
+            (*px).tid_max = (*px).tid_max.max(p.tid_max);
+            (*px).blk_bloom |= p.blk_bloom;
+        }
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = px };
+    Ok(())
 }
 
 pub unsafe fn sift_r3_pend_del_unpair(
@@ -311,13 +304,10 @@ pub unsafe fn sift_r3_pend_del_trim_settled(
     released: *mut *mut u32,
     nreleased: *mut c_int,
     out_blk: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let b = trim_settled_impl(rel, part_id, head, released, nreleased)?;
-        *out_blk = b;
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let b = trim_settled_impl(rel, part_id, head, released, nreleased)?;
+    *out_blk = b;
+    Ok(())
 }
 
 pub unsafe fn sift_r3_pend_del_tail_suffix(
@@ -329,103 +319,94 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
     suffix: *mut *mut CPendDelRec,
     nsuffix: &mut c_int,
     out_ok: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *suffix = ptr::null_mut();
+        *nsuffix = 0;
+    }
+    if s.tail_blk == INVALID_BLOCK_NUMBER {
+        *out_ok = true;
+        return Ok(());
+    }
+    let mut page_buf = [0u8; BLCKSZ];
+    crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            *suffix = ptr::null_mut();
-            *nsuffix = 0;
+            sift_r3_del_pd_read_page_try(rel, s.tail_blk, part_id as u32, page_buf.as_mut_ptr(), eb)
         }
-        if s.tail_blk == INVALID_BLOCK_NUMBER {
-            *out_ok = true;
-            return Ok(());
-        }
-        let mut page_buf = [0u8; BLCKSZ];
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_pd_read_page_try(
-                    rel,
-                    s.tail_blk,
-                    part_id as u32,
-                    page_buf.as_mut_ptr(),
-                    eb,
-                )
-            }
-        })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let pd = unsafe { &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>() };
-        let nrecs = pd.nrecs;
-        let held = pd_held(page_buf.as_ptr()) as u16;
-        let wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
-        let next_blk = pd.next_or_prev_blk;
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let lsn = unsafe { sift_r3_pend_page_lsn(page_buf.as_ptr()) };
-        if lsn == s.tail_lsn
-            && nrecs == s.tail_nrecs
-            && held == s.tail_held
-            && next_blk == s.tail_next_blk
-            && wait == s.tail_wait
-        {
-            *out_ok = true;
-            return Ok(());
-        }
-        if (pd.flags & SIFT_PEND_DEL_SETTLED) != 0
-            || wait != s.tail_wait
-            || next_blk != s.tail_next_blk
-            || nrecs < s.tail_nrecs
-            || held < s.tail_held
-            || nprefix < s.tail_nrecs as c_int
-        {
-            *out_ok = false;
-            return Ok(());
-        }
-        let mut decoded = 0;
-        let tmp = read_chain_impl(
-            rel,
-            part_id,
-            s.tail_blk,
-            ptr::null_mut(),
-            &mut decoded,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            true,
-        )?;
-        if decoded != nrecs as c_int {
-            *out_ok = false;
-            return Ok(());
-        }
-        if s.tail_nrecs > 0 {
-            let tn = s.tail_nrecs as usize;
-            let p_off = (nprefix as usize) - tn;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let a = unsafe {
-                slice::from_raw_parts(tmp.cast::<u8>(), tn * core::mem::size_of::<CPendDelRec>())
-            };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let b = unsafe {
-                slice::from_raw_parts(
-                    prefix.add(p_off).cast::<u8>(),
-                    tn * core::mem::size_of::<CPendDelRec>(),
-                )
-            };
-            if a != b {
-                *out_ok = false;
-                return Ok(());
-            }
-        }
-        if nrecs > s.tail_nrecs {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *suffix = tmp.add(s.tail_nrecs as usize);
-                *nsuffix = (nrecs - s.tail_nrecs) as c_int;
-            }
-        }
+    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let pd = unsafe { &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>() };
+    let nrecs = pd.nrecs;
+    let held = pd_held(page_buf.as_ptr()) as u16;
+    let wait = pd.flags & SIFT_PEND_DEL_WAIT_MASK;
+    let next_blk = pd.next_or_prev_blk;
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let lsn = unsafe { sift_r3_pend_page_lsn(page_buf.as_ptr()) };
+    if lsn == s.tail_lsn
+        && nrecs == s.tail_nrecs
+        && held == s.tail_held
+        && next_blk == s.tail_next_blk
+        && wait == s.tail_wait
+    {
         *out_ok = true;
-        Ok(())
-    })
+        return Ok(());
+    }
+    if (pd.flags & SIFT_PEND_DEL_SETTLED) != 0
+        || wait != s.tail_wait
+        || next_blk != s.tail_next_blk
+        || nrecs < s.tail_nrecs
+        || held < s.tail_held
+        || nprefix < s.tail_nrecs as c_int
+    {
+        *out_ok = false;
+        return Ok(());
+    }
+    let mut decoded = 0;
+    let tmp = read_chain_impl(
+        rel,
+        part_id,
+        s.tail_blk,
+        ptr::null_mut(),
+        &mut decoded,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        true,
+    )?;
+    if decoded != nrecs as c_int {
+        *out_ok = false;
+        return Ok(());
+    }
+    if s.tail_nrecs > 0 {
+        let tn = s.tail_nrecs as usize;
+        let p_off = (nprefix as usize) - tn;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let a = unsafe {
+            slice::from_raw_parts(tmp.cast::<u8>(), tn * core::mem::size_of::<CPendDelRec>())
+        };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let b = unsafe {
+            slice::from_raw_parts(
+                prefix.add(p_off).cast::<u8>(),
+                tn * core::mem::size_of::<CPendDelRec>(),
+            )
+        };
+        if a != b {
+            *out_ok = false;
+            return Ok(());
+        }
+    }
+    if nrecs > s.tail_nrecs {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            *suffix = tmp.add(s.tail_nrecs as usize);
+            *nsuffix = (nrecs - s.tail_nrecs) as c_int;
+        }
+    }
+    *out_ok = true;
+    Ok(())
 }
 
 /// # Safety
@@ -454,57 +435,46 @@ pub unsafe fn sift_r3_pend_del_settleable(
     nsettle: c_int,
     nrecs_out: &mut c_int,
     out_k: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut nrecs: c_int = 0;
-        let mut k: c_int = 0;
-        let mut page_buf = [0u8; BLCKSZ];
-        let hdr_sz = core::mem::size_of::<CPendDelPageData>();
-        while k < npages {
+) -> Result<(), SiftError> {
+    let mut nrecs: c_int = 0;
+    let mut k: c_int = 0;
+    let mut page_buf = [0u8; BLCKSZ];
+    let hdr_sz = core::mem::size_of::<CPendDelPageData>();
+    while k < npages {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let blk = unsafe { *pages.add(k as usize) };
+        crate::guard::host_try(|eb| {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let blk = unsafe { *pages.add(k as usize) };
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_pd_read_page_try(
-                        rel,
-                        blk,
-                        part_id as u32,
-                        page_buf.as_mut_ptr(),
-                        eb,
-                    )
-                }
-            })?;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let pd = unsafe { &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>() };
-            let held = pd_held(page_buf.as_ptr());
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let recs = unsafe { page_buf.as_ptr().add(24 + hdr_sz).cast::<CPendDelRec>() };
-            let mut all_kept = true;
-            for i in 0..held {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                if (unsafe { (*recs.add(i)).tid } & SIFT_PD_TID_SUCC) == 0
-                    && !pair_kept(recs, i, held)
-                {
-                    all_kept = false;
-                    break;
-                }
+            unsafe {
+                sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_buf.as_mut_ptr(), eb)
             }
-            let ok = (pd.flags & (SIFT_PEND_DEL_REV | SIFT_PEND_DEL_WAIT_MASK))
-                == SIFT_PEND_DEL_REV
-                && nrecs + (pd.nrecs as c_int) < nsettle
-                && all_kept;
-            if !ok {
+        })?;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let pd = unsafe { &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>() };
+        let held = pd_held(page_buf.as_ptr());
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let recs = unsafe { page_buf.as_ptr().add(24 + hdr_sz).cast::<CPendDelRec>() };
+        let mut all_kept = true;
+        for i in 0..held {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            if (unsafe { (*recs.add(i)).tid } & SIFT_PD_TID_SUCC) == 0 && !pair_kept(recs, i, held)
+            {
+                all_kept = false;
                 break;
             }
-            nrecs += pd.nrecs as c_int;
-            k += 1;
         }
-        *nrecs_out = nrecs;
-        *out_k = k;
-        Ok(())
-    })
+        let ok = (pd.flags & (SIFT_PEND_DEL_REV | SIFT_PEND_DEL_WAIT_MASK)) == SIFT_PEND_DEL_REV
+            && nrecs + (pd.nrecs as c_int) < nsettle
+            && all_kept;
+        if !ok {
+            break;
+        }
+        nrecs += pd.nrecs as c_int;
+        k += 1;
+    }
+    *nrecs_out = nrecs;
+    *out_k = k;
+    Ok(())
 }
 
 /// # Safety

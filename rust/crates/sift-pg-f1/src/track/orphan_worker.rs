@@ -5,6 +5,8 @@
 use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -207,8 +209,8 @@ pub unsafe extern "C" fn sift_col_dead_begin(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::dv::sift_rs_col_dead_begin(index, log, old_rel, &mut out, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::dv::sift_rs_col_dead_begin(index, log, old_rel, &mut out)
         });
     }
     out.cast()
@@ -217,8 +219,8 @@ pub unsafe extern "C" fn sift_col_dead_begin(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_note_row(d: *mut c_void, old: *mut c_void, upto: i16) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::dv::sift_rs_col_dead_note_row(d.cast(), old, upto, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::dv::sift_rs_col_dead_note_row(d.cast(), old, upto)
         });
     }
 }
@@ -226,8 +228,8 @@ pub unsafe extern "C" fn sift_col_dead_note_row(d: *mut c_void, old: *mut c_void
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_add(d: *mut c_void, key: u64) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::dv::sift_rs_col_dead_add(d.cast(), key, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::dv::sift_rs_col_dead_add(d.cast(), key)
         });
     }
 }
@@ -235,8 +237,8 @@ pub unsafe extern "C" fn sift_col_dead_add(d: *mut c_void, key: u64) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dead_end(d: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::dv::sift_rs_col_dead_end(d.cast(), eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::dv::sift_rs_col_dead_end(d.cast())
         });
     }
 }
@@ -270,16 +272,16 @@ pub unsafe extern "C" fn sift_col_track_rebaseline(index: *mut c_void, heap: *mu
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::drop::sift_rs_col_track_delete_trigger(trigger, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::drop::sift_rs_col_track_delete_trigger(trigger)
         });
     }
 }
 
 pub unsafe fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent)
         });
     }
 }
@@ -295,16 +297,16 @@ pub unsafe extern "C" fn sift_col_track_orphan_fired() {
 
 pub unsafe fn sift_col_track_init() {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::drop::sift_rs_col_track_init(eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::drop::sift_rs_col_track_init()
         });
     }
 }
 
 pub unsafe extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::drop::sift_rs_col_track_orphans_main(main_arg as u32, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::drop::sift_rs_col_track_orphans_main(main_arg as u32)
         });
     }
 }
@@ -312,8 +314,8 @@ pub unsafe extern "C" fn sift_col_track_orphans_main(main_arg: usize) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_track_reconcile(index: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::track::track::sift_rs_col_f1_track_reconcile(index, eb)
+        pg_result(ptr::null_mut(), || {
+            crate::track::track::sift_rs_col_f1_track_reconcile(index)
         });
     }
 }
@@ -329,16 +331,16 @@ pub unsafe fn sift_col_track_ok_log(
     log: *mut c_void,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            crate::track::track::sift_rs_col_track_ok_log(index, heap, snap, log, o, eb)
+        pg_result_out(ptr::null_mut(), false, |o| {
+            crate::track::track::sift_rs_col_track_ok_log(index, heap, snap, log, o)
         })
     }
 }
 
 pub unsafe fn sift_col_track_incomplete(index: *mut c_void) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |o, eb| {
-            crate::track::track::sift_rs_col_track_incomplete(index, o, eb)
+        pg_result_out(ptr::null_mut(), false, |o| {
+            crate::track::track::sift_rs_col_track_incomplete(index, o)
         })
     }
 }

@@ -15,8 +15,7 @@ use sift_planner::hybrid_scan::{
     INVALID_BLOCK_NUMBER, hybrid_fold_partition_masks, hybrid_match_page_next, hybrid_row_cmp,
 };
 
-use crate::c_host::sift_host_check_interrupts;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::plan::s1::host::{S1Io, s1_ast_6, s1_exec, s1_exec_6, s1_exec_q};
 use sift_pg_agg_abi::acc_par_derive::CColView;
 
@@ -317,10 +316,7 @@ pub fn hyb_fold_sink_impl(
 }
 
 pub fn check_interrupts() -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: invokes PG `CHECK_FOR_INTERRUPTS` inside `SIFT_HOST_TRY`.
-        unsafe { sift_host_check_interrupts(eb) }
-    })
+    sift_pg_base::pg::check_interrupts()
 }
 
 fn pull_point_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<(u64, f32)>, SiftError> {

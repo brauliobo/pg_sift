@@ -3,6 +3,7 @@
 
 use core::ffi::c_void;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{
@@ -360,25 +361,18 @@ fn pin_dv_cov_clean(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut c_void, p_1: *mut c_void) -> *const CDv {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
-    unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            sift_r3_pin_dv(p_0, p_1, out, eb)
-        })
-    }
+    unsafe { pg_result_out(p_0, core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1, out)) }
 }
 
 pub unsafe fn sift_r3_pin_dv(
     rel: *mut c_void,
     pin_p: *mut c_void,
     out: *mut *const CDv,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let dv = pin_dv_ensure(rel, CPinPtr(pin_p.cast()), false, 0)?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = dv };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let dv = pin_dv_ensure(rel, CPinPtr(pin_p.cast()), false, 0)?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = dv };
+    Ok(())
 }
 
 /// # Safety

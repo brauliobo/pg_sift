@@ -15,7 +15,6 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
@@ -343,10 +342,7 @@ pub(crate) fn read_pd_chain_page(
     if *steps > WALK_MAX {
         return Err(corrupt_err("the pending deletes chain loops".to_string()));
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_host_check_interrupts(eb) }
-    })?;
+    sift_pg_base::pg::check_interrupts()?;
     crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { sift_r3_del_pd_read_page_try(rel, blk, part_id, page_buf.as_mut_ptr(), eb) }

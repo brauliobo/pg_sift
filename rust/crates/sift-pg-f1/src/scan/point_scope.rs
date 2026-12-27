@@ -106,83 +106,77 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
     mcxt: *mut HostMemCtx,
     n_out: *mut u32,
     out: *mut *mut CItemPointerData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `n_out` and `out` are valid.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `n_out` and `out` are valid.
+    unsafe {
+        *n_out = 0;
+        *out = ptr::null_mut();
+    }
+    let sp = src as *mut SiftColSourceC;
+    // SAFETY: `sp` points to a valid `SiftColSource`.
+    let (flags, index, heap, schema, src_mcxt, dir) = unsafe {
+        (
+            (*sp).flags,
+            (*sp).index,
+            (*sp).heap,
+            (*sp).schema,
+            (*sp).mcxt,
+            (*sp).dir,
+        )
+    };
+    if (flags & SIFT_COLO_NOWBUF) == 0 {
+        return Ok(());
+    }
+    // SAFETY: `dir` points to a valid `SiftDirSnapshot`.
+    let (nsegs, segs) = unsafe {
+        let d = &*dir;
+        (d.nsegs as usize, d.segs_ptr())
+    };
+    let mut all = Vec::<CItemPointerData>::new();
+    let mut rows: u64 = 0;
+    for seg in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
+        if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
+            continue;
+        }
+        let mut m = 0u32;
+        let mut r = 0u64;
+        let mut t: *mut CItemPointerData = ptr::null_mut();
+        // SAFETY: invokes `sift_rs_cwbuf_lookup`.
+        unsafe { sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t) }?;
+        rows += r;
+        if m > 0 {
+            // SAFETY: `t` holds `m` valid `CItemPointerData` entries.
+            let sl = unsafe { core::slice::from_raw_parts(t, m as usize) };
+            all.extend_from_slice(sl);
+        }
+    }
+    if (all.len() as u64) * 4 > rows {
+        // SAFETY: clears `SIFT_COLO_NOWBUF` on `sp`.
+        unsafe { (*sp).flags = flags & !SIFT_COLO_NOWBUF };
+        return Ok(());
+    }
+    if !all.is_empty() {
+        // SAFETY: queries heap relation blocks via `SIFT_HOST_TRY`.
+        let nblocks: u32 = host_out(0, |output, err| unsafe {
+            sift_cpg_rel_nblocks(heap, output, err)
+        })?;
+        all.retain(|tid| {
+            let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
+            blk < nblocks
+        });
+    }
+    if !all.is_empty() {
+        // SAFETY: allocates output array in `mcxt`.
+        let dst = unsafe { pg_alloc(mcxt, all.len() * size_of::<CItemPointerData>(), 8, false)? }
+            as *mut CItemPointerData;
+        // SAFETY: copies kept TIDs into `dst`.
         unsafe {
-            *n_out = 0;
-            *out = ptr::null_mut();
+            sift_pg_base::guard::write_slice(dst, all.as_ref());
+            *n_out = all.len() as u32;
+            *out = dst;
         }
-        let sp = src as *mut SiftColSourceC;
-        // SAFETY: `sp` points to a valid `SiftColSource`.
-        let (flags, index, heap, schema, src_mcxt, dir) = unsafe {
-            (
-                (*sp).flags,
-                (*sp).index,
-                (*sp).heap,
-                (*sp).schema,
-                (*sp).mcxt,
-                (*sp).dir,
-            )
-        };
-        if (flags & SIFT_COLO_NOWBUF) == 0 {
-            return Ok(());
-        }
-        // SAFETY: `dir` points to a valid `SiftDirSnapshot`.
-        let (nsegs, segs) = unsafe {
-            let d = &*dir;
-            (d.nsegs as usize, d.segs_ptr())
-        };
-        let mut all = Vec::<CItemPointerData>::new();
-        let mut rows: u64 = 0;
-        for seg in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
-            if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
-                continue;
-            }
-            let mut m = 0u32;
-            let mut r = 0u64;
-            let mut t: *mut CItemPointerData = ptr::null_mut();
-            // SAFETY: invokes `sift_rs_cwbuf_lookup`.
-            unsafe {
-                sift_rs_cwbuf_lookup(index, seg, schema, p, src_mcxt, &mut m, &mut r, &mut t)
-            }?;
-            rows += r;
-            if m > 0 {
-                // SAFETY: `t` holds `m` valid `CItemPointerData` entries.
-                let sl = unsafe { core::slice::from_raw_parts(t, m as usize) };
-                all.extend_from_slice(sl);
-            }
-        }
-        if (all.len() as u64) * 4 > rows {
-            // SAFETY: clears `SIFT_COLO_NOWBUF` on `sp`.
-            unsafe { (*sp).flags = flags & !SIFT_COLO_NOWBUF };
-            return Ok(());
-        }
-        if !all.is_empty() {
-            // SAFETY: queries heap relation blocks via `SIFT_HOST_TRY`.
-            let nblocks: u32 = host_out(0, |output, err| unsafe {
-                sift_cpg_rel_nblocks(heap, output, err)
-            })?;
-            all.retain(|tid| {
-                let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-                blk < nblocks
-            });
-        }
-        if !all.is_empty() {
-            // SAFETY: allocates output array in `mcxt`.
-            let dst =
-                unsafe { pg_alloc(mcxt, all.len() * size_of::<CItemPointerData>(), 8, false)? }
-                    as *mut CItemPointerData;
-            // SAFETY: copies kept TIDs into `dst`.
-            unsafe {
-                sift_pg_base::guard::write_slice(dst, all.as_ref());
-                *n_out = all.len() as u32;
-                *out = dst;
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Direct infallible C-ABI export of `sift_col_point_lazy`.
@@ -460,15 +454,12 @@ pub unsafe fn sift_rs_scope_columns(
     key_name: *const c_char,
     kept: *mut c_int,
     all: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: delegates relcache inspection via `SIFT_HOST_TRY`.
-            unsafe { scope_columns_try(index, key_name, kept, all, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: delegates relcache inspection via `SIFT_HOST_TRY`.
+        unsafe { scope_columns_try(index, key_name, kept, all, eb) }
+    })?;
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_scope_groups`.
@@ -486,15 +477,12 @@ pub unsafe fn sift_rs_scope_groups(
     nkeys: u32,
     n: *mut u32,
     out: *mut *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-            unsafe { scope_groups_try(heap, index, ord, km, snap, keys, nkeys, n, out, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
+        unsafe { scope_groups_try(heap, index, ord, km, snap, keys, nkeys, n, out, eb) }
+    })?;
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_scope_members`.
@@ -512,15 +500,12 @@ pub unsafe fn sift_rs_scope_members(
     nkeys: c_int,
     n: *mut u32,
     out: *mut *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-            unsafe { scope_members_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
+        unsafe { scope_members_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb) }
+    })?;
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `sift_scope_key_pairs`.
@@ -538,13 +523,10 @@ pub unsafe fn sift_rs_scope_key_pairs(
     nkeys: c_int,
     n: *mut u32,
     out: *mut *mut CSiftScopePair,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-            unsafe { scope_key_pairs_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
+        unsafe { scope_key_pairs_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb) }
+    })?;
+    Ok(())
 }

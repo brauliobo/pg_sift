@@ -7,6 +7,7 @@ use crate::leaf::pg;
 use crate::leaf::reader_hooks::col_scan_note_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -185,11 +186,7 @@ pub unsafe fn sift_col_build_merge(index: *mut c_void, gap: u32, gapn: u32, work
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_f1_track_step(index: *mut c_void) -> c_int {
-    unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0, |o, eb| {
-            sift_rs_col_f1_track_step(index, o, eb)
-        })
-    }
+    unsafe { pg_result_out(ptr::null_mut(), 0, |o| sift_rs_col_f1_track_step(index, o)) }
 }
 
 pub unsafe extern "C" fn sift_col_maint_worker_main(arg: usize) {
@@ -207,8 +204,8 @@ pub unsafe extern "C" fn sift_col_track_worker_main(arg: usize) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_dv_fold(index: *mut c_void, log: *mut c_void, hz: u32) -> u64 {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0u64, |o, eb| {
-            sift_rs_col_dv_fold(index, log, hz, o, eb)
+        pg_result_out(ptr::null_mut(), 0u64, |o| {
+            sift_rs_col_dv_fold(index, log, hz, o)
         })
     }
 }

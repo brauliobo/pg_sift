@@ -4,11 +4,12 @@ use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, pg_rs_call};
+use crate::abi::pg_req::SiftF1APgReq;
 use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
 use crate::root::pg_callbacks::{
     NO_LOCK, call3, call3_infallible, list_free, list_len, list_nth_oid, opt_str, pg_notice,
@@ -330,15 +331,13 @@ pub unsafe extern "C" fn sift_col_track_on(index: *mut c_void) -> bool {
 pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut bool) -> i16 {
     let mut att = 0i16;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let (a, prim) = unique_key_att_impl(index_oid)?;
-                att = a;
-                if !primary.is_null() {
-                    *primary = prim;
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let (a, prim) = unique_key_att_impl(index_oid)?;
+            att = a;
+            if !primary.is_null() {
+                *primary = prim;
+            }
+            Ok(())
         });
     }
     att
@@ -352,11 +351,9 @@ pub unsafe extern "C" fn sift_col_unique_key_att(index_oid: u32, primary: *mut b
 pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut c_void, att: i16) -> bool {
     let mut ok = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                ok = row_key_notnull_impl(heap, att)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            ok = row_key_notnull_impl(heap, att)?;
+            Ok(())
         });
     }
     ok
@@ -370,11 +367,9 @@ pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut c_void, att: i16) -
 pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut c_void, att: i16) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                oid = row_key_unique_impl(heap, att)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            oid = row_key_unique_impl(heap, att)?;
+            Ok(())
         });
     }
     oid
@@ -388,15 +383,13 @@ pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut c_void, att: i16) ->
 pub unsafe extern "C" fn sift_col_primary_key(heap: *mut c_void, pk: *mut i16) -> u32 {
     let mut oid = INVALID_OID;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut p = 0i16;
-                oid = unique_on_impl(heap, 0, true, &mut p)?;
-                if !pk.is_null() {
-                    *pk = p;
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut p = 0i16;
+            oid = unique_on_impl(heap, 0, true, &mut p)?;
+            if !pk.is_null() {
+                *pk = p;
+            }
+            Ok(())
         });
     }
     oid
@@ -444,27 +437,25 @@ pub unsafe fn sift_col_repack_origin(rel: *mut c_void) -> u32 {
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe extern "C" fn sift_col_row_key_check(index: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                if !row_key_on_impl(index) {
-                    return Ok(());
-                }
-                let mut r_hb = SiftF1APgReq::sub(3).p(0, index).p(
-                    2,
-                    c"check its track_changes column".as_ptr().cast_mut().cast(),
-                );
-                call3(2, &mut r_hb)?;
-                let heap = r_hb.p[1];
-                let res = (|| -> Result<(), SiftError> {
-                    let mut rk_vec = cstr_bytes(opt_str(index, 0)).to_vec();
-                    rk_vec.push(0);
-                    let repack = repack_copy_impl(heap)?;
-                    rk_check_column_rs(heap, index, rk_vec.as_ptr().cast(), false, repack)
-                })();
-                let mut r_cl = SiftF1APgReq::sub(7).p(0, heap).i(2, NO_LOCK);
-                call3_infallible(8, &mut r_cl);
-                res
-            })
+        pg_result(ptr::null_mut(), || {
+            if !row_key_on_impl(index) {
+                return Ok(());
+            }
+            let mut r_hb = SiftF1APgReq::sub(3).p(0, index).p(
+                2,
+                c"check its track_changes column".as_ptr().cast_mut().cast(),
+            );
+            call3(2, &mut r_hb)?;
+            let heap = r_hb.p[1];
+            let res = (|| -> Result<(), SiftError> {
+                let mut rk_vec = cstr_bytes(opt_str(index, 0)).to_vec();
+                rk_vec.push(0);
+                let repack = repack_copy_impl(heap)?;
+                rk_check_column_rs(heap, index, rk_vec.as_ptr().cast(), false, repack)
+            })();
+            let mut r_cl = SiftF1APgReq::sub(7).p(0, heap).i(2, NO_LOCK);
+            call3_infallible(8, &mut r_cl);
+            res
         });
     }
 }
@@ -478,15 +469,13 @@ pub unsafe fn sift_col_row_key_why(
 ) -> *const c_char {
     let mut why = ptr::null();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut p = 0i16;
-                why = row_key_why_impl(heap, index, &mut p)?;
-                if !pk.is_null() {
-                    *pk = p;
-                }
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut p = 0i16;
+            why = row_key_why_impl(heap, index, &mut p)?;
+            if !pk.is_null() {
+                *pk = p;
+            }
+            Ok(())
         });
     }
     why
@@ -556,9 +545,7 @@ pub(crate) unsafe fn row_key_prepare_impl(
 /// Must be called from PostgreSQL with zero live Rust `Drop` locals on the stack.
 pub unsafe fn sift_col_row_key_prepare(heap: *mut c_void, index: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { row_key_prepare_impl(heap, index) })
-        });
+        pg_result(ptr::null_mut(), || row_key_prepare_impl(heap, index));
     }
 }
 
@@ -574,11 +561,9 @@ pub unsafe extern "C" fn sift_col_index_attno_in(
 ) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = index_attno_in_impl(index, att, rel)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = index_attno_in_impl(index, att, rel)?;
+            Ok(())
         });
     }
     out
@@ -592,11 +577,9 @@ pub unsafe extern "C" fn sift_col_index_attno_in(
 pub unsafe extern "C" fn sift_col_row_key_attno(index: *mut c_void, rel: *mut c_void) -> i16 {
     let mut out = 0i16;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = row_key_attno_impl(index, rel)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = row_key_attno_impl(index, rel)?;
+            Ok(())
         });
     }
     out
@@ -615,23 +598,21 @@ pub unsafe extern "C" fn sift_col_track_old_keys(
     tombstone: bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut dk = DeadKeysReq {
-                    index,
-                    heap,
-                    old_rel,
-                    old_rows,
-                    cid: stmt_cid_impl()?,
-                    sub: xid_op(2)?,
-                    tombstone,
-                };
-                let mut r_q = SiftF1APgReq::sub(1)
-                    .p(0, index)
-                    .p(1, (&raw mut dk).cast())
-                    .i(2, 1);
-                call3(15, &mut r_q)
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut dk = DeadKeysReq {
+                index,
+                heap,
+                old_rel,
+                old_rows,
+                cid: stmt_cid_impl()?,
+                sub: xid_op(2)?,
+                tombstone,
+            };
+            let mut r_q = SiftF1APgReq::sub(1)
+                .p(0, index)
+                .p(1, (&raw mut dk).cast())
+                .i(2, 1);
+            call3(15, &mut r_q)
         });
     }
 }

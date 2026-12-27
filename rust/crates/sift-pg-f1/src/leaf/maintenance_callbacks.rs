@@ -4,6 +4,8 @@ use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -318,8 +320,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_promote_next(
 ) -> c_int {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(index, 0, |o, eb| {
-            crate::maint::ops::sift_rs_maint_promote_next(index, o, eb)
+        pg_result_out(index, 0, |o| {
+            crate::maint::ops::sift_rs_maint_promote_next(index, o)
         })
     }
 }
@@ -334,8 +336,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
 ) -> c_int {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(index, 0, |o, eb| {
-            crate::maint::merge_step::sift_rs_maint_merge_next(index, force, goal, o, eb)
+        pg_result_out(index, 0, |o| {
+            crate::maint::merge_step::sift_rs_maint_merge_next(index, force, goal, o)
         })
     }
 }
@@ -344,8 +346,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_merge_next(
 pub unsafe extern "C" fn sift_rs_b2_mops_net(index: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::maint::ops::sift_rs_maint_net_refresh(index, eb)
+        pg_result(index, || {
+            crate::maint::ops::sift_rs_maint_net_refresh(index)
         });
     }
 }
@@ -364,8 +366,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_roots(index: *mut c_void, heap: *mut c_
 pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut c_void, heap: *mut c_void) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::maint::ops::sift_rs_maint_reap_overflow(index, heap, eb)
+        pg_result(index, || {
+            crate::maint::ops::sift_rs_maint_reap_overflow(index, heap)
         });
     }
 }
@@ -378,8 +380,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_switching(
 ) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::maint::ops::sift_rs_col_dv_rekey(index, old, nold, ptr::null(), 0, eb)
+        pg_result(index, || {
+            crate::maint::ops::sift_rs_col_dv_rekey(index, old, nold, ptr::null(), 0)
         });
     }
 }
@@ -393,8 +395,8 @@ pub unsafe extern "C" fn sift_rs_b2_mops_relocated(
 ) {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
-            crate::maint::ops::sift_rs_maint_relocated(index, g1, g2, recut, eb)
+        pg_result(index, || {
+            crate::maint::ops::sift_rs_maint_relocated(index, g1, g2, recut)
         });
     }
 }

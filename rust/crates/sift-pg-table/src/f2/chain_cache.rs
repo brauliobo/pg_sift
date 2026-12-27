@@ -20,7 +20,6 @@ use sift_table_am::chain_cache::{
 
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::ffi_guard;
-use sift_pg_base::guard::host_try;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -450,10 +449,8 @@ pub unsafe fn sift_rs_col_delta_log(
             touch_key(&key);
         }
         let mut extended = false;
-        host_try(|eb| {
-            // SAFETY: attempts incremental watch follow in `found.cx` inside `SIFT_HOST_TRY`.
-            unsafe { cc_cd_follow_try(rel, entry, tv, found.cx, found.log, &mut extended, eb) }
-        })?;
+        // SAFETY: attempts incremental watch follow in `found.cx` inside `SIFT_HOST_TRY`.
+        unsafe { cc_cd_follow_try(rel, entry, tv, found.cx, found.log, &mut extended) }?;
         if extended {
             if is_uncached {
                 CC.with(|c| {
@@ -503,10 +500,8 @@ pub unsafe fn sift_rs_col_delta_log(
     delete_slot_cx(prev_u);
     let mut cx: *mut c_void = ptr::null_mut();
     let mut log_ptr: *mut c_void = ptr::null_mut();
-    host_try(|eb| {
-        // SAFETY: creates fresh column delta log and reads chain inside `SIFT_HOST_TRY`.
-        unsafe { cc_cd_create_try(rel, entry, tv, &mut cx, &mut log_ptr, eb) }
-    })?;
+    // SAFETY: creates fresh column delta log and reads chain inside `SIFT_HOST_TRY`.
+    unsafe { cc_cd_create_try(rel, entry, tv, &mut cx, &mut log_ptr) }?;
     let slot = HostSlot {
         key,
         cx,

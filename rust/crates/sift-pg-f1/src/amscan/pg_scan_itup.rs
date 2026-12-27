@@ -204,16 +204,13 @@ pub(crate) unsafe fn scan_begin_pg_try(
                     let mut wt: *mut CItemPointerData = ptr::null_mut();
                     let mut nw: u32 = 0;
                     if wl >= 0 {
-                        let mut eb = SiftErrBuf::zeroed();
-                        let st = sift_rs_col_wbuf_lookup(
+                        sift_rs_col_wbuf_lookup(
                             (*so).src,
                             (*so).preds.add(wl as usize),
                             (*so).cxt,
                             &mut nw,
                             &mut wt,
-                            &mut eb,
-                        );
-                        crate::common::check_host_st(st, &eb)?;
+                        )?;
                     }
 
                     pg::col_begin((*so).src, (*so).preds.cast(), (*so).npreds)?;

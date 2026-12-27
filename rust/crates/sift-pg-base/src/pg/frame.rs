@@ -76,3 +76,26 @@ pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus
     unsafe { pg_rs_call(rel, |eb| f(&mut out, eb)) };
     out
 }
+
+/// Runs fallible Rust work inside the PostgreSQL error frame.
+///
+/// # Safety
+/// As [`pg_rs_call_or`].
+#[inline]
+pub unsafe fn pg_result(rel: *mut c_void, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    // SAFETY: the frame owns the writable buffer and catches panics before popping.
+    unsafe { pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) }
+}
+
+/// # Safety
+/// As [`pg_rs_call_or`].
+#[inline]
+pub unsafe fn pg_result_out<T>(
+    rel: *mut c_void,
+    mut out: T,
+    f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>,
+) -> T {
+    // SAFETY: the caller upholds the frame contract.
+    unsafe { pg_result(rel, || f(&mut out)) };
+    out
+}

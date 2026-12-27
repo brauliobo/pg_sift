@@ -6,15 +6,15 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-use sift_pg_base::pg::frame::pg_rs_call_out;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
 use crate::abi::ws::{SiftF1ScanC, SiftSrcUnitC};
 
-use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::engine::cube_abi::{CubeBindInC, DcBindInC, SiftF1UnitSinkC};
 use crate::engine::cube_orch::{
@@ -70,8 +70,8 @@ unsafe extern "C" fn cube_offer_tramp(
     u: *const SiftSrcUnitC,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_f1_cube_offer(arg, rd, src, u, out, eb)
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_f1_cube_offer(arg, rd, src, u, out)
         })
     }
 }
@@ -83,8 +83,8 @@ unsafe extern "C" fn ktab_offer_tramp(
     u: *const SiftSrcUnitC,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_f1_ktab_offer(arg, rd, src, u, out, eb)
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_f1_ktab_offer(arg, rd, src, u, out)
         })
     }
 }
@@ -96,8 +96,8 @@ unsafe extern "C" fn dc_offer_tramp(
     u: *const SiftSrcUnitC,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            sift_rs_f1_dc_offer(arg, rd, src, u, out, eb)
+        pg_result_out(ptr::null_mut(), false, |out| {
+            sift_rs_f1_dc_offer(arg, rd, src, u, out)
         })
     }
 }
@@ -514,8 +514,8 @@ pub unsafe extern "C" fn sift_f1_cube_begin(
 ) -> *mut SiftF1UnitSinkC {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_cube_begin(a.cast(), scan.cast(), cx, &mut out, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_f1_cube_begin(a.cast(), scan.cast(), cx, &mut out)
         });
     }
     out.cast()
@@ -562,8 +562,8 @@ pub unsafe extern "C" fn sift_f1_dict_count_begin(
 ) -> *mut SiftF1UnitSinkC {
     let mut out = next.cast::<c_void>();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_dict_count_begin(a.cast(), scan.cast(), cx, next.cast(), &mut out, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_f1_dict_count_begin(a.cast(), scan.cast(), cx, next.cast(), &mut out)
         });
     }
     out.cast()
@@ -578,15 +578,8 @@ pub unsafe extern "C" fn sift_f1_range_count_begin(
 ) -> *mut SiftF1UnitSinkC {
     let mut out = next.cast::<c_void>();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_range_count_begin(
-                a.cast(),
-                scan.cast(),
-                cx.cast(),
-                next.cast(),
-                &mut out,
-                eb,
-            )
+        pg_result(ptr::null_mut(), || {
+            sift_rs_f1_range_count_begin(a.cast(), scan.cast(), cx.cast(), next.cast(), &mut out)
         });
     }
     out.cast()
@@ -596,12 +589,10 @@ pub unsafe extern "C" fn sift_f1_range_count_begin(
 pub unsafe extern "C" fn sift_rs_f1_pa_keeps_cubes(relid: u32, is_table: bool) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let pa = with_f1_rel(relid, is_table, |rel| preagg_info(rel.rel, is_table))?;
-                out = pa.aggs && pa.ndims > 0;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let pa = with_f1_rel(relid, is_table, |rel| preagg_info(rel.rel, is_table))?;
+            out = pa.aggs && pa.ndims > 0;
+            Ok(())
         });
     }
     out
@@ -619,65 +610,49 @@ pub unsafe extern "C" fn sift_rs_f1_pa_answered(
     }
     let mut out = 0.0;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let res = with_f1_rel(relid, is_table, |rel| -> Result<f64, SiftError> {
-                    let mut stats: CSiftAggScanStats = MaybeUninit::zeroed().assume_init();
-                    let a = SiftSrcFoldArgsC {
-                        spec,
-                        group: ptr::null_mut(),
-                        stats: ptr::from_mut(&mut stats).cast(),
-                        star: ptr::null_mut(),
-                        rows: ptr::null_mut(),
-                        gate: ptr::null(),
-                        emit: None,
-                        emit_arg: ptr::null_mut(),
-                        host: rel.rel,
-                        is_table,
-                        quals,
-                        estate: ptr::null_mut(),
-                    };
-                    let mut sink = ptr::null_mut();
-                    let mut eb2 = SiftErrBuf::zeroed();
-                    check_host_st(
-                        sift_rs_f1_cube_begin(
-                            ptr::from_ref(&a).cast(),
-                            ptr::null(),
-                            cur_mcxt(),
-                            &mut sink,
-                            &mut eb2,
-                        ),
-                        &eb2,
-                    )?;
-                    let mut cov = 0.0f64;
-                    if !sink.is_null() {
-                        let pa = preagg_info(rel.rel, is_table)?;
-                        check_host_st(
-                            sift_rs_f1_rollup_coverage(
-                                sink,
-                                ptr::from_ref(&pa).cast(),
-                                rel.rel,
-                                &mut cov,
-                                &mut eb2,
-                            ),
-                            &eb2,
-                        )?;
-                    }
-                    let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
-                    if cov > 0.0 {
-                        let mut rst = SiftF1APgReq::sub(1)
-                            .i(1, 0)
-                            .i(2, 2)
-                            .p(0, rel.rel)
-                            .p(3, ptr::from_mut(&mut st).cast())
-                            .b(0, is_table);
-                        f1a2_try(2, &mut rst)?;
-                    }
-                    Ok((st.exact_frac + cov - 1.0).max(0.0))
-                });
-                out = res?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            let res = with_f1_rel(relid, is_table, |rel| -> Result<f64, SiftError> {
+                let mut stats: CSiftAggScanStats = MaybeUninit::zeroed().assume_init();
+                let a = SiftSrcFoldArgsC {
+                    spec,
+                    group: ptr::null_mut(),
+                    stats: ptr::from_mut(&mut stats).cast(),
+                    star: ptr::null_mut(),
+                    rows: ptr::null_mut(),
+                    gate: ptr::null(),
+                    emit: None,
+                    emit_arg: ptr::null_mut(),
+                    host: rel.rel,
+                    is_table,
+                    quals,
+                    estate: ptr::null_mut(),
+                };
+                let mut sink = ptr::null_mut();
+                sift_rs_f1_cube_begin(
+                    ptr::from_ref(&a).cast(),
+                    ptr::null(),
+                    cur_mcxt(),
+                    &mut sink,
+                )?;
+                let mut cov = 0.0f64;
+                if !sink.is_null() {
+                    let pa = preagg_info(rel.rel, is_table)?;
+                    sift_rs_f1_rollup_coverage(sink, ptr::from_ref(&pa).cast(), rel.rel, &mut cov)?;
+                }
+                let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                if cov > 0.0 {
+                    let mut rst = SiftF1APgReq::sub(1)
+                        .i(1, 0)
+                        .i(2, 2)
+                        .p(0, rel.rel)
+                        .p(3, ptr::from_mut(&mut st).cast())
+                        .b(0, is_table);
+                    f1a2_try(2, &mut rst)?;
+                }
+                Ok((st.exact_frac + cov - 1.0).max(0.0))
+            });
+            out = res?;
+            Ok(())
         });
     }
     out

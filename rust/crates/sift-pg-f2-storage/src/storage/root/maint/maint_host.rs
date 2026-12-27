@@ -387,7 +387,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
         run_ffi(err, || {
             let mut cov = 0u64;
             for g in 0..(*part).hdr.ngranules {
-                host_try(|eb| crate::c_host::sift_host_check_interrupts(eb))?;
+                sift_pg_base::pg::check_interrupts()?;
                 let mut gd: CGranuleDesc = core::mem::zeroed();
                 let mut v: CGranuleView = core::mem::zeroed();
                 crate::f2::storage::root::check::prims::read_open_granule_inner(

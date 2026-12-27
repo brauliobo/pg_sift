@@ -19,7 +19,6 @@ use crate::common::{
 use crate::f2::cache_util::sift_rs_f2_dense_vblock_mark;
 use crate::f2::chain_cache::sift_rs_pend_del_log;
 use crate::f2::mvcc::{sift_rs_mv_page_pdel_get, sift_rs_tbl_f2_vis_begin};
-use crate::ffi_guard;
 use crate::host::{
     entry_current_inner, locate_checked_packed_res, sift_dv_find, sift_dv_mask64,
     sift_f2_gbuf_unref, sift_horizon_read_unguard, sift_r3_gbuf_tids, sift_r3_mcxt_switch,

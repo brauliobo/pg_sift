@@ -7,6 +7,7 @@ use crate::host::pg_memctx_switch;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::SIFT_COLTAG_JNULL;
@@ -558,7 +559,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             let pa = (*rc).pa;
             pg_rs_call(ptr::null_mut(), |eb| sift_rs_preagg_v2_grow(pa, g + 1, eb));
             let mut add_ok = false;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_v2_add_selected(
                     pa,
                     g,
@@ -568,7 +569,6 @@ pub(crate) unsafe fn sift_lookup_raw_add(
                     selected,
                     bytes,
                     &mut add_ok,
-                    eb,
                 )
             });
             ok = add_ok;
@@ -594,9 +594,7 @@ pub(crate) unsafe fn sift_lookup_raw_skip_granule(rc: *mut SiftLookupRawCubeBuil
     unsafe {
         if !(*rc).skip && !(*rc).pa.is_null() {
             let pa = (*rc).pa;
-            pg_rs_call(ptr::null_mut(), |eb| {
-                sift_rs_preagg_v2_skip_granule(pa, g, eb)
-            });
+            pg_result(ptr::null_mut(), || sift_rs_preagg_v2_skip_granule(pa, g));
         }
     }
 }
@@ -714,7 +712,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
         let rel = (*src).source;
         let sv = &raw const (*rc).source_view;
         let pa_sec = (*rcp).pa_sec;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_preagg_v2_copy_granule(
                 pa,
                 rel,
@@ -726,7 +724,6 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
                 Some(raw_copy_key),
                 (&raw mut ctx).cast(),
                 &mut ok,
-                eb,
             )
         });
         if !ok {
@@ -771,14 +768,13 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
         let pa = (*rc).pa;
         if !images.is_null() {
             let mut remap_ok = false;
-            pg_rs_call(ptr::null_mut(), |eb| {
+            pg_result(ptr::null_mut(), || {
                 sift_rs_preagg_v2_remap_images(
                     pa,
                     ng,
                     images.cast(),
                     (*rc).base_ncols,
                     &mut remap_ok,
-                    eb,
                 )
             });
             if !remap_ok {

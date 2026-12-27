@@ -7,7 +7,6 @@ use sift_agg_vexpr::ast_host::PgPtr;
 use sift_agg_vexpr::late_gates::{GateKind, GateNode, LateGateHost, gates_late};
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 use crate::guard::{host_try, opt_slice};
 use crate::plan::common::write_opt;
 
@@ -76,18 +75,15 @@ impl LateGateHost for PgLateGates {
 /// Whether a short-circuit of `n` gates a late element read (`src/agg/unnest/late.c`).
 ///
 /// # Safety
-/// `cb` must accept `ctx`; `gates` and `err` must be null or writable.
+/// `cb` must accept `ctx`; `gates` must be null or writable.
 pub unsafe fn sift_rs_late_gates(
     n: *const c_void,
     ctx: *mut c_void,
     cb: CLateGateCb,
     gates: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let found = gates_late(&mut PgLateGates { cb, ctx }, n as PgPtr)?;
-        // SAFETY: `gates` is null or writable per the function contract.
-        unsafe { write_opt(gates, found) };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let found = gates_late(&mut PgLateGates { cb, ctx }, n as PgPtr)?;
+    // SAFETY: `gates` is null or writable per the function contract.
+    unsafe { write_opt(gates, found) };
+    Ok(())
 }

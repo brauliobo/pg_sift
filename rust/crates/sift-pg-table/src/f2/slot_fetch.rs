@@ -7,7 +7,6 @@ use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
-use sift_pg_base::c_host::sift_host_check_interrupts;
 
 const SIFT_POINT_FETCH_MAX_RETRIES: c_int = 8;
 
@@ -137,10 +136,7 @@ fn fetch_one_rs(
         if res >= 0 {
             return Ok(res > 0);
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks for PG query cancel inside `SIFT_HOST_TRY`.
-            unsafe { sift_host_check_interrupts(eb) }
-        })?;
+        sift_pg_base::pg::check_interrupts()?;
     }
     let mut res: c_int = 0;
     unsafe { ft_attempt_locked_try(f, tid, snap, slot, &mut res) }?;

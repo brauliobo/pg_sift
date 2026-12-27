@@ -30,9 +30,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
             if do_bloom {
                 let keys_p = unsafe { *(dst.cast::<*const i64>()) };
                 let keys_n = unsafe { *(dst.add(24).cast::<u32>()) };
-                crate::guard::host_try(|eb| unsafe {
-                    crate::host::sift_rs_lookup_bloom_union(keys_p, keys_n, bloom, eb)
-                })?;
+                unsafe { crate::host::sift_rs_lookup_bloom_union(keys_p, keys_n, bloom) }?;
             }
             Ok(())
         };
@@ -377,7 +375,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
         let last_fk = unsafe { *ptrs[4].cast::<i64>() };
         let last_fk_valid = unsafe { *ptrs[4].cast::<u8>().add(16).cast::<bool>() };
         let mut m = 0i32;
-        crate::guard::host_try(|eb| unsafe {
+        unsafe {
             crate::host::sift_rs_entity_filter_missing_fks(
                 (*c).rs_cache,
                 fks,
@@ -385,9 +383,8 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
                 last_fk_valid,
                 last_fk,
                 &mut m,
-                eb,
             )
-        })?;
+        }?;
         if m < 2 {
             return Ok(());
         }

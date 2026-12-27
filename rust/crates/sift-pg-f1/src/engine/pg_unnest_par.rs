@@ -3,11 +3,12 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use crate::abi::pg_req::{SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::ws::SiftF1RangeC;
 
 use crate::engine::pg_unnest::{UnRun, new_unrun_zeroed};
@@ -42,8 +43,8 @@ pub unsafe extern "C" fn sift_f1_unnest_run(
     star: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_unnest_run(spec, g, heap, index, keys, nkeys, snap, stats, star, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_f1_unnest_run(spec, g, heap, index, keys, nkeys, snap, stats, star)
         });
     }
 }
@@ -58,8 +59,8 @@ pub unsafe extern "C" fn sift_f1_unnest_run_arms(
     alone: *mut bool,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_unnest_arms(cohort, arms, heap, index, snap, alone, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_f1_unnest_arms(cohort, arms, heap, index, snap, alone)
         });
     }
 }
@@ -82,58 +83,56 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
 ) -> *mut c_void {
     let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                if index.is_null() {
-                    return Err(SiftError::Invariant {
-                        msg: "a parallel unnest reads a sift_col index".into(),
-                    });
-                }
-                let mut rcx = SiftF1APgReq::sub(0)
-                    .p(0, cur_mcxt().cast())
+        pg_result(ptr::null_mut(), || {
+            if index.is_null() {
+                return Err(SiftError::Invariant {
+                    msg: "a parallel unnest reads a sift_col index".into(),
+                });
+            }
+            let mut rcx = SiftF1APgReq::sub(0)
+                .p(0, cur_mcxt().cast())
+                .p(
+                    1,
+                    c"sift f1 unnest parallel scan".as_ptr().cast_mut().cast(),
+                )
+                .b(1, true);
+            call3(10, &mut rcx)?;
+            let cx: *mut HostMemCtx = rcx.p[2].cast();
+            let old = mcxt_switch(cx);
+            let res = (|| -> Result<*mut F1UnPar, SiftError> {
+                let mut rmc = SiftF1APgReq::sub(0)
+                    .p(0, cx.cast())
                     .p(
                         1,
-                        c"sift f1 unnest parallel scan".as_ptr().cast_mut().cast(),
+                        c"sift f1 unnest parallel morsel".as_ptr().cast_mut().cast(),
                     )
                     .b(1, true);
-                call3(10, &mut rcx)?;
-                let cx: *mut HostMemCtx = rcx.p[2].cast();
-                let old = mcxt_switch(cx);
-                let res = (|| -> Result<*mut F1UnPar, SiftError> {
-                    let mut rmc = SiftF1APgReq::sub(0)
-                        .p(0, cx.cast())
-                        .p(
-                            1,
-                            c"sift f1 unnest parallel morsel".as_ptr().cast_mut().cast(),
-                        )
-                        .b(1, true);
-                    call3(10, &mut rmc)?;
-                    let mut p = Box::new(F1UnPar {
-                        u: new_unrun_zeroed(),
-                        heap,
-                        index,
-                        snap,
-                        view: ptr::null(),
-                        cx,
-                        morsel_cx: rmc.p[2].cast(),
-                    });
-                    unnest_open_impl(
-                        &mut p.u,
-                        spec,
-                        ptr::null_mut(),
-                        heap,
-                        index,
-                        stats,
-                        star,
-                        false,
-                    )?;
-                    p.u.star = ptr::null_mut();
-                    Ok(Box::into_raw(p))
-                })();
-                mcxt_switch(old);
-                out = res?.cast();
-                Ok(())
-            })
+                call3(10, &mut rmc)?;
+                let mut p = Box::new(F1UnPar {
+                    u: new_unrun_zeroed(),
+                    heap,
+                    index,
+                    snap,
+                    view: ptr::null(),
+                    cx,
+                    morsel_cx: rmc.p[2].cast(),
+                });
+                unnest_open_impl(
+                    &mut p.u,
+                    spec,
+                    ptr::null_mut(),
+                    heap,
+                    index,
+                    stats,
+                    star,
+                    false,
+                )?;
+                p.u.star = ptr::null_mut();
+                Ok(Box::into_raw(p))
+            })();
+            mcxt_switch(old);
+            out = res?.cast();
+            Ok(())
         });
     }
     out
@@ -146,9 +145,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_plan(
     out: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, { (&*scan.cast::<F1UnPar>()).plan(out) })
-        });
+        pg_result(ptr::null_mut(), || (&*scan.cast::<F1UnPar>()).plan(out));
     }
 }
 
@@ -172,30 +169,28 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
     n: u32,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let p = &mut *scan.cast::<F1UnPar>();
-                let range = SiftF1RangeC {
-                    view: p.view,
-                    sb_lo: first,
-                    sb_hi: first + n,
-                };
-                let old = mcxt_switch(p.morsel_cx);
-                (*p.u.pipe.cast::<CSiftAggPipe>()).group = into;
+        pg_result(ptr::null_mut(), || {
+            let p = &mut *scan.cast::<F1UnPar>();
+            let range = SiftF1RangeC {
+                view: p.view,
+                sb_lo: first,
+                sb_hi: first + n,
+            };
+            let old = mcxt_switch(p.morsel_cx);
+            (*p.u.pipe.cast::<CSiftAggPipe>()).group = into;
 
-                let result = unnest_read_impl(
-                    &mut p.u,
-                    p.heap,
-                    p.index,
-                    ptr::null_mut(),
-                    0,
-                    p.snap,
-                    ptr::from_ref(&range).cast(),
-                );
-                mcxt_switch(old);
-                mcxt_reset(p.morsel_cx);
-                result
-            })
+            let result = unnest_read_impl(
+                &mut p.u,
+                p.heap,
+                p.index,
+                ptr::null_mut(),
+                0,
+                p.snap,
+                ptr::from_ref(&range).cast(),
+            );
+            mcxt_switch(old);
+            mcxt_reset(p.morsel_cx);
+            result
         });
     }
 }
@@ -203,14 +198,12 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut p = Box::from_raw(scan.cast::<F1UnPar>());
+        pg_result(ptr::null_mut(), || {
+            let mut p = Box::from_raw(scan.cast::<F1UnPar>());
 
-                let result = super::pg_unnest_open::close_run(&mut p.u);
-                mcxt_delete(p.cx);
-                result
-            })
+            let result = super::pg_unnest_open::close_run(&mut p.u);
+            mcxt_delete(p.cx);
+            result
         });
     }
 }

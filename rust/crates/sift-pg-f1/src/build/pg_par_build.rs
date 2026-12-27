@@ -7,6 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -14,7 +15,7 @@ use sift_host::SiftError;
 use crate::abi::bm::SiftMemTrackerC;
 #[cfg(feature = "testing")]
 use crate::abi::pg_req::ERRCODE_INTERNAL_ERROR;
-use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try, pg_rs_call};
+use crate::abi::pg_req::{ERRCODE_PROGRAM_LIMIT_EXCEEDED, SiftF1APgReq, f1a2_try};
 
 use crate::bm25::SiftSegEntry;
 use crate::build::pg_btree_ops::{BtPlan, BtRange, colb_btree_scan};
@@ -406,10 +407,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
     let mut eb = SiftErrBuf::zeroed();
     let gapn = if nlaunched > 0 {
         let mut g = 0u32;
-        check_host_st(
-            unsafe { sift_rs_col_build_gap(heap, index, &mut g, &mut eb) },
-            &eb,
-        )?;
+        unsafe { sift_rs_col_build_gap(heap, index, &mut g) }?;
         g
     } else {
         0
@@ -475,10 +473,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
     let mut rend = SiftF1APgReq::sub(0).i(1, 3).p(0, ldr).b(0, false);
     unsafe { f1a2_try(0, &mut rend)? };
     let stamped = !is_conc && unsafe { sift_col_track_on(index) };
-    check_host_st(
-        unsafe { sift_rs_colb_publish(index, segs, nsegs, stamped, &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_rs_colb_publish(index, segs, nsegs, stamped) }?;
     check_host_st(
         unsafe { sift_rs_col_build_merge(index, gap, gapn, nmerge, &mut eb) },
         &eb,
@@ -499,11 +494,9 @@ pub unsafe extern "C" fn sift_colp_merge(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                out = colp_merge_impl(index, in_segs, n, nworkers, nslices, start, partitions)?;
-                Ok(())
-            })
+        pg_result(ptr::null_mut(), || {
+            out = colp_merge_impl(index, in_segs, n, nworkers, nslices, start, partitions)?;
+            Ok(())
         });
     }
     out
@@ -713,7 +706,6 @@ pub(crate) unsafe fn colb_btree_build_par(
     let Some(nlaunched) = (unsafe { launch_build(ldr, index, nworkers)? }) else {
         return Ok(ptr::null_mut());
     };
-    let mut eb = SiftErrBuf::zeroed();
     let mut rset = SiftF1APgReq::sub(0)
         .i(1, 8)
         .i(2, 2)
@@ -740,10 +732,7 @@ pub(crate) unsafe fn colb_btree_build_par(
     let mut rend = SiftF1APgReq::sub(0).i(1, 3).p(0, ldr).b(0, false);
     unsafe { f1a2_try(0, &mut rend)? };
     let stamped = !is_conc && unsafe { sift_col_track_on(index) };
-    check_host_st(
-        unsafe { sift_rs_colb_publish(index, segs, nsegs, stamped, &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_rs_colb_publish(index, segs, nsegs, stamped) }?;
     unsafe { build_result(heap_tuples, index_tuples) }
 }
 
@@ -785,24 +774,22 @@ pub(crate) unsafe fn sift_r3_bld_btree_worker_exec(
 
 unsafe fn run_worker(toc: *mut c_void, work: impl FnOnce(&SiftF1APgReq) -> Result<(), SiftError>) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            crate::ffi_guard!(eb, {
-                let mut rsz = SiftF1APgReq::sub(0).i(1, 7);
-                f1a2_try(0, &mut rsz)?;
-                let mut wbuf = vec![0u8; rsz.u64s[3] as usize];
-                let mut rwb = SiftF1APgReq::sub(0)
-                    .i(1, 4)
-                    .p(0, wbuf.as_mut_ptr().cast())
-                    .p(1, toc)
-                    .b(0, true);
-                f1a2_try(0, &mut rwb)?;
-                work(&rwb)?;
-                let mut rwe = SiftF1APgReq::sub(0)
-                    .i(1, 4)
-                    .p(0, wbuf.as_mut_ptr().cast())
-                    .b(0, false);
-                f1a2_try(0, &mut rwe)
-            })
+        pg_result(ptr::null_mut(), || {
+            let mut rsz = SiftF1APgReq::sub(0).i(1, 7);
+            f1a2_try(0, &mut rsz)?;
+            let mut wbuf = vec![0u8; rsz.u64s[3] as usize];
+            let mut rwb = SiftF1APgReq::sub(0)
+                .i(1, 4)
+                .p(0, wbuf.as_mut_ptr().cast())
+                .p(1, toc)
+                .b(0, true);
+            f1a2_try(0, &mut rwb)?;
+            work(&rwb)?;
+            let mut rwe = SiftF1APgReq::sub(0)
+                .i(1, 4)
+                .p(0, wbuf.as_mut_ptr().cast())
+                .b(0, false);
+            f1a2_try(0, &mut rwe)
         });
     }
 }
@@ -829,11 +816,7 @@ unsafe fn launch_build(
         return Ok(None);
     }
     let nlaunched = rln.i32s[3];
-    let mut eb = SiftErrBuf::zeroed();
-    check_host_st(
-        unsafe { sift_rs_colb_init_meta(index, false, &mut eb) },
-        &eb,
-    )?;
+    unsafe { sift_rs_colb_init_meta(index, false) }?;
     Ok(Some(nlaunched))
 }
 

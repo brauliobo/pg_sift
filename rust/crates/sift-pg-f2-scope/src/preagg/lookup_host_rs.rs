@@ -6,6 +6,7 @@ use crate::f2::preagg::pdl_pg::lookup_core::{
     sift_host_lookup_unavailable_status,
 };
 use crate::f2::preagg::pdl_pg::lookup_ddl::{sift_list_lookup_option, sift_list_lookup_source};
+use sift_pg_base::pg::frame::pg_result;
 
 use crate::f2::preagg::api::am_bridge::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::derived_host_ops::shims::sift_preagg_verdict;
@@ -109,7 +110,6 @@ use crate::shared::CDerivedListBuildView;
 use crate::shared::CDerivedListHdr;
 use crate::shared::CLookupCacheMeta;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::api::abi::{CColSchema, CDerivedBase, CListLookupSource, CPart, CPreaggIndexSpec};
 use super::derived_abi::SiftConnStamp;
@@ -360,14 +360,13 @@ pub(crate) unsafe fn sift_deps_base_part_pruned(
             zones.cast(),
         );
         let mut pruned = false;
-        pg_rs_call(base_rel, |eb| {
+        pg_result(base_rel, || {
             sift_rs_deps_base_zones_pruned(
                 zones.cast(),
                 ng,
                 (*dirty).entity_ids.keys,
                 (*dirty).entity_ids.n,
                 &mut pruned,
-                eb,
             )
         });
         sift_host_free(zones.cast());
@@ -523,14 +522,13 @@ pub unsafe extern "C" fn sift_derived_list_dirty_view(
             .min(8 * 1024 * 1024);
         let mut found_p: *mut c_void = ptr::null_mut();
         let mut need_reset = false;
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_dirty_view_probe(
                 (*c).rs_cache,
                 dkey.as_ptr().cast(),
                 budget,
                 &mut found_p,
                 &mut need_reset,
-                eb,
             )
         });
         if !found_p.is_null() {
@@ -552,14 +550,8 @@ pub unsafe extern "C" fn sift_derived_list_dirty_view(
         MemoryContextSwitchTo(old);
         let ebytes = size_of::<CLookupDirtyView>()
             + (((*entry).entity_ids.n + (*entry).map_hashes.n) as usize) * size_of::<i64>();
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_dirty_view_insert(
-                (*c).rs_cache,
-                dkey.as_ptr().cast(),
-                entry.cast(),
-                ebytes,
-                eb,
-            )
+        pg_result(ptr::null_mut(), || {
+            sift_rs_dirty_view_insert((*c).rs_cache, dkey.as_ptr().cast(), entry.cast(), ebytes)
         });
         entry.cast()
     }

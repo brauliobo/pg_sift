@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
 
 use sift_abi::HostMemCtx;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -83,8 +84,8 @@ pub unsafe extern "C" fn sift_col_delta_batch_split(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_batch_split(b, room, next, head, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_batch_split(b, room, next, head)
         })
     };
 }
@@ -104,8 +105,8 @@ pub unsafe extern "C" fn sift_col_delta_chain_append(
     let mut rem = 0u32;
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_chain_append(w, a, b, next, max_pages, &mut rem, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_chain_append(w, a, b, next, max_pages, &mut rem)
         })
     };
     rem
@@ -124,8 +125,8 @@ pub unsafe fn sift_col_delta_chain_read_pruned(
     let mut why: *const c_char = ptr::null();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_chain_read_pruned(anchor, reader, prune, out, &mut why, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_chain_read_pruned(anchor, reader, prune, out, &mut why)
         })
     };
     why
@@ -159,8 +160,8 @@ pub unsafe extern "C" fn sift_col_delta_judge(
     let mut v = CSiftColDeltaVerdict::default();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_judge(loc, tid, cid, last, ops, &mut v, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_judge(loc, tid, cid, last, ops, &mut v)
         })
     };
     v
@@ -178,8 +179,8 @@ pub unsafe extern "C" fn sift_col_delta_stage_book(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_stage_book(st, it, bytes, items, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_stage_book(st, it, bytes, items)
         })
     };
 }
@@ -198,8 +199,8 @@ pub unsafe fn sift_col_delta_stage_add(
     let mut it: *mut CSiftStageColDelta = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_stage_add(st, part_id, key_lo, subxid, rec, &mut it, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_stage_add(st, part_id, key_lo, subxid, rec, &mut it)
         })
     };
     it
@@ -225,8 +226,8 @@ pub unsafe fn sift_col_delta_stage_release(st: *mut CSiftColDeltaStage, i: c_int
 pub unsafe fn sift_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u32) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_stage_drop_sub(st, sub, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_stage_drop_sub(st, sub)
         })
     };
 }
@@ -237,11 +238,7 @@ pub unsafe fn sift_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u3
 /// `st` must be valid.
 pub unsafe extern "C" fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStage) {
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_stage_compact(st, eb)
-        })
-    };
+    unsafe { pg_result(ptr::null_mut(), || sift_rs_col_delta_stage_compact(st)) };
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_collector_new`.
@@ -267,8 +264,8 @@ pub unsafe extern "C" fn sift_col_delta_collect_record(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_collect_record(c, rec, h, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_collect_record(c, rec, h)
         })
     };
 }
@@ -287,8 +284,8 @@ pub unsafe extern "C" fn sift_col_delta_part_map_merge(
     let mut m: *mut CSiftColDeltaPartMap = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_part_map_merge(old, old_goes, c, part_gen, ngranules, &mut m, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_part_map_merge(old, old_goes, c, part_gen, ngranules, &mut m)
         })
     };
     m
@@ -310,10 +307,8 @@ pub unsafe extern "C" fn sift_col_delta_build_part_map(
     let mut m: *mut CSiftColDeltaPartMap = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_build_part_map(
-                chain, part_gen, ngranules, ops, why, observer, &mut m, eb,
-            )
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_build_part_map(chain, part_gen, ngranules, ops, why, observer, &mut m)
         })
     };
     m
@@ -336,9 +331,9 @@ pub unsafe extern "C" fn sift_col_delta_build_gran_map_at_cut(
     let mut m: *mut CSiftColDeltaPartMap = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_col_delta_build_gran_map_at_cut(
-                chain, part_gen, ngranules, granule, max_cut, ops, why, &mut m, eb,
+                chain, part_gen, ngranules, granule, max_cut, ops, why, &mut m,
             )
         })
     };
@@ -353,8 +348,8 @@ pub unsafe fn sift_col_delta_part_map_context(cx: *mut HostMemCtx) -> *mut HostM
     let mut out: *mut HostMemCtx = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_part_map_context(cx, &mut out, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_part_map_context(cx, &mut out)
         })
     };
     out
@@ -371,8 +366,8 @@ pub unsafe extern "C" fn sift_col_delta_part_map_share(
     let mut out: *mut CSiftColDeltaPartMap = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_part_map_share(map_cx, map, &mut out, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_part_map_share(map_cx, map, &mut out)
         })
     };
     out
@@ -388,8 +383,8 @@ pub unsafe extern "C" fn sift_col_delta_part_map_hold_in(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_part_map_hold_in(cx, map, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_part_map_hold_in(cx, map)
         })
     };
 }
@@ -405,8 +400,8 @@ pub unsafe extern "C" fn sift_col_delta_apply_cells(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_apply_cells(cells, gm, attnum, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_col_delta_apply_cells(cells, gm, attnum)
         })
     };
 }
@@ -463,8 +458,8 @@ pub unsafe fn sift_cdi_resize_elem_arr(
     let mut out: *mut c_void = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cdi_resize_elem_arr(src, esz, off, old_cnt, new_cnt, total, cx, &mut out, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_cdi_resize_elem_arr(src, esz, off, old_cnt, new_cnt, total, cx, &mut out)
         })
     };
     out
@@ -481,8 +476,8 @@ pub unsafe fn sift_cdi_schema_parent(
     let mut out: *mut i16 = ptr::null_mut();
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cdi_schema_parent(schema, cx, &mut out, eb)
+        pg_result(ptr::null_mut(), || {
+            sift_rs_cdi_schema_parent(schema, cx, &mut out)
         })
     };
     out
@@ -507,7 +502,7 @@ pub(crate) unsafe fn sift_cdi_patch_granule_att(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_result(ptr::null_mut(), || {
             sift_rs_cdi_patch_granule_att(
                 gm,
                 ncols,
@@ -519,7 +514,6 @@ pub(crate) unsafe fn sift_cdi_patch_granule_att(
                 cx,
                 load_leaves,
                 load_ctx,
-                eb,
             )
         })
     };
@@ -635,7 +629,7 @@ pub unsafe extern "C" fn sift_vis_f2_part(
     // SAFETY: `g` is a valid `CSiftVisF2Guard`.
     let index = unsafe { (*g).index };
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(index, |eb| sift_rs_vis_f2_part(g, e.cast(), d.cast(), eb)) };
+    unsafe { pg_result(index, || sift_rs_vis_f2_part(g, e.cast(), d.cast())) };
 }
 
 /// Direct C-ABI export replacing `sift_vis_f2_manifest_now`.
@@ -672,7 +666,7 @@ pub unsafe extern "C" fn sift_vis_f2_current(g: *mut CSiftVisF2Guard) -> bool {
     // SAFETY: `g` is a valid `CSiftVisF2Guard`.
     let index = unsafe { (*g).index };
     // SAFETY: delegates through `pg_rs_call`.
-    unsafe { pg_rs_call(index, |eb| sift_rs_vis_f2_current(g, &mut cur, eb)) };
+    unsafe { pg_result(index, || sift_rs_vis_f2_current(g, &mut cur)) };
     cur
 }
 
@@ -694,7 +688,7 @@ pub(crate) unsafe fn sift_vis_f2_granule_filter(
     let index = unsafe { (*v).index };
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(index, |eb| {
+        pg_result(index, || {
             sift_rs_vis_f2_granule_filter(
                 v.cast(),
                 g,
@@ -704,7 +698,6 @@ pub(crate) unsafe fn sift_vis_f2_granule_filter(
                 nrows,
                 sel,
                 &mut left,
-                eb,
             )
         })
     };

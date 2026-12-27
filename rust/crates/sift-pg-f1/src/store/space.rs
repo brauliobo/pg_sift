@@ -180,9 +180,8 @@ pub(crate) fn online_cut(index: *mut c_void, elevel: i32) -> Result<u32, SiftErr
     sift_store_cut_online(true);
     let res = (|| -> Result<u32, SiftError> {
         // SAFETY: computes tail blocks under SIFT_HOST_TRY.
-        let tail = host_out(0u32, |output, err| unsafe {
-            sift_f1s_store_tail_blocks_try(index, output, err)
-        })?;
+        let mut tail = 0u32;
+        unsafe { sift_f1s_store_tail_blocks_try(index, &mut tail) }?;
         let nb = rel_nblocks(index)?;
         if tail > 0 && (tail >= TRUNCATE_MIN_BLOCKS || tail >= nb / TRUNCATE_FRACTION) {
             let mut got = false;
@@ -199,13 +198,10 @@ pub(crate) fn online_cut(index: *mut c_void, elevel: i32) -> Result<u32, SiftErr
             })?;
             if got {
                 let mut freed = 0u32;
-                let mut eb3 = SiftErrBuf::zeroed();
                 // SAFETY: truncates file under `ExclusiveLock`.
-                let st3 = unsafe { sift_f1s_store_truncate_try(index, &mut freed, &mut eb3) };
+                let result = unsafe { sift_f1s_store_truncate_try(index, &mut freed) };
                 sift_f1s_unlock_rel(index, EXCLUSIVE_LOCK);
-                if st3 != SiftStatus::Ok {
-                    return Err(err_from_buf(st3, &eb3));
-                }
+                result?;
                 return Ok(freed);
             }
             let fs = free_stats(index)?;
@@ -630,9 +626,9 @@ pub(crate) fn cut_locked(
             SPACE_COPIED.with(|c| c.set(c.get() + cmoved));
         }
         // SAFETY: truncates file tail under SIFT_HOST_TRY.
-        host_out(0u32, |output, err| unsafe {
-            sift_f1s_store_truncate_try(rel, output, err)
-        })
+        let mut freed = 0;
+        unsafe { sift_f1s_store_truncate_try(rel, &mut freed) }?;
+        Ok(freed)
     })();
     {
         sift_store_space_exclusive(rel, false);
@@ -664,9 +660,8 @@ pub(crate) fn space_budget_rs(
     let nblocks = rel_nblocks(rel)?;
     budget = budget.min(u64::from(nblocks) * (SIFT_BLCKSZ as u64));
     // SAFETY: computes tail blocks under SIFT_HOST_TRY.
-    let tail = host_out(0u32, |output, err| unsafe {
-        sift_f1s_store_tail_blocks_try(rel, output, err)
-    })?;
+    let mut tail = 0u32;
+    unsafe { sift_f1s_store_tail_blocks_try(rel, &mut tail) }?;
     let fs = free_stats(rel)?;
     if !worth(i64::from(tail), nblocks)
         && !(budget > 0 && (SPACE_RESUME.with(Cell::get) || worth(fs.blocks, nblocks)))

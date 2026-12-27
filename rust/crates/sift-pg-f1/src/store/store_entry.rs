@@ -6,6 +6,8 @@ use crate::host::sift_vacuum_rewrite_cap;
 use crate::store::shims::sift_f1c_dir_snap_info;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 use sift_abi::HostMemCtx;
@@ -54,8 +56,8 @@ pub unsafe extern "C" fn alloc_blocks(
     got: *mut u32,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(index, INVALID_BLOCK_NUMBER, |b, eb| {
-            sift_rs_f1_alloc_blocks(index, metabuf, want, min, got, b, eb)
+        pg_result_out(index, INVALID_BLOCK_NUMBER, |b| {
+            sift_rs_f1_alloc_blocks(index, metabuf, want, min, got, b)
         })
     }
 }
@@ -70,8 +72,8 @@ pub unsafe extern "C" fn alloc_blocks_below(
     got: *mut u32,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(index, INVALID_BLOCK_NUMBER, |b, eb| {
-            sift_rs_f1_alloc_blocks_below(index, metabuf, want, min, limit, got, b, eb)
+        pg_result_out(index, INVALID_BLOCK_NUMBER, |b| {
+            sift_rs_f1_alloc_blocks_below(index, metabuf, want, min, limit, got, b)
         })
     }
 }
@@ -119,11 +121,11 @@ pub unsafe extern "C" fn sift_recycle(index: *mut c_void) -> c_int {
 }
 
 pub unsafe fn sift_store_tail_blocks(index: *mut c_void) -> u32 {
-    unsafe { pg_rs_call_out(index, 0, |t, eb| sift_rs_f1_store_tail_blocks(index, t, eb)) }
+    unsafe { pg_result_out(index, 0, |t| sift_rs_f1_store_tail_blocks(index, t)) }
 }
 
 pub unsafe fn sift_store_truncate(index: *mut c_void) -> u32 {
-    unsafe { pg_rs_call_out(index, 0, |f, eb| sift_rs_f1_store_truncate(index, f, eb)) }
+    unsafe { pg_result_out(index, 0, |f| sift_rs_f1_store_truncate(index, f)) }
 }
 
 pub unsafe fn sift_live_audit(
@@ -254,8 +256,8 @@ pub unsafe fn sift_dirchain_write(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_read_memo(index: *mut c_void) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |s, eb| {
-            sift_rs_f1_dir_read_memo(index, s, eb)
+        pg_result_out(index, ptr::null_mut(), |s| {
+            sift_rs_f1_dir_read_memo(index, s)
         })
     }
 }
@@ -267,8 +269,8 @@ pub unsafe extern "C" fn sift_dir_corpus_stats(
     seg_bytes: *mut u64,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |ok, eb| {
-            sift_rs_f1_dir_corpus_stats(index, ndocs, sum_dl, seg_bytes, ok, eb)
+        pg_result_out(index, false, |ok| {
+            sift_rs_f1_dir_corpus_stats(index, ndocs, sum_dl, seg_bytes, ok)
         })
     }
 }
@@ -326,23 +328,23 @@ pub unsafe extern "C" fn sift_store_meta_peek(
     flags: *mut u32,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |w, eb| {
-            sift_rs_f1_store_meta_peek(index, hash, flags, w, eb)
+        pg_result_out(index, false, |w| {
+            sift_rs_f1_store_meta_peek(index, hash, flags, w)
         })
     }
 }
 
 pub unsafe extern "C" fn sift_store_meta_upgrade_bm25_f21(index: *mut c_void) -> bool {
     unsafe {
-        pg_rs_call_out(index, false, |c, eb| {
-            sift_rs_f1_store_meta_upgrade_bm25_f21(index, c, eb)
+        pg_result_out(index, false, |c| {
+            sift_rs_f1_store_meta_upgrade_bm25_f21(index, c)
         })
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_store_rekey_layout(index: *mut c_void, hash: u32) {
-    unsafe { pg_rs_call(index, |eb| sift_rs_f1_store_rekey_layout(index, hash, eb)) };
+    unsafe { pg_result(index, || sift_rs_f1_store_rekey_layout(index, hash)) };
 }
 
 #[unsafe(no_mangle)]
@@ -432,8 +434,8 @@ pub unsafe extern "C" fn sift_maint_report_fallback(
     freed: u32,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f1_report_fallback(index, elevel, moved, freed, eb)
+        pg_result(index, || {
+            sift_rs_f1_report_fallback(index, elevel, moved, freed)
         })
     };
 }
@@ -444,25 +446,17 @@ pub unsafe fn sift_maint_truncate(index: *mut c_void, elevel: c_int) {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_shrink_target(rel: *mut c_void, movable: *mut i64) -> u32 {
-    unsafe {
-        pg_rs_call_out(rel, 0, |k, eb| {
-            sift_rs_f1_shrink_target(rel, movable, k, eb)
-        })
-    }
+    unsafe { pg_result_out(rel, 0, |k| sift_rs_f1_shrink_target(rel, movable, k)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_buffer_above_shrink(rel: *mut c_void) -> bool {
-    unsafe {
-        pg_rs_call_out(rel, false, |a, eb| {
-            sift_rs_f1_buffer_above_shrink(rel, a, eb)
-        })
-    }
+    unsafe { pg_result_out(rel, false, |a| sift_rs_f1_buffer_above_shrink(rel, a)) }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_shrink(rel: *mut c_void, elevel: c_int) -> u64 {
-    unsafe { pg_rs_call_out(rel, 0, |t, eb| sift_rs_f1_maint_shrink(rel, elevel, t, eb)) }
+    unsafe { pg_result_out(rel, 0, |t| sift_rs_f1_maint_shrink(rel, elevel, t)) }
 }
 
 #[unsafe(no_mangle)]
@@ -491,7 +485,7 @@ pub unsafe fn sift_maint_space(rel: *mut c_void, relocate_page: *const c_void, e
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_maint_cut_released(rel: *mut c_void, elevel: c_int) -> u32 {
-    unsafe { pg_rs_call_out(rel, 0, |f, eb| sift_rs_f1_cut_released(rel, elevel, f, eb)) }
+    unsafe { pg_result_out(rel, 0, |f| sift_rs_f1_cut_released(rel, elevel, f)) }
 }
 
 #[unsafe(no_mangle)]
@@ -502,8 +496,8 @@ pub unsafe extern "C" fn sift_maint_space_rounds(
     budget: u64,
 ) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_f1_space_rounds(rel, relocate_page, elevel, budget, eb)
+        pg_result(rel, || {
+            sift_rs_f1_space_rounds(rel, relocate_page, elevel, budget)
         })
     };
 }

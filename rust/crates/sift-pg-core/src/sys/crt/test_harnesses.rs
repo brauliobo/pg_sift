@@ -19,21 +19,15 @@ static RING_TRACKER: Mutex<RingSiteTracker> = Mutex::new(RingSiteTracker::new())
 /// Records a ring acquisition for `src/core/ring_test.c`.
 ///
 /// # Safety
-/// `site` must be a valid NUL-terminated C string; `err` writable.
-pub unsafe extern "C" fn sift_rs_ring_test_note(
-    site: *const c_char,
-    at: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a valid C string.
-        let name = unsafe { cstr_or_empty(site) };
-        let mut guard = RING_TRACKER
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.note(name, at).map_err(|_| SiftError::Invariant {
-            msg: format!("more rings than the {RING_SITES_MAX} of core/ring_test.c"),
-        })
+/// `site` must be a valid NUL-terminated C string.
+pub unsafe fn sift_rs_ring_test_note(site: *const c_char, at: u32) -> Result<(), SiftError> {
+    // SAFETY: caller passes a valid C string.
+    let name = unsafe { cstr_or_empty(site) };
+    let mut guard = RING_TRACKER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.note(name, at).map_err(|_| SiftError::Invariant {
+        msg: format!("more rings than the {RING_SITES_MAX} of core/ring_test.c"),
     })
 }
 

@@ -4,10 +4,12 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftTransformEventView};
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::pg_rs_call_out;
 
 use crate::f2::storage::compact::xform_batch::sift_rs_xform_read_part_ev;
 use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
@@ -95,8 +97,8 @@ pub unsafe fn sift_transform_encode_inline(
 ) -> *mut c_void {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |raw, eb| {
-            sift_rs_xform_encode_inline_full(d, ngranules, raw, len_out, eb)
+        pg_result_out(ptr::null_mut(), ptr::null_mut(), |raw| {
+            sift_rs_xform_encode_inline_full(d, ngranules, raw, len_out)
         })
     }
 }
@@ -122,8 +124,8 @@ pub unsafe fn sift_transform_prepare_batch(
         } else {
             has_derived_dependents(rel)
         };
-        pg_rs_call_out(rel, zeroed(), |prep, eb| {
-            sift_rs_xform_prepare_batch_full(rel, drafts, ndrafts, has_c, has_d, prep, eb)
+        pg_result_out(rel, zeroed(), |prep| {
+            sift_rs_xform_prepare_batch_full(rel, drafts, ndrafts, has_c, has_d, prep)
         })
     }
 }
@@ -132,18 +134,14 @@ pub unsafe fn sift_transform_prepare_batch(
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_commit`.
 pub unsafe fn sift_transform_commit(rel: *mut c_void, prep: *mut CSiftTransformPrepared) {
     // SAFETY: zero live `Drop` locals across `pg_rs_call`.
-    unsafe { pg_rs_call(rel, |eb| sift_rs_xform_finish_prepared(rel, prep, true, eb)) };
+    unsafe { pg_result(rel, || sift_rs_xform_finish_prepared(rel, prep, true)) };
 }
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_transform_abort`.
 pub unsafe fn sift_transform_abort(rel: *mut c_void, prep: *mut CSiftTransformPrepared) {
     // SAFETY: zero live `Drop` locals across `pg_rs_call`.
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            sift_rs_xform_finish_prepared(rel, prep, false, eb)
-        })
-    };
+    unsafe { pg_result(rel, || sift_rs_xform_finish_prepared(rel, prep, false)) };
 }
 
 /// # Safety
@@ -158,8 +156,8 @@ pub unsafe fn sift_transform_part_blocks(
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
         sift_xform_pg_visit(18);
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_rs_xform_part_blocks_full(rel, part, keep, out_ext, out_n, ok, eb)
+        pg_result_out(rel, false, |ok| {
+            sift_rs_xform_part_blocks_full(rel, part, keep, out_ext, out_n, ok)
         })
     }
 }
@@ -177,8 +175,8 @@ pub unsafe fn sift_transform_max_seq_at_version(
         if max_manifest_version == 0 || !sift_transform_read_root(rel, &mut rv) {
             return 0;
         }
-        let max_seq = pg_rs_call_out(rel, 0u64, |seq, eb| {
-            sift_rs_xform_max_seq_at_ver(rv.dir, rv.dir_hdr.ndir, max_manifest_version, seq, eb)
+        let max_seq = pg_result_out(rel, 0u64, |seq| {
+            sift_rs_xform_max_seq_at_ver(rv.dir, rv.dir_hdr.ndir, max_manifest_version, seq)
         });
         sift_transform_root_free(&mut rv);
         max_seq
@@ -196,8 +194,8 @@ pub unsafe fn sift_transform_prune(
     // SAFETY: zero live `Drop` locals across `pg_rs_call`.
     unsafe {
         sift_xform_pg_visit(21);
-        pg_rs_call(rel, |eb| {
-            sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq, eb)
+        pg_result(rel, || {
+            sift_rs_xform_prune_full(rel, named, min_preagg_version, min_corr_ack_seq)
         });
     }
 }
@@ -216,8 +214,8 @@ pub unsafe extern "C" fn sift_transform_move_event(
 ) -> bool {
     // SAFETY: zero live `Drop` locals across `pg_rs_call_out`.
     unsafe {
-        pg_rs_call_out(rel, false, |applied, eb| {
-            sift_rs_xform_move_event_full(rel, slot, part_gen, header, cut, to, nto, applied, eb)
+        pg_result_out(rel, false, |applied| {
+            sift_rs_xform_move_event_full(rel, slot, part_gen, header, cut, to, nto, applied)
         })
     }
 }

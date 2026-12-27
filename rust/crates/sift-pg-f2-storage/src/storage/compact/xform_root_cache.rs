@@ -7,7 +7,6 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_f2_compact::visit::CompactVisit;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::root_cache::{
     CacheExtent, PinnedRootRef, RelLocator, RootCache, RootPinId, ScopeRefKey,
 };
@@ -15,7 +14,6 @@ use sift_f2_compact::xform_wire::RootParseErr;
 
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, INVALID_BLOCK_NUMBER, pg_alloc};
 use crate::f2::storage::common::{invalid_err, oom_err};
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 pub use sift_abi::ffi::CSiftManifestScopeRef;
@@ -179,72 +177,58 @@ unsafe fn write_pinned_outputs(
 ///
 /// # Safety
 /// `tick_out` must be writable.
-pub(crate) unsafe extern "C" fn sift_rs_rcache_oldest(
-    tick_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if tick_out.is_null() {
-            return Err(invalid_err("null tick_out"));
-        }
-        let oldest = ROOT_CACHE.with(|c| c.borrow().oldest_evictable_tick());
-        // SAFETY: `tick_out` is non-null.
-        unsafe { *tick_out = oldest };
-        Ok(())
-    })
+pub(crate) unsafe fn sift_rs_rcache_oldest(tick_out: *mut u64) -> Result<(), sift_host::SiftError> {
+    if tick_out.is_null() {
+        return Err(invalid_err("null tick_out"));
+    }
+    let oldest = ROOT_CACHE.with(|c| c.borrow().oldest_evictable_tick());
+    // SAFETY: `tick_out` is non-null.
+    unsafe { *tick_out = oldest };
+    Ok(())
 }
 
 /// Evicts the oldest unpinned entry from the per-backend `RootCache`.
 ///
 /// # Safety
 /// `evicted_out` must be writable.
-pub(crate) unsafe extern "C" fn sift_rs_rcache_evict_one(
+pub(crate) unsafe fn sift_rs_rcache_evict_one(
     evicted_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if evicted_out.is_null() {
-            return Err(invalid_err("null evicted_out"));
-        }
-        let evicted = ROOT_CACHE.with(|c| c.borrow_mut().evict_one());
-        // SAFETY: `evicted_out` is non-null.
-        unsafe { *evicted_out = evicted };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if evicted_out.is_null() {
+        return Err(invalid_err("null evicted_out"));
+    }
+    let evicted = ROOT_CACHE.with(|c| c.borrow_mut().evict_one());
+    // SAFETY: `evicted_out` is non-null.
+    unsafe { *evicted_out = evicted };
+    Ok(())
 }
 
 /// Returns total cached bytes in the per-backend `RootCache`.
 ///
 /// # Safety
 /// `bytes_out` must be writable.
-pub(crate) unsafe extern "C" fn sift_rs_rcache_bytes(
+pub(crate) unsafe fn sift_rs_rcache_bytes(
     bytes_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if bytes_out.is_null() {
-            return Err(invalid_err("null bytes_out"));
-        }
-        let bytes = ROOT_CACHE.with(|c| c.borrow().total_bytes());
-        // SAFETY: `bytes_out` is non-null.
-        unsafe { *bytes_out = bytes };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if bytes_out.is_null() {
+        return Err(invalid_err("null bytes_out"));
+    }
+    let bytes = ROOT_CACHE.with(|c| c.borrow().total_bytes());
+    // SAFETY: `bytes_out` is non-null.
+    unsafe { *bytes_out = bytes };
+    Ok(())
 }
 
 /// Releases one pin on a cached `TransformRoot` entry.
 ///
 /// # Safety
 /// Always safe to call with any `pin_id` and `tick`.
-pub(crate) unsafe extern "C" fn sift_rs_rcache_pin_release(
+pub(crate) unsafe fn sift_rs_rcache_pin_release(
     pin_id: u64,
     tick: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        ROOT_CACHE.with(|c| c.borrow_mut().release_pin(RootPinId(pin_id), tick));
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    ROOT_CACHE.with(|c| c.borrow_mut().release_pin(RootPinId(pin_id), tick));
+    Ok(())
 }
 
 /// Direct C-ABI export of `sift_transform_root_cache_invalidate` (`transform_root_cache.c`).
@@ -258,29 +242,26 @@ pub fn sift_transform_root_cache_invalidate(locator: &CRelFileLocator) {
 ///
 /// # Safety
 /// `locator`, `old_ref`, and `new_ref` must be non-null valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_rcache_repoint(
+pub(crate) unsafe fn sift_rs_rcache_repoint(
     locator: *const CRelFileLocator,
     old_ref: *const CSiftManifestScopeRef,
     new_ref: *const CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if locator.is_null() || old_ref.is_null() || new_ref.is_null() {
-            return Err(invalid_err("null repoint arg"));
-        }
-        // SAFETY: pointers validated non-null above.
-        let (loc, oref, nref) = unsafe { (&*locator, &*old_ref, &*new_ref) };
-        ROOT_CACHE.with(|c| {
-            c.borrow_mut().repoint(
-                to_locator(loc),
-                oref.header_blk,
-                oref.meta_gen,
-                to_scope_key(nref),
-                INVALID_BLOCK_NUMBER,
-            );
-        });
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if locator.is_null() || old_ref.is_null() || new_ref.is_null() {
+        return Err(invalid_err("null repoint arg"));
+    }
+    // SAFETY: pointers validated non-null above.
+    let (loc, oref, nref) = unsafe { (&*locator, &*old_ref, &*new_ref) };
+    ROOT_CACHE.with(|c| {
+        c.borrow_mut().repoint(
+            to_locator(loc),
+            oref.header_blk,
+            oref.meta_gen,
+            to_scope_key(nref),
+            INVALID_BLOCK_NUMBER,
+        );
+    });
+    Ok(())
 }
 
 /// Fast-path cache lookup by `(locator, scope_dir_gen, scope_dir_blk)`.
@@ -288,7 +269,7 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_repoint(
 /// # Safety
 /// Output pointers must be valid or null where optional.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_rcache_lookup_fast(
+pub(crate) unsafe fn sift_rs_rcache_lookup_fast(
     locator: *const CRelFileLocator,
     scope_dir_gen: u64,
     scope_dir_blk: u32,
@@ -299,29 +280,26 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_lookup_fast(
     next_out: *mut c_int,
     pin_id_out: *mut u64,
     hit_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if locator.is_null() || hit_out.is_null() {
-            return Err(invalid_err("null lookup_fast arg"));
+) -> Result<(), sift_host::SiftError> {
+    if locator.is_null() || hit_out.is_null() {
+        return Err(invalid_err("null lookup_fast arg"));
+    }
+    // SAFETY: `locator` is non-null.
+    let loc = to_locator(unsafe { &*locator });
+    ROOT_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        if let Some(pinned) = cache.lookup_fast(loc, scope_dir_gen, scope_dir_blk, tick) {
+            // SAFETY: caller-provided output pointers.
+            unsafe {
+                write_pinned_outputs(&pinned, ref_out, view_out, ext_out, next_out, pin_id_out)?
+            };
+            // SAFETY: `hit_out` is non-null.
+            unsafe { *hit_out = true };
+        } else {
+            // SAFETY: `hit_out` is non-null.
+            unsafe { *hit_out = false };
         }
-        // SAFETY: `locator` is non-null.
-        let loc = to_locator(unsafe { &*locator });
-        ROOT_CACHE.with(|c| {
-            let mut cache = c.borrow_mut();
-            if let Some(pinned) = cache.lookup_fast(loc, scope_dir_gen, scope_dir_blk, tick) {
-                // SAFETY: caller-provided output pointers.
-                unsafe {
-                    write_pinned_outputs(&pinned, ref_out, view_out, ext_out, next_out, pin_id_out)?
-                };
-                // SAFETY: `hit_out` is non-null.
-                unsafe { *hit_out = true };
-            } else {
-                // SAFETY: `hit_out` is non-null.
-                unsafe { *hit_out = false };
-            }
-            Ok(())
-        })
+        Ok(())
     })
 }
 
@@ -395,7 +373,7 @@ pub(crate) fn sift_rs_rcache_est_bytes(
 /// # Safety
 /// `locator`, `sref`, `rc_out`, `ver_out` must be valid; `raw` must hold `raw_len` bytes when non-null.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_rcache_install(
+pub(crate) unsafe fn sift_rs_rcache_install(
     locator: *const CRelFileLocator,
     scope_dir_gen: u64,
     scope_dir_blk: u32,
@@ -411,88 +389,85 @@ pub(crate) unsafe extern "C" fn sift_rs_rcache_install(
     pin_id_out: *mut u64,
     rc_out: *mut c_int,
     ver_out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if locator.is_null() || sref.is_null() || rc_out.is_null() || ver_out.is_null() {
-            return Err(invalid_err("null rcache_install arg"));
-        }
-        // SAFETY: `rc_out` and `ver_out` are non-null.
-        unsafe {
-            *rc_out = 0;
-            *ver_out = 0;
-        }
-        if raw.is_null() || raw_len < core::mem::size_of::<CSiftTransformRoot>() as u64 {
-            // SAFETY: `rc_out` is non-null.
-            unsafe { *rc_out = 1 };
-            return Ok(());
-        }
-        // SAFETY: `locator` and `sref` are non-null.
-        let (loc, sr) = unsafe { (to_locator(&*locator), to_scope_key(&*sref)) };
-        // SAFETY: `raw` is non-null with `raw_len` bytes.
-        let raw_slice = unsafe { opt_slice(raw, raw_len as usize) };
-        // SAFETY: `root_ext` holds `nroot_ext` entries when `nroot_ext > 0`.
-        let ext_slice = unsafe { opt_slice(root_ext, nroot_ext.max(0) as usize) };
-        let exts: Vec<CacheExtent> = ext_slice
-            .iter()
-            .map(|e| CacheExtent {
-                start: e.start,
-                nblocks: e.nblocks,
-            })
-            .collect();
-
-        ROOT_CACHE.with(|c| {
-            let mut cache = c.borrow_mut();
-            match cache.install(
-                loc,
-                scope_dir_gen,
-                scope_dir_blk,
-                sr,
-                raw_slice,
-                &exts,
-                limit_bytes,
-                tick,
-                want_pin,
-            ) {
-                Ok(Some(pinned)) => {
-                    // SAFETY: caller output pointers.
-                    unsafe {
-                        write_pinned_outputs(
-                            &pinned,
-                            ptr::null_mut(),
-                            view_out,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            pin_id_out,
-                        )?;
-                    }
-                    Ok(())
-                }
-                Ok(None) => Ok(()),
-                Err(RootParseErr::NotRoot) => {
-                    // SAFETY: `rc_out` is non-null.
-                    unsafe { *rc_out = 1 };
-                    Ok(())
-                }
-                Err(RootParseErr::UnsupportedVersion(v)) => {
-                    // SAFETY: `rc_out` and `ver_out` are non-null.
-                    unsafe {
-                        *rc_out = 2;
-                        *ver_out = v;
-                    }
-                    Ok(())
-                }
-                Err(RootParseErr::Truncated) => {
-                    // SAFETY: `rc_out` is non-null.
-                    unsafe { *rc_out = 3 };
-                    Ok(())
-                }
-                Err(RootParseErr::InvalidLength) => {
-                    // SAFETY: `rc_out` is non-null.
-                    unsafe { *rc_out = 4 };
-                    Ok(())
-                }
-            }
+) -> Result<(), sift_host::SiftError> {
+    if locator.is_null() || sref.is_null() || rc_out.is_null() || ver_out.is_null() {
+        return Err(invalid_err("null rcache_install arg"));
+    }
+    // SAFETY: `rc_out` and `ver_out` are non-null.
+    unsafe {
+        *rc_out = 0;
+        *ver_out = 0;
+    }
+    if raw.is_null() || raw_len < core::mem::size_of::<CSiftTransformRoot>() as u64 {
+        // SAFETY: `rc_out` is non-null.
+        unsafe { *rc_out = 1 };
+        return Ok(());
+    }
+    // SAFETY: `locator` and `sref` are non-null.
+    let (loc, sr) = unsafe { (to_locator(&*locator), to_scope_key(&*sref)) };
+    // SAFETY: `raw` is non-null with `raw_len` bytes.
+    let raw_slice = unsafe { opt_slice(raw, raw_len as usize) };
+    // SAFETY: `root_ext` holds `nroot_ext` entries when `nroot_ext > 0`.
+    let ext_slice = unsafe { opt_slice(root_ext, nroot_ext.max(0) as usize) };
+    let exts: Vec<CacheExtent> = ext_slice
+        .iter()
+        .map(|e| CacheExtent {
+            start: e.start,
+            nblocks: e.nblocks,
         })
+        .collect();
+
+    ROOT_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        match cache.install(
+            loc,
+            scope_dir_gen,
+            scope_dir_blk,
+            sr,
+            raw_slice,
+            &exts,
+            limit_bytes,
+            tick,
+            want_pin,
+        ) {
+            Ok(Some(pinned)) => {
+                // SAFETY: caller output pointers.
+                unsafe {
+                    write_pinned_outputs(
+                        &pinned,
+                        ptr::null_mut(),
+                        view_out,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        pin_id_out,
+                    )?;
+                }
+                Ok(())
+            }
+            Ok(None) => Ok(()),
+            Err(RootParseErr::NotRoot) => {
+                // SAFETY: `rc_out` is non-null.
+                unsafe { *rc_out = 1 };
+                Ok(())
+            }
+            Err(RootParseErr::UnsupportedVersion(v)) => {
+                // SAFETY: `rc_out` and `ver_out` are non-null.
+                unsafe {
+                    *rc_out = 2;
+                    *ver_out = v;
+                }
+                Ok(())
+            }
+            Err(RootParseErr::Truncated) => {
+                // SAFETY: `rc_out` is non-null.
+                unsafe { *rc_out = 3 };
+                Ok(())
+            }
+            Err(RootParseErr::InvalidLength) => {
+                // SAFETY: `rc_out` is non-null.
+                unsafe { *rc_out = 4 };
+                Ok(())
+            }
+        }
     })
 }

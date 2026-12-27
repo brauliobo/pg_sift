@@ -240,27 +240,24 @@ pub unsafe fn sift_rs_preagg_v2_grow(
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_v2_skip_granule`.
+/// Caller upholds the pointer contract of `sift_preagg_v2_skip_granule`.
 pub unsafe fn sift_rs_preagg_v2_skip_granule(
     b: *mut CPreaggBuild,
     g: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid.
-        let bld = unsafe { &mut *b };
-        grow_impl(bld, g + 1)?;
-        let nc = bld.plan.ncubes.max(0) as usize;
-        for k in 0..nc {
-            // SAFETY: `g + 1 <= bld.ng`.
-            unsafe { bld.first[k].add((g + 1) as usize).write(bld.ncells[k]) };
-        }
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `b` is valid.
+    let bld = unsafe { &mut *b };
+    grow_impl(bld, g + 1)?;
+    let nc = bld.plan.ncubes.max(0) as usize;
+    for k in 0..nc {
+        // SAFETY: `g + 1 <= bld.ng`.
+        unsafe { bld.first[k].add((g + 1) as usize).write(bld.ncells[k]) };
+    }
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_v2_add_selected`.
+/// Caller upholds the pointer contract of `sift_preagg_v2_add_selected`.
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_add_selected(
     b: *mut CPreaggBuild,
@@ -271,379 +268,368 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
     selected: *const bool,
     granule_bytes: u64,
     out_all: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid.
-        let bld = unsafe { &mut *b };
-        // SAFETY: non-throwing GUC limit getter.
-        let off_max = unsafe { sift_f2c_limit_preagg_off_max() };
-        let dir_bytes = align8((u64::from(bld.ng) + 1) * 4);
-        let nc = bld.plan.ncubes.max(0) as usize;
-        let mut used_all = 32u64 + (nc as u64) * (152 + dir_bytes) + bld.dist.len;
-        let mut all = true;
-        build_seal_impl(bld, g)?;
-        // SAFETY: switches to `bld.gcx`.
-        let old = unsafe { sift_r3_memctx_switch(bld.gcx) };
-        let res = (|| -> Result<(), SiftError> {
-            // SAFETY: `bld.budget` is valid.
-            budget_add_granule(
-                unsafe { &mut *bld.budget },
-                granule_bytes,
-                nrows.max(0) as u32,
-                bld.plan.ncols,
-            );
-            if selected.is_null() {
-                bld.member_rows += nrows.max(0) as u64;
+) -> Result<(), SiftError> {
+    // SAFETY: `b` is valid.
+    let bld = unsafe { &mut *b };
+    // SAFETY: non-throwing GUC limit getter.
+    let off_max = unsafe { sift_f2c_limit_preagg_off_max() };
+    let dir_bytes = align8((u64::from(bld.ng) + 1) * 4);
+    let nc = bld.plan.ncubes.max(0) as usize;
+    let mut used_all = 32u64 + (nc as u64) * (152 + dir_bytes) + bld.dist.len;
+    let mut all = true;
+    build_seal_impl(bld, g)?;
+    // SAFETY: switches to `bld.gcx`.
+    let old = unsafe { sift_r3_memctx_switch(bld.gcx) };
+    let res = (|| -> Result<(), SiftError> {
+        // SAFETY: `bld.budget` is valid.
+        budget_add_granule(
+            unsafe { &mut *bld.budget },
+            granule_bytes,
+            nrows.max(0) as u32,
+            bld.plan.ncols,
+        );
+        if selected.is_null() {
+            bld.member_rows += nrows.max(0) as u64;
+        } else {
+            // SAFETY: `selected` holds `nrows` entries.
+            let sel = unsafe { slice::from_raw_parts(selected, nrows.max(0) as usize) };
+            bld.member_rows += sel.iter().filter(|&&v| v).count() as u64;
+        }
+        for k in 0..nc {
+            used_all += build_cube_bytes(bld, k) + u64::from(bld.plan.cube[k].nsketches) * 8;
+        }
+        for k in 0..nc {
+            let mut cells = SiftPartBuf {
+                data: ptr::null_mut(),
+                len: 0,
+                cap: 0,
+            };
+            let mut dist = SiftPartBuf {
+                data: ptr::null_mut(),
+                len: 0,
+                cap: 0,
+            };
+            let mut ncells = 0u32;
+            let mut cflags = 0u8;
+            let elements = (bld.plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
+            let exempt = ((bld.plan.exempt >> k) & 1) != 0;
+            let min_bytes = if nrows > 0 {
+                u64::from(bld.plan.cube[k].cell_size())
             } else {
-                // SAFETY: `selected` holds `nrows` entries.
-                let sel = unsafe { slice::from_raw_parts(selected, nrows.max(0) as usize) };
-                bld.member_rows += sel.iter().filter(|&&v| v).count() as u64;
-            }
-            for k in 0..nc {
-                used_all += build_cube_bytes(bld, k) + u64::from(bld.plan.cube[k].nsketches) * 8;
-            }
-            for k in 0..nc {
-                let mut cells = SiftPartBuf {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    cap: 0,
-                };
-                let mut dist = SiftPartBuf {
-                    data: ptr::null_mut(),
-                    len: 0,
-                    cap: 0,
-                };
-                let mut ncells = 0u32;
-                let mut cflags = 0u8;
-                let elements = (bld.plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
-                let exempt = ((bld.plan.exempt >> k) & 1) != 0;
-                let min_bytes = if nrows > 0 {
-                    u64::from(bld.plan.cube[k].cell_size())
-                } else {
-                    0
-                };
+                0
+            };
+            // SAFETY: `bld.budget` is valid.
+            let b_ref = unsafe { &*bld.budget };
+            let mut ok = if exempt {
+                budget_exempt_fits(b_ref, min_bytes)
+            } else {
+                budget_fits(b_ref, elements, min_bytes)
+            };
+            if ok {
+                let mut gran_ok = false;
+                crate::guard::host_try(|eb| {
+                    // SAFETY: wraps `sift_preagg_v2_cube_granule` in `SIFT_HOST_TRY`.
+                    unsafe {
+                        sift_r3_preagg_v2_cube_granule_try(
+                            &bld.plan.cube[k],
+                            bld.plan.sketches[k].as_ptr(),
+                            cols,
+                            bld.plan.ncols,
+                            nrows,
+                            dicts,
+                            selected,
+                            (&raw const bld.plan).cast(),
+                            bld.budget,
+                            &mut cells,
+                            &mut dist,
+                            &mut ncells,
+                            &mut cflags,
+                            &mut gran_ok,
+                            eb,
+                        )
+                    }
+                })?;
                 // SAFETY: `bld.budget` is valid.
-                let b_ref = unsafe { &*bld.budget };
-                let mut ok = if exempt {
-                    budget_exempt_fits(b_ref, min_bytes)
-                } else {
-                    budget_fits(b_ref, elements, min_bytes)
-                };
-                if ok {
-                    let mut gran_ok = false;
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: wraps `sift_preagg_v2_cube_granule` in `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_preagg_v2_cube_granule_try(
-                                &bld.plan.cube[k],
-                                bld.plan.sketches[k].as_ptr(),
-                                cols,
-                                bld.plan.ncols,
-                                nrows,
-                                dicts,
-                                selected,
-                                (&raw const bld.plan).cast(),
-                                bld.budget,
-                                &mut cells,
-                                &mut dist,
-                                &mut ncells,
-                                &mut cflags,
-                                &mut gran_ok,
-                                eb,
-                            )
-                        }
-                    })?;
-                    // SAFETY: `bld.budget` is valid.
-                    let b_ref2 = unsafe { &*bld.budget };
-                    ok = gran_ok
-                        && u64::from(bld.ncells[k]) + u64::from(ncells) <= u64::from(u32::MAX)
-                        && bld.dist.len + dist.len <= off_max
-                        && used_all + cells.len + dist.len <= SIFT_PAG_AGG_CAP
-                        && if exempt {
-                            budget_exempt_fits(b_ref2, cells.len + dist.len)
+                let b_ref2 = unsafe { &*bld.budget };
+                ok = gran_ok
+                    && u64::from(bld.ncells[k]) + u64::from(ncells) <= u64::from(u32::MAX)
+                    && bld.dist.len + dist.len <= off_max
+                    && used_all + cells.len + dist.len <= SIFT_PAG_AGG_CAP
+                    && if exempt {
+                        budget_exempt_fits(b_ref2, cells.len + dist.len)
+                    } else {
+                        budget_fits(b_ref2, elements, cells.len + dist.len)
+                    };
+            }
+            if ok {
+                let mut dir_off = 32u64 + (nc as u64) * 152;
+                for j in 0..(nc.saturating_sub(1)) {
+                    dir_off += dir_bytes
+                        + u64::from(bld.plan.cube[j].nsketches) * 8
+                        + if j == k {
+                            cells.len
                         } else {
-                            budget_fits(b_ref2, elements, cells.len + dist.len)
+                            build_cube_bytes(bld, j)
                         };
                 }
-                if ok {
-                    let mut dir_off = 32u64 + (nc as u64) * 152;
-                    for j in 0..(nc.saturating_sub(1)) {
-                        dir_off += dir_bytes
-                            + u64::from(bld.plan.cube[j].nsketches) * 8
-                            + if j == k {
-                                cells.len
-                            } else {
-                                build_cube_bytes(bld, j)
-                            };
-                    }
-                    if k + 1 < nc {
-                        dir_off += build_cube_bytes(bld, k);
-                    }
-                    ok = dir_off <= off_max
-                        && used_all + cells.len + dist.len <= u64::from(u32::MAX);
+                if k + 1 < nc {
+                    dir_off += build_cube_bytes(bld, k);
                 }
-                // SAFETY: `g <= bld.ng` within `bld.first[k]`.
-                unsafe { bld.first[k].add(g as usize).write(bld.ncells[k]) };
-                if ok {
-                    let cd = &bld.plan.cube[k];
-                    let csize = cd.cell_size() as usize;
-                    let nd = cd.cell_ndist() as usize;
-                    for i in 0..(ncells as usize) {
-                        // SAFETY: `i * csize` inside `cells.data`.
-                        let grp_ptr = unsafe { cells.data.add(i * csize) };
-                        // SAFETY: aligned cell header.
-                        let grp = unsafe { &*grp_ptr.cast::<SiftPreaggGroupHdr>() };
-                        let skip_elem = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0
-                            && cd.ndims > 1
-                            && (grp.dim_null_mask & (1u16 << (cd.ndims - 1))) != 0;
-                        if !skip_elem {
-                            bld.cube_elems[k] += grp.row_count;
-                        }
-                        for j in 0..usize::from(cd.nsketches) {
-                            // SAFETY: `j < cd.nsketches`.
-                            let r = unsafe { &mut *sketch_ref_ptr(cd, grp_ptr, j) };
-                            if r.len != 0 {
-                                r.off += bld.dist.len as u32;
-                            }
-                        }
-                        for slot in 0..nd {
-                            // SAFETY: `slot < nd`.
-                            let r = unsafe { &mut *dist_ref_ptr(cd, grp_ptr, slot) };
-                            if r.len != 0 {
-                                r.off += bld.dist.len as u32;
-                            }
-                        }
-                    }
-                    // SAFETY: switches to `bld.cx` for persistent append, then back to `bld.gcx`.
-                    unsafe {
-                        let _ = sift_r3_memctx_switch(bld.cx);
-                        if cells.len > 0 {
-                            let _ = part_buf_append(
-                                &mut bld.cells[k],
-                                slice::from_raw_parts(cells.data, cells.len as usize),
-                            );
-                        }
-                        if dist.len > 0 {
-                            let _ = part_buf_append(
-                                &mut bld.dist,
-                                slice::from_raw_parts(dist.data, dist.len as usize),
-                            );
-                        }
-                        let _ = sift_r3_memctx_switch(bld.gcx);
-                    }
-                    bld.ncells[k] += ncells;
-                    // SAFETY: `bld.budget` is valid.
-                    budget_use(
-                        unsafe { &mut *bld.budget },
-                        exempt,
-                        elements,
-                        cells.len + dist.len,
-                    );
-                    used_all += cells.len + dist.len;
-                    bld.cube_flags[k] |= cflags;
-                }
-                all &= ok;
-                // SAFETY: resets granule scratch context.
-                unsafe { sift_r3_f2pc_memctx_reset(bld.gcx) };
+                ok = dir_off <= off_max && used_all + cells.len + dist.len <= u64::from(u32::MAX);
             }
-            Ok(())
-        })();
-        // SAFETY: restores caller MemoryContext.
-        unsafe {
-            let _ = sift_r3_memctx_switch(old);
+            // SAFETY: `g <= bld.ng` within `bld.first[k]`.
+            unsafe { bld.first[k].add(g as usize).write(bld.ncells[k]) };
+            if ok {
+                let cd = &bld.plan.cube[k];
+                let csize = cd.cell_size() as usize;
+                let nd = cd.cell_ndist() as usize;
+                for i in 0..(ncells as usize) {
+                    // SAFETY: `i * csize` inside `cells.data`.
+                    let grp_ptr = unsafe { cells.data.add(i * csize) };
+                    // SAFETY: aligned cell header.
+                    let grp = unsafe { &*grp_ptr.cast::<SiftPreaggGroupHdr>() };
+                    let skip_elem = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0
+                        && cd.ndims > 1
+                        && (grp.dim_null_mask & (1u16 << (cd.ndims - 1))) != 0;
+                    if !skip_elem {
+                        bld.cube_elems[k] += grp.row_count;
+                    }
+                    for j in 0..usize::from(cd.nsketches) {
+                        // SAFETY: `j < cd.nsketches`.
+                        let r = unsafe { &mut *sketch_ref_ptr(cd, grp_ptr, j) };
+                        if r.len != 0 {
+                            r.off += bld.dist.len as u32;
+                        }
+                    }
+                    for slot in 0..nd {
+                        // SAFETY: `slot < nd`.
+                        let r = unsafe { &mut *dist_ref_ptr(cd, grp_ptr, slot) };
+                        if r.len != 0 {
+                            r.off += bld.dist.len as u32;
+                        }
+                    }
+                }
+                // SAFETY: switches to `bld.cx` for persistent append, then back to `bld.gcx`.
+                unsafe {
+                    let _ = sift_r3_memctx_switch(bld.cx);
+                    if cells.len > 0 {
+                        let _ = part_buf_append(
+                            &mut bld.cells[k],
+                            slice::from_raw_parts(cells.data, cells.len as usize),
+                        );
+                    }
+                    if dist.len > 0 {
+                        let _ = part_buf_append(
+                            &mut bld.dist,
+                            slice::from_raw_parts(dist.data, dist.len as usize),
+                        );
+                    }
+                    let _ = sift_r3_memctx_switch(bld.gcx);
+                }
+                bld.ncells[k] += ncells;
+                // SAFETY: `bld.budget` is valid.
+                budget_use(
+                    unsafe { &mut *bld.budget },
+                    exempt,
+                    elements,
+                    cells.len + dist.len,
+                );
+                used_all += cells.len + dist.len;
+                bld.cube_flags[k] |= cflags;
+            }
+            all &= ok;
+            // SAFETY: resets granule scratch context.
+            unsafe { sift_r3_f2pc_memctx_reset(bld.gcx) };
         }
-        res?;
-        for k in 0..nc {
-            // SAFETY: `g + 1 <= bld.ng`.
-            unsafe { bld.first[k].add((g + 1) as usize).write(bld.ncells[k]) };
-        }
-        // SAFETY: `out_all` is writable.
-        unsafe { out_all.write(all) };
         Ok(())
-    })
+    })();
+    // SAFETY: restores caller MemoryContext.
+    unsafe {
+        let _ = sift_r3_memctx_switch(old);
+    }
+    res?;
+    for k in 0..nc {
+        // SAFETY: `g + 1 <= bld.ng`.
+        unsafe { bld.first[k].add((g + 1) as usize).write(bld.ncells[k]) };
+    }
+    // SAFETY: `out_all` is writable.
+    unsafe { out_all.write(all) };
+    Ok(())
 }
 
 /// # Safety
-/// Called via `SIFT_RS_CALL` trampoline for `sift_preagg_v2_remap_images`.
+/// Caller upholds the pointer contract of `sift_preagg_v2_remap_images`.
 pub unsafe fn sift_rs_preagg_v2_remap_images(
     b: *mut CPreaggBuild,
     ng: u32,
     dicts: *const *const SiftDictEnc,
     ndicts: c_int,
     out_fits: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid.
-        let bld = unsafe { &mut *b };
-        let nc = bld.plan.ncubes.max(0) as usize;
-        let mut dist = SiftPartBuf {
+) -> Result<(), SiftError> {
+    // SAFETY: `b` is valid.
+    let bld = unsafe { &mut *b };
+    let nc = bld.plan.ncubes.max(0) as usize;
+    let mut dist = SiftPartBuf {
+        data: ptr::null_mut(),
+        len: 0,
+        cap: 0,
+    };
+    // SAFETY: `bld.budget` is valid.
+    let mut budget = unsafe { *bld.budget };
+    let mut cells_bytes = 0u64;
+    for k in 0..nc {
+        cells_bytes += build_cube_bytes(bld, k);
+    }
+    let dist_cap = SIFT_PAG_AGG_CAP.saturating_sub(cells_bytes);
+    let mut fits = true;
+    let nd_u = ndicts.max(0) as usize;
+    for k in 0..nc {
+        if !fits {
+            break;
+        }
+        let cd = bld.plan.cube[k];
+        let csize = cd.cell_size() as usize;
+        let nd_slots = cd.cell_ndist() as usize;
+        let mut staged = SiftPartBuf {
             data: ptr::null_mut(),
             len: 0,
             cap: 0,
         };
-        // SAFETY: `bld.budget` is valid.
-        let mut budget = unsafe { *bld.budget };
-        let mut cells_bytes = 0u64;
-        for k in 0..nc {
-            cells_bytes += build_cube_bytes(bld, k);
-        }
-        let dist_cap = SIFT_PAG_AGG_CAP.saturating_sub(cells_bytes);
-        let mut fits = true;
-        let nd_u = ndicts.max(0) as usize;
-        for k in 0..nc {
-            if !fits {
-                break;
-            }
-            let cd = bld.plan.cube[k];
-            let csize = cd.cell_size() as usize;
-            let nd_slots = cd.cell_ndist() as usize;
-            let mut staged = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
-            let mut scratch = SiftPartBuf {
-                data: ptr::null_mut(),
-                len: 0,
-                cap: 0,
-            };
-            let at = if bld.sealed > 0 {
-                pg_alloc_cur(((bld.ng as usize) + 1) * size_of::<u64>(), true)?.cast::<u64>()
-            } else {
-                ptr::null_mut()
-            };
-            for g in 0..ng {
-                // SAFETY: `g + 1 <= ng` within `bld.first[k]`.
-                let n =
-                    unsafe { *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize) };
-                if n > 0 {
-                    let cells_ptr = build_granule_cells_impl(bld, k, g, &mut scratch)?;
-                    for i in 0..(n as usize) {
-                        // SAFETY: `i * csize` inside `cells_ptr`.
-                        let grp_ptr = unsafe { cells_ptr.add(i * csize) };
-                        // SAFETY: aligned cell header.
-                        let grp = unsafe { &mut *grp_ptr.cast::<SiftPreaggGroupHdr>() };
-                        if grp.row_count != 0 {
-                            for d in 0..usize::from(cd.ndims) {
-                                let leaf = usize::from(cd.dim_leaf[d]);
-                                let is_dict = cd.dim_kind[d] == SIFT_PDIM_DICT32
-                                    || cd.dim_kind[d] == SIFT_PDIM_IMAGE32;
-                                if is_dict && leaf < nd_u && (grp.dim_null_mask & (1u16 << d)) == 0
+        let mut scratch = SiftPartBuf {
+            data: ptr::null_mut(),
+            len: 0,
+            cap: 0,
+        };
+        let at = if bld.sealed > 0 {
+            pg_alloc_cur(((bld.ng as usize) + 1) * size_of::<u64>(), true)?.cast::<u64>()
+        } else {
+            ptr::null_mut()
+        };
+        for g in 0..ng {
+            // SAFETY: `g + 1 <= ng` within `bld.first[k]`.
+            let n = unsafe { *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize) };
+            if n > 0 {
+                let cells_ptr = build_granule_cells_impl(bld, k, g, &mut scratch)?;
+                for i in 0..(n as usize) {
+                    // SAFETY: `i * csize` inside `cells_ptr`.
+                    let grp_ptr = unsafe { cells_ptr.add(i * csize) };
+                    // SAFETY: aligned cell header.
+                    let grp = unsafe { &mut *grp_ptr.cast::<SiftPreaggGroupHdr>() };
+                    if grp.row_count != 0 {
+                        for d in 0..usize::from(cd.ndims) {
+                            let leaf = usize::from(cd.dim_leaf[d]);
+                            let is_dict = cd.dim_kind[d] == SIFT_PDIM_DICT32
+                                || cd.dim_kind[d] == SIFT_PDIM_IMAGE32;
+                            if is_dict && leaf < nd_u && (grp.dim_null_mask & (1u16 << d)) == 0 {
+                                // SAFETY: `leaf < ndicts` and `dp` is null or valid.
+                                let dict_opt = unsafe { (*dicts.add(leaf)).as_ref() };
+                                if let Some(dict) = dict_opt
+                                    && !dict.row_codes.is_null()
                                 {
-                                    // SAFETY: `leaf < ndicts` and `dp` is null or valid.
-                                    let dict_opt = unsafe { (*dicts.add(leaf)).as_ref() };
-                                    if let Some(dict) = dict_opt
-                                        && !dict.row_codes.is_null()
-                                    {
-                                        // SAFETY: `grp.keys[d]` is a valid code in `dict.row_codes`.
-                                        grp.keys[d] = i64::from(unsafe {
-                                            *dict.row_codes.add(grp.keys[d] as usize)
-                                        });
-                                    }
+                                    // SAFETY: `grp.keys[d]` is a valid code in `dict.row_codes`.
+                                    grp.keys[d] = i64::from(unsafe {
+                                        *dict.row_codes.add(grp.keys[d] as usize)
+                                    });
                                 }
                             }
-                        }
-                        for s in 0..usize::from(cd.nsketches) {
-                            // SAFETY: `s < cd.nsketches`.
-                            let r = unsafe { &mut *sketch_ref_ptr(&cd, grp_ptr, s) };
-                            if r.len > 0 {
-                                // SAFETY: `r.off + r.len <= bld.dist.len`.
-                                let slice_b = unsafe {
-                                    slice::from_raw_parts(
-                                        bld.dist.data.add(r.off as usize),
-                                        r.len as usize,
-                                    )
-                                };
-                                // SAFETY: `dist` is valid.
-                                let _ = unsafe { part_buf_append(&mut dist, slice_b) };
-                                r.off = (dist.len - u64::from(r.len)) as u32;
-                            }
-                        }
-                        for slot in 0..nd_slots {
-                            let d_idx = if cd.bin_meas != 0 { slot / 6 } else { slot };
-                            let leaf = usize::from(cd.dist_leaf[d_idx]);
-                            let dp = if leaf < nd_u {
-                                // SAFETY: `leaf < ndicts`.
-                                unsafe { *dicts.add(leaf) }
-                            } else {
-                                ptr::null()
-                            };
-                            // SAFETY: `slot < nd_slots`.
-                            let r = unsafe { &mut *dist_ref_ptr(&cd, grp_ptr, slot) };
-                            let bytes_ptr = if bld.dist.data.is_null() {
-                                ptr::null()
-                            } else {
-                                // SAFETY: `bld.dist.data` valid when non-null.
-                                unsafe { bld.dist.data.add(r.off as usize).cast_const() }
-                            };
-                            // SAFETY: `dp` is null or valid.
-                            let dict_opt = unsafe { dp.as_ref() };
-                            if (r.mode == SIFT_PDIST_INLINE_U32 || r.len != 0)
-                                && let Some(dict) = dict_opt
-                                && !dict.row_codes.is_null()
-                            {
-                                // SAFETY: pure Rust helper.
-                                *r = unsafe {
-                                    sift_preagg_distinct_remap(&mut dist, r, bytes_ptr, dp)
-                                };
-                                if r.mode == SIFT_PDIST_OVERFLOW {
-                                    grp.flags |= SIFT_PGRP_DIST_OVERFLOW;
-                                }
-                            } else if r.len != 0 {
-                                r.off = dist.len as u32;
-                                // SAFETY: `bytes_ptr` holds `r.len` readable bytes.
-                                let _ = unsafe {
-                                    part_buf_append(
-                                        &mut dist,
-                                        slice::from_raw_parts(bytes_ptr, usize::from(r.len)),
-                                    )
-                                };
-                            }
-                        }
-                        if dist.len > dist_cap {
-                            fits = false;
-                            break;
                         }
                     }
-                    if !fits {
+                    for s in 0..usize::from(cd.nsketches) {
+                        // SAFETY: `s < cd.nsketches`.
+                        let r = unsafe { &mut *sketch_ref_ptr(&cd, grp_ptr, s) };
+                        if r.len > 0 {
+                            // SAFETY: `r.off + r.len <= bld.dist.len`.
+                            let slice_b = unsafe {
+                                slice::from_raw_parts(
+                                    bld.dist.data.add(r.off as usize),
+                                    r.len as usize,
+                                )
+                            };
+                            // SAFETY: `dist` is valid.
+                            let _ = unsafe { part_buf_append(&mut dist, slice_b) };
+                            r.off = (dist.len - u64::from(r.len)) as u32;
+                        }
+                    }
+                    for slot in 0..nd_slots {
+                        let d_idx = if cd.bin_meas != 0 { slot / 6 } else { slot };
+                        let leaf = usize::from(cd.dist_leaf[d_idx]);
+                        let dp = if leaf < nd_u {
+                            // SAFETY: `leaf < ndicts`.
+                            unsafe { *dicts.add(leaf) }
+                        } else {
+                            ptr::null()
+                        };
+                        // SAFETY: `slot < nd_slots`.
+                        let r = unsafe { &mut *dist_ref_ptr(&cd, grp_ptr, slot) };
+                        let bytes_ptr = if bld.dist.data.is_null() {
+                            ptr::null()
+                        } else {
+                            // SAFETY: `bld.dist.data` valid when non-null.
+                            unsafe { bld.dist.data.add(r.off as usize).cast_const() }
+                        };
+                        // SAFETY: `dp` is null or valid.
+                        let dict_opt = unsafe { dp.as_ref() };
+                        if (r.mode == SIFT_PDIST_INLINE_U32 || r.len != 0)
+                            && let Some(dict) = dict_opt
+                            && !dict.row_codes.is_null()
+                        {
+                            // SAFETY: pure Rust helper.
+                            *r = unsafe { sift_preagg_distinct_remap(&mut dist, r, bytes_ptr, dp) };
+                            if r.mode == SIFT_PDIST_OVERFLOW {
+                                grp.flags |= SIFT_PGRP_DIST_OVERFLOW;
+                            }
+                        } else if r.len != 0 {
+                            r.off = dist.len as u32;
+                            // SAFETY: `bytes_ptr` holds `r.len` readable bytes.
+                            let _ = unsafe {
+                                part_buf_append(
+                                    &mut dist,
+                                    slice::from_raw_parts(bytes_ptr, usize::from(r.len)),
+                                )
+                            };
+                        }
+                    }
+                    if dist.len > dist_cap {
+                        fits = false;
                         break;
                     }
-                    // SAFETY: `cells_ptr` holds `n * csize` bytes.
-                    let cs = unsafe { slice::from_raw_parts_mut(cells_ptr, (n as usize) * csize) };
-                    sort_cells_by_key(cs, n as usize, csize);
-                    if g < bld.sealed {
-                        stage_run_impl(bld.stage_alg, &mut staged, cs)?;
-                    }
                 }
-                if g < bld.sealed && !at.is_null() {
-                    // SAFETY: `g + 1 <= bld.ng`.
-                    unsafe { at.add((g + 1) as usize).write(staged.len) };
+                if !fits {
+                    break;
+                }
+                // SAFETY: `cells_ptr` holds `n * csize` bytes.
+                let cs = unsafe { slice::from_raw_parts_mut(cells_ptr, (n as usize) * csize) };
+                sort_cells_by_key(cs, n as usize, csize);
+                if g < bld.sealed {
+                    stage_run_impl(bld.stage_alg, &mut staged, cs)?;
                 }
             }
-            if fits && !at.is_null() {
-                // SAFETY: replaces staged buffers.
-                unsafe {
-                    part_buf_free(&mut bld.staged[k]);
-                    sift_host_free(bld.staged_at[k].cast());
-                }
-                bld.staged[k] = staged;
-                bld.staged_at[k] = at;
+            if g < bld.sealed && !at.is_null() {
+                // SAFETY: `g + 1 <= bld.ng`.
+                unsafe { at.add((g + 1) as usize).write(staged.len) };
             }
-            // SAFETY: frees `scratch`.
-            unsafe { part_buf_free(&mut scratch) };
         }
-        budget.used_exempt = 0;
-        fits = fits
+        if fits && !at.is_null() {
+            // SAFETY: replaces staged buffers.
+            unsafe {
+                part_buf_free(&mut bld.staged[k]);
+                sift_host_free(bld.staged_at[k].cast());
+            }
+            bld.staged[k] = staged;
+            bld.staged_at[k] = at;
+        }
+        // SAFETY: frees `scratch`.
+        unsafe { part_buf_free(&mut scratch) };
+    }
+    budget.used_exempt = 0;
+    fits = fits
             // SAFETY: pure Rust helper.
             && unsafe { sift_preagg_build_fits(bld, ng, &dist, -1, 0, 0) }
             && budget_exempt_fits(&budget, cells_bytes + dist.len);
-        // SAFETY: frees old `bld.dist`.
-        unsafe { part_buf_free(&mut bld.dist) };
-        bld.dist = dist;
-        // SAFETY: `out_fits` is writable.
-        unsafe { out_fits.write(fits) };
-        Ok(())
-    })
+    // SAFETY: frees old `bld.dist`.
+    unsafe { part_buf_free(&mut bld.dist) };
+    bld.dist = dist;
+    // SAFETY: `out_fits` is writable.
+    unsafe { out_fits.write(fits) };
+    Ok(())
 }

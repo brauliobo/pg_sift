@@ -18,8 +18,6 @@ use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use crate::c_host::sift_host_alloc;
 use crate::c_host::sift_host_free;
-#[cfg(feature = "testing")]
-use crate::ffi_guard;
 use crate::host::types::CSiftShredSpec;
 use crate::{
     shred::abi::CSiftShred, shred::abi::SIFT_SHRED_BOOL, shred::abi::SIFT_SHRED_FLOAT4,
@@ -352,80 +350,75 @@ pub unsafe fn recheck_settle_impl(sh: *mut CSiftShred, rc: *mut CSiftShredRechec
 }
 
 /// # Safety
-/// `mcxt` valid `MemoryContext`; `spec` valid; `out` and `err` writable.
+/// `mcxt` valid `MemoryContext`; `spec` valid; `out` writable.
 #[cfg(feature = "testing")]
-pub unsafe extern "C" fn sift_rs_shred_recheck_create(
+pub unsafe fn sift_rs_shred_recheck_create(
     mcxt: *mut HostMemCtx,
     spec: *const CSiftShredSpec,
     out: *mut *mut CSiftShredRecheck,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: allocates `CSiftShredRecheck` and `col`/`grp` mode arrays in `mcxt`.
-        let rc_ptr = unsafe {
-            sift_host_alloc(
-                mcxt,
-                ptr::null_mut(),
-                core::mem::size_of::<CSiftShredRecheck>(),
-                8,
-                true,
-                &mut eb,
-            )
-        }
-        .cast::<CSiftShredRecheck>();
-        if rc_ptr.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
-        }
-        // SAFETY: `spec` is valid.
-        let (ncols, ngroups) = unsafe {
-            (
-                (*spec).ncols.max(1) as usize,
-                (*spec).ngroups.max(1) as usize,
-            )
+) -> Result<(), SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: allocates `CSiftShredRecheck` and `col`/`grp` mode arrays in `mcxt`.
+    let rc_ptr = unsafe {
+        sift_host_alloc(
+            mcxt,
+            ptr::null_mut(),
+            core::mem::size_of::<CSiftShredRecheck>(),
+            8,
+            true,
+            &mut eb,
+        )
+    }
+    .cast::<CSiftShredRecheck>();
+    if rc_ptr.is_null() {
+        return Err(SiftError::from_err_buf(
+            SiftStatus::from_u32(eb.status),
+            &eb,
+        ));
+    }
+    // SAFETY: `spec` is valid.
+    let (ncols, ngroups) = unsafe {
+        (
+            (*spec).ncols.max(1) as usize,
+            (*spec).ngroups.max(1) as usize,
+        )
+    };
+    // SAFETY: allocates zeroed `col` and `grp` arrays in `mcxt`.
+    let col =
+        unsafe { sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb) }.cast::<u8>();
+    if col.is_null() {
+        return Err(SiftError::from_err_buf(
+            SiftStatus::from_u32(eb.status),
+            &eb,
+        ));
+    }
+    // SAFETY: allocates zeroed `grp` array in `mcxt`.
+    let grp =
+        unsafe { sift_host_alloc(mcxt, ptr::null_mut(), ngroups, 1, true, &mut eb) }.cast::<u8>();
+    if grp.is_null() {
+        return Err(SiftError::from_err_buf(
+            SiftStatus::from_u32(eb.status),
+            &eb,
+        ));
+    }
+    let mut err_cx: *mut HostMemCtx = ptr::null_mut();
+    let mut in_fns: *mut c_void = ptr::null_mut();
+    // SAFETY: initializes `err_cx` and `FmgrInfo` array in `mcxt`.
+    host_try(|eb| unsafe { sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, &mut in_fns, eb) })?;
+    // SAFETY: `rc_ptr` and `out` are valid writable pointers.
+    unsafe {
+        *rc_ptr = CSiftShredRecheck {
+            spec,
+            col,
+            grp,
+            in_fns,
+            err: ptr::null_mut(),
+            poison_grp: 0,
+            err_cx,
         };
-        // SAFETY: allocates zeroed `col` and `grp` arrays in `mcxt`.
-        let col =
-            unsafe { sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb) }.cast::<u8>();
-        if col.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
-        }
-        // SAFETY: allocates zeroed `grp` array in `mcxt`.
-        let grp = unsafe { sift_host_alloc(mcxt, ptr::null_mut(), ngroups, 1, true, &mut eb) }
-            .cast::<u8>();
-        if grp.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
-        }
-        let mut err_cx: *mut HostMemCtx = ptr::null_mut();
-        let mut in_fns: *mut c_void = ptr::null_mut();
-        // SAFETY: initializes `err_cx` and `FmgrInfo` array in `mcxt`.
-        host_try(|eb| unsafe {
-            sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, &mut in_fns, eb)
-        })?;
-        // SAFETY: `rc_ptr` and `out` are valid writable pointers.
-        unsafe {
-            *rc_ptr = CSiftShredRecheck {
-                spec,
-                col,
-                grp,
-                in_fns,
-                err: ptr::null_mut(),
-                poison_grp: 0,
-                err_cx,
-            };
-            *out = rc_ptr;
-        }
-        Ok(())
-    })
+        *out = rc_ptr;
+    }
+    Ok(())
 }
 
 /// # Safety

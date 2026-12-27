@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_col_api::format::SIFT_COL_MAX_LANES;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::abi::ws::{
@@ -30,7 +30,6 @@ use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::SiftSrcLayoutC;
-use crate::ffi_guard;
 use crate::reader::meta::f1_idx_layout_impl;
 use crate::reader::unit::{
     f1_seg_hist_impl, f1_unit_agg_impl, f1_unit_head_impl, f1_unit_hist_impl,
@@ -242,8 +241,6 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
     Ok(r.cast())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 #[allow(clippy::too_many_arguments)]
@@ -255,268 +252,225 @@ pub unsafe fn sift_rs_f1_idx_open_keys(
     view: *const c_void,
     keys: *const SiftKeyRangeC,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let p = unsafe { f1_idx_open_keys_impl(heap, index, snapshot, mcxt, view, keys)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let p = unsafe { f1_idx_open_keys_impl(heap, index, snapshot, mcxt, view, keys)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
 pub unsafe fn sift_rs_f1_idx_view_export(
     impl_ptr: *mut c_void,
     buf: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `impl_ptr` and `buf` are valid.
-        host_try(|eb| unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf, eb) })
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `impl_ptr` and `buf` are valid.
+    host_try(|eb| unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf, eb) })
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `impl_ptr` is valid.
-        let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
+pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void) -> Result<(), SiftError> {
+    // SAFETY: `impl_ptr` is valid.
+    let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
+    // SAFETY: `r.cs` is valid.
+    let dirty_rows = unsafe { (*crate::scan::source::ops::sift_col_counters(r.cs)).dirty_rows };
+    // SAFETY: `r.index` is valid.
+    let indexoid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(r.index) };
+    crate::guard::host_try(|eb| {
         // SAFETY: `r.cs` is valid.
-        let dirty_rows = unsafe { (*crate::scan::source::ops::sift_col_counters(r.cs)).dirty_rows };
-        // SAFETY: `r.index` is valid.
-        let indexoid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(r.index) };
-        crate::guard::host_try(|eb| {
-            // SAFETY: `r.cs` is valid.
-            unsafe { sift_rs_col_close(r.cs, eb) }
-        })?;
-        // SAFETY: `indexoid` is valid.
-        unsafe { col_maint_tick_try(indexoid, dirty_rows as i64) }
-    })
+        unsafe { sift_rs_col_close(r.cs, eb) }
+    })?;
+    // SAFETY: `indexoid` is valid.
+    unsafe { col_maint_tick_try(indexoid, dirty_rows as i64) }
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_begin(
+pub(crate) unsafe fn sift_rs_f1_idx_begin(
     impl_ptr: *mut c_void,
     sb_lo: u32,
     sb_hi: u32,
     prune: *const SiftSrcPruneC,
     nprune: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `impl_ptr` is valid.
-        let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
-        // SAFETY: zero-init predicate array.
-        let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = unsafe { core::mem::zeroed() };
-        // SAFETY: `r.zones`, `r.cxt`, `prune`, `preds`, `n` are valid.
-        let n =
-            unsafe { srczone_preds_try(&mut r.zones, r.cxt, prune, nprune, preds.as_mut_ptr()) }?;
-        if r.elems.is_null() {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `r.cs`, `preds`, `r.zones.zone` are valid.
-                unsafe {
-                    sift_rs_col_begin_zones(
-                        r.cs,
-                        preds.as_ptr(),
-                        n,
-                        r.zones.zone,
-                        r.zones.nzone,
-                        sb_lo,
-                        sb_hi,
-                        eb,
-                    )
-                }
-            })?;
-            return Ok(());
-        }
-        let need = r.zones.nzone + 1;
-        if need > r.nzbuf {
-            r.nzbuf = need;
-            let bytes = (r.nzbuf as usize) * size_of::<SiftColPruneC>();
-            // SAFETY: allocates/reallocates `r.zbuf` in `r.cxt`.
-            r.zbuf = if r.zbuf.is_null() {
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                unsafe { pg_alloc(r.cxt, bytes, 8, false)? }.cast()
-            } else {
-                // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-                unsafe { pg_realloc(r.zbuf.cast(), bytes)? }.cast()
-            };
-        }
-        let nz = r.zones.nzone as usize;
-        // SAFETY: `r.zbuf` holds at least `nz + 1` entries.
-        unsafe {
-            if nz > 0 {
-                ptr::copy_nonoverlapping(r.zones.zone, r.zbuf, nz);
-            }
-            *r.zbuf.add(nz) = *r.elems;
-            host_try(|eb| {
+) -> Result<(), SiftError> {
+    // SAFETY: `impl_ptr` is valid.
+    let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
+    // SAFETY: zero-init predicate array.
+    let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = unsafe { core::mem::zeroed() };
+    // SAFETY: `r.zones`, `r.cxt`, `prune`, `preds`, `n` are valid.
+    let n = unsafe { srczone_preds_try(&mut r.zones, r.cxt, prune, nprune, preds.as_mut_ptr()) }?;
+    if r.elems.is_null() {
+        crate::guard::host_try(|eb| {
+            // SAFETY: `r.cs`, `preds`, `r.zones.zone` are valid.
+            unsafe {
                 sift_rs_col_begin_zones(
                     r.cs,
                     preds.as_ptr(),
                     n,
-                    r.zbuf,
-                    r.zones.nzone + 1,
+                    r.zones.zone,
+                    r.zones.nzone,
                     sb_lo,
                     sb_hi,
                     eb,
                 )
-            })?;
+            }
+        })?;
+        return Ok(());
+    }
+    let need = r.zones.nzone + 1;
+    if need > r.nzbuf {
+        r.nzbuf = need;
+        let bytes = (r.nzbuf as usize) * size_of::<SiftColPruneC>();
+        // SAFETY: allocates/reallocates `r.zbuf` in `r.cxt`.
+        r.zbuf = if r.zbuf.is_null() {
+            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+            unsafe { pg_alloc(r.cxt, bytes, 8, false)? }.cast()
+        } else {
+            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
+            unsafe { pg_realloc(r.zbuf.cast(), bytes)? }.cast()
+        };
+    }
+    let nz = r.zones.nzone as usize;
+    // SAFETY: `r.zbuf` holds at least `nz + 1` entries.
+    unsafe {
+        if nz > 0 {
+            ptr::copy_nonoverlapping(r.zones.zone, r.zbuf, nz);
         }
-        Ok(())
-    })
+        *r.zbuf.add(nz) = *r.elems;
+        host_try(|eb| {
+            sift_rs_col_begin_zones(
+                r.cs,
+                preds.as_ptr(),
+                n,
+                r.zbuf,
+                r.zones.nzone + 1,
+                sb_lo,
+                sb_hi,
+                eb,
+            )
+        })?;
+    }
+    Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_next(
+pub(crate) unsafe fn sift_rs_f1_idx_next(
     impl_ptr: *mut c_void,
     unit: *mut SiftSrcUnitC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `impl_ptr` and `unit` are valid.
-        let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
-        r.sel.compact = false;
-        let nrow: u32 = loop {
-            // SAFETY: `r.cs`, `r.unit`, `got` are valid.
-            let got = host_out(false, |output, err| unsafe {
-                sift_rs_col_next(r.cs, &mut r.unit, output, err)
-            })?;
-            if !got {
-                // SAFETY: `out` is valid.
-                unsafe { *out = false };
-                return Ok(());
-            }
-            r.ugen += 1;
-            let mut nr = r.unit.nrows;
-            if r.sel.keep.is_null() {
-                break nr;
-            }
-            // SAFETY: `r.sel`, `r.unit`, `nr` are valid.
-            if unsafe { srcsel_unit_impl(&mut r.sel, &r.unit, &mut nr)? } {
-                break nr;
-            }
-        };
-        // SAFETY: `unit` and `out` are valid.
-        unsafe {
-            (*unit).sb = r.unit.sb;
-            (*unit).nrow = nrow as c_int;
-            (*unit).nsu = r.unit.nsu;
-            (*unit).priv_ptr = impl_ptr;
-            *out = true;
+) -> Result<(), SiftError> {
+    // SAFETY: `impl_ptr` and `unit` are valid.
+    let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
+    r.sel.compact = false;
+    let nrow: u32 = loop {
+        // SAFETY: `r.cs`, `r.unit`, `got` are valid.
+        let got = host_out(false, |output, err| unsafe {
+            sift_rs_col_next(r.cs, &mut r.unit, output, err)
+        })?;
+        if !got {
+            // SAFETY: `out` is valid.
+            unsafe { *out = false };
+            return Ok(());
         }
-        Ok(())
-    })
+        r.ugen += 1;
+        let mut nr = r.unit.nrows;
+        if r.sel.keep.is_null() {
+            break nr;
+        }
+        // SAFETY: `r.sel`, `r.unit`, `nr` are valid.
+        if unsafe { srcsel_unit_impl(&mut r.sel, &r.unit, &mut nr)? } {
+            break nr;
+        }
+    };
+    // SAFETY: `unit` and `out` are valid.
+    unsafe {
+        (*unit).sb = r.unit.sb;
+        (*unit).nrow = nrow as c_int;
+        (*unit).nsu = r.unit.nsu;
+        (*unit).priv_ptr = impl_ptr;
+        *out = true;
+    }
+    Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_live(
+pub(crate) unsafe fn sift_rs_f1_idx_live(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `impl_ptr` and `bits` are valid.
-        let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-        // SAFETY: `r.sel`, `r.unit`, `bits` are valid.
-        unsafe { srcsel_live_impl(&r.sel, &r.unit, bits) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `impl_ptr` and `bits` are valid.
+    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
+    // SAFETY: `r.sel`, `r.unit`, `bits` are valid.
+    unsafe { srcsel_live_impl(&r.sel, &r.unit, bits) }
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_vet(
+pub(crate) unsafe fn sift_rs_f1_idx_vet(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `impl_ptr` and `bits` are valid.
-        let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-        // SAFETY: `r.sel`, `r.cs`, `r.unit`, `bits` are valid.
-        unsafe { srcsel_vet_impl(&r.sel, r.cs, &r.unit, bits) }
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `impl_ptr` and `bits` are valid.
+    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
+    // SAFETY: `r.sel`, `r.cs`, `r.unit`, `bits` are valid.
+    unsafe { srcsel_vet_impl(&r.sel, r.cs, &r.unit, bits) }
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_vet_needed(
+pub(crate) unsafe fn sift_rs_f1_idx_vet_needed(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `impl_ptr` and `out` are valid.
-        let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-        // SAFETY: `r.unit` is valid.
-        let need = unsafe { srcsel_vet_needed_impl(&r.unit)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = need };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `impl_ptr` and `out` are valid.
+    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
+    // SAFETY: `r.unit` is valid.
+    let need = unsafe { srcsel_vet_needed_impl(&r.unit)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = need };
+    Ok(())
 }
 
-/// C-ABI FFI entrypoint.
-///
 /// # Safety
 /// Caller must pass valid C-ABI pointers per the corresponding header contract.
-pub(crate) unsafe extern "C" fn sift_rs_f1_idx_tids(
+pub(crate) unsafe fn sift_rs_f1_idx_tids(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     rows: *const u32,
     n: c_int,
     tids: *mut CItemPointerData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `impl_ptr`, `rows`, `tids` are valid.
-        let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
-        let cnt = n.max(0) as usize;
-        if r.sel.compact {
-            let mut ords = vec![0u32; cnt.max(1)];
-            for (i, slot) in ords.iter_mut().take(cnt).enumerate() {
-                // SAFETY: `rows[i]` indexes `r.sel.idx`.
-                unsafe {
-                    let row = *rows.add(i) as usize;
-                    *slot = *r.sel.idx.add(row);
-                }
+) -> Result<(), SiftError> {
+    // SAFETY: `impl_ptr`, `rows`, `tids` are valid.
+    let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
+    let cnt = n.max(0) as usize;
+    if r.sel.compact {
+        let mut ords = vec![0u32; cnt.max(1)];
+        for (i, slot) in ords.iter_mut().take(cnt).enumerate() {
+            // SAFETY: `rows[i]` indexes `r.sel.idx`.
+            unsafe {
+                let row = *rows.add(i) as usize;
+                *slot = *r.sel.idx.add(row);
             }
-            // SAFETY: `r.unit`, `ords`, `tids` are valid.
-            host_try(|eb| unsafe {
-                sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids, eb)
-            })?;
-        } else {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `r.unit`, `rows`, `tids` are valid.
-                unsafe { sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids, eb) }
-            })?;
         }
-        Ok(())
-    })
+        // SAFETY: `r.unit`, `ords`, `tids` are valid.
+        host_try(|eb| unsafe {
+            sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids, eb)
+        })?;
+    } else {
+        crate::guard::host_try(|eb| {
+            // SAFETY: `r.unit`, `rows`, `tids` are valid.
+            unsafe { sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids, eb) }
+        })?;
+    }
+    Ok(())
 }
 
 unsafe fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWideC, SiftError> {

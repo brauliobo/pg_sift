@@ -14,7 +14,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::ffi_guard;
-use sift_pg_core::{c_host::sift_host_check_interrupts, c_host::sift_host_free};
+use sift_pg_core::c_host::sift_host_free;
 
 const SIFT_DSM_NAME_LEN: usize = 40;
 const NOTES_MAX: usize = 24;
@@ -386,22 +386,19 @@ pub unsafe fn sift_rs_col_projection_index_sql(
 // =========================================================================
 
 /// # Safety
-/// `ix` is a valid PG `Relation`; `out` and `err` writable.
+/// `ix` is a valid PG `Relation`; `out` writable.
 pub unsafe fn sift_rs_ix_att_pos(
     ix: *mut c_void,
     att: i16,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if att <= 0 {
-            // SAFETY: `out` is writable.
-            unsafe { *out = 0 };
-            return Ok(());
-        }
-        // SAFETY: probes `ix->rd_index` and `index_can_return` under `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_ix_att_pos_pg(ix, att, out, eb) })
-    })
+) -> Result<(), SiftError> {
+    if att <= 0 {
+        // SAFETY: `out` is writable.
+        unsafe { *out = 0 };
+        return Ok(());
+    }
+    // SAFETY: probes `ix->rd_index` and `index_can_return` under `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe { sift_r3_ix_att_pos_pg(ix, att, out, eb) })
 }
 
 /// # Safety
@@ -414,40 +411,37 @@ pub unsafe fn sift_rs_ixscan_init(
     nkeys: c_int,
     atts: *const i16,
     natts: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: initializes `SiftIxScan` and checks index-only scan eligibility.
-        unsafe {
-            *s = CSiftIxScan {
-                rel,
-                ix,
-                snap,
-                nkeys,
-                natts,
-                att: [0; SIFT_IXSCAN_ATTS],
-                pos: [0; SIFT_IXSCAN_ATTS],
-                ios: natts != SIFT_IXSCAN_ROW && sift_r3_ix_rel_can_ios(rel, snap),
-                scan: ptr::null_mut(),
-                slot: ptr::null_mut(),
-                islot: ptr::null_mut(),
-                vmbuf: INVALID_BUFFER,
-            };
-            for (i, &a) in sift_pg_base::guard::opt_slice(atts, natts.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
-                (*s).att[i] = a;
-                let mut p = 0;
-                if a > 0 {
-                    host_try(|eb| sift_r3_ix_att_pos_pg(ix, a, &mut p, eb))?;
-                }
-                (*s).pos[i] = p;
-                (*s).ios &= p > 0;
+) -> Result<(), SiftError> {
+    // SAFETY: initializes `SiftIxScan` and checks index-only scan eligibility.
+    unsafe {
+        *s = CSiftIxScan {
+            rel,
+            ix,
+            snap,
+            nkeys,
+            natts,
+            att: [0; SIFT_IXSCAN_ATTS],
+            pos: [0; SIFT_IXSCAN_ATTS],
+            ios: natts != SIFT_IXSCAN_ROW && sift_r3_ix_rel_can_ios(rel, snap),
+            scan: ptr::null_mut(),
+            slot: ptr::null_mut(),
+            islot: ptr::null_mut(),
+            vmbuf: INVALID_BUFFER,
+        };
+        for (i, &a) in sift_pg_base::guard::opt_slice(atts, natts.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            (*s).att[i] = a;
+            let mut p = 0;
+            if a > 0 {
+                host_try(|eb| sift_r3_ix_att_pos_pg(ix, a, &mut p, eb))?;
             }
+            (*s).pos[i] = p;
+            (*s).ios &= p > 0;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -455,12 +449,9 @@ pub unsafe fn sift_rs_ixscan_init(
 pub unsafe fn sift_rs_ixscan_rescan(
     s: *mut CSiftIxScan,
     keys: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: opens scan/slots on first call and calls `index_rescan`.
-        host_try(|eb| unsafe { sift_r3_ixscan_open_and_rescan(s, keys, eb) })
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: opens scan/slots on first call and calls `index_rescan`.
+    host_try(|eb| unsafe { sift_r3_ixscan_open_and_rescan(s, keys, eb) })
 }
 
 unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, SiftError> {
@@ -480,7 +471,7 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
             return Ok(ptr::null_mut());
         }
         // SAFETY: checks PG interrupts under `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_host_check_interrupts(eb) })?;
+        sift_pg_base::pg::check_interrupts()?;
         let mut vis = false;
         // SAFETY: checks `VM_ALL_VISIBLE`.
         host_try(|eb| unsafe { sift_r3_ixscan_vm_all_visible(s, blk, &mut vis, eb) })?;
@@ -501,19 +492,16 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
 }
 
 /// # Safety
-/// `s` initialized; `slot_out` and `err` writable.
+/// `s` initialized; `slot_out` writable.
 pub unsafe fn sift_rs_ixscan_next_slot(
     s: *mut CSiftIxScan,
     slot_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` is initialized.
-        let slot = unsafe { ixscan_next_slot_impl(s)? };
-        // SAFETY: `slot_out` is writable.
-        unsafe { *slot_out = slot };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    // SAFETY: `s` is initialized.
+    let slot = unsafe { ixscan_next_slot_impl(s)? };
+    // SAFETY: `slot_out` is writable.
+    unsafe { *slot_out = slot };
+    Ok(())
 }
 
 /// # Safety
@@ -525,31 +513,26 @@ pub unsafe fn sift_rs_ixscan_next(
     b: *mut usize,
     nb: *mut bool,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` is initialized.
-        let slot = unsafe { ixscan_next_slot_impl(s)? };
-        if slot.is_null() {
-            // SAFETY: `found_out` is writable.
-            unsafe { *found_out = false };
-            return Ok(());
-        }
-        // SAFETY: extracts `att[0]` and `att[1]` from `slot`.
-        host_try(|eb| unsafe {
-            sift_r3_ixscan_slot_pair(slot, (*s).att[0], (*s).att[1], a, na, b, nb, eb)
-        })?;
+) -> Result<(), SiftError> {
+    // SAFETY: `s` is initialized.
+    let slot = unsafe { ixscan_next_slot_impl(s)? };
+    if slot.is_null() {
         // SAFETY: `found_out` is writable.
-        unsafe { *found_out = true };
-        Ok(())
-    })
+        unsafe { *found_out = false };
+        return Ok(());
+    }
+    // SAFETY: extracts `att[0]` and `att[1]` from `slot`.
+    host_try(|eb| unsafe {
+        sift_r3_ixscan_slot_pair(slot, (*s).att[0], (*s).att[1], a, na, b, nb, eb)
+    })?;
+    // SAFETY: `found_out` is writable.
+    unsafe { *found_out = true };
+    Ok(())
 }
 
 /// # Safety
-/// `s` initialized; `err` null or writable.
-pub unsafe fn sift_rs_ixscan_end(s: *mut CSiftIxScan, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: releases VM buffer, drops slots, and ends index scan.
-        host_try(|eb| unsafe { sift_r3_ixscan_end_pg(s, eb) })
-    })
+/// `s` initialized.
+pub unsafe fn sift_rs_ixscan_end(s: *mut CSiftIxScan) -> Result<(), SiftError> {
+    // SAFETY: releases VM buffer, drops slots, and ends index scan.
+    host_try(|eb| unsafe { sift_r3_ixscan_end_pg(s, eb) })
 }

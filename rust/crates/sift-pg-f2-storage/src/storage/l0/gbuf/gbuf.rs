@@ -3,6 +3,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::frame::pg_result_out;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::gbuf_algo::{
@@ -427,8 +428,8 @@ pub unsafe extern "C" fn sift_r3_gbuf_tids(
 pub unsafe fn sift_f2_gbuf_row_next(gb_p: *mut c_void, tid: u64, after: c_int) -> c_int {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(core::ptr::null_mut(), -1, |r, eb| {
-            sift_r3_gbuf_row_next(gb_p, tid, after, r, eb)
+        pg_result_out(core::ptr::null_mut(), -1, |r| {
+            sift_r3_gbuf_row_next(gb_p, tid, after, r)
         })
     }
 }
@@ -449,14 +450,11 @@ pub unsafe fn sift_r3_gbuf_row_next(
     tid: u64,
     after: c_int,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let r = gbuf_row_next_impl(CGbufPtr(gb_p.cast()), tid, after)?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), SiftError> {
+    let r = gbuf_row_next_impl(CGbufPtr(gb_p.cast()), tid, after)?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = r };
+    Ok(())
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_gbuf_decode`.
