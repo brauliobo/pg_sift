@@ -18,3 +18,7 @@ pub mod pg;
 #[derive(Debug)]
 pub struct FnTable<const N: usize>(pub [*const core::ffi::c_void; N]);
 unsafe impl<const N: usize> Sync for FnTable<N> {}
+
+unsafe extern "C" {
+    pub fn palloc(size: usize) -> *mut core::ffi::c_void;
+}

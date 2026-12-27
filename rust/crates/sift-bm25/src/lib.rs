@@ -22,6 +22,7 @@ pub mod planner_rules;
 pub mod posting;
 pub mod query;
 pub mod rank;
+pub mod regex;
 pub mod runs;
 pub mod score_fallback;
 pub mod segment;

@@ -19,14 +19,30 @@ def c_inc_args(src_dir):
     root = src_dir.parent
     return [f"-I{d}" for d in (root / "include", root / "postgres" / "include", root / "shaders", src_dir) if d.is_dir()]
 
+EMBED_FFI_FILES = (
+    "sqlite/host/core.h",
+    "sqlite/host/rs.c",
+    "sqlite/host/f1_live_bridge.c",
+    "sqlite/init.c",
+    "mariadb/host/rs_store.c",
+    "mariadb/engine.c",
+)
+
+
 def scan_c_source_files(src_dir):
     out, seen = [], set()
+    root = src_dir.parent
     for base, _ in c_header_bases(src_dir):
         for pat in ("*.h", "*.c"):
             for p in sorted(base.rglob(pat)):
                 if p not in seen:
                     seen.add(p)
-                    out.append((p.relative_to(src_dir.parent).as_posix(), p.read_text(encoding="utf-8", errors="ignore")))
+                    out.append((p.relative_to(root).as_posix(), p.read_text(encoding="utf-8", errors="ignore")))
+    for rel in EMBED_FFI_FILES:
+        p = root / rel
+        if p.is_file() and p not in seen:
+            seen.add(p)
+            out.append((rel, p.read_text(encoding="utf-8", errors="ignore")))
     return out
 
 def scan_includes(src_dir):

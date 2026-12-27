@@ -22,14 +22,26 @@ CASES = [   # pattern, word(L), expected answer
 ]
 
 
+def ensure_sift_rs(repo_root):
+    lib = os.path.join(repo_root, "rust", "target", "sift-opt", "libsift_rs.a")
+    if not os.path.isfile(lib):
+        subprocess.run([
+            "cargo", "build", "--manifest-path", os.path.join(repo_root, "rust", "Cargo.toml"),
+            "-p", "sift-ffi", "--lib", "--locked", "--profile", "sift-opt",
+            "--no-default-features", "--features", "host-embed",
+        ], check=True)
+    return lib
+
+
 def main():
+    repo_root = os.path.dirname(ROOT)
+    sift_rs = ensure_sift_rs(repo_root)
     with tempfile.TemporaryDirectory(prefix="sift-rx-") as tmp:
         exe = os.path.join(tmp, "regex_test")
         host = os.path.join(ROOT, "host")
         subprocess.run(["gcc", "-std=gnu17", "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-D_GNU_SOURCE",
-                        "-DSIFT_HOST_SQLITE", "-I" + host, "-I" + os.path.join(ROOT, "..", "src"), "-o", exe,
-                        os.path.join(ROOT, "..", "mariadb", "tests", "regex.c"), os.path.join(host, "regex.c"),
-                        os.path.join(host, "regex_parse.c"), os.path.join(host, "regex_exec.c"), "-lm"], check=True)
+                        "-DSIFT_HOST_SQLITE", "-I" + host, "-I" + os.path.join(repo_root, "include"), "-Wl,--gc-sections", "-o", exe,
+                        os.path.join(repo_root, "mariadb", "tests", "regex.c"), sift_rs, "-lm", "-lpthread"], check=True)
         env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0")
         bad = 0
         for pat, word, want in CASES:

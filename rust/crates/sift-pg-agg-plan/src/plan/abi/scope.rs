@@ -431,16 +431,13 @@ pub struct CSiftScopeOpsPrefix {
     pub key_codes: Option<unsafe extern "C" fn(u32, u32) -> bool>,
     pub exec: *const c_void,
 }
-unsafe extern "C" {
-    fn palloc(size: usize) -> *mut c_void;
-}
 pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, init_cap: c_int) {
     if len == *cap {
         let new_cap = if *cap == 0 { init_cap } else { *cap * 2 };
         let bytes = (new_cap as usize) * core::mem::size_of::<T>();
         let raw = unsafe {
             if ptr.is_null() {
-                palloc(bytes)
+                sift_pg_base::palloc(bytes)
             } else {
                 sift_pg_agg_exec::abi::pg_sys::repalloc(ptr.cast(), bytes)
             }
@@ -454,7 +451,7 @@ pub unsafe fn pg_palloc_map<S, T>(items: &[S], f: impl Fn(&S) -> T) -> *mut T {
         if items.is_empty() {
             return core::ptr::null_mut();
         }
-        let raw: *mut T = (palloc(items.len() * core::mem::size_of::<T>())).cast();
+        let raw: *mut T = (sift_pg_base::palloc(items.len() * core::mem::size_of::<T>())).cast();
         let dst = crate::guard::opt_slice_mut(raw, items.len());
         for (d, s) in dst.iter_mut().zip(items.iter()) {
             *d = f(s);

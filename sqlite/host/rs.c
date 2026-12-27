@@ -647,7 +647,7 @@ sift_host_register_simd_guc(int *var, int boot, void (*assign)(int, void *))
 
 /* Portable page init, span bounds failure, and TIDBitmap filter builder */
 extern void sift_rs_span_fail_msg(const char *what, size_t need, size_t have, char *out, size_t cap);
-extern void sift_rs_filter_add_tbm_page(SiftFilter *f, BlockNumber blockno, bool lossy, const OffsetNumber *offs, int n, int64 maxrows);
+extern void sift_rs_filter_add_tbm_page(SiftFilter *f, BlockNumber blockno, bool lossy, const OffsetNumber *offs, int n, uint64 maxbytes);
 
 void
 sift_page_init(Page page, SiftPageType type, uint64 gen)
@@ -675,10 +675,8 @@ sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContext mcxt)
 	bool		lossy;
 	int			n;
 	OffsetNumber offs[MaxHeapTuplesPerPage];
-	int64		maxrows = Min(maxbytes / sizeof(f->row[0]), PG_UINT32_MAX);
-
 	while (sift_tbm_next(it, &blockno, &lossy, offs, &n))
-		sift_rs_filter_add_tbm_page(f, blockno, lossy, offs, n, maxrows);
+		sift_rs_filter_add_tbm_page(f, blockno, lossy, offs, n, (uint64) maxbytes);
 	sift_tbm_end(it);
 	return f;
 }

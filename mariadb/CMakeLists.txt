@@ -40,9 +40,9 @@ file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION SIFT_VERSION LIMIT_COUNT 1)
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(SIFT_INCDIRS ${ROOT}/include ${ROOT})
 
-# the host: the C library vocabulary of sqlite/host (its host.c and its regular expression engine as they are), the mapped store and the glue
+# the host: the C library vocabulary of sqlite/host, the mapped store and the glue
 set(HOST ${ROOT}/sqlite/host/core.c ${ROOT}/sqlite/host/container.c ${ROOT}/sqlite/host/mb.c ${ROOT}/sqlite/host/spool.c ${ROOT}/sqlite/host/stubs.c
-  ${ROOT}/sqlite/host/rs.c ${ROOT}/sqlite/host/bm25.c ${ROOT}/sqlite/host/core_util.c ${ROOT}/sqlite/host/regex.c ${ROOT}/sqlite/host/regex_parse.c ${ROOT}/sqlite/host/regex_exec.c host/store.c host/stubs.c host/rs_store.c)
+  ${ROOT}/sqlite/host/rs.c ${ROOT}/sqlite/host/bm25.c ${ROOT}/sqlite/host/core_util.c host/store.c host/stubs.c host/rs_store.c)
 set_source_files_properties(${ROOT}/sqlite/host/rs.c PROPERTIES COMPILE_DEFINITIONS SIFT_RS_EXTERNAL_STORE)
 set(GLUE engine.c docs.c persist.c delta.c query.c feed.c merge.c cfg_check.c)
 set(UDF udf.c udf_host.c udf_query.c udf_drain.c)

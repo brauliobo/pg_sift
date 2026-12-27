@@ -28,6 +28,7 @@ sift-abi.workspace = true
 sift-simd.workspace = true
 sift-host.workspace = true
 sift-pg-base.workspace = true
+sift-bm25.workspace = true
 sift-pg-bm25.workspace = true
 sift-pg-f2-storage.workspace = true
 sift-pg-f2-scope = { workspace = true, optional = true }
@@ -45,7 +46,6 @@ sift-table-am.workspace = true
 
 [dev-dependencies]
 sift-table-f2.workspace = true
-sift-bm25.workspace = true
 sift-vec.workspace = true
 sift-agg-exec.workspace = true
 sift-plan-ir.workspace = true

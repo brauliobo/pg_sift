@@ -426,11 +426,11 @@ extern int pg_mb2wchar_with_len(const char *from, pg_wchar *to, int len);
 extern int pg_wchar2mb_with_len(const pg_wchar *from, char *to, int len);
 extern void pg_verify_mbstr(int encoding, const char *s, int len, bool noError);
 
-/* ---------- regex (regex/regex.h): the matcher of regex.c, regex_parse.c and regex_exec.c ---------- */
+/* ---------- regex (regex/regex.h): implemented in Rust (sift-bm25::regex via sift-ffi::embed_regex) ---------- */
 
 typedef struct regex_t
 {
-	void	   *posix;				/* the compiled program (regex.c) */
+	void	   *posix;				/* the compiled program (Rust Box<Regex>) */
 	int			magic;
 	long		re_info;
 } regex_t;

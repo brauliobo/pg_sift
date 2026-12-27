@@ -9,6 +9,8 @@ mod agg;
 pub mod alloc;
 mod bm25_host_table;
 mod col;
+#[cfg(feature = "host-embed")]
+mod embed_regex;
 mod f1_host_table;
 pub mod f2;
 #[cfg(feature = "host-pg")]

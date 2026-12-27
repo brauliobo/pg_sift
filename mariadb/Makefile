@@ -33,7 +33,7 @@ LIBS    = -lm -lpthread -ldl
 # what the UDFs take from the server process (isa-check: nothing else may stay undefined)
 SERVER_SYMBOLS = my_printf_error mysql_real_data_home sql_service_handler
 
-HOSTC    := $(addprefix sqhost/,core container mb spool regex regex_parse regex_exec stubs rs bm25 core_util)
+HOSTC    := $(addprefix sqhost/,core container mb spool stubs rs bm25 core_util)
 OWN      := store stubs rs_store
 GLUE     := engine docs persist delta query feed merge cfg_check
 UDFOBJS  := $(addprefix $(OUT)/,udf.o udf_host.o udf_query.o udf_drain.o)
