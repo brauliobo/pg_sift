@@ -1,7 +1,6 @@
 use super::*;
 #[cfg(feature = "host-pg")]
 use core::ptr;
-use sift_cost::card_stats::{CardMcv, ColCardStatsSource};
 #[cfg(feature = "host-pg")]
 use sift_f2_agg::two_preagg::SlabPullColKey;
 #[repr(C)]
@@ -44,78 +43,6 @@ impl Default for CMaintCursor {
             compact: 0,
             _pad: 0,
             compact_part: 0,
-        }
-    }
-}
-impl ColCardStatsSource for SiftColCardStats {
-    fn flags(&self) -> u16 {
-        self.flags
-    }
-    fn total_rows(&self) -> u64 {
-        self.total_rows
-    }
-    fn null_rows(&self) -> u64 {
-        self.null_rows
-    }
-    fn key_present_rows(&self) -> u64 {
-        self.key_present_rows
-    }
-    fn unheld_rows(&self) -> u64 {
-        self.unheld_rows
-    }
-    fn ndv_est(&self) -> f64 {
-        self.ndv_est
-    }
-    fn avg_comp_bytes_row(&self) -> f64 {
-        self.avg_comp_bytes_row
-    }
-    fn avg_dec_bytes_row(&self) -> f64 {
-        self.avg_dec_bytes_row
-    }
-    fn zone_overlap_ratio(&self) -> f64 {
-        self.zone_overlap_ratio
-    }
-    fn zone_monotonicity(&self) -> f64 {
-        self.zone_monotonicity
-    }
-    fn min_i64(&self) -> i64 {
-        self.min_i64
-    }
-    fn max_i64(&self) -> i64 {
-        self.max_i64
-    }
-    fn skip_cover(&self) -> f64 {
-        self.skip_cover
-    }
-    fn skip_keys(&self) -> f64 {
-        self.skip_keys
-    }
-    fn mean(&self) -> f64 {
-        self.mean
-    }
-
-    #[inline]
-    fn hist_fences(&self) -> &[i64] {
-        let nh = usize::from(self.n_hist).min(CARD_HIST_BUCKETS);
-        if nh > 0 {
-            &self.hist_bounds[..=nh]
-        } else {
-            &[]
-        }
-    }
-
-    #[inline]
-    fn n_mcv(&self) -> usize {
-        usize::from(self.n_mcv).min(CARD_MCV_MAX)
-    }
-
-    #[inline]
-    fn mcv(&self, idx: usize) -> CardMcv {
-        let m = self.mcvs[idx];
-        CardMcv {
-            val_or_hash: m.val_or_hash,
-            freq: m.freq,
-            flags: m.flags,
         }
     }
 }

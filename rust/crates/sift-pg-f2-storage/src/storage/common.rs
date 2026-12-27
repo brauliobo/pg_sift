@@ -1,6 +1,6 @@
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 #[cfg(feature = "host-pg")]
-use crate::f2::storage::abi::{SiftPartBuf, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::f2::storage::abi::SiftPartBuf;
 #[cfg(feature = "host-pg")]
 use crate::host::sift_host_derived_seg_corrupt;
 #[cfg(feature = "host-pg")]
@@ -194,23 +194,9 @@ pub unsafe fn part_buf_free(buf: &mut SiftPartBuf) {
     };
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn pg_mcxt_reset(cx: *mut sift_abi::HostMemCtx) {
-    if !cx.is_null() {
-        let mut eb = sift_abi::SiftErrBufUninit::new();
-        let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
-    }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn pg_mcxt_delete(cx: *mut sift_abi::HostMemCtx) {
-    if !cx.is_null() {
-        let mut eb = sift_abi::SiftErrBufUninit::new();
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
-    }
-}
-#[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out};
+#[cfg(feature = "host-pg")]
+pub use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
 #[cfg(feature = "host-pg")]
 pub unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     rel: *mut sift_abi::HostRel,
@@ -228,24 +214,7 @@ pub unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     }
 }
 #[cfg(feature = "host-pg")]
-pub fn pg_alloc_in(
-    cx: *mut sift_abi::HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let sz = bytes.max(1);
-    let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, 0, zero, &mut eb) };
-    if ptr.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(ptr.cast::<u8>())
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub fn pg_alloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    pg_alloc_in(ptr::null_mut(), bytes, zero)
-}
+pub use sift_pg_base::pg::mcxt::{pg_alloc_cur, pg_alloc_in};
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {

@@ -273,7 +273,7 @@ pub(crate) use crate::manifest::fm::{
     sift_r3_mcxt_set_parent, sift_r3_palloc_try, sift_r3_pfree, sift_r3_repalloc_try,
     sift_r3_top_xact_mcxt,
 };
-pub(crate) use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
+pub(crate) use sift_pg_base::pg::server::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 #[inline]
 pub(crate) unsafe fn try_alloc(
     cx: *mut HostMemCtx,

@@ -93,9 +93,8 @@ pub use crate::leaf::lock::{
     ovf_stripe_lwlock as sift_r3_ovf_stripe_lwlock, ovf_stripe_view as sift_r3_ovf_stripe_view,
     ovf_total_n_add as sift_r3_ovf_total_n_add,
 };
+pub use sift_pg_base::pg::server::{dsa_free, dsa_get_address};
 unsafe extern "C" {
-    pub fn dsa_get_address(area: *mut sift_abi::PgDsaArea, dp: u64) -> *mut c_void;
-    pub fn dsa_free(area: *mut sift_abi::PgDsaArea, dp: u64);
     pub fn sift_pg_xid_precedes_or_equals(a: u32, b: u32) -> bool;
 }
 #[inline]

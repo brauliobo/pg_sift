@@ -4,7 +4,7 @@ use core::ffi::c_int;
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::SiftErrBuf;
-pub use sift_pg_f2_storage::host::{SiftAdaptiveFilter, SiftConjunctInit, SiftConjunctState};
+pub use sift_pg_base::abi::agg_types::{SiftAdaptiveFilter, SiftConjunctInit, SiftConjunctState};
 use sift_vec::adapt::{
     AFILT_ALPHA, AFILT_EPOCH, AFILT_EXPLORE, AFILT_HYSTERESIS, AFILT_SAMPLE, AFILT_W_IO_COLD,
     AFILT_W_IO_WARM, AFILT_WARMUP, AFILT_WINDOW, CostClass, cost_class_ns,

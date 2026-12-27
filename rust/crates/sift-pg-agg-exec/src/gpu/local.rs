@@ -47,7 +47,7 @@ thread_local! {
 }
 static LOCAL_HOST_BYTES: AtomicI64 = AtomicI64::new(0);
 static LOCAL_ERR: [AtomicU8; 200] = [const { AtomicU8::new(0) }; 200];
-use sift_pg_table::common::SyncCacheKind;
+use sift_pg_base::abi::shared_types::SyncCacheKind;
 static LOCAL_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"gpu local".as_ptr(),
     oldest: Some(local_oldest),

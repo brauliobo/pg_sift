@@ -17,7 +17,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_SUFFIX,
 };
 use sift_host::SiftError;
-use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
+use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 /// Full mirror of `SiftParPartRef` (`src/core/f2/ffi.h`, 456 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]

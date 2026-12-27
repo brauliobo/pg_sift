@@ -666,16 +666,8 @@ pub fn host_err(st: sift_abi::SiftStatus, eb: &sift_abi::SiftErrBuf) -> sift_hos
     crate::pg::err_from_buf(st, eb)
 }
 
-/// `Sync` wrapper around `CCacheKind` for static PG cache registrations.
 #[cfg(feature = "host-pg")]
-#[derive(Debug)]
-pub struct SyncCacheKind(pub crate::types::CCacheKind);
-// SAFETY: `CCacheKind` contains only static C strings and function pointers.
-#[cfg(feature = "host-pg")]
-unsafe impl Sync for SyncCacheKind {}
-#[cfg(feature = "host-pg")]
-// SAFETY: the same static contents may move between threads.
-unsafe impl Send for SyncCacheKind {}
+pub use sift_pg_base::abi::shared_types::SyncCacheKind;
 
 /// Prefix mirror of `SiftScopeDecl` (`src/col/scope/decl.h`).
 #[cfg(feature = "host-pg")]

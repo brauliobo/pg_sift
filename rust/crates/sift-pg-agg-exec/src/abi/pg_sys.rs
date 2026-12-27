@@ -21,6 +21,7 @@ pub use sift_pg_base::pg::server::{
     shm_mq_receive, shm_mq_send, shm_mq_set_receiver, shm_mq_set_sender, table_open,
     table_slot_create,
 };
+pub use sift_pg_base::pg::server::{GetMemoryChunkSpace, WaitForParallelWorkersToAttach};
 unsafe extern "C" {
     #[link_name = "sift_pg_try_call"]
     pub fn sift_pwt_try_call(
@@ -222,7 +223,6 @@ unsafe extern "C" {
     pub static mut sift_exec_dict_stats: crate::abi::par::CSiftExecDictStats;
     pub fn repalloc(p: *mut c_void, sz: usize) -> *mut c_void;
     pub fn repalloc_huge(p: *mut c_void, sz: usize) -> *mut c_void;
-    pub fn GetMemoryChunkSpace(p: *mut c_void) -> usize;
     pub fn pstrdup(s: *const c_char) -> *mut c_char;
     pub fn quote_identifier(s: *const c_char) -> *const c_char;
     pub fn float_overflow_error() -> !;
@@ -248,7 +248,6 @@ unsafe extern "C" {
     pub fn ReinitializeParallelWorkers(pcxt: *mut c_void, nw: c_int);
     pub fn InitializeParallelDSM(pcxt: *mut c_void);
     pub fn LaunchParallelWorkers(pcxt: *mut c_void);
-    pub fn WaitForParallelWorkersToAttach(pcxt: *mut c_void);
     pub fn WaitForParallelWorkersToFinish(pcxt: *mut c_void);
     pub fn DestroyParallelContext(pcxt: *mut c_void);
     pub fn shm_toc_allocate(toc: *mut c_void, sz: usize) -> *mut c_void;

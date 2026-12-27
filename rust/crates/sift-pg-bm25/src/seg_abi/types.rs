@@ -1,10 +1,10 @@
 use super::{
     SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS,
-    SIFT_NSECTIONS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SR_PINS,
+    SIFT_NSECTIONS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
 };
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_int, c_void};
-use sift_abi::ffi::{CSiftExtent, CSiftSectionRef};
+use sift_abi::ffi::CSiftSectionRef;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[cfg(feature = "host-embed")]
 pub type CBuffer = *mut c_void;
@@ -112,37 +112,7 @@ pub struct CSiftAttrBlock {
     pub row: [*const u8; SIFT_BLK_PAGES],
     pub nslots: [c_int; SIFT_BLK_PAGES],
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStreamReader {
-    pub index: *mut sift_abi::HostRel,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub extents: *const CSiftExtent,
-    pub nextents: c_int,
-    pub seg_gen: u64,
-    pub buf: CBuffer,
-    pub blkno: u32,
-    pub locked: bool,
-    pub pin: [CBuffer; SIFT_SR_PINS],
-    pub pin_blk: [u32; SIFT_SR_PINS],
-    pub cur: c_int,
-    pub npages: u32,
-    pub pagestart: *mut u32,
-    pub stream: *mut c_void,
-    pub ahead: *mut c_void,
-    pub ahead_arg: *mut c_void,
-    pub cold: bool,
-    pub slow: c_int,
-    pub pf_cur: c_int,
-    pub pf_limit: u32,
-    pub pf_page: u32,
-    pub pf_end: u32,
-    pub pf_buf: CBuffer,
-    pub pf_buf_page: u32,
-    pub ra: u32,
-    pub miss_page: i64,
-    pub bas: *mut c_void,
-}
+pub use sift_pg_base::abi::shared_types::CSiftStreamReader;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftSegment {

@@ -51,8 +51,8 @@ use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_exec::gpu::scan_api::CSiftGpuQueryFull;
 use sift_pg_base::host_result;
+use sift_pg_col::f2::gpu_plan::CSiftGpuQueryFull;
 #[inline]
 fn sift_gpu_dict_leaf_ok(kind: c_int, hint: u8) -> bool {
     kind == SIFT_CELL_STR as c_int && hint == SIFT_CHINT_AUTO

@@ -209,62 +209,9 @@ pub struct CSiftFilter {
     pub caprow: i64,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTidBridgeSB {
-    pub sb: u32,
-    pub first_page_idx: u32,
-    pub page_mask: [u64; SIFT_PAGEMASK_WORDS],
-    pub lossy_mask: [u64; SIFT_PAGEMASK_WORDS],
-    pub sb_blk_bloom: u64,
-    pub active_pages: u32,
-    pub pad: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTidBridgeMap {
-    pub key: *mut u32,
-    pub val: *mut u32,
-    pub mask: u32,
-    pub n: u32,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTidBridge {
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub flags: u32,
-    pub mem_budget: usize,
-    pub finalized: bool,
-    pub sbs: *mut CSiftTidBridgeSB,
-    pub nsbs: u32,
-    pub sb_cap: u32,
-    pub pages: *mut c_void,
-    pub npages: u32,
-    pub page_cap: u32,
-    pub array_pool: *mut u16,
-    pub array_len: u32,
-    pub array_cap: u32,
-    pub bm_pool: *mut [u64; SIFT_OFFMASK_WORDS],
-    pub bm_len: u32,
-    pub bm_cap: u32,
-    pub scores: *mut f32,
-    pub rowlocs: *mut c_void,
-    pub ntids: u64,
-    pub min_tid: u64,
-    pub max_tid: u64,
-    pub blk_bloom_union: u64,
-    pub pblk: *mut u32,
-    pub pending: *mut c_void,
-    pub npending: u64,
-    pub pending_cap: u64,
-    pub sb_map: CSiftTidBridgeMap,
-    pub page_map: CSiftTidBridgeMap,
-    pub hot_sb: u32,
-    pub hot_page: u32,
-    pub hot_blk: u32,
-}
+pub use sift_pg_base::abi::shared_types::{
+    CSiftPageMatch, CSiftTidBridge, CSiftTidBridgeMap, CSiftTidBridgeSB,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -361,16 +308,6 @@ pub struct CSegCurs {
     pub ops: *mut c_void,
     pub leafpc: *mut *mut *mut c_void,
     pub leafor: *mut *mut c_void,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPageMatch {
-    pub blk: u32,
-    pub offmask: [u64; SIFT_OFFMASK_WORDS],
-    pub sure: [u64; SIFT_OFFMASK_WORDS],
-    pub attr_sure: [u64; SIFT_OFFMASK_WORDS],
-    pub recheck: bool,
 }
 
 #[repr(C)]

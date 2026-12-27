@@ -14,8 +14,41 @@ use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_ZONE_NONE};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_gpu::SIFT_VK_MAXCOLS;
+use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS};
 use sift_host::SiftError;
+use sift_pg_base::abi::agg_types::{
+    CSiftAggSpec, CSiftGpuDictQual, CSiftStoreSchemaFull, CSiftVexprProg, CSiftVkTopk,
+    SIFT_GPU_ZONE_TESTS, SIFT_VEXPR_MAX_MASKS,
+};
+/// Full C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftGpuQueryFull {
+    pub rel: *mut HostRel,
+    pub heap: *mut HostRel,
+    pub ops: *const c_void,
+    pub sch: CSiftStoreSchemaFull,
+    pub live_rows: f64,
+    pub snap: *mut sift_abi::HostSnap,
+    pub spec: *const CSiftAggSpec,
+    pub ncols: c_int,
+    pub leaf: [c_int; SIFT_VK_MAXCOLS],
+    pub mask_col: [i8; SIFT_VEXPR_MAX_MASKS],
+    pub r#where: *const CSiftVexprProg,
+    pub nin: c_int,
+    pub r#in: *const CSiftGpuIn,
+    pub nzone: c_int,
+    pub zone: [CSiftGpuZoneCmp; SIFT_GPU_ZONE_TESTS],
+    pub key: [*const CSiftVexprProg; SIFT_VK_MAXKEYS],
+    pub arg: [*const CSiftVexprProg; SIFT_VK_MAXAGGS],
+    pub filter: [*const CSiftVexprProg; SIFT_VK_MAXAGGS],
+    pub sort: *const CSiftVexprProg,
+    pub topk: CSiftVkTopk,
+    pub est_groups: f64,
+    pub parallel_workers: c_int,
+    pub dict: *const CSiftGpuDictQual,
+}
+const _: () = assert!(core::mem::size_of::<CSiftGpuQueryFull>() == 736);
 const ZONE_IN_SORT_MIN: u32 = 8;
 use crate::abi::consts::SIFT_VIS_PER_ROW;
 /// C-ABI mirror of `SiftVkGranule` in `src/agg/vk/vk.h`.

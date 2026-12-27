@@ -1,29 +1,25 @@
 use crate::abi::vec::CSiftBatchSel;
-use crate::consts::SIFT_AGG_MAX_DERIVE;
-use crate::group::topk::CSiftAggTopKItem;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_consts::SIFT_AMEM_COUNT;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::abi_star::CSiftStarDim;
-use crate::vexpr::expr_str::CSiftAggDerive;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
-use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
 use sift_vec::VEC_LEN;
 pub const SIFT_CACHE_CLS_COUNT: usize = 4;
 pub const SIFT_VET_NWHY: usize = 6;
 pub use crate::consts::SIFT_AGG_MAX_KEYS;
-pub const SIFT_AGG_MAX_DCOLS: usize = 8;
-pub const SIFT_AGG_MAX_FCOLS: usize = 128;
-pub const SIFT_AGG_MAX_TOPK_ITEMS: usize = 12;
+pub use sift_pg_base::abi::agg_types::{
+    CSiftAggBin, CSiftAggCall, CSiftAggExt, CSiftAggRowOut, CSiftAggSpec, CSiftAggXCmp,
+    CSiftAggXDim, CSiftAggXElem, CSiftAggXSeries, CSiftAggXTest, SIFT_AGG_MAX_DCOLS,
+    SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_TOPK_ITEMS, SIFT_AGG_RESID_COLS, SIFT_AGG_XCMPS,
+};
 pub use sift_pg_base::abi::consts::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
-pub const SIFT_AGG_RESID_COLS: usize = 16;
 pub const SIFT_AGG_SERIES_DIM: usize = SIFT_STAR_MAX_DIMS + 1;
 pub use crate::consts::SIFT_AGG_XTESTS;
 pub use sift_abi::agg::{
     MAX_ELEMENT_COLUMNS as SIFT_AGG_XELEM_COLS, MAX_UNNEST_STREAMS as SIFT_AGG_XSTREAMS,
 };
-pub const SIFT_AGG_XCMPS: usize = 4;
 /// C-ABI mirror of `SiftScanCacheStats` (`src/core/cachebudget.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -198,270 +194,7 @@ pub struct CSiftAggExplainStats {
     pub xtest_elems_tested: u64,
     pub dim_probes: u64,
 }
-/// C-ABI mirror of `SiftAggCall` (`src/agg/engine.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggCall<Col = CSiftAggCol> {
-    pub kind: u32,
-    pub arg: Col,
-    pub arg2: Col,
-    pub nxcols: c_int,
-    pub xcol: [Col; SIFT_AGG_MAX_DCOLS - 1],
-    pub fclause: c_int,
-    pub dist_fuse_key: i16,
-    pub restype: u32,
-    pub sep: *const c_void,
-}
-/// C-ABI mirror of `SiftAggBin` (`src/agg/engine.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CSiftAggBin {
-    pub key: c_int,
-    pub stride_us: i64,
-    pub origin: i64,
-    pub date_source: bool,
-    pub out_date: bool,
-    pub status: u32,
-}
-/// C-ABI mirror of `SiftAggRowOut` (`src/agg/engine.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggRowOut {
-    pub from: u32,
-    pub at: c_int,
-}
-/// C-ABI mirror of `SiftAggSpec` (`src/agg/engine.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggSpec<Key = *mut CSiftAggCol, Col = CSiftAggCol> {
-    pub cpu_rows: *const c_void,
-    pub scope_weights: *const c_void,
-    pub relid: u32,
-    pub is_table: bool,
-    pub nparts: c_int,
-    pub part_index: *mut u32,
-    pub part_ncols: c_int,
-    pub part_attno: *mut i16,
-    pub part_is_table: *mut bool,
-    pub prune: *mut c_void,
-    pub prune_rels: *mut c_void,
-    pub prune_array: *mut c_void,
-    pub prune_opt: *mut c_void,
-    pub parts_removed: c_int,
-    pub parts_none: bool,
-    pub part_finish: bool,
-    pub nkeys: c_int,
-    pub key: Key,
-    pub naggs: c_int,
-    pub agg: *mut CSiftAggCall<Col>,
-    pub nsets: c_int,
-    pub set_mask: *mut u32,
-    pub nfuncs: c_int,
-    pub func: *mut c_void,
-    pub fact_quals: *mut c_void,
-    pub indexqual: *mut c_void,
-    pub nfilters: c_int,
-    pub filter: *mut c_void,
-    pub nfcols: c_int,
-    pub fcol: [CSiftAggCol; SIFT_AGG_MAX_FCOLS],
-    pub nbins: c_int,
-    pub bin: [CSiftAggBin; SIFT_AGG_MAX_KEYS],
-    pub exact_numeric_paths: *mut c_void,
-    pub jmembers: *mut c_void,
-    pub jsonqual: *mut c_void,
-    pub vqual: *mut c_void,
-    pub vqual_prune_n: c_int,
-    pub vqual_ordered: bool,
-    pub ext: *mut CSiftAggExt,
-    pub text_indexoid: u32,
-    pub text_queries: *mut c_void,
-    pub par_strategy: c_int,
-    pub par_workers: c_int,
-    pub nderive: c_int,
-    pub derive: [CSiftAggDerive; SIFT_AGG_MAX_DERIVE],
-    pub affine: bool,
-    pub aff_type: u32,
-    pub aff_lo: i64,
-    pub aff_hi: i64,
-    pub topn_desc: *mut c_void,
-    pub agg_desc: *mut c_void,
-    pub serial_because: *const c_char,
-    pub derived_preagg: u32,
-    pub derived_preagg_cube1: c_int,
-    pub derived_list_preagg: u32,
-    pub derived_list_uncovered_share: f64,
-    pub derived_dead_left_dim1: i8,
-    pub derived_list_veto: *mut c_void,
-    pub derived_quals_implied: bool,
-    pub gen_written: *mut c_void,
-    pub key_share: f64,
-    pub key_runs: f64,
-    pub prune_share_ppm: c_int,
-    pub nout: c_int,
-    pub out: *mut CSiftAggRowOut,
-    pub rows: bool,
-    pub groups_est: u32,
-    pub topk: u32,
-    pub topk_count: *mut c_void,
-    pub skip: *mut c_void,
-    pub skip_rows: u64,
-    pub ntopk: c_int,
-    pub topk_item: [CSiftAggTopKItem; SIFT_AGG_MAX_TOPK_ITEMS],
-    pub topk_ties: bool,
-    pub rows_unbounded: bool,
-    pub having: bool,
-    pub nord: c_int,
-    pub ord: [CSiftAggTopKItem; SIFT_AGG_MAX_TOPK_ITEMS],
-    pub ord_expr: *mut c_void,
-    pub pgexpr: *mut c_void,
-    pub constant_groups: bool,
-    pub genref: *mut c_void,
-    pub tid_range: bool,
-    pub may_raise: bool,
-    pub date_range_raises: bool,
-    pub fuse_paths_flags: u8,
-    pub tid_lo: u64,
-    pub tid_hi: u64,
-    pub lock_k: u32,
-    pub marker: *mut c_void,
-    pub route: *mut c_void,
-    pub exec: *mut c_void,
-}
-/// C-ABI mirror of `SiftAggXSeries` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggXSeries {
-    pub lo: c_int,
-    pub hi: c_int,
-    pub step: i64,
-    pub r#type: u32,
-    pub left: bool,
-}
-/// C-ABI mirror of `SiftAggXDim` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggXDim {
-    pub mode: u32,
-    pub first_row: bool,
-    pub probed: bool,
-    pub at_most_one: bool,
-    pub nkeys: c_int,
-    pub null_safe: u32,
-    pub guard_dims: u32,
-    pub guard_any_row: u32,
-    pub fatt: [c_int; SIFT_STAR_MAX_KEYS],
-    pub ftype: [u32; SIFT_STAR_MAX_KEYS],
-    pub fsrc: [u32; SIFT_STAR_MAX_KEYS],
-    pub fdim: [c_int; SIFT_STAR_MAX_KEYS],
-    pub fslot: [c_int; SIFT_STAR_MAX_KEYS],
-    pub kx: [c_int; SIFT_STAR_MAX_KEYS],
-    pub kres: [c_int; SIFT_STAR_MAX_KEYS],
-    pub ktype: [u32; SIFT_STAR_MAX_KEYS],
-    pub kcol: [i16; SIFT_STAR_MAX_KEYS],
-    pub kvarno: [u32; SIFT_STAR_MAX_KEYS],
-    pub npay: c_int,
-    pub pcol: [i16; SIFT_STAR_MAX_PAY],
-    pub ptype: [u32; SIFT_STAR_MAX_PAY],
-    pub span: f64,
-    pub plan_rows: f64,
-    pub sparse: bool,
-    pub pvarno: [u32; SIFT_STAR_MAX_PAY],
-    pub pres: [c_int; SIFT_STAR_MAX_PAY],
-    pub prow_ref: u32,
-    pub scope_summary_oid: u32,
-    pub scope_ord: c_int,
-    pub scope_keys: *mut c_void,
-}
-/// C-ABI mirror of `SiftAggXElem` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggXElem {
-    pub r#fn: u32,
-    pub attno: c_int,
-    pub r#type: u32,
-    pub group_leaf: c_int,
-    pub image: u32,
-    pub key: *mut c_char,
-    pub left: bool,
-    pub semi: bool,
-    pub vread: u32,
-    pub ncols: c_int,
-    pub col_leaf: [c_int; SIFT_AGG_XELEM_COLS],
-    pub col_type: [u32; SIFT_AGG_XELEM_COLS],
-    pub col_kind: [bool; SIFT_AGG_XELEM_COLS],
-    pub col_valid_type: [u32; SIFT_AGG_XELEM_COLS],
-}
-/// C-ABI mirror of `SiftAggXCmp` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggXCmp {
-    pub op: c_int,
-    pub elem: c_int,
-    pub outer: c_int,
-    pub outer_type: u32,
-    pub group: c_int,
-}
-/// C-ABI mirror of `SiftAggXTest` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggXTest {
-    pub need: c_int,
-    pub nullable: bool,
-    pub joined: bool,
-    pub stream: c_int,
-    pub doc_leaf: c_int,
-    pub dim: c_int,
-    pub ndims: c_int,
-    pub stage: c_int,
-    pub ncmps: c_int,
-    pub cmp: [CSiftAggXCmp; SIFT_AGG_XCMPS],
-}
-/// C-ABI mirror of `SiftAggExt` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggExt {
-    pub ndims: c_int,
-    pub dim: [CSiftAggXDim; SIFT_STAR_MAX_DIMS],
-    pub series: CSiftAggXSeries,
-    pub kexpr: *mut c_void,
-    pub jexpr: *mut c_void,
-    pub resid: *mut c_void,
-    pub on: [*mut c_void; SIFT_STAR_MAX_DIMS],
-    pub nrcol: c_int,
-    pub rcol: [CSiftAggCol; SIFT_AGG_RESID_COLS],
-    pub unnest: bool,
-    pub row_tests: bool,
-    pub elem: CSiftAggXElem,
-    pub nstreams: c_int,
-    pub streams: [CSiftAggXElem; SIFT_AGG_XSTREAMS - 1],
-    pub r#where: *mut c_void,
-    pub elem_where: *mut c_void,
-    pub ntests: c_int,
-    pub test: [CSiftAggXTest; SIFT_AGG_XTESTS],
-    pub test_quals: *mut c_void,
-    pub elem_names: *mut c_void,
-    pub elem_array: *mut c_void,
-    pub stream_names: *mut c_void,
-    pub stream_arrays: *mut c_void,
-    pub heap_where: *mut c_void,
-    pub late_probe: *mut c_void,
-    pub late_joined: bool,
-    pub quals_first: bool,
-    pub cut_equi_only: bool,
-    pub jexpr_row: bool,
-    pub key_raises: bool,
-    pub late_where: *mut c_void,
-    pub empty_reads: u32,
-    pub nmain: c_int,
-    pub td_after: c_int,
-    pub td_empty_none: u32,
-    pub td_empty_any_row: u32,
-    pub dim_empty_none: u32,
-    pub dim_null_skips_fact: u32,
-    pub probe_empty: u32,
-    pub first_quals: *mut c_void,
-    pub test_inits: *mut c_void,
-}
+
 /// C-ABI mirror of `SiftAggPipeGate` (`src/agg/accumulator.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -584,52 +317,6 @@ impl CSiftAggPipeGate {
             exists_stage: 0,
             joined_off: core::ptr::null(),
             derive_on: core::ptr::null(),
-        }
-    }
-}
-#[cfg(feature = "host-pg")]
-impl CSiftAggXElem {
-    #[inline]
-    pub const fn zeroed() -> Self {
-        Self {
-            r#fn: 0,
-            attno: 0,
-            r#type: 0,
-            group_leaf: 0,
-            image: 0,
-            key: core::ptr::null_mut(),
-            left: false,
-            semi: false,
-            vread: 0,
-            ncols: 0,
-            col_leaf: [0; SIFT_AGG_XELEM_COLS],
-            col_type: [0; SIFT_AGG_XELEM_COLS],
-            col_kind: [false; SIFT_AGG_XELEM_COLS],
-            col_valid_type: [0; SIFT_AGG_XELEM_COLS],
-        }
-    }
-}
-#[cfg(feature = "host-pg")]
-impl CSiftAggXTest {
-    #[inline]
-    pub const fn zeroed() -> Self {
-        Self {
-            need: 0,
-            nullable: false,
-            joined: false,
-            stream: 0,
-            doc_leaf: -1,
-            dim: -1,
-            ndims: 0,
-            stage: -1,
-            ncmps: 0,
-            cmp: [CSiftAggXCmp {
-                op: 0,
-                elem: 0,
-                outer: 0,
-                outer_type: 0,
-                group: 0,
-            }; SIFT_AGG_XCMPS],
         }
     }
 }

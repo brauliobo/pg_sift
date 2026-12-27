@@ -29,7 +29,7 @@ use sift_scope_plan::scan::{
     weigh_rows_sorted, weight_capacity as scan_weight_cap,
 };
 const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-pub use sift_pg_f2_storage::host::CScopeMemberArrays as CSiftScopeMembers;
+pub use sift_pg_base::abi::agg_types::CScopeMemberArrays as CSiftScopeMembers;
 const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers {
     n: 0,
     member: ptr::null_mut(),

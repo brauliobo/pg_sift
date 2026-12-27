@@ -1,6 +1,6 @@
 use super::*;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::sys::crt_dispatch::CXactCb;
+pub use sift_pg_base::abi::shared_types::CXactCb;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CCacheKind;
 pub type CSubXactCb = core::option::Option<unsafe extern "C" fn(i32, u32, u32, *mut c_void)>;

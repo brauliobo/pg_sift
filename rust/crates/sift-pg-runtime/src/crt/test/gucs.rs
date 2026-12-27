@@ -9,7 +9,7 @@ use sift_pg_base::pg_leaf;
 use std::ffi::CString;
 const SIFT_GROUPED_MIN_DF: i32 = 8192;
 const SIFT_INLINE_MAX: i32 = 2;
-const SIFT_SEGFMT_FMT11_INT: i32 = sift_pg_bm25::seg_abi::SIFT_SEGFMT_FMT11 as i32;
+const SIFT_SEGFMT_FMT11_INT: i32 = sift_pg_base::abi::consts_shared::SIFT_SEGFMT_FMT11 as i32;
 const SIFT_CONTRIB_MAX_LEVELS: i32 = 5;
 pub(crate) const CRASH_POINT_NAMES: &[&str] = &[
     "f2_col_delta_post_append_pre_commit",

@@ -13,13 +13,13 @@ test = false
 
 [features]
 default = ["host-pg"]
-host-pg = ["sift-pg-runtime/host-pg", "dep:sift-pg-f2-scope", "dep:sift-pg-f2-agg"]
+host-pg = ["sift-pg-runtime/host-pg", "dep:sift-pg-f2-scope", "dep:sift-pg-f2-agg", "sift-pg-f2-agg?/host-pg"]
 host-embed = ["sift-pg-runtime/host-embed"]
-testing = ["sift-pg-runtime/testing"]
-sb-shift-3 = ["sift-pg-runtime/sb-shift-3"]
-simd-none = ["sift-pg-runtime/simd-none"]
-have-lz4 = ["sift-pg-runtime/have-lz4"]
-have-zstd = ["sift-pg-runtime/have-zstd"]
+testing = ["sift-pg-runtime/testing", "sift-pg-f2-agg?/testing"]
+sb-shift-3 = ["sift-pg-runtime/sb-shift-3", "sift-pg-f2-agg?/sb-shift-3"]
+simd-none = ["sift-pg-runtime/simd-none", "sift-pg-f2-agg?/simd-none"]
+have-lz4 = ["sift-pg-runtime/have-lz4", "sift-pg-f2-agg?/have-lz4"]
+have-zstd = ["sift-pg-runtime/have-zstd", "sift-pg-f2-agg?/have-zstd"]
 
 [dependencies]
 sift-pg-agg-plan.workspace = true
@@ -28,7 +28,6 @@ sift-abi.workspace = true
 sift-simd.workspace = true
 sift-host.workspace = true
 sift-pg-base.workspace = true
-sift-pg-core.workspace = true
 sift-pg-bm25.workspace = true
 sift-pg-f2-storage.workspace = true
 sift-pg-f2-scope = { workspace = true, optional = true }

@@ -38,9 +38,18 @@ pub(crate) const ACL_SELECT: u64 = 1 << 1;
 pub(crate) const RELKIND_HAS_STORAGE_I: u8 = b'i';
 pub(crate) const BYTEA_LESS_OP: u32 = 1957;
 pub(crate) const TUPLESORT_RANDOMACCESS: c_int = 1;
+pub use crate::pg::server::{
+    BuildIndexInfo, CreateExecutorState, ExecEndNode, ExplainPropertyFloat, GetActiveSnapshot,
+    GetDefaultOpClass, InitMaterializedSRF, PredicateLockRelation, RelationGetNumberOfBlocksInFork,
+    aclcheck_error, add_column_to_pathtarget, check_enable_rls, clauselist_selectivity,
+    compute_parallel_worker, create_empty_pathtarget, fmgr_info_cxt, get_atttypetypmodcoll,
+    get_opfamily_proc, lappend_oid, makeTargetEntry, pg_detoast_datum_packed,
+    set_pathtarget_cost_width, try_index_open, tuplesort_begin_heap, tuplesort_end,
+    tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap,
+    tuplestore_end, tuplestore_puttupleslot, tuplestore_putvalues,
+};
 unsafe extern "C" {
     /* Lists & nodes */
-    pub fn lappend_oid(list: *mut sift_abi::PgList, datum: u32) -> *mut sift_abi::PgList;
     pub(crate) fn list_append_unique(
         list: *mut sift_abi::PgList,
         datum: *mut c_void,
@@ -65,19 +74,12 @@ unsafe extern "C" {
     pub(crate) fn bms_membership(a: *const sift_abi::PgBitmapset) -> c_int;
     pub(crate) fn bms_singleton_member(a: *const sift_abi::PgBitmapset) -> c_int;
     /* Expr / AST / Catalog / Planner */
-    pub fn makeTargetEntry(
-        expr: *mut sift_abi::PgNode,
-        resno: i16,
-        resname: *mut c_char,
-        resjunk: bool,
-    ) -> *mut sift_abi::PgNode;
     pub(crate) fn tlist_member(
         node: *mut sift_abi::PgNode,
         targetlist: *mut sift_abi::PgList,
     ) -> *mut c_void;
     pub(crate) fn strip_implicit_coercions(node: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
     pub(crate) fn get_negator(opno: u32) -> u32;
-    pub fn GetDefaultOpClass(type_id: u32, am_id: u32) -> u32;
     pub(crate) fn get_opfamily_member(
         opfamily: u32,
         lefttype: u32,
@@ -100,13 +102,6 @@ unsafe extern "C" {
         root: *mut sift_abi::HostPlannerInfo,
         node: *mut sift_abi::PgNode,
     ) -> *mut sift_abi::PgBitmapset;
-    pub fn clauselist_selectivity(
-        root: *mut sift_abi::HostPlannerInfo,
-        clauses: *mut sift_abi::PgList,
-        var_relid: c_int,
-        jointype: c_int,
-        sjinfo: *mut c_void,
-    ) -> f64;
     pub(crate) fn estimate_array_length(
         root: *mut sift_abi::HostPlannerInfo,
         arrayexpr: *mut sift_abi::PgNode,
@@ -119,25 +114,12 @@ unsafe extern "C" {
         parent_rel: *mut sift_abi::HostRelOptInfo,
         new_path: *mut sift_abi::PgNode,
     );
-    pub fn compute_parallel_worker(
-        rel: *mut sift_abi::HostRelOptInfo,
-        heap_pages: f64,
-        index_pages: f64,
-        max_workers: c_int,
-    ) -> c_int;
     pub(crate) fn get_tablespace_page_costs(
         spcid: u32,
         spc_random_page_cost: *mut f64,
         spc_seq_page_cost: *mut f64,
     );
     pub(crate) fn get_namespace_oid(nspname: *const c_char, missing_ok: bool) -> u32;
-    pub fn get_atttypetypmodcoll(
-        relid: u32,
-        attnum: i16,
-        typid: *mut u32,
-        typmod: *mut i32,
-        collid: *mut u32,
-    );
     pub(crate) fn makeVar(
         varno: c_int,
         varattno: i16,
@@ -165,7 +147,6 @@ unsafe extern "C" {
     ) -> f64;
     pub(crate) fn bm25_pg_start_xact_cmd();
     pub(crate) fn GetAccessStrategy(btype: c_int) -> *mut c_void;
-    pub fn pg_detoast_datum_packed(datum: *mut c_void) -> *mut c_void;
     pub(crate) fn deconstruct_array(
         array: *mut c_void,
         elmtype: u32,
@@ -177,15 +158,6 @@ unsafe extern "C" {
         nelemsp: *mut c_int,
     );
     /* Storage / Relations / Locks / Xact / Memory / Sort */
-    pub fn BuildIndexInfo(index: *mut sift_abi::HostRel) -> *mut c_void;
-    pub fn RelationGetNumberOfBlocksInFork(rel: *mut sift_abi::HostRel, fork: c_int) -> u32;
-    pub fn create_empty_pathtarget() -> *mut c_void;
-    pub fn add_column_to_pathtarget(
-        target: *mut c_void,
-        expr: *mut sift_abi::PgNode,
-        sortgroupref: u32,
-    );
-    pub fn set_pathtarget_cost_width(root: *mut sift_abi::HostPlannerInfo, target: *mut c_void);
     pub(crate) fn mark_partial_aggref(agg: *mut c_void, aggsplit: c_int);
     pub(crate) fn construct_array(
         elems: *mut usize,
@@ -217,20 +189,12 @@ unsafe extern "C" {
         oper: c_int,
     );
     pub(crate) fn getTypeOutputInfo(typid: u32, typ_output: *mut u32, typ_is_varlena: *mut bool);
-    pub fn fmgr_info_cxt(function_id: u32, finfo: *mut c_void, mcxt: *mut sift_abi::HostMemCtx);
     pub(crate) fn OutputFunctionCall(flinfo: *mut sift_abi::HostMemCtx, val: usize) -> *mut c_char;
     pub(crate) fn OidOutputFunctionCall(function_id: u32, val: usize) -> *mut c_char;
-    pub fn check_enable_rls(relid: u32, check_as_user: u32, no_error: bool) -> c_int;
     pub(crate) fn pg_class_aclcheck(table_oid: u32, roleid: u32, mode: u64) -> c_int;
     pub(crate) fn pg_mbcliplen(mbstr: *const c_char, len: c_int, limit: c_int) -> c_int;
     pub(crate) fn shm_mq_detach(mqh: *mut c_void);
     pub(crate) fn vacuum_delay_point(is_analyze: bool);
-    pub fn tuplestore_putvalues(
-        state: *mut c_void,
-        tdesc: *mut c_void,
-        values: *mut usize,
-        isnull: *mut bool,
-    );
     pub(crate) fn find_all_inheritors(
         parentrelId: u32,
         lockmode: c_int,
@@ -240,45 +204,9 @@ unsafe extern "C" {
         node: *mut sift_abi::PgNode,
         levelsup: c_int,
     ) -> *mut sift_abi::PgList;
-    pub fn try_index_open(relation_id: u32, lockmode: c_int) -> *mut sift_abi::HostRel;
-    pub fn CreateExecutorState() -> *mut sift_abi::PgExecutorState;
-    pub fn ExplainPropertyFloat(
-        qlabel: *const c_char,
-        unit: *const c_char,
-        value: f64,
-        ndigits: c_int,
-        es: *mut sift_abi::PgExplainState,
-    );
-    pub fn ExecEndNode(node: *mut sift_abi::PgNode);
     pub(crate) fn FreeTupleDesc(tupdesc: *mut sift_abi::PgTupleDesc);
-    pub fn tuplesort_begin_heap(
-        tup_desc: *mut sift_abi::PgTupleDesc,
-        nkeys: c_int,
-        att_nums: *mut i16,
-        sort_operators: *mut u32,
-        sort_collations: *mut u32,
-        nulls_first_flags: *mut bool,
-        work_mem: c_int,
-        coordinate: *mut c_void,
-        sortopt: c_int,
-    ) -> *mut c_void;
     pub(crate) fn tuplesort_set_bound(state: *mut c_void, bound: i64);
-    pub fn tuplesort_puttupleslot(state: *mut c_void, slot: *mut sift_abi::HostSlot);
-    pub fn tuplesort_gettupleslot(
-        state: *mut c_void,
-        forward: bool,
-        copy: bool,
-        slot: *mut sift_abi::HostSlot,
-        abbrev: *mut usize,
-    ) -> bool;
-    pub fn tuplestore_begin_heap(
-        random_access: bool,
-        inter_xact: bool,
-        max_kbytes: c_int,
-    ) -> *mut c_void;
-    pub fn tuplestore_puttupleslot(state: *mut c_void, slot: *mut sift_abi::HostSlot);
     pub(crate) fn tuplestore_rescan(state: *mut c_void);
-    pub fn tuplestore_end(state: *mut c_void);
     pub(crate) fn SPI_connect() -> c_int;
     pub(crate) fn SPI_execute_with_args(
         src: *const c_char,
@@ -290,7 +218,6 @@ unsafe extern "C" {
         tcount: i64,
     ) -> c_int;
     pub(crate) fn SPI_finish() -> c_int;
-    pub fn aclcheck_error(aclerr: c_int, objtype: c_int, objectname: *const c_char);
     pub(crate) fn get_relkind_objtype(relkind: c_char) -> c_int;
     pub(crate) fn palloc0(size: usize) -> *mut c_void;
     pub(crate) fn tuplesort_begin_datum(
@@ -302,14 +229,8 @@ unsafe extern "C" {
         coord: *mut c_void,
         sortopt: c_int,
     ) -> *mut c_void;
-    pub fn tuplesort_performsort(state: *mut c_void);
-    pub fn tuplesort_end(state: *mut c_void);
-    pub fn InitMaterializedSRF(fcinfo: *mut sift_abi::HostCallInfo, flags: u32);
-    pub fn PredicateLockRelation(rel: *mut sift_abi::HostRel, snap: *mut sift_abi::HostSnap);
-    pub fn GetActiveSnapshot() -> *mut sift_abi::HostSnap;
     pub(crate) fn GetTransactionSnapshot() -> *mut sift_abi::HostSnap;
     pub(crate) fn PushActiveSnapshot(snap: *mut sift_abi::HostSnap);
-    pub fn get_opfamily_proc(opfamily: u32, lefttype: u32, righttype: u32, procnum: i16) -> u32;
     pub(crate) fn get_typlenbyvalalign(
         typid: u32,
         typlen: *mut i16,

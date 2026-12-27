@@ -35,7 +35,7 @@ const fn payload_pages(bytes: u64) -> u64 {
         bytes.div_ceil(PAGE_PAYLOAD_BYTES)
     }
 }
-pub use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
+pub use sift_pg_base::abi::shared_types::CSiftIndexStats;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CInspRelInfo {

@@ -51,13 +51,7 @@ pub struct CVMask {
     pub v: [u64; VEC_WORDS],
     pub k: [u64; VEC_WORDS],
 }
-/// C-ABI mirror of `SiftVexprMaskIn`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVexprMaskIn {
-    pub bits: *const u64,
-    pub valid: *const u64,
-}
+pub use sift_pg_base::abi::agg_types::CSiftVexprMaskIn;
 /// C-ABI mirror of `SiftVexprIn`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

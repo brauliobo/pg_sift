@@ -10,7 +10,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-pub(super) use sift_pg_agg_exec::par::pin_workers::SIFT_PIN_ACTIVE_WORDS;
+pub(super) use sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS;
 const SIFT_PIN_WIN_SLOTS_MAX: usize = 64;
 pub(super) const SIFT_PIN_RECORD_MAX: usize = 32 << 20;
 const SIFT_PIN_ITEMS_MAX: usize = 1 << 22;

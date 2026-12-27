@@ -11,7 +11,6 @@ pub(crate) use host_externs::*;
 pub(crate) use sift_pg_base::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 pub use types::*;
 pub(crate) const SIFT_MAX_BM25_FIELDS: usize = 16;
-pub(crate) use sift_pg_base::abi::consts::SIFT_SR_PINS;
 pub(crate) const SIFT_SEGFMT_RANKBITS: u8 = 1;
 pub(crate) const SIFT_SEGFMT_LIVEROWS: u8 = 2;
 pub(crate) const SIFT_SEGFMT_PACKED: u8 = 3;
@@ -20,7 +19,7 @@ pub(crate) const SIFT_SEGFMT_ATTR: u8 = 5;
 pub(crate) const SIFT_SEGFMT_FIELDDL: u8 = 6;
 pub(crate) const SIFT_SEGFMT_FIELDLIVE: u8 = 9;
 pub(crate) const SIFT_SEGFMT_F21: u8 = 10;
-pub const SIFT_SEGFMT_FMT11: u8 = 11;
+pub use sift_pg_base::abi::consts_shared::{SIFT_NSECTIONS, SIFT_SEGFMT_FMT11};
 pub const SIFT_BM25_SEGFMT_MAX: u8 = SIFT_SEGFMT_FMT11;
 pub(crate) const SIFT_WRITE_SEGFMT: u8 = if cfg!(feature = "host-embed") {
     SIFT_SEGFMT_RANKBITS
@@ -29,7 +28,7 @@ pub(crate) const SIFT_WRITE_SEGFMT: u8 = if cfg!(feature = "host-embed") {
 };
 pub const SIFT_SEC_DOCMAP: usize = 0;
 pub const SIFT_SEC_POSTINGS: usize = 1;
-pub const SIFT_NSECTIONS: usize = 4;
+
 pub(crate) const SIFT_ATTR_NOROWS: u8 = 1;
 pub(crate) const SIFT_ATTR_NOUNK: u8 = 2;
 pub(crate) const SIFT_ATTR_MAXWIDTH: u8 = 56;

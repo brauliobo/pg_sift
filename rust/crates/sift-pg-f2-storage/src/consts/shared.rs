@@ -31,7 +31,7 @@ pub const SEC_GRANULE_SOURCE_GENS: u16 =
     sift_f2_wire::tags::SiftSectionTag::SecGranuleSourceGens as u16;
 pub const SEC_PREAGG_CELL_COUNTS: u16 =
     sift_f2_wire::tags::SiftSectionTag::SecPreaggCellCounts as u16;
-pub const JOINED_DIMENSION: i32 = crate::abi::consts::SIFT_STAR_MAX_DIMS as i32;
+pub use sift_pg_base::abi::consts_shared::JOINED_DIMENSION;
 pub const SIFT_AGG_MAX_SETS: usize = 4;
 pub const SIFT_AUX_KLL_FULL_ROWS: u32 = 131_072;
 pub const SIFT_AUX_KLL_MIN_ROWS: u32 = 32768;
@@ -94,7 +94,7 @@ pub use sift_f2_compact::vac::orch::{
 };
 pub const MAINT_STEP_GONE: i32 = sift_pg_base::abi::consts::SIFT_MSTEP_GONE as i32;
 pub use sift_f2_compact::vac::orch::SIFT_MSTEP_MORE;
-pub const MONTH_UNIT: i32 = 0;
+pub use sift_pg_base::abi::consts_shared::MONTH_UNIT;
 pub const SIFT_NULL_SPARSE_MAX_DIV: i32 = 16;
 pub const SIFT_PACKED_MAX_SLOTS: usize = 16;
 pub const SIFT_PACKED_MIN_BATCH: usize = 2;

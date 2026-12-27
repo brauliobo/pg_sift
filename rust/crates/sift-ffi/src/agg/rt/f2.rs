@@ -1,6 +1,9 @@
 use sift_pg_agg_plan::hooks::F2Hooks;
 pub const PLAN_F2: F2Hooks = F2Hooks {
     sift_agg_price_preagg: crate::f2::agg::leaf::trampolines::sift_agg_price_preagg,
+    sift_f2d_granule_rows: sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows,
+    sift_mstats_hash_bytes: sift_pg_f2_storage::storage::meta::mstats::sift_mstats_hash_bytes,
+    sift_table_scope_option: sift_pg_f2_storage::storage::store::sift_table_scope_option,
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
     sift_arr_query_add: {
         unsafe extern "C" fn sift_arr_query_add(

@@ -109,25 +109,8 @@ pub struct CSiftColRemap {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColRemap>() == 40);
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftColSchema` (`src/col/api/predicate.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftColSchema<Col = crate::types::CColDef> {
-    pub ncols: c_int,
-    pub ngroups: c_int,
-    pub contain: bool,
-    pub wide: bool,
-    pub kinds: bool,
-    pub connected: bool,
-    pub coded: bool,
-    pub scoped: bool,
-    pub _pad0: [u8; 2],
-    pub cols: *mut Col,
-    pub child_off: *mut i16,
-    pub children: *mut i16,
-    pub hash: u32,
-    pub _pad1: u32,
-}
+pub type CSiftColSchema<Col = crate::types::CColDef> =
+    sift_pg_base::abi::shared_types::CSiftColSchema<Col>;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColSchema>() == 48);
 #[cfg(feature = "host-pg")]

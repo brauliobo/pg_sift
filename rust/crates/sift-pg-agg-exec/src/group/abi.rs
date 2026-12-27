@@ -13,7 +13,7 @@ use sift_abi::HostMemCtx;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const SIFT_FUSED_MAX_ARMS: usize = 64;
 pub const SIFT_AGG_MAX_FILTERS: usize = 64;
-pub const SIFT_SEL_SLACK: usize = 8;
+pub use sift_pg_base::abi::agg_types::SIFT_SEL_SLACK;
 pub type SiftAggDistPutFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, u32);
 pub type SiftAggDistFusedPutFn =
     unsafe extern "C" fn(*mut c_void, u32, u32, *const CSiftAggSlot64, u64, u64);

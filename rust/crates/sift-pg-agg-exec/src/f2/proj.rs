@@ -80,46 +80,10 @@ pub struct CSiftProjPred {
     pub vals: *const CSiftProjConst,
 }
 
-/// C-ABI mirror of `SiftProjKey` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftProjKey {
-    pub leaf: i16,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub notnull: bool,
-}
-
-/// C-ABI mirror of `SiftProjSpec` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjSpec {
-    pub nkeys: c_int,
-    pub key: [CSiftProjKey; SIFT_PROJ_MAX_COLS],
-    pub all_columns: bool,
-    pub ninclude: c_int,
-    pub include: [i16; SIFT_PROJ_MAX_COLS],
-}
-
-/// C-ABI mirror of `SiftProjColumn` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjColumn {
-    pub name: *const c_char,
-    pub kind: u32,
-    pub scale: u8,
-    pub numeric: bool,
-    pub boolean: bool,
-    pub usable: bool,
-}
-
-/// C-ABI mirror of `SiftProjColumns` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjColumns {
-    pub n: c_int,
-    pub col: *const CSiftProjColumn,
-}
+pub use sift_pg_base::abi::agg_types::{
+    CSiftProjColumn, CSiftProjColumns, CSiftProjKey, CSiftProjLayoutCol, CSiftProjPartSpec,
+    CSiftProjSpec,
+};
 
 /// C-ABI mirror of `SiftAggProjPred` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
@@ -275,28 +239,6 @@ pub struct CSiftKeyPred {
 
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`).
 pub use sift_pg_base::abi::sift_types::CSiftPartSpec;
-
-/// C-ABI mirror of `SiftProjLayoutCol` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjLayoutCol {
-    pub role: u8,
-    pub kind: u32,
-    pub leaf: i16,
-}
-
-/// C-ABI mirror of `SiftProjPartSpec` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjPartSpec {
-    pub spec: CSiftPartSpec,
-    pub nlay: c_int,
-    pub lay: [CSiftProjLayoutCol; SIFT_PROJ_LAYOUT_MAX],
-    pub kinds: [u32; SIFT_PROJ_LAYOUT_MAX],
-    pub hints: [u8; SIFT_PROJ_LAYOUT_MAX],
-    pub scales: [u8; SIFT_PROJ_LAYOUT_MAX],
-    pub sort: [u16; SIFT_KEY_ORDER_MAX],
-}
 
 const _: () = {
     assert!(core::mem::size_of::<CSiftPartSpec>() == 176);

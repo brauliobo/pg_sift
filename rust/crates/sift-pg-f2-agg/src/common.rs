@@ -127,8 +127,8 @@ pub(crate) fn dict_lookup_str(
     }
 }
 pub(crate) use sift_pg_base::pg::externs::{RecoveryInProgress, bms_is_subset};
+pub use sift_pg_base::pg::server::get_rel_relam;
 unsafe extern "C" {
-    pub fn get_rel_relam(relid: u32) -> u32;
     pub(crate) fn sift_f2_agg_strip_relabel_node(e: *const c_void) -> *const c_void;
     pub(crate) fn sift_f2e_pg_pdel_idx_has(px: *const sift_abi::HostPendingIndex, tid: u64)
     -> bool;

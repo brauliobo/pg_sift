@@ -23,11 +23,9 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn caches_sift_cache_tick() -> u64;
     [unsafe ] unsafe fn sift_agg_budget_release(b: *mut core::ffi::c_void, kind: core::ffi::c_int, bytes: u64);
     [unsafe ] unsafe fn sift_agg_budget_reserve_force(b: *mut core::ffi::c_void, kind: core::ffi::c_int, bytes: u64);
+    [unsafe ] unsafe fn sift_f2d_granule_rows() -> u64;
+    [unsafe extern "C" ] unsafe fn sift_mstats_hash_bytes(p: *const core::ffi::c_void, len: u32) -> u64;
+    [unsafe extern "C" ] unsafe fn sift_table_scope_option(rel: *mut sift_abi::HostRel) -> *const core::ffi::c_char;
 }
 pub use sift_pg_base::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
-pub use sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows;
-pub use sift_pg_f2_storage::storage::common::{
-    pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset,
-};
-pub use sift_pg_f2_storage::storage::meta::mstats::sift_mstats_hash_bytes;
-pub use sift_pg_f2_storage::storage::store::sift_table_scope_option;
+pub use sift_pg_base::pg::mcxt::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};

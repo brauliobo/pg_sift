@@ -6,7 +6,7 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
 };
-use sift_pg_f2_storage::consts::{SPO_GE, SPO_LE, SPO_LT};
+use sift_f2_agg::map_preagg::contract_emit::{SPO_GE, SPO_LE, SPO_LT};
 use sift_scope_plan::window::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
 const NUM_AT: u32 = 0;
 const NUM_INSIDE: u32 = 1;

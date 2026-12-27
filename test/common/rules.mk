@@ -71,7 +71,7 @@ endef
 FORCE:
 .PHONY: FORCE
 
-# $(call sift_rs_harness,DIR[,pg|host-pg]): wire scripts/build/rust.mk with CARGO_TARGET_DIR under DIR/cargo
+# $(call sift_rs_harness,DIR[,pg|host-pg]): wire scripts/build/rust.mk (sharing CARGO_TARGET_DIR)
 # and compile DIR/rs_shim.o (plus DIR/rs_shim_pg.o and rs_shim_bm25.o in host-pg mode) providing the sift_host_* callbacks for standalone C harnesses.
 # Pass `pg` for MemoryContextAlloc/pfree (host-embed), or `host-pg` for the full PostgreSQL unit harness (host-pg + testing).
 define sift_rs_harness

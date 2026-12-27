@@ -9,7 +9,7 @@ use sift_abi::{HostMemCtx, HostRel};
 thread_local! {
     pub(crate) static CLAIM_ROUTE_VISITS: Cell<u64> = const { Cell::new(u64::MAX) };
 }
-use sift_pg_agg_exec::abi::pg_sys::WaitForParallelWorkersToAttach;
+use sift_pg_base::pg::server::WaitForParallelWorkersToAttach;
 unsafe extern "C" {
     pub(crate) fn sift_f2c_fanout() -> i64;
     pub(crate) fn sift_f2c_l0_fanout() -> i64;

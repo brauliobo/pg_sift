@@ -3,9 +3,9 @@
 //! `SiftScopeOps`) moved from `core_f1_pg.c` / `f1_pg_parallel_build.c` into
 //! Rust so their callback implementations need not be `#[unsafe(no_mangle)]`.
 
+use crate::host::sift_agg_scope_upper_paths;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_pg_agg_plan::plan::scope::plan_driver::sift_agg_scope_upper_paths;
 
 unsafe extern "C" {
     fn f1_sql(fn_id: c_int, fcinfo: *mut c_void) -> u64;

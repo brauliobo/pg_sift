@@ -2,18 +2,9 @@
 
 #[cfg(feature = "host-pg")]
 use core::ffi::{c_int, c_void};
-#[cfg(feature = "host-pg")]
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "host-pg")]
-unsafe extern "C" {
-    pub fn sift_host_mcxt_register_cb(
-        cx: *mut HostMemCtx,
-        func: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-}
+pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
 
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -60,14 +51,14 @@ unsafe extern "C" {
     pub static mut sift_quar_local: [sift_pg_core::sys::runtime::quarantine::CQuarEntry; 8];
 }
 
-pub use sift_pg_bm25::consts::SIFT_BLKS_PER_SB;
+pub use sift_pg_base::abi::consts_shared::SIFT_BLKS_PER_SB;
 pub use sift_pg_core::sys::root::{SIFT_BLK_PAGES, SIFT_BLK_SHIFT};
 
-pub use sift_pg_bm25::eval_abi::CSiftTidBridge;
+pub use sift_pg_base::abi::shared_types::CSiftTidBridge;
 
-pub use sift_pg_bm25::eval_abi::CSiftTidBridgeMap;
+pub use sift_pg_base::abi::shared_types::CSiftTidBridgeMap;
 
-pub use sift_pg_bm25::eval_abi::CSiftTidBridgeSB;
+pub use sift_pg_base::abi::shared_types::CSiftTidBridgeSB;
 
 pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
 

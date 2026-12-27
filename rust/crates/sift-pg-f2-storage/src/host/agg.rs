@@ -1,17 +1,19 @@
 use super::*;
-pub use sift_pg_agg_exec::abi::externs::sift_rs_own;
-pub use sift_pg_agg_exec::f2::bridge_stream::{
-    sift_f2_bridge_granule_excluded, sift_f2_tid_range_excludes,
-};
-pub use sift_pg_agg_exec::gpu::sift_gpu_dead_count;
-pub use sift_pg_agg_exec::sift_host_alloc_huge;
+pub use sift_pg_base::abi::externs::sift_host_alloc_huge;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_base::pg::server::sift_rs_own;
+#[cfg(feature = "host-pg")]
+pub use sift_pg_col::host::agg::sift_gpu_dead_count;
 pub use sift_pg_col::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
-pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 fn host() -> &'static AggHost {
     &super::host().agg
 }
 sift_pg_base::host_table! {
 AggHost;
+rs_unsafe fn sift_f2_bridge_granule_excluded(br: *const c_void, remapped: bool, tid_min: u64, tid_max: u64, blk_bloom: u64) -> bool;
+rs_safe fn sift_f2_tid_range_excludes(lo: u64, hi: u64, remapped: bool, tid_min: u64, tid_max: u64) -> bool;
 rs_unsafe fn sift_rs_card_estimate(s: *const SiftCardStatsView, q: *const SiftCardQuery, out: *mut SiftCardEst);
 c_unsafe fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> bool;
 c_unsafe fn sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool;

@@ -34,7 +34,7 @@ use sift_agg_exec::unnest::plan::{
 };
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
 use sift_pg_base::abi::consts::{SIFT_AGG_ELEM_VATT, SIFT_AGG_SCALE_DATUM};
-pub type CSiftColSchema = sift_pg_table::types::CSiftColSchema<CSiftColDef>;
+pub type CSiftColSchema = sift_pg_base::abi::shared_types::CSiftColSchema<CSiftColDef>;
 /// C-ABI mirror of `SiftAggLeaves` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

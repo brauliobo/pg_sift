@@ -2,7 +2,6 @@ pub use crate::abi::direct_calls::*;
 use crate::abi::par::{CSiftAggParDsmHdr, CSiftAggParShape};
 use crate::abi::win_topn::{CSiftSpoolArena, CSiftSpoolRef};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::HostMemCtx;
 pub use sift_pg_core::sys::runtime::spool::{
     sift_spool_arena_size, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_seek,
     sift_spool_write,
@@ -83,9 +82,5 @@ unsafe extern "C" {
     ) -> *mut CSiftAggParDsmHdr;
     pub fn sift_agg_par_dsm_reinit(hdr: *mut CSiftAggParDsmHdr, granules: *const u32);
     pub fn sift_agg_offset_value(es: *mut c_void, ec: *mut c_void) -> i64;
-    pub fn sift_rs_own(
-        cx: *mut HostMemCtx,
-        p: *mut c_void,
-        drop_fn: unsafe extern "C" fn(*mut c_void),
-    ) -> *mut c_void;
 }
+pub use sift_pg_base::pg::server::sift_rs_own;

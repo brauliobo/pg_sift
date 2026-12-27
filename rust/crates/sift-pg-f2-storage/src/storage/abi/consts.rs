@@ -255,7 +255,7 @@ pub use crate::f2::consts::SIFT_SEC_FLAG_NO_CRC;
 
 pub use crate::f2::consts::SIFT_SEC_FLAG_REQUIRED;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::group::abi::SIFT_SEL_SLACK;
+pub use sift_pg_base::abi::agg_types::SIFT_SEL_SLACK;
 pub const SIFT_SHRED_DEFAULT_TEXT: u32 = 255;
 pub const SIFT_SKIP_ALL_MATCH: c_int = 2;
 pub const SIFT_SKIP_DECL_TRIGRAM: u8 = 2;

@@ -1,4 +1,7 @@
-use core::ffi::{c_char, c_int, c_void};
+#[cfg(feature = "host-pg")]
+use core::ffi::c_char;
+use core::ffi::{c_int, c_void};
+#[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
 #[cfg(feature = "host-pg")]
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -293,7 +296,6 @@ fn host() -> &'static F2StorageHost {
 #[cfg(feature = "host-pg")]
 use crate::consts::*;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_cost::card_stats::{CARD_HIST_BUCKETS, CARD_MAX_PREDS, CARD_MCV_MAX};
 #[cfg(feature = "host-pg")]
 use sift_f2_scope_store::list_meas::{LIST_MAX, LIST_VAL_BYTES};
 #[cfg(feature = "host-pg")]

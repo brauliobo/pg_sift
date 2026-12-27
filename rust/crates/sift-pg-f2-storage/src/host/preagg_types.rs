@@ -1,5 +1,5 @@
 use super::*;
-pub use sift_pg_agg_exec::shared::f2::preagg_api::CPart;
+pub use sift_pg_base::abi::shared_types::CPart;
 pub use sift_pg_col::host::types::SiftPreaggDecl;
 /// C-ABI mirror of `SiftColSchema` (`src/col/api/predicate.h`, 48 bytes).
 #[repr(C)]

@@ -4,7 +4,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::inset::{search_key_first, text_bridge_cost, text_union_pick_arms};
 /// C-ABI mirror of `SiftPageMatch` (`src/bm25/ffi.h`).
-pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
+pub use sift_pg_base::abi::shared_types::CSiftPageMatch;
 const _: () = {
     assert!(core::mem::size_of::<CSiftPageMatch>() == 208);
 };

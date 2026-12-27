@@ -396,29 +396,7 @@ pub struct CSiftMorselLanePlan {
     pub ends: [u32; 32],
     pub _pad2: u32,
 }
-/// C-ABI mirror of `SiftParPartHdr` (`src/core/scan_types.h`, size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftParPartHdr {
-    pub ngranules: u32,
-    pub flags: u16,
-    pub child_idx: u16,
-    pub est_work: u64,
-}
-/// C-ABI mirror of `SiftParPlan` (`src/core/scan_types.h`, size 56).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParPlan {
-    pub refs: *mut c_void,
-    pub ref_bytes: usize,
-    pub nrefs: u32,
-    pub _pad0: u32,
-    pub staged_dead: *mut u64,
-    pub nstaged: u32,
-    pub _pad1: u32,
-    pub cdview: *mut c_void,
-    pub cdview_bytes: u32,
-}
+pub use sift_pg_base::abi::agg_types::{CSiftExecDictStats, CSiftParPartHdr, CSiftParPlan};
 /// C-ABI mirror of `SiftAggParEngine` (`src/agg/gen/gen.h`, size 168).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -453,17 +431,7 @@ pub struct CSiftAggParEngine {
     pub local_take_sums: Option<unsafe extern "C" fn(*mut c_void, *const c_void)>,
     pub local_reset: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
 }
-/// C-ABI mirror of `SiftExecDictStats` (`src/col/dict_stats.h`, size 48).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftExecDictStats {
-    pub code_u32_decodes: u64,
-    pub code_i64_temps: u64,
-    pub str_view_allocs: u64,
-    pub group_batches: u64,
-    pub dist_batches: u64,
-    pub shared_batches: u64,
-}
+
 /// C-ABI mirror of `SiftAggParRun` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Debug)]

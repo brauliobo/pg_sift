@@ -129,11 +129,10 @@ pub const SLUG_NO_MATCHING_CUBE: &[u8] = b"no_matching_cube\0";
 pub const SLUG_NO_PREAGG: &[u8] = b"no_preagg\0";
 pub const SLUG_PRED_NOT_IN_CUBE: &[u8] = b"pred_not_in_cube\0";
 pub const SLUG_UNSETTLED_VIS: &[u8] = b"unsettled_visibility\0";
-#[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::two::abi::STWO_KEY_CONST;
-pub const DIMENSION_PAYLOAD_KEY: u8 = 2;
-pub const SPINE_KEY: u8 = 10;
 pub use self::{
     DIMENSION_PAYLOAD_KEY as STWO_KEY_RDIM_PAY, NO_VECTOR_TEST as SIFT_VET_NONE,
     SCAN_ARRAY_FLAG as SK_SEARCHARRAY, SPINE_KEY as STWO_KEY_SPINE,
 };
+#[cfg(feature = "host-pg")]
+pub use sift_pg_base::abi::agg_types::STWO_KEY_CONST;
+pub use sift_pg_base::abi::consts_shared::{DIMENSION_PAYLOAD_KEY, SPINE_KEY};

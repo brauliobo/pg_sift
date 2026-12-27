@@ -59,26 +59,21 @@ pub use sift_pg_base::pg::externs::{
     get_func_name, get_hash_memory_limit, index_close, sift_rs_owned_drop, table_close,
 };
 pub use sift_pg_base::pg::server::{
-    AllocSetContextCreateInternal, BufFileReadExact, BufFileSeek, BufFileWrite, CreateExprContext,
-    CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExplainPropertyBool,
-    ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, FreeExprContext,
-    MemoryContextAllocAligned, TupleDescInitEntry, cstring_to_text_with_len, estimate_num_groups,
-    fmgr_info, get_func_namespace, index_open, table_open, table_slot_create,
-};
-pub use sift_pg_bm25::pg_a::host::ranges::BufFileCreateTemp;
-pub use sift_pg_bm25::pg_a::host_a::sift_vis_nblocks;
-pub use sift_pg_bm25::pg_b::pg_syms::{
-    BuildIndexInfo, CreateExecutorState, ExecEndNode, ExplainPropertyFloat, GetActiveSnapshot,
-    GetDefaultOpClass, InitMaterializedSRF, PredicateLockRelation, RelationGetNumberOfBlocksInFork,
-    aclcheck_error, check_enable_rls, clauselist_selectivity, compute_parallel_worker,
-    fmgr_info_cxt, pg_detoast_datum_packed, try_index_open, tuplesort_begin_heap, tuplesort_end,
-    tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap,
-    tuplestore_end, tuplestore_puttupleslot, tuplestore_putvalues,
+    ActiveSnapshotSet, AllocSetContextCreateInternal, BufFileCreateTemp, BufFileReadExact,
+    BufFileSeek, BufFileWrite, BuildIndexInfo, CreateExecutorState, CreateExprContext,
+    CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecEndNode, ExplainPropertyBool,
+    ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText,
+    FreeExprContext, GetActiveSnapshot, GetDefaultOpClass, InitMaterializedSRF,
+    MemoryContextAllocAligned, PredicateLockRelation, RelationGetNumberOfBlocksInFork,
+    TupleDescInitEntry, aclcheck_error, check_enable_rls, clauselist_selectivity,
+    compute_parallel_worker, cstring_to_text_with_len, dsa_free, dsa_get_address,
+    estimate_num_groups, fmgr_info, fmgr_info_cxt, get_func_namespace, index_open,
+    pg_detoast_datum_packed, sift_host_mcxt_register_cb, sift_vis_nblocks, table_open,
+    table_slot_create, try_index_open, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot,
+    tuplesort_performsort, tuplesort_puttupleslot, tuplestore_begin_heap, tuplestore_end,
+    tuplestore_puttupleslot, tuplestore_putvalues,
 };
 pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
-pub use sift_pg_table::f2::leaf_fast::ActiveSnapshotSet;
-pub use sift_pg_table::lock::ovf_hash::{dsa_free, dsa_get_address};
-pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 unsafe extern "C" {
     pub fn sift_row_arithmetic(
         ctx: *mut c_void,

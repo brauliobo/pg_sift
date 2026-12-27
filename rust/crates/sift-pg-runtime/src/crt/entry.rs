@@ -318,7 +318,7 @@ use crate::maint::runtime_loops::sift_maint_launcher_register;
 use crate::maint::step_drain::sift_maint_step;
 use crate::maint::step_drain_ops::sift_maint_drain_install;
 use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::sift_ht_simd_init;
-pub(super) use sift_pg_f2_agg::common::get_rel_relam;
+pub(super) use sift_pg_base::pg::server::get_rel_relam;
 pub(super) use sift_pg_f2_scope::preagg::pdl::derived_bind::sift_am_oid_is_derived;
 use sift_pg_f2_storage::manifest::core_f2_dsm_rt::sift_mf_combine_init;
 pub unsafe fn core_ereport(

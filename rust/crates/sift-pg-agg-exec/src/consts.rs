@@ -57,8 +57,8 @@ pub use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, VARCHAROID,
 };
+pub use sift_pg_base::abi::agg_types::SIFT_AGG_MAX_DERIVE;
 pub use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
-pub const SIFT_AGG_MAX_DERIVE: usize = 64;
 pub const SIFT_AGG_CALL_SIZE: usize = 424;
 pub const COL_OFF_TYPID: usize = 4;
 pub const COL_OFF_SCALE: usize = 8;
@@ -150,5 +150,4 @@ pub const SIFT_WIN_NO_LIMIT: u64 = u64::MAX;
 pub const SSO_SCAN: i32 = 2;
 pub const SVU_YEAR: c_int = 7;
 pub const WAIT_SLICE_MS: i32 = 5;
-pub const SIFT_AGG_MAX_CASE: usize = 4;
-pub const SIFT_AGG_ELSE_BYTES: usize = 12;
+pub use sift_pg_base::abi::agg_types::{SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE};

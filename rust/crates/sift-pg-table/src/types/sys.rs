@@ -1,9 +1,8 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64};
 pub use sift_pg_col::host::types::CCacheKind;
 pub type CSubXactCb = Option<unsafe extern "C" fn(i32, u32, u32, *mut c_void)>;
-pub type CXactCb = Option<unsafe extern "C" fn(i32, *mut c_void)>;
-pub type PgOnExitCb = unsafe extern "C" fn(c_int, usize);
+pub use sift_pg_base::abi::shared_types::{CXactCb, MutateFn, PgOnExitCb};
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct CXidCache {
@@ -39,7 +38,7 @@ pub struct CDHashLocal {
     pub exit_registered: bool,
 }
 pub type MatchFn = unsafe extern "C" fn(*const c_void, *const c_void, *mut c_void) -> bool;
-pub type MutateFn = Option<unsafe extern "C" fn(*mut c_void, bool, *mut c_void)>;
+
 pub type VisitFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
 pub type InvalidateDbFn = unsafe extern "C" fn(u32);
 pub type InvalidateRelFn = unsafe extern "C" fn(*const sift_shm::RelFileLocator);

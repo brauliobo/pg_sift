@@ -526,33 +526,7 @@ pub struct CExcHeader {
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartHeaderData` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPartHeaderData {
-    pub magic: u32,
-    pub version: u16,
-    pub nsec: u16,
-    pub crc32c: u32,
-    pub flags: u32,
-    pub part_gen: u64,
-    pub part_id: u32,
-    pub level: u16,
-    pub ncols: u16,
-    pub nrows: u64,
-    pub stream_bytes: u64,
-    pub ngranules: u32,
-    pub granule_rows: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub total_extents: u32,
-    pub ninline_extents: u32,
-    pub extlist_blk: u32,
-    pub inline_meta_off: u32,
-    pub inline_meta_len: u32,
-    pub secdir_off: u32,
-    pub extents_off: u32,
-    pub fmt21_flags: u32,
-}
+pub use sift_pg_base::abi::shared_types::CPartHeaderData;
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftF2PartPin` (`src/col/f2/part/ffi.h`, 720 bytes).

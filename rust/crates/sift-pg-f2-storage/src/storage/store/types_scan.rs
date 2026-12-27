@@ -38,7 +38,7 @@ const _: () = assert!(offset_of!(CSiftPartDict, n) == 4);
 pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 /// Mirror of `SiftTidBridge` (240 bytes).
-pub use crate::bm25::eval_abi::CSiftTidBridge;
+pub use sift_pg_base::abi::shared_types::CSiftTidBridge;
 pub use sift_pg_table::types::{CSiftDictPredCache, CSiftDynPred};
 const _: () = assert!(size_of::<CSiftTidBridge>() == 240);
 /// Mirror of `dlist_node` / `dlist_head` (16 bytes).

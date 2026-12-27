@@ -157,11 +157,11 @@ pub unsafe fn sift_rs_agg_choose_workers(
         )
     }
 }
-pub use sift_pg_f2_storage::host::SiftCardMcv;
+pub use sift_pg_col::host::types::card::SiftCardMcv;
 const _: () = assert!(size_of::<SiftCardMcv>() == 16);
-pub use sift_pg_f2_storage::host::{SiftCardZone, SiftColCardStats};
+pub use sift_pg_col::host::types::card::{SiftCardZone, SiftColCardStats};
 const _: () = assert!(size_of::<SiftCardZone>() == 24);
-pub use sift_pg_f2_storage::host::{
+pub use sift_pg_col::host::types::card::{
     SiftCardEst, SiftCardJoint, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot,
     SiftCardStatsView, SiftSampleGranule,
 };

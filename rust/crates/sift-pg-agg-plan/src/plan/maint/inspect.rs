@@ -77,7 +77,7 @@ pub struct CRssReleaseReport {
     pub trimmed: bool,
     pub _pad: [u8; 7],
 }
-pub use sift_pg_f2_storage::host::CMaintDiag;
+pub use sift_pg_base::abi::agg_types::CMaintDiag;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintObsView {

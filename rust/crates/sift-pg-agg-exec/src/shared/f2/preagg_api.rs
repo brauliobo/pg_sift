@@ -1,1 +1,1 @@
-pub use sift_pg_table::types::CPart;
+pub use sift_pg_base::abi::shared_types::CPart;

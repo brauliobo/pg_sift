@@ -245,7 +245,7 @@ pub struct CSiftSpoolArena {
 }
 pub use super::cost::CSiftAggAggPrice;
 pub use sift_pg_base::abi::engine::CSiftSpoolRef;
-pub use sift_pg_table::types::CSiftF2Bound;
+pub use sift_pg_base::abi::shared_types::CSiftF2Bound;
 /// C-ABI mirror of `SiftColCardStats` (`src/agg/ext.h`, size 512).
 #[repr(C)]
 #[derive(Debug)]

@@ -16,23 +16,7 @@ pub struct SiftTermInfo {
     pub max_bound: u8,
     pub slot: i32,
 }
-/// C-ABI mirror of `SiftSegEntry` in `src/core/f1/page.h` (56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftSegEntry {
-    pub seg_gen: u64,
-    pub kind: u8,
-    pub format: u8,
-    pub flags: u16,
-    pub header_blk: u32,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub reserved: u32,
-    pub pad: u32,
-    pub ndocs: u64,
-    pub sum_dl: u64,
-    pub bytes: u64,
-}
+pub use sift_pg_base::abi::shared_types::SiftSegEntry;
 /// C-ABI mirror of `SiftBm25` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

@@ -1,12 +1,1 @@
-use sift_abi::ffi::CSiftArrayLayout;
-/// C-ABI mirror of `SiftUnnestIn` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUnnestIn {
-    pub lay: *const CSiftArrayLayout,
-    pub parent_mask: *const u64,
-    pub elem_mask: *const u64,
-    pub poison: *const u64,
-    pub doc_valid: *const u64,
-    pub left: bool,
-}
+pub use sift_pg_base::abi::agg_types::CSiftUnnestIn;

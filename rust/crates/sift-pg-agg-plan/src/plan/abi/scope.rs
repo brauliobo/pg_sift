@@ -12,7 +12,7 @@ pub const SCOPE_MAX_BIN_BANDS_C: usize = 6;
 pub const SCOPE_MAX_LC_FILTERS_C: usize = 16;
 pub const SCOPE_MAX_LC_COLS_C: usize = 32;
 pub const SCOPE_LOOKUP_MAX_KEYS_C: usize = 8;
-pub use sift_pg_f2_storage::host::CSiftMeasMask;
+pub use sift_f2_wire::meas_mask::SiftMeasMask as CSiftMeasMask;
 /// C-ABI mirror of `SiftScopeLayoutDim` (`src/core/store/ops.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -173,11 +173,11 @@ unsafe extern "C" {
     ) -> SiftStatus;
     static work_mem: c_int;
     fn GetDatabaseEncoding() -> c_int;
-    pub fn sift_vis_nblocks(heap: *mut HostRel) -> u32;
     fn tbm_add_page(tbm: *mut c_void, pageno: u32);
 }
 use crate::pg::externs::{get_rel_name, index_close, table_close};
 use crate::pg::server::cstring_to_text_with_len;
+pub use crate::pg::server::sift_vis_nblocks;
 use crate::planner_maintenance::pg_syms::RelationGetNumberOfBlocksInFork;
 pub(crate) type LeafFn = unsafe extern "C" fn(c_int, *mut Bm25aCall, *mut SiftErrBuf) -> SiftStatus;
 #[inline]

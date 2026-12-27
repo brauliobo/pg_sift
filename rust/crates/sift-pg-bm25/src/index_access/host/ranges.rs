@@ -3,13 +3,13 @@ use crate::index_access::host::build::{
     Bm25aRangesInfo, Bm25aVarlenaInfo, bm25a_leaf_extract, bm25a_leaf_ranges,
 };
 use crate::index_access::host::system::{Bm25aCall, leaf_try};
+pub use crate::pg::server::BufFileCreateTemp;
 use crate::pg::server::BufFileWrite;
 use crate::planner_maintenance::pg_syms::tuplesort_performsort;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 unsafe extern "C" {
-    pub fn BufFileCreateTemp(inter_xact: bool) -> *mut c_void;
     fn tuplesort_rescan(state: *mut c_void);
 }
 pub(crate) unsafe fn bm25a_extract_inspect_datum(val: u64, out: *mut Bm25aVarlenaInfo) {

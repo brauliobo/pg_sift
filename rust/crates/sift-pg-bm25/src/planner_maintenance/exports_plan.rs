@@ -14,15 +14,7 @@ pub struct CScoreRefs {
     pub relid: u32,
     pub found: *mut sift_abi::PgList,
 }
-/// C-ABI mirror of `SiftIndexStats` (`src/core/ffi.h`).
-#[repr(C)]
-#[derive(Debug, Default)]
-pub struct CSiftIndexStats {
-    pub segments: i64,
-    pub buffered_rows: i64,
-    pub rows: i64,
-    pub dead_rows: i64,
-}
+pub use sift_pg_base::abi::shared_types::CSiftIndexStats;
 #[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Debug)]

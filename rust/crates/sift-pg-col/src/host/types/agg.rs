@@ -152,7 +152,7 @@ pub struct SiftRsScopeSpecView {
     pub max_multiplicity: f64,
     pub raw_text: *const c_char,
 }
-pub use sift_pg_bm25::SiftSegEntry;
+pub use sift_pg_base::abi::shared_types::SiftSegEntry;
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPfRun` (`src/col/f2/prefetch/prefetch.h`).
 #[repr(C)]
@@ -187,4 +187,4 @@ impl OwnedScopeSpec {
         }
     }
 }
-pub use sift_pg_bm25::seg_abi::SIFT_NSECTIONS;
+pub use sift_pg_base::abi::consts_shared::SIFT_NSECTIONS;

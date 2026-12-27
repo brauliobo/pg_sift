@@ -1,10 +1,6 @@
 //! Types the table code shares with the f2 layer of `sift-ffi`.
 
 #[cfg(feature = "host-pg")]
-use crate::types::CPartHeaderData;
-#[cfg(feature = "host-pg")]
-use core::ffi::{c_char, c_int, c_void};
-#[cfg(feature = "host-pg")]
 use sift_abi::HostMemCtx;
 
 #[cfg(feature = "host-pg")]
@@ -36,23 +32,7 @@ impl crate::types::CSiftF2F2Bound {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `ColView` (`src/core/scan_types.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColView {
-    pub kind: u32,
-    pub i: *const i64,
-    pub f: *const f64,
-    pub s: *const *const c_char,
-    pub slen: *const u32,
-    pub isnull: *const bool,
-    pub tag: *const u8,
-    pub keyp: *const bool,
-    pub xpay: *const *const c_char,
-    pub xplen: *const u32,
-    pub dcode: *const u32,
-    pub dict: *const sift_pg_base::abi::sift_types::SiftGranuleDict,
-}
+pub use sift_pg_base::abi::shared_types::CColView;
 
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CSiftLikeNeedle;
@@ -96,45 +76,7 @@ pub struct SiftIinSet {
 pub const SIFT_PARTENTRY_TAIL_BACKED: u32 = 0x100;
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftPart` (`src/col/f2/meta.h`, 264 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPart {
-    pub hdr: CPartHeaderData,
-    pub _mid0: [u8; 16],
-    pub extents: *mut c_void,
-    pub _mid1: [u8; 8],
-    pub header_blk: u32,
-    pub _pad0: u32,
-    pub extlist_pages: *mut u32,
-    pub nextlist_pages: c_int,
-    pub _mid2: [u8; 16],
-    pub is_packed: bool,
-    pub _pad1: [u8; 3],
-    pub remote: *mut c_void,
-    pub _tail: [u8; 80],
-}
-
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::size_of::<crate::types::CPart>() == 264);
-
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::offset_of!(crate::types::CPart, extents) == 120);
-
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::offset_of!(crate::types::CPart, header_blk) == 136);
-
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::offset_of!(crate::types::CPart, extlist_pages) == 144);
-
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::offset_of!(crate::types::CPart, nextlist_pages) == 152);
-
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::offset_of!(crate::types::CPart, is_packed) == 172);
-
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::offset_of!(crate::types::CPart, remote) == 176);
+pub use sift_pg_base::abi::shared_types::CPart;
 
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::SIFT_PREAGG_MAX_RLEAVES;

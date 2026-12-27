@@ -13,6 +13,7 @@ pub use crate::abi::consts::{
 };
 pub use sift_agg_vexpr::ast::F_COUNT_ANY;
 pub use sift_cost::hybrid_cost::SIFT_TIDB_POINT_MAX;
+pub use sift_f2_agg::map_preagg::contract_emit::SPO_EQ;
 pub use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::par::SAGG_OUT_KEY;
@@ -22,11 +23,11 @@ pub use sift_pg_agg_exec::shared::plan::consts::{
     TAG_AGGREF, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM,
     TAG_PHV, TAG_VAR, TAG_WINDOWFUNC,
 };
+pub use sift_pg_base::abi::consts_shared::JOINED_DIMENSION as SIFT_AGG_JOINED_DIM;
 pub use sift_pg_base::abi::engine::plan::{
     AGG_REFUSE_NO_SOURCE, CMD_SELECT, IS_NULL, JOIN_INNER, LIMIT_OPTION_COUNT, RELOPT_JOINREL,
     RELOPT_OTHER_MEMBER_REL,
 };
-pub use sift_pg_f2_storage::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
 pub use sift_planner::fusion_safety::SAGG_E_EACH;
 pub const ACCESS_SHARE_LOCK_LONG: i64 = crate::abi::consts::ACCESS_SHARE_LOCK as i64;
 pub const AGG_CMP_NE: i32 = 6;
@@ -239,7 +240,7 @@ pub const SAGG_EMPTY_FIRST: u32 = 1;
 pub const SAGG_E_EACH_TEXT: u32 = 8;
 pub const SAGG_E_OBJECT_KEYS: u32 = 4;
 pub const SAGG_E_UNNEST: u32 = 0;
-pub const SAGG_JX_VALUE_ID: u32 = sift_pg_f2_storage::consts::SAGG_JX_VALUE as u32;
+pub const SAGG_JX_VALUE_ID: u32 = sift_pg_base::abi::consts_shared::JOIN_VALUE as u32;
 pub const SAGG_J_FULL_EQUI: u32 = 7;
 pub const SAGG_J_RANGE_RIGHT: u32 = 10;
 pub const SAGG_J_RIGHT_ANTI: u32 = 11;
@@ -289,7 +290,7 @@ pub const SIFT_MK_DERIVED_REFRESH_BYTE: u8 = crate::abi::consts::SIFT_MK_DERIVED
 pub const SIFT_MSTEP_DEFERRED_INT: i32 = crate::abi::consts::SIFT_MSTEP_DEFERRED as i32;
 pub const SIFT_MSTEP_DONE_INT: i32 = crate::abi::consts::SIFT_MSTEP_DONE as i32;
 pub const SIFT_MSTEP_MORE_INT: i32 = crate::abi::consts::SIFT_MSTEP_MORE as i32;
-pub const SIFT_MUNIT_MONTH_ID: u32 = sift_pg_f2_storage::consts::SIFT_MUNIT_MONTH as u32;
+pub const SIFT_MUNIT_MONTH_ID: u32 = sift_pg_base::abi::consts_shared::MONTH_UNIT as u32;
 pub const SIFT_OPEN_OPS: f64 = 40000.0;
 pub use sift_pg_base::abi::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES;
 pub const SIFT_RADIX_DSM_POOL_MAX_BYTES_COST: f64 = SIFT_RADIX_DSM_POOL_MAX_BYTES as f64;
@@ -301,7 +302,7 @@ pub const SIFT_SLDIM_INT: u32 = 0;
 pub const SIFT_SLDIM_INT_BYTE: u8 = SIFT_SLDIM_INT as u8;
 pub const SIFT_SUBSELECT_RUN_OPS: f64 = 60.0;
 pub const SKEY_BYTES: usize = 72;
-pub const SK_SEARCHNULL_WORD: u64 = sift_pg_f2_storage::storage::abi::consts::SK_SEARCHNULL as u64;
+pub const SK_SEARCHNULL_WORD: u64 = sift_col_am::preds::SK_SEARCHNULL as u64;
 pub const SSO_EMPTY: u64 = 1;
 pub const SSO_SCAN_WORD: u64 = sift_pg_agg_exec::consts::SSO_SCAN as u64;
 pub use sift_abi::agg::DERIVE_ARITH as SVD_ARITH;

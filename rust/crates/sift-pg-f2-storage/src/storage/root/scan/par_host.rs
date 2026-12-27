@@ -34,7 +34,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
-pub use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
+pub use sift_pg_base::abi::agg_types::CSiftParPartHdr;
 use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -57,7 +57,7 @@ pub struct CSiftParPartRef {
 }
 const _: () = assert!(size_of::<CSiftParPartHdr>() == 16);
 const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
-pub use sift_pg_agg_exec::abi::par::CSiftParPlan;
+pub use sift_pg_base::abi::agg_types::CSiftParPlan;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPlanStream {

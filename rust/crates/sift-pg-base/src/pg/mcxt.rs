@@ -84,3 +84,31 @@ pub unsafe fn host_mcxt_create_small(
     pg_try(|eb| unsafe { sift_host_pg_mcxt_create_small(parent, name, &mut out, eb) })?;
     Ok(out)
 }
+#[inline]
+pub unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
+    if !cx.is_null() {
+        let mut eb = sift_abi::SiftErrBufUninit::new();
+        let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
+    }
+}
+#[inline]
+pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
+    if !cx.is_null() {
+        let mut eb = sift_abi::SiftErrBufUninit::new();
+        let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
+    }
+}
+pub fn pg_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
+    let mut eb = sift_abi::SiftErrBuf::default();
+    let sz = bytes.max(1);
+    // SAFETY: `sift_host_alloc` returns a valid pointer of `sz` bytes or null with `eb` populated.
+    let ptr = unsafe { crate::c::sift_host_alloc(cx, core::ptr::null_mut(), sz, 0, zero, &mut eb) };
+    if ptr.is_null() {
+        return Err(crate::pg::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
+    }
+    Ok(ptr.cast::<u8>())
+}
+#[inline]
+pub fn pg_alloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
+    pg_alloc_in(core::ptr::null_mut(), bytes, zero)
+}

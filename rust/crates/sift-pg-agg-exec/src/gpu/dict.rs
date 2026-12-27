@@ -24,15 +24,7 @@ pub struct PaddedDictView {
     pub bytes: *const c_char,
 }
 pub use PaddedDictView as CSiftGpuDictView;
-/// C-ABI mirror of `SiftVkTopk` (`src/agg/vk/vk.h`, size 20).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVkTopk {
-    pub k: u32,
-    pub ncomp: u32,
-    pub comp: [u8; 8],
-    pub cover: u32,
-}
+pub use sift_pg_base::abi::agg_types::CSiftVkTopk;
 pub unsafe fn sift_rs_gpu_dict_code_in(d: *const CSiftGpuDictView, s: *const u8, len: u32) -> i64 {
     unsafe { dict_code_in(&*d.cast::<DictView>(), s, len) }
 }

@@ -16,9 +16,9 @@ pub const TWO_ARM_SCOPE: u32 = 1;
 pub use crate::abi::par::TWO_ARM_STORED;
 pub const TWO_ARM_RAW: u32 = 3;
 pub use crate::abi::spec::SIFT_AGG_XELEM_COLS;
-pub use crate::consts::SIFT_AGG_MAX_KEYS;
-pub const STWO_KEY_CONST: u8 = 9;
 pub use crate::abi::win_topn::CTwoArm;
+pub use crate::consts::SIFT_AGG_MAX_KEYS;
+pub use sift_pg_base::abi::agg_types::STWO_KEY_CONST;
 impl Default for CTwoArm {
     fn default() -> Self {
         Self {

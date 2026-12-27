@@ -8,15 +8,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-/// C-ABI mirror of `SiftAggTopKItem` (size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggTopKItem {
-    pub pos: i32,
-    pub sortop: u32,
-    pub collid: u32,
-    pub nulls_first: bool,
-}
+pub use sift_pg_base::abi::agg_types::CSiftAggTopKItem;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct TopRow {

@@ -1,12 +1,15 @@
 use crate::abi::pg_sys::{sift_gpu_cache_mb, sift_gpu_mode};
-use crate::abi::spec::CSiftAggSpec;
 use crate::c::sift_host_alloc;
 pub use crate::consts::SIFT_GPU_OFF;
+use crate::consts::{
+    SIFT_GPU_PART_ACC, SIFT_VK_AK_COUNT_STAR, SIFT_VK_DECODE, SIFT_VK_FIN_DENSE_COUNT,
+    SIFT_VK_HASH, SIFT_VK_NONE8,
+};
 use crate::gpu::conn::{
     SiftGpuConn, gpu_conn_batch_bytes, gpu_conn_caps, gpu_conn_close, gpu_conn_error,
     gpu_conn_open, gpu_conn_resident, gpu_conn_run_stream, gpu_conn_shared,
 };
-use crate::gpu::dict::{CSiftVkTopk, sift_gpu_units_rank, sift_gpu_units_to_run};
+use crate::gpu::dict::{sift_gpu_units_rank, sift_gpu_units_to_run};
 use crate::gpu::emit::{CSiftGpuEmit, sift_gpu_emit_agg, sift_gpu_emit_init, sift_gpu_emit_topn};
 use crate::gpu::scan::{
     CGpuAccSlot, CGpuDriveDiag, CGpuJobMeta, CGpuPlanView, CGpuScanCfg, CGpuScanHostVtbl,
@@ -18,25 +21,22 @@ use crate::gpu::vk::fast::sift_vk_job_is_fast;
 use crate::gpu::vk::job::sift_vk_job_tables;
 use crate::gpu::wire::{CSiftVkAgg, CSiftVkCaps, CSiftVkJob, CSiftVkResult};
 use crate::pg::externs::work_mem;
-use crate::shared::col_f2_gpu_plan::{CSiftGpuIn, CSiftGpuPlan, CSiftGpuZoneCmp};
+use crate::shared::col_f2_gpu_plan::CSiftGpuPlan;
 use crate::shared::externs as pg;
 use crate::shared::externs::sift_tgv_gpu_built;
 use crate::try_status;
-use crate::vexpr::types::{CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_MASKS};
+use crate::vexpr::types::CSiftVexprProg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_gpu::shm::wire_job_overhead;
-use sift_gpu::vk_types::{
-    SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS, SIFT_VK_RETRY_WORDS, SiftVkKey,
+use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXKEYS, SIFT_VK_RETRY_WORDS, SiftVkKey};
+pub use sift_pg_base::abi::agg_types::{
+    CSiftGpuDictCmp, CSiftGpuDictQual, CSiftScanRowMask, CSiftStoreSchemaFull, SIFT_GPU_DICT_CMPS,
+    SIFT_GPU_ZONE_TESTS,
 };
-pub const SIFT_GPU_DICT_CMPS: usize = 4;
-pub const SIFT_GPU_ZONE_TESTS: usize = 8;
-use crate::consts::{
-    SIFT_GPU_PART_ACC, SIFT_VK_AK_COUNT_STAR, SIFT_VK_DECODE, SIFT_VK_FIN_DENSE_COUNT,
-    SIFT_VK_HASH, SIFT_VK_NONE8,
-};
+pub use sift_pg_col::f2::gpu_plan::CSiftGpuQueryFull;
 unsafe extern "C" {
     static sift_gpu_min_rows: c_int;
 }
@@ -58,42 +58,7 @@ pub struct CSiftAggTopNDevice {
     pub skip: *const u64,
     pub nskip: c_int,
 }
-/// C-ABI mirror of `SiftScanRowMask` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScanRowMask {
-    pub rows: unsafe extern "C" fn(*const c_void, u64, u32) -> *const u64,
-    pub arg: *const c_void,
-}
-/// C-ABI mirror of `SiftStoreSchema` (`src/core/store/ops.h`, 64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftStoreSchemaFull {
-    pub _pad0: [u8; 24],
-    pub att_first: *const i32,
-    pub att_nleaves: *const i32,
-    pub att_opfamily: *const u32,
-    pub leaf_kinds: *const u32,
-    pub leaf_hints: *const u8,
-}
-/// C-ABI mirror of `SiftGpuDictCmp` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGpuDictCmp {
-    pub slot: c_int,
-    pub ne: bool,
-    pub str_ptr: *const c_char,
-    pub len: u32,
-    pub code: *mut CSiftVexprNode,
-}
-/// C-ABI mirror of `SiftGpuDictQual` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGpuDictQual {
-    pub n: c_int,
-    pub cmp: [CSiftGpuDictCmp; SIFT_GPU_DICT_CMPS],
-    pub r#where: *const CSiftVexprNode,
-}
+
 /// C-ABI mirror of `SiftGpuUnit` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -112,35 +77,7 @@ pub struct CSiftGpuUnits {
     pub unit: *mut CSiftGpuUnit,
     pub text_key: bool,
 }
-/// Full C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGpuQueryFull {
-    pub rel: *mut HostRel,
-    pub heap: *mut HostRel,
-    pub ops: *const c_void,
-    pub sch: CSiftStoreSchemaFull,
-    pub live_rows: f64,
-    pub snap: *mut sift_abi::HostSnap,
-    pub spec: *const CSiftAggSpec,
-    pub ncols: c_int,
-    pub leaf: [c_int; SIFT_VK_MAXCOLS],
-    pub mask_col: [i8; SIFT_VEXPR_MAX_MASKS],
-    pub r#where: *const CSiftVexprProg,
-    pub nin: c_int,
-    pub r#in: *const CSiftGpuIn,
-    pub nzone: c_int,
-    pub zone: [CSiftGpuZoneCmp; SIFT_GPU_ZONE_TESTS],
-    pub key: [*const CSiftVexprProg; SIFT_VK_MAXKEYS],
-    pub arg: [*const CSiftVexprProg; SIFT_VK_MAXAGGS],
-    pub filter: [*const CSiftVexprProg; SIFT_VK_MAXAGGS],
-    pub sort: *const CSiftVexprProg,
-    pub topk: CSiftVkTopk,
-    pub est_groups: f64,
-    pub parallel_workers: c_int,
-    pub dict: *const CSiftGpuDictQual,
-}
-const _: () = assert!(size_of::<CSiftGpuQueryFull>() == 736);
+
 struct ScanHostCtx {
     q: *const CSiftGpuQueryFull,
     run: *mut CSiftGpuRun,

@@ -1,17 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
+pub use sift_pg_base::abi::shared_types::CCacheKind;
 use sift_pg_core::sys::root::col::abi::SiftColDef;
-#[repr(C)]
-#[derive(Debug)]
-pub struct CCacheKind {
-    pub name: *const c_char,
-    pub oldest: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
-    pub evict_one: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
-    pub evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
-    pub counts: *mut c_void,
-    pub bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
-    pub ctx: *mut c_void,
-}
 /// Output clustering summary (`src/col/ffi.h` `SiftLeafClust`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

@@ -2,8 +2,6 @@
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg;
 use sift_pg_base::{abi, c};
-#[cfg(feature = "host-pg")]
-use sift_pg_bm25 as bm25;
 use sift_pg_core::codec_policy;
 #[cfg(feature = "host-pg")]
 use sift_pg_core::{codec, kll, kll_wire, shred, sketches};

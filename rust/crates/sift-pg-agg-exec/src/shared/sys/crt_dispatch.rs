@@ -1,1 +1,1 @@
-pub use sift_pg_table::types::CXactCb;
+pub use sift_pg_base::abi::shared_types::CXactCb;

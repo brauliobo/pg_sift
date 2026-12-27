@@ -25,11 +25,11 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
+pub(crate) use sift_abi::pg::DEBUG1 as PG_DEBUG1;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_tier::curl_state::{PolicySignature, TierPolicySession};
 use sift_f2_tier::policy::compute_cutoff;
 use sift_host::SiftError;
-pub(crate) use sift_pg_agg_exec::abi::par::PG_DEBUG1;
 use std::ffi::CString;
 pub(crate) const fn pg_errcode(s: &[u8; 5]) -> c_int {
     crate::abi::consts::pg_sqlstate(s) as c_int

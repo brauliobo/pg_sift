@@ -1,6 +1,7 @@
 use crate::shm::agg_join::{call_join, exports, run_join};
 use core::ffi::c_void;
 use sift_host::SiftError;
+use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
 use sift_pg_agg_plan::plan::join::pg::{
@@ -8,7 +9,6 @@ use sift_pg_agg_plan::plan::join::pg::{
     SVD_ARITH, SVD_NUM_EXPR, SVD_PG_EXPR, bms_singleton, jpg, jpg_in, jpg4, list_len, list_nth,
     p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_node_tag, pg_var_info, u64_p, u64_pm,
 };
-use sift_pg_f2_agg::map::kmap::CSiftAggPgItem;
 #[repr(C)]
 struct PgExprFactMap {
     hdr: ExprCbHeader,

@@ -22,6 +22,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::externs::{
     GetCurrentSubTransactionId, GetOuterUserId, IsInParallelMode, bms_free, bms_is_member,
 };
+pub use sift_pg_base::pg::server::ActiveSnapshotSet;
 use sift_pg_base::sys::{self, pg_layout};
 const MOVED_PARTITIONS_BLK: u32 = 0xFFFF_FFFF;
 const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
@@ -68,7 +69,6 @@ unsafe extern "C" {
     static sift_test_bitmap_bulk_rows: c_int;
     #[cfg(feature = "testing")]
     static sift_test_vacuum_batch_bytes: c_int;
-    pub fn ActiveSnapshotSet() -> bool;
     fn GetOldestMultiXactId() -> u32;
     fn CheckForSerializableConflictOut(
         rel: *mut sift_abi::HostRel,

@@ -3,13 +3,13 @@ use crate::abi::vec::{
 };
 use crate::c::sift_host_limit_get;
 use crate::host::vcal_extract_scale;
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 pub const SIFT_VEXPR_MAX_REGS: usize = 16;
-pub const SIFT_VEXPR_MAX_MASKS: usize = 16;
-pub const SIFT_VEXPR_MAX_OPS: usize = 1024;
-pub const SIFT_VEXPR_MAX_ARGS: usize = 255;
+pub use sift_pg_base::abi::agg_types::{
+    CSiftVecOp, CSiftVecOpImm, CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS,
+    SIFT_VEXPR_MAX_MASKS, SIFT_VEXPR_MAX_OPS,
+};
 pub const MAX_DEPTH: i32 = 64;
 pub const LIM_NUM64: f64 = 9.2e18;
 pub const LIM_NUM128: f64 = 1.6e38;
@@ -80,76 +80,7 @@ use crate::consts::SVU_YEAR;
 const SVF_YEAR: i32 = 0;
 const SVF_HOUR: i32 = 7;
 const SVF_MINUTE: i32 = 8;
-/// C-ABI mirror of `SiftVexprNode` (`src/agg/vec.h`, size 2120, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVexprNode {
-    pub kind: u32,
-    pub r#type: u32,
-    pub scale: i16,
-    pub prec: u8,
-    pub aux: i32,
-    pub i64_val: i64,
-    pub f64_val: f64,
-    pub flag: bool,
-    pub flags: u16,
-    pub collid: u32,
-    pub zone: *mut c_void,
-    pub set: *const c_void,
-    pub ext: *const c_void,
-    pub value: usize,
-    pub nargs: u16,
-    pub args: [*const CSiftVexprNode; SIFT_VEXPR_MAX_ARGS],
-}
-/// Immediate union of `SiftVecOp` (`src/agg/vec.h`).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union CSiftVecOpImm {
-    pub imm_i64: i64,
-    pub imm_f64: f64,
-    pub set: *const c_void,
-    pub ext: *const c_void,
-    pub value: usize,
-}
-impl core::fmt::Debug for CSiftVecOpImm {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let v = unsafe { self.imm_i64 };
-        write!(f, "CSiftVecOpImm({v})")
-    }
-}
-/// C-ABI mirror of `SiftVecOp` (`src/agg/vec.h`, size 40, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVecOp {
-    pub op: u8,
-    pub r#type: u8,
-    pub type_to: u8,
-    pub dst: u8,
-    pub a: u8,
-    pub b: u8,
-    pub c: u8,
-    pub act: u8,
-    pub flags: u16,
-    pub scale: i16,
-    pub aux: i32,
-    pub collid: u32,
-    pub zone: *mut c_void,
-    pub imm: CSiftVecOpImm,
-}
-/// C-ABI mirror of `SiftVexprProg` (`src/agg/vec.h`, size 40976).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVexprProg {
-    pub ops: [CSiftVecOp; SIFT_VEXPR_MAX_OPS],
-    pub n_ops: u16,
-    pub n_regs: u8,
-    pub n_masks: u8,
-    pub out_is_bool: bool,
-    pub wide: bool,
-    pub out: u8,
-    pub out_type: u32,
-    pub out_scale: i16,
-}
+
 #[derive(Debug, Copy, Clone, Default)]
 pub struct Ti {
     pub ty: u32,

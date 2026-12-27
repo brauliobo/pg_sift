@@ -16,21 +16,8 @@ use sift_agg_vexpr::ext::{
     prepare_strlen_valid, set_valid_bit,
 };
 use sift_agg_vexpr::{url_host, utf8_char_len};
+pub use sift_pg_base::abi::agg_types::CSiftAggDerive;
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
-/// C-ABI mirror of `SiftAggDerive` in `src/agg/engine.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggDerive {
-    pub kind: u32,
-    pub src: CSiftAggCol,
-    pub aux: i64,
-    pub ncond: c_int,
-    pub cond: [CSiftAggCol; SIFT_AGG_MAX_CASE],
-    pub cval: [i64; SIFT_AGG_MAX_CASE],
-    pub else_len: c_int,
-    pub else_bytes: [u8; SIFT_AGG_ELSE_BYTES],
-    pub utf8: bool,
-}
 /// C-ABI mirror of `SiftVxOut` in `src/agg/expr/pg.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -102,7 +102,7 @@ pub(crate) struct CSiftWriteTarget {
     #[cfg(feature = "testing")]
     pub npages: c_int,
 }
-pub(crate) use sift_pg_bm25::seg_abi::CSiftStreamReader;
+pub(crate) use sift_pg_base::abi::shared_types::CSiftStreamReader;
 pub use sift_pg_f2_storage::host::CSiftParLeader;
 #[repr(C)]
 pub(crate) struct CSiftParWorker {

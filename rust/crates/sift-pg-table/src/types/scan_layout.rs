@@ -201,18 +201,7 @@ pub struct CSiftDynPred {
     pub _pad1: [u8; 2],
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftDynPred>() == 56);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2Bound {
-    pub active: bool,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub ties: bool,
-    pub worst_null: bool,
-    pub _pad: [u8; 3],
-    pub value: i64,
-}
-const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Bound>() == 16);
+pub use sift_pg_base::abi::shared_types::CSiftF2Bound;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2GranCounts {

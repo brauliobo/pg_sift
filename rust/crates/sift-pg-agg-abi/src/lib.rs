@@ -93,12 +93,12 @@ pub use sift_pg_agg_exec::shared::plan::abi_star as plan_star;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::sys::crt_expr_eval;
 #[cfg(feature = "host-pg")]
+pub use sift_pg_base::abi::shared_types as sys_shm_shm_dhash;
+#[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types as sys_crt_cachebudget;
 pub use sift_pg_col::host::types as table_col_api;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_core::sys::common as sys_common;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_table::types as sys_shm_shm_dhash;
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -143,7 +143,7 @@ const _: () = {
     );
     check_view!(
         acc_par_derive::ParColView,
-        sift_pg_table::types::CColView,
+        sift_pg_base::abi::shared_types::CColView,
         [i, f, s, slen, isnull, tag, dcode, dict]
     );
     check_view!(

@@ -1,12 +1,5 @@
 use super::*;
-/// C-ABI mirror of `SiftScopeMembers` (`src/core/store/ops.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeMemberArrays {
-    pub n: u32,
-    pub member: *mut usize,
-    pub nkeys: *mut u32,
-}
+pub use sift_pg_base::abi::agg_types::CScopeMemberArrays;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParLeader {

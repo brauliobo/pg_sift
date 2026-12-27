@@ -45,7 +45,7 @@ pub struct CSiftColDefView {
     pub name: *const c_char,
 }
 #[cfg(feature = "testing")]
-use sift_pg_agg_exec::abi::par::CSiftExecDictStats;
+use sift_pg_base::abi::agg_types::CSiftExecDictStats;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_exec_dict_stats: CSiftExecDictStats;
