@@ -259,7 +259,7 @@ pub unsafe fn sift_hybrid_lookup_open(hx: *mut CSiftHybridCtx, in_part: *mut CSi
         let mut len = 0u64;
         let raw = sift_part_read_section(h.rel, inp.part.cast(), SEC_DERIVED_LIST, &mut len)
             .cast::<c_char>();
-        let off = sift_f2c_derived_part_preagg_off(part) as usize;
+        let off = sift_f2c_derived_part_preagg_off(part.cast()) as usize;
         inp.derived_pa = raw.add(off);
     }
 }

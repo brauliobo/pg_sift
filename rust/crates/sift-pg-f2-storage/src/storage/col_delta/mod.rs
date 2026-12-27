@@ -29,8 +29,8 @@ pub(crate) use self::pg_op::{
     sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try,
     sift_cd_pg_restore_close_try, sift_cd_pg_restore_open_try, sift_cd_pg_restore_step_try,
     sift_cd_pg_scan_info, sift_cd_pg_scan_set_cd, sift_cd_pg_serial_err_try,
-    sift_cd_pg_stage_fields, sift_cd_pg_tmp_io_try, sift_cd_pg_validate_consts,
-    sift_cd_pg_xid_status,
+    sift_cd_pg_stage_fields, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read,
+    sift_cd_pg_tmp_write, sift_cd_pg_validate_consts, sift_cd_pg_xid_status,
 };
 
 use core::ffi::{c_char, c_int, c_void};

@@ -36,7 +36,7 @@ use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
 
 use super::compact_api::sift_compact_write_slice;
 use super::pg_try::{
-    CSiftCompactSlice, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit, sift_f2c_gate,
+    CSiftCompactSlice, pg_try, pg_try_void, run_pg_call_out, sift_f2c_compact_visit,
 };
 
 use crate::f2::storage::abi::consts::{
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_compact_par_run_shares(
                 break;
             }
             run_share(rel, sh, slots, s);
-            sift_f2c_gate(3, rel, false);
+            super::f2cv_op::sift_f2c_gate_parallel();
         }
     }
 }

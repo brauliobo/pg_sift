@@ -418,13 +418,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
         };
         let mut ndir: i64 = -1;
         if relid != 0 {
-            let mut mop = crate::f2::storage::store::types::CStorePgOp {
-                u0: u64::from(relid),
-                n0: 0,
-                ..Default::default()
-            };
-            crate::f2::storage::store::types::store_op_c(0, &mut mop)?;
-            let rel = mop.p0;
+            let rel = crate::f2::storage::store::pg_ops::pg_open_rel(relid)?;
             let mut rv: crate::f2::storage::compact::xform_root_cache::CSiftTransformRootView =
                 unsafe { zeroed() };
             let rvp = &raw mut rv;
@@ -434,23 +428,13 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
             let got = match ok {
                 Ok(v) => v,
                 Err(e) => {
-                    let mut cl = crate::f2::storage::store::types::CStorePgOp {
-                        p0: rel,
-                        n0: 1,
-                        ..Default::default()
-                    };
-                    let _ = crate::f2::storage::store::types::store_op_c(1, &mut cl);
+                    crate::f2::storage::store::pg_ops::pg_close_rel(rel, true);
                     return Err(e);
                 }
             };
             ndir = if got { i64::from(rv.dir_hdr.ndir) } else { 0 };
             unsafe { super::xform_rcache_api::sift_transform_root_free(rvp) };
-            let mut cl = crate::f2::storage::store::types::CStorePgOp {
-                p0: rel,
-                n0: 1,
-                ..Default::default()
-            };
-            let _ = crate::f2::storage::store::types::store_op_c(1, &mut cl);
+            crate::f2::storage::store::pg_ops::pg_close_rel(rel, true);
             super::xform_rcache_api::sift_xform_test_stats_restore(r, h);
         }
         if reset {

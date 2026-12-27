@@ -34,7 +34,7 @@ use super::pg_try::{
     CSiftCompactBatch, CSiftCompactChunk, CommitLockGuard, DepHintGuard, McxtOwnedGuard,
     McxtSwitchGuard, PG_EXCLUSIVE_LOCK, PageLockGuard, PartLockGuard, SIFT_BLCKSZ,
     SIFT_BUDGET_MAINT_MEM, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_MAX_PART_LEVEL, SIFT_PART_CHANGE,
-    pg_try, pg_try_void, run_pg_call, run_pg_call_out, sift_f2c_compact_visit, sift_f2c_gate,
+    pg_try, pg_try_void, run_pg_call, run_pg_call_out, sift_f2c_compact_visit,
     sift_f2c_interrupts_hold,
 };
 use super::xform_lineage_api::{
@@ -345,8 +345,8 @@ pub unsafe extern "C" fn sift_compact_batch_publish(b: *mut CSiftCompactBatch) -
             let bg = sift_maint_step_active();
             let stripped = br.stripped;
             pg_try_void(move || {
-                sift_f2c_gate(0, rel, false);
-                sift_f2c_gate(1, rel, false);
+                super::f2cv_op::sift_f2c_gate_compact();
+                super::f2cv_op::sift_f2c_gate_release();
                 let _ = sift_wal_snapshot_conflict(rel, INVALID_BLOCK_NUMBER, stripped);
             })?;
             let _lineage_lock = if br.nxforms > 0 {

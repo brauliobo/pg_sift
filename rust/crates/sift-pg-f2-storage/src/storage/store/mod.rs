@@ -1,8 +1,4 @@
-//! Format 2.0 store descriptor cache, xact cache, and row/datum packing.
-//!
-//! Preserves the `beaa0feec8` cross-xact UAF fix in `sift_f2_store_open`
-//! (`store_fast_ptr` + `store_fast_tick` + `RelFileLocator` match + touch on new xact).
-
+mod filter_pg;
 pub mod jsonb;
 pub(crate) mod jsonb_key;
 pub mod op_dispatch;
@@ -39,9 +35,9 @@ use sift_abi::ffi::CRelFileLocator;
 
 use self::pg_ops::{pg_close_rel, pg_open_rel};
 use self::types::{
-    CSiftCell, CSiftF2Packer, CSiftPartColIdentity, CStoreAttField, CStoreAttrPackInfo, CStorePgOp,
+    CSiftCell, CSiftF2Packer, CSiftPartColIdentity, CStoreAttField, CStoreAttrPackInfo,
     PG_FLOAT4OID, PG_FLOAT8OID, PG_RELKIND_INDEX, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
-    SIFT_F2_HOST_INDEX, pg_alloc, pg_alloc0, pg_free, run_store, sift_f2_rel_hash, store_op,
+    SIFT_F2_HOST_INDEX, pg_alloc, pg_alloc0, pg_free, run_store, sift_f2_rel_hash,
 };
 
 #[derive(Default)]
@@ -69,12 +65,12 @@ fn drop_slot_ctx(ctx: usize, tick: u64) {
         return;
     }
     let used = sift_cache_used_in_xact(tick);
-    let mut op = CStorePgOp {
-        n0: if used { 0 } else { 1 },
-        p0: ctx as *mut c_void,
-        ..Default::default()
+    let drop_ctx = if used {
+        op_dispatch::adopt_in_xact
+    } else {
+        op_dispatch::delete_cache
     };
-    let _ = store_op(6, &mut op);
+    let _ = drop_ctx(ctx as *mut c_void);
 }
 
 fn rel_locator_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
@@ -82,19 +78,10 @@ fn rel_locator_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
 }
 
 fn store_att_sig(rel: *mut c_void) -> Result<u64, SiftError> {
-    let mut info = CStorePgOp {
-        p0: rel,
-        ..Default::default()
-    };
-    store_op(2, &mut info)?;
-    let natts = info.n0.max(0) as usize;
+    let info_natts = unsafe { types::sift_store_natts(rel) };
+    let natts = info_natts.max(0) as usize;
     let mut cfields = vec![CStoreAttField::default(); natts.max(1)];
-    let mut op = CStorePgOp {
-        p0: rel,
-        p1: cfields.as_mut_ptr().cast(),
-        ..Default::default()
-    };
-    store_op(3, &mut op)?;
+    unsafe { types::sift_store_attributes(rel, cfields.as_mut_ptr().cast()) };
     let fields: Vec<StoreAttField<'_>> = cfields[..natts]
         .iter()
         .map(|a| {
@@ -118,29 +105,25 @@ fn store_att_sig(rel: *mut c_void) -> Result<u64, SiftError> {
 }
 
 fn store_idx_sig(rel: *mut c_void) -> Result<u64, SiftError> {
-    let mut info = CStorePgOp {
-        p0: rel,
-        ..Default::default()
+    let (info_kind, info_primary, info_replica) = unsafe {
+        let (mut pk, mut repl) = (0, 0);
+        types::sift_store_index_keys(rel, &mut pk, &mut repl);
+        (types::sift_store_kind(rel), pk, repl)
     };
-    store_op(2, &mut info)?;
-    if info.u1 == PG_RELKIND_INDEX {
+    if info_kind == PG_RELKIND_INDEX {
         return Ok(0);
     }
-    let mut op = CStorePgOp {
-        p0: rel,
-        ..Default::default()
-    };
-    store_op(4, &mut op)?;
-    let oids_ptr = op.p1.cast::<u32>();
-    let n = op.n0.max(0) as usize;
-    // SAFETY: `op.p1` was `palloc`ed with `n` `u32` OIDs.
+    let (op_oids, op_count) = op_dispatch::indexes(rel)?;
+    let oids_ptr = op_oids.cast::<u32>();
+    let n = op_count.max(0) as usize;
+    // SAFETY: `op_oids` was `palloc`ed with `n` `u32` OIDs.
     let sig = compute_idx_sig(
         false,
         unsafe { crate::guard::opt_slice(oids_ptr, n) },
-        info.n1 as u32,
-        info.n2 as u32,
+        info_primary,
+        info_replica,
     );
-    pg_free(op.p1);
+    pg_free(op_oids);
     Ok(sig)
 }
 
@@ -205,14 +188,10 @@ fn store_xact_find(rel: *mut c_void, relid: u32) -> Result<*mut CSiftF2Store, Si
 fn ensure_registered_hook(
     check: impl Fn(&StoreFastState) -> bool,
     set: impl Fn(&mut StoreFastState),
-    op_n0: c_int,
+    register: fn() -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     if STORE_FAST.with(|f| !check(&f.borrow())) {
-        let mut op = CStorePgOp {
-            n0: op_n0,
-            ..Default::default()
-        };
-        store_op(6, &mut op)?;
+        register()?;
         STORE_FAST.with(|f| set(&mut f.borrow_mut()));
     }
     Ok(())
@@ -227,13 +206,12 @@ fn store_xact_keep(
     asig: u64,
     isig: u64,
 ) -> Result<*mut CSiftF2Store, SiftError> {
-    let mut touch = CStorePgOp {
-        n0: 8,
-        ..Default::default()
-    };
-    store_op(6, &mut touch)?;
-    let subid = touch.u0 as u32;
-    ensure_registered_hook(|b| b.xact_hooked, |b| b.xact_hooked = true, 11)?;
+    let subid = op_dispatch::touch_xact()?;
+    ensure_registered_hook(
+        |b| b.xact_hooked,
+        |b| b.xact_hooked = true,
+        op_dispatch::register_xact,
+    )?;
     let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, s) };
     STORE_XACT.with(|t| {
         t.borrow_mut().keep(StoreXactSlot {
@@ -254,13 +232,8 @@ fn store_xact_keep(
 /// Internal Rust entry for `sift_f2_store_open`.
 pub fn store_open_impl(rel: *mut c_void) -> Result<*mut CSiftF2Store, SiftError> {
     let mut loc = CRelFileLocator::default();
-    let mut info = CStorePgOp {
-        p0: rel,
-        p1: (&raw mut loc).cast(),
-        ..Default::default()
-    };
-    store_op(2, &mut info)?;
-    let relid = info.u0 as u32;
+    let info_oid = unsafe { types::sift_store_locator(rel, (&raw mut loc).cast()) };
+    let relid = info_oid;
 
     // Fast-path cache check preserving `beaa0feec8` cross-xact UAF fix.
     let fast_hit = STORE_FAST.with(|f| {
@@ -292,13 +265,13 @@ pub fn store_open_impl(rel: *mut c_void) -> Result<*mut CSiftF2Store, SiftError>
         STORE_FAST.with(|f| f.borrow_mut().fast_ptr = 0);
     }
 
-    let mut attach = CStorePgOp {
-        n0: 7,
-        ..Default::default()
-    };
-    store_op(6, &mut attach)?;
+    op_dispatch::attach_recycled()?;
 
-    ensure_registered_hook(|b| b.cache_registered, |b| b.cache_registered = true, 10)?;
+    ensure_registered_hook(
+        |b| b.cache_registered,
+        |b| b.cache_registered = true,
+        op_dispatch::register_cache,
+    )?;
 
     let (ag_cur, ig_cur) = STORE_FAST.with(|f| {
         let b = f.borrow();
@@ -350,76 +323,39 @@ pub fn store_open_impl(rel: *mut c_void) -> Result<*mut CSiftF2Store, SiftError>
     }
 
     let (ag, ig, asig, isig, s) = loop {
-        let mut i1 = CStorePgOp {
-            ..Default::default()
-        };
-        store_op(2, &mut i1)?;
-        let seen = i1.i0;
+        let i1_generation = unsafe { types::sift_store_invalidations() };
+        let seen = i1_generation;
         let (ag, ig) = STORE_FAST.with(|f| {
             let b = f.borrow();
             (b.att_gen, b.idx_gen)
         });
         let asig = store_att_sig(rel)?;
         let isig = store_idx_sig(rel)?;
-        let mut bld = CStorePgOp {
-            p0: rel,
-            ..Default::default()
-        };
-        store_op(5, &mut bld)?;
-        let s = bld.p1.cast::<CSiftF2Store>();
-        let mut i2 = CStorePgOp {
-            ..Default::default()
-        };
-        store_op(2, &mut i2)?;
-        if seen == i2.i0 {
+        let bld_store = op_dispatch::build(rel)?;
+        let s = bld_store.cast::<CSiftF2Store>();
+        let i2_generation = unsafe { types::sift_store_invalidations() };
+        if seen == i2_generation {
             break (ag, ig, asig, isig, s);
         }
-        // SAFETY: `s` was just built by op 5 with valid `cx`.
+        // SAFETY: `s` was just built by sift_store_build with valid `cx`.
         let cx = unsafe { (*s).cx.cast::<c_void>() };
-        let mut del = CStorePgOp {
-            n0: 1,
-            p0: cx,
-            ..Default::default()
-        };
-        store_op(6, &mut del)?;
+        op_dispatch::delete_cache(cx)?;
     };
 
     // SAFETY: `s` is valid and populated by `store_build`.
     let cx = unsafe { (*s).cx.cast::<c_void>() };
     let limit = sift_cache_limit_bytes();
-    let mut mem_op = CStorePgOp {
-        n0: 6,
-        p0: cx,
-        ..Default::default()
-    };
-    store_op(6, &mut mem_op)?;
-    let sz = mem_op.u0 as usize;
+    let sz = op_dispatch::cache_bytes(cx);
     let has_room = if limit == 0 || sz > limit {
         false
     } else {
-        let mut rm = CStorePgOp {
-            n0: 3,
-            u0: sz as u64,
-            ..Default::default()
-        };
-        store_op(6, &mut rm)?;
-        rm.b0
+        op_dispatch::cache_room(sz)?
     };
     if !has_room {
-        let mut ad = CStorePgOp {
-            n0: 0,
-            p0: cx,
-            ..Default::default()
-        };
-        store_op(6, &mut ad)?;
+        op_dispatch::adopt_in_xact(cx)?;
         return store_xact_keep(rel, relid, s, ag, ig, asig, isig);
     }
-    let mut ad = CStorePgOp {
-        n0: 2,
-        p0: cx,
-        ..Default::default()
-    };
-    store_op(6, &mut ad)?;
+    op_dispatch::adopt_cache(cx)?;
     let tick = sift_cache_tick();
     let (relhash, is_index) = unsafe { rel_hash_and_is_index(rel, s) };
     STORE_CACHE.with(|c| {
@@ -436,12 +372,8 @@ pub fn store_open_impl(rel: *mut c_void) -> Result<*mut CSiftF2Store, SiftError>
             is_index,
         });
     });
-    let mut cmt = CStorePgOp {
-        n0: 4,
-        ..Default::default()
-    };
-    store_op(6, &mut cmt)?;
-    if !cmt.b0 {
+    let cmt_committed = op_dispatch::commit_cache()?;
+    if !cmt_committed {
         let dropped = STORE_CACHE.with(|c| c.borrow_mut().remove_if_handle(relid, s as usize));
         if let Some(d) = dropped {
             drop_slot_ctx(d.ctx, d.tick);
@@ -461,9 +393,9 @@ pub fn store_open_impl(rel: *mut c_void) -> Result<*mut CSiftF2Store, SiftError>
 
 /// Internal Rust entry for `sift_f2_store_from_oid`.
 pub(crate) fn store_from_oid_impl(relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
-    let rel = pg_open_rel(relid, 0)?;
+    let rel = pg_open_rel(relid)?;
     let res = store_open_impl(rel);
-    pg_close_rel(rel, 0);
+    pg_close_rel(rel, false);
     res
 }
 
@@ -486,15 +418,7 @@ fn attr_pack_info(
     att_idx: c_int,
 ) -> Result<CStoreAttrPackInfo, SiftError> {
     let mut pi = CStoreAttrPackInfo::default();
-    let mut op = CStorePgOp {
-        n0: 1,
-        p0: rel,
-        p1: att,
-        p2: (&raw mut pi).cast(),
-        n1: att_idx,
-        ..Default::default()
-    };
-    store_op(8, &mut op)?;
+    op_dispatch::pack_info(rel, att, att_idx, (&raw mut pi).cast())?;
     Ok(pi)
 }
 
@@ -516,18 +440,7 @@ fn pack_cell_raw(
     spill: bool,
     c: *mut CSiftCell,
 ) -> Result<(), SiftError> {
-    let mut op = CStorePgOp {
-        n0: 0,
-        n1: k.kind,
-        n2: c_int::from(k.scale),
-        i0: i64::from(k.len),
-        u0: d,
-        p0: row_cx,
-        p1: c.cast(),
-        b0: spill,
-        ..Default::default()
-    };
-    store_op(8, &mut op)
+    op_dispatch::pack(row_cx, c.cast(), k.kind, k.scale, k.len, d, spill)
 }
 
 fn packers_build(rel: *mut c_void, store: *mut CSiftF2Store) -> Result<(), SiftError> {
@@ -569,18 +482,9 @@ fn packers_build(rel: *mut c_void, store: *mut CSiftF2Store) -> Result<(), SiftE
         (*store).packers = k_ptr.cast();
         (*store).npackers = n as c_int;
     }
-    let mut rs = CStorePgOp {
-        n0: 5,
-        p0: cx,
-        ..Default::default()
-    };
-    store_op(6, &mut rs)?;
-    let mut cmt = CStorePgOp {
-        n0: 4,
-        ..Default::default()
-    };
-    store_op(6, &mut cmt)?;
-    if !cmt.b0 {
+    op_dispatch::resync_cache(cx)?;
+    let cmt_committed = op_dispatch::commit_cache()?;
+    if !cmt_committed {
         let dropped = STORE_CACHE.with(|c| c.borrow_mut().remove_if_handle(relid, store as usize));
         if let Some(d) = dropped {
             drop_slot_ctx(d.ctx, d.tick);
@@ -689,14 +593,7 @@ pub unsafe extern "C" fn sift_table_scope_option(rel: *mut c_void) -> *const c_c
 /// Called from PG backend with valid OID.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {
-    run_store(ptr::null_mut(), (), || {
-        let mut op = CStorePgOp {
-            n0: 9,
-            u0: u64::from(relid),
-            ..Default::default()
-        };
-        store_op(6, &mut op)
-    });
+    run_store(ptr::null_mut(), (), || op_dispatch::invalidate(relid));
 }
 
 /// # Safety
@@ -760,23 +657,21 @@ pub unsafe fn sift_f2_store_pack_row(
         // SAFETY: `store` and `(*store).host` are valid.
         let host_kind = unsafe { (*(*store).host).host_kind };
         if host_kind == SIFT_F2_HOST_INDEX {
-            let mut args: [*mut c_void; 7] = [
-                row_cx,
-                tid.cast_mut(),
-                values.cast_mut().cast(),
-                isnull.cast_mut().cast(),
-                cells.cast(),
-                elem.cast(),
-                key.cast(),
-            ];
-            let mut op = CStorePgOp {
-                n0: 2,
-                p0: rel,
-                p1: store.cast(),
-                p2: args.as_mut_ptr().cast(),
-                ..Default::default()
+            return unsafe {
+                crate::f2::storage::compact::exec_core::pg_try::pg_try(move || {
+                    types::sift_store_row(
+                        rel,
+                        store.cast(),
+                        row_cx,
+                        tid,
+                        values,
+                        isnull,
+                        cells.cast(),
+                        elem.cast(),
+                        key,
+                    )
+                })
             };
-            return store_op(8, &mut op);
         }
         // SAFETY: `store` is valid; check whether packers are initialized.
         if unsafe { (*store).packers.is_null() } {
@@ -826,27 +721,16 @@ pub unsafe fn sift_f2_store_pack_row(
                     "the row of table {relid} has lists of declared paths and no room for their elements"
                 )));
             }
-            let mut op = CStorePgOp {
-                n0: 3,
-                p0: store.cast(),
-                p1: row_cx,
-                p2: values.cast_mut().cast(),
-                p3: isnull.cast_mut().cast(),
-                p4: cells.cast(),
-                p5: elem.cast(),
-                ..Default::default()
-            };
-            store_op(8, &mut op)?;
+            op_dispatch::shred(
+                store.cast(),
+                row_cx,
+                values.cast_mut().cast(),
+                isnull.cast_mut().cast(),
+                cells.cast(),
+                elem.cast(),
+            )?;
         }
-        let mut rk = CStorePgOp {
-            n0: 4,
-            p0: store.cast(),
-            p1: cells.cast(),
-            p2: tid.cast_mut(),
-            p3: key.cast(),
-            ..Default::default()
-        };
-        store_op(8, &mut rk)
+        op_dispatch::row_key(store.cast(), cells.cast(), tid.cast_mut(), key.cast())
     });
 }
 
@@ -889,15 +773,9 @@ pub unsafe extern "C" fn sift_f2_path_key_leaves(s: *const CSiftF2Store) -> *mut
         let keys = pg_alloc0(ptr::null_mut(), ncols.max(1))?.cast::<bool>();
         for c in 0..ncols {
             if leaf_is_path_impl(s, c as c_int) {
-                let mut op = CStorePgOp {
-                    n0: 5,
-                    // SAFETY: `path_def` holds `ncols` entries when `leaf_is_path_impl` is true.
-                    p0: unsafe { path_def.add(c) }.cast(),
-                    ..Default::default()
-                };
-                store_op(8, &mut op)?;
+                let op_has_key = op_dispatch::has_top_key(unsafe { path_def.add(c) }.cast())?;
                 // SAFETY: `keys` holds `ncols` writable bools.
-                unsafe { keys.add(c).write(op.b0) };
+                unsafe { keys.add(c).write(op_has_key) };
             }
         }
         Ok(keys)

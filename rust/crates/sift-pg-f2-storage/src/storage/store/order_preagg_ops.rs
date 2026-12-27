@@ -1,6 +1,3 @@
-//! Format 2.0 `SiftOrderOps`, `SiftPreaggOps`, `SiftDictOps`, and `SiftJsonbOps`
-//! callbacks (replaces `f2_store_pg_ops_ext.c`).
-
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -27,23 +24,18 @@ use super::pg_ops::{pg_close_rel, pg_open_rel, pg_part_open_desc};
 use super::scan::store_part_phys_impl;
 use super::store_from_oid_impl;
 use super::types::{
-    CPlanSnapshot, CQualInfo, CSiftPreaggPart, CSpecColInfo, CSpecPreaggInfo, CStorePgOp,
-    JOIN_INNER_EQUI, JOIN_SEMI_EQUI, PG_INVALID_BLOCK, PG_NUMERICOID, SAGG_AVG, SAGG_BOOL_AND,
-    SAGG_BOOL_OR, SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS,
-    SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_J_RANGE_SMALL, SAGG_SUM, SIFT_COLS_INT, SIFT_COLT_TEXT,
+    CPlanSnapshot, CQualInfo, CSiftPreaggPart, CSpecColInfo, CSpecPreaggInfo, JOIN_INNER_EQUI,
+    JOIN_SEMI_EQUI, PG_INVALID_BLOCK, PG_NUMERICOID, SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR,
+    SAGG_C_F64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR,
+    SAGG_GROUPING, SAGG_J_RANGE_SMALL, SAGG_SUM, SIFT_COLS_INT, SIFT_COLT_TEXT,
     SIFT_PART_EXT_PREAGG, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
     SIFT_PDIM_NULLFLAG, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE, SOURCE_ELEMENT, StoreMcxtGuard, run_store, store_op,
+    SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE, SOURCE_ELEMENT, StoreMcxtGuard, run_store,
 };
 
 fn agg_class(typid: u32) -> Result<c_int, SiftError> {
-    let mut op = CStorePgOp {
-        n0: 4,
-        u0: u64::from(typid),
-        ..Default::default()
-    };
-    store_op(20, &mut op)?;
-    Ok(op.n1)
+    let op_class = super::op_dispatch::agg_class(typid);
+    Ok(op_class)
 }
 
 fn phys_leaf(st: &CSiftF2Store, phys: *const i16, leaf: c_int) -> c_int {
@@ -61,14 +53,8 @@ fn heap_att_leaf(rel: *mut c_void, st: &CSiftF2Store, att: i16) -> Result<c_int,
     if att <= 0 {
         return Ok(-1);
     }
-    let mut op = CStorePgOp {
-        n0: 3,
-        p0: rel,
-        n1: c_int::from(att),
-        ..Default::default()
-    };
-    store_op(20, &mut op)?;
-    let idx_att = op.n2;
+    let op_att = unsafe { super::types::sift_store_index_att(rel, c_int::from(att)) };
+    let idx_att = op_att;
     if idx_att < 1 || idx_att > st.natts {
         return Ok(-1);
     }
@@ -110,18 +96,12 @@ fn quals_match_cube(
         return Ok(true);
     }
     let mut qbuf = [CQualInfo::default(); 64];
-    let mut op = CStorePgOp {
-        n0: 1,
-        p0: quals,
-        p1: qbuf.as_mut_ptr().cast(),
-        n1: qbuf.len() as c_int,
-        ..Default::default()
-    };
-    store_op(20, &mut op)?;
-    if !op.b0 {
+    let (op_valid, op_count) =
+        super::op_dispatch_meta::quals(quals, qbuf.as_mut_ptr().cast(), qbuf.len() as c_int)?;
+    if !op_valid {
         return Ok(false);
     }
-    let n = op.n2.max(0) as usize;
+    let n = op_count.max(0) as usize;
     for q in &qbuf[..n] {
         let raw_leaf = heap_att_leaf(rel, st, q.attno)?;
         let leaf = phys_leaf(st, phys, raw_leaf);
@@ -387,11 +367,7 @@ fn cube_matches_row(
             is_numeric_non_jleaf: a.typid == PG_NUMERICOID && a.jleaf == 0,
         });
     }
-    let mut ef = CStorePgOp {
-        n0: 6,
-        ..Default::default()
-    };
-    store_op(20, &mut ef)?;
+    let ef_exact = unsafe { super::op_dispatch::sift_agg_exact_float };
     let ok = cube_matches_row_spec(
         cd.flags,
         &cd.dim_leaf[..usize::from(cd.ndims)],
@@ -402,7 +378,7 @@ fn cube_matches_row(
         &ks,
         &fs,
         &items,
-        ef.b0,
+        ef_exact,
     );
     if !ok {
         return Ok(false);
@@ -437,36 +413,17 @@ fn cube_granule_coverage(
         return Ok(0.0);
     }
     let mut dir = vec![0u32; pp.ngranules as usize + 1];
-    let mut op = CStorePgOp {
-        n0: 4,
-        p0: rel,
-        p1: part.cast_mut().cast(),
-        p2: dir.as_mut_ptr().cast(),
-        u0: u64::from(cd.gran_dir_off),
-        u1: ((u64::from(pp.ngranules) + 1) * size_of::<u32>() as u64),
-        ..Default::default()
-    };
-    store_op(21, &mut op)?;
-    if !op.b0 {
+    let op_exists = super::op_dispatch_meta::read_preagg(
+        rel,
+        part.cast_mut().cast(),
+        dir.as_mut_ptr().cast(),
+        u64::from(cd.gran_dir_off),
+        (u64::from(pp.ngranules) + 1) * size_of::<u32>() as u64,
+    )?;
+    if !op_exists {
         return Ok(0.0);
     }
     Ok(cube_granule_coverage_ratio(&dir, pp.ngranules))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn plan_preagg_op(
-    n0: c_int,
-    plan: *const CPlanSnapshot,
-    st: &CSiftF2Store,
-    d: *const CSiftPartDesc,
-) -> CStorePgOp {
-    CStorePgOp {
-        n0,
-        p0: plan.cast_mut().cast(),
-        p1: (st as *const CSiftF2Store).cast_mut().cast(),
-        p2: d.cast_mut().cast(),
-        ..Default::default()
-    }
 }
 
 fn part_preagg_cov(
@@ -483,23 +440,24 @@ fn part_preagg_cov(
     quals: *mut c_void,
     cx: *mut c_void,
 ) -> Result<f64, SiftError> {
-    let mut get = plan_preagg_op(0, plan, st, d);
-    store_op(21, &mut get)?;
+    let (get_found, get_count, get_descs, get_physical, get_coverage, get_loaded) =
+        super::op_dispatch_meta::cached_preagg(
+            plan.cast_mut().cast(),
+            (st as *const CSiftF2Store).cast_mut().cast(),
+            d.cast_mut().cast(),
+        )?;
     let mut cov = 0.0f64;
-    if !get.b0 {
+    if !get_found {
         let part = pg_part_open_desc(rel, d, part_id as u32)?;
         let pp = preagg_part_open(rel, part)?;
         let phys = if !part.is_null() && is_table {
-            let mut cm = CStorePgOp {
-                n0: 8,
-                p0: (st as *const CSiftF2Store).cast_mut().cast(),
-                p1: rel,
-                p2: part.cast(),
-                p4: cx,
-                ..Default::default()
-            };
-            store_op(14, &mut cm)?;
-            store_part_phys_impl(st, cm.p3.cast(), cx)?
+            let cm_map = super::op_dispatch::build_map(
+                (st as *const CSiftF2Store).cast_mut().cast(),
+                rel,
+                part.cast(),
+                cx,
+            )?;
+            store_part_phys_impl(st, cm_map.cast(), cx)?
         } else {
             ptr::null()
         };
@@ -530,20 +488,24 @@ fn part_preagg_cov(
             } else {
                 unsafe { (*pp).cube.as_ptr().cast_mut().cast() }
             };
-            let mut put = plan_preagg_op(1, plan, st, d);
-            put.p3 = cubes_p;
-            put.p4 = phys.cast_mut().cast();
-            put.p5 = cov_buf.as_ptr().cast_mut().cast();
-            put.n1 = ncubes as c_int;
-            put.u0 = cov_loaded;
-            store_op(21, &mut put)?;
+            super::op_dispatch_meta::cache_preagg(
+                plan.cast_mut().cast(),
+                (st as *const CSiftF2Store).cast_mut().cast(),
+                d.cast_mut().cast(),
+                ncubes as c_int,
+                cubes_p,
+                phys.cast_mut().cast(),
+                cov_buf.as_ptr().cast_mut().cast(),
+                cov_loaded,
+            )?;
         }
     } else {
-        let ncubes = get.n1.max(0) as usize;
-        let cubes = unsafe { crate::guard::opt_slice(get.p3.cast::<SiftPreaggCubeDesc>(), ncubes) };
-        let phys = get.p4.cast::<i16>();
-        let cov_loaded = get.u0;
-        let cov_cached = unsafe { crate::guard::opt_slice(get.p5.cast::<f64>(), ncubes) };
+        let ncubes = get_count.max(0) as usize;
+        let cubes =
+            unsafe { crate::guard::opt_slice(get_descs.cast::<SiftPreaggCubeDesc>(), ncubes) };
+        let phys = get_physical.cast::<i16>();
+        let cov_loaded = get_loaded;
+        let cov_cached = unsafe { crate::guard::opt_slice(get_coverage.cast::<f64>(), ncubes) };
         let mut part: *const CSiftPart = ptr::null();
         let mut pp: *const CSiftPreaggPart = ptr::null();
         for (k, cd) in cubes.iter().enumerate() {
@@ -561,10 +523,13 @@ fn part_preagg_cov(
                     } else {
                         cube_granule_coverage(rel, part, unsafe { &*pp }, cd)?
                     };
-                    let mut sc = plan_preagg_op(2, plan, st, d);
-                    sc.n1 = k as c_int;
-                    sc.d0 = cv;
-                    store_op(21, &mut sc)?;
+                    super::op_dispatch_meta::set_coverage(
+                        plan.cast_mut().cast(),
+                        (st as *const CSiftF2Store).cast_mut().cast(),
+                        d.cast_mut().cast(),
+                        k as c_int,
+                        cv,
+                    )?;
                     cv
                 };
                 if c > cov {
@@ -583,37 +548,19 @@ fn preagg_part_open(
     if part.is_null() {
         return Ok(ptr::null());
     }
-    let mut po = CStorePgOp {
-        n0: 3,
-        p0: rel,
-        p1: part.cast_mut().cast(),
-        ..Default::default()
-    };
-    store_op(21, &mut po)?;
-    Ok(po.p2.cast())
+    let po_preagg = super::op_dispatch_meta::open_preagg(rel, part.cast_mut().cast())?;
+    Ok(po_preagg.cast())
 }
 
 fn synopsis_has_preagg(rel: *mut c_void, plan: *const CPlanSnapshot) -> Result<bool, SiftError> {
-    let mut op = CStorePgOp {
-        n0: 5,
-        p0: rel,
-        p1: plan.cast_mut().cast(),
-        ..Default::default()
-    };
-    store_op(21, &mut op)?;
-    Ok(op.b0 || !op.b1)
+    let (op_found, op_has_info) = super::op_dispatch_meta::has_preagg(rel, plan.cast_mut().cast())?;
+    Ok(op_found || !op_has_info)
 }
 
 fn extract_spec(spec: *const c_void) -> Result<CSpecPreaggInfo, SiftError> {
     let mut info = MaybeUninit::<CSpecPreaggInfo>::zeroed();
-    let mut op = CStorePgOp {
-        n0: 0,
-        p0: spec.cast_mut(),
-        p1: info.as_mut_ptr().cast(),
-        ..Default::default()
-    };
-    store_op(20, &mut op)?;
-    // SAFETY: op 20/0 fully initialized `info`.
+    super::op_spec::extract_spec_info(spec.cast_mut(), info.as_mut_ptr().cast());
+    // SAFETY: extract_spec_info fully initialized `info`.
     Ok(unsafe { info.assume_init() })
 }
 
@@ -622,13 +569,7 @@ fn preagg_uses_scope_summary(spec: *const c_void, sp: &CSpecPreaggInfo) -> Resul
     {
         return Ok(false);
     }
-    let mut op = CStorePgOp {
-        n0: 9,
-        p0: spec.cast_mut(),
-        ..Default::default()
-    };
-    store_op(21, &mut op)?;
-    Ok(op.b0)
+    super::op_dispatch_meta::scope_eligible(spec.cast_mut())
 }
 
 fn preagg_answered_impl(
@@ -651,30 +592,19 @@ fn preagg_answered_impl(
         return Ok(0.0);
     }
     let mut cx = StoreMcxtGuard::new_allocset(ptr::null_mut(), c"sift f2 preagg answered")?;
-    cx.switch_to()?;
-    let mut el = CStorePgOp {
-        n0: 2,
-        p0: spec.cast_mut(),
-        ..Default::default()
-    };
-    store_op(20, &mut el)?;
-    if !el.b0 {
+    cx.switch_to();
+    let (el_cubeable, el_dims, el_filters) = super::op_spec::cubeable(spec.cast_mut())?;
+    if !el_cubeable {
         return Ok(0.0);
     }
-    let (elem_dims, fonly) = (el.u0, el.u1);
-    let rel = pg_open_rel(relid, 0)?;
+    let (elem_dims, fonly) = (el_dims, el_filters);
+    let rel = pg_open_rel(relid)?;
     let res = (|| -> Result<f64, SiftError> {
         if !synopsis_has_preagg(rel, ptr::null())? {
             return Ok(0.0);
         }
-        let mut po = CStorePgOp {
-            n0: 2,
-            p0: rel,
-            b0: false,
-            ..Default::default()
-        };
-        store_op(13, &mut po)?;
-        let plan = po.p1.cast::<CPlanSnapshot>();
+        let po_plan = super::op_dispatch::cached_plan(rel, false)?;
+        let plan = po_plan.cast::<CPlanSnapshot>();
         // SAFETY: `plan` is valid.
         let pl = unsafe { &*plan };
         if pl.total_rows <= pl.total_dead {
@@ -686,30 +616,16 @@ fn preagg_answered_impl(
         let vis = if is_table {
             1.0
         } else {
-            let mut vo = CStorePgOp {
-                n0: 6,
-                p0: rel,
-                ..Default::default()
-            };
-            store_op(21, &mut vo)?;
-            vo.d0
+            let vo_share = super::op_dispatch_meta::visible(rel)?;
+            vo_share
         };
         if vis <= 0.0 {
             return Ok(0.0);
         }
-        let mut co_op = CStorePgOp {
-            n0: 5,
-            p0: spec.cast_mut(),
-            ..Default::default()
-        };
-        store_op(20, &mut co_op)?;
-        let count_only = sp.count_only_base && quals.is_null() && co_op.b0;
-        let mut gr_op = CStorePgOp {
-            n0: 7,
-            ..Default::default()
-        };
-        store_op(20, &mut gr_op)?;
-        let gran_rows = gr_op.u0;
+        let co_op_only = super::op_dispatch_meta::count_only(spec.cast_mut())?;
+        let count_only = sp.count_only_base && quals.is_null() && co_op_only;
+        let gr_op_rows = unsafe { super::op_dispatch::sift_pg_map_granule_rows() };
+        let gran_rows = u64::from(gr_op_rows);
         let mut cands: Vec<(*const CSiftPartDesc, u64)> = Vec::new();
         let mut rows_vec: Vec<PreaggPartRows> = Vec::new();
         let np = pl.npartitions.max(0) as usize;
@@ -750,7 +666,7 @@ fn preagg_answered_impl(
         })?;
         Ok(share * vis)
     })();
-    pg_close_rel(rel, 1);
+    pg_close_rel(rel, true);
     res
 }
 
@@ -807,22 +723,16 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const c_void) -> f64
     run_store(ptr::null_mut(), 0.0, || {
         let sp = extract_spec(spec)?;
         if preagg_uses_scope_summary(spec, &sp)? {
-            let base = pg_open_rel(sp.relid, 0)?;
-            let res = match pg_open_rel(sp.route_summary_oid, 0) {
+            let base = pg_open_rel(sp.relid)?;
+            let res = match pg_open_rel(sp.route_summary_oid) {
                 Ok(sum) => {
-                    let mut sh = CStorePgOp {
-                        n0: 7,
-                        p0: base,
-                        p1: sum,
-                        ..Default::default()
-                    };
-                    let out = store_op(21, &mut sh).map(|()| sh.d0);
-                    pg_close_rel(sum, 1);
+                    let out = super::op_dispatch_meta::stored_share(base, sum);
+                    pg_close_rel(sum, true);
                     out
                 }
                 Err(e) => Err(e),
             };
-            pg_close_rel(base, 1);
+            pg_close_rel(base, true);
             return res;
         }
         let derived = if sp.derived_list_preagg != 0 {
@@ -833,46 +743,28 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const c_void) -> f64
         if derived == 0 {
             return preagg_answered_impl(sp.relid, sp.is_table, spec, ptr::null_mut());
         }
-        let base = pg_open_rel(sp.relid, 0)?;
+        let base = pg_open_rel(sp.relid)?;
         let res = (|| -> Result<f64, SiftError> {
             let heap = if sp.is_table {
                 base
             } else {
-                let mut hi = CStorePgOp {
-                    n0: 15,
-                    p0: base,
-                    ..Default::default()
-                };
-                store_op(21, &mut hi)?;
-                pg_open_rel(hi.u0 as u32, 0)?
+                let hi_oid = unsafe { super::types::sift_store_heap_oid(base) };
+                pg_open_rel(hi_oid as u32)?
             };
-            let mut io = CStorePgOp {
-                n0: 0,
-                u0: u64::from(derived),
-                ..Default::default()
-            };
-            let ir = store_op(0, &mut io);
-            let share_res = match ir {
-                Ok(()) => {
-                    let mut sh = CStorePgOp {
-                        n0: 8,
-                        p0: heap,
-                        p1: io.p0,
-                        p2: base,
-                        ..Default::default()
-                    };
-                    let out = store_op(21, &mut sh).map(|()| sh.d0);
-                    pg_close_rel(io.p0, 1);
+            let share_res = match pg_open_rel(derived) {
+                Ok(index) => {
+                    let out = super::op_dispatch_meta::derived_share(heap, index, base);
+                    pg_close_rel(index, true);
                     out
                 }
                 Err(e) => Err(e),
             };
             if heap != base {
-                pg_close_rel(heap, 1);
+                pg_close_rel(heap, true);
             }
             share_res
         })();
-        pg_close_rel(base, 1);
+        pg_close_rel(base, true);
         res
     })
 }
@@ -904,34 +796,24 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
         if summary_oid == 0 || stored <= 0.0 {
             return Ok(0.0);
         }
-        let rel = pg_open_rel(summary_oid, 0)?;
+        let rel = pg_open_rel(summary_oid)?;
         let res = (|| -> Result<(f64, bool, f64), SiftError> {
-            let mut nb = CStorePgOp {
-                n0: 11,
-                p0: rel,
-                ..Default::default()
-            };
-            store_op(21, &mut nb)?;
-            let rel_pages = nb.u0 as f64;
+            let nb_blocks = super::op_dispatch_meta::blocks(rel)?;
+            let rel_pages = nb_blocks as f64;
             let need_rp = !(sp.prune_share_ppm > 0 && sp.prune_share_ppm < 1_000_000)
                 && !sp.is_table
                 && sp.nparts == 0
                 && sp.relid != 0
                 && sp.has_vqual;
             let rp = if need_rp {
-                let mut rpo = CStorePgOp {
-                    n0: 10,
-                    p0: spec.cast_mut(),
-                    ..Default::default()
-                };
-                store_op(21, &mut rpo)?;
-                rpo.d0
+                let rpo_prune = super::op_spec::range_prune(spec.cast_mut())?;
+                rpo_prune
             } else {
                 1.0
             };
             Ok((rel_pages, need_rp, rp))
         })();
-        pg_close_rel(rel, 1);
+        pg_close_rel(rel, true);
         let (rel_pages, need_rp, rp) = res?;
         let (pages, decode_work) = scale_preagg_stored_read_pages(
             rel_pages,
@@ -946,13 +828,8 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
             // SAFETY: caller provides writable `summary_oid_out`.
             unsafe { summary_oid_out.write(summary_oid) };
         }
-        let mut wk = CStorePgOp {
-            n0: 12,
-            d0: pages,
-            d1: decode_work,
-            ..Default::default()
-        };
-        store_op(21, &mut wk)?;
-        Ok(wk.d0)
+        let wk_cost = (pages * super::op_dispatch::SIFT_PREAGG_PAGE_READ_WORK + decode_work)
+            * super::op_dispatch::SIFT_PREAGG_STORED_WORK_COST;
+        Ok(wk_cost)
     })
 }

@@ -27,7 +27,7 @@ use crate::f2::storage::compact::exec_core::part_io::{
     sift_compact_adopt_part_dicts, sift_compact_drop_dead_outputs, sift_compact_release_part,
 };
 use crate::f2::storage::compact::exec_core::pg_try::{
-    SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void, sift_f2c_gate,
+    SIFT_MAX_PART_LEVEL, compact_filter_row_tramp, pg_try, pg_try_void,
 };
 use crate::f2::storage::compact::exec_core::sift_compact_drop_cols_wide;
 use crate::f2::storage::compact::sink::*;
@@ -533,8 +533,7 @@ impl GranuleHost for PgCompact<'_> {
             let allocd = sift_f2c_mem_cx_allocated(self.job.granule_cx, false);
             let freed = allocd.saturating_sub(SIFT_MEM_INIT_BLOCK);
             if last {
-                let rel = self.job.rel;
-                pg_try_void(move || sift_f2c_gate(2, rel, false))?;
+                pg_try_void(move || super::f2cv_op::sift_f2c_gate_rows())?;
             }
             sift_f2d_mcxt_reset(self.job.granule_cx);
             sift_mem_release_os(freed);

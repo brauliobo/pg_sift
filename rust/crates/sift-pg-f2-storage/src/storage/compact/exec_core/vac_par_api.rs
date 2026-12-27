@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
             let mode =
                 sift_maint_step_lock(SIFT_MK_COMPACT_PART as u32, (*window).entries[0].part_id);
             let mut prev_lock: *mut c_void = ptr::null_mut();
-            sift_f2v_par_drain_begin(rel, mode, queue, &mut prev_lock);
+            sift_f2v_par_drain_begin(rel, mode, queue.cast(), &mut prev_lock);
             let saved = sift_maint_set_slice_kb((*queue).slice_kb);
             struct DrainGuard {
                 rel: *mut c_void,
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_maint_window(
             sift_f2v_par_leader_ptrs(leader, &mut sh_raw, &mut parts_raw);
             let queue = sh_raw.cast::<CMaintQueue>();
             let slice_kb = ((budget.saturating_sub(reserved)) / (n as usize) / 1024) as c_int;
-            sift_f2v_par_queue_init(queue, is_index, relid, slice_kb);
+            sift_f2v_par_queue_init(queue.cast(), is_index, relid, slice_kb);
             ptr::copy_nonoverlapping(
                 window.cast::<u8>(),
                 parts_raw.cast::<u8>(),

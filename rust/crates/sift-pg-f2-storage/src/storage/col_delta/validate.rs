@@ -21,9 +21,10 @@ use crate::f2::storage::col_delta::{
     cd_anchor_of, cd_corrupt, check_interrupts, run_pg_out, sift_cd_pg_chunk_space,
     sift_cd_pg_l0_scan_try, sift_cd_pg_mcxt_op, sift_cd_pg_misc_hook, sift_cd_pg_move_deleted_try,
     sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_slab_page_check, sift_cd_pg_slab_visit_try,
-    sift_cd_pg_store_spec_try, sift_cd_pg_tmp_io_try, sift_cd_pg_validate_consts,
-    sift_cd_pg_validate_locate_try, sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try,
-    sift_cd_pg_xid_cache_init, sift_host_pg_mcxt_create_small, sift_r3_host_alloc_exact_cx,
+    sift_cd_pg_store_spec_try, sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read,
+    sift_cd_pg_tmp_write, sift_cd_pg_validate_consts, sift_cd_pg_validate_locate_try,
+    sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
+    sift_host_pg_mcxt_create_small, sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
@@ -85,16 +86,7 @@ impl RemapPages {
         if self.file >= 0 {
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: closes PG temporary file handle.
-            let _ = unsafe {
-                sift_cd_pg_tmp_io_try(
-                    3,
-                    &mut self.file,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null_mut(),
-                    &mut eb,
-                )
-            };
+            let _ = unsafe { sift_cd_pg_tmp_close(&mut self.file, &mut eb) };
             self.file = -1;
         }
         if !self.page.is_null() {
@@ -115,32 +107,14 @@ impl RemapPages {
         let mut eb = SiftErrBuf::zeroed();
         if self.file < 0 {
             // SAFETY: opens PG temporary file under `SIFT_HOST_TRY`.
-            let st = unsafe {
-                sift_cd_pg_tmp_io_try(
-                    0,
-                    &mut self.file,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null_mut(),
-                    &mut eb,
-                )
-            };
+            let st = unsafe { sift_cd_pg_tmp_open(&mut self.file, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
             }
         }
         self.writes += 1;
         // SAFETY: writes `BLCKSZ` bytes at `self.offset` under `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_cd_pg_tmp_io_try(
-                2,
-                &mut self.file,
-                self.page.cast(),
-                self.offset,
-                ptr::null_mut(),
-                &mut eb,
-            )
-        };
+        let st = unsafe { sift_cd_pg_tmp_write(self.file, self.page.cast(), self.offset, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));
         }
@@ -171,14 +145,7 @@ impl RemapPages {
                 let mut eb = SiftErrBuf::zeroed();
                 // SAFETY: reads `BLCKSZ` bytes from temp file under `SIFT_HOST_TRY`.
                 let st = unsafe {
-                    sift_cd_pg_tmp_io_try(
-                        1,
-                        &mut self.file,
-                        self.page.cast(),
-                        offset,
-                        &mut nread,
-                        &mut eb,
-                    )
+                    sift_cd_pg_tmp_read(self.file, self.page.cast(), offset, &mut nread, &mut eb)
                 };
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &eb));

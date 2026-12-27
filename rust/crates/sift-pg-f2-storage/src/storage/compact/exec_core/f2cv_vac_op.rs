@@ -1,6 +1,3 @@
-//! Second half of flat `sift_f2cv_pg_op` wrappers (Xform, Vacuum, Drop, and
-//! testing hooks), split out of `f2cv_op.rs` to stay under the 1,000-line ceiling.
-
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 #[cfg(feature = "testing")]
@@ -16,7 +13,7 @@ use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftManifestRead, CSiftPar
 #[cfg(feature = "testing")]
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartSpec};
 
-use super::f2cv_op::{CF2CvOp, cv_op, sift_f2c_rel_is_table, sift_f2cv_pg_op};
+use super::f2cv_op::sift_f2c_rel_is_table;
 use super::vac_maint_api::CSiftMaintClaim;
 
 unsafe extern "C" {
@@ -29,6 +26,41 @@ unsafe extern "C" {
     static sift_test_compact_delete_xid: bool;
     static sift_dead_rewrite_pct: c_int;
 
+    pub(crate) fn sift_f2c_hyb_copy_preagg_plan(
+        pa: *mut u8,
+        pp0: *const c_void,
+        decl: *const c_void,
+        nc: c_int,
+        extrema: bool,
+    );
+    pub(crate) fn sift_f2v_vm_bounds(heap: *mut c_void, nb: *mut u32, nvm: *mut u32) -> bool;
+    pub(crate) fn sift_f2v_vm_read_page(heap: *mut c_void, blk: u32, words: *mut u64);
+    pub(crate) fn sift_f2v_stat_add(stat: c_int, delta: i64);
+    pub(crate) fn sift_f2v_drop_dsm_wide_fail();
+    pub(crate) fn sift_f2v_req_check(rel: *mut c_void, kind: c_int) -> c_int;
+    pub(crate) fn sift_f2v_index_delta_fold(mode: c_int) -> c_int;
+    pub(crate) fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32);
+    pub(crate) fn sift_f2v_maint_ring_swap(open: bool, saved: *mut *mut c_void);
+    pub(crate) fn sift_vac_drop_clock_horizon(
+        rel: *mut c_void,
+        store: *const CSiftF2Store,
+        slot: c_int,
+        cutoff: i64,
+        clock_out: *mut i64,
+        horizon_out: *mut u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    #[cfg(feature = "testing")]
+    pub(crate) fn sift_f2c_test_delete_aborted_subxact(
+        rel: *mut c_void,
+        part_id: u64,
+        key_lo: *const u8,
+        d: *const CSiftPartDesc,
+        spec: *const CSiftPartSpec,
+        n: c_int,
+    );
+    #[cfg(feature = "testing")]
+    fn sift_f2v_wal_usage(wal: *mut u64, fpi: *mut i64);
     fn VacuumUpdateCosts();
 }
 #[cfg(feature = "testing")]
@@ -152,25 +184,6 @@ pub(crate) unsafe fn sift_f2c_hyb_put_cc_ints(
     out.data
 }
 
-pub(crate) unsafe fn sift_f2c_hyb_copy_preagg_plan(
-    pa: *mut u8,
-    pp0: *const c_void,
-    decl: *const c_void,
-    nc: c_int,
-    extrema: bool,
-) {
-    let mut a = CF2CvOp {
-        p0: pa.cast(),
-        p1: pp0.cast_mut(),
-        p2: decl.cast_mut(),
-        n0: 6,
-        n1: nc,
-        b0: extrema,
-        ..Default::default()
-    };
-    unsafe { cv_op(10, &mut a) };
-}
-
 pub(crate) unsafe fn sift_xform_pg_has_scope_dep(rel: *mut c_void) -> bool {
     unsafe {
         let sc = crate::host::sift_f2s_scope_dependents(rel);
@@ -214,29 +227,14 @@ pub unsafe fn sift_transform_has_preagg(rel: *mut c_void) -> bool {
         if !sift_f2c_rel_is_table(rel) {
             return sift_derived_has_preagg(rel);
         }
-        let mut a = CF2CvOp {
-            p0: rel,
-            n0: 4,
-            ..Default::default()
-        };
-        cv_op(11, &mut a);
-        let preagg_am = a.u0 as u32;
-        let mut idx_op = crate::f2::storage::store::types::CStorePgOp {
-            p0: rel,
-            ..Default::default()
-        };
-        let _ = crate::f2::storage::store::types::store_op_c(4, &mut idx_op);
-        let oids_p = idx_op.p1.cast::<u32>();
-        let n = idx_op.n0.max(0) as usize;
+        let preagg_am = super::f2cv_op::sift_f2c_preagg_am();
+
+        let mut count = 0;
+        let oids_p = crate::f2::storage::store::types::sift_store_indexes(rel, &mut count);
+        let n = count as usize;
         let mut found = false;
         for i in 0..n {
-            let mut q = CF2CvOp {
-                u0: u64::from(*oids_p.add(i)),
-                n0: 5,
-                ..Default::default()
-            };
-            cv_op(11, &mut q);
-            if q.u1 as u32 == preagg_am {
+            if super::f2cv_op::sift_f2c_index_am(*oids_p.add(i)) == preagg_am {
                 found = true;
                 break;
             }
@@ -254,35 +252,21 @@ pub unsafe fn sift_transform_preagg_caps(
     granule_only: *mut bool,
 ) {
     unsafe {
-        let mut a = CF2CvOp {
-            p0: rel,
-            n0: 4,
-            ..Default::default()
-        };
-        cv_op(11, &mut a);
-        let heap = a.p1;
-        let preagg_am = a.u0 as u32;
-        let baseoid = a.u1 as u32;
-        let is_index = a.b0;
-        let mut idx_op = crate::f2::storage::store::types::CStorePgOp {
-            p0: heap,
-            ..Default::default()
-        };
-        let _ = crate::f2::storage::store::types::store_op_c(4, &mut idx_op);
-        let oids_p = idx_op.p1.cast::<u32>();
-        let n = idx_op.n0.max(0) as usize;
+        let preagg_am = super::f2cv_op::sift_f2c_preagg_am();
+        let heap = super::f2cv_op::sift_f2c_preagg_heap(rel);
+
+        let baseoid = super::f2cv_op::sift_f2v_rel_id(rel);
+        let is_index = heap != rel;
+        let mut count = 0;
+        let oids_p = crate::f2::storage::store::types::sift_store_indexes(heap, &mut count);
+        let n = count as usize;
         let mut needs = false;
         let mut gonly = true;
         let mut found = false;
         for i in 0..n {
             let oid = *oids_p.add(i);
-            let mut q = CF2CvOp {
-                u0: u64::from(oid),
-                n0: 5,
-                ..Default::default()
-            };
-            cv_op(11, &mut q);
-            if q.u1 as u32 != preagg_am || (is_index && sift_derived_base_oid(heap, oid) != baseoid)
+            if super::f2cv_op::sift_f2c_index_am(oid) != preagg_am
+                || (is_index && sift_derived_base_oid(heap, oid) != baseoid)
             {
                 continue;
             }
@@ -302,33 +286,17 @@ pub unsafe fn sift_transform_preagg_caps(
             }
             if !needs {
                 sift_f2st_phase_visit(6);
-                let mut chk = CF2CvOp {
-                    p0: idx,
-                    n0: 6,
-                    ..Default::default()
-                };
-                cv_op(11, &mut chk);
-                if chk.b0 {
+                if super::f2cv_op::sift_f2c_needs_dicts(idx) {
                     needs = true;
                 }
             }
-            let mut cl = crate::f2::storage::store::types::CStorePgOp {
-                p0: idx,
-                n0: 1,
-                ..Default::default()
-            };
-            let _ = crate::f2::storage::store::types::store_op_c(1, &mut cl);
+            crate::f2::storage::store::types::sift_store_close_rel(idx, true);
         }
         if !oids_p.is_null() {
             crate::c_host::sift_host_free(oids_p.cast());
         }
         if is_index {
-            let mut cl = crate::f2::storage::store::types::CStorePgOp {
-                p0: heap,
-                n0: 3,
-                ..Default::default()
-            };
-            let _ = crate::f2::storage::store::types::store_op_c(1, &mut cl);
+            crate::f2::storage::store::types::sift_store_close_table(heap);
         }
         if !need_str_dicts.is_null() {
             *need_str_dicts = needs;
@@ -339,97 +307,17 @@ pub unsafe fn sift_transform_preagg_caps(
     }
 }
 
-pub(crate) unsafe fn sift_f2v_vm_bounds(heap: *mut c_void, nb: *mut u32, nvm: *mut u32) -> bool {
-    let mut a = CF2CvOp {
-        p0: heap,
-        n0: 0,
-        ..Default::default()
-    };
-    unsafe {
-        cv_op(12, &mut a);
-        *nb = a.u0 as u32;
-        *nvm = a.u1 as u32;
-    }
-    a.b0
-}
-
-pub(crate) unsafe fn sift_f2v_vm_read_page(heap: *mut c_void, blk: u32, words: *mut u64) {
-    let mut a = CF2CvOp {
-        p0: heap,
-        p1: words.cast(),
-        u0: u64::from(blk),
-        n0: 1,
-        ..Default::default()
-    };
-    unsafe { cv_op(12, &mut a) };
-}
-
-pub(crate) unsafe fn sift_f2v_stat_add(stat: c_int, delta: i64) {
-    let mut a = CF2CvOp {
-        n0: 2,
-        n1: stat,
-        i0: delta,
-        ..Default::default()
-    };
-    unsafe { cv_op(12, &mut a) };
-}
-
 pub(crate) unsafe fn sift_f2v_drop_finish_stats(rel: *mut c_void, store: *const CSiftF2Store) {
     unsafe {
         if (*store).opts.vacuum_truncate {
             let _ = crate::f2::manifest::fsm_entry::sift_fsm_tail_shrink(rel, false);
         }
         let m = sift_col_meta_read(rel);
-        let mut a = CF2CvOp {
-            p0: rel,
-            u0: m.total_rows.saturating_sub(m.total_dead),
-            u1: m.total_dead,
-            n0: 3,
-            ..Default::default()
-        };
-        cv_op(12, &mut a);
-    }
-}
-
-pub(crate) unsafe fn sift_f2v_drop_dsm_wide_fail() {
-    let mut a = CF2CvOp {
-        n0: 4,
-        ..Default::default()
-    };
-    unsafe { cv_op(12, &mut a) };
-}
-
-pub(crate) unsafe fn sift_f2v_req_check(rel: *mut c_void, kind: c_int) -> c_int {
-    let mut a = CF2CvOp {
-        p0: rel,
-        n0: 5,
-        n1: kind,
-        ..Default::default()
-    };
-    unsafe { cv_op(12, &mut a) };
-    a.n2
-}
-
-pub(crate) unsafe fn sift_f2v_index_delta_fold(mode: c_int) -> c_int {
-    let mut a = CF2CvOp {
-        n0: 6,
-        n1: mode,
-        ..Default::default()
-    };
-    unsafe { cv_op(12, &mut a) };
-    a.n2
-}
-
-pub(crate) unsafe fn sift_f2v_limits_cd_fold(mp: *mut u32, fb: *mut u64, lm: *mut u32) {
-    let mut a = CF2CvOp {
-        n0: 7,
-        ..Default::default()
-    };
-    unsafe {
-        cv_op(12, &mut a);
-        *mp = a.u0 as u32;
-        *fb = a.u1;
-        *lm = a.u2 as u32;
+        super::f2cv_op::sift_f2v_report_vacuum(
+            rel,
+            m.total_rows.saturating_sub(m.total_dead),
+            m.total_dead,
+        );
     }
 }
 
@@ -495,21 +383,11 @@ pub(crate) unsafe fn sift_f2v_finish_sweep_u64set(
             }
         }
     }
-    unsafe { super::f2cv_op::sift_f2c_gate(5, ptr::null_mut(), false) };
+    unsafe { super::f2cv_op::sift_f2c_gate_vacuum() };
 }
 
 pub(crate) unsafe fn sift_f2v_vac_update_costs() {
     unsafe { VacuumUpdateCosts() };
-}
-
-pub(crate) unsafe fn sift_f2v_maint_ring_swap(open: bool, saved: *mut *mut c_void) {
-    let mut a = CF2CvOp {
-        p0: saved.cast(),
-        n0: 10,
-        b0: open,
-        ..Default::default()
-    };
-    unsafe { cv_op(12, &mut a) };
 }
 
 pub(crate) unsafe fn sift_f2v_policy_raw(
@@ -530,14 +408,7 @@ pub(crate) unsafe fn sift_f2v_policy_raw(
             };
             return;
         }
-        let mut a = CF2CvOp {
-            p0: rel,
-            n0: 11,
-            ..Default::default()
-        };
-        cv_op(12, &mut a);
-        *l0 = a.n1;
-        *sc = a.d0;
+        super::f2cv_op::sift_f2v_policy_index(rel, l0, sc);
         *pct = sift_dead_rewrite_pct;
     }
 }
@@ -600,32 +471,6 @@ pub(crate) unsafe fn sift_vac_rel_close_nolock(rel: *mut c_void) {
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
 
-pub(crate) unsafe fn sift_vac_drop_clock_horizon(
-    rel: *mut c_void,
-    store: *const CSiftF2Store,
-    slot: c_int,
-    cutoff: i64,
-    clock_out: *mut i64,
-    horizon_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = CF2CvOp {
-        p0: rel,
-        p1: store.cast_mut().cast(),
-        n1: slot,
-        i0: cutoff,
-        ..Default::default()
-    };
-    let st = unsafe { sift_f2cv_pg_op(13, &mut a, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *clock_out = a.i1;
-            *horizon_out = a.u0;
-        }
-    }
-    st
-}
-
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_f2c_test_compact_delete_pending() -> bool {
     unsafe { sift_test_compact_delete > 0 }
@@ -643,28 +488,6 @@ pub(crate) unsafe fn sift_f2c_test_compact_delete_take(xid_out: *mut u32) -> c_i
         };
         n
     }
-}
-
-#[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2c_test_delete_aborted_subxact(
-    rel: *mut c_void,
-    part_id: u64,
-    key_lo: *const u8,
-    d: *const CSiftPartDesc,
-    spec: *const CSiftPartSpec,
-    n: c_int,
-) {
-    let mut a = CF2CvOp {
-        p0: rel,
-        p1: key_lo.cast_mut().cast(),
-        p2: d.cast_mut().cast(),
-        p3: spec.cast_mut().cast(),
-        u0: part_id,
-        n0: 2,
-        n1: n,
-        ..Default::default()
-    };
-    unsafe { cv_op(14, &mut a) };
 }
 
 #[cfg(feature = "testing")]
@@ -693,15 +516,9 @@ pub(crate) unsafe fn sift_f2v_settle_log_before(
     wal_out: *mut u64,
     fpi_out: *mut i64,
 ) {
-    let mut a = CF2CvOp {
-        n0: 3,
-        ..Default::default()
-    };
     unsafe {
         *l0_out = l0_bytes_rs(rel, e);
-        cv_op(14, &mut a);
-        *wal_out = a.u1;
-        *fpi_out = a.i0;
+        sift_f2v_wal_usage(wal_out, fpi_out);
     }
 }
 
@@ -724,15 +541,12 @@ pub(crate) unsafe fn sift_f2v_settle_log_after(
             (*e).key_lo.as_ptr(),
             (&raw mut after).cast(),
         ) {
-            let mut a = CF2CvOp {
-                n0: 3,
-                ..Default::default()
-            };
-            cv_op(14, &mut a);
+            let (mut bytes, mut images) = (0, 0);
+            sift_f2v_wal_usage(&mut bytes, &mut images);
             let merged = l0_before.wrapping_sub(l0_bytes_rs(rel, &after));
             let written = out_after.wrapping_sub(out_before);
-            let wal = a.u1.wrapping_sub(wal_before);
-            let fpi = a.i0.wrapping_sub(fpi_before);
+            let wal = bytes.wrapping_sub(wal_before);
+            let fpi = images.wrapping_sub(fpi_before);
             let _ = crate::f2::storage::tier::policy::pg_ereport(
                 crate::f2::storage::tier::policy::PG_DEBUG1,
                 0,

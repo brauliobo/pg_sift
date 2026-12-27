@@ -1,5 +1,3 @@
-//! JSONB path coverage cache keys and DSM seqlock cache (split from `jsonb.rs`).
-
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -15,8 +13,8 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::col_delta::cd_anchor_of;
 
 use super::types::{
-    CPlanSnapshot, CStorePgOp, JPATH_CACHE_SLOTS, JPATH_MAX_LEAF, JpathKey, JpathShm,
-    PG_INVALID_BLOCK, partentry_disk_tail_blk, store_op,
+    CPlanSnapshot, JPATH_CACHE_SLOTS, JPATH_MAX_LEAF, JpathKey, JpathShm, PG_INVALID_BLOCK,
+    partentry_disk_tail_blk,
 };
 
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
@@ -27,13 +25,8 @@ pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
 }
 
 fn jpath_shm_get(rel: *mut c_void) -> Result<*mut JpathShm, SiftError> {
-    let mut op = CStorePgOp {
-        p0: rel,
-        u0: size_of::<JpathShm>() as u64,
-        ..Default::default()
-    };
-    store_op(10, &mut op)?;
-    Ok(op.p1.cast())
+    let op_shm = super::op_spec::jpath_shm(rel, size_of::<JpathShm>())?;
+    Ok(op_shm.cast())
 }
 
 pub(crate) fn jpath_shm_lookup(
@@ -125,12 +118,8 @@ pub(crate) fn plan_unhydrated_tail_hash(
     rel: *mut c_void,
     plan: &CPlanSnapshot,
 ) -> Result<Option<(u64, bool)>, SiftError> {
-    let mut info = CStorePgOp {
-        p0: rel,
-        ..Default::default()
-    };
-    store_op(2, &mut info)?;
-    let in_recovery = info.b0;
+    let info_recovery = unsafe { super::types::sift_store_recovery() };
+    let in_recovery = info_recovery;
     // SAFETY: `plan.partitions` holds `plan.npartitions` entries.
     let parts = unsafe {
         crate::guard::opt_slice(
@@ -145,15 +134,9 @@ pub(crate) fn plan_unhydrated_tail_hash(
         if tail_blk != PG_INVALID_BLOCK && in_recovery {
             return Ok(None);
         }
-        let mut ap = CStorePgOp {
-            n0: 5,
-            p0: rel,
-            u1: e.part_id,
-            ..Default::default()
-        };
-        store_op(13, &mut ap)?;
-        let appends = ap.u0;
-        let cd = ap.u2;
+        let (ap_appends, ap_delta) = super::op_dispatch::part_appends(rel, e.part_id)?;
+        let appends = ap_appends;
+        let cd = ap_delta;
         if tail_blk != PG_INVALID_BLOCK || cd != 0 {
             let w = [e.part_id, u64::from(tail_blk), appends, cd];
             has_l0 = true;
@@ -164,24 +147,31 @@ pub(crate) fn plan_unhydrated_tail_hash(
 }
 
 pub(crate) fn extract_bms(bms: *const c_void) -> Result<(Vec<i32>, bool), SiftError> {
-    let mut c = CStorePgOp {
-        p0: bms.cast_mut(),
-        n0: JPATH_MAX_LEAF as c_int,
-        ..Default::default()
+    let (c_count, c_overflow) = unsafe {
+        let mut overflow = false;
+        let count = super::types::sift_store_bitmap(
+            bms.cast_mut(),
+            core::ptr::null_mut(),
+            JPATH_MAX_LEAF as c_int,
+            &mut overflow,
+        );
+        (count, overflow)
     };
-    store_op(11, &mut c)?;
-    let cnt = c.n1.max(0) as usize;
+    let cnt = c_count.max(0) as usize;
     let mut out = vec![0i32; cnt];
     if cnt > 0 {
-        let mut ex = CStorePgOp {
-            p0: bms.cast_mut(),
-            p1: out.as_mut_ptr().cast(),
-            n0: JPATH_MAX_LEAF as c_int,
-            ..Default::default()
+        unsafe {
+            let mut overflow = false;
+            let count = super::types::sift_store_bitmap(
+                bms.cast_mut(),
+                out.as_mut_ptr().cast(),
+                JPATH_MAX_LEAF as c_int,
+                &mut overflow,
+            );
+            (count, overflow)
         };
-        store_op(11, &mut ex)?;
     }
-    Ok((out, c.b0))
+    Ok((out, c_overflow))
 }
 
 pub(crate) fn jpath_make_key(
@@ -244,39 +234,29 @@ pub(crate) fn jpath_make_key(
         return Ok(None);
     }
     if has_l0 {
-        let mut sn = CStorePgOp {
-            n0: 6,
-            ..Default::default()
+        let (sn_valid, sn_xmin, sn_xmax, sn_cid) = unsafe {
+            let (mut xmin, mut xmax, mut cid) = (0, 0, 0);
+            let valid = super::types::sift_store_snapshot_bounds(&mut xmin, &mut xmax, &mut cid);
+            (valid, xmin, xmax, cid)
         };
-        store_op(13, &mut sn)?;
-        if !sn.b0 {
+        if !sn_valid {
             return Ok(None);
         }
         out.has_l0 = true;
         out.l0_hash = l0_hash;
-        out.snap_xmin = sn.u0 as u32;
-        out.snap_xmax = sn.u1 as u32;
-        out.snap_curcid = sn.u2 as u32;
+        out.snap_xmin = sn_xmin as u32;
+        out.snap_xmax = sn_xmax as u32;
+        out.snap_curcid = sn_cid as u32;
     }
     let mut loc = CRelFileLocator::default();
-    let mut ri = CStorePgOp {
-        p0: rel,
-        p1: (&raw mut loc).cast(),
-        ..Default::default()
-    };
-    store_op(2, &mut ri)?;
+    unsafe { super::types::sift_store_locator(rel, (&raw mut loc).cast()) };
     let schema_hash = if !store.is_null() {
         // SAFETY: `store` and `(*store).schema` are valid.
         unsafe { (*(*store).schema).hash }
     } else {
-        let mut sc = CStorePgOp {
-            n0: 4,
-            p0: rel,
-            ..Default::default()
-        };
-        store_op(13, &mut sc)?;
-        // SAFETY: `sc.p1` is a valid `CSiftColSchema`.
-        unsafe { (*sc.p1.cast::<CSiftColSchema>()).hash }
+        let sc_schema = super::op_dispatch::schema(rel)?;
+        // SAFETY: `sc_schema` is a valid `CSiftColSchema`.
+        unsafe { (*sc_schema.cast::<CSiftColSchema>()).hash }
     };
     out.locator = loc;
     out.manifest_version = plan.manifest_version;

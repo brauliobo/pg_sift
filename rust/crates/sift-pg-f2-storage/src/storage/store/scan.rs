@@ -1,5 +1,3 @@
-//! Format 2.0 store scan orchestration, morsel execution, and public C-ABI entrypoints.
-
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -20,7 +18,7 @@ use crate::host::{
 
 use super::pg_ops::{
     pg_errctx_pop, pg_errctx_push, pg_exc_blocks_pred, pg_invoke_sink, pg_list_ptrs,
-    pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_zones, pg_prefetch_op,
+    pg_pin_ensure_read_page, pg_pin_exc, pg_pin_open_and_attach, pg_pin_zones,
 };
 use super::scan_filter::{
     store_filter_compile, store_filter_part_init, store_partition_dirty_impl,
@@ -36,10 +34,10 @@ use super::scan_rows::granule_batch;
 use super::scan_views::store_scan_init_phys;
 use super::types::{
     CMemCtxCallback, CMorselPart, CPlanSnapshot, CSiftF2ColMap, CSiftParPartRef, CSiftStorePart,
-    CSiftStoreScan, CSiftStoreScanOpts, CStorePgOp, SIFT_COLK_GROUP, SIFT_ERRCTX_BYTES,
-    SIFT_F2_HOST_TABLE, SIFT_KEY_PLAN_EMPTY, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
+    CSiftStoreScan, CSiftStoreScanOpts, SIFT_COLK_GROUP, SIFT_ERRCTX_BYTES, SIFT_F2_HOST_TABLE,
+    SIFT_KEY_PLAN_EMPTY, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PRED_SET_BYTES, StoreMcxtGuard, cd_att_bit, pg_alloc,
-    pg_alloc0, pg_check_interrupts, pg_free, pg_mcxt_switch, pin_gdir, run_store, store_op,
+    pg_alloc0, pg_check_interrupts, pg_free, pg_mcxt_switch, pin_gdir, run_store,
 };
 
 use super::op_dispatch::{
@@ -60,28 +58,19 @@ fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> 
         view = if !o.plan.is_null() {
             o.plan
         } else {
-            let mut vm = CStorePgOp {
-                n0: 14,
-                p0: o.rel,
-                p1: unsafe { (*s).store.cast() },
-                p2: (scan_part_match_cb as *const ()).cast_mut().cast(),
-                p3: s.cast(),
-                p4: unsafe { (*s).cx },
-                ..Default::default()
-            };
-            store_op(31, &mut vm)?;
-            vm.p5.cast()
+            let vm_view = super::op_dispatch_scan::matching_view(
+                o.rel,
+                unsafe { (*s).store.cast() },
+                (scan_part_match_cb as *const ()).cast_mut().cast(),
+                s.cast(),
+                unsafe { (*s).cx },
+            )?;
+            vm_view.cast()
         };
     }
-    let mut hy = CStorePgOp {
-        n0: 3,
-        p0: o.rel,
-        p1: view.cast_mut().cast(),
-        p2: unsafe { (*s).cx },
-        ..Default::default()
-    };
-    store_op(13, &mut hy)?;
-    view = hy.p1.cast();
+    let hy_hydrated =
+        super::op_dispatch::hydrate_plan(o.rel, view.cast_mut().cast(), unsafe { (*s).cx })?;
+    view = hy_hydrated.cast();
     // SAFETY: `s` is valid.
     unsafe {
         (*s).view = view;
@@ -108,14 +97,8 @@ fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError
     let px = pending_index(unsafe { &*s }, unsafe { (*e).part_id }, unsafe {
         (*tv).pd_head
     })?;
-    let mut apx = CStorePgOp {
-        n0: 19,
-        p0: unsafe { (*s).pxs },
-        p1: px,
-        ..Default::default()
-    };
-    store_op(31, &mut apx)?;
-    unsafe { (*s).pxs = apx.p0 };
+    let apx_updated = super::op_dispatch_scan::append(unsafe { (*s).pxs }, px)?;
+    unsafe { (*s).pxs = apx_updated };
     let parts = unsafe {
         crate::guard::opt_slice(
             plist.parts.cast::<CSiftPartDesc>(),
@@ -126,14 +109,8 @@ fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError
     for d in parts {
         if store_part_wanted_impl(unsafe { &*s }, has_cd, d, &dirty)? {
             let p = part_new(s, e, d, px)?;
-            let mut ar = CStorePgOp {
-                n0: 19,
-                p0: unsafe { (*s).run },
-                p1: p.cast(),
-                ..Default::default()
-            };
-            store_op(31, &mut ar)?;
-            unsafe { (*s).run = ar.p0 };
+            let ar_updated = super::op_dispatch_scan::append(unsafe { (*s).run }, p.cast())?;
+            unsafe { (*s).run = ar_updated };
         }
     }
     Ok(())
@@ -145,12 +122,7 @@ fn store_part_wanted_impl(
     d: &CSiftPartDesc,
     dirty: &[bool; 2],
 ) -> Result<bool, SiftError> {
-    let mut pv = CStorePgOp {
-        n0: 22,
-        n1: 0,
-        ..Default::default()
-    };
-    store_op(31, &mut pv)?;
+    unsafe { super::op_dispatch::sift_f2st_phase_visit(2) };
     // SAFETY: `s.o` is valid.
     let o = unsafe { &*s.o };
     if unsafe { sift_store_gen_skipped(o.skip_gens, o.nskip_gens, d.part_gen) }
@@ -213,13 +185,7 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
             arg: s.cast(),
             next: ptr::null_mut(),
         };
-        let mut rcb = CStorePgOp {
-            n0: 8,
-            p0: cx,
-            p1: (&raw mut (*s).cb).cast(),
-            ..Default::default()
-        };
-        store_op(7, &mut rcb)?;
+        super::op_dispatch::register_reset(cx, (&raw mut (*s).cb).cast())?;
         (*s).vis = if table {
             &raw const TABLE_VIS
         } else {
@@ -262,38 +228,25 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
         (*s).offer_zones = pg_alloc0(cx, size_of::<*const c_void>() * np)?.cast();
         (*s).offer_exceptions = pg_alloc0(cx, np)?.cast();
     }
-    cx_guard.switch_to()?;
-    let mut init = CStorePgOp {
-        n0: 15,
-        p0: s.cast(),
-        ..Default::default()
-    };
-    store_op(31, &mut init)?;
+    cx_guard.switch_to();
+    let init_valid = super::op_dispatch_scan::init_scan(s.cast())?;
     cx_guard.restore();
     // SAFETY: `s` is valid.
-    let possible = init.b0 && unsafe { (*s).plan.state != SIFT_KEY_PLAN_EMPTY };
+    let possible = init_valid && unsafe { (*s).plan.state != SIFT_KEY_PLAN_EMPTY };
     unsafe { (*s).possible = possible };
     if !possible {
         cx_guard.disarm();
         return Ok(s);
     }
     if table {
-        let mut tv = CStorePgOp {
-            n0: 7,
-            p0: oref.rel,
-            p1: oref.snap,
-            p2: unsafe { (&raw mut (*s).tvis).cast() },
-            ..Default::default()
-        };
-        store_op(30, &mut tv)?;
-        let mut cd = CStorePgOp {
-            n0: 5,
-            p0: oref.rel,
-            p1: unsafe { (&raw mut (*s).tvis).cast() },
-            p2: cx,
-            ..Default::default()
-        };
-        store_op(31, &mut cd)?;
+        super::op_dispatch_scan::begin_visibility(oref.rel, oref.snap, unsafe {
+            (&raw mut (*s).tvis).cast()
+        })?;
+        let cd_delta = super::op_dispatch_scan::begin_delta(
+            oref.rel,
+            unsafe { (&raw mut (*s).tvis).cast() },
+            cx,
+        )?;
         let mut bloom = 0u64;
         for leaf in 0..ncols {
             if unsafe { *(*s).want.add(leaf) } {
@@ -301,36 +254,21 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
             }
         }
         unsafe {
-            (*s).delta = cd.p3;
-            sift_col_delta_scan_set_attnums(cd.p3.cast(), bloom);
+            (*s).delta = cd_delta;
+            sift_col_delta_scan_set_attnums(cd_delta.cast(), bloom);
         }
         if !oref.pinwin.is_null() {
-            let mut pw = CStorePgOp {
-                n0: 16,
-                p0: oref.pinwin,
-                p1: unsafe { (*store).schema.cast() },
-                p2: oref.preds.cast_mut().cast(),
-                n1: oref.npreds,
-                ..Default::default()
-            };
-            store_op(30, &mut pw)?;
+            super::op_dispatch_scan::pin_predicates(
+                oref.pinwin,
+                unsafe { (*store).schema.cast() },
+                oref.preds.cast_mut().cast(),
+                oref.npreds,
+            )?;
         }
     } else {
-        let mut sd = CStorePgOp {
-            n0: 6,
-            p0: oref.rel,
-            p1: oref.snap,
-            ..Default::default()
-        };
-        store_op(30, &mut sd)?;
-        let mut si = CStorePgOp {
-            n0: 4,
-            p0: sd.p2,
-            n1: sd.n1,
-            ..Default::default()
-        };
-        store_op(30, &mut si)?;
-        unsafe { (*s).staged_px = si.p2.cast_const() };
+        let (sd_dead, sd_count) = super::op_dispatch_scan::stage_dead(oref.rel, oref.snap)?;
+        let si_index = super::op_dispatch_scan::staged_index(sd_dead, sd_count)?;
+        unsafe { (*s).staged_px = si_index.cast_const() };
     }
     cx_guard.disarm();
     Ok(s)
@@ -363,16 +301,13 @@ fn morsel_part(
                     pg_free(m.cdview_buf);
                     m.cdview_buf = ptr::null_mut();
                 }
-                let mut rd = CStorePgOp {
-                    n0: 28,
-                    p0: m.cdview_read,
-                    p1: m.cdview_arg,
-                    p2: unsafe { (*s).cx },
-                    u0: u64::from(refp.cd_view_off),
-                    ..Default::default()
-                };
-                store_op(31, &mut rd)?;
-                m.cdview_buf = rd.p3;
+                let rd_view = super::op_dispatch_scan::read_delta(
+                    m.cdview_read,
+                    m.cdview_arg,
+                    unsafe { (*s).cx },
+                    u64::from(refp.cd_view_off),
+                )?;
+                m.cdview_buf = rd_view;
                 (m.cdview_buf, 0)
             } else {
                 (ptr::null_mut(), 0)
@@ -380,24 +315,15 @@ fn morsel_part(
         } else {
             (ptr::null_mut(), 0)
         };
-        let mut conv = CStorePgOp {
-            n0: 17,
-            p0: (refp as *const CSiftParPartRef).cast_mut().cast(),
-            p1: tv.as_mut_ptr().cast(),
-            p2: cd_buf,
-            p3: pe.as_mut_ptr().cast(),
-            u0: u64::from(cd_off),
-            ..Default::default()
-        };
-        store_op(31, &mut conv)?;
-        let mut rel_px = CStorePgOp {
-            n0: 3,
-            p0: m.px,
-            p1: unsafe { (*s).staged_px.cast_mut() },
-            ..Default::default()
-        };
-        store_op(30, &mut rel_px)?;
-        // SAFETY: op 31/17 initialized `pe` and `tv`.
+        super::op_dispatch_scan::parallel_entry(
+            (refp as *const CSiftParPartRef).cast_mut().cast(),
+            tv.as_mut_ptr().cast(),
+            cd_buf,
+            pe.as_mut_ptr().cast(),
+            u64::from(cd_off),
+        )?;
+        super::op_dispatch_scan::release_pending(m.px, unsafe { (*s).staged_px.cast_mut() })?;
+        // SAFETY: parallel_entry initialized `pe` and `tv`.
         m.e = unsafe { pe.assume_init() };
         let tv_val = unsafe { tv.assume_init() };
         unsafe {
@@ -443,13 +369,7 @@ fn morsel_end(s: *mut CSiftStoreScan) {
     if !m.part.is_null() {
         part_close(m.part);
     }
-    let mut rp = CStorePgOp {
-        n0: 3,
-        p0: m.px,
-        p1: unsafe { (*s).staged_px.cast_mut() },
-        ..Default::default()
-    };
-    let _ = store_op(30, &mut rp);
+    let _ = super::op_dispatch_scan::release_pending(m.px, unsafe { (*s).staged_px.cast_mut() });
     // SAFETY: zero-clearing `CMorselPart`.
     unsafe { ptr::write_bytes(m as *mut CMorselPart, 0, 1) };
 }
@@ -460,33 +380,16 @@ fn drain_run_and_pxs(s: *mut CSiftStoreScan) {
     unsafe {
         dlist_foreach_parts(s, part_close);
         if !(*s).pxs.is_null() {
-            // Release each `SiftPendDelIndex` in `s.pxs` via PG List elements (C op 31/29).
-            let mut rl = CStorePgOp {
-                n0: 29,
-                p0: (*s).pxs,
-                p1: (*s).staged_px.cast_mut(),
-                ..Default::default()
-            };
-            let _ = store_op(31, &mut rl);
-            let _ = store_op(
-                31,
-                &mut CStorePgOp {
-                    n0: 20,
-                    p0: (*s).pxs,
-                    ..Default::default()
-                },
-            );
+            let _ = super::op_dispatch_scan::release_indexes((*s).pxs, (*s).staged_px.cast_mut());
+            let _ = crate::f2::storage::compact::exec_core::pg_try::pg_try(move || {
+                super::op_dispatch_scan::list_free((*s).pxs)
+            });
             (*s).pxs = ptr::null_mut();
         }
         if !(*s).run.is_null() {
-            let _ = store_op(
-                31,
-                &mut CStorePgOp {
-                    n0: 20,
-                    p0: (*s).run,
-                    ..Default::default()
-                },
-            );
+            let _ = crate::f2::storage::compact::exec_core::pg_try::pg_try(move || {
+                super::op_dispatch_scan::list_free((*s).run)
+            });
             (*s).run = ptr::null_mut();
         }
     }
@@ -603,7 +506,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_next_run(
 ) -> *mut c_void {
     run_store(ptr::null_mut(), ptr::null_mut(), || {
         // SAFETY: `s` is valid.
-        let old = pg_mcxt_switch(unsafe { (*s).cx })?;
+        let old = pg_mcxt_switch(unsafe { (*s).cx });
         let res = (|| -> Result<*mut c_void, SiftError> {
             drain_run_and_pxs(s);
             while unsafe { (*s).run.is_null() && (*s).possible } {
@@ -634,7 +537,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_next_run(
             }
             Ok(unsafe { (*s).run })
         })();
-        let _ = pg_mcxt_switch(old);
+        pg_mcxt_switch(old);
         res
     })
 }
@@ -659,12 +562,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
         }
         drain_run_and_pxs(s);
         let cx = unsafe { (*s).cx };
-        let mut del = CStorePgOp {
-            n0: 5,
-            p0: cx,
-            ..Default::default()
-        };
-        store_op(7, &mut del)
+        super::op_dispatch::delete_context(cx)
     });
 }
 
@@ -681,14 +579,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_sink(
         let (oref, is_table) =
             unsafe { (&*o, (*(*(*o).store).host).host_kind == SIFT_F2_HOST_TABLE) };
         if !is_table {
-            let mut op = CStorePgOp {
-                n0: 16,
-                p0: o.cast_mut().cast(),
-                p1: sink,
-                p2: sink_arg,
-                ..Default::default()
-            };
-            return store_op(31, &mut op);
+            return super::op_dispatch_scan::run_scan(o.cast_mut().cast(), sink, sink_arg);
         }
         let s = store_scan_open_impl(o)?;
         let mut errctx = [0u8; SIFT_ERRCTX_BYTES];
@@ -710,12 +601,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_sink(
                     for &p in &parts_buf {
                         part_open_pin(p)?;
                     }
-                    let mut sr = CStorePgOp {
-                        n0: 21,
-                        p0: run,
-                        ..Default::default()
-                    };
-                    store_op(31, &mut sr)?;
+                    super::op_dispatch_scan::sort(run)?;
                 }
                 let parts_buf = pg_list_ptrs::<CSiftStorePart>(run)?;
                 let mut b = MaybeUninit::<CScanBatchView>::zeroed();
@@ -726,13 +612,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_sink(
                 }
             }
             if !oref.pinwin.is_null() {
-                let mut pw = CStorePgOp {
-                    n0: 25,
-                    p0: oref.pinwin_done,
-                    p1: sink_arg,
-                    ..Default::default()
-                };
-                store_op(31, &mut pw)?;
+                super::op_dispatch_scan::finish_sink(oref.pinwin_done, sink_arg)?;
             }
             Ok(())
         })();
@@ -768,29 +648,18 @@ pub unsafe extern "C" fn sift_f2_store_morsel_stream(
     arg: *mut c_void,
 ) {
     run_store(ptr::null_mut(), (), || {
-        let mut pv = CStorePgOp {
-            n0: 22,
-            n1: 1,
-            ..Default::default()
-        };
-        store_op(31, &mut pv)?;
-        let old = pg_mcxt_switch(unsafe { (*s).cx })?;
+        unsafe { super::op_dispatch::sift_f2st_phase_visit(3) };
+        let old = pg_mcxt_switch(unsafe { (*s).cx });
         let res = (|| -> Result<(), SiftError> {
-            let mut lk = CStorePgOp {
-                n0: 5,
-                p0: lookup,
-                p1: arg,
-                ..Default::default()
-            };
-            store_op(30, &mut lk)?;
+            let lk_index = super::op_dispatch_scan::lookup_index(lookup, arg)?;
             let m = pg_alloc0(ptr::null_mut(), size_of::<CMorselPart>())?.cast::<CMorselPart>();
             unsafe {
-                (*s).staged_px = lk.p2.cast_const();
+                (*s).staged_px = lk_index.cast_const();
                 (*s).morsel = m;
             }
             Ok(())
         })();
-        let _ = pg_mcxt_switch(old);
+        pg_mcxt_switch(old);
         res
     });
 }
@@ -802,17 +671,11 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel_begin(s: *mut CSiftStoreScan,
     run_store(ptr::null_mut(), (), || {
         // SAFETY: `view` starts with staged delete count followed by TIDs.
         let (cnt, tids) = unsafe { (*view as c_int, view.add(1)) };
-        let mut si = CStorePgOp {
-            n0: 4,
-            p0: tids.cast_mut().cast(),
-            n1: cnt,
-            ..Default::default()
-        };
-        store_op(30, &mut si)?;
+        let si_index = super::op_dispatch_scan::staged_index(tids.cast_mut().cast(), cnt)?;
         let m = pg_alloc0(unsafe { (*s).cx }, size_of::<CMorselPart>())?.cast::<CMorselPart>();
         unsafe {
             (*m).view = view;
-            (*s).staged_px = si.p2.cast_const();
+            (*s).staged_px = si_index.cast_const();
             (*s).morsel = m;
         }
         Ok(())
@@ -831,7 +694,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel(
     arg: *mut c_void,
 ) {
     run_store(ptr::null_mut(), (), || {
-        let old = pg_mcxt_switch(unsafe { (*s).cx })?;
+        let old = pg_mcxt_switch(unsafe { (*s).cx });
         let res = (|| -> Result<(), SiftError> {
             // SAFETY: `refp` is valid.
             let rref = unsafe { &*refp };
@@ -841,12 +704,12 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel(
             }
             let g0 = rref.g_base + first;
             let g1 = g0 + n;
-            let _ = pg_prefetch_op(1, p.cast(), u64::from(g0), u64::from(g1))?;
+            super::op_dispatch_scan::prefetch_morsel(p.cast(), g0, g1)?;
             let mut b = MaybeUninit::<CScanBatchView>::zeroed();
             for g in g0..g1 {
                 pg_check_interrupts()?;
                 if !unsafe { (*p).remote_pf.is_null() } {
-                    let _ = pg_prefetch_op(2, p.cast(), u64::from(g), 0)?;
+                    super::op_dispatch_scan::prefetch_advance(p.cast(), g)?;
                 }
                 if granule_load(p, g)? && granule_batch(p, b.as_mut_ptr())? {
                     pg_invoke_sink(sink, arg, b.as_ptr())?;
@@ -855,7 +718,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel(
             }
             Ok(())
         })();
-        let _ = pg_mcxt_switch(old);
+        pg_mcxt_switch(old);
         res
     });
 }

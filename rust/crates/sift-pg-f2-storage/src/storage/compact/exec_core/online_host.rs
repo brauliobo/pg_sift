@@ -24,8 +24,8 @@ use crate::f2::storage::compact::exec_core::part_io::{
 };
 use crate::f2::storage::compact::exec_core::pg_try::{
     CSiftCompactIn, PG_EXCLUSIVE_LOCK, SIFT_F2_LINEAGE_LOCK_BLKNO, SIFT_F2_SPLIT_LOCK_BLKNO,
-    SIFT_PART_CHANGE, pg_try, pg_try_void, sift_f2c_compact_visit, sift_f2c_gate,
-    sift_f2c_holdoff_count, sift_f2c_page_lock, sift_maint_par_commit_lock,
+    SIFT_PART_CHANGE, pg_try, pg_try_void, sift_f2c_compact_visit, sift_f2c_holdoff_count,
+    sift_f2c_page_lock, sift_maint_par_commit_lock,
 };
 use crate::f2::storage::compact::exec_core::xform_lineage_api::sift_transform_inline_ok;
 use crate::f2::storage::compact::exec_core::xform_log_api::{
@@ -268,14 +268,15 @@ impl OnlineHost for PgCompact<'_> {
     }
 
     fn test_gates(&mut self) -> Result<(), SiftError> {
+        #[cfg(feature = "testing")]
         let run_ptr = self.online.expect("online state required");
         // SAFETY: fires compaction gates and testing meanwhile-delete injection.
         unsafe {
             pg_try_void(move || {
-                let run = &mut *run_ptr;
-                sift_f2c_gate(0, run.job.rel, false);
+                super::f2cv_op::sift_f2c_gate_compact();
                 #[cfg(feature = "testing")]
                 if sift_f2c_test_compact_delete_pending() {
+                    let run = &mut *run_ptr;
                     crate::f2::storage::compact::exec_core::adopt_api::sift_compact_test_delete_meanwhile(
                         run.job.rel,
                         run.job.part_id,
@@ -284,7 +285,7 @@ impl OnlineHost for PgCompact<'_> {
                         run.job.spec,
                     );
                 }
-                sift_f2c_gate(1, run.job.rel, false);
+                super::f2cv_op::sift_f2c_gate_release();
             })
         }
     }
@@ -528,7 +529,7 @@ impl OnlineHost for PgCompact<'_> {
                 let _ = sift_manifest_commit(s.rel, run.edit.as_mut_ptr().cast());
                 let xform_ptr = run.lineage.as_mut_ptr().add(8).cast();
                 sift_transform_commit(s.rel, xform_ptr);
-                sift_f2c_gate(4, s.rel, !s.fold.is_null());
+                super::f2cv_op::sift_f2c_gate_fold(!s.fold.is_null());
             })
         }
     }

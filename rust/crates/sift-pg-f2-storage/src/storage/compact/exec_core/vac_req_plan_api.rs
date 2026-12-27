@@ -106,7 +106,7 @@ thread_local! {
 }
 
 use crate::f2::storage::compact::exec_core::f2cv_op::{
-    sift_f2v_index_delta_fold, sift_f2v_is_autovac, sift_f2v_l0_max_limit, sift_f2v_my_db_rel,
+    sift_f2c_l0_max, sift_f2v_index_delta_fold, sift_f2v_is_autovac, sift_f2v_my_db_rel,
     sift_f2v_naptime_ms, sift_f2v_now_us, sift_f2v_rel_is_index, sift_f2v_req_check,
     sift_f2v_stat_add, sift_f2v_top_xid,
 };
@@ -589,7 +589,7 @@ pub unsafe fn sift_f2_vac_plan_partition(
         let mut nfiltered: c_int = 0;
         let mut settled_crowded = false;
         let mut applied = false;
-        let l0_max = sift_f2v_l0_max_limit();
+        let l0_max = sift_f2c_l0_max() as u32;
         pg_rs_call(rel, |eb| {
             sift_rs_vac_filter_settled_l0(
                 parts,

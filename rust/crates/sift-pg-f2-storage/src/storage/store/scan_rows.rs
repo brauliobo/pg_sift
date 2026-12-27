@@ -1,6 +1,3 @@
-//! Format 2.0 store scan row-level point/undecided/pending-delete filtering
-//! and public C-ABI filter entrypoints.
-
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -21,21 +18,22 @@ use crate::f2::storage::build::scan::sift_f2_scan_active_rows;
 use crate::f2::storage::build::scan::types::CScanBatchView;
 use crate::f2::storage::meta::lazy::sift_lf_count;
 
+use super::pg_ops::pg_snap_is_mvcc;
 use super::pg_ops::{pg_gbuf_ensure_chunks, pg_gbuf_tids, pg_pin_tidx, pg_pin_zones_for_phys};
 use super::scan_filter::{
     StoreGranFilter, dyn_prune_granule_impl, store_granule_prune_impl, store_partition_dirty_impl,
     store_partition_in_window_impl,
 };
-use super::scan_part::{is_table_scan, snap_is_mvcc};
+use super::scan_part::is_table_scan;
 use super::scan_views::{
     store_deferred_leaf_zone, store_deferred_load_elems, store_deferred_load_leaves,
     store_ensure_want_chunks, store_scan_load_views, store_scan_refuse_unsure,
 };
 use super::types::{
-    CSiftColDeltaGranMap, CSiftDynPred, CSiftStorePart, CSiftStoreScan, CStorePgOp, SIFT_COLOP_IIN,
+    CSiftColDeltaGranMap, CSiftDynPred, CSiftStorePart, CSiftStoreScan, SIFT_COLOP_IIN,
     SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS, SIFT_POINT_ROWS_MAX, SIFT_PRED_SET_BYTES,
     SIFT_SEL_SLACK, SIFT_TID_INDEX_ENTRY_BYTES, SIFT_TIDPROBE_NO, pg_alloc, pg_alloc0, run_store,
-    scan_mask_empty, scan_mask_intersect, store_op,
+    scan_mask_empty, scan_mask_intersect,
 };
 
 use super::op_dispatch::{
@@ -56,16 +54,13 @@ pub(crate) fn store_filter_chunks(
         t0: Instant::now(),
     };
     unsafe { (*(*p).s).lf.ctx = (&raw mut gf).cast() };
-    let mut op = CStorePgOp {
-        n0: 3,
-        p0: unsafe { (&raw mut (*(*p).s).lf).cast() },
-        p1: active.cast(),
-        u0: u64::from(g),
-        u1: u64::from(unsafe { (*gf.gb).nrows }),
-        ..Default::default()
-    };
-    store_op(32, &mut op)?;
-    Ok(op.u0 as u32)
+    let op_count = super::filter_pg::active_filters(
+        unsafe { (&raw mut (*(*p).s).lf).cast() },
+        active.cast(),
+        u64::from(g),
+        u64::from(unsafe { (*gf.gb).nrows }),
+    )?;
+    Ok(op_count as u32)
 }
 
 pub(crate) fn store_extract_sparse_rows(
@@ -90,19 +85,16 @@ struct StoreRowHost {
 
 impl PointRows for StoreRowHost {
     fn point_rows(&mut self) -> Result<Option<usize>, SiftError> {
-        let mut op = CStorePgOp {
-            n0: 14,
-            p0: unsafe { (&raw mut (*(*self.p).r).cands).cast() },
-            p1: self.point.as_mut_ptr().cast(),
-            u0: u64::from(unsafe { (*(*(*self.p).r).gb).granule_id }),
-            n1: SIFT_POINT_ROWS_MAX as c_int,
-            ..Default::default()
-        };
-        store_op(32, &mut op)?;
-        if op.n2 < 0 {
+        let op_count = super::filter_pg::candidate_rows(
+            unsafe { (&raw mut (*(*self.p).r).cands).cast() },
+            self.point.as_mut_ptr().cast(),
+            u64::from(unsafe { (*(*(*self.p).r).gb).granule_id }),
+            SIFT_POINT_ROWS_MAX as c_int,
+        )?;
+        if op_count < 0 {
             return Ok(None);
         }
-        self.npoint = op.n2 as usize;
+        self.npoint = op_count as usize;
         Ok(Some(self.npoint))
     }
 
@@ -110,16 +102,13 @@ impl PointRows for StoreRowHost {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &mut *(*self.p).r) };
         let chunk = unsafe { (*r.cands.pred.cast::<CColPred>()).col + 1 };
         let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &[chunk])?;
-        let mut vf = CStorePgOp {
-            n0: 15,
-            p0: (&raw mut r.cands).cast(),
-            p1: unsafe { (&raw const (*r.gb).view).cast_mut().cast() },
-            p2: self.point.as_mut_ptr().cast(),
-            n1: self.npoint as c_int,
-            ..Default::default()
-        };
-        store_op(32, &mut vf)?;
-        self.npoint = vf.n2.max(0) as usize;
+        let vf_verified = super::filter_pg::verify_rows(
+            (&raw mut r.cands).cast(),
+            unsafe { (&raw const (*r.gb).view).cast_mut().cast() },
+            self.point.as_mut_ptr().cast(),
+            self.npoint as c_int,
+        )?;
+        self.npoint = vf_verified.max(0) as usize;
         unsafe { r.decided.add(r.cands.pred_idx as usize).write(true) };
         if !o.grans.is_null() && !s.replaying {
             unsafe { (*o.grans).point_rows += self.npoint as u64 };
@@ -169,17 +158,14 @@ impl RowEval for StoreRowHost {
         let (s, o, r) = unsafe { (&*(*self.p).s, &*(*(*self.p).s).o, &*(*self.p).r) };
         let pr = unsafe { o.preds.add(pred) };
         let col = unsafe { (*pr).col as usize };
-        let mut op = CStorePgOp {
-            n0: 24,
-            p0: unsafe { (*(*s.store).schema).cols.add(col).cast() },
-            p1: pr.cast_mut().cast(),
-            p2: unsafe { r.views.add(col).cast() },
-            p3: self.cand.as_mut_ptr().cast(),
-            n1: self.n,
-            ..Default::default()
-        };
-        store_op(32, &mut op)?;
-        Ok(op.b0)
+        let op_refused = super::filter_pg::refuse_int(
+            unsafe { (*(*s.store).schema).cols.add(col).cast() },
+            pr.cast_mut().cast(),
+            unsafe { r.views.add(col).cast() },
+            self.cand.as_mut_ptr().cast(),
+            self.n,
+        )?;
+        Ok(op_refused)
     }
 
     fn eval(&mut self, pred: usize, word: usize, rows: u64) -> Result<RowAnswer, SiftError> {
@@ -195,20 +181,17 @@ impl RowEval for StoreRowHost {
         while bits != 0 {
             let bit = bits.trailing_zeros();
             bits &= bits - 1;
-            let mut op = CStorePgOp {
-                n0: 23,
-                p0: cdef,
-                p1: pr.cast_mut().cast(),
-                p2: pset,
-                p3: view,
-                n1: (word * 64 + bit as usize) as c_int,
-                ..Default::default()
-            };
-            store_op(32, &mut op)?;
+            let op_verdict = super::filter_pg::pred_row(
+                cdef,
+                pr.cast_mut().cast(),
+                pset,
+                view,
+                (word * 64 + bit as usize) as c_int,
+            )?;
             // `Verdict`: V_NO = 0, V_YES = 1, V_MAYBE = 2
-            if op.n2 == 0 {
+            if op_verdict == 0 {
                 no |= 1u64 << bit;
-            } else if op.n2 == 2 {
+            } else if op_verdict == 2 {
                 maybe |= 1u64 << bit;
             }
         }
@@ -326,15 +309,10 @@ pub(crate) fn store_eval_undecided(
             relaxed: o.ext_recheck && (pr.op == SIFT_COLOP_IIN as c_int || pr.exc_pass),
         });
     }
-    let mut mvcc = CStorePgOp {
-        n0: 8,
-        p0: o.snap,
-        ..Default::default()
-    };
-    store_op(13, &mut mvcc)?;
+    let mvcc_mvcc = unsafe { super::types::sift_store_mvcc(o.snap) };
     let shape = RowShape {
         nrows: n.max(0) as usize,
-        may_refine: mvcc.b0 && !s.tvis.serializable,
+        may_refine: mvcc_mvcc && !s.tvis.serializable,
         emit_maybe: o.emit_maybe,
     };
     let mut host = StoreRowHost {
@@ -347,12 +325,7 @@ pub(crate) fn store_eval_undecided(
     };
     let ok = eval_undecided(&mut host, shape, &preds, &mut r.live, &mut r.maybe)?;
     if !ok {
-        let mut err = CStorePgOp {
-            n0: 33,
-            n1: 2,
-            ..Default::default()
-        };
-        store_op(32, &mut err)?;
+        super::filter_pg::undecidable_qual()?;
     }
     Ok(())
 }
@@ -493,19 +466,16 @@ pub(crate) fn granule_batch(
     }
     let table = is_table_scan(s);
     let need_tids_early =
-        !o.bridge.is_null() || (table && (s.tvis.serializable || !snap_is_mvcc(o.snap)?));
+        !o.bridge.is_null() || (table && (s.tvis.serializable || !pg_snap_is_mvcc(o.snap)));
     let mut pdel_checked = false;
     let mut bscores: *mut f32 = ptr::null_mut();
     if table && !need_tids_early {
         let mut vis = [0u64; SIFT_DV_MASK_WORDS];
-        let mut vo = CStorePgOp {
-            n0: 1,
-            p0: (&raw const s.tvis).cast_mut().cast(),
-            p1: r.gb.cast(),
-            p2: vis.as_mut_ptr().cast(),
-            ..Default::default()
-        };
-        store_op(30, &mut vo)?;
+        super::op_dispatch_scan::visible_granule(
+            (&raw const s.tvis).cast_mut().cast(),
+            r.gb.cast(),
+            vis.as_mut_ptr().cast(),
+        )?;
         for w in 0..nw {
             candidates[w] &= vis[w];
         }
@@ -537,17 +507,14 @@ pub(crate) fn granule_batch(
                     let mut keep_row = row_fn.is_none_or(|f| unsafe { f(p, row as u16) });
                     let mut score = 0.0f32;
                     if keep_row && !o.bridge.is_null() {
-                        let mut prb = CStorePgOp {
-                            n0: 8,
-                            p0: o.bridge.cast_mut().cast(),
-                            u0: unsafe { *r.tids.add(row) },
-                            ..Default::default()
-                        };
-                        store_op(30, &mut prb)?;
-                        if prb.n1 == SIFT_TIDPROBE_NO {
+                        let (prb_status, prb_score) = super::op_dispatch_scan::probe_tid(
+                            o.bridge.cast_mut().cast(),
+                            unsafe { *r.tids.add(row) },
+                        )?;
+                        if prb_status == SIFT_TIDPROBE_NO {
                             keep_row = false;
                         } else {
-                            score = prb.d0 as f32;
+                            score = prb_score as f32;
                         }
                     }
                     if !keep_row {

@@ -204,8 +204,8 @@ pub(crate) unsafe fn sift_f2c_compact_visit(tag: c_int) {
     unsafe { sift_f2st_phase_visit(75 + (tag - 30)) };
 }
 pub(crate) use crate::f2::storage::compact::exec_core::f2cv_op::{
-    sift_f2c_gate, sift_f2c_holdoff_count, sift_f2c_interrupts_hold, sift_f2c_page_lock,
-    sift_f2c_page_unlock, sift_f2c_rowbuf_caps,
+    sift_f2c_holdoff_count, sift_f2c_interrupts_hold, sift_f2c_page_lock, sift_f2c_page_unlock,
+    sift_f2c_rowbuf_caps,
 };
 
 use super::rust_deps::sift_part_tail_read;

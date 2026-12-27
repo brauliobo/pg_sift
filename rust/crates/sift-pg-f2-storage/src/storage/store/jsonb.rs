@@ -1,6 +1,3 @@
-//! Format 2.0 JSONB path resolution and sealed-path coverage checks
-//! (replaces `f2_store_pg_jsonb.c` and `store_cover_ffi.rs`'s path shims).
-
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -26,9 +23,9 @@ use crate::f2::storage::abi::structs::{
 use super::pg_ops::{pg_part_open_desc, pg_pin_exc, pg_pin_open, pg_pin_release, pg_pin_zones};
 use super::scan::store_part_phys_impl;
 use super::types::{
-    CPlanSnapshot, CStorePgOp, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_CELL_F8,
-    SIFT_SEC_VARIANT_EXC, StoreMcxtGuard, partentry_disk_tail_blk, pg_alloc_huge,
-    pg_check_interrupts, pg_free, pin_gdir, run_store, store_op,
+    CPlanSnapshot, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, SIFT_CELL_F8, SIFT_SEC_VARIANT_EXC,
+    StoreMcxtGuard, partentry_disk_tail_blk, pg_alloc_huge, pg_check_interrupts, pg_free, pin_gdir,
+    run_store,
 };
 use super::{store_from_oid_impl, store_open_impl};
 
@@ -63,21 +60,18 @@ fn resolve_jsonb_leaf(
         };
         (&*s.schema, f)
     };
-    let mut lc = CStorePgOp {
-        p0: path.cast_mut(),
-        ..Default::default()
-    };
-    store_op(12, &mut lc)?;
-    let nkeys = lc.n1.max(0) as usize;
+    let lc_length =
+        unsafe { super::types::sift_store_strings(path.cast_mut(), core::ptr::null_mut(), 0) };
+    let nkeys = lc_length.max(0) as usize;
     let mut kptrs: Vec<*const c_char> = vec![ptr::null(); nkeys.max(1)];
     if nkeys > 0 {
-        let mut ex = CStorePgOp {
-            p0: path.cast_mut(),
-            p1: kptrs.as_mut_ptr().cast(),
-            n0: nkeys as c_int,
-            ..Default::default()
+        unsafe {
+            super::types::sift_store_strings(
+                path.cast_mut(),
+                kptrs.as_mut_ptr().cast(),
+                nkeys as c_int,
+            )
         };
-        store_op(12, &mut ex)?;
     }
     let ncols = sch.ncols.max(0) as usize;
     // SAFETY: `sch.cols` holds `ncols` entries.
@@ -147,33 +141,25 @@ fn path_granule_exact_impl(
     let data_len = unsafe { (*gd).data_len as usize };
     let rec = pg_alloc_huge(ptr::null_mut(), data_len)?;
     let mut reader = MaybeUninit::<CExcReader>::zeroed();
-    let mut op = CStorePgOp {
-        n0: 3,
-        p0: rel,
-        p1: part.cast_mut().cast(),
-        p2: want.as_ptr().cast_mut().cast(),
-        p3: gd.cast_mut().cast(),
-        p4: rec,
-        p5: reader.as_mut_ptr().cast(),
-        u0: u64::from(exc.granule),
-        u1: u64::from(exc.col),
-        ..Default::default()
-    };
-    let st = store_op(14, &mut op);
+    let st = super::op_dispatch::open_reader(
+        rel,
+        part.cast_mut().cast(),
+        want.as_ptr().cast_mut().cast(),
+        gd.cast_mut().cast(),
+        rec,
+        reader.as_mut_ptr().cast(),
+        u64::from(exc.granule),
+        u64::from(exc.col),
+    );
     if let Err(e) = st {
         pg_free(rec);
         return Err(e);
     }
-    // SAFETY: op 14/3 initialized `reader`.
+    // SAFETY: open_reader initialized `reader`.
     let mut reader = unsafe { reader.assume_init() };
     let entries = unsafe { crate::guard::opt_slice(reader.entries, reader.n_entries as usize) };
     let exact = entries.iter().all(|e| path_tag_exact(e.reserved));
-    let mut cl = CStorePgOp {
-        n0: 11,
-        p0: (&raw mut reader).cast(),
-        ..Default::default()
-    };
-    let _ = store_op(14, &mut cl);
+    let _ = super::op_dispatch::close_reader((&raw mut reader).cast());
     pg_free(rec);
     Ok(exact)
 }
@@ -187,44 +173,30 @@ fn part_paths_exact(
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
     let part = pg_part_open_desc(rel, d, part_id)?;
-    let mut sec = CStorePgOp {
-        n0: 1,
-        p0: rel,
-        p1: part.cast(),
-        n1: SIFT_SEC_VARIANT_EXC,
-        ..Default::default()
-    };
-    store_op(14, &mut sec)?;
-    let exc_ptr = sec.p3.cast::<SiftVariantExcSummary>();
+    let (sec_data, sec_len) =
+        super::op_dispatch::read_section(rel, part.cast(), SIFT_SEC_VARIANT_EXC)?;
+    let exc_ptr = sec_data.cast::<SiftVariantExcSummary>();
     let nexc = if exc_ptr.is_null() {
         0
     } else {
-        (sec.u0 as usize) / size_of::<SiftVariantExcSummary>()
+        (sec_len as usize) / size_of::<SiftVariantExcSummary>()
     };
     let dir = if exc_ptr.is_null() {
         ptr::null()
     } else {
-        let mut gd = CStorePgOp {
-            n0: 2,
-            p0: rel,
-            p1: part.cast(),
-            ..Default::default()
-        };
-        store_op(14, &mut gd)?;
-        gd.p3.cast::<CGranuleDesc>()
+        let gd_dir = super::op_dispatch::granule_dir(rel, part.cast())?;
+        gd_dir.cast::<CGranuleDesc>()
     };
     let phys = if store.is_null() {
         ptr::null()
     } else {
-        let mut cm = CStorePgOp {
-            n0: 8,
-            p0: store.cast_mut().cast(),
-            p1: rel,
-            p2: part.cast(),
-            ..Default::default()
-        };
-        store_op(14, &mut cm)?;
-        store_part_phys_impl(store, cm.p3.cast(), ptr::null_mut())?
+        let cm_map = super::op_dispatch::build_map(
+            store.cast_mut().cast(),
+            rel,
+            part.cast(),
+            core::ptr::null_mut(),
+        )?;
+        store_part_phys_impl(store, cm_map.cast(), ptr::null_mut())?
     };
     // SAFETY: `part` is valid; `exc_ptr` holds `nexc` entries when non-null.
     let (pncols, exc) = unsafe {
@@ -341,19 +313,16 @@ fn l0_paths_covered(
             }
         }
     }
-    let mut op = CStorePgOp {
-        n0: 9,
-        p0: rel,
-        p1: spec_ptr.cast_mut().cast(),
-        p2: want.as_ptr().cast_mut().cast(),
-        u0: e.part_id,
-        u1: u64::from(l0_head),
-        ..Default::default()
-    };
-    store_op(14, &mut op)?;
-    let rb = op.p3.cast::<CSiftRowBuf>();
-    let budget = op.u2 as usize;
-    // SAFETY: `rb` is a valid `CSiftRowBuf` created by op 14/9.
+    let (op_buffer, op_budget) = super::op_dispatch::read_slab(
+        rel,
+        spec_ptr.cast_mut().cast(),
+        want.as_ptr().cast_mut().cast(),
+        e.part_id,
+        u64::from(l0_head),
+    )?;
+    let rb = op_buffer.cast::<CSiftRowBuf>();
+    let budget = op_budget as usize;
+    // SAFETY: `rb` is a valid `CSiftRowBuf` created by read_slab.
     let rb_ref = unsafe { &*rb };
     let rb_bytes = rb_ref.mem_bytes as usize;
     let mut ok = rb_bytes <= budget;
@@ -407,13 +376,7 @@ fn l0_paths_covered(
             }
         };
     }
-    let mut fr = CStorePgOp {
-        n0: 10,
-        p0: rb.cast(),
-        u0: rb_bytes as u64,
-        ..Default::default()
-    };
-    let _ = store_op(14, &mut fr);
+    let _ = super::op_dispatch::free_rows(rb.cast(), rb_bytes as u64);
     Ok(ok)
 }
 
@@ -450,25 +413,18 @@ impl PathCoverage for SealedHost<'_> {
     }
 
     fn hydrate(&mut self) -> Result<usize, SiftError> {
-        let mut hy = CStorePgOp {
-            n0: 3,
-            p0: self.rel,
-            p1: self.plan.cast_mut().cast(),
-            ..Default::default()
-        };
-        store_op(13, &mut hy)?;
-        self.plan = hy.p1.cast();
+        let hy_hydrated = super::op_dispatch::hydrate_plan(
+            self.rel,
+            self.plan.cast_mut().cast(),
+            core::ptr::null_mut(),
+        )?;
+        self.plan = hy_hydrated.cast();
         let schema = if !self.store.is_null() {
             // SAFETY: `self.store` is valid.
             unsafe { (*self.store).schema }
         } else {
-            let mut sc = CStorePgOp {
-                n0: 4,
-                p0: self.rel,
-                ..Default::default()
-            };
-            store_op(13, &mut sc)?;
-            sc.p1.cast::<CSiftColSchema>()
+            let sc_schema = super::op_dispatch::schema(self.rel)?;
+            sc_schema.cast::<CSiftColSchema>()
         };
         let mut atts = Vec::with_capacity(self.leaves.len() * 2);
         // SAFETY: `schema` is valid.
@@ -511,7 +467,7 @@ impl PathCoverage for SealedHost<'_> {
             .cx
             .as_mut()
             .ok_or_else(|| SiftError::invariant("missing sealed paths cx"))?;
-        cx.switch_to()?;
+        cx.switch_to();
         let res = (|| -> Result<bool, SiftError> {
             if self.store.is_null() {
                 self.store = store_open_impl(self.rel)?;
@@ -527,12 +483,7 @@ impl PathCoverage for SealedHost<'_> {
             )
         })();
         cx.restore();
-        let mut rst = CStorePgOp {
-            n0: 6,
-            p0: cx.cx,
-            ..Default::default()
-        };
-        let _ = store_op(7, &mut rst);
+        let _ = super::op_dispatch::reset_context(cx.cx);
         Ok(Some(res?))
     }
 
@@ -557,23 +508,20 @@ impl PathCoverage for SealedHost<'_> {
             .cx
             .as_mut()
             .ok_or_else(|| SiftError::invariant("missing sealed paths cx"))?;
-        cx.switch_to()?;
+        cx.switch_to();
         let res = (|| -> Result<bool, SiftError> {
             // SAFETY: `d` and `tv` are valid pointers.
             let has_cd = unsafe { (*d).col_delta_blk != PG_INVALID_BLOCK || (*tv).has_col_delta };
             if has_cd {
-                let mut bl = CStorePgOp {
-                    n0: 7,
-                    p0: self.rel,
-                    p1: e.cast_mut().cast(),
-                    p2: tv.cast_mut().cast(),
-                    p3: d.cast_mut().cast(),
-                    u0: mver,
-                    u1: self.att_bloom,
-                    ..Default::default()
-                };
-                store_op(13, &mut bl)?;
-                if (bl.u2 & self.att_bloom) != 0 {
+                let bl_bits = super::op_dispatch::att_bloom(
+                    self.rel,
+                    e.cast_mut().cast(),
+                    tv.cast_mut().cast(),
+                    d.cast_mut().cast(),
+                    mver,
+                    self.att_bloom,
+                )?;
+                if (bl_bits & self.att_bloom) != 0 {
                     return Ok(false);
                 }
             }
@@ -590,12 +538,7 @@ impl PathCoverage for SealedHost<'_> {
             }
         })();
         cx.restore();
-        let mut rst = CStorePgOp {
-            n0: 6,
-            p0: cx.cx,
-            ..Default::default()
-        };
-        let _ = store_op(7, &mut rst);
+        let _ = super::op_dispatch::reset_context(cx.cx);
         res
     }
 
@@ -625,34 +568,15 @@ fn sealed_paths(
     limit: Option<f64>,
     strict_leaf: c_int,
 ) -> Result<bool, SiftError> {
-    let mut info = CStorePgOp {
-        p0: rel,
-        ..Default::default()
-    };
-    store_op(2, &mut info)?;
-    let mut pend = CStorePgOp {
-        n0: 0,
-        p0: rel,
-        ..Default::default()
-    };
-    store_op(13, &mut pend)?;
+    let info_recovery = unsafe { super::types::sift_store_recovery() };
+    let pend_pending = super::op_dispatch::stage_pending(rel)?;
     let mut flushed = false;
-    if !info.b0 && pend.b0 {
-        let mut fl = CStorePgOp {
-            n0: 1,
-            p0: rel,
-            ..Default::default()
-        };
-        store_op(13, &mut fl)?;
+    if !info_recovery && pend_pending {
+        super::op_dispatch::flush_stage(rel)?;
         flushed = true;
     }
-    let mut pend2 = CStorePgOp {
-        n0: 0,
-        p0: rel,
-        ..Default::default()
-    };
-    store_op(13, &mut pend2)?;
-    if pend2.b0 {
+    let pend2_pending = super::op_dispatch::stage_pending(rel)?;
+    if pend2_pending {
         return Ok(false);
     }
     let store = if is_table || limit.is_some() {
@@ -660,14 +584,8 @@ fn sealed_paths(
     } else {
         ptr::null_mut()
     };
-    let mut pl_op = CStorePgOp {
-        n0: 2,
-        p0: rel,
-        b0: flushed,
-        ..Default::default()
-    };
-    store_op(13, &mut pl_op)?;
-    let plan = pl_op.p1.cast::<CPlanSnapshot>();
+    let pl_op_plan = super::op_dispatch::cached_plan(rel, flushed)?;
+    let plan = pl_op_plan.cast::<CPlanSnapshot>();
     // SAFETY: `plan` is valid.
     let pl_ref = unsafe { &*plan };
     let (leaves, overflow) = extract_bms(paths)?;
@@ -764,24 +682,13 @@ pub unsafe fn sift_f2_path_granule_exact(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_jsonb_paths_plan_cheap(rel: *mut c_void, _is_table: bool) -> bool {
     run_store(rel, false, || {
-        let mut pend = CStorePgOp {
-            n0: 0,
-            p0: rel,
-            ..Default::default()
-        };
-        store_op(13, &mut pend)?;
-        if pend.b0 {
+        let pend_pending = super::op_dispatch::stage_pending(rel)?;
+        if pend_pending {
             return Ok(false);
         }
-        let mut pl_op = CStorePgOp {
-            n0: 2,
-            p0: rel,
-            b0: false,
-            ..Default::default()
-        };
-        store_op(13, &mut pl_op)?;
-        // SAFETY: `pl_op.p1` is a valid `CPlanSnapshot`.
-        let pl = unsafe { &*pl_op.p1.cast::<CPlanSnapshot>() };
+        let pl_op_plan = super::op_dispatch::cached_plan(rel, false)?;
+        // SAFETY: `pl_op_plan` is a valid `CPlanSnapshot`.
+        let pl = unsafe { &*pl_op_plan.cast::<CPlanSnapshot>() };
         let np = pl.npartitions.max(0) as usize;
         if !pl.tails.is_null() {
             let tails =
@@ -843,16 +750,13 @@ pub unsafe extern "C" fn sift_rs_dict_has_dict32(relid: u32, is_table: bool, att
         return false;
     }
     run_store(ptr::null_mut(), false, || {
-        let mut op = CStorePgOp {
-            n0: 13,
-            u0: u64::from(relid),
-            b0: is_table,
-            n1: att,
-            n2: super::types::SAGG_C_TEXT as c_int,
-            ..Default::default()
-        };
-        store_op(21, &mut op)?;
-        Ok(op.b0)
+        let op_holds = super::op_dispatch_meta::leaf_holds(
+            u64::from(relid),
+            is_table,
+            att,
+            super::types::SAGG_C_TEXT as c_int,
+        )?;
+        Ok(op_holds)
     })
 }
 
@@ -866,24 +770,14 @@ pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
     path: *const c_void,
 ) -> c_int {
     run_store(ptr::null_mut(), -1, || {
-        let mut lc = CStorePgOp {
-            p0: path.cast_mut(),
-            ..Default::default()
-        };
-        store_op(12, &mut lc)?;
-        if lc.n1 > 1 {
+        let lc_length =
+            unsafe { super::types::sift_store_strings(path.cast_mut(), core::ptr::null_mut(), 0) };
+        if lc_length > 1 {
             // SAFETY: `path` is a valid PG `List` of `String`.
             return Ok(unsafe { sift_f2_jsonb_path_leaf(relid, att, path) });
         }
         let st = store_from_oid_impl(relid)?;
-        let mut op = CStorePgOp {
-            n0: 14,
-            p0: st.cast(),
-            p1: path.cast_mut(),
-            n1: att,
-            ..Default::default()
-        };
-        store_op(21, &mut op)?;
-        Ok(op.n2)
+        let op_leaf = super::op_dispatch_meta::key_leaf(st.cast(), path.cast_mut(), att)?;
+        Ok(op_leaf)
     })
 }

@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
-use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_f2_derived::proj::ProjLink;
 use sift_pg_f2_storage::storage::abi::{
     INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SiftColDeltaAnchor, SiftPartBuf, SiftPartDesc,
@@ -45,26 +45,22 @@ use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 
-#[repr(C)]
-struct CompactCall {
-    pointers: [*mut c_void; 5],
-    unsigned: [u64; 3],
-    signed: [i64; 2],
-    number: f64,
-    selector: c_int,
-}
-
 #[unsafe(no_mangle)]
-extern "C" fn sift_f2cv_pg_op(
-    op: c_int,
-    call: &mut CompactCall,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    assert_eq!(op, 2);
-    call.signed[0] = [4, 6, 24, 3][(call.selector - 3) as usize];
-    SiftStatus::Ok
+extern "C" fn sift_f2c_fanout() -> i64 {
+    4
 }
-
+#[unsafe(no_mangle)]
+extern "C" fn sift_f2c_l0_fanout() -> i64 {
+    6
+}
+#[unsafe(no_mangle)]
+extern "C" fn sift_f2c_l0_max() -> i64 {
+    24
+}
+#[unsafe(no_mangle)]
+extern "C" fn sift_f2c_l1_max() -> i64 {
+    3
+}
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 #[unsafe(no_mangle)]

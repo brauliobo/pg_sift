@@ -1,5 +1,3 @@
-//! C-ABI struct mirrors and PG leaf op dispatcher for Format 2.0 store/jsonb/ops/scan.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::AtomicU32;
@@ -80,38 +78,6 @@ pub(crate) const JPATH_MAX_LEAF: usize = JPATH_MASK_WORDS * 64;
 pub(crate) const JPATH_CACHE_SLOTS: usize = 64;
 
 pub use sift_pg_table::types::CPlanSnapshot;
-
-/// Unified C-ABI parameter block for `sift_store_pg_op`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStorePgOp {
-    pub p0: *mut c_void,
-    pub p1: *mut c_void,
-    pub p2: *mut c_void,
-    pub p3: *mut c_void,
-    pub p4: *mut c_void,
-    pub p5: *mut c_void,
-    pub u0: u64,
-    pub u1: u64,
-    pub u2: u64,
-    pub i0: i64,
-    pub i1: i64,
-    pub d0: f64,
-    pub d1: f64,
-    pub n0: c_int,
-    pub n1: c_int,
-    pub n2: c_int,
-    pub b0: bool,
-    pub b1: bool,
-    pub b2: bool,
-}
-
-impl Default for CStorePgOp {
-    fn default() -> Self {
-        // SAFETY: `CStorePgOp` is a plain C-ABI POD struct where all-zero is valid.
-        unsafe { core::mem::zeroed() }
-    }
-}
 
 /// Mirror of `CStoreAttField` (`f2_store_pg.c`).
 #[repr(C)]
@@ -393,27 +359,131 @@ pub struct JpathShm {
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_store_pg_op(
-        op: c_int,
-        a: *mut CStorePgOp,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
+    pub(crate) fn sift_store_open_rel(oid: u32) -> *mut c_void;
+    pub(crate) fn sift_store_try_rel(oid: u32) -> *mut c_void;
+    pub(crate) fn sift_store_try_index(oid: u32) -> *mut c_void;
+    pub(crate) fn sift_store_close_rel(rel: *mut c_void, unlock: bool);
+    pub(crate) fn sift_store_close_index(rel: *mut c_void);
+    pub(crate) fn sift_store_close_table(rel: *mut c_void);
+    pub(crate) fn sift_store_natts(rel: *mut c_void) -> c_int;
+    pub(crate) fn sift_store_kind(rel: *mut c_void) -> u64;
+    pub(crate) fn sift_store_pages(rel: *mut c_void) -> u64;
+    pub(crate) fn sift_store_local(rel: *mut c_void) -> bool;
+    pub(crate) fn sift_store_heap_oid(rel: *mut c_void) -> u64;
+    pub(crate) fn sift_store_blocks(rel: *mut c_void) -> u64;
+    pub(crate) fn sift_store_schema(rel: *mut c_void) -> *mut c_void;
+    pub(crate) fn sift_store_invalidations() -> i64;
+    pub(crate) fn sift_store_command() -> i64;
+    pub(crate) fn sift_store_recovery() -> bool;
+    pub(crate) fn sift_store_snapshot() -> *mut c_void;
+    pub(crate) fn sift_store_locator(rel: *mut c_void, loc: *mut c_void) -> u32;
+    pub(crate) fn sift_store_attributes(rel: *mut c_void, fields: *mut c_void);
+    pub(crate) fn sift_store_indexes(rel: *mut c_void, count: *mut c_int) -> *mut u32;
+    pub(crate) fn sift_store_index_keys(rel: *mut c_void, pk: *mut u32, repl: *mut u32);
+    pub(crate) fn sift_store_build(rel: *mut c_void) -> *mut c_void;
+    pub(crate) fn sift_store_invalidate(oid: u32);
+    pub(crate) fn sift_store_register();
+    pub(crate) fn sift_store_alloc_huge(cx: *mut c_void, bytes: usize) -> *mut c_void;
+    pub(crate) fn sift_store_pack(
+        kind: c_int,
+        scale: u8,
+        len: i16,
+        value: u64,
+        cx: *mut c_void,
+        spill: bool,
+        cell: *mut c_void,
+    );
+    pub(crate) fn sift_store_attr_pack(
+        rel: *mut c_void,
+        input: *mut c_void,
+        pos: c_int,
+        pi: *mut c_void,
+    );
+    pub(crate) fn sift_store_row(
+        rel: *mut c_void,
+        store: *mut c_void,
+        cx: *mut c_void,
+        tid: *const c_void,
+        values: *const u64,
+        nulls: *const bool,
+        cells: *mut c_void,
+        elem: *mut c_void,
+        key: *mut u8,
+    );
+    pub(crate) fn sift_store_shred(
+        st: *mut c_void,
+        cx: *mut c_void,
+        values: *mut c_void,
+        nulls: *mut c_void,
+        cells: *mut c_void,
+        elem: *mut c_void,
+    );
+    pub(crate) fn sift_store_bitmap(
+        set: *mut c_void,
+        dst: *mut c_int,
+        limit: c_int,
+        overflow: *mut bool,
+    ) -> c_int;
+    pub(crate) fn sift_store_strings(list: *mut c_void, dst: *mut c_void, limit: c_int) -> c_int;
+    pub(crate) fn sift_store_snapshot_bounds(xmin: *mut u64, xmax: *mut u64, cid: *mut u64)
+    -> bool;
+    pub(crate) fn sift_store_att_bloom(
+        rel: *mut c_void,
+        entry: *mut c_void,
+        tail: *mut c_void,
+        part: *mut c_void,
+        version: u64,
+        bloom: u64,
+    ) -> u64;
+    pub(crate) fn sift_store_mvcc(snap: *mut c_void) -> bool;
+    pub(crate) fn sift_store_quals(
+        quals: *mut c_void,
+        dst: *mut c_void,
+        cap: c_int,
+        count: *mut c_int,
+    ) -> bool;
+    pub(crate) fn sift_store_index_att(rel: *mut c_void, att: c_int) -> c_int;
+    pub(crate) fn sift_store_visible(rel: *mut c_void) -> f64;
+    pub(crate) fn sift_store_scoped(rel: *mut c_void) -> bool;
+    pub(crate) fn sift_store_windows(
+        rel: *mut c_void,
+        s: *mut c_void,
+        quals: *mut c_void,
+        att: c_int,
+        nquals: c_int,
+        leaf: u64,
+        los: *mut i64,
+        his: *mut i64,
+        count: *mut u64,
+    ) -> bool;
+    pub(crate) fn sift_store_join_stats(
+        owner: *mut c_void,
+        ord: c_int,
+        pages: *mut f64,
+        rows: *mut f64,
+        via: *mut i64,
+    ) -> bool;
+    pub(crate) fn sift_store_count_scan(rel: *mut c_void);
+    pub(crate) fn sift_store_append(list: *mut c_void, item: *mut c_void) -> *mut c_void;
+    pub(crate) fn sift_store_sort(list: *mut c_void);
+    pub(crate) fn sift_store_items(list: *mut c_void, dst: *mut *mut c_void) -> c_int;
+    pub(crate) fn sift_store_wide(
+        st: *mut c_void,
+        rel: *mut c_void,
+        reference: *const c_char,
+        cx: *mut c_void,
+        attno: c_int,
+        len: u64,
+        size: *mut u64,
+    ) -> *mut c_void;
+    pub(crate) fn sift_store_numeric(value: i64, scale: c_int, size: *mut u64) -> *mut c_void;
+    pub(crate) fn sift_store_numeric_exception(
+        data: *const c_char,
+        len: u64,
+        cx: *mut c_void,
+    ) -> *mut c_void;
 }
 pub use crate::pg::externs::sift_f2_rel_hash;
-
-/// Invokes a C PG leaf op directly inside `SIFT_HOST_TRY`.
-pub(crate) fn store_op_c(op: c_int, a: &mut CStorePgOp) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: `sift_store_pg_op` wraps all throwing PG calls in `SIFT_HOST_TRY`.
-    let st = unsafe { sift_store_pg_op(op, a, &mut eb) };
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, &eb))
-    }
-}
-
-pub(crate) use super::op_dispatch::dispatch_store_op as store_op;
 
 /// Helper to run a fallible store closure and raise any error cleanly via PG.
 pub(crate) fn run_store<T>(
@@ -460,61 +530,50 @@ pub(crate) struct StoreMcxtGuard {
 }
 
 impl StoreMcxtGuard {
-    fn create(
-        kind: c_int,
-        parent: *mut c_void,
-        name: &'static core::ffi::CStr,
-    ) -> Result<Self, SiftError> {
-        let mut op = CStorePgOp {
-            n0: kind,
-            p0: parent,
-            p2: name.as_ptr().cast_mut().cast(),
-            ..Default::default()
-        };
-        store_op(7, &mut op)?;
-        Ok(Self {
-            cx: op.p1,
+    fn owned(cx: *mut c_void) -> Self {
+        Self {
+            cx,
             prev: core::ptr::null_mut(),
-        })
+        }
     }
-
     pub(crate) fn new_allocset(
         parent: *mut c_void,
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
-        Self::create(0, parent, name)
+        let parent = context_or_current(parent);
+        unsafe {
+            pg_try(move || crate::host::sift_mem_allocset_create(parent, name.as_ptr()))
+                .map(Self::owned)
+        }
     }
-
     pub(crate) fn new_small(
         parent: *mut c_void,
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
-        Self::create(1, parent, name)
-    }
-
-    pub(crate) fn switch_to(&mut self) -> Result<(), SiftError> {
-        let mut op = CStorePgOp {
-            n0: 7,
-            p0: self.cx,
-            ..Default::default()
+        let mut cx = core::ptr::null_mut();
+        let mut err = SiftErrBuf::zeroed();
+        let status = unsafe {
+            crate::f2::storage::col_delta::sift_host_pg_mcxt_create_small(
+                context_or_current(parent),
+                name.as_ptr(),
+                &mut cx,
+                &mut err,
+            )
         };
-        store_op(7, &mut op)?;
-        self.prev = op.p1;
-        Ok(())
+        if status != SiftStatus::Ok {
+            return Err(err_from_buf(status, &err));
+        }
+        Ok(Self::owned(cx))
     }
-
+    pub(crate) fn switch_to(&mut self) {
+        self.prev = pg_mcxt_switch(self.cx);
+    }
     pub(crate) fn restore(&mut self) {
         if !self.prev.is_null() {
-            let mut op = CStorePgOp {
-                n0: 7,
-                p0: self.prev,
-                ..Default::default()
-            };
-            let _ = store_op(7, &mut op);
+            pg_mcxt_switch(self.prev);
             self.prev = core::ptr::null_mut();
         }
     }
-
     pub(crate) fn disarm(&mut self) -> *mut c_void {
         self.restore();
         let c = self.cx;
@@ -527,84 +586,39 @@ impl Drop for StoreMcxtGuard {
     fn drop(&mut self) {
         self.restore();
         if !self.cx.is_null() {
-            let mut op = CStorePgOp {
-                n0: 5,
-                p0: self.cx,
-                ..Default::default()
-            };
-            let _ = store_op(7, &mut op);
+            let _ = super::op_dispatch::delete_context(self.cx);
         }
     }
 }
-
-/// Helper to allocate zeroed memory in `cx` (null = CurrentMemoryContext).
+use super::op_dispatch::context_or_current;
+use crate::f2::storage::compact::exec_core::pg_try::pg_try;
 pub(crate) fn pg_alloc0(cx: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut op = CStorePgOp {
-        n0: 2,
-        p0: cx,
-        u0: bytes.max(1) as u64,
-        ..Default::default()
-    };
-    store_op(7, &mut op)?;
-    Ok(op.p1)
+    crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), true)
 }
-
-/// Helper to allocate uninitialized memory in `cx` (null = CurrentMemoryContext).
 pub fn pg_alloc(cx: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut op = CStorePgOp {
-        n0: 3,
-        p0: cx,
-        u0: bytes.max(1) as u64,
-        ..Default::default()
-    };
-    store_op(7, &mut op)?;
-    Ok(op.p1)
+    crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), false)
 }
-
-/// Helper to allocate huge memory in `cx`.
 pub(crate) fn pg_alloc_huge(cx: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut op = CStorePgOp {
-        n0: 4,
-        p0: cx,
-        u0: bytes.max(1) as u64,
-        ..Default::default()
-    };
-    store_op(7, &mut op)?;
-    Ok(op.p1)
+    unsafe { pg_try(move || sift_store_alloc_huge(cx, bytes.max(1))) }
 }
-
-/// Helper to `pfree` a PG allocation.
 pub fn pg_free(p: *mut c_void) {
     if !p.is_null() {
-        let mut op = CStorePgOp {
-            n0: 9,
-            p0: p,
-            ..Default::default()
-        };
-        let _ = store_op(7, &mut op);
+        unsafe { crate::c_host::sift_host_free(p) };
     }
 }
-
-/// Helper to switch `CurrentMemoryContext` and return the previous one.
-pub fn pg_mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut op = CStorePgOp {
-        n0: 7,
-        p0: cx,
-        ..Default::default()
-    };
-    store_op(7, &mut op)?;
-    Ok(op.p1)
+pub fn pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
+    unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, cx) }
 }
-
-/// Helper to call `CHECK_FOR_INTERRUPTS()`.
 pub(crate) fn pg_check_interrupts() -> Result<(), SiftError> {
-    let mut op = CStorePgOp {
-        n0: 10,
-        ..Default::default()
-    };
-    store_op(7, &mut op)
+    let mut eb = SiftErrBuf::zeroed();
+    let st =
+        unsafe { crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(&mut eb) };
+    if st == SiftStatus::Ok {
+        Ok(())
+    } else {
+        Err(err_from_buf(st, &eb))
+    }
 }
-
 /// Helper to read `CGranuleDesc` array element `g` from `pin.gdir`.
 #[inline]
 pub(crate) unsafe fn pin_gdir(pin: *const CSiftF2PartPin, g: u32) -> *const CGranuleDesc {

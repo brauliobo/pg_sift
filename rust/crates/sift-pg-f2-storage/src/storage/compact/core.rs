@@ -31,7 +31,7 @@ use crate::f2::storage::abi::{
 };
 use crate::f2::storage::common::host_alloc_bytes;
 
-use crate::f2::storage::compact::exec_core::f2cv_op::sift_compact_limit_eff;
+use crate::f2::storage::compact::exec_core::f2cv_op;
 
 // ============================================================================
 // 1. drop/plan.c (`sift_drop_*`)
@@ -446,9 +446,8 @@ pub struct SiftCompactL0Pressure {
 const _: () = assert!(core::mem::size_of::<SiftCompactL0Pressure>() == 40);
 
 #[inline]
-fn eff_limit(which: c_int, fallback: u64) -> u64 {
-    // SAFETY: `sift_compact_limit_eff` reads a static/const limit value and never longjmps.
-    let v = unsafe { sift_compact_limit_eff(which) };
+fn eff_limit(limit: unsafe extern "C" fn() -> i64, fallback: u64) -> u64 {
+    let v = unsafe { limit() };
     if v >= 0 { v as u64 } else { fallback }
 }
 
@@ -463,8 +462,8 @@ const fn plannable(p: &SiftPartDesc, level: u8, cold: bool) -> bool {
 }
 
 pub fn sift_compact_l1_threshold() -> u32 {
-    let fanout = eff_limit(0, SIFT_COMPACT_FANOUT as u64) as u32;
-    let l1_max = eff_limit(3, SIFT_COMPACT_L1_MAX as u64) as u32;
+    let fanout = eff_limit(f2cv_op::sift_f2c_fanout, SIFT_COMPACT_FANOUT as u64) as u32;
+    let l1_max = eff_limit(f2cv_op::sift_f2c_l1_max, SIFT_COMPACT_L1_MAX as u64) as u32;
     fanout.min(l1_max)
 }
 
@@ -550,8 +549,8 @@ pub fn sift_compact_l0_due(
     if threshold > 0 && count >= threshold {
         return true;
     }
-    let l0_max = eff_limit(2, SIFT_COMPACT_L0_MAX as u64) as c_int;
-    let l0_fanout = eff_limit(1, SIFT_COMPACT_L0_FANOUT as u64) as c_int;
+    let l0_max = eff_limit(f2cv_op::sift_f2c_l0_max, SIFT_COMPACT_L0_MAX as u64) as c_int;
+    let l0_fanout = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as c_int;
     count >= l0_max
         || bytes >= SIFT_COMPACT_L0_BYTES
         || (threshold <= 0
@@ -595,7 +594,7 @@ pub unsafe fn sift_compact_light_maybe(
 }
 
 pub(crate) fn sift_compact_l0_crowded_count(l0: u64, n: u32) -> bool {
-    let l0_max = eff_limit(2, SIFT_COMPACT_L0_MAX as u64);
+    let l0_max = eff_limit(f2cv_op::sift_f2c_l0_max, SIFT_COMPACT_L0_MAX as u64);
     l0 >= (2u64 * u64::from(n)).max(l0_max)
 }
 
@@ -610,7 +609,7 @@ pub unsafe fn sift_compact_l0_pressure(
         npartitions: cnt as u32,
         ..SiftCompactL0Pressure::default()
     };
-    let part_thresh = eff_limit(1, SIFT_COMPACT_L0_FANOUT as u64) as u32;
+    let part_thresh = eff_limit(f2cv_op::sift_f2c_l0_fanout, SIFT_COMPACT_L0_FANOUT as u64) as u32;
     let slice_e = if cnt == 0 || entries.is_null() {
         &[][..]
     } else {

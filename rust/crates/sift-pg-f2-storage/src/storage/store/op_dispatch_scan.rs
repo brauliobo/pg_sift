@@ -1,6 +1,3 @@
-//! Rust-side dispatcher for Format 2.0 store scan/filter/view ops (30, 31, 32),
-//! replacing `store_pg_op_scan` in `src/host_pg/f2_store_pg_scan.c`.
-
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
@@ -19,10 +16,9 @@ use super::op_dispatch::{
     CSiftPendDelIndex, pin_slot_attach, pin_slot_detach, sift_f2st_phase_visit,
 };
 use super::types::{
-    CStorePgOp, PG_INVALID_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED,
-    pg_alloc0, store_op_c,
+    PG_INVALID_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED, pg_alloc0,
 };
-use super::types_scan::{CSiftDynStats, CSiftPartDict, CSiftStoreScan, CSiftStoreScanOpts};
+use super::types_scan::{CSiftStoreScan, CSiftStoreScanOpts};
 
 use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
 
@@ -48,7 +44,6 @@ struct CParPartRefFull {
 }
 const _: () = assert!(size_of::<CParPartRefFull>() == 456);
 
-use crate::f2::storage::root::api::{sift_dyn_find_subcol, sift_dyn_part_attno};
 use crate::f2::storage::root::stor_pg::gbuf_pg::sift_f2_gbuf_open_sliced;
 use crate::host::{
     sift_f2_scan_sink, sift_f2_scan_sink_maybe, sift_store_prefetch_advance,
@@ -75,78 +70,8 @@ unsafe fn sift_col_delta_patch_widened(
 }
 
 #[inline]
-unsafe fn sift_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
-    let s = unsafe { crate::f2::storage::root::api::sift_dyn_part_stats(p) };
-    // SAFETY: layout-identical 56-byte `#[repr(C)]` mirrors of `SiftDynStats`.
-    unsafe { ptr::read((&raw const s).cast()) }
-}
-
-#[inline]
-unsafe fn sift_dyn_subcol_zone(p: *const c_void, subcol: c_int, g: u32) -> *const c_void {
-    unsafe { crate::f2::storage::root::api::sift_dyn_subcol_zone(p, subcol, g).cast() }
-}
-
-#[inline]
 pub unsafe fn list_free(list: *mut c_void) {
     unsafe { crate::f2::storage::compact::exec_core::f2cv_vac_op::list_free(list) };
-}
-
-#[inline]
-unsafe fn sift_cfilt_compile(cp: *mut c_void, def: *const c_void, p: *const c_void) -> bool {
-    unsafe { crate::host::sift_cfilt_compile(cp, def, p) }
-}
-
-#[inline]
-unsafe fn sift_granule_filter_compressed_live_ex(
-    v: *const c_void,
-    cp: *const c_void,
-    live: *const u64,
-    out_mask: *mut u64,
-    recheck_mask: *mut u64,
-    has_recheck: *mut bool,
-) -> c_int {
-    unsafe {
-        crate::host::sift_granule_filter_compressed_live_ex(
-            v,
-            cp,
-            live,
-            out_mask,
-            recheck_mask,
-            has_recheck,
-        )
-    }
-}
-
-use crate::f2::storage::build::scan::op_dispatch::sift_part_dict_load;
-
-use crate::f2::storage::build::scan::op_dispatch::sift_dict_pred_prepare;
-
-use crate::f2::storage::build::scan::op_dispatch::sift_fsst_pred_prepare;
-
-#[inline]
-unsafe fn sift_granule_exc_payload(
-    v: *const c_void,
-    col: c_int,
-    i: c_int,
-    len: *mut u32,
-) -> *const c_char {
-    unsafe { crate::host::sift_granule_exc_payload(v.cast(), col, i, len) }
-}
-
-#[inline]
-unsafe fn sift_granule_str_codes(
-    v: *const c_void,
-    col: c_int,
-    codes: *mut u32,
-    isnull: *mut bool,
-    dict: *mut c_void,
-) -> bool {
-    unsafe { crate::host::sift_granule_str_codes(v, col, codes, isnull, dict) }
-}
-
-#[inline]
-unsafe fn sift_granule_tags(v: *const c_void, col: c_int, tag: *mut u8) -> c_int {
-    unsafe { crate::host::sift_granule_tags(v, col, tag) }
 }
 
 #[inline]
@@ -182,179 +107,6 @@ pub(crate) fn skip_kind_is_bloom(sk: c_int) -> bool {
     sk == 4 || sk == 5
 }
 
-pub(crate) fn dispatch_scan_op(op: c_int, a: &mut CStorePgOp) -> Result<(), SiftError> {
-    match op {
-        30 => dispatch_op30(a),
-        31 => dispatch_op31(a),
-        32 => dispatch_op32(a),
-        _ => store_op_c(op, a),
-    }
-}
-
-fn dispatch_op30(a: &mut CStorePgOp) -> Result<(), SiftError> {
-    match a.n0 {
-        6 => {
-            store_op_c(30, a)?;
-            let rel = a.p0;
-            let snap = a.p1;
-            let mut n: c_int = 0;
-            let np = &raw mut n;
-            let dead = unsafe {
-                pg_try(move || {
-                    crate::f2::storage::l0::ops::stage_api::sift_stage_dead(rel, snap, np)
-                })?
-            };
-            a.p2 = dead.cast();
-            a.n1 = n;
-            Ok(())
-        }
-        5 => {
-            unsafe { sift_f2st_phase_visit(1) };
-            if a.p0.is_null() {
-                a.p2 = ptr::null_mut();
-                return Ok(());
-            }
-            let px = pg_alloc0(ptr::null_mut(), size_of::<CSiftPendDelIndex>())?
-                .cast::<CSiftPendDelIndex>();
-            // SAFETY: `px` is freshly zero-allocated.
-            unsafe {
-                let fn_ptr: unsafe extern "C" fn(*mut c_void, u64) -> bool =
-                    *(&raw const a.p0).cast();
-                (*px).lookup = Some(fn_ptr);
-                (*px).arg = a.p1;
-                (*px).tid_max = u64::MAX;
-                (*px).blk_bloom = u64::MAX;
-            }
-            a.p2 = px.cast();
-            Ok(())
-        }
-        13 => {
-            unsafe { pin_slot_attach(a.p0.cast(), a.p1.cast(), a.p2.cast()) };
-            Ok(())
-        }
-        14 => {
-            unsafe { pin_slot_detach(a.p0.cast()) };
-            Ok(())
-        }
-        _ => {
-            let ap: *mut CStorePgOp = a;
-            unsafe {
-                pg_try(move || {
-                    let a = &mut *ap;
-                    match a.n0 {
-                        0 => {
-                            a.b0 = crate::host::sift_tbl_f2_vis_row(a.p0, a.p1, a.u0 as u16, a.p2);
-                        }
-                        1 => {
-                            let _ = crate::host::sift_tbl_f2_vis_granule(
-                                a.p0,
-                                a.p1,
-                                ptr::null(),
-                                a.p2.cast(),
-                            );
-                        }
-                        2 => {
-                            a.p3 = if a.b0 {
-                                crate::host::sift_tbl_f2_pending_index_head(
-                                    a.p0,
-                                    a.u0,
-                                    a.u1 as u32,
-                                    a.p1,
-                                )
-                            } else {
-                                crate::f2::storage::root::entry::sift_f2_pending_index_head(
-                                    a.p0,
-                                    a.u0,
-                                    a.u1 as u32,
-                                    a.p1,
-                                    a.p2,
-                                )
-                            };
-                        }
-                        3 => {
-                            crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
-                                a.p0.cast(),
-                                a.p1.cast(),
-                            );
-                        }
-                        4 => {
-                            a.p2 = crate::f2::storage::root::entry::sift_f2_staged_index(
-                                a.p0.cast(),
-                                a.n1,
-                            );
-                        }
-                        7 => {
-                            crate::host::sift_tbl_f2_predicate_scan(a.p0, a.p1);
-                            crate::host::sift_tbl_f2_vis_begin(a.p2, a.p0, a.p1);
-                        }
-                        8 => {
-                            let mut sc: f32 = 0.0;
-                            a.n1 =
-                                sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(
-                                    a.p0.cast(),
-                                    a.u0,
-                                    &mut sc,
-                                ) as c_int;
-                            a.d0 = f64::from(sc);
-                        }
-                        9 => {
-                            a.b0 =
-                                sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match(
-                                    a.p0.cast(),
-                                    a.u0,
-                                    a.u1,
-                                    a.u2,
-                                );
-                        }
-                        10 => {
-                            a.b0 = crate::f2::storage::cube::scope::sift_scope_router_wants(
-                                a.p0.cast(),
-                                a.u0,
-                                a.u1 as u32,
-                            );
-                        }
-                        11 => {
-                            a.p2 = crate::f2::storage::l0::gbuf::dv::sift_f2_pin_dv_granule(
-                                a.p0,
-                                a.p1,
-                                a.u0 as u32,
-                            )
-                            .cast_mut()
-                            .cast();
-                        }
-                        12 => {
-                            a.p2 = crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx(a.p0, a.p1)
-                                .cast_mut();
-                        }
-                        15 => {
-                            a.b0 = crate::f2::storage::root::scan::pin_win::sift_pin_win_take_table(
-                                a.p0.cast(),
-                                a.p1,
-                                a.p2,
-                                a.p3,
-                                a.p4.cast(),
-                                a.u0 as u32,
-                                a.b1,
-                                a.p5,
-                                a.u1 as *mut c_void,
-                            );
-                        }
-                        16 => {
-                            crate::f2::storage::root::scan::pin_win::sift_pin_win_table_preds(
-                                a.p0.cast(),
-                                a.p1,
-                                a.p2,
-                                a.n1,
-                            );
-                        }
-                        _ => {}
-                    }
-                })
-            }
-        }
-    }
-}
-
 /// Mirror of `SiftPartReadPage` (`src/col/f2/part/format.h`, 8208 bytes).
 #[repr(C)]
 struct CSiftPartReadPage {
@@ -364,551 +116,633 @@ struct CSiftPartReadPage {
 }
 const _: () = assert!(size_of::<CSiftPartReadPage>() == 8208);
 
-fn dispatch_op31(a: &mut CStorePgOp) -> Result<(), SiftError> {
-    match a.n0 {
-        19 | 21 | 30 => store_op_c(31, a),
-        20 => {
-            let l = a.p0;
-            unsafe { pg_try(move || list_free(l)) }
-        }
-        12 => {
-            let rp = pg_alloc0(a.p1, size_of::<CSiftPartReadPage>())?;
-            // SAFETY: `a.p0` is a valid `CSiftPart`.
-            unsafe {
-                let part = &mut *a.p0.cast::<CSiftPart>();
-                part.read_page = rp;
-                part.read_page_mask = 0;
-            }
-            Ok(())
-        }
-        22 => {
-            unsafe { sift_f2st_phase_visit(if a.n1 == 0 { 2 } else { 3 }) };
-            Ok(())
-        }
-        29 => {
-            let items = super::op_spec::pg_list_ptrs(a.p0)?;
-            if items.is_empty() {
-                return Ok(());
-            }
-            let n = items.len();
-            let parent = a.p1;
-            let ptrs = items.as_ptr();
-            unsafe {
-                pg_try(move || {
-                    for i in 0..n {
-                        crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
-                            (*ptrs.add(i)).cast(),
-                            parent.cast(),
-                        );
-                    }
-                })
-            }
-        }
-        _ => dispatch_op31_try(a),
+pub(super) fn visible_row(
+    vis: *mut c_void,
+    buffer: *mut c_void,
+    pending: *mut c_void,
+    row: u64,
+) -> Result<bool, SiftError> {
+    unsafe { pg_try(move || crate::host::sift_tbl_f2_vis_row(vis, buffer, row as u16, pending)) }
+}
+
+pub(super) fn visible_granule(
+    vis: *mut c_void,
+    buffer: *mut c_void,
+    dst: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let _ = crate::host::sift_tbl_f2_vis_granule(vis, buffer, ptr::null(), dst.cast());
+        })
     }
 }
 
-fn dispatch_op31_try(a: &mut CStorePgOp) -> Result<(), SiftError> {
-    let ap: *mut CStorePgOp = a;
+pub(super) fn pending_index(
+    rel: *mut c_void,
+    snapshot: *mut c_void,
+    staged: *mut c_void,
+    part_id: u64,
+    head: u64,
+    table: bool,
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || {
-            let a = &mut *ap;
-            match a.n0 {
-                0 => {
-                    a.p4 = sift_f2_gbuf_open_sliced(a.p0, a.p1, a.p2, a.u0 as u32, a.p3);
-                }
-                1 => {
-                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(a.p0);
-                }
-                2 => {
-                    a.u0 = crate::f2::storage::l0::gbuf::slice::sift_f2_gbuf_ensure_chunks(
-                        a.p0,
-                        a.p1,
-                        a.p2.cast(),
-                        a.n1,
-                    );
-                }
-                3 => {
-                    a.p2 = crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_tids(a.p0)
-                        .cast_mut()
-                        .cast();
-                }
-                4 => {
-                    crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_decode(a.p0, a.n1, a.n2);
-                }
-                5 => {
-                    a.p3 = crate::host::sift_col_delta_scan_begin(a.p0, a.p1, a.p2, false).cast();
-                }
-                6 => {
-                    a.p3 = crate::host::sift_col_delta_scan_granule(
-                        a.p0.cast(),
-                        a.p1,
-                        a.p2,
-                        a.u0 as u32,
-                    )
-                    .cast_mut();
-                }
-                7 => {
-                    crate::host::sift_col_delta_scan_attach(a.p0.cast(), a.p1, a.p2);
-                }
-                8 => {
-                    a.p2 = sift_col_delta_view_tail(a.p0, a.p1).cast_mut();
-                }
-                9 => {
-                    sift_col_delta_patch_widened(
-                        a.p0,
-                        a.n1 as i16,
-                        a.n2 as u8,
-                        a.p1.cast(),
-                        a.p2.cast(),
-                        a.p3.cast(),
-                    );
-                }
-                10 => {
-                    crate::f2::manifest::fm_entry::sift_cdi_patch_granule_att(
-                        a.p0.cast(),
-                        a.n1,
-                        a.p1.cast(),
-                        a.p2.cast(),
-                        a.p3.cast(),
-                        ptr::null_mut(),
-                        a.n2,
-                        a.p4.cast(),
-                        a.p5,
-                        a.u0 as *mut c_void,
-                    );
-                }
-                11 => {
-                    a.b0 = part_has_col_delta(a.p0, a.p1.cast());
-                }
-                13 => {
-                    a.n1 = crate::f2::storage::part::prune::sift_f2_granule_spans(
-                        a.p0,
-                        a.p1,
-                        a.p2,
-                        a.p3.cast(),
-                        a.p4,
-                        a.p5.cast(),
-                        a.u0 as *mut sift_abi::HostMemCtx,
-                    );
-                }
-                14 => {
-                    a.p5 = crate::f2::storage::root::scan::slab_view::sift_f2_view_matching(
-                        a.p0, a.p1, a.p2, a.p3, a.p4,
-                    )
-                    .cast_mut()
-                    .cast();
-                }
-                15 => {
-                    let s = &mut *a.p0.cast::<CSiftStoreScan>();
-                    let o = &*s.o;
-                    s.f = crate::f2::storage::part::marks::sift_f2_store_rel(o.store.cast());
-                    s.psets = crate::host::sift_f2_pred_sets_new(s.cx.cast(), o.npreds).cast();
-                    let ks_ok = crate::f2::storage::part::prune::sift_f2_key_set(
-                        o.rel,
-                        (&raw const s.f).cast(),
-                        o.preds,
-                        o.npreds,
-                        (&raw mut s.ks).cast(),
-                    );
-                    a.b0 = ks_ok
-                        && crate::f2::storage::part::prune::sift_f2_time_window(
-                            (&raw const s.f).cast(),
-                            o.preds,
-                            o.npreds,
-                            &raw mut s.tw,
-                        );
-                    let cols = (*(*o.store).schema).cols;
-                    crate::f2::storage::part::marks::sift_f2_key_plan(
-                        (&raw const s.f).cast(),
-                        cols.cast(),
-                        o.preds,
-                        o.npreds,
-                        (&raw mut s.ks).cast(),
-                        (&raw mut s.plan).cast(),
-                    );
-                }
-                16 => {
-                    let o = &*a.p0.cast::<CSiftStoreScanOpts>();
-                    if !o.bridge.is_null() {
-                        crate::host::sift_f2_scan_set_bridge(
-                            o.scan,
-                            o.bridge.cast(),
-                            o.bridge_seen,
-                            o.bridge_skipped,
-                        );
-                    }
-                    if o.nskip_gens > 0 {
-                        crate::host::sift_f2_scan_skip_parts(o.scan, o.skip_gens, o.nskip_gens);
-                    }
-                    if o.emit_maybe {
-                        sift_f2_scan_sink_maybe(o.scan, a.p1, a.p2, o.leaves, o.nleaves);
-                    } else {
-                        sift_f2_scan_sink(o.scan, a.p1, a.p2, o.leaves, o.nleaves);
-                    }
-                }
-                17 => {
-                    let r = &*a.p0.cast::<CParPartRefFull>();
-                    let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
-                    let tv =
-                        a.p1.cast::<crate::f2::storage::abi::structs::CSiftPartTailView>();
-                    *tv = zeroed();
-                    (*tv).tail_blk = if tail_backed {
-                        r.pend_del_blk
-                    } else {
-                        PG_INVALID_BLOCK
-                    };
-                    (*tv).l0_head = r.l0_head;
-                    (*tv).pd_head = r.pd_head;
-                    (*tv).col_delta = ptr::read((&raw const r.col_delta).cast());
-                    (*tv).tail_backed = tail_backed;
-                    (*tv).has_col_delta = (r.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-                    if !a.p2.is_null() {
-                        crate::host::sift_par_cdview_attach(a.p2, a.u0 as u32, tv.cast());
-                    }
-                    let e = a.p3.cast::<CSiftPartitionEntry>();
-                    *e = zeroed();
-                    (*e).part_id = r.part_id;
-                    (*e).l0_slab_blk = r.l0_slab_blk;
-                    (*e).pend_del_blk = r.pend_del_blk;
-                    (*e).flags = r.entry_flags;
-                    (*e).manifest_gen = r.manifest_gen;
-                    (*e).manifest_blk = r.manifest_blk;
-                    (*e).key_lo = r.key_lo;
-                }
-                18 => match a.n1 {
-                    0 => sift_store_prefetch_window(a.p0, a.u0 as u32),
-                    1 => sift_store_prefetch_morsel(a.p0, a.u0 as u32, a.u1 as u32),
-                    2 => sift_store_prefetch_advance(a.p0, a.u0 as u32),
-                    3 => sift_store_prefetch_close(a.p0),
-                    _ => {
-                        a.b0 = crate::host::sift_store_prefetch_was_offered(
-                            a.p0,
-                            a.u0 as u32,
-                            &mut a.b1,
-                        );
-                    }
-                },
-                23 => {
-                    let f: unsafe extern "C" fn(*mut c_void, *const c_void) =
-                        *(&raw const a.p0).cast();
-                    f(a.p1, a.p2);
-                }
-                24 => {
-                    let f: unsafe extern "C" fn(*mut c_void, *const c_void) -> bool =
-                        *(&raw const a.p0).cast();
-                    a.b0 = f(a.p1, a.p2);
-                }
-                25 => {
-                    let f: unsafe extern "C" fn(*mut c_void) = *(&raw const a.p0).cast();
-                    f(a.p1);
-                }
-                26 => {
-                    let rm = &*a.p0.cast::<CSiftScanRowMask>();
-                    a.p2 = (rm.rows)(rm.arg, a.u0, a.u1 as u32).cast_mut().cast();
-                }
-                27 => {
-                    let f: unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void) -> bool =
-                        *(&raw const a.p0).cast();
-                    a.b0 = f(a.p1, a.p2, a.p3);
-                }
-                28 => {
-                    let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> *mut c_void =
-                        *(&raw const a.p0).cast();
-                    a.p3 = f(a.p1, a.u0 as u32, a.p2);
-                }
-                _ => {}
+            if table {
+                crate::host::sift_tbl_f2_pending_index_head(rel, part_id, head as u32, snapshot)
+            } else {
+                crate::f2::storage::root::entry::sift_f2_pending_index_head(
+                    rel,
+                    part_id,
+                    head as u32,
+                    snapshot,
+                    staged,
+                )
             }
         })
     }
 }
 
-fn dispatch_op32(a: &mut CStorePgOp) -> Result<(), SiftError> {
-    match a.n0 {
-        31 | 32 => store_op_c(32, a),
-        33 => {
-            use crate::f2::storage::tier::policy::{PG_ERROR, POLICY_UNSUPPORTED, pg_ereport};
-            if a.n1 == 0 {
-                let col = if a.p0.is_null() {
-                    ""
-                } else {
-                    unsafe { core::ffi::CStr::from_ptr(a.p0.cast()) }
-                        .to_str()
-                        .unwrap_or("")
-                };
-                pg_ereport(
-                    PG_ERROR,
-                    POLICY_UNSUPPORTED,
-                    &format!(
-                        "a part of the table holds column \"{col}\" in a form the aggregate does not read"
-                    ),
-                    Some(
-                        "VACUUM (FREEZE) the table to rewrite its old parts, or run the statement with sift.enable_agg = off.",
-                    ),
-                )
-            } else if a.n1 == 1 {
-                pg_ereport(
-                    PG_ERROR,
-                    POLICY_UNSUPPORTED,
-                    "a numeric NaN cannot be aggregated on the stored values",
-                    Some("Run the statement with sift.enable_agg = off."),
-                )
-            } else {
-                pg_ereport(
-                    PG_ERROR,
-                    POLICY_UNSUPPORTED,
-                    "a qual of the aggregate cannot be decided on the stored values",
-                    Some(
-                        "Run the statement with sift.enable_agg = off: the heap decides such a qual.",
-                    ),
-                )
-            }
-        }
-        1 => {
-            let (pass, cost) = colop_prior(a.n1, a.d0, a.d1);
-            // SAFETY: `a.p0` and `a.p1` are valid writable `f64` pointers.
-            unsafe {
-                *a.p0.cast::<f64>() = pass;
-                *a.p1.cast::<f64>() = cost;
-            }
-            Ok(())
-        }
-        _ => {
-            let ap: *mut CStorePgOp = a;
-            unsafe {
-                pg_try(move || {
-                    let a = &mut *ap;
-                    match a.n0 {
-                        0 => a.b0 = sift_cfilt_compile(a.p0, a.p1, a.p2),
-                        2 => crate::f2::storage::meta::lazy::sift_lf_init(
-                            a.p0.cast(),
-                            a.p1.cast(),
-                            a.p2,
-                            a.p3.cast(),
-                            a.n1,
-                            false,
-                        ),
-                        3 => {
-                            a.u0 = u64::from(
-                                crate::f2::storage::meta::lazy::sift_lf_granule(
-                                    a.p0.cast(),
-                                    a.u0 as u32,
-                                    a.u1 as u32,
-                                    a.p1.cast(),
-                                )
-                                .n_active,
-                            );
-                        }
-                        4 => {
-                            a.n1 = sift_granule_filter_compressed_live_ex(
-                                a.p0,
-                                a.p1,
-                                a.p2.cast(),
-                                a.p3.cast(),
-                                a.p4.cast(),
-                                &mut a.b0,
-                            );
-                        }
-                        5 => {
-                            a.p2 = sift_part_dict_load(a.p0, a.p1, a.n1, a.n2)
-                                .cast_mut()
-                                .cast();
-                        }
-                        6 => {
-                            let dict = &*a.p1.cast::<CSiftPartDict>();
-                            a.p2 = sift_dict_pred_prepare(a.p0, dict.n, dict.off, dict.bytes);
-                        }
-                        7 => {
-                            let dict = &*a.p1.cast::<CSiftPartDict>();
-                            a.p2 = sift_fsst_pred_prepare(dict.fsst, a.p0);
-                        }
-                        8 => {
-                            a.p2 =
-                                crate::f2::storage::root::trampolines::sift_skip_open(a.p0, a.p1)
-                                    .cast();
-                        }
-                        9 => {
-                            a.p5 = crate::f2::storage::root::trampolines::sift_skip_query(
-                                a.p0.cast(),
-                                a.p1,
-                                a.p2.cast(),
-                                a.p3.cast(),
-                                a.p4,
-                            )
-                            .cast();
-                        }
-                        10 => {
-                            let mut sk: c_int = 0;
-                            a.n1 = crate::f2::storage::root::trampolines::sift_skip_probe_kind(
-                                a.p0,
-                                a.p1,
-                                a.p2.cast(),
-                                a.p3.cast(),
-                                a.u0 as u32,
-                                a.b0,
-                                &mut sk,
-                            );
-                            a.b1 = skip_kind_is_bloom(sk);
-                        }
-                        11 => {
-                            a.p2 = crate::f2::storage::root::trampolines::sift_f2_pin_point(
-                                a.p0, a.p1,
-                            )
-                            .cast_mut();
-                        }
-                        12 => {
-                            a.b0 = crate::f2::storage::part::point_dir::candidates::sift_point_dir_cands(
-                                a.p0,
-                                a.p1,
-                                a.p2.cast(),
-                                a.p3,
-                                a.p4.cast(),
-                                a.n1,
-                                a.p5.cast(),
-                                (a.u0 as *mut c_void).cast(),
-                            );
-                        }
-                        13 => {
-                            a.u1 = u64::from(
-                                crate::f2::storage::part::point_dir::candidates::sift_point_cands_next(
-                                    a.p0.cast(),
-                                    a.u0 as u32,
-                                ),
-                            );
-                        }
-                        14 => {
-                            a.n2 = crate::f2::storage::part::point_dir::candidates::sift_point_cands_rows(
-                                a.p0.cast(),
-                                a.u0 as u32,
-                                a.p1.cast(),
-                                a.n1,
-                            );
-                        }
-                        15 => {
-                            a.n2 =
-                                crate::f2::storage::part::point_dir::candidates::sift_point_cands_verify(
-                                    a.p0.cast(),
-                                    a.p1,
-                                    a.p2.cast(),
-                                    a.n1,
-                                );
-                        }
-                        16 => {
-                            crate::f2::storage::part::marks::sift_f2_seed_filter(
-                                a.p0,
-                                a.p1,
-                                a.p2,
-                                a.p3.cast(),
-                                a.n1,
-                                a.p4,
-                            );
-                        }
-                        17 => {
-                            a.p2 =
-                                crate::f2::storage::root::trampolines::sift_f2_pin_dyn(a.p0, a.p1)
-                                    .cast_mut();
-                        }
-                        18 => {
-                            *a.p1.cast::<CSiftDynStats>() = sift_dyn_part_stats(a.p0);
-                            a.n1 = c_int::from(sift_dyn_part_attno(a.p0));
-                        }
-                        19 => {
-                            a.n1 = sift_dyn_find_subcol(a.p0, a.p1.cast(), a.u0 as u32);
-                        }
-                        20 => {
-                            a.p2 = sift_dyn_subcol_zone(a.p0, a.n1, a.u0 as u32).cast_mut();
-                        }
-                        21 => {
-                            a.b0 = crate::host::sift_f2_zone_admits(
-                                a.p0,
-                                a.p1.cast(),
-                                a.p2,
-                                a.p3.cast(),
-                                a.u0 as u32,
-                                a.u1 as u32,
-                                a.p4,
-                                a.n1,
-                                a.p5.cast(),
-                            );
-                        }
-                        22 => {
-                            a.b0 = crate::f2::storage::part::pin_scan::sift_f2_exc_blocks_pred(
-                                a.p0,
-                                a.p1,
-                                a.p2,
-                                a.p3.cast(),
-                                a.p4.cast(),
-                                a.p5.cast(),
-                                a.n1,
-                                a.u0 as u32,
-                                a.n2,
-                            );
-                        }
-                        23 => {
-                            a.n2 = crate::host::sift_f2_pred_row(
-                                a.p0.cast(),
-                                a.p1.cast(),
-                                a.p2.cast(),
-                                a.p3.cast(),
-                                a.n1,
-                            ) as c_int;
-                        }
-                        24 => {
-                            a.b0 = crate::host::sift_f2_pred_int_refuse(
-                                a.p0.cast(),
-                                a.p1.cast(),
-                                a.p2.cast(),
-                                a.n1,
-                                a.p3.cast(),
-                            );
-                        }
-                        25 => {
-                            let mut len: u32 = 0;
-                            a.p1 = sift_granule_exc_payload(a.p0, a.n1, a.n2, &mut len)
-                                .cast_mut()
-                                .cast();
-                            a.u0 = u64::from(len);
-                        }
-                        26 => {
-                            a.b0 =
-                                sift_granule_str_codes(a.p0, a.n1, a.p1.cast(), a.p2.cast(), a.p3);
-                        }
-                        27 => {
-                            let _ = sift_granule_tags(a.p0, a.n1, a.p1.cast());
-                        }
-                        28 => {
-                            *a.p3.cast::<crate::f2::storage::abi::structs::CColView>() =
-                                crate::f2::storage::root::view::sift_f2_decode_view(
-                                    a.p0.cast(),
-                                    a.p1,
-                                    a.n1,
-                                    a.u0 as c_int,
-                                    a.b0,
-                                    a.p2.cast(),
-                                    a.n2,
-                                );
-                        }
-                        29 => {
-                            crate::f2::storage::root::view::sift_f2_decode_payloads(
-                                a.p0,
-                                a.n1,
-                                a.p1.cast(),
-                            );
-                        }
-                        30 => {
-                            crate::f2::storage::root::view::sift_f2_decode_elem_view(
-                                a.p0.cast(),
-                                a.p1,
-                                a.n1,
-                                a.p2.cast(),
-                                a.n2,
-                                a.p3.cast(),
-                            );
-                        }
-                        _ => {}
-                    }
-                })
-            }
-        }
+pub(super) fn release_pending(index: *mut c_void, parent: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
+                index.cast(),
+                parent.cast(),
+            );
+        })
     }
+}
+
+pub(super) fn staged_index(tids: *mut c_void, count: c_int) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        pg_try(move || crate::f2::storage::root::entry::sift_f2_staged_index(tids.cast(), count))
+    }
+}
+
+pub(super) fn begin_visibility(
+    rel: *mut c_void,
+    snap: *mut c_void,
+    vis: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::host::sift_tbl_f2_predicate_scan(rel, snap);
+            crate::host::sift_tbl_f2_vis_begin(vis, rel, snap);
+        })
+    }
+}
+
+pub(super) fn probe_tid(bridge: *mut c_void, tid: u64) -> Result<(c_int, f64), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let mut sc: f32 = 0.0;
+            let status: c_int = sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(
+                bridge.cast(),
+                tid,
+                &mut sc,
+            ) as c_int;
+            let score: f64 = f64::from(sc);
+            (status, score)
+        })
+    }
+}
+
+pub(super) fn bridge_matches(
+    bridge: *mut c_void,
+    lo: u64,
+    hi: u64,
+    bloom: u64,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_granule_may_match(
+                bridge.cast(),
+                lo,
+                hi,
+                bloom,
+            )
+        })
+    }
+}
+
+pub(super) fn router_wants(
+    router: *mut c_void,
+    generation: u64,
+    granule: u64,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::cube::scope::sift_scope_router_wants(
+                router.cast(),
+                generation,
+                granule as u32,
+            )
+        })
+    }
+}
+
+pub(super) fn take_pin(
+    window: *mut c_void,
+    rel: *mut c_void,
+    schema: *mut c_void,
+    entry: *mut c_void,
+    pin: *mut c_void,
+    replay: *mut c_void,
+    granule: u64,
+    eligible: bool,
+    scan_arg: *mut c_void,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::root::scan::pin_win::sift_pin_win_take_table(
+                window.cast(),
+                rel,
+                schema,
+                entry,
+                pin.cast(),
+                granule as u32,
+                eligible,
+                replay,
+                scan_arg,
+            )
+        })
+    }
+}
+
+pub(super) fn pin_predicates(
+    window: *mut c_void,
+    schema: *mut c_void,
+    preds: *mut c_void,
+    count: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::root::scan::pin_win::sift_pin_win_table_preds(
+                window.cast(),
+                schema,
+                preds,
+                count,
+            );
+        })
+    }
+}
+
+pub(super) fn open_buffer(
+    rel: *mut c_void,
+    store: *mut c_void,
+    pin: *mut c_void,
+    cx: *mut c_void,
+    granule: u64,
+) -> Result<*mut c_void, SiftError> {
+    unsafe { pg_try(move || sift_f2_gbuf_open_sliced(rel, store, pin, granule as u32, cx)) }
+}
+
+pub(super) fn unref_buffer(buffer: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(buffer);
+        })
+    }
+}
+
+pub(super) fn decode_buffer(
+    buffer: *mut c_void,
+    phys: c_int,
+    kind: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_decode(buffer, phys, kind);
+        })
+    }
+}
+
+pub(super) fn begin_delta(
+    rel: *mut c_void,
+    vis: *mut c_void,
+    cx: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    unsafe { pg_try(move || crate::host::sift_col_delta_scan_begin(rel, vis, cx, false).cast()) }
+}
+
+pub(super) fn delta_granule(
+    delta: *mut c_void,
+    entry: *mut c_void,
+    pin: *mut c_void,
+    granule: u64,
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::host::sift_col_delta_scan_granule(delta.cast(), entry, pin, granule as u32)
+                .cast_mut()
+        })
+    }
+}
+
+pub(super) fn attach_delta(
+    delta: *mut c_void,
+    entry: *mut c_void,
+    buffer: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe { pg_try(move || crate::host::sift_col_delta_scan_attach(delta.cast(), entry, buffer)) }
+}
+
+pub(super) fn delta_tail(view: *mut c_void, entry: *mut c_void) -> Result<*mut c_void, SiftError> {
+    unsafe { pg_try(move || sift_col_delta_view_tail(view, entry).cast_mut()) }
+}
+
+pub(super) fn patch_widened(
+    buffer: *mut c_void,
+    nulls: *mut c_void,
+    strings: *mut c_void,
+    lengths: *mut c_void,
+    attno: c_int,
+    scale: c_int,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            sift_col_delta_patch_widened(
+                buffer,
+                attno as i16,
+                scale as u8,
+                nulls.cast(),
+                strings.cast(),
+                lengths.cast(),
+            );
+        })
+    }
+}
+
+pub(super) fn patch_granule(
+    patch: *mut c_void,
+    parents: *mut c_void,
+    attrs: *mut c_void,
+    views: *mut c_void,
+    cx: *mut c_void,
+    load: *mut c_void,
+    ncols: c_int,
+    nrows: c_int,
+    callback_arg: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::manifest::fm_entry::sift_cdi_patch_granule_att(
+                patch.cast(),
+                ncols,
+                parents.cast(),
+                attrs.cast(),
+                views.cast(),
+                ptr::null_mut(),
+                nrows,
+                cx.cast(),
+                load,
+                callback_arg,
+            );
+        })
+    }
+}
+
+pub(super) fn has_delta(rel: *mut c_void, entry: *mut c_void) -> Result<bool, SiftError> {
+    unsafe { pg_try(move || part_has_col_delta(rel, entry.cast())) }
+}
+
+pub(super) fn matching_view(
+    rel: *mut c_void,
+    store: *mut c_void,
+    callback: *mut c_void,
+    arg: *mut c_void,
+    cx: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::root::scan::slab_view::sift_f2_view_matching(
+                rel, store, callback, arg, cx,
+            )
+            .cast_mut()
+            .cast()
+        })
+    }
+}
+
+pub(super) fn init_scan(scan: *mut c_void) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let s = &mut *scan.cast::<CSiftStoreScan>();
+            let o = &*s.o;
+            s.f = crate::f2::storage::part::marks::sift_f2_store_rel(o.store.cast());
+            s.psets = crate::host::sift_f2_pred_sets_new(s.cx.cast(), o.npreds).cast();
+            let ks_ok = crate::f2::storage::part::prune::sift_f2_key_set(
+                o.rel,
+                (&raw const s.f).cast(),
+                o.preds,
+                o.npreds,
+                (&raw mut s.ks).cast(),
+            );
+            let valid: bool = ks_ok
+                && crate::f2::storage::part::prune::sift_f2_time_window(
+                    (&raw const s.f).cast(),
+                    o.preds,
+                    o.npreds,
+                    &raw mut s.tw,
+                );
+            let cols = (*(*o.store).schema).cols;
+            crate::f2::storage::part::marks::sift_f2_key_plan(
+                (&raw const s.f).cast(),
+                cols.cast(),
+                o.preds,
+                o.npreds,
+                (&raw mut s.ks).cast(),
+                (&raw mut s.plan).cast(),
+            );
+            valid
+        })
+    }
+}
+
+pub(super) fn run_scan(
+    options: *mut c_void,
+    sink: *mut c_void,
+    arg: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let o = &*options.cast::<CSiftStoreScanOpts>();
+            if !o.bridge.is_null() {
+                crate::host::sift_f2_scan_set_bridge(
+                    o.scan,
+                    o.bridge.cast(),
+                    o.bridge_seen,
+                    o.bridge_skipped,
+                );
+            }
+            if o.nskip_gens > 0 {
+                crate::host::sift_f2_scan_skip_parts(o.scan, o.skip_gens, o.nskip_gens);
+            }
+            if o.emit_maybe {
+                sift_f2_scan_sink_maybe(o.scan, sink, arg, o.leaves, o.nleaves);
+            } else {
+                sift_f2_scan_sink(o.scan, sink, arg, o.leaves, o.nleaves);
+            }
+        })
+    }
+}
+
+pub(super) fn parallel_entry(
+    reference: *mut c_void,
+    tail: *mut c_void,
+    delta: *mut c_void,
+    entry: *mut c_void,
+    offset: u64,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let r = &*reference.cast::<CParPartRefFull>();
+            let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
+            let tv = tail.cast::<crate::f2::storage::abi::structs::CSiftPartTailView>();
+            *tv = zeroed();
+            (*tv).tail_blk = if tail_backed {
+                r.pend_del_blk
+            } else {
+                PG_INVALID_BLOCK
+            };
+            (*tv).l0_head = r.l0_head;
+            (*tv).pd_head = r.pd_head;
+            (*tv).col_delta = ptr::read((&raw const r.col_delta).cast());
+            (*tv).tail_backed = tail_backed;
+            (*tv).has_col_delta = (r.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+            if !delta.is_null() {
+                crate::host::sift_par_cdview_attach(delta, offset as u32, tv.cast());
+            }
+            let e = entry.cast::<CSiftPartitionEntry>();
+            *e = zeroed();
+            (*e).part_id = r.part_id;
+            (*e).l0_slab_blk = r.l0_slab_blk;
+            (*e).pend_del_blk = r.pend_del_blk;
+            (*e).flags = r.entry_flags;
+            (*e).manifest_gen = r.manifest_gen;
+            (*e).manifest_blk = r.manifest_blk;
+            (*e).key_lo = r.key_lo;
+        })
+    }
+}
+
+pub(super) fn invoke_sink(
+    sink: *mut c_void,
+    arg: *mut c_void,
+    batch: *mut c_void,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let f: unsafe extern "C" fn(*mut c_void, *const c_void) = *(&raw const sink).cast();
+            f(arg, batch);
+        })
+    }
+}
+
+pub(super) fn offer_granule(
+    sink: *mut c_void,
+    arg: *mut c_void,
+    offer: *mut c_void,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let f: unsafe extern "C" fn(*mut c_void, *const c_void) -> bool =
+                *(&raw const sink).cast();
+            let accepted: bool = f(arg, offer);
+            accepted
+        })
+    }
+}
+
+pub(super) fn finish_sink(sink: *mut c_void, arg: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let f: unsafe extern "C" fn(*mut c_void) = *(&raw const sink).cast();
+            f(arg);
+        })
+    }
+}
+
+pub(super) fn row_mask(
+    mask: *mut c_void,
+    generation: u64,
+    granule: u64,
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let rm = &*mask.cast::<CSiftScanRowMask>();
+            let rows: *mut c_void = (rm.rows)(rm.arg, generation, granule as u32)
+                .cast_mut()
+                .cast();
+            rows
+        })
+    }
+}
+
+pub(super) fn offer_dicts(
+    sink: *mut c_void,
+    arg: *mut c_void,
+    desc: *mut c_void,
+    dicts: *mut c_void,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let f: unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void) -> bool =
+                *(&raw const sink).cast();
+            let accepted: bool = f(arg, desc, dicts);
+            accepted
+        })
+    }
+}
+
+pub(super) fn read_delta(
+    read: *mut c_void,
+    arg: *mut c_void,
+    cx: *mut c_void,
+    offset: u64,
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> *mut c_void =
+                *(&raw const read).cast();
+            let view: *mut c_void = f(arg, offset as u32, cx);
+            view
+        })
+    }
+}
+
+pub(super) fn lookup_index(
+    lookup: *mut c_void,
+    arg: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    unsafe { sift_f2st_phase_visit(1) };
+    if lookup.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    let px =
+        pg_alloc0(ptr::null_mut(), size_of::<CSiftPendDelIndex>())?.cast::<CSiftPendDelIndex>();
+    // SAFETY: `px` is freshly zero-allocated.
+    unsafe {
+        let fn_ptr: unsafe extern "C" fn(*mut c_void, u64) -> bool = *(&raw const lookup).cast();
+        (*px).lookup = Some(fn_ptr);
+        (*px).arg = arg;
+        (*px).tid_max = u64::MAX;
+        (*px).blk_bloom = u64::MAX;
+    }
+    let index: *mut c_void = px.cast();
+    Ok(index)
+}
+
+pub(super) fn stage_dead(
+    rel: *mut c_void,
+    snap: *mut c_void,
+) -> Result<(*mut c_void, c_int), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let mut count: c_int = 0;
+            super::types::sift_store_count_scan(rel);
+            let dead: *mut c_void =
+                crate::f2::storage::l0::ops::stage_api::sift_stage_dead(rel, snap, &mut count)
+                    .cast();
+            (dead, count)
+        })
+    }
+}
+
+pub(super) fn attach_slot(pin: *mut c_void, slot: *mut c_void, dst: *mut c_void) {
+    unsafe { pin_slot_attach(pin.cast(), slot.cast(), dst.cast()) };
+}
+
+pub(super) fn detach_slot(slot: *mut c_void) {
+    unsafe { pin_slot_detach(slot.cast()) };
+}
+
+pub(super) fn init_read_page(part_ptr: *mut c_void, cx: *mut c_void) -> Result<(), SiftError> {
+    let rp = pg_alloc0(cx, size_of::<CSiftPartReadPage>())?;
+    // SAFETY: `part_ptr` is a valid `CSiftPart`.
+    unsafe {
+        let part = &mut *part_ptr.cast::<CSiftPart>();
+        part.read_page = rp;
+        part.read_page_mask = 0;
+    }
+    Ok(())
+}
+
+pub(super) fn release_indexes(list: *mut c_void, staged: *mut c_void) -> Result<(), SiftError> {
+    let items = super::op_spec::pg_list_ptrs(list)?;
+    if items.is_empty() {
+        return Ok(());
+    }
+    let n = items.len();
+    let parent = staged;
+    let ptrs = items.as_ptr();
+    unsafe {
+        pg_try(move || {
+            for i in 0..n {
+                crate::f2::storage::l0::del_ops::pend::stamp::sift_pdel_idx_release(
+                    (*ptrs.add(i)).cast(),
+                    parent.cast(),
+                );
+            }
+        })
+    }
+}
+
+pub(super) fn prefetch_window(part: *mut c_void, start: u32) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_store_prefetch_window(part, start)) }
+}
+
+pub(super) fn prefetch_morsel(part: *mut c_void, start: u32, end: u32) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_store_prefetch_morsel(part, start, end)) }
+}
+
+pub(super) fn prefetch_advance(part: *mut c_void, start: u32) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_store_prefetch_advance(part, start)) }
+}
+
+pub(super) fn prefetch_close(part: *mut c_void) -> Result<(), SiftError> {
+    unsafe { pg_try(move || sift_store_prefetch_close(part)) }
+}
+
+pub(super) fn prefetch_offered(part: *mut c_void, granule: u32) -> Result<(bool, bool), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let mut hit: bool = false;
+            let offered: bool =
+                crate::host::sift_store_prefetch_was_offered(part, granule, &mut hit);
+            (offered, hit)
+        })
+    }
+}
+
+pub(super) fn granule_spans(
+    rel: *mut c_void,
+    part: *mut c_void,
+    format: *mut c_void,
+    keys: *mut c_void,
+    plan: *mut c_void,
+    spans: *mut c_void,
+    context: *mut c_void,
+) -> Result<c_int, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::part::prune::sift_f2_granule_spans(
+                rel,
+                part,
+                format,
+                keys.cast(),
+                plan,
+                spans.cast(),
+                context.cast(),
+            )
+        })
+    }
+}
+
+pub(super) fn append(list: *mut c_void, item: *mut c_void) -> Result<*mut c_void, SiftError> {
+    unsafe { pg_try(move || super::types::sift_store_append(list, item)) }
+}
+
+pub(super) fn sort(list: *mut c_void) -> Result<(), SiftError> {
+    unsafe { pg_try(move || super::types::sift_store_sort(list)) }
 }
