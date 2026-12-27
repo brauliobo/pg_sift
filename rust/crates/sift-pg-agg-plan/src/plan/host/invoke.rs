@@ -183,7 +183,6 @@ invoke!(i16_u32_bool_ptr,sift_ap_invoke_i16_u32_bool_ptr,(fn_ptr:Ptr,v0:u32,v1:b
 invoke!(i64_ptr_u32_ptr_ptr,sift_ap_invoke_i64_ptr_u32_ptr_ptr,(fn_ptr:Ptr,v0:Ptr,v1:u32,v2:Ptr,v3:Ptr),u64);
 invoke!(bool_ptr_ptr_u32_ptr_int_ptr,sift_ap_invoke_bool_ptr_ptr_u32_ptr_int_ptr,(fn_ptr:Ptr,v0:Ptr,v1:Ptr,v2:u32,v3:Ptr,v4:i32,v5:Ptr),u64);
 invoke!(void_ptr_u32_ptr_ptr_ptr_f64_f64_f64,sift_ap_invoke_void_ptr_u32_ptr_ptr_ptr_f64_f64_f64,(fn_ptr:Ptr,v0:Ptr,v1:u32,v2:Ptr,v3:Ptr,v4:Ptr,v5:f64,v6:f64,v7:f64),u64);
-invoke!(u32_ptr_ptr_ptr_ptr_ptr_ptr_ptr,sift_ap_invoke_u32_ptr_ptr_ptr_ptr_ptr_ptr_ptr,(fn_ptr:Ptr,v0:Ptr,v1:Ptr,v2:Ptr,v3:Ptr,v4:Ptr,v5:Ptr,v6:Ptr),u64);
 invoke!(bool_ptr_ptr_ptr_ptr_int_int_ptr_ptr,sift_ap_invoke_bool_ptr_ptr_ptr_ptr_int_int_ptr_ptr,(fn_ptr:Ptr,v0:Ptr,v1:Ptr,v2:Ptr,v3:Ptr,v4:i32,v5:i32,v6:Ptr,v7:Ptr),u64);
 invoke!(f64_ptr_ptr_u32_int_ptr_u32_u64_ptr_ptr,sift_ap_invoke_f64_ptr_ptr_u32_int_ptr_u32_u64_ptr_ptr,(fn_ptr:Ptr,v0:Ptr,v1:Ptr,v2:u32,v3:i32,v4:Ptr,v5:u32,v6:u64,v7:Ptr,v8:Ptr),u64);
 invoke!(f64_ptr_ptr_f64_f64_f64_ptr,sift_ap_invoke_f64_ptr_ptr_f64_f64_f64_ptr,(fn_ptr:Ptr,v0:Ptr,v1:Ptr,v2:f64,v3:f64,v4:f64,v5:Ptr),u64);

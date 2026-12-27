@@ -7,7 +7,6 @@ use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
-use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
