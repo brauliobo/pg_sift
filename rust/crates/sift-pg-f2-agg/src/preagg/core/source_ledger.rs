@@ -857,7 +857,7 @@ pub(crate) unsafe fn gran_baseline_inner(
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
-) -> *const c_void {
+) -> Option<*const c_void> {
     // SAFETY: pointers valid.
     unsafe {
         let rr = &*record;
@@ -868,13 +868,13 @@ pub(crate) unsafe fn gran_baseline_inner(
             (stored_record(stored, rr.link.src_gen, 0, true, err), or.g)
         };
         if has_err(err) || dv_rec.is_null() {
-            return ptr::null();
+            return None;
         }
         let dv = stored_dv(stored, dv_rec, o, err);
         if has_err(err) || dv.is_null() {
-            ptr::null()
+            None
         } else {
-            sift_dv_granule(dv.cast(), g).cast()
+            Some(sift_dv_granule(dv.cast(), g).cast())
         }
     }
 }

@@ -15,9 +15,9 @@ use super::abi::{
     CLivePart, CPartBind, CSiftAggPreagg, CSiftDerivedLeafInput, CSiftPlanSnapshot,
     CSiftPreaggGran, SIFT_COV_DIRECT, SIFT_COV_REFOLD, SIFT_DERIVED_BATCH_CD,
     SIFT_DERIVED_GLOBAL_GEN, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_PAYLOAD,
-    SIFT_PAG_WIRE_SOA, SIFT_PREAGG_FB_EMPTY_CELLS, SIFT_PREAGG_FB_FOLD_FAILED,
-    SIFT_PREAGG_FB_LIVE_PREPARE_FAILED, SIFT_PREAGG_FB_NONE, SIFT_PREAGG_FB_PART_BIND_FAILED,
-    SIFT_PREAGG_FB_PREDS_UNANSWERABLE, SIFT_PREAGG_GRANULE,
+    SIFT_DERIVED_UNSETTLED_DV, SIFT_PAG_WIRE_SOA, SIFT_PREAGG_FB_EMPTY_CELLS,
+    SIFT_PREAGG_FB_FOLD_FAILED, SIFT_PREAGG_FB_LIVE_PREPARE_FAILED, SIFT_PREAGG_FB_NONE,
+    SIFT_PREAGG_FB_PART_BIND_FAILED, SIFT_PREAGG_FB_PREDS_UNANSWERABLE, SIFT_PREAGG_GRANULE,
 };
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_mcxt_create_exact, pg_mcxt_parent, pg_mcxt_switch,
@@ -483,9 +483,16 @@ pub(super) unsafe fn prepare_live(
         {
             let mut baseline: *const c_void = ptr::null();
             if rr.link.src_ndead != 0 {
-                if (*pa).stored.granularity != SIFT_PREAGG_GRANULE
-                    || (rr.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0
+                let bg = if (*pa).stored.granularity != SIFT_PREAGG_GRANULE
+                    || (rr.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV))
+                        != 0
                 {
+                    None
+                } else {
+                    gran_baseline_inner(&mut (*pa).stored, record, o, err)
+                };
+                return_on_error!(err, false);
+                let Some(bg) = bg else {
                     let mut why = SIFT_PREAGG_FB_NONE;
                     let r = stored_granule_why_inner(&mut (*pa).stored, o, &mut why, err);
                     return_on_error!(err, false);
@@ -494,9 +501,8 @@ pub(super) unsafe fn prepare_live(
                     }
                     note_preagg_fallback(pa, why);
                     return false;
-                }
-                baseline = gran_baseline_inner(&mut (*pa).stored, record, o, err);
-                return_on_error!(err, false);
+                };
+                baseline = bg;
             }
             let mut prior_cd: *mut c_void = ptr::null_mut();
             let mut prior_gm: *const c_void = ptr::null();

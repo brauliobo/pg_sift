@@ -195,8 +195,10 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
                     {
                         return true;
                     }
-                    let bg = gran_baseline_inner(stored, record, o, err);
-                    return_on_error!(err, false);
+                    let Some(bg) = gran_baseline_inner(stored, record, o, err) else {
+                        return_on_error!(err, false);
+                        return true;
+                    };
                     if !bg.is_null() {
                         let mut dummy = 0u16;
                         sift_r3_dv_mask64(
@@ -235,8 +237,10 @@ unsafe fn packed_granule_current(
         if rr.link.src_ndead == 0 || (rr.link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0 {
             return dead == 0;
         }
-        let dg = gran_baseline_inner(stored, record, o, err);
-        if has_err(err) || dg.is_null() {
+        let Some(dg) = gran_baseline_inner(stored, record, o, err) else {
+            return false;
+        };
+        if dg.is_null() {
             return dead == 0;
         }
         let mut baseline = [0u64; SIFT_DV_MASK_WORDS];

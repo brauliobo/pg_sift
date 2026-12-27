@@ -144,9 +144,8 @@ unsafe fn elem_cd_check(
                 *early_return = true;
                 let r = stored_granule_why_inner(stored, o, ptr::null_mut(), err);
                 *gran_fb_ok = !has_err(err) && !r.is_null();
-            } else {
-                let bg = gran_baseline_inner(stored, record, o, err);
-                if !has_err(err) && !bg.is_null() {
+            } else if let Some(bg) = gran_baseline_inner(stored, record, o, err) {
+                if !bg.is_null() {
                     let mut dummy = 0u16;
                     sift_r3_dv_mask64(
                         bg.cast(),
@@ -156,6 +155,10 @@ unsafe fn elem_cd_check(
                         err,
                     );
                 }
+            } else if !has_err(err) {
+                *early_return = true;
+                let r = stored_granule_why_inner(stored, o, ptr::null_mut(), err);
+                *gran_fb_ok = !has_err(err) && !r.is_null();
             }
         }
         ok && !has_err(err)
