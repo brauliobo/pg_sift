@@ -501,10 +501,6 @@ pub const fn proj_merge_lineage_ok(
     if !whole_parts || nsources == 0 || out_nrows != desc_nrows {
         return false;
     }
-    if delta_folded
-        && (proj_bloom == 0 || folded_att_bloom == 0 || (folded_att_bloom & proj_bloom) != 0)
-    {
-        return false;
-    }
-    true
+    !(delta_folded
+        && (proj_bloom == 0 || folded_att_bloom == 0 || (folded_att_bloom & proj_bloom) != 0))
 }

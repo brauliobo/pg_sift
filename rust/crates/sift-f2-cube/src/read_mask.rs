@@ -4,7 +4,6 @@
 use crate::shape::scope_month_of;
 
 /// Time span predicate mirroring `SiftScopeSpan`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScopeTimeSpan {
     pub all: bool,

@@ -53,7 +53,8 @@ impl RelMask {
 
     #[inline]
     pub const fn is_empty(&self) -> bool {
-        (self.w[0] | self.w[1] | self.w[2] | self.w[3]) == 0
+        let [w0, w1, w2, w3] = self.w;
+        (w0 | w1 | w2 | w3) == 0
     }
 
     #[inline]
@@ -66,52 +67,40 @@ impl RelMask {
 
     #[inline]
     pub const fn union(&self, other: &Self) -> Self {
+        let [a0, a1, a2, a3] = self.w;
+        let [b0, b1, b2, b3] = other.w;
         Self {
-            w: [
-                self.w[0] | other.w[0],
-                self.w[1] | other.w[1],
-                self.w[2] | other.w[2],
-                self.w[3] | other.w[3],
-            ],
+            w: [a0 | b0, a1 | b1, a2 | b2, a3 | b3],
         }
     }
 
     #[inline]
     pub const fn difference(&self, other: &Self) -> Self {
+        let [a0, a1, a2, a3] = self.w;
+        let [b0, b1, b2, b3] = other.w;
         Self {
-            w: [
-                self.w[0] & !other.w[0],
-                self.w[1] & !other.w[1],
-                self.w[2] & !other.w[2],
-                self.w[3] & !other.w[3],
-            ],
+            w: [a0 & !b0, a1 & !b1, a2 & !b2, a3 & !b3],
         }
     }
 
     #[inline]
     pub const fn overlaps(&self, other: &Self) -> bool {
-        ((self.w[0] & other.w[0])
-            | (self.w[1] & other.w[1])
-            | (self.w[2] & other.w[2])
-            | (self.w[3] & other.w[3]))
-            != 0
+        let [a0, a1, a2, a3] = self.w;
+        let [b0, b1, b2, b3] = other.w;
+        ((a0 & b0) | (a1 & b1) | (a2 & b2) | (a3 & b3)) != 0
     }
 
     #[inline]
     pub const fn is_subset(&self, sup: &Self) -> bool {
-        ((self.w[0] & !sup.w[0])
-            | (self.w[1] & !sup.w[1])
-            | (self.w[2] & !sup.w[2])
-            | (self.w[3] & !sup.w[3]))
-            == 0
+        let [a0, a1, a2, a3] = self.w;
+        let [b0, b1, b2, b3] = sup.w;
+        ((a0 & !b0) | (a1 & !b1) | (a2 & !b2) | (a3 & !b3)) == 0
     }
 
     #[inline]
     pub const fn count(&self) -> u32 {
-        self.w[0].count_ones()
-            + self.w[1].count_ones()
-            + self.w[2].count_ones()
-            + self.w[3].count_ones()
+        let [w0, w1, w2, w3] = self.w;
+        w0.count_ones() + w1.count_ones() + w2.count_ones() + w3.count_ones()
     }
 
     #[inline]

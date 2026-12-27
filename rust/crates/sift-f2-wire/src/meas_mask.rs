@@ -116,7 +116,8 @@ impl SiftMeasMask {
 
     #[inline]
     pub const fn low32(self) -> u32 {
-        self.w[0] as u32
+        let [lo, _] = self.w;
+        lo as u32
     }
 
     #[inline]
@@ -143,7 +144,8 @@ impl SiftMeasMask {
 
     #[inline]
     pub const fn any(self) -> bool {
-        (self.w[0] | self.w[1]) != 0
+        let [lo, hi] = self.w;
+        (lo | hi) != 0
     }
 
     #[inline]
@@ -153,40 +155,48 @@ impl SiftMeasMask {
 
     #[inline]
     pub const fn or(self, other: Self) -> Self {
+        let [a0, a1] = self.w;
+        let [b0, b1] = other.w;
         Self {
-            w: [self.w[0] | other.w[0], self.w[1] | other.w[1]],
+            w: [a0 | b0, a1 | b1],
         }
     }
 
     #[inline]
     pub const fn and(self, other: Self) -> Self {
+        let [a0, a1] = self.w;
+        let [b0, b1] = other.w;
         Self {
-            w: [self.w[0] & other.w[0], self.w[1] & other.w[1]],
+            w: [a0 & b0, a1 & b1],
         }
     }
 
     #[inline]
     pub const fn andnot(self, other: Self) -> Self {
+        let [a0, a1] = self.w;
+        let [b0, b1] = other.w;
         Self {
-            w: [self.w[0] & !other.w[0], self.w[1] & !other.w[1]],
+            w: [a0 & !b0, a1 & !b1],
         }
     }
 
     #[inline]
     pub const fn popcount(self) -> u32 {
-        self.w[0].count_ones() + self.w[1].count_ones()
+        let [lo, hi] = self.w;
+        lo.count_ones() + hi.count_ones()
     }
 
     #[inline]
     pub const fn popcount_below(self, bit: u32) -> u32 {
+        let [lo, hi] = self.w;
         if bit == 0 {
             0
         } else if bit < 64 {
-            (self.w[0] & ((1u64 << bit) - 1)).count_ones()
+            (lo & ((1u64 << bit) - 1)).count_ones()
         } else if bit == 64 {
-            self.w[0].count_ones()
+            lo.count_ones()
         } else if bit < SIFT_SCOPE_MEAS_CAP {
-            self.w[0].count_ones() + (self.w[1] & ((1u64 << (bit - 64)) - 1)).count_ones()
+            lo.count_ones() + (hi & ((1u64 << (bit - 64)) - 1)).count_ones()
         } else {
             self.popcount()
         }
@@ -194,20 +204,22 @@ impl SiftMeasMask {
 
     #[inline]
     pub const fn has_high32(self) -> bool {
-        (self.w[0] >> 32) != 0 || self.w[1] != 0
+        let [lo, hi] = self.w;
+        (lo >> 32) != 0 || hi != 0
     }
 
     /// Pops and returns the lowest set bit index (`sift_mm_next`), or `None` when empty.
     #[inline]
     pub fn next_bit(&mut self) -> Option<u32> {
-        if self.w[0] != 0 {
-            let bit = self.w[0].trailing_zeros();
-            self.w[0] &= self.w[0] - 1;
+        let [lo, hi] = &mut self.w;
+        if *lo != 0 {
+            let bit = lo.trailing_zeros();
+            *lo &= *lo - 1;
             return Some(bit);
         }
-        if self.w[1] != 0 {
-            let bit = 64 + self.w[1].trailing_zeros();
-            self.w[1] &= self.w[1] - 1;
+        if *hi != 0 {
+            let bit = 64 + hi.trailing_zeros();
+            *hi &= *hi - 1;
             return Some(bit);
         }
         None
@@ -222,9 +234,10 @@ impl SiftMeasMask {
     /// Appends Format 2.0–2.5 backward-compatible varint encoding (`wire_put_mm`).
     #[inline]
     pub fn encode_wire(self, nmeas: u32, out: &mut Vec<u8>) {
-        put_varint_vec(out, self.w[0]);
+        let [lo, hi] = self.w;
+        put_varint_vec(out, lo);
         if nmeas > 64 {
-            put_varint_vec(out, self.w[1]);
+            put_varint_vec(out, hi);
         }
     }
 
@@ -253,8 +266,7 @@ impl BitOr for SiftMeasMask {
 impl BitOrAssign for SiftMeasMask {
     #[inline]
     fn bitor_assign(&mut self, rhs: Self) {
-        self.w[0] |= rhs.w[0];
-        self.w[1] |= rhs.w[1];
+        *self = self.or(rhs);
     }
 }
 
@@ -270,8 +282,7 @@ impl BitAnd for SiftMeasMask {
 impl BitAndAssign for SiftMeasMask {
     #[inline]
     fn bitand_assign(&mut self, rhs: Self) {
-        self.w[0] &= rhs.w[0];
-        self.w[1] &= rhs.w[1];
+        *self = self.and(rhs);
     }
 }
 
@@ -280,9 +291,8 @@ impl Not for SiftMeasMask {
 
     #[inline]
     fn not(self) -> Self::Output {
-        Self {
-            w: [!self.w[0], !self.w[1]],
-        }
+        let [lo, hi] = self.w;
+        Self { w: [!lo, !hi] }
     }
 }
 

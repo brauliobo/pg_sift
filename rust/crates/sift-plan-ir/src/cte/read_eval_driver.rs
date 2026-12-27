@@ -153,7 +153,7 @@ pub fn run_from_has_full_join<H: CteReadEvalHost>(
     host: &mut H,
     n: PgPtr,
 ) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -180,7 +180,7 @@ pub fn run_full_join_reads_both<H: CteReadEvalHost>(
     n: PgPtr,
     readers: PgPtr,
 ) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -234,7 +234,7 @@ pub fn run_full_join_leaves<H: CteReadEvalHost>(
     q: PgPtr,
     j: PgPtr,
 ) -> Result<PgPtr, H::Error> {
-    if j.is_null() {
+    if j.is_none() {
         return Ok(PgPtr::default());
     }
     let mut leaves = Vec::new();
@@ -256,7 +256,7 @@ fn merged_key_leaves<H: CteReadEvalHost>(
     covered: &mut BTreeSet<u32>,
 ) -> Result<bool, H::Error> {
     host.check_stack_and_int()?;
-    if n.is_null() {
+    if n.is_none() {
         return Ok(false);
     }
     let (kind, arg) = host.expr_relabel_or_coalesce_arg(n);
@@ -332,7 +332,7 @@ pub fn run_full_join_merged_nonnull_ok<H: CteReadEvalHost>(
 }
 
 fn tree_writes_or_locks<H: CteReadEvalHost>(host: &mut H, q: PgPtr) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -342,7 +342,7 @@ fn tree_writes_or_locks<H: CteReadEvalHost>(host: &mut H, q: PgPtr) -> Result<bo
     }
     for i in 0..host.list_len(qi.ctes) {
         let cte = host.cte_info(host.list_nth(qi.ctes, i));
-        if !cte.ctequery.is_null()
+        if cte.ctequery.is_some()
             && host.node_kind(cte.ctequery) == PG_NODE_QUERY
             && tree_writes_or_locks(host, cte.ctequery)?
         {
@@ -352,7 +352,7 @@ fn tree_writes_or_locks<H: CteReadEvalHost>(host: &mut H, q: PgPtr) -> Result<bo
     for i in 0..host.list_len(qi.rtable) {
         let rte = host.rte_info(host.list_nth(qi.rtable, i));
         if rte.kind == PG_RTE_SUBQUERY
-            && !rte.subquery.is_null()
+            && rte.subquery.is_some()
             && tree_writes_or_locks(host, rte.subquery)?
         {
             return Ok(true);
@@ -371,7 +371,7 @@ fn tree_outer_selfref<H: CteReadEvalHost>(
     q: PgPtr,
     depth: u32,
 ) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -384,7 +384,7 @@ fn tree_outer_selfref<H: CteReadEvalHost>(
             return Ok(true);
         }
         if rte.kind == PG_RTE_SUBQUERY
-            && !rte.subquery.is_null()
+            && rte.subquery.is_some()
             && tree_outer_selfref(host, rte.subquery, next_d)?
         {
             return Ok(true);
@@ -392,7 +392,7 @@ fn tree_outer_selfref<H: CteReadEvalHost>(
     }
     for i in 0..host.list_len(qi.ctes) {
         let cte = host.cte_info(host.list_nth(qi.ctes, i));
-        if !cte.ctequery.is_null()
+        if cte.ctequery.is_some()
             && host.node_kind(cte.ctequery) == PG_NODE_QUERY
             && tree_outer_selfref(host, cte.ctequery, next_d)?
         {
@@ -414,7 +414,7 @@ pub fn run_cte_inlined<H: CteReadEvalHost>(host: &mut H, cte: PgPtr) -> Result<b
         return Ok(false);
     }
     let q = ci.ctequery;
-    if !q.is_null() && host.node_kind(q) == PG_NODE_QUERY {
+    if q.is_some() && host.node_kind(q) == PG_NODE_QUERY {
         if tree_writes_or_locks(host, q)? {
             return Ok(false);
         }
@@ -429,13 +429,13 @@ fn jointree_quals_and_single_rtr<H: CteReadEvalHost>(
     host: &H,
     jointree: PgPtr,
 ) -> (bool, bool, bool) {
-    if jointree.is_null() {
+    if jointree.is_none() {
         return (false, false, false);
     }
     let jt = host.join_info(jointree);
     (
         true,
-        !jt.quals.is_null(),
+        jt.quals.is_some(),
         host.list_len(jt.a) == 1 && host.node_kind(host.list_nth(jt.a, 0)) == PG_NODE_RANGE_TBL_REF,
     )
 }
@@ -582,7 +582,7 @@ fn count_union_arms<H: CteReadEvalHost>(
     uq: PgPtr,
     n: PgPtr,
 ) -> Result<i32, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(0);
     }
     let ji = host.join_info(n);
@@ -599,7 +599,7 @@ fn count_union_arms<H: CteReadEvalHost>(
         } else {
             PgPtr::default()
         };
-        while !sub.is_null()
+        while sub.is_some()
             && (host.query_info(sub).flags & PG_Q_HAS_SETOPS) == 0
             && query_is_passthrough_wrapper(host, sub)
         {
@@ -619,9 +619,9 @@ fn count_union_arms<H: CteReadEvalHost>(
                 PgPtr::default()
             };
         }
-        if !sub.is_null() {
+        if sub.is_some() {
             let s_setops = host.query_info(sub).setops;
-            if !s_setops.is_null() && run_cte_union_all(host, s_setops)? {
+            if s_setops.is_some() && run_cte_union_all(host, s_setops)? {
                 return count_union_arms(host, sub, s_setops);
             }
         }
@@ -650,7 +650,7 @@ pub fn run_note_exact_reader<H: CteReadEvalHost>(
         while lvl < host.list_len(stack) {
             let uq = host.list_nth(stack, lvl);
             let u_setops = host.query_info(uq).setops;
-            if !u_setops.is_null() && run_cte_union_all(host, u_setops)? {
+            if u_setops.is_some() && run_cte_union_all(host, u_setops)? {
                 owner_q = uq;
                 lvl += 1;
             } else if query_is_passthrough_wrapper(host, uq) {
@@ -660,11 +660,11 @@ pub fn run_note_exact_reader<H: CteReadEvalHost>(
             }
         }
     }
-    let in_union = !owner_q.is_null();
+    let in_union = owner_q.is_some();
     let upd = eval_exact_reader_update(
         readers,
         in_union,
-        union_owner.is_null(),
+        union_owner.is_none(),
         *union_owner == owner_q,
     );
     if upd.set_owner {
@@ -687,7 +687,7 @@ pub fn run_drops_rows<H: CteReadEvalHost>(
     n: PgPtr,
     body: PgPtr,
 ) -> Result<bool, H::Error> {
-    if n.is_null() || n == body {
+    if n.is_none() || n == body {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -695,12 +695,12 @@ pub fn run_drops_rows<H: CteReadEvalHost>(
         return host.query_exprs_drop_rows(n, body);
     }
     let qi = host.query_info(n);
-    let has_jt = !qi.jointree.is_null();
+    let has_jt = qi.jointree.is_some();
     let (jt_quals, jt_len, jt_first_rtr) = if has_jt {
         let jt = host.join_info(qi.jointree);
         let len = host.list_len(jt.a);
         (
-            !jt.quals.is_null(),
+            jt.quals.is_some(),
             len,
             len > 0 && host.node_kind(host.list_nth(jt.a, 0)) == PG_NODE_RANGE_TBL_REF,
         )
@@ -735,7 +735,7 @@ pub(crate) fn run_float_arith_node_ok<H: CteReadEvalHost>(
     n: PgPtr,
     q: PgPtr,
 ) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(true);
     }
     host.check_stack_and_int()?;

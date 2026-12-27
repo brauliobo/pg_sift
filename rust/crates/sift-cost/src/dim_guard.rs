@@ -295,17 +295,13 @@ pub const fn eq_builtin_oids_ok(
     if opno >= PG_FIRST_NORMAL_OID || fn_oid == 0 || fn_oid >= PG_FIRST_NORMAL_OID {
         return false;
     }
-    if hash_op != 0
+    !(hash_op != 0
         && (hash_op >= PG_FIRST_NORMAL_OID
             || hfn_oid == 0
             || hfn_oid >= PG_FIRST_NORMAL_OID
             || !has_hash_fns
             || lhash >= PG_FIRST_NORMAL_OID
-            || rhash >= PG_FIRST_NORMAL_OID)
-    {
-        return false;
-    }
-    true
+            || rhash >= PG_FIRST_NORMAL_OID))
 }
 
 /// Verifies that a set of strict join clauses covers every non-null-safe key of

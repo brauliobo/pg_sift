@@ -34,7 +34,6 @@ pub(crate) const fn attr_mask(att: i16) -> u64 {
 }
 
 /// Mirror of `SiftJournalMapSpec` (`src/col/f2/journal.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct JournalMapSpec {
     pub lk_attr: i16,

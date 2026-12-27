@@ -222,7 +222,6 @@ pub fn apply_int_qual_mask(
 }
 
 /// C-ABI mirror of `SiftUnitZone` (`src/core/scan_types.h`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UnitZoneEntry {
     pub min: i64,

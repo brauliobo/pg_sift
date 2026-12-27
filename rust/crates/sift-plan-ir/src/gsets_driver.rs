@@ -75,7 +75,7 @@ fn collect_int_list<H: GsetHost>(host: &H, list: PgPtr) -> Vec<u32> {
 
 /// Runs `sift_agg_plain_grouping_sets` across every query in `root_q`.
 pub fn run_plain_grouping_sets<H: GsetHost>(host: &mut H, root_q: PgPtr) -> Result<(), H::Error> {
-    if root_q.is_null() {
+    if root_q.is_none() {
         return Ok(());
     }
     host.check_stack_and_int()?;
@@ -100,7 +100,7 @@ pub fn run_plain_grouping_sets<H: GsetHost>(host: &mut H, root_q: PgPtr) -> Resu
 }
 
 fn tree_has_grouping_sets<H: GsetHost>(host: &mut H, q: PgPtr) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -134,7 +134,7 @@ fn extract_expr<H: GsetHost>(
     graph: &mut GsetPruneGraph,
     node: PgPtr,
 ) -> Result<u32, H::Error> {
-    if node.is_null() {
+    if node.is_none() {
         return Ok(graph.push_expr(GsetExprIr::Opaque));
     }
     host.check_stack_and_int()?;
@@ -176,7 +176,7 @@ fn extract_join<H: GsetHost>(
     graph: &mut GsetPruneGraph,
     node: PgPtr,
 ) -> Result<Option<u32>, H::Error> {
-    if node.is_null() {
+    if node.is_none() {
         return Ok(None);
     }
     host.check_stack_and_int()?;
@@ -195,7 +195,7 @@ fn extract_join<H: GsetHost>(
                     kids.push(cid);
                 }
             }
-            let qual = if ji.quals.is_null() {
+            let qual = if ji.quals.is_none() {
                 None
             } else {
                 Some(extract_expr(host, graph, ji.quals)?)
@@ -208,7 +208,7 @@ fn extract_join<H: GsetHost>(
         PG_NODE_JOIN_EXPR => {
             let larg = extract_join(host, graph, ji.a)?.unwrap_or(u32::MAX);
             let rarg = extract_join(host, graph, ji.b)?.unwrap_or(u32::MAX);
-            let qual = if ji.quals.is_null() {
+            let qual = if ji.quals.is_none() {
                 None
             } else {
                 Some(extract_expr(host, graph, ji.quals)?)
@@ -235,7 +235,7 @@ fn extract_setop<H: GsetHost>(
     graph: &mut GsetPruneGraph,
     node: PgPtr,
 ) -> Result<Option<u32>, H::Error> {
-    if node.is_null() {
+    if node.is_none() {
         return Ok(None);
     }
     host.check_stack_and_int()?;
@@ -294,7 +294,7 @@ fn extract_query<H: GsetHost>(
         ..GsetQueryIr::default()
     };
 
-    if quals_safe && !qi.jointree.is_null() {
+    if quals_safe && qi.jointree.is_some() {
         ir.jointree_root = extract_join(host, graph, qi.jointree)?;
     }
     if union_all_ok {
@@ -344,7 +344,7 @@ fn extract_query<H: GsetHost>(
         let rti = (i + 1) as u32;
         let rte = host.rte_info(host.list_nth(qi.rtable, i));
         let has_sec = (rte.flags & PG_RTE_SEC_QUALS) != 0;
-        if rte.kind == PG_RTE_SUBQUERY && !rte.subquery.is_null() {
+        if rte.kind == PG_RTE_SUBQUERY && rte.subquery.is_some() {
             let sub_qid = extract_query(host, graph, q_ptrs, rte.subquery)?;
             rtes.push(GsetRteIr {
                 rti,
@@ -381,7 +381,7 @@ fn extract_query<H: GsetHost>(
     for i in 0..host.list_len(qi.ctes) {
         let cte = host.cte_info(host.list_nth(qi.ctes, i));
         let body_query_id =
-            if !cte.ctequery.is_null() && host.node_kind(cte.ctequery) == PG_NODE_QUERY {
+            if cte.ctequery.is_some() && host.node_kind(cte.ctequery) == PG_NODE_QUERY {
                 Some(extract_query(host, graph, q_ptrs, cte.ctequery)?)
             } else {
                 None
@@ -403,7 +403,7 @@ fn extract_query<H: GsetHost>(
 
 /// Runs `sift_agg_prune_grouping_sets` over `root_q`.
 pub fn run_prune_grouping_sets<H: GsetHost>(host: &mut H, root_q: PgPtr) -> Result<bool, H::Error> {
-    if root_q.is_null() {
+    if root_q.is_none() {
         return Ok(false);
     }
     let qi = host.query_info(root_q);

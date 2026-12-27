@@ -100,7 +100,7 @@ fn scope_body_shape<H: CteScopeHost>(h: &H, body: PgPtr) -> bool {
         | PG_Q_HAS_CTES;
     (qi.flags & PG_Q_SELECT) != 0
         && (qi.flags & BAD) == 0
-        && !qi.jointree.is_null()
+        && qi.jointree.is_some()
         && h.list_len(qi.rtable) > 0
 }
 
@@ -127,7 +127,7 @@ fn scope_cte_refs_sublink<H: CteScopeHost>(
         PgPtr::default()
     };
     let mut own_scan = false;
-    if !sub.is_null() {
+    if sub.is_some() {
         for rte in list_ptrs(h, h.query_info(sub).rtable) {
             let ri = h.rte_info(rte);
             if ri.kind == PG_RTE_RELATION && h.rel_scannable(ri.relid)? {
@@ -135,7 +135,7 @@ fn scope_cte_refs_sublink<H: CteScopeHost>(
             }
         }
     }
-    if !sub.is_null() && !own_scan && info.is_any_or_exists {
+    if sub.is_some() && !own_scan && info.is_any_or_exists {
         w.stack.insert(0, sl);
         for rte in list_ptrs(h, h.query_info(sub).rtable) {
             let ri = h.rte_info(rte);
@@ -160,7 +160,7 @@ fn scope_cte_refs_sublink<H: CteScopeHost>(
             return Ok(());
         }
     }
-    if !sub.is_null() {
+    if sub.is_some() {
         scope_cte_refs_query(h, sub, w)?;
     }
     Ok(())
@@ -171,7 +171,7 @@ fn scope_cte_refs_query<H: CteScopeHost>(
     q: PgPtr,
     w: &mut ScopeCteWalk<'_>,
 ) -> Result<(), H::Error> {
-    if q.is_null() || w.twice {
+    if q.is_none() || w.twice {
         return Ok(());
     }
     h.check_stack_and_int()?;
@@ -188,7 +188,7 @@ fn scope_cte_refs_query<H: CteScopeHost>(
             && w.stack[ri.ctelevelsup as usize] == w.owner
         {
             w.cur_refs += 1;
-        } else if ri.kind == PG_RTE_SUBQUERY && !ri.subquery.is_null() {
+        } else if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             scope_cte_refs_query(h, ri.subquery, w)?;
         }
         if w.twice {
@@ -230,7 +230,7 @@ fn unsafe_scope_setop<H: CteScopeHost>(
     n: PgPtr,
     has_union: &mut bool,
 ) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(false);
     }
     h.check_stack_and_int()?;
@@ -279,14 +279,14 @@ fn unsafe_scope_query<H: CteScopeHost>(
     has_union: &mut bool,
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
-    if q.is_null() || !scope_body_shape(h, q) || h.query_has_outer_refs(q)? {
+    if q.is_none() || !scope_body_shape(h, q) || h.query_has_outer_refs(q)? {
         return Ok(true);
     }
     let qi = h.query_info(q);
-    if !qi.setops.is_null() && !scope_filter {
+    if qi.setops.is_some() && !scope_filter {
         return Ok(true);
     }
-    if !qi.setops.is_null() && unsafe_scope_setop(h, qi.setops, has_union)? {
+    if qi.setops.is_some() && unsafe_scope_setop(h, qi.setops, has_union)? {
         return Ok(true);
     }
     for rte in list_ptrs(h, qi.rtable) {
@@ -427,7 +427,7 @@ fn scope_query_use<H: CteScopeHost>(
 ) -> Result<ScopeUse, H::Error> {
     h.check_stack_and_int()?;
     let mut u = ScopeUse::default();
-    if q.is_null() {
+    if q.is_none() {
         return Ok(u);
     }
     let qi = h.query_info(q);
@@ -443,7 +443,7 @@ fn scope_query_use<H: CteScopeHost>(
         scope_sublink_use(h, sl, w, &mut u)?;
     }
     w.stack.remove(0);
-    if !qi.setops.is_null() {
+    if qi.setops.is_some() {
         u.dimension &= !u.has_fact && h.cte_union_all(qi.setops)?;
         u.fact = false;
     }
@@ -496,17 +496,17 @@ fn reader_dimension_var<H: CteScopeHost>(
     } else if ri.kind == PG_RTE_FUNCTION {
         input = ri.aux;
     }
-    if !sub.is_null() {
+    if sub.is_some() {
         let sqi = h.query_info(sub);
-        if sqi.setops.is_null() {
+        if sqi.setops.is_none() {
             input = h.tle_expr_by_resno(sqi.tlist, v.varattno);
         }
     }
-    if input.is_null() {
+    if input.is_none() {
         return Ok(true);
     }
-    let mut next_queries = Vec::with_capacity(queries.len() - level + usize::from(!sub.is_null()));
-    if !sub.is_null() {
+    let mut next_queries = Vec::with_capacity(queries.len() - level + usize::from(sub.is_some()));
+    if sub.is_some() {
         next_queries.push(sub);
     }
     next_queries.extend_from_slice(&queries[level..]);
@@ -519,7 +519,7 @@ fn reader_dimension_input<H: CteScopeHost>(
     queries: &[PgPtr],
     dimension: PgPtr,
 ) -> Result<bool, H::Error> {
-    if expr.is_null() {
+    if expr.is_none() {
         return Ok(false);
     }
     h.check_stack_and_int()?;

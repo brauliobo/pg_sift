@@ -364,18 +364,14 @@ fn cols_exact(
             }
         }
     }
-    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0
+    !((cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0
         && !tags_exact(
             &cols[usize::from(cd.enum_leaf)],
             len,
             nrows,
             nvals,
             selected,
-        )
-    {
-        return false;
-    }
-    true
+        ))
 }
 
 pub(crate) fn elem_group_leaf(cd: &PreaggCubeDesc, cols: &[FoldCol<'_>]) -> usize {

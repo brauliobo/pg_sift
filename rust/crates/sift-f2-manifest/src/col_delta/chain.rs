@@ -53,10 +53,7 @@ impl ColDeltaPrune {
         {
             return false;
         }
-        if self.attnum_bloom != 0 && (e.attnum_bloom & self.attnum_bloom) == 0 {
-            return false;
-        }
-        true
+        !(self.attnum_bloom != 0 && (e.attnum_bloom & self.attnum_bloom) == 0)
     }
 }
 

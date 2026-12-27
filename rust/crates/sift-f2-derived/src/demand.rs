@@ -19,7 +19,6 @@ struct Request {
 }
 
 /// One base to be asked for a refresh at pre-commit.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftDerivedDemand {
     pub base: u32,

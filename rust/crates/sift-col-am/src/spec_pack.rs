@@ -59,7 +59,6 @@ pub struct SpecXSeries {
 }
 
 /// Portable mirror of `SiftAggXCmp`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SpecXCmp {
     pub op: i32,

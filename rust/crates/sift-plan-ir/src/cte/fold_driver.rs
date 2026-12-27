@@ -86,7 +86,7 @@ pub fn run_fold_consts<H: CteFoldHost>(
     mode: u8,
     depth: i32,
 ) -> Result<(bool, PgPtr), H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok((true, n));
     }
     if mode == FOLD_MODE_SPINE && h.spine_fold_blocked(n, depth)? {
@@ -112,7 +112,7 @@ pub fn run_folded_query<H: CteFoldHost>(h: &mut H, q: PgPtr) -> Result<PgPtr, H:
     let mut rtes = Vec::with_capacity(h.list_len(qi.rtable));
     for rte in list_ptrs(h, qi.rtable) {
         let raw_rte_parts = h.rte_fold_list5(rte)?;
-        if raw_rte_parts.is_null() {
+        if raw_rte_parts.is_none() {
             rtes.push(rte);
             continue;
         }
@@ -173,7 +173,7 @@ pub fn run_query_own_raises<H: CteFoldHost>(
     rw: PgPtr,
 ) -> Result<OwnRaisesResult, H::Error> {
     let float_fold = !where_raises && (rest_only || rest_covered);
-    let cacheable = direct == 0 && !folded_cache.is_null() && !query_has_top_jsonb_srf(h, f)?;
+    let cacheable = direct == 0 && folded_cache.is_some() && !query_has_top_jsonb_srf(h, f)?;
     let flags = u8::from(skip_tlist) | (u8::from(rest_only) << 1) | (u8::from(float_fold) << 2);
     if cacheable
         && let Some((raises, pre_scan_raises)) = h.own_raises_lookup(folded_cache, orig_q, flags)?

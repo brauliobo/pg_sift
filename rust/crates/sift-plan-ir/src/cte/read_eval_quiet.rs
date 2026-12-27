@@ -25,7 +25,7 @@ fn cte_projects_plain_column<H: CteReadEvalHost>(
     te: PgPtr,
     depth: i32,
 ) -> Result<bool, H::Error> {
-    if depth > 16 || te.is_null() {
+    if depth > 16 || te.is_none() {
         return Ok(false);
     }
     let (resjunk, expr) = host.te_expr_only(te);
@@ -97,7 +97,7 @@ fn subq_has_lateral_jsonb_srf<H: CteReadEvalHost>(
     host: &mut H,
     subq: PgPtr,
 ) -> Result<bool, H::Error> {
-    if subq.is_null() {
+    if subq.is_none() {
         return Ok(false);
     }
     let qi = host.query_info(subq);
@@ -122,13 +122,13 @@ fn tree_join_quals_raise<H: CteReadEvalHost>(
     chk: PgPtr,
     n: PgPtr,
 ) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(false);
     }
     let ji = host.join_info(n);
     match ji.kind {
         PG_NODE_JOIN_EXPR => {
-            if !ji.quals.is_null() && host.where_qual_raises(chk, ji.quals)? {
+            if ji.quals.is_some() && host.where_qual_raises(chk, ji.quals)? {
                 return Ok(true);
             }
             Ok(tree_join_quals_raise(host, chk, ji.a)? || tree_join_quals_raise(host, chk, ji.b)?)
@@ -195,7 +195,7 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
     let mut reach_rtis = bms_to_set(host, all_read_rtis);
     let mut jsonb_rtis = BTreeSet::new();
     let chk_qi = host.query_info(chk);
-    if !chk_qi.jointree.is_null() && tree_join_quals_raise(host, chk, chk_qi.jointree)? {
+    if chk_qi.jointree.is_some() && tree_join_quals_raise(host, chk, chk_qi.jointree)? {
         return Ok(false);
     }
 
@@ -278,9 +278,9 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
         }
     }
 
-    if !chk_qi.jointree.is_null() {
+    if chk_qi.jointree.is_some() {
         let jt_quals = host.join_info(chk_qi.jointree).quals;
-        if !jt_quals.is_null() && host.where_qual_raises(chk, jt_quals)? {
+        if jt_quals.is_some() && host.where_qual_raises(chk, jt_quals)? {
             if where_raises || !uncond || host.bms_empty(uncond_reach_rtis) {
                 return Ok(false);
             }
@@ -318,10 +318,10 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
         let single_rel_no_qual = uncond
             && (chk_qi.flags & PG_Q_HAS_AGGS) != 0
             && (chk_qi.flags & PG_Q_HAS_HAVING) == 0
-            && !chk_qi.jointree.is_null()
+            && chk_qi.jointree.is_some()
             && {
                 let jt = host.join_info(chk_qi.jointree);
-                jt.quals.is_null()
+                jt.quals.is_none()
                     && host.list_len(jt.a) == 1
                     && host.node_kind(host.list_nth(jt.a, 0)) == PG_NODE_RANGE_TBL_REF
                     && reach_rtis.contains(&(host.join_info(host.list_nth(jt.a, 0)).rti as u32))

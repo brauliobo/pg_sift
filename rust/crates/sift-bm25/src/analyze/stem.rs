@@ -10,7 +10,7 @@ struct Suffix {
 }
 
 struct Word<'a> {
-    w: &'a mut [u8],
+    buf: &'a mut [u8],
     len: usize,
     p1: usize,
     p2: usize,
@@ -23,19 +23,19 @@ const fn is_v(c: u8) -> bool {
 
 #[inline]
 fn ends(w: &Word<'_>, s: &[u8]) -> bool {
-    w.len >= s.len() && &w.w[w.len - s.len()..w.len] == s
+    w.len >= s.len() && &w.buf[w.len - s.len()..w.len] == s
 }
 
 #[inline]
 fn is_word(w: &Word<'_>, s: &[u8]) -> bool {
-    w.len == s.len() && &w.w[..w.len] == s
+    w.len == s.len() && &w.buf[..w.len] == s
 }
 
 fn longest(w: &Word<'_>, tab: &[Suffix]) -> Option<Suffix> {
     if w.len == 0 {
         return None;
     }
-    let last = w.w[w.len - 1];
+    let last = w.buf[w.len - 1];
     tab.iter()
         .find(|&&entry| entry.s[entry.s.len() - 1] == last && ends(w, entry.s))
         .copied()
@@ -43,17 +43,17 @@ fn longest(w: &Word<'_>, tab: &[Suffix]) -> Option<Suffix> {
 
 #[inline]
 fn replace(w: &mut Word<'_>, bra: usize, to: &[u8]) {
-    w.w[bra..bra + to.len()].copy_from_slice(to);
+    w.buf[bra..bra + to.len()].copy_from_slice(to);
     w.len = bra + to.len();
 }
 
 fn gopast_v_nonv(w: &Word<'_>, mut c: usize) -> Option<usize> {
-    while c < w.len && !is_v(w.w[c]) {
+    while c < w.len && !is_v(w.buf[c]) {
         c += 1;
     }
     c += 1;
     while c < w.len {
-        if !is_v(w.w[c]) {
+        if !is_v(w.buf[c]) {
             return Some(c + 1);
         }
         c += 1;
@@ -66,7 +66,7 @@ fn has_vowel(s: &[u8]) -> bool {
 }
 
 fn shortv(w: &Word<'_>, end: usize) -> bool {
-    let s = &w.w[..w.len];
+    let s = &w.buf[..w.len];
     if end >= 3 {
         let c = s[end - 1];
         if !is_v(c) && c != b'w' && c != b'x' && c != b'Y' && is_v(s[end - 2]) && !is_v(s[end - 3])
@@ -361,16 +361,16 @@ fn exception1(w: &mut Word<'_>) -> bool {
 }
 
 fn prelude(w: &mut Word<'_>) -> bool {
-    let skip = usize::from(w.w[0] == b'\'');
+    let skip = usize::from(w.buf[0] == b'\'');
     let mut y_found = false;
     w.len -= skip;
     for i in 0..w.len {
-        let mut c = w.w[i + skip];
-        if c == b'y' && (i == 0 || is_v(w.w[i - 1])) {
+        let mut c = w.buf[i + skip];
+        if c == b'y' && (i == 0 || is_v(w.buf[i - 1])) {
             c = b'Y';
             y_found = true;
         }
-        w.w[i] = c;
+        w.buf[i] = c;
     }
     y_found
 }
@@ -383,7 +383,7 @@ fn mark_regions(w: &mut Word<'_>) {
     w.p2 = w.len;
     let mut c = None;
     for &p in PRE {
-        if w.len >= p.len() && &w.w[..p.len()] == p {
+        if w.len >= p.len() && &w.buf[..p.len()] == p {
             c = Some(p.len());
             break;
         }
@@ -419,7 +419,7 @@ fn step_1a(w: &mut Word<'_>) {
         }
     } else if ends(w, b"us") || ends(w, b"ss") {
         // unchanged
-    } else if ends(w, b"s") && w.len >= 2 && has_vowel(&w.w[..w.len - 2]) {
+    } else if ends(w, b"s") && w.len >= 2 && has_vowel(&w.buf[..w.len - 2]) {
         w.len -= 1;
     }
 }
@@ -428,25 +428,25 @@ fn step_1b_general(w: &mut Word<'_>, bra: usize) {
     const DBL: &[&[u8]] = &[
         b"bb", b"dd", b"ff", b"gg", b"mm", b"nn", b"pp", b"rr", b"tt",
     ];
-    if !has_vowel(&w.w[..bra]) {
+    if !has_vowel(&w.buf[..bra]) {
         return;
     }
     w.len = bra;
     if ends(w, b"at") || ends(w, b"bl") || ends(w, b"iz") {
-        w.w[w.len] = b'e';
+        w.buf[w.len] = b'e';
         w.len += 1;
         return;
     }
     for &d in DBL {
         if ends(w, d) {
-            if !(w.len == 3 && matches!(w.w[0], b'a' | b'e' | b'o')) {
+            if !(w.len == 3 && matches!(w.buf[0], b'a' | b'e' | b'o')) {
                 w.len -= 1;
             }
             return;
         }
     }
     if w.len == w.p1 && shortv(w, w.len) {
-        w.w[w.len] = b'e';
+        w.buf[w.len] = b'e';
         w.len += 1;
     }
 }
@@ -463,9 +463,9 @@ fn step_1b(w: &mut Word<'_>) {
     if eed_n > 0 {
         let bra = w.len - eed_n;
         if bra >= w.p1
-            && !((bra == 4 && &w.w[..4] == b"proc")
-                || (bra == 3 && &w.w[..3] == b"exc")
-                || (bra == 4 && &w.w[..4] == b"succ"))
+            && !((bra == 4 && &w.buf[..4] == b"proc")
+                || (bra == 3 && &w.buf[..3] == b"exc")
+                || (bra == 4 && &w.buf[..4] == b"succ"))
         {
             replace(w, bra, b"ee");
         }
@@ -483,12 +483,12 @@ fn step_1b(w: &mut Word<'_>) {
     }
     if ends(w, b"ing") {
         let bra = w.len - 3;
-        if bra == 2 && w.w[1] == b'y' && !is_v(w.w[0]) {
+        if bra == 2 && w.buf[1] == b'y' && !is_v(w.buf[0]) {
             replace(w, 1, b"ie");
             return;
         }
         for &keep in KEEP_ING {
-            if bra == keep.len() && &w.w[..bra] == keep {
+            if bra == keep.len() && &w.buf[..bra] == keep {
                 return;
             }
         }
@@ -503,8 +503,8 @@ fn step_1b(w: &mut Word<'_>) {
 
 fn step_1c(w: &mut Word<'_>) {
     let n = w.len;
-    if n >= 3 && (w.w[n - 1] == b'y' || w.w[n - 1] == b'Y') && !is_v(w.w[n - 2]) {
-        w.w[n - 1] = b'i';
+    if n >= 3 && (w.buf[n - 1] == b'y' || w.buf[n - 1] == b'Y') && !is_v(w.buf[n - 2]) {
+        w.buf[n - 1] = b'i';
     }
 }
 
@@ -518,9 +518,9 @@ fn step_2(w: &mut Word<'_>) {
     }
     if !m.to.is_empty() {
         replace(w, bra, m.to);
-    } else if m.s.len() == 3 && bra >= 1 && w.w[bra - 1] == b'l' {
+    } else if m.s.len() == 3 && bra >= 1 && w.buf[bra - 1] == b'l' {
         replace(w, bra, b"og");
-    } else if m.s.len() == 2 && bra >= 1 && b"cdeghkmnrt".contains(&w.w[bra - 1]) {
+    } else if m.s.len() == 2 && bra >= 1 && b"cdeghkmnrt".contains(&w.buf[bra - 1]) {
         w.len = bra;
     }
 }
@@ -548,7 +548,7 @@ fn step_4(w: &mut Word<'_>) {
     if bra < w.p2 {
         return;
     }
-    if m.to != b"*" || (bra >= 1 && (w.w[bra - 1] == b's' || w.w[bra - 1] == b't')) {
+    if m.to != b"*" || (bra >= 1 && (w.buf[bra - 1] == b's' || w.buf[bra - 1] == b't')) {
         w.len = bra;
     }
 }
@@ -558,9 +558,9 @@ fn step_5(w: &mut Word<'_>) {
         return;
     }
     let bra = w.len - 1;
-    let c = w.w[bra];
+    let c = w.buf[bra];
     if (c == b'e' && (bra >= w.p2 || (bra >= w.p1 && !shortv(w, bra))))
-        || (c == b'l' && bra >= w.p2 && bra >= 1 && w.w[bra - 1] == b'l')
+        || (c == b'l' && bra >= w.p2 && bra >= 1 && w.buf[bra - 1] == b'l')
     {
         w.len = bra;
     }
@@ -575,7 +575,7 @@ pub fn stem_en_in_place(s: &mut [u8], len: usize) -> usize {
         }
     }
     let mut w = Word {
-        w: s,
+        buf: s,
         len,
         p1: 0,
         p2: 0,
@@ -596,7 +596,7 @@ pub fn stem_en_in_place(s: &mut [u8], len: usize) -> usize {
     }
     let final_len = w.len;
     if y_found {
-        for b in &mut w.w[..final_len] {
+        for b in &mut w.buf[..final_len] {
             if *b == b'Y' {
                 *b = b'y';
             }

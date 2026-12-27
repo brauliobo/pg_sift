@@ -61,7 +61,7 @@ fn cte_ref_search_query<H: CteBodyHost>(
     depth: i32,
     hop: i32,
 ) -> Result<bool, H::Error> {
-    if q.is_null() || h.node_kind(q) != PG_NODE_QUERY {
+    if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(false);
     }
     h.check_stack_and_int()?;
@@ -126,7 +126,7 @@ pub fn run_ref_in_reading<H: CteBodyHost>(
         let ri = h.rte_info(rte);
         if h.bms_member(read_rtis, rti)
             && ri.kind == PG_RTE_SUBQUERY
-            && !ri.subquery.is_null()
+            && ri.subquery.is_some()
             && cte_ref_search_query(h, q, ri.subquery, name, &mut visited, 0, 0)?
         {
             return Ok(true);
@@ -147,14 +147,14 @@ pub fn run_ref_in_reading<H: CteBodyHost>(
 
 /// Public entry for `sift_cte_lhs_rels`.
 pub fn run_lhs_rels<H: CteBodyHost>(h: &H, n: PgPtr) -> Option<u32> {
-    if n.is_null() {
+    if n.is_none() {
         return None;
     }
     let ji = h.join_info(n);
     if ji.kind == PG_NODE_RANGE_TBL_REF && ji.rti > 0 {
         return Some(ji.rti as u32);
     }
-    if ji.kind == PG_NODE_FROM_EXPR && ji.quals.is_null() && h.list_len(ji.a) == 1 {
+    if ji.kind == PG_NODE_FROM_EXPR && ji.quals.is_none() && h.list_len(ji.a) == 1 {
         return run_lhs_rels(h, h.list_nth(ji.a, 0));
     }
     if ji.kind == PG_NODE_JOIN_EXPR {
@@ -169,7 +169,7 @@ pub fn run_lhs_rels<H: CteBodyHost>(h: &H, n: PgPtr) -> Option<u32> {
 
 /// Public entry for `sift_cte_sub_quals_ok`.
 pub fn run_sub_quals_ok<H: CteBodyHost>(h: &mut H, quals: PgPtr) -> Result<bool, H::Error> {
-    if quals.is_null() {
+    if quals.is_none() {
         return Ok(true);
     }
     for c in h.and_clauses(quals)? {
@@ -177,7 +177,7 @@ pub fn run_sub_quals_ok<H: CteBodyHost>(h: &mut H, quals: PgPtr) -> Result<bool,
         if is_true_const {
             continue;
         }
-        if !is_not_null_nonrow || arg.is_null() || h.node_kind(arg) != PG_NODE_VAR {
+        if !is_not_null_nonrow || arg.is_none() || h.node_kind(arg) != PG_NODE_VAR {
             return Ok(false);
         }
         let v = h.var_info(arg);
@@ -190,7 +190,7 @@ pub fn run_sub_quals_ok<H: CteBodyHost>(h: &mut H, quals: PgPtr) -> Result<bool,
 
 /// Public entry for `sift_cte_from_covers_uncond`.
 pub fn run_from_covers_uncond<H: CteBodyHost>(h: &H, n: PgPtr, uncond_rtis: PgPtr) -> bool {
-    if n.is_null() {
+    if n.is_none() {
         return false;
     }
     let ji = h.join_info(n);
@@ -232,7 +232,7 @@ pub fn run_setop_props<H: CteBodyHost>(
     rt_flags: &mut [u8],
     setop_is_union: &impl Fn(PgPtr) -> bool,
 ) {
-    if n.is_null() {
+    if n.is_none() {
         return;
     }
     let ji = h.join_info(n);

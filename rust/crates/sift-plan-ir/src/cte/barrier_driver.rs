@@ -99,7 +99,7 @@ fn op_args_ok(info: &BarrierOpInfo, same_type: bool, is_saop: bool) -> bool {
 }
 
 fn barrier_expr_vars_ok<H: CteBarrierHost>(h: &mut H, n: PgPtr) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(false);
     }
     const BAD: u32 =
@@ -249,7 +249,7 @@ fn barrier_post_agg_qual_ok<H: CteBarrierHost>(
         return Ok(false);
     };
     let lhs = h.unwrap_relabel(raw_lhs);
-    if lhs.is_null()
+    if lhs.is_none()
         || (h.expr_flags(lhs)? & BAR_F_HAS_AGG) == 0
         || seen_contains_equal(h, seen_post, lhs)?
     {
@@ -291,7 +291,7 @@ fn expr_const_free_in_rels<H: CteBarrierHost>(
     rels: &BTreeSet<u32>,
     allow_raise: bool,
 ) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(false);
     }
     let fl = h.expr_flags(n)?;
@@ -330,7 +330,7 @@ fn join_on_pure_equijoin<H: CteBarrierHost>(
     larg_unfiltered_mat_cte: bool,
     allow_raise: bool,
 ) -> Result<bool, H::Error> {
-    if quals.is_null() {
+    if quals.is_none() {
         return Ok(true);
     }
     let Some(folded) = h.fold_consts(quals)? else {
@@ -407,7 +407,7 @@ fn cte_uncond_mat_barrier<H: CteBarrierHost>(
     depth: i32,
     filters: &[PgPtr],
 ) -> Result<PgPtr, H::Error> {
-    if cte.is_null() {
+    if cte.is_none() {
         return Ok(PgPtr::default());
     }
     let ci = h.cte_info(cte);
@@ -418,7 +418,7 @@ fn cte_uncond_mat_barrier<H: CteBarrierHost>(
         return Ok(PgPtr::default());
     }
     if !h.cte_inlined(cte)? {
-        if want.is_null() {
+        if want.is_none() {
             return Ok(
                 if ci.mat == PG_CTE_MAT_ALWAYS || (ci.mat == PG_CTE_MAT_DEFAULT && ci.refcount > 1)
                 {
@@ -460,7 +460,7 @@ fn from_uncond_mat_barrier<H: CteBarrierHost>(
     filters: &[PgPtr],
 ) -> Result<PgPtr, H::Error> {
     h.check_stack_and_int()?;
-    if n.is_null() || depth > 8 {
+    if n.is_none() || depth > 8 {
         return Ok(PgPtr::default());
     }
     let ji = h.join_info(n);
@@ -473,7 +473,7 @@ fn from_uncond_mat_barrier<H: CteBarrierHost>(
         if (ri.flags & (PG_RTE_SEC_QUALS | PG_RTE_LATERAL)) != 0 {
             return Ok(PgPtr::default());
         }
-        if ri.kind == PG_RTE_SUBQUERY && !ri.subquery.is_null() {
+        if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             let mut sub_stack = Vec::with_capacity(stack.len() + 1);
             sub_stack.push(ri.subquery);
             sub_stack.extend_from_slice(stack);
@@ -521,14 +521,14 @@ fn from_uncond_mat_barrier<H: CteBarrierHost>(
     if ji.jtype != PG_JOIN_LEFT && ji.jtype != PG_JOIN_INNER {
         return Ok(PgPtr::default());
     }
-    if !ji.quals.is_null() {
+    if ji.quals.is_some() {
         let qf = h.expr_flags(ji.quals)?;
         const BAD: u32 = BAR_F_OUTER_REF | BAR_F_PLANNER_REPL | BAR_F_VOLATILE | BAR_F_SUBPLANS;
         if (qf & BAD) != 0 || (ji.jtype == PG_JOIN_INNER && (qf & BAR_F_MAY_RAISE) != 0) {
             return Ok(PgPtr::default());
         }
     }
-    if ji.jtype == PG_JOIN_INNER && !ji.quals.is_null() {
+    if ji.jtype == PG_JOIN_INNER && ji.quals.is_some() {
         let lrels = h.relids_in_jointree(ji.a, false)?;
         let rrels = h.relids_in_jointree(ji.b, false)?;
         if !join_on_pure_equijoin(h, q, stack, ji.b, ji.quals, &lrels, &rrels, false, false)? {
@@ -589,7 +589,7 @@ fn from_uncond_mat_barrier<H: CteBarrierHost>(
         (Vec::new(), Vec::new())
     };
     let lcte = from_uncond_mat_barrier(h, q, stack, ji.a, owner, name, want, depth + 1, &lfilters)?;
-    if lcte.is_null() {
+    if lcte.is_none() {
         return Ok(PgPtr::default());
     }
     let rcte = from_uncond_mat_barrier(h, q, stack, ji.b, owner, name, lcte, depth + 1, &rfilters)?;
@@ -620,7 +620,7 @@ fn find_uncond_mat_barrier<H: CteBarrierHost>(
     depth: i32,
     inherited: &[PgPtr],
 ) -> Result<PgPtr, H::Error> {
-    if q.is_null() || depth > 8 {
+    if q.is_none() || depth > 8 {
         return Ok(PgPtr::default());
     }
     let qi = h.query_info(q);
@@ -634,7 +634,7 @@ fn find_uncond_mat_barrier<H: CteBarrierHost>(
     if (qi.flags & PG_Q_SELECT) == 0
         || (qi.flags & BAD) != 0
         || h.contain_volatile(q)?
-        || qi.jointree.is_null()
+        || qi.jointree.is_none()
     {
         return Ok(PgPtr::default());
     }
@@ -645,7 +645,7 @@ fn find_uncond_mat_barrier<H: CteBarrierHost>(
         return Ok(PgPtr::default());
     }
     let mut quals = fj.quals;
-    if !quals.is_null() {
+    if quals.is_some() {
         const QBAD: u32 =
             BAR_F_OUTER_REF | BAR_F_PARAM | BAR_F_PLANNER_REPL | BAR_F_VOLATILE | BAR_F_MAY_RAISE;
         if (h.expr_flags(quals)? & QBAD) != 0 {
@@ -709,7 +709,7 @@ fn mark_from_rtis<H: CteBarrierHost>(
     rt_flags: &mut [u8],
     marks: &mut Vec<(u32, u8)>,
 ) {
-    if n.is_null() {
+    if n.is_none() {
         return;
     }
     let ji = h.join_info(n);
@@ -744,7 +744,7 @@ fn mat_barrier_from_walk<H: CteBarrierHost>(
     rt_flags: &mut [u8],
     out: &mut BarrierPropsResult,
 ) -> Result<(), H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(());
     }
     let ji = h.join_info(n);
@@ -778,7 +778,7 @@ fn mat_barrier_from_walk<H: CteBarrierHost>(
                     1,
                     filters,
                 )?;
-                if !cte.is_null() {
+                if cte.is_some() {
                     rt_flags[rti as usize] = keep_flags;
                     out.rt_marks.push((rti, keep_flags));
                     if !out.barriers.contains(&cte) {
@@ -805,7 +805,7 @@ fn mat_barrier_from_walk<H: CteBarrierHost>(
     } else if ji.kind == PG_NODE_JOIN_EXPR {
         let cte =
             from_uncond_mat_barrier(h, q, stack, n, owner, name, PgPtr::default(), 1, filters)?;
-        if !cte.is_null() {
+        if cte.is_some() {
             mark_from_rtis(h, n, keep_flags, rt_flags, &mut out.rt_marks);
             if !out.barriers.contains(&cte) {
                 out.barriers.push(cte);
@@ -826,7 +826,7 @@ fn mat_barrier_from_walk<H: CteBarrierHost>(
         ];
         let other = [ji.b, ji.a];
         for i in 0..2 {
-            if !sides[i].is_null() {
+            if !sides[i].is_none() {
                 let rels = h.relids_in_jointree(other[i], true)?;
                 if qvars.is_disjoint(&rels) {
                     mat_barrier_from_walk(
@@ -877,15 +877,15 @@ pub fn run_mat_barrier_props<H: CteBarrierHost>(
         | PG_Q_HAS_SETOPS
         | PG_Q_HAS_ROWMARKS
         | PG_Q_HAS_SRFS;
-    let raw_quals = if fqi.jointree.is_null() {
+    let raw_quals = if fqi.jointree.is_none() {
         PgPtr::default()
     } else {
         h.join_info(fqi.jointree).quals
     };
     if (qi.flags & PG_Q_SELECT) == 0
         || (qi.flags & BAD) != 0
-        || !fqi.having.is_null()
-        || raw_quals.is_null()
+        || fqi.having.is_some()
+        || raw_quals.is_none()
     {
         return Ok(BarrierPropsResult::default());
     }
@@ -943,14 +943,14 @@ pub fn run_query_mat_barrier<H: CteBarrierHost>(
         | PG_Q_HAS_SUBLINKS;
     if (qi.flags & PG_Q_SELECT) == 0
         || (qi.flags & BAD) != 0
-        || !fqi.having.is_null()
+        || fqi.having.is_some()
         || h.contain_volatile(q)?
-        || fqi.jointree.is_null()
+        || fqi.jointree.is_none()
     {
         return Ok(PgPtr::default());
     }
     let raw_quals = h.join_info(fqi.jointree).quals;
-    let filters = if !raw_quals.is_null() {
+    let filters = if raw_quals.is_some() {
         let Some(quals) = barrier_outer_quals_ok(h, raw_quals)? else {
             return Ok(PgPtr::default());
         };

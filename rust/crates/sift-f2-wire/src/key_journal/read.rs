@@ -14,7 +14,6 @@ pub trait Reader: Pages + Xids<Error = <Self as Pages>::Error> {}
 impl<T: Pages + Xids<Error = <T as Pages>::Error>> Reader for T {}
 
 /// What the slot pages say together (`SiftJrnlSummaryCache`), for the shared cache.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Cache {
     pub max_xid: u32,

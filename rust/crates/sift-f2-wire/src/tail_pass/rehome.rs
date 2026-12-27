@@ -87,7 +87,6 @@ impl Default for Stats {
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Meta {
     pub high_water: u32,
@@ -108,7 +107,6 @@ pub struct Collected {
     pub directory_done: bool,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Lock {
     pub lock_skipped: bool,
@@ -116,7 +114,6 @@ pub struct Lock {
 }
 
 /// The counters a window moves, read before and after it.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Counters {
     pub list_pages: u64,
@@ -177,7 +174,6 @@ pub trait Host {
 }
 
 /// The blocks of a file that a rehome can give back.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct Space {
     pub nblocks: u32,

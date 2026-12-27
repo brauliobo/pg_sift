@@ -798,12 +798,8 @@ pub const fn section_flags_allowed(tag: u16, flags: u16) -> bool {
             if (flags & !spec.allowed_flags) != 0 {
                 return false;
             }
-            if (flags & SIFT_SEC_FLAG_COMPRESSED) != 0
-                && (flags & (SIFT_SEC_FLAG_NO_CRC | SIFT_SEC_FLAG_BLOCKED)) != 0
-            {
-                return false;
-            }
-            true
+            !((flags & SIFT_SEC_FLAG_COMPRESSED) != 0
+                && (flags & (SIFT_SEC_FLAG_NO_CRC | SIFT_SEC_FLAG_BLOCKED)) != 0)
         }
     }
 }

@@ -498,7 +498,7 @@ pub fn check_dir_record(
     let single = (rec.link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0;
     let slice = (rec.link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0;
     let slot_off = rec.slice_offset();
-    if rec.link.src_gen == 0
+    !(rec.link.src_gen == 0
         || rec.link.derived_gen != rec.part.part_gen
         || (!single && !packed)
         || (single && rec.link.derived_gen != 0 && rec.part.ngranules != 1)
@@ -512,11 +512,7 @@ pub fn check_dir_record(
         || span == 0
         || (!continuation && u64::from(rec.granule) != expected_granule)
         || u64::from(rec.granule) + u64::from(span) > u64::from(u32::MAX)
-        || cmp_prev_ge
-    {
-        return false;
-    }
-    true
+        || cmp_prev_ge)
 }
 
 /// Compares two records under `link_mode` (`sift_derived_record_cmp`).

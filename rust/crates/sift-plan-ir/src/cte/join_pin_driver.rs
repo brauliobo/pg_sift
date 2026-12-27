@@ -128,7 +128,7 @@ pub trait CteJoinPinHost: PgAstRead {
 }
 
 fn from_has_full_join<H: CteJoinPinHost>(h: &mut H, node: PgPtr) -> Result<bool, H::Error> {
-    if node.is_null() {
+    if node.is_none() {
         return Ok(false);
     }
     h.check_stack_and_int()?;
@@ -150,7 +150,7 @@ fn from_has_full_join<H: CteJoinPinHost>(h: &mut H, node: PgPtr) -> Result<bool,
 }
 
 fn query_has_full_join<H: CteJoinPinHost>(h: &mut H, q: PgPtr) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     h.check_stack_and_int()?;
@@ -198,7 +198,7 @@ fn cte_body_raises<H: CteJoinPinHost>(
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
     let qi = h.query_info(q);
-    if qi.setops.is_null() || !h.cte_union_all(qi.setops)? {
+    if qi.setops.is_none() || !h.cte_union_all(qi.setops)? {
         return h.body_raises_non_union(q, ancestors);
     }
     if h.union_shell_raises(q)? {
@@ -235,7 +235,7 @@ fn cte_origin<H: CteJoinPinHost>(
     if cte_body_raises(h, body, &outer)? {
         let top = stack.first().copied().unwrap_or_default();
         let parents_top = &stack[..owner_index];
-        if top.is_null() || !h.body_exact_bounded(top, parents_top, cte)? {
+        if top.is_none() || !h.body_exact_bounded(top, parents_top, cte)? {
             h.origins_mark_cte_flag(origins, id, true)?;
         }
     } else if h.series_nonempty(body, &outer)? {
@@ -304,7 +304,7 @@ fn describe_query<H: CteJoinPinHost>(
     stack: &mut Vec<PgPtr>,
     next_qid: &mut i32,
 ) -> Result<(), H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(());
     }
     h.check_stack_and_int()?;
@@ -317,7 +317,7 @@ fn describe_query<H: CteJoinPinHost>(
     let qi = h.query_info(q);
     for rte in list_ptrs(h, qi.rtable) {
         let ri = h.rte_info(rte);
-        if ri.kind == PG_RTE_SUBQUERY && !ri.subquery.is_null() {
+        if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             describe_query(h, ri.subquery, origins, stack, next_qid)?;
         }
     }
@@ -380,7 +380,7 @@ fn same_rte<H: CteJoinPinHost>(
     }
     if ai.kind == PG_RTE_CTE {
         let level = stack.len() as isize - 1 - (ai.ctelevelsup as isize);
-        if origin.cte_owner.is_null() || level < 0 || ai.ctename != bi.ctename {
+        if origin.cte_owner.is_none() || level < 0 || ai.ctename != bi.ctename {
             return Ok(false);
         }
         return Ok(if origin.ancestors_len == 1 {
@@ -417,7 +417,7 @@ fn tag_query<H: CteJoinPinHost>(
     origins: PgPtr,
     stack: &mut Vec<PgPtr>,
 ) -> Result<(), H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(());
     }
     h.check_stack_and_int()?;

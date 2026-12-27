@@ -201,7 +201,7 @@ fn series_query_jointree<H: CtePropsHost>(h: &H, q: PgPtr) -> Option<PgJoinInfo>
         | PG_Q_HAS_HAVING
         | PG_Q_HAS_WINDOW
         | PG_Q_HAS_SRFS;
-    if (qi.flags & BAD) != 0 || qi.jointree.is_null() {
+    if (qi.flags & BAD) != 0 || qi.jointree.is_none() {
         return None;
     }
     Some(h.join_info(qi.jointree))
@@ -218,7 +218,7 @@ fn series_rel_unpack<H: CtePropsHost>(
     let flen = h.list_len(fj.a);
     let (n1, n2) = if flen == 1 && h.node_kind(h.list_nth(fj.a, 0)) == PG_NODE_JOIN_EXPR {
         let j = h.join_info(h.list_nth(fj.a, 0));
-        if j.jtype != PG_JOIN_INNER || !j.quals.is_null() {
+        if j.jtype != PG_JOIN_INNER || j.quals.is_some() {
             return Ok(None);
         }
         (j.a, j.b)
@@ -238,14 +238,14 @@ fn series_rel_unpack<H: CtePropsHost>(
     }
     let rq = h.resolve_values_rtes(q, outer_queries)?;
     let rqi = h.query_info(rq);
-    if rqi.jointree.is_null() || !h.join_info(rqi.jointree).quals.is_null() {
+    if rqi.jointree.is_none() || h.join_info(rqi.jointree).quals.is_some() {
         return Ok(None);
     }
     let (mut r1, mut r2) = (j1.rti as u32, j2.rti as u32);
     let (Some(mut rte1), Some(mut rte2)) = (rte_at(h, rq, r1), rte_at(h, rq, r2)) else {
         return Ok(None);
     };
-    if h.rte_info(rte1).kind != PG_RTE_VALUES || h.rte_values_lists(rte1).is_null() {
+    if h.rte_info(rte1).kind != PG_RTE_VALUES || h.rte_values_lists(rte1).is_none() {
         core::mem::swap(&mut rte1, &mut rte2);
         core::mem::swap(&mut r1, &mut r2);
     }
@@ -253,7 +253,7 @@ fn series_rel_unpack<H: CtePropsHost>(
     let ri2 = h.rte_info(rte2);
     let vl = h.rte_values_lists(rte1);
     if ri1.kind != PG_RTE_VALUES
-        || vl.is_null()
+        || vl.is_none()
         || ri2.kind != PG_RTE_FUNCTION
         || h.list_len(ri2.aux) != 1
         || h.contain_volatile(ri2.aux)?
@@ -276,7 +276,7 @@ fn series_single_fn_unpack<H: CtePropsHost>(
     let Some(fj) = series_query_jointree(h, q) else {
         return Ok(None);
     };
-    if !fj.quals.is_null() || h.list_len(fj.a) != 1 {
+    if fj.quals.is_some() || h.list_len(fj.a) != 1 {
         return Ok(None);
     }
     let first = h.join_info(h.list_nth(fj.a, 0));
@@ -330,7 +330,7 @@ pub fn run_series_eval_fn<H: CtePropsHost>(
 
 /// Public entry for `sift_cte_func_series_nonempty`.
 pub fn run_func_series_nonempty<H: CtePropsHost>(h: &mut H, rtf: PgPtr) -> Result<bool, H::Error> {
-    if rtf.is_null() {
+    if rtf.is_none() {
         return Ok(false);
     }
     let fe = h.rtf_funcexpr(rtf);
@@ -361,7 +361,7 @@ pub fn run_series_nonempty_ex<H: CtePropsHost>(
             let tlist = h.query_info(q).tlist;
             for att in h.bms_members(tracked) {
                 let e = h.unwrap_series_tracked_col(tlist, att as i16);
-                if e.is_null() || h.node_kind(e) != PG_NODE_VAR {
+                if e.is_none() || h.node_kind(e) != PG_NODE_VAR {
                     return Ok(false);
                 }
                 let v = h.var_info(e);
@@ -398,7 +398,7 @@ fn series_expr_safe<H: CtePropsHost>(
     lo_d: i32,
     hi_d: i32,
 ) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(true);
     }
     h.check_stack_and_int()?;
@@ -507,7 +507,7 @@ pub fn run_series_query_safe<H: CtePropsHost>(
 
 /// Public entry for `sift_cte_rel_unnullable_in_from`.
 pub fn run_rel_unnullable_in_from<H: PgAstRead + ?Sized>(h: &H, n: PgPtr, rti: u32) -> bool {
-    if n.is_null() {
+    if n.is_none() {
         return false;
     }
     let ji = h.join_info(n);
@@ -547,7 +547,7 @@ pub fn run_exists_same_srf<H: CtePropsHost>(
         return Ok(false);
     }
     let sq = h.exists_sublink_query(c);
-    if sq.is_null() || h.node_kind(sq) != PG_NODE_QUERY {
+    if sq.is_none() || h.node_kind(sq) != PG_NODE_QUERY {
         return Ok(false);
     }
     let bqi = h.query_info(body);
@@ -579,11 +579,11 @@ pub fn run_exists_same_srf<H: CtePropsHost>(
         | PG_Q_HAS_DISTINCT;
 
     for _hop in 0..4 {
-        if cur.is_null() {
+        if cur.is_none() {
             return Ok(false);
         }
         let cqi = h.query_info(cur);
-        if (cqi.flags & PG_Q_SELECT) == 0 || (cqi.flags & SQ_BAD) != 0 || cqi.jointree.is_null() {
+        if (cqi.flags & PG_Q_SELECT) == 0 || (cqi.flags & SQ_BAD) != 0 || cqi.jointree.is_none() {
             return Ok(false);
         }
         let cj = h.join_info(cqi.jointree);
@@ -627,7 +627,7 @@ pub fn run_exists_same_srf<H: CtePropsHost>(
             er = rte;
             break;
         }
-        if ri.kind != PG_RTE_SUBQUERY || ri.subquery.is_null() || (ri.flags & PG_RTE_SEC_QUALS) != 0
+        if ri.kind != PG_RTE_SUBQUERY || ri.subquery.is_none() || (ri.flags & PG_RTE_SEC_QUALS) != 0
         {
             return Ok(false);
         }
@@ -654,7 +654,7 @@ pub fn run_exists_same_srf<H: CtePropsHost>(
         seen_lhs = next_seen;
         cur = ri.subquery;
     }
-    if er.is_null()
+    if er.is_none()
         || !h.match_srf_rte(
             body,
             reader_varno,

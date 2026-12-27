@@ -23,7 +23,6 @@ const fn maxalign(n: u64) -> u64 {
 }
 
 /// Byte offsets of the arrays a dirty-range refresh shares after its source parts.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftDerivedDirtyLayout {
     pub records_off: u64,
@@ -74,7 +73,6 @@ pub struct SourceShape {
     pub splittable: bool,
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftDerivedBuildShape {
     pub nworkers: i32,

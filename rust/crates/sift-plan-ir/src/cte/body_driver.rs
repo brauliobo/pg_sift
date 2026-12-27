@@ -194,12 +194,12 @@ fn union_all_strip_arm_where<H: CteBodyHost>(
         | PG_Q_HAS_OFFSET
         | PG_Q_HAS_WINDOW
         | PG_Q_HAS_DISTINCT;
-    if rqi.setops.is_null() || !h.cte_union_all(rqi.setops)? || (rqi.flags & BAD) != 0 {
+    if rqi.setops.is_none() || !h.cte_union_all(rqi.setops)? || (rqi.flags & BAD) != 0 {
         return Ok(false);
     }
     for rte in list_ptrs(h, rqi.rtable) {
         let ri = h.rte_info(rte);
-        if ri.kind != PG_RTE_SUBQUERY || ri.subquery.is_null() {
+        if ri.kind != PG_RTE_SUBQUERY || ri.subquery.is_none() {
             return Ok(false);
         }
         let arm = ri.subquery;
@@ -207,9 +207,9 @@ fn union_all_strip_arm_where<H: CteBodyHost>(
         if (aqi.flags & (BAD | PG_Q_HAS_SETOPS)) != 0 {
             return Ok(false);
         }
-        if !aqi.jointree.is_null() {
+        if aqi.jointree.is_some() {
             let aj = h.join_info(aqi.jointree);
-            if !aj.quals.is_null() {
+            if aj.quals.is_some() {
                 if h.body_expr_may_raise_stack(parents, rest_q, arm, aj.quals, safe_queries, false)?
                 {
                     *arm_where_raises = true;
@@ -263,14 +263,14 @@ pub fn run_check_body<H: CteBodyHost>(
         rest: rest_raises,
         ..CheckBodyResult::default()
     };
-    let jt_quals = if bqi.jointree.is_null() {
+    let jt_quals = if bqi.jointree.is_none() {
         PgPtr::default()
     } else {
         h.join_info(bqi.jointree).quals
     };
     out.where_raises = force_where_raises
         || union_all_where
-        || (!jt_quals.is_null()
+        || (jt_quals.is_some()
             && h.body_expr_may_raise_stack(
                 parents_top_first,
                 PgPtr::default(),
@@ -288,7 +288,7 @@ pub fn run_check_body<H: CteBodyHost>(
         | PG_Q_HAS_WINDOW
         | PG_Q_HAS_DISTINCT;
     if out.where_raises
-        && ((bqi.flags & WHERE_BAD) != 0 || (!bqi.setops.is_null() && !union_all_body))
+        && ((bqi.flags & WHERE_BAD) != 0 || (bqi.setops.is_some() && !union_all_body))
     {
         return Ok(out);
     }
@@ -356,7 +356,7 @@ fn body_where_allows_col<H: CteBodyHost>(
     let tvars = h.pull_varnos(folded)?;
     let tvars_vec: Vec<u32> = tvars.iter().copied().collect();
     let bjt = h.query_info(cx.body).jointree;
-    let bquals = if bjt.is_null() {
+    let bquals = if bjt.is_none() {
         PgPtr::default()
     } else {
         h.join_info(bjt).quals
@@ -373,7 +373,7 @@ fn body_where_allows_col<H: CteBodyHost>(
             let cvars = h.pull_varnos(c)?;
             if !cvars.is_subset(&tvars)
                 && !(hop == 0
-                    && !cx.fn_rte.is_null()
+                    && cx.fn_rte.is_some()
                     && h.exists_same_srf(
                         cx.parents_top_first,
                         cx.body,
@@ -402,7 +402,7 @@ fn expr_reaches_rel_walk<H: CteBodyHost>(
     below_body: bool,
     hop: i32,
 ) -> Result<bool, H::Error> {
-    if hop > 16 || expr.is_null() || !h.contain_var_clause(expr)? {
+    if hop > 16 || expr.is_none() || !h.contain_var_clause(expr)? {
         return Ok(false);
     }
     let vars = h.pull_vars(expr)?;
@@ -473,7 +473,7 @@ fn col_reaches_rel_walk<H: CteBodyHost>(
     below_body: bool,
     hop: i32,
 ) -> Result<bool, H::Error> {
-    if hop > 16 || q.is_null() {
+    if hop > 16 || q.is_none() {
         return Ok(false);
     }
     let Some(rte) = rte_at(h, q, varno) else {
@@ -502,7 +502,7 @@ fn col_reaches_rel_walk<H: CteBodyHost>(
     let mut src = PgPtr::default();
     let mut sub_stack = Vec::new();
     let mut entering_body = false;
-    if ri.kind == PG_RTE_SUBQUERY && !ri.subquery.is_null() {
+    if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
         src = ri.subquery;
         sub_stack.push(src);
         sub_stack.extend_from_slice(stack);
@@ -522,7 +522,7 @@ fn col_reaches_rel_walk<H: CteBodyHost>(
         {
             src = ci.ctequery;
         }
-        if !src.is_null() {
+        if src.is_some() {
             sub_stack.push(src);
             sub_stack.extend_from_slice(&stack[lvl..]);
         }
@@ -532,14 +532,14 @@ fn col_reaches_rel_walk<H: CteBodyHost>(
     } else {
         (in_body, below_body || q == cx.body)
     };
-    if src.is_null() {
+    if src.is_none() {
         return Ok(false);
     }
     let sqi = h.query_info(src);
     if (sqi.flags & PG_Q_SELECT) == 0 || (sqi.flags & (PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET)) != 0 {
         return Ok(false);
     }
-    if !sqi.setops.is_null() {
+    if sqi.setops.is_some() {
         return Ok(!cx.where_raises
             && union_col_reaches_rel(
                 h, src, &sub_stack, sqi.setops, attno, cx, sub_in, sub_below, hop,
@@ -551,7 +551,7 @@ fn col_reaches_rel_walk<H: CteBodyHost>(
         | PG_Q_HAS_GSETS
         | PG_Q_HAS_WINDOW
         | PG_Q_HAS_DISTINCT;
-    let jt_quals = if sqi.jointree.is_null() {
+    let jt_quals = if sqi.jointree.is_none() {
         PgPtr::default()
     } else {
         h.join_info(sqi.jointree).quals
@@ -559,8 +559,8 @@ fn col_reaches_rel_walk<H: CteBodyHost>(
     if sub_below
         && cx.where_raises
         && (h.list_len(sqi.rtable) != 1
-            || sqi.jointree.is_null()
-            || !jt_quals.is_null()
+            || sqi.jointree.is_none()
+            || jt_quals.is_some()
             || (sqi.flags & BELOW_BAD) != 0)
     {
         return Ok(false);
@@ -574,7 +574,7 @@ fn col_reaches_rel_walk<H: CteBodyHost>(
     };
     if entering_body
         && cx.where_raises
-        && !h.query_info(cx.body).jointree.is_null()
+        && h.query_info(cx.body).jointree.is_some()
         && !body_where_allows_col(h, cx, folded, hop)?
     {
         return Ok(false);
@@ -613,11 +613,11 @@ pub fn run_groups_raise<H: CteBodyHost>(
     let bqi = h.query_info(body);
     let qqi = h.query_info(q);
     let shape_ok = can_prove_quiet
-        && !bqi.jointree.is_null()
-        && !h.join_info(bqi.jointree).quals.is_null()
+        && bqi.jointree.is_some()
+        && h.join_info(bqi.jointree).quals.is_some()
         && (bqi.flags & (PG_Q_HAS_SETOPS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_GSETS | PG_Q_HAS_AGGS))
             == 0
-        && !qqi.jointree.is_null()
+        && qqi.jointree.is_some()
         && {
             let fj = h.join_info(qqi.jointree);
             h.list_len(fj.a) == 1 && {
@@ -648,7 +648,7 @@ fn eval_col_walk<H: CteBodyHost>(
     col: i16,
     need_agg: bool,
 ) -> Result<bool, H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(false);
     }
     h.check_stack_and_int()?;
@@ -713,7 +713,7 @@ pub fn run_grouped_bounds_ok<H: CteBodyHost>(h: &mut H, q: PgPtr) -> Result<bool
     }
     let (lim_raw, off_raw) = h.query_limits(q);
     for (expr, min_val) in [(lim_raw, 1i64), (off_raw, 0i64)] {
-        if expr.is_null() {
+        if expr.is_none() {
             continue;
         }
         if h.limit_raises(expr)? {
@@ -722,7 +722,7 @@ pub fn run_grouped_bounds_ok<H: CteBodyHost>(h: &mut H, q: PgPtr) -> Result<bool
         let Some(folded) = h.fold_spine_expr(expr)? else {
             return Ok(false);
         };
-        if folded.is_null() || h.node_kind(folded) != PG_NODE_CONST {
+        if folded.is_none() || h.node_kind(folded) != PG_NODE_CONST {
             return Ok(false);
         }
         let (is_null, is_int8, val) = h.const_int8_info(folded);
@@ -753,7 +753,7 @@ pub fn run_reader_covers_cols<H: CteBodyHost>(
         || ((qi.flags & (PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET)) != 0 && !run_grouped_bounds_ok(h, q)?)
         || h.planner_replaces(qi.tlist)?
         || h.planner_replaces(qi.having)?
-        || qi.jointree.is_null()
+        || qi.jointree.is_none()
     {
         return Ok(Vec::new());
     }
@@ -766,7 +766,7 @@ pub fn run_reader_covers_cols<H: CteBodyHost>(
         return Ok(Vec::new());
     }
     let raising_cols = h.bms_members(raising);
-    if !conds.is_null() {
+    if conds.is_some() {
         let folded_set: BTreeSet<u32> = h.bms_members(folded).into_iter().collect();
         let all_folded = raising_cols.iter().all(|c| folded_set.contains(c));
         if (qi.flags & PG_Q_HAS_GSETS) != 0
@@ -779,7 +779,7 @@ pub fn run_reader_covers_cols<H: CteBodyHost>(
     let mut out = Vec::new();
     for col_u in raising_cols {
         let col = col_u as i32;
-        let covered = if !conds.is_null() {
+        let covered = if conds.is_some() {
             sall || read.contains(&col)
         } else {
             reader_col_always_evaluated(h, q, rti, col as i16, all, used)?

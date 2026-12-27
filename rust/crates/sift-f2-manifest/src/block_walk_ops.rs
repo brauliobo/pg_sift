@@ -49,10 +49,7 @@ pub(crate) fn check_walk_page(
     if payload.len() < 4 || le::u32_at(payload, 0) != expect_magic {
         return false;
     }
-    if verify_sum && reader.verify_sum().is_err() {
-        return false;
-    }
-    true
+    !(verify_sum && reader.verify_sum().is_err())
 }
 
 /// Walks a linked page chain (`SCOPE_DIR`, `L0_SLAB`, `PEND_DEL`) with cycle detection

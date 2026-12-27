@@ -139,10 +139,7 @@ pub fn fuse_index_meta_raises(
     {
         return true;
     }
-    if (att_bad.len() as i32) < indnatts || att_bad.iter().any(|&b| b) {
-        return true;
-    }
-    false
+    (att_bad.len() as i32) < indnatts || att_bad.iter().any(|&b| b)
 }
 
 /// Stateful plan-tree safety walker (mirrors `PlanRaiseWalk` in `agg/fuse/ffi.h`).

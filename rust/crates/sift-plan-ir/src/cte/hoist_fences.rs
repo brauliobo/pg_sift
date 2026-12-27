@@ -16,7 +16,7 @@ fn collect_srf_exprs<H: CteHoistHost>(
     fes: &mut Vec<PgPtr>,
     locs: &mut Vec<i32>,
 ) -> Result<(), H::Error> {
-    if q.is_null() || depth > 4 {
+    if q.is_none() || depth > 4 {
         return Ok(());
     }
     let rtable = host.query_info(q).rtable;
@@ -32,7 +32,7 @@ fn collect_srf_exprs<H: CteHoistHost>(
                 }
             }
         } else if rte.kind == PG_RTE_SUBQUERY
-            && !rte.subquery.is_null()
+            && rte.subquery.is_some()
             && (depth >= 0 || (rte.flags & PG_RTE_LATERAL) != 0 || fence_rtes.contains(&rte_ptr))
         {
             collect_srf_exprs(host, rte.subquery, fence_rtes, depth + 1, fes, locs)?;
@@ -48,7 +48,7 @@ fn collect_deferred_walk<H: CteHoistHost>(
     seen: &mut HashSet<PgPtr>,
     fences_out: &mut PgPtr,
 ) -> Result<(), H::Error> {
-    if q.is_null() || !seen.insert(q) {
+    if q.is_none() || !seen.insert(q) {
         return Ok(());
     }
     host.check_stack_and_int()?;
@@ -86,7 +86,7 @@ pub fn run_collect_deferred_fences<H: CteHoistHost>(
     deferred_fence_rtes: PgPtr,
 ) -> Result<PgPtr, H::Error> {
     let n = host.list_len(deferred_fence_rtes);
-    if root.is_null() || n == 0 {
+    if root.is_none() || n == 0 {
         return Ok(PgPtr::default());
     }
     let set: HashSet<PgPtr> = (0..n)

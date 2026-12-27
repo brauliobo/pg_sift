@@ -461,15 +461,11 @@ pub fn post_check_mem(
         }
     }
 
-    if !all_tf1
+    !(!all_tf1
         && (nib != nnib
             || esc_base_off + (esc as usize) != blob.len()
             || ((df & 7) != 0 && (l1[(df >> 3) as usize] >> (df & 7)) != 0)
-            || ((nnib & 1) != 0 && nibble(nib_s, nnib as usize) != 0))
-    {
-        return false;
-    }
-    true
+            || ((nnib & 1) != 0 && nibble(nib_s, nnib as usize) != 0)))
 }
 
 /// Fills uniform `CGroupBounds` entries either from explicit `gids` or a contiguous range `lo..lo+n`.

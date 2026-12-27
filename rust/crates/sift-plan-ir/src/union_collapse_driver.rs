@@ -170,7 +170,7 @@ fn all_from_inner_sources<H: UnionCollapseHost>(
 }
 
 fn tree_aggs_may_raise<H: UnionCollapseHost>(host: &mut H, q: PgPtr) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -193,7 +193,7 @@ fn cte_col_in_outer_quals<H: UnionCollapseHost>(
     attno: i16,
     depth: i32,
 ) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -205,7 +205,7 @@ fn cte_col_in_outer_quals<H: UnionCollapseHost>(
             && (rte.flags & PG_RTE_SELF_REF) == 0
             && rte.ctelevelsup as i32 == cur_depth
             && rte.ctename == ctename
-            && !qi.jointree.is_null()
+            && qi.jointree.is_some()
             && host.jointree_has_var(qi.jointree, (i + 1) as u32, attno)?
         {
             return Ok(true);
@@ -213,7 +213,7 @@ fn cte_col_in_outer_quals<H: UnionCollapseHost>(
     }
     for i in 0..host.list_len(qi.ctes) {
         let cte = host.cte_info(host.list_nth(qi.ctes, i));
-        if !cte.ctequery.is_null()
+        if cte.ctequery.is_some()
             && host.node_kind(cte.ctequery) == PG_NODE_QUERY
             && cte_col_in_outer_quals(host, cte.ctequery, ctename, attno, cur_depth)?
         {
@@ -223,7 +223,7 @@ fn cte_col_in_outer_quals<H: UnionCollapseHost>(
     for i in 0..host.list_len(qi.rtable) {
         let rte = host.rte_info(host.list_nth(qi.rtable, i));
         if rte.kind == PG_RTE_SUBQUERY
-            && !rte.subquery.is_null()
+            && rte.subquery.is_some()
             && cte_col_in_outer_quals(host, rte.subquery, ctename, attno, cur_depth)?
         {
             return Ok(true);
@@ -289,16 +289,16 @@ fn collapse_union_query<H: UnionCollapseHost>(
         | PG_Q_HAS_MOD_CTE
         | PG_Q_HAS_ROW_SEC
         | PG_Q_HAS_PERMINFOS;
-    if qi.setops.is_null()
+    if qi.setops.is_none()
         || (qi.flags & PG_Q_SELECT) == 0
-        || qi.jointree.is_null()
+        || qi.jointree.is_none()
         || (qi.flags & disqual) != 0
         || nrtes < 2
     {
         return Ok(None);
     }
     let jt = host.join_info(qi.jointree);
-    if host.list_len(jt.a) != 0 || !jt.quals.is_null() {
+    if host.list_len(jt.a) != 0 || jt.quals.is_some() {
         return Ok(None);
     }
 
@@ -464,7 +464,7 @@ fn collapse_union_query<H: UnionCollapseHost>(
             .iter()
             .all(|m| !m.resjunk && m.type_ok && m.eq_to_arm0);
         let in_outer = if all_eq && arm0_raises {
-            if owner.is_null() || ctename.is_empty() {
+            if owner.is_none() || ctename.is_empty() {
                 true
             } else {
                 cte_col_in_outer_quals(host, owner, ctename, (col + 1) as i16, -1)?
@@ -500,7 +500,7 @@ fn collapse_union_query<H: UnionCollapseHost>(
         &col_strats,
         has_sublinks,
     )?;
-    if body.is_null() {
+    if body.is_none() {
         return Ok(None);
     }
     Ok(Some((body, raising_rel)))
@@ -513,7 +513,7 @@ fn adjust_cte_refs<H: UnionCollapseHost>(
     ref_depth: usize,
     delta: i32,
 ) -> Result<(), H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(());
     }
     host.check_stack_and_int()?;
@@ -534,13 +534,13 @@ fn adjust_cte_refs<H: UnionCollapseHost>(
                     }
                 }
             }
-        } else if rte.kind == PG_RTE_SUBQUERY && !rte.subquery.is_null() {
+        } else if rte.kind == PG_RTE_SUBQUERY && rte.subquery.is_some() {
             adjust_cte_refs(host, rte.subquery, parents, ref_depth, delta)?;
         }
     }
     for i in 0..host.list_len(qi.ctes) {
         let cte = host.cte_info(host.list_nth(qi.ctes, i));
-        if !cte.ctequery.is_null() && host.node_kind(cte.ctequery) == PG_NODE_QUERY {
+        if cte.ctequery.is_some() && host.node_kind(cte.ctequery) == PG_NODE_QUERY {
             adjust_cte_refs(host, cte.ctequery, parents, ref_depth, delta)?;
         }
     }
@@ -556,7 +556,7 @@ fn walk_union_ctes<H: UnionCollapseHost>(
     q: PgPtr,
     w: &mut WalkState,
 ) -> Result<(), H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(());
     }
     host.check_stack_and_int()?;
@@ -567,7 +567,7 @@ fn walk_union_ctes<H: UnionCollapseHost>(
         let cte = host.cte_info(cte_ptr);
         if cte.recursive
             || cte.refcount == 0
-            || cte.ctequery.is_null()
+            || cte.ctequery.is_none()
             || host.node_kind(cte.ctequery) != PG_NODE_QUERY
         {
             continue;

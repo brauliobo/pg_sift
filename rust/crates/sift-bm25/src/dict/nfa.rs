@@ -11,23 +11,23 @@ const NFA_WORDS: usize = NFA_MAX_STATES / 64;
 
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct NfaBits {
-    w: [u64; NFA_WORDS],
+    words: [u64; NFA_WORDS],
 }
 
 impl NfaBits {
     #[inline]
     pub(crate) fn is_empty(&self) -> bool {
-        (self.w[0] | self.w[1] | self.w[2] | self.w[3]) == 0
+        self.words.iter().all(|&word| word == 0)
     }
 
     #[inline]
     pub(crate) fn has(&self, s: usize) -> bool {
-        ((self.w[s >> 6] >> (s & 63)) & 1) != 0
+        ((self.words[s >> 6] >> (s & 63)) & 1) != 0
     }
 
     #[inline]
     pub(crate) fn set(&mut self, s: usize) {
-        self.w[s >> 6] |= 1u64 << (s & 63);
+        self.words[s >> 6] |= 1u64 << (s & 63);
     }
 }
 
@@ -141,7 +141,7 @@ impl Nfa {
         let mut stk = [0usize; NFA_MAX_STATES];
         let mut top = 0usize;
         for wi in 0..NFA_WORDS {
-            let mut m = set.w[wi];
+            let mut m = set.words[wi];
             while m != 0 {
                 if top < NFA_MAX_STATES {
                     stk[top] = wi * 64 + m.trailing_zeros() as usize;
@@ -179,7 +179,7 @@ impl Nfa {
     pub(crate) fn step(&self, cur: &NfaBits, c: u8) -> NfaBits {
         let mut next = NfaBits::default();
         for wi in 0..NFA_WORDS {
-            let mut m = cur.w[wi];
+            let mut m = cur.words[wi];
             while m != 0 {
                 let s = wi * 64 + m.trailing_zeros() as usize;
                 let st = self.st[s];

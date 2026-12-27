@@ -19,7 +19,7 @@ fn prune_unused_subquery_outputs<H: CteProjectionHost>(
 ) -> Result<(), H::Error> {
     h.check_stack_and_int()?;
     let qi = h.query_info(q);
-    if !qi.setops.is_null() {
+    if qi.setops.is_some() {
         return Ok(());
     }
     for (idx, rte) in list_ptrs(h, qi.rtable).into_iter().enumerate() {
@@ -30,7 +30,7 @@ fn prune_unused_subquery_outputs<H: CteProjectionHost>(
         }
         let sub = ri.subquery;
         let sqi = h.query_info(sub);
-        if !sqi.setops.is_null()
+        if sqi.setops.is_some()
             || ((sqi.flags & PG_Q_HAS_DISTINCT) != 0 && (sqi.flags & PG_Q_HAS_DISTINCT_ON) == 0)
         {
             continue;
@@ -97,7 +97,7 @@ fn filter_projection_query<H: CteProjectionHost>(
     seen: &mut HashSet<PgPtr>,
     out: &mut Vec<PgPtr>,
 ) -> Result<(), H::Error> {
-    if q.is_null() || h.node_kind(q) != PG_NODE_QUERY {
+    if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(());
     }
     h.check_stack_and_int()?;
@@ -109,7 +109,7 @@ fn filter_projection_query<H: CteProjectionHost>(
             scope.push(*sub);
             let sqi = h.query_info(*sub);
             let mut mat_cte = None;
-            if !sqi.jointree.is_null() {
+            if sqi.jointree.is_some() {
                 let fj = h.join_info(sqi.jointree);
                 if h.list_len(fj.a) == 1 {
                     let first = h.join_info(h.list_nth(fj.a, 0));
@@ -131,7 +131,7 @@ fn filter_projection_query<H: CteProjectionHost>(
     }
     for jnode in joins {
         let ji = h.join_info(jnode);
-        if ji.jtype == PG_JOIN_INNER && !ji.quals.is_null() {
+        if ji.jtype == PG_JOIN_INNER && ji.quals.is_some() {
             for side in [ji.a, ji.b] {
                 let sj = h.join_info(side);
                 if sj.kind == PG_NODE_RANGE_TBL_REF
@@ -190,7 +190,7 @@ fn mat_cte_readers_walk<H: CteProjectionHost>(
     scope: &mut Vec<PgPtr>,
     w: &mut MatReadersState<'_>,
 ) -> Result<bool, H::Error> {
-    if q.is_null() || w.all || h.node_kind(q) != PG_NODE_QUERY {
+    if q.is_none() || w.all || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(w.all);
     }
     h.check_stack_and_int()?;
@@ -273,7 +273,7 @@ fn prune_mat_ctes_query<H: CteProjectionHost>(
     rls_state: &mut i32,
     pruned: &mut bool,
 ) -> Result<bool, H::Error> {
-    if owner.is_null() || *rls_state < 0 || h.node_kind(owner) != PG_NODE_QUERY {
+    if owner.is_none() || *rls_state < 0 || h.node_kind(owner) != PG_NODE_QUERY {
         return Ok(*rls_state < 0);
     }
     h.check_stack_and_int()?;
@@ -362,7 +362,7 @@ pub fn run_prune_materialized_outputs<H: CteProjectionHost>(
     h: &mut H,
     q: PgPtr,
 ) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     let mut rls_state = 0i32;

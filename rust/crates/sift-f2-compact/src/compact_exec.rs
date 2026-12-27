@@ -386,8 +386,5 @@ pub const fn sink_flush_due_should_flush(
     if held < least_held || (held < limit && used.saturating_add(incoming) < budget) {
         return false;
     }
-    if nsort == 0 && largest_rb_n < granule_rows && used.saturating_add(incoming) < budget {
-        return false;
-    }
-    true
+    !(nsort == 0 && largest_rb_n < granule_rows && used.saturating_add(incoming) < budget)
 }

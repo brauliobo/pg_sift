@@ -68,7 +68,7 @@ fn dim_cte_query_use<H: CtePolicyHost>(
     w: &mut DimCteWalk<'_>,
 ) -> Result<DimCteUse, H::Error> {
     let mut u = DimCteUse::default();
-    if q.is_null() {
+    if q.is_none() {
         return Ok(u);
     }
     h.check_stack_and_int()?;
@@ -87,7 +87,7 @@ fn dim_cte_query_use<H: CtePolicyHost>(
             if (ri.flags & PG_RTE_LATERAL) != 0 {
                 local_lateral = true;
             }
-        } else if ri.kind == PG_RTE_SUBQUERY && !ri.subquery.is_null() {
+        } else if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             if (ri.flags & PG_RTE_LATERAL) != 0 {
                 local_lateral = true;
             }
@@ -199,7 +199,7 @@ fn collect_fact_qual_vars<H: CtePolicyHost>(
     queries: &[PgPtr],
     attnos: &mut HashSet<i16>,
 ) -> Result<(), H::Error> {
-    if expr.is_null() {
+    if expr.is_none() {
         return Ok(());
     }
     for vp in h.collect_expr_vars(expr)? {
@@ -225,7 +225,7 @@ fn walk_fact_jointree<H: CtePolicyHost>(
     queries: &mut Vec<PgPtr>,
     attnos: &mut HashSet<i16>,
 ) -> Result<(), H::Error> {
-    if node.is_null() {
+    if node.is_none() {
         return Ok(());
     }
     h.check_stack_and_int()?;
@@ -252,7 +252,7 @@ fn walk_fact_quals_query<H: CtePolicyHost>(
     queries: &mut Vec<PgPtr>,
     attnos: &mut HashSet<i16>,
 ) -> Result<(), H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(());
     }
     h.check_stack_and_int()?;

@@ -26,7 +26,6 @@ pub(crate) const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 1u32 << 5;
 // `SLNG` v1 Wire Structures (`lineage.h`)
 // ---------------------------------------------------------------------------
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct LineageLogHdr {
     pub magic: u32,
@@ -58,7 +57,6 @@ impl LineageLogHdr {
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct LineagePartRef {
     pub part_gen: u64,
@@ -93,7 +91,6 @@ impl LineagePartRef {
     }
 }
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct LineageGranMap {
     pub old_gen: u64,
@@ -133,7 +130,6 @@ impl LineageGranMap {
 
 pub use sift_f2_wire::common::LineageFoldedRow;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct LineageEventHdr {
     pub seq: u64,

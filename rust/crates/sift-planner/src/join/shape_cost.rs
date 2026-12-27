@@ -373,8 +373,5 @@ pub fn outer_covered_ok(
     if shape_outer_covered && (has_splits || has_test_dims) {
         return false;
     }
-    if any_td_outer_covered && has_splits {
-        return false;
-    }
-    true
+    !(any_td_outer_covered && has_splits)
 }

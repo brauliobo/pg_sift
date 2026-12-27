@@ -56,10 +56,7 @@ pub fn lateral_union_within_budget(
     if narms.saturating_mul(ncols) > max_distinct {
         return false;
     }
-    if !is_all && (narms.saturating_mul(narms - 1) / 2).saturating_mul(ngroup) > max_distinct {
-        return false;
-    }
-    true
+    !(!is_all && (narms.saturating_mul(narms - 1) / 2).saturating_mul(ngroup) > max_distinct)
 }
 
 fn by_arm_case<H: PlanHost>(

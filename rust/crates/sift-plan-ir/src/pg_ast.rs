@@ -97,6 +97,21 @@ impl PgPtr {
     pub const fn is_null(self) -> bool {
         self.raw.is_null()
     }
+
+    #[inline]
+    pub const fn is_none(self) -> bool {
+        self.is_null()
+    }
+
+    #[inline]
+    pub const fn is_some(self) -> bool {
+        !self.is_null()
+    }
+
+    #[inline]
+    pub const fn as_opt(self) -> Option<Self> {
+        if self.is_null() { None } else { Some(self) }
+    }
 }
 
 /// Snapshot of `Query` flags and child list/tree pointers.
@@ -192,7 +207,7 @@ pub fn list_ptrs<H: PgAstRead + ?Sized>(h: &H, list: PgPtr) -> Vec<PgPtr> {
 
 /// Fetches 1-based `rti` from `q->rtable` when in range.
 pub(crate) fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, rti: u32) -> Option<PgPtr> {
-    if q.is_null() || rti == 0 {
+    if q.is_none() || rti == 0 {
         return None;
     }
     let rt = h.query_info(q).rtable;
@@ -223,7 +238,7 @@ fn sub_queries<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, include_ctes: bool) -> Ve
     let mut out = Vec::new();
     for rte in list_ptrs(h, qi.rtable) {
         let ri = h.rte_info(rte);
-        if ri.kind == PG_RTE_SUBQUERY && !ri.subquery.is_null() {
+        if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             out.push(ri.subquery);
         }
     }

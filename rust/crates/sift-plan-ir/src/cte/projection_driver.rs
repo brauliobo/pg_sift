@@ -167,7 +167,7 @@ fn projection_column<H: CteProjectionHost>(
             };
             target_scope_len = idx + 1;
             let owner_q = scope[idx];
-            if !w.cte.is_null() && owner_q == w.owner && ri.ctename == w.cte_name {
+            if w.cte.is_some() && owner_q == w.owner && ri.ctename == w.cte_name {
                 return Ok(col == 0 || col == w.column);
             }
             if let Some((_, ci)) = find_cte_by_name(h, owner_q, &ri.ctename)
@@ -192,7 +192,7 @@ fn projection_column<H: CteProjectionHost>(
         _ => return Ok(w.leaf_rti != 0),
     }
 
-    if !aliases.is_null() {
+    if aliases.is_some() {
         let len = h.list_len(aliases);
         if (col as usize) > len {
             return Ok(w.leaf_rti != 0);
@@ -207,13 +207,13 @@ fn projection_column<H: CteProjectionHost>(
         }
         return projection_expr(h, h.list_nth(aliases, (col - 1) as usize), scope, w, spine);
     }
-    if sub.is_null() {
+    if sub.is_none() {
         return Ok(w.leaf_rti != 0);
     }
     let mut child_scope = scope[..target_scope_len].to_vec();
     child_scope.push(sub);
     let sqi = h.query_info(sub);
-    if !sqi.setops.is_null() {
+    if sqi.setops.is_some() {
         return setop_column(h, sqi.setops, col, &child_scope, w, None);
     }
     if col == 0 {
@@ -279,7 +279,7 @@ fn projection_expr<H: CteProjectionHost>(
     w: &ProjWalk,
     spine: Option<&BTreeSet<u32>>,
 ) -> Result<bool, H::Error> {
-    if expr.is_null() {
+    if expr.is_none() {
         return Ok(false);
     }
     h.check_stack_and_int()?;
@@ -437,7 +437,7 @@ fn projection_jointree<H: CteProjectionHost>(
     w: &ProjWalk,
     spine: Option<&BTreeSet<u32>>,
 ) -> Result<bool, H::Error> {
-    if node.is_null() {
+    if node.is_none() {
         return Ok(false);
     }
     h.check_stack_and_int()?;
@@ -482,7 +482,7 @@ fn projection_sources<H: CteProjectionHost>(
     if ji.kind != PG_NODE_JOIN_EXPR {
         return Ok(false);
     }
-    if ji.jtype == PG_JOIN_INNER && ji.quals.is_null() {
+    if ji.jtype == PG_JOIN_INNER && ji.quals.is_none() {
         return Ok(projection_sources(h, q, stack, ji.a, true, sources)?
             && projection_sources(h, q, stack, ji.b, true, sources)?);
     }
@@ -528,11 +528,11 @@ fn projection_spine<H: CteProjectionHost>(
 ) -> Result<Option<BTreeSet<u32>>, H::Error> {
     let q = *scope.last().unwrap_or(&PgPtr::default());
     let qi = h.query_info(q);
-    if qi.jointree.is_null() || !qi.having.is_null() {
+    if qi.jointree.is_none() || qi.having.is_some() {
         return Ok(None);
     }
     let fj = h.join_info(qi.jointree);
-    if !fj.quals.is_null() || h.list_len(fj.a) != 1 {
+    if fj.quals.is_some() || h.list_len(fj.a) != 1 {
         return Ok(None);
     }
     let first = h.list_nth(fj.a, 0);
@@ -554,13 +554,13 @@ fn projection_query<H: CteProjectionHost>(
     parent_scope: &[PgPtr],
     w: &ProjWalk,
 ) -> Result<bool, H::Error> {
-    if q.is_null() || (!w.cte.is_null() && q == w.cte_query) {
+    if q.is_none() || (w.cte.is_some() && q == w.cte_query) {
         return Ok(false);
     }
     h.check_stack_and_int()?;
     let mut scope = parent_scope.to_vec();
     scope.push(q);
-    let spine = if !w.cte.is_null() {
+    let spine = if w.cte.is_some() {
         projection_spine(h, &scope)?
     } else {
         None
@@ -595,7 +595,7 @@ fn projection_query<H: CteProjectionHost>(
         }
         let (funcs, vals, tblfn, _, _) = h.rte_extra_exprs(rte);
         for ex in [funcs, vals, tblfn] {
-            if ex.is_null() {
+            if ex.is_none() {
                 continue;
             }
             let hit = if is_lat {
@@ -612,7 +612,7 @@ fn projection_query<H: CteProjectionHost>(
         return Ok(true);
     }
     if w.leaf_rti != 0
-        && !qi.setops.is_null()
+        && qi.setops.is_some()
         && h.node_kind(qi.setops) == PG_NODE_SETOP
         && !h.setop_is_union(qi.setops)
     {
@@ -674,7 +674,7 @@ pub fn run_projects_after_join<H: CteProjectionHost>(
         | PG_Q_HAS_DISTINCT
         | PG_Q_HAS_LIMIT
         | PG_Q_HAS_OFFSET;
-    if (bqi.flags & BAD) != 0 || bqi.jointree.is_null() {
+    if (bqi.flags & BAD) != 0 || bqi.jointree.is_none() {
         return Ok(false);
     }
     let fj = h.join_info(bqi.jointree);

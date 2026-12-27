@@ -511,16 +511,12 @@ pub fn card_rel_should_apply(
     if confidence < SIFT_AGG_CARD_TRUST {
         return false;
     }
-    if !exact_zero
+    !(!exact_zero
         && rel_tuples > 0.0
         && npreds == 1
         && rel_rows > 0.0
         && est_rows >= rel_rows * 0.65
-        && est_rows <= rel_rows * 1.55
-    {
-        return false;
-    }
-    true
+        && est_rows <= rel_rows * 1.55)
 }
 
 /// Shape-based granule prune factor for an ordering/equality clause (`sift_agg_card_shape_prune`).

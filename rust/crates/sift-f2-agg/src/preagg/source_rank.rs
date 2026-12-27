@@ -303,10 +303,7 @@ pub const fn live_part_eligible(
     {
         return false;
     }
-    if !stored_live && ((cd_bloom & att_bloom) != 0 || meets_pend || has_pdel_and_cd) {
-        return false;
-    }
-    true
+    !(!stored_live && ((cd_bloom & att_bloom) != 0 || meets_pend || has_pdel_and_cd))
 }
 
 /// Checks whether a stored record represents a valid whole-part payload (`whole_part_record_ok`).

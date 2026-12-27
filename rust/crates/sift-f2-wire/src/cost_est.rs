@@ -224,7 +224,6 @@ pub fn point_cost_finish(
 }
 
 /// Mirror of `SiftPlanPartStats` (`src/col/f2/meta.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CostPartStats {
     pub nparts: u64,

@@ -106,7 +106,7 @@ pub fn run_discover_scans<H: CteScanHost>(
     has_cte: &mut bool,
     scannable: &mut bool,
 ) -> Result<bool, H::Error> {
-    if root.is_null() || (*has_cte && *scannable) {
+    if root.is_none() || (*has_cte && *scannable) {
         return Ok(*has_cte && *scannable);
     }
     h.check_stack_and_int()?;
@@ -204,7 +204,7 @@ fn scan_cte_read<H: CteScanHost>(
     let mut hoist_quals = HashSet::new();
     if h.node_kind(ci.ctequery) == PG_NODE_QUERY {
         let bqi = h.query_info(ci.ctequery);
-        let check_hoist = !bqi.jointree.is_null()
+        let check_hoist = bqi.jointree.is_some()
             && ((ci.mat != PG_CTE_MAT_NEVER && (ci.refcount > 1 || ci.mat == PG_CTE_MAT_ALWAYS))
                 || (bqi.flags & PG_Q_HAS_CTES) == 0);
         if check_hoist {
@@ -257,7 +257,7 @@ fn scan_cte_reference<H: CteScanHost>(
     let Some((cte_ptr, recursive, read_ptr)) = h.cte_memo_lookup(w.memo, owner, &ri.ctename) else {
         return Ok(());
     };
-    if recursive || read_ptr.is_null() {
+    if recursive || read_ptr.is_none() {
         return Ok(());
     }
     let snap = h.cte_memo_read_snap(read_ptr);
@@ -266,7 +266,7 @@ fn scan_cte_reference<H: CteScanHost>(
     for d in list_ptrs(h, snap.deps) {
         w.add_dep(d);
     }
-    if !w.body.is_null() && snap.inlined {
+    if w.body.is_some() && snap.inlined {
         if snap.expanded_copies > 0 {
             h.add_cte_copies(w.body, read_ptr, 1)?;
         }
@@ -305,7 +305,7 @@ fn scan_walk_sublink<H: CteScanHost>(
 }
 
 fn scan_walk_node<H: CteScanHost>(h: &mut H, n: PgPtr, w: &mut ScanState) -> Result<(), H::Error> {
-    if n.is_null() {
+    if n.is_none() {
         return Ok(());
     }
     h.check_stack_and_int()?;
@@ -323,7 +323,7 @@ fn scan_walk_node<H: CteScanHost>(h: &mut H, n: PgPtr, w: &mut ScanState) -> Res
         for cte in list_ptrs(h, qi.ctes) {
             let snap = scan_cte_read(h, w, n, cte)?;
             let ci = h.cte_info(cte);
-            if !snap.inlined && ci.refcount > 0 && !w.body.is_null() {
+            if !snap.inlined && ci.refcount > 0 && w.body.is_some() {
                 h.add_body_copies(w.body, snap.ptr)?;
             }
         }
@@ -334,7 +334,7 @@ fn scan_walk_node<H: CteScanHost>(h: &mut H, n: PgPtr, w: &mut ScanState) -> Res
             scan_cte_reference(h, w, rte)?;
         } else if ri.kind == PG_RTE_RELATION {
             w.scannable |= h.rel_scannable_memo(w.memo, ri.relid)?;
-        } else if ri.kind == PG_RTE_SUBQUERY && !ri.subquery.is_null() {
+        } else if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             scan_walk_node(h, ri.subquery, w)?;
         }
         for sl in h.collect_sublinks(rte, false, true)? {
@@ -384,7 +384,7 @@ fn collect_readers_walk<H: CteScanHost>(
     depth: u32,
     readers: &mut HashMap<String, (PgPtr, i32)>,
 ) -> Result<(), H::Error> {
-    if q.is_null() || h.node_kind(q) != PG_NODE_QUERY {
+    if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(());
     }
     h.check_stack_and_int()?;
@@ -396,7 +396,7 @@ fn collect_readers_walk<H: CteScanHost>(
                 entry.0 = rte;
                 entry.1 += 1;
             }
-        } else if ri.kind == PG_RTE_SUBQUERY && !ri.subquery.is_null() {
+        } else if ri.kind == PG_RTE_SUBQUERY && ri.subquery.is_some() {
             collect_readers_walk(h, ri.subquery, depth + 1, readers)?;
         }
         for sl in h.collect_sublinks(rte, false, true)? {
@@ -523,7 +523,7 @@ fn expensive_non_agg_body<H: CteScanHost>(h: &H, body: PgPtr) -> bool {
 }
 
 fn lateral_body_unsafe<H: CteScanHost>(h: &mut H, q: PgPtr) -> Result<bool, H::Error> {
-    if q.is_null() || h.node_kind(q) != PG_NODE_QUERY {
+    if q.is_none() || h.node_kind(q) != PG_NODE_QUERY {
         return Ok(false);
     }
     h.check_stack_and_int()?;
@@ -580,7 +580,7 @@ fn uncond_whole_setop<H: CteScanHost>(
     steps: &mut u64,
     max_steps: u64,
 ) -> Result<bool, H::Error> {
-    if node.is_null() || *steps >= max_steps {
+    if node.is_none() || *steps >= max_steps {
         return Ok(false);
     }
     let ji = h.join_info(node);
@@ -626,7 +626,7 @@ fn uncond_whole_reader<H: CteScanHost>(
     max_steps: u64,
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
-    if q.is_null() || *steps >= max_steps {
+    if q.is_none() || *steps >= max_steps {
         return Ok(false);
     }
     let qi = h.query_info(q);
@@ -639,18 +639,18 @@ fn uncond_whole_reader<H: CteScanHost>(
     *steps += 1;
     outer.push(q);
     let mut found = false;
-    let jt_quals = if qi.jointree.is_null() {
+    let jt_quals = if qi.jointree.is_none() {
         PgPtr::default()
     } else {
         h.join_info(qi.jointree).quals
     };
-    if !qi.setops.is_null() {
-        if jt_quals.is_null() {
+    if qi.setops.is_some() {
+        if jt_quals.is_none() {
             found = uncond_whole_setop(
                 h, qi.setops, q, owner, cte_name, outer, visited, steps, max_steps,
             )?;
         }
-    } else if !qi.jointree.is_null() && jt_quals.is_null() {
+    } else if qi.jointree.is_some() && jt_quals.is_none() {
         let jinfo = h.join_info(qi.jointree);
         if h.list_len(jinfo.a) == 1 {
             let first = h.join_info(h.list_nth(jinfo.a, 0));

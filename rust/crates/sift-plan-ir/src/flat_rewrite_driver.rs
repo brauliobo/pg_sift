@@ -68,7 +68,7 @@ pub fn run_one_table<H: FlatRewriteHost>(host: &mut H, s: PgPtr) -> Result<bool,
         false
     };
     let jt = host.join_info(qi.jointree);
-    let single_rtr = !qi.jointree.is_null()
+    let single_rtr = qi.jointree.is_some()
         && host.list_len(jt.a) == 1
         && host.node_kind(host.list_nth(jt.a, 0)) == PG_NODE_RANGE_TBL_REF;
     if !is_one_table_query(qi.flags, n_rtable, rte1_ok, single_rtr, false, false) {
@@ -125,7 +125,7 @@ pub fn run_decor_subselect<H: FlatRewriteHost>(
     sl: PgPtr,
 ) -> Result<Option<(SubselectDecorKind, PgPtr, PgPtr)>, H::Error> {
     let (is_expr, is_exists, s) = host.sublink_kind_and_sub(sl);
-    if s.is_null() {
+    if s.is_none() {
         return Ok(None);
     }
     let qi = host.query_info(s);
@@ -192,7 +192,7 @@ fn check_decor_lateral<H: FlatRewriteHost>(
     rte_ptr: PgPtr,
 ) -> Result<Option<(PgPtr, PgPtr, PgPtr)>, H::Error> {
     let rte = host.rte_info(rte_ptr);
-    if rte.kind != PG_RTE_SUBQUERY || (rte.flags & PG_RTE_LATERAL) == 0 || rte.subquery.is_null() {
+    if rte.kind != PG_RTE_SUBQUERY || (rte.flags & PG_RTE_LATERAL) == 0 || rte.subquery.is_none() {
         return Ok(None);
     }
     let s = host.copy_ungrouped_subquery(rte.subquery)?;
@@ -218,7 +218,7 @@ pub(crate) fn check_decor_lateral_with_rel<H: FlatRewriteHost>(
     rte1_relid: impl Fn(&H, PgPtr) -> u32,
 ) -> Result<Option<(PgPtr, PgPtr, PgPtr)>, H::Error> {
     let rte = host.rte_info(rte_ptr);
-    if rte.kind != PG_RTE_SUBQUERY || (rte.flags & PG_RTE_LATERAL) == 0 || rte.subquery.is_null() {
+    if rte.kind != PG_RTE_SUBQUERY || (rte.flags & PG_RTE_LATERAL) == 0 || rte.subquery.is_none() {
         return Ok(None);
     }
     let s = host.copy_ungrouped_subquery(rte.subquery)?;
@@ -319,14 +319,14 @@ pub(crate) fn find_lateral_candidate<H: FlatRewriteHost>(
 
 /// Finds the `JoinExpr` whose `rarg` is `RangeTblRef(rti)` (`find_join_for_rti`).
 pub fn find_join_for_rti<H: FlatRewriteHost>(host: &H, jt: PgPtr, rti: u32) -> PgPtr {
-    if jt.is_null() {
+    if jt.is_none() {
         return PgPtr::default();
     }
     let ji = host.join_info(jt);
     if ji.kind == PG_NODE_FROM_EXPR {
         for i in 0..host.list_len(ji.a) {
             let found = find_join_for_rti(host, host.list_nth(ji.a, i), rti);
-            if !found.is_null() {
+            if found.is_some() {
                 return found;
             }
         }
@@ -339,7 +339,7 @@ pub fn find_join_for_rti<H: FlatRewriteHost>(host: &H, jt: PgPtr, rti: u32) -> P
         return jt;
     }
     let found = find_join_for_rti(host, ji.a, rti);
-    if !found.is_null() {
+    if found.is_some() {
         return found;
     }
     find_join_for_rti(host, ji.b, rti)
@@ -355,7 +355,7 @@ pub fn run_flat_decorrelate<H: FlatRewriteHost>(
     if (qi.flags & PG_Q_SELECT) == 0 || (qi.flags & PG_Q_HAS_ROWMARKS) != 0 {
         return Ok(false);
     }
-    let from_list = if qi.jointree.is_null() {
+    let from_list = if qi.jointree.is_none() {
         PgPtr::default()
     } else {
         host.join_info(qi.jointree).a
@@ -377,7 +377,7 @@ pub fn run_flat_decorrelate<H: FlatRewriteHost>(
         }
     }
     let qi2 = host.query_info(q);
-    let has_from2 = !qi2.jointree.is_null() && host.list_len(host.join_info(qi2.jointree).a) > 0;
+    let has_from2 = qi2.jointree.is_some() && host.list_len(host.join_info(qi2.jointree).a) > 0;
     let level_changed = if decor_level_eligible(qi2.flags, has_from2) {
         host.run_decorrelate_level_pass(q, is_flat_level(qi2.flags, has_from2))?
     } else {

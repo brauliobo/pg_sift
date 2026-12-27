@@ -78,23 +78,23 @@ pub fn eval_series_fn_driver<H: CtePropsSeriesHost>(
     };
     let clo = h.const_series_info(args.lo)?;
     let chi = h.const_series_info(args.hi)?;
-    let cstep = if args.step.is_null() {
+    let cstep = if args.step.is_none() {
         SeriesConstInfo::default()
     } else {
         h.const_series_info(args.step)?
     };
-    if clo.kind != 0 && chi.kind != 0 && (args.step.is_null() || cstep.kind != 0) {
-        if clo.kind == 1 || chi.kind == 1 || (!args.step.is_null() && cstep.kind == 1) {
+    if clo.kind != 0 && chi.kind != 0 && (args.step.is_none() || cstep.kind != 0) {
+        if clo.kind == 1 || chi.kind == 1 || (args.step.is_some() && cstep.kind == 1) {
             out.clean_empty = true;
             return Ok(out);
         }
         if clo.kind != chi.kind {
             return Ok(out);
         }
-        if (clo.kind == 2 && (args.step.is_null() || cstep.kind == 2))
-            || (clo.kind == 3 && (args.step.is_null() || cstep.kind == 3))
+        if (clo.kind == 2 && (args.step.is_none() || cstep.kind == 2))
+            || (clo.kind == 3 && (args.step.is_none() || cstep.kind == 3))
         {
-            let s = if args.step.is_null() { 1 } else { cstep.val };
+            let s = if args.step.is_none() { 1 } else { cstep.val };
             let (ok, multi, clean_empty) = int_series_eval(clo.val, chi.val, s);
             out.ok = ok;
             out.multi = multi;
@@ -110,7 +110,7 @@ pub fn eval_series_fn_driver<H: CtePropsSeriesHost>(
             }
             return Ok(out);
         }
-        if (clo.kind == 4 || clo.kind == 5) && !args.step.is_null() && cstep.kind == 6 {
+        if (clo.kind == 4 || clo.kind == 5) && args.step.is_some() && cstep.kind == 6 {
             let mixed_sign = (cstep.iv_month > 0 || cstep.iv_day > 0 || cstep.iv_time > 0)
                 && (cstep.iv_month < 0 || cstep.iv_day < 0 || cstep.iv_time < 0);
             let Some(days) = interval_max_days(cstep.iv_month, cstep.iv_day, cstep.iv_time) else {
@@ -154,7 +154,7 @@ pub fn eval_series_fn_driver<H: CtePropsSeriesHost>(
         return Ok(out);
     }
 
-    if !args.step.is_null() && cstep.kind == 6 {
+    if args.step.is_some() && cstep.kind == 6 {
         let Some(days) = interval_max_days(cstep.iv_month, cstep.iv_day, cstep.iv_time) else {
             return Ok(out);
         };

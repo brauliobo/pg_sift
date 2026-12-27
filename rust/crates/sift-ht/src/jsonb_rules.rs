@@ -197,10 +197,7 @@ pub fn jsonb_text_unambiguous(s: &[u8]) -> bool {
     if s == b"true" || s == b"false" || s == b"null" {
         return false;
     }
-    if s.eq_ignore_ascii_case(b"nan") || s.eq_ignore_ascii_case(b"infinity") {
-        return false;
-    }
-    true
+    !(s.eq_ignore_ascii_case(b"nan") || s.eq_ignore_ascii_case(b"infinity"))
 }
 
 #[inline]

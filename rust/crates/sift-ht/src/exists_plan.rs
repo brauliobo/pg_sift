@@ -213,10 +213,7 @@ pub const fn ex_extend_precheck(
     if sh_semi || any_other_preserves {
         return false;
     }
-    if has_ri && (!ri_pushed || ri_clone || !sh_has_elem || (!ri_outer_empty && !closing_match)) {
-        return false;
-    }
-    true
+    !(has_ri && (!ri_pushed || ri_clone || !sh_has_elem || (!ri_outer_empty && !closing_match)))
 }
 
 /// Checks post-`sub_rels` count requirements for `extend_shape` / `extend_test_dim`.

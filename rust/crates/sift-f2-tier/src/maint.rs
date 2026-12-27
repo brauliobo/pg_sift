@@ -61,10 +61,7 @@ pub fn mark_is_due(gate: &SweepGate, marked_s: i64, marked_lsn: u64) -> bool {
     if gate.slots_lsn != 0 && gate.slots_lsn < marked_lsn {
         return false;
     }
-    if gate.replay_lsn != 0 && gate.replay_lsn != u64::MAX && gate.replay_lsn < marked_lsn {
-        return false;
-    }
-    true
+    !(gate.replay_lsn != 0 && gate.replay_lsn != u64::MAX && gate.replay_lsn < marked_lsn)
 }
 
 // ---------------------------------------------------------------------------

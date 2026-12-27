@@ -22,7 +22,6 @@ pub const BT_GREATER_EQUAL: i32 = 4;
 pub const BT_GREATER: i32 = 5;
 
 /// Half-open `[lo, hi)` time interval with optional non-raising domain proof `[safe_lo, safe_hi]`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct TimeInterval {
     pub typ: u32,

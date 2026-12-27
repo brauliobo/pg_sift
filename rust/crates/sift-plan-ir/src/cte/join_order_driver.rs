@@ -249,7 +249,7 @@ fn quiet_nonempty_spine<H: CteJoinOrderHost>(
     input: &mut JoinInput,
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
-    if p.is_null() {
+    if p.is_none() {
         return Ok(false);
     }
     let pi = h.plan_info(p);
@@ -283,7 +283,7 @@ fn incremental_merge_drains<H: CteJoinOrderHost>(
     input: &mut JoinInput,
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
-    if p.is_null() {
+    if p.is_none() {
         return Ok(false);
     }
     let pi = h.plan_info(p);
@@ -310,7 +310,7 @@ fn incremental_merge_drains<H: CteJoinOrderHost>(
     if pi.kind == JO_PLAN_MERGE_JOIN && pi.jointype == PG_JOIN_LEFT {
         let right = pi.righttree;
         let mut blocking = right;
-        while !blocking.is_null() {
+        while blocking.is_some() {
             let bi = h.plan_info(blocking);
             if bi.kind == JO_PLAN_MATERIAL && is_serial(&bi) && h.quiet_plan(blocking)? {
                 blocking = bi.lefttree;
@@ -320,7 +320,7 @@ fn incremental_merge_drains<H: CteJoinOrderHost>(
         }
         if !h.join_extra_quiet(p, PgPtr::default())?
             || !quiet_nonempty_spine(h, pi.lefttree, order, input)?
-            || blocking.is_null()
+            || blocking.is_none()
         {
             return Ok(false);
         }
@@ -394,7 +394,7 @@ fn inspect_tree<H: CteJoinOrderHost>(
         return inspect_join(h, p, &pi, order);
     }
     let child = quiet_wrapper_child(h, p, &pi)?;
-    if !child.is_null() {
+    if child.is_some() {
         let before = order.inputs.len();
         let Some(mut drains) = inspect_tree(h, child, order)? else {
             return Ok(None);
@@ -462,7 +462,7 @@ fn inspect_plan_walk<H: CteJoinOrderHost>(
     mut input: Option<&mut JoinInput>,
     quiet_only: bool,
 ) -> Result<bool, H::Error> {
-    if p.is_null() {
+    if p.is_none() {
         return Ok(true);
     }
     h.check_stack_and_int()?;
@@ -571,7 +571,7 @@ fn root_side_uses_root_ctes<H: CteJoinOrderHost>(
     order: &mut JoinOrder,
     allow_cte_raises: bool,
 ) -> Result<bool, H::Error> {
-    if p.is_null() {
+    if p.is_none() {
         return Ok(true);
     }
     h.check_stack_and_int()?;
@@ -636,7 +636,7 @@ fn inspect_outer_join<H: CteJoinOrderHost>(
     order: &mut JoinOrder,
 ) -> Result<Option<bool>, H::Error> {
     let is_hash = pi.kind == JO_PLAN_HASH_JOIN;
-    let right_hash = !pi.righttree.is_null() && h.plan_info(pi.righttree).kind == JO_PLAN_HASH;
+    let right_hash = pi.righttree.is_some() && h.plan_info(pi.righttree).kind == JO_PLAN_HASH;
     let left = pi.lefttree;
     let right = if right_hash {
         h.plan_info(pi.righttree).lefttree
@@ -695,7 +695,7 @@ fn inspect_root<H: CteJoinOrderHost>(
     needs_sort: bool,
 ) -> Result<Option<bool>, H::Error> {
     h.check_stack_and_int()?;
-    if p.is_null() {
+    if p.is_none() {
         return Ok(None);
     }
     let pi = h.plan_info(p);
@@ -751,7 +751,7 @@ fn collect_used_subplans_plan<H: CteJoinOrderHost>(
     order: &JoinOrder,
     used: &mut BTreeSet<i32>,
 ) -> Result<(), H::Error> {
-    if p.is_null() {
+    if p.is_none() {
         return Ok(());
     }
     h.check_stack_and_int()?;
@@ -863,7 +863,7 @@ pub fn run_join_orders_match<H: CteJoinOrderHost>(
     origins: PgPtr,
     swapped: bool,
 ) -> Result<bool, H::Error> {
-    if origins.is_null() {
+    if origins.is_none() {
         return Ok(false);
     }
     let mut a = JoinOrder::new(h, plain, origins, true);

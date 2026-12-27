@@ -379,6 +379,7 @@ impl PartDirTreeState {
 
 /// Walks the `PartDir` tree over `[lo, hi)` invoking `on_entry` until it returns `true`
 /// (`match_range` in `tree_io.c`).
+#[inline]
 pub fn match_partdir_range(
     blk: u32,
     level: u16,
@@ -387,6 +388,18 @@ pub fn match_partdir_range(
     pack: bool,
     read_dir: &mut impl FnMut(u32, u16) -> Result<[u8; BLCKSZ], SiftError>,
     on_entry: &mut impl FnMut(&SiftPartitionEntry) -> Result<bool, SiftError>,
+) -> Result<(bool, u32), SiftError> {
+    match_partdir_range_dyn(blk, level, lo, hi, pack, read_dir, on_entry)
+}
+
+fn match_partdir_range_dyn(
+    blk: u32,
+    level: u16,
+    lo: Option<&BoundBytes>,
+    hi: Option<&BoundBytes>,
+    pack: bool,
+    read_dir: &mut dyn FnMut(u32, u16) -> Result<[u8; BLCKSZ], SiftError>,
+    on_entry: &mut dyn FnMut(&SiftPartitionEntry) -> Result<bool, SiftError>,
 ) -> Result<(bool, u32), SiftError> {
     let page = read_dir(blk, level)?;
     validate_partdir_page_buf(&page, BlockNo::new(blk), level)?;
@@ -428,8 +441,15 @@ pub fn match_partdir_range(
                 break;
             }
             if !pack || child_pack_count(k) > 0 {
-                let (child_found, child_pack) =
-                    match_partdir_range(k.child_blk, level - 1, lo, hi, pack, read_dir, on_entry)?;
+                let (child_found, child_pack) = match_partdir_range_dyn(
+                    k.child_blk,
+                    level - 1,
+                    lo,
+                    hi,
+                    pack,
+                    read_dir,
+                    on_entry,
+                )?;
                 if k.pack_count >= SIFT_PACK_COUNT_BASE
                     && child_pack_count(k) != child_pack.min(SIFT_PACKED_MIN_BATCH)
                 {

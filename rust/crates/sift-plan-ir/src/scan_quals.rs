@@ -68,10 +68,7 @@ pub const fn qual_promote_op_ok(
     if strat < BT_LESS || strat > BT_GREATER || coltype == OID_NUMERIC {
         return false;
     }
-    if agg_class == SAGG_C_TEXT && (strat != BT_EQUAL || !text_bytes_eq) {
-        return false;
-    }
-    true
+    !(agg_class == SAGG_C_TEXT && (strat != BT_EQUAL || !text_bytes_eq))
 }
 
 /// Validates whether a `ScalarArrayOpExpr` batch qual can be promoted to an index qual.
@@ -94,10 +91,7 @@ pub const fn qual_promote_saop_ok(
     if strat != BT_EQUAL {
         return false;
     }
-    if agg_class == SAGG_C_TEXT && !text_bytes_eq {
-        return false;
-    }
-    true
+    !(agg_class == SAGG_C_TEXT && !text_bytes_eq)
 }
 
 /// Classifies a batch qual clause into a `SiftBqStage` at plan time (`-1` if unsupported).

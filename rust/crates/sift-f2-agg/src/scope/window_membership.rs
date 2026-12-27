@@ -79,10 +79,7 @@ pub const fn whole_month_range(w: &ScopeMonthWindowC) -> bool {
     if w.has_lo && w.lo != scope_month_first(w.first) {
         return false;
     }
-    if !w.hi_max && !scope_ends_by(scope_month_end(w.last), w.hi) {
-        return false;
-    }
-    true
+    !(!w.hi_max && !scope_ends_by(scope_month_end(w.last), w.hi))
 }
 
 /// True when `month` is completely contained inside `w`.

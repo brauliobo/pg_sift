@@ -112,7 +112,7 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(
     q: PgPtr,
     depth: i32,
 ) -> Result<bool, H::Error> {
-    if n.is_null() || depth <= 0 {
+    if n.is_none() || depth <= 0 {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -122,7 +122,7 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(
             if (qi.flags & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_WINDOW)) != 0 {
                 return Ok(true);
             }
-            let next = if !qi.setops.is_null() {
+            let next = if qi.setops.is_some() {
                 qi.setops
             } else {
                 qi.jointree
@@ -133,7 +133,7 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(
             let ji = host.join_info(n);
             let qi = host.query_info(q);
             let rte = host.rte_info(host.list_nth(qi.rtable, (ji.rti - 1) as usize));
-            if rte.kind == PG_RTE_SUBQUERY && !rte.subquery.is_null() {
+            if rte.kind == PG_RTE_SUBQUERY && rte.subquery.is_some() {
                 run_has_agg_or_window(host, rte.subquery, rte.subquery, depth - 1)
             } else {
                 Ok(false)
@@ -158,13 +158,13 @@ pub fn run_has_agg_or_window<H: CteHoistHost>(
 }
 
 fn has_correlated_agg_sublink<H: CteHoistHost>(host: &mut H, q: PgPtr) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
     for sl in host.collect_sublinks_in_query(q)? {
         let (_, sub, _) = host.sublink_info(sl);
-        if !sub.is_null()
+        if sub.is_some()
             && host.node_kind(sub) == PG_NODE_QUERY
             && run_has_agg_or_window(host, sub, sub, 6)?
             && host.outer_ref_check(sub, PgPtr::default(), PgPtr::default())?
@@ -185,7 +185,7 @@ fn query_mat_flags<H: CteHoistHost>(
     q: PgPtr,
     check_correlated: bool,
 ) -> Result<u32, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(0);
     }
     let qi = host.query_info(q);
@@ -224,7 +224,7 @@ pub fn run_needs_materialization<H: CteHoistHost>(
     for i in 0..nd {
         let dep = host.list_nth(deps, i);
         let ci = host.cte_info(dep);
-        if !ci.ctequery.is_null()
+        if ci.ctequery.is_some()
             && host.node_kind(ci.ctequery) == PG_NODE_QUERY
             && host.cte_inlined(dep)?
         {
@@ -246,7 +246,7 @@ pub fn run_hoistable_cte_ref<H: CteHoistHost>(
 ) -> Result<bool, H::Error> {
     let ri = host.rte_info(rte);
     let mut sib_state = 0u8;
-    if !owner.is_null() {
+    if owner.is_some() {
         let ctes = host.query_info(owner).ctes;
         for i in 0..host.list_len(ctes) {
             let sib = host.list_nth(ctes, i);
@@ -282,7 +282,7 @@ pub fn run_sublink_hoistable<H: CteHoistHost>(
     target: PgPtr,
 ) -> Result<bool, H::Error> {
     let (is_any, sub, _) = host.sublink_info(sl);
-    if !is_any || sub.is_null() {
+    if !is_any || sub.is_none() {
         return Ok(false);
     }
     let qf = host.query_info(sub).flags;
@@ -319,7 +319,7 @@ fn find_ancestors_rec<H: CteHoistHost>(
     target: PgPtr,
     out: &mut Vec<PgPtr>,
 ) -> Result<bool, H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     host.check_stack_and_int()?;
@@ -330,7 +330,7 @@ fn find_ancestors_rec<H: CteHoistHost>(
     let qi = host.query_info(q);
     for i in 0..host.list_len(qi.ctes) {
         let cte = host.cte_info(host.list_nth(qi.ctes, i));
-        if !cte.ctequery.is_null()
+        if cte.ctequery.is_some()
             && host.node_kind(cte.ctequery) == PG_NODE_QUERY
             && find_ancestors_rec(host, cte.ctequery, target, out)?
         {
@@ -341,7 +341,7 @@ fn find_ancestors_rec<H: CteHoistHost>(
     for i in 0..host.list_len(qi.rtable) {
         let rte = host.rte_info(host.list_nth(qi.rtable, i));
         if rte.kind == PG_RTE_SUBQUERY
-            && !rte.subquery.is_null()
+            && rte.subquery.is_some()
             && find_ancestors_rec(host, rte.subquery, target, out)?
         {
             out.push(q);
@@ -364,7 +364,7 @@ pub fn run_find_ancestors<H: CteHoistHost>(
     target: PgPtr,
 ) -> Result<PgPtr, H::Error> {
     let mut vec = Vec::new();
-    if top.is_null() || !find_ancestors_rec(host, top, target, &mut vec)? {
+    if top.is_none() || !find_ancestors_rec(host, top, target, &mut vec)? {
         vec.clear();
         vec.push(target);
     }
@@ -403,7 +403,7 @@ fn find_cte_owner<H: CteHoistHost>(host: &H, ancestors: PgPtr, dep: PgPtr) -> Op
 }
 
 fn is_plain_select_base<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
-    if q.is_null() {
+    if q.is_none() {
         return false;
     }
     let qi = host.query_info(q);
@@ -421,7 +421,7 @@ fn is_plain_select_base<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
                 | PG_Q_HAS_DISTINCT
                 | PG_Q_HAS_CTES))
             == 0
-        && !qi.jointree.is_null()
+        && qi.jointree.is_some()
 }
 
 fn is_plain_unnullable_forwarder<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
@@ -429,7 +429,7 @@ fn is_plain_unnullable_forwarder<H: CteHoistHost>(host: &H, q: PgPtr) -> bool {
         return false;
     }
     let jt = host.join_info(host.query_info(q).jointree);
-    if !jt.quals.is_null() || host.list_len(jt.a) != 1 {
+    if jt.quals.is_some() || host.list_len(jt.a) != 1 {
         return false;
     }
     let mut cur = host.list_nth(jt.a, 0);
@@ -449,11 +449,11 @@ fn collect_unnullable_refs<H: CteHoistHost>(
     q: PgPtr,
 ) -> Result<Vec<CteUnnullableRef>, H::Error> {
     let mut out = Vec::new();
-    if q.is_null() {
+    if q.is_none() {
         return Ok(out);
     }
     let qi = host.query_info(q);
-    if qi.jointree.is_null() {
+    if qi.jointree.is_none() {
         return Ok(out);
     }
     for i in 0..host.list_len(qi.rtable) {
@@ -512,7 +512,7 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
     for i in 0..nd {
         let dep = host.list_nth(deps, i);
         let ci = host.cte_info(dep);
-        let dq = if !ci.ctequery.is_null() && host.node_kind(ci.ctequery) == PG_NODE_QUERY {
+        let dq = if ci.ctequery.is_some() && host.node_kind(ci.ctequery) == PG_NODE_QUERY {
             ci.ctequery
         } else {
             PgPtr::default()
@@ -521,7 +521,7 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
         let already_safe = list_contains_ptr(host, safe_queries, ci.ctequery);
         let may_raise = !already_safe && host.dep_may_raise_except(ci.ctequery, safe_queries)?;
         let is_inlined = host.cte_inlined(dep)?;
-        let dqf = if dq.is_null() {
+        let dqf = if dq.is_none() {
             0
         } else {
             host.query_info(dq).flags
@@ -539,10 +539,10 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
             already_safe,
             may_raise,
             is_inlined,
-            has_query: !dq.is_null(),
+            has_query: dq.is_some(),
             is_plain_select,
             is_plain_forwarder,
-            has_aggs_or_group: !dq.is_null()
+            has_aggs_or_group: dq.is_some()
                 && (dqf & (PG_Q_HAS_AGGS | PG_Q_HAS_GROUP_CLAUSE | PG_Q_HAS_GSETS)) != 0,
             non_where_raises: false,
             where_raises: false,
@@ -589,7 +589,7 @@ pub fn run_body_only_hoist_where_raises<H: CteHoistHost>(
     safe_queries: PgPtr,
 ) -> Result<bool, H::Error> {
     let body = host.cte_info(target).ctequery;
-    if body.is_null() || host.node_kind(body) != PG_NODE_QUERY {
+    if body.is_none() || host.node_kind(body) != PG_NODE_QUERY {
         return Ok(false);
     }
     let qi = host.query_info(body);
@@ -606,7 +606,7 @@ pub fn run_body_only_hoist_where_raises<H: CteHoistHost>(
                 | PG_Q_HAS_WINDOW
                 | PG_Q_HAS_DISTINCT))
             != 0
-        || qi.jointree.is_null()
+        || qi.jointree.is_none()
     {
         return Ok(false);
     }
@@ -637,7 +637,7 @@ fn collect_hoisted_ids<H: CteHoistHost>(
     q: PgPtr,
     used: &mut Vec<i32>,
 ) -> Result<(), H::Error> {
-    if q.is_null() {
+    if q.is_none() {
         return Ok(());
     }
     host.check_stack_and_int()?;
@@ -650,7 +650,7 @@ fn collect_hoisted_ids<H: CteHoistHost>(
         {
             used.push(v);
         }
-        if !ci.ctequery.is_null() && host.node_kind(ci.ctequery) == PG_NODE_QUERY {
+        if ci.ctequery.is_some() && host.node_kind(ci.ctequery) == PG_NODE_QUERY {
             collect_hoisted_ids(host, ci.ctequery, used)?;
         }
     }
@@ -669,7 +669,7 @@ fn hoist_query_sublinks<H: CteHoistHost>(
     hoisted: &mut i32,
 ) -> Result<(), H::Error> {
     let body = host.cte_info(target).ctequery;
-    if body.is_null() || host.query_info(body).jointree.is_null() {
+    if body.is_none() || host.query_info(body).jointree.is_none() {
         return Ok(());
     }
     let body_no_ctes = (host.query_info(body).flags & PG_Q_HAS_CTES) == 0;
@@ -710,7 +710,7 @@ pub fn run_hoist_in_body_and_deps<H: CteHoistHost>(
     for i in 0..host.list_len(deps) {
         let dep = host.list_nth(deps, i);
         let ci = host.cte_info(dep);
-        if ci.ctequery.is_null() || host.node_kind(ci.ctequery) != PG_NODE_QUERY {
+        if ci.ctequery.is_none() || host.node_kind(ci.ctequery) != PG_NODE_QUERY {
             continue;
         }
         let Some((dep_owner, _)) = find_cte_owner(host, ancestors, dep) else {

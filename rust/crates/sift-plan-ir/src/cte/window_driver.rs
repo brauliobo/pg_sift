@@ -220,7 +220,7 @@ fn window_input<H: CteWindowHost>(
             stack.drain(0..info.ctelevelsup as usize);
         }
     }
-    if !sub.is_null() {
+    if sub.is_some() {
         stack.insert(0, sub);
     }
     Ok(sub)
@@ -233,7 +233,7 @@ fn window_over_full_join<H: CteWindowHost>(
     folded_cache: PgPtr,
 ) -> Result<bool, H::Error> {
     h.check_stack_and_int()?;
-    if q.is_null() {
+    if q.is_none() {
         return Ok(false);
     }
     let qi = h.query_info(q);
@@ -251,18 +251,18 @@ fn window_over_full_join<H: CteWindowHost>(
         return Ok(false);
     }
     let fq = h.folded_query_cached(folded_cache, q)?;
-    if fq.is_null() {
+    if fq.is_none() {
         return Ok(false);
     }
     let fqi = h.query_info(fq);
-    if !fqi.having.is_null() || fqi.jointree.is_null() {
+    if fqi.having.is_some() || fqi.jointree.is_none() {
         return Ok(false);
     }
     let fj = h.join_info(fqi.jointree);
     if h.list_len(fj.a) != 1 {
         return Ok(false);
     }
-    if !fj.quals.is_null() {
+    if fj.quals.is_some() {
         if (qi.flags & PG_Q_HAS_WINDOW) != 0 {
             return Ok(false);
         }
@@ -296,11 +296,11 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
     let fqi = h.query_info(f);
     const Q_BLOCKED: u32 =
         PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET | PG_Q_HAS_SETOPS | PG_Q_HAS_ROWMARKS | PG_Q_HAS_SRFS;
-    if (qi.flags & Q_BLOCKED) != 0 || !fqi.having.is_null() || fqi.jointree.is_null() {
+    if (qi.flags & Q_BLOCKED) != 0 || fqi.having.is_some() || fqi.jointree.is_none() {
         return Ok(WindowPropsResult::default());
     }
     let fj = h.join_info(fqi.jointree);
-    if fj.quals.is_null() || h.list_len(fj.a) != 1 {
+    if fj.quals.is_none() || h.list_len(fj.a) != 1 {
         return Ok(WindowPropsResult::default());
     }
     let first_from = h.join_info(h.list_nth(fj.a, 0));
@@ -330,7 +330,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
     while cur_rti >= 1 && (cur_rti as usize) <= h.list_len(h.query_info(cur_q).rtable) {
         h.check_stack_and_int()?;
         let sub = window_input(h, cur_q, cur_rti, &mut cur_stack)?;
-        if sub.is_null() {
+        if sub.is_none() {
             break;
         }
         let sqi = h.query_info(sub);
@@ -342,7 +342,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
             break;
         }
         let fsub = h.folded_query_cached(folded_cache, sub)?;
-        if fsub.is_null() {
+        if fsub.is_none() {
             break;
         }
         if (sqi.flags & PG_Q_HAS_WINDOW) != 0 && h.list_len(sqi.wclause) > 0 {
@@ -359,7 +359,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
             | PG_Q_HAS_DISTINCT
             | PG_Q_HAS_SRFS
             | PG_Q_HAS_SUBLINKS;
-        if (sqi.flags & WRAP_BAD) != 0 || !fsub_qi.having.is_null() || fsub_qi.jointree.is_null() {
+        if (sqi.flags & WRAP_BAD) != 0 || fsub_qi.having.is_some() || fsub_qi.jointree.is_none() {
             break;
         }
         let fsub_j = h.join_info(fsub_qi.jointree);
@@ -370,7 +370,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
         if next_from.kind != PG_NODE_RANGE_TBL_REF || next_from.rti <= 0 {
             break;
         }
-        if !fsub_j.quals.is_null() && !window_quals_safe(h, fsub_j.quals)? {
+        if fsub_j.quals.is_some() && !window_quals_safe(h, fsub_j.quals)? {
             break;
         }
         cur_rti = next_from.rti as u32;
@@ -379,7 +379,7 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
         cur_q = fsub;
     }
 
-    if check.window.is_null() || (nrtable > 0 && (rti < 1 || rti > nrtable)) {
+    if check.window.is_none() || (nrtable > 0 && (rti < 1 || rti > nrtable)) {
         return Ok(WindowPropsResult::default());
     }
     let mut valid = window_quals_status(h, fj.quals, rti, 0, &mut check)?;

@@ -71,15 +71,11 @@ pub fn unnest_member_allowed(
     {
         return false;
     }
-    if !unnest_keys
+    !(!unnest_keys
         && !is_length
         && !jsonb_cast
         && !numeric_match
-        && matches!(typid, BOOLOID | INT2OID | INT4OID | INT8OID)
-    {
-        return false;
-    }
-    true
+        && matches!(typid, BOOLOID | INT2OID | INT4OID | INT8OID))
 }
 
 /// Pure check for whether a piped join keeps every fact row (`sift_agg_piped_keeps_fact`).
