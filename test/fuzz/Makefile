@@ -173,7 +173,7 @@ $(OUT)/tool/colwide-test.o: ../../tools/colwide/test.c $(HDR)
 
 $(OUT)/tool/gquant-test.o: ../../tools/gquant/test.c $(SRC)/col/f1/portable.h
 	@mkdir -p $(@D)
-	$(CCACHE) $(CC) -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -Wall -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I../../sqlite/host $(SIFT_INC) -c -o $@ $<
+	$(CCACHE) $(CC) -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -Wall -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I../../sqlite/host $(SIFT_INC) $(SIFT_TEST_INC) -c -o $@ $<
 
 $(OUT)/tool/analyze.o: ../../tools/analyze/harness.c $(HDR)
 	@mkdir -p $(@D)
