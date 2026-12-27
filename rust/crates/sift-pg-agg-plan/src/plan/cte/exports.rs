@@ -7,10 +7,7 @@ use core::ptr;
 use crate::plan::cte::dispatch::sift_rs_pl_cte_call;
 use sift_pg_base::pg::frame::pg_rs_call;
 
-#[inline]
-fn p2u(p: *mut c_void) -> u64 {
-    p as usize as u64
-}
+use crate::pg::p2u;
 
 #[inline]
 unsafe fn pl_call(op: u16, args: &[u64]) -> u64 {

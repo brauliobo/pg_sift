@@ -148,10 +148,7 @@ pub use crate::plan::unnest::plan_cost::{
     sift_agg_unnest_upper_paths,
 };
 
-#[inline]
-pub fn p2u<T>(p: *const T) -> u64 {
-    p as usize as u64
-}
+pub use crate::pg::p2u;
 
 #[inline]
 pub fn u2p<T>(u: u64) -> *mut T {

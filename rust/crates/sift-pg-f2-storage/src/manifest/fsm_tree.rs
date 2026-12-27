@@ -86,7 +86,7 @@ pub(crate) fn read_list_page_copy(
     out_page: &mut [u8; BLCKSZ],
 ) -> Result<(), SiftError> {
     let buf = read_list_page_inner(rel, blk, cls as u16, BUFFER_LOCK_SHARE)?;
-    unsafe { ptr::copy_nonoverlapping(buf.page, out_page.as_mut_ptr(), BLCKSZ) };
+    out_page.copy_from_slice(unsafe { buf.bytes() });
     Ok(())
 }
 
@@ -96,7 +96,7 @@ pub(crate) fn root_snapshot_copy(
     out_root: &mut [u8; BLCKSZ],
 ) -> Result<(), SiftError> {
     let buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
-    unsafe { ptr::copy_nonoverlapping(buf.page, out_root.as_mut_ptr(), BLCKSZ) };
+    out_root.copy_from_slice(unsafe { buf.bytes() });
     Ok(())
 }
 

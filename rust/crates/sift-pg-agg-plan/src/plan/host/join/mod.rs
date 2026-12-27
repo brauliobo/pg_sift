@@ -25,10 +25,7 @@ pub fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
 
-#[inline]
-pub fn p2u(p: *const c_void) -> u64 {
-    p as usize as u64
-}
+pub use crate::pg::p2u;
 
 pub fn join_cb(idx: u64) -> Result<*mut c_void, SiftError> {
     let ap = pg_leaf::join_callback(idx)?;

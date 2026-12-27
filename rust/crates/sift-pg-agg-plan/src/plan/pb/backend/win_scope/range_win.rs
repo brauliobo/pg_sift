@@ -273,7 +273,7 @@ impl WindowSafe {
                 60,
                 0,
                 p2u(pb_cb(10)),
-                p2u(arg.as_ptr().cast()),
+                p2u(arg.as_ptr()),
                 1,
                 0
             )? != 0,

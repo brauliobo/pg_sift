@@ -395,7 +395,7 @@ pub(crate) fn parallel_workers(
     Ok(invoke::call!(
         compute_parallel_worker,
         int_ptr_f64_f64_int,
-        p2u(rel.cast()),
+        p2u(rel),
         (-1.0f64).to_bits(),
         p1.max(p0).to_bits(),
         limit as u64
@@ -434,13 +434,13 @@ pub(crate) fn secured(
     root: *mut c_void,
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
-    Ok(invoke::call!(rel_secured, bool_ptr_ptr, p2u(root), p2u(rel.cast()))? != 0)
+    Ok(invoke::call!(rel_secured, bool_ptr_ptr, p2u(root), p2u(rel))? != 0)
 }
 pub(crate) fn has_score(
     root: *mut c_void,
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
-    Ok(invoke::call!(score_exprs, ptr_ptr_ptr, p2u(root), p2u(rel.cast()))? != 0)
+    Ok(invoke::call!(score_exprs, ptr_ptr_ptr, p2u(root), p2u(rel))? != 0)
 }
 
 pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {

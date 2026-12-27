@@ -127,7 +127,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 a0,
                 a1,
                 false,
-                p2u(col.as_mut_ptr().cast()),
+                p2u(col.as_mut_ptr()),
             )? {
                 return Ok(0);
             }
@@ -484,7 +484,7 @@ pub fn star_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 bool_ptr_ptr_ptr,
                 a0,
                 a1,
-                p2u((&raw mut ok).cast())
+                p2u(&raw mut ok)
             )?;
             io.out[2] = u64::from(ok);
             Ok(u64::from(ok))

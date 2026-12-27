@@ -133,16 +133,21 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             );
             a.p[0] = p;
         }
-        2 => {
-            let mut n: c_int = 0;
-            a.p[0] = u2p(invoke::call!(
-                sift_agg_rel_sources_alloc,
-                ptr_ptr_ptr_ptr,
-                p2u(a.p[0]),
-                p2u(a.p[1]),
-                p2u((&mut n as *mut c_int).cast())
-            )?);
-            a.i[0] = i64::from(n);
+        2 | 6 => {
+            let mut result: c_int = 0;
+            let (left, right, out) = (p2u(a.p[0]), p2u(a.p[1]), p2u(&raw mut result));
+            a.p[0] = u2p(if sub == 2 {
+                invoke::call!(
+                    sift_agg_rel_sources_alloc,
+                    ptr_ptr_ptr_ptr,
+                    left,
+                    right,
+                    out
+                )?
+            } else {
+                invoke::call!(sift_agg_doc_present_var, ptr_ptr_ptr_ptr, left, right, out)?
+            });
+            a.i[0] = i64::from(result);
         }
         4 => {
             invoke::source_close(p2u(a.p[0]), u64::from(a.i[0] != 0))?;
@@ -160,17 +165,6 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 a.d[2].to_bits()
             )?;
         }
-        6 => {
-            let mut att: c_int = 0;
-            a.p[0] = u2p(invoke::call!(
-                sift_agg_doc_present_var,
-                ptr_ptr_ptr_ptr,
-                p2u(a.p[0]),
-                p2u(a.p[1]),
-                p2u((&raw mut att).cast())
-            )?);
-            a.i[0] = i64::from(att);
-        }
         8 => {
             let (mut v, mut k) = (ptr::null::<c_void>(), ptr::null::<c_void>());
             a.u[0] = invoke::call!(
@@ -178,8 +172,8 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 bool_ptr_bool_ptr_ptr,
                 p2u(a.p[0]),
                 u64::from(a.i[0] != 0),
-                p2u((&mut v as *mut *const c_void).cast()),
-                p2u((&mut k as *mut *const c_void).cast())
+                p2u(&raw mut v),
+                p2u(&raw mut k)
             )?;
             a.p[0] = v.cast_mut();
             a.p[1] = k.cast_mut();
@@ -264,7 +258,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     ptr_ptr_bool_ptr,
                     p2u(a.p[0]),
                     u64::from(a.i[1] != 0),
-                    p2u((&mut o as *mut *const c_void).cast())
+                    p2u(&raw mut o)
                 )?);
                 a.p[1] = o.cast_mut();
             }
@@ -289,7 +283,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     sift_agg_two_const_double,
                     bool_ptr_ptr,
                     p2u(a.p[0]),
-                    p2u((&raw mut d).cast())
+                    p2u(&raw mut d)
                 )?;
                 a.d[0] = d;
             }
@@ -399,7 +393,7 @@ pub fn unnest_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         bool_ptr_ptr_ptr,
                         p0,
                         p1,
-                        p2u((&mut out as *mut *mut c_void).cast())
+                        p2u(&raw mut out)
                     )?;
                     a.p[2] = out;
                 }
@@ -593,12 +587,7 @@ pub fn cte_columns(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         )?,
         8 => {
             let mut path = ptr::null_mut::<c_void>();
-            let dc = invoke::call!(
-                sift_agg_doc_chain,
-                ptr_ptr_ptr,
-                e,
-                p2u((&mut path as *mut *mut c_void).cast())
-            )?;
+            let dc = invoke::call!(sift_agg_doc_chain, ptr_ptr_ptr, e, p2u(&raw mut path))?;
             a.u[1] = p2u(path);
             dc
         }
@@ -609,7 +598,7 @@ pub fn cte_columns(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ptr_ptr_ptr_ptr,
                 p,
                 e,
-                p2u((&raw mut at).cast())
+                p2u(&raw mut at)
             )?
         }
         10 => invoke::call!(sift_agg_unnest_column, bool_ptr_ptr_ptr, p, e, co)?,
@@ -678,7 +667,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     bool_ptr_ptr_ptr,
                     p2u(p),
                     wa,
-                    p2u((&mut ex as *mut *mut c_void).cast())
+                    p2u(&raw mut ex)
                 )?;
                 pg_leaf::ast_change_vars(ex, relid_i, 1, 0)?;
                 let dp = pg_leaf::deparse(ex, rid, 0, 0)?;
@@ -689,7 +678,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::call!(
                     sift_agg_arm_refused_rows,
                     void_ptr_u32_ptr_f64,
-                    p2u(c"single".as_ptr().cast()),
+                    p2u(c"single".as_ptr()),
                     why,
                     p2u(a.p[1]),
                     tup

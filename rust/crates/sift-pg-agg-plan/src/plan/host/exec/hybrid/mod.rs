@@ -259,7 +259,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_mem_allocset_create,
                 ptr_ptr_ptr,
                 qcx,
-                p2u(c"sift hybrid scan".as_ptr().cast())
+                p2u(c"sift hybrid scan".as_ptr())
             )?);
             *a = SiftApArgs::default().ptrs((ec1, ec2, hs, mcx));
             Ok(true)
@@ -389,8 +389,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     array_iterate,
                     bool_ptr_ptr_ptr,
                     p1,
-                    p2u((&raw mut val).cast()),
-                    p2u((&raw mut nu).cast())
+                    p2u(&raw mut val),
+                    p2u(&raw mut nu)
                 )? == 0
                 {
                     a.u[0] = 0;
@@ -532,12 +532,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 )?);
                 let mut len: usize = 0;
                 let dir = fd_get(ist, FD_SIFTINDEXSTATE_DIR);
-                let blob = invoke::call!(
-                    sift_dir_export,
-                    ptr_ptr_ptr,
-                    dir,
-                    p2u((&raw mut len).cast())
-                )?;
+                let blob = invoke::call!(sift_dir_export, ptr_ptr_ptr, dir, p2u(&raw mut len))?;
                 let sh_p = if a.u[2] == 2 {
                     fd_get(par, FD_SIFTPAR_SH)
                 } else {
@@ -648,12 +643,12 @@ pub(crate) fn build_scan_keys(
         p1,
         p2,
         0,
-        p2u((&mut sk as *mut *mut c_void).cast()),
-        p2u((&raw mut nk).cast()),
-        p2u((&mut rt as *mut *mut c_void).cast()),
-        p2u((&raw mut nrt).cast()),
-        if arrays { p2u((&raw mut ak).cast()) } else { 0 },
-        if arrays { p2u((&raw mut na).cast()) } else { 0 }
+        p2u(&raw mut sk),
+        p2u(&raw mut nk),
+        p2u(&raw mut rt),
+        p2u(&raw mut nrt),
+        if arrays { p2u(&raw mut ak) } else { 0 },
+        if arrays { p2u(&raw mut na) } else { 0 }
     )?;
     Ok((sk, rt, nk, nrt))
 }
@@ -664,6 +659,6 @@ fn hybrid_context(name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
         sift_mem_allocset_create,
         ptr_ptr_ptr,
         p2u(context),
-        p2u(name.as_ptr().cast())
+        p2u(name.as_ptr())
     )?))
 }

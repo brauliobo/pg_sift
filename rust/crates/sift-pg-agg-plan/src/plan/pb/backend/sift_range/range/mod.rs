@@ -70,7 +70,7 @@ impl RangeDimension {
                             p2u(rte),
                             va,
                             1,
-                            p2u((&mut ls as *mut *mut c_void).cast())
+                            p2u(&raw mut ls)
                         )? != 0
                         {
                             *a = Self {

@@ -113,7 +113,7 @@ pub fn nulled_placeholder(
         sift_agg_nulled_placeholder,
         bool_ptr_ptr,
         p2u(placeholder),
-        p2u(root.cast())
+        p2u(root)
     )
 }
 
@@ -124,12 +124,7 @@ pub fn unsafe_relation(
 ) -> Result<u64, SiftError> {
     let hit = crate::ile::safety::query_has_rls_root_impl(root)?
         || !crate::ile::safety::rel_security_ok_impl(root, rel)?
-        || invoke::call!(
-            sift_agg_reads_other_score,
-            bool_ptr_u32,
-            p2u(root.cast()),
-            relid
-        )? != 0;
+        || invoke::call!(sift_agg_reads_other_score, bool_ptr_u32, p2u(root), relid)? != 0;
     Ok(u64::from(hit))
 }
 
@@ -451,7 +446,7 @@ pub fn aggregate_kind(name: *mut c_void, type_id: u64) -> Result<AggregateKindRe
         bool_ptr_u32_ptr,
         p2u(name),
         type_id,
-        p2u((&raw mut k).cast())
+        p2u(&raw mut k)
     )?;
     let kind = u64::from(k);
     Ok(AggregateKindResult { matched, kind })
@@ -537,7 +532,7 @@ pub fn index_column(
     } else {
         0
     };
-    let column = invoke::call!(agg_index_col, int_ptr_i16, p2u(index.cast()), attno as u64)? as i64;
+    let column = invoke::call!(agg_index_col, int_ptr_i16, p2u(index), attno as u64)? as i64;
     Ok(IndexColumnResult { class, column })
 }
 
@@ -554,9 +549,9 @@ pub fn hashed_column(
     attno: i64,
 ) -> Result<HashedColumnResult, SiftError> {
     let ix = index;
-    let ic = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix.cast()), attno as u64)? as i64;
+    let ic = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), attno as u64)? as i64;
     let lf = if ic >= 0 {
-        invoke::call!(sift_agg_card_leaf, int_ptr_int, p2u(ix.cast()), ic as u64)? as i64
+        invoke::call!(sift_agg_card_leaf, int_ptr_int, p2u(ix), ic as u64)? as i64
     } else {
         -1
     };
@@ -657,8 +652,8 @@ pub fn json_column(
                 bool_ptr_bool_ptr_ptr,
                 arg,
                 1,
-                p2u((&mut v as *mut *const c_void).cast()),
-                p2u((&mut k as *mut *const core::ffi::c_char).cast())
+                p2u(&raw mut v),
+                p2u(&raw mut k)
             )? != 0
             {
                 dc = pg_leaf::ast_strip_relabel(v.cast_mut());
@@ -676,7 +671,7 @@ pub fn json_column(
             va = FD_VAR_VARATTNO
         );
         if vn == relid && vl == 0 && vt == 3802 {
-            let cl = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix.cast()), va)? as i64;
+            let cl = invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), va)? as i64;
             if cl >= 0 {
                 let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
                 let ops = u2p(invoke::call!(
@@ -729,7 +724,7 @@ pub fn rte_has_rls(
     root: *mut sift_abi::HostPlannerInfo,
     rte: *mut c_void,
 ) -> Result<u64, SiftError> {
-    invoke::call!(agg_rte_has_rls, bool_ptr_ptr, p2u(root.cast()), p2u(rte))
+    invoke::call!(agg_rte_has_rls, bool_ptr_ptr, p2u(root), p2u(rte))
 }
 
 #[derive(Debug, Default)]
@@ -770,7 +765,7 @@ fn unique_bound(rel: *mut sift_abi::HostRelOptInfo, rows: &mut u32) -> Result<u6
     invoke::call!(
         sift_agg_rel_unique_in_bound,
         bool_ptr_ptr,
-        p2u(rel.cast()),
-        p2u(core::ptr::from_mut(rows).cast())
+        p2u(rel),
+        p2u(core::ptr::from_mut(rows))
     )
 }

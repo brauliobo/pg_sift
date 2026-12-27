@@ -192,6 +192,12 @@ pub struct PgBuf {
 }
 
 impl PgBuf {
+    /// # Safety
+    /// The guard must hold a locked, readable page for the duration of the borrow.
+    pub(crate) unsafe fn bytes(&self) -> &[u8; sift_f2_wire::page::BLCKSZ] {
+        unsafe { &*self.page.cast() }
+    }
+
     pub fn read(rel: *mut sift_abi::HostRel, blk: u32, lockmode: c_int) -> Result<Self, SiftError> {
         let mut buf = INVALID_BUFFER;
         let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {

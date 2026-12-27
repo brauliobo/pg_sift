@@ -141,7 +141,7 @@ fn hbytes_room(b: *mut ApHugeBytes, more: usize) -> Result<*mut u8, SiftError> {
             u2p(invoke::call!(
                 repalloc_extended,
                 ptr_ptr_size_int,
-                p2u(hb.buf.cast()),
+                p2u(hb.buf),
                 ncap as u64,
                 1
             )?)
@@ -300,7 +300,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 get_aggregate_argtypes,
                 int_ptr_ptr,
                 p2u(ref_p),
-                p2u(in_t.as_mut_ptr().cast())
+                p2u(in_t.as_mut_ptr())
             )? as i64;
             let nargs = list_length(u2p(args).cast()) as i64;
             let ndirect = list_length(u2p(adir).cast()) as i64;
@@ -317,7 +317,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 u32_u32_u32_ptr_int,
                 fnoid,
                 ag_tty,
-                p2u(in_t.as_ptr().cast()),
+                p2u(in_t.as_ptr()),
                 n_a as u64
             )?;
             let t_ti = pg_leaf::type_layout(tty as u32)?;
@@ -362,7 +362,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             invoke::call!(
                 build_aggregate_transfn_expr,
                 void_ptr_int_int_bool_u32_u32_u32_u32_ptr_ptr,
-                p2u(in_t.as_ptr().cast()),
+                p2u(in_t.as_ptr()),
                 n_a as u64,
                 ndirect as u64,
                 u64::from(avar != 0),
@@ -370,7 +370,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 icoll,
                 tfn_id,
                 0,
-                p2u((&mut e as *mut *mut c_void).cast()),
+                p2u(&raw mut e),
                 0
             )?;
             let tfc = gen_init_fn(
@@ -396,13 +396,13 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::call!(
                     build_aggregate_finalfn_expr,
                     void_ptr_int_u32_u32_u32_u32_ptr,
-                    p2u(in_t.as_ptr().cast()),
+                    p2u(in_t.as_ptr()),
                     nfinal as u64,
                     tty,
                     aty,
                     icoll,
                     ffn,
-                    p2u((&mut e as *mut *mut c_void).cast())
+                    p2u(&raw mut e)
                 )?;
                 let ffc = gen_init_fn(
                     ffn,
@@ -446,14 +446,14 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     build_aggregate_serialfn_expr,
                     void_u32_ptr,
                     sfn,
-                    p2u((&mut e as *mut *mut c_void).cast())
+                    p2u(&raw mut e)
                 )?;
                 let sfc = gen_init_fn(sfn, e, fd_addr(nga, FD_AGGGENAGG_SERIALFN), 1, 0, gas)?;
                 invoke::call!(
                     build_aggregate_deserialfn_expr,
                     void_u32_ptr,
                     dfn,
-                    p2u((&mut e as *mut *mut c_void).cast())
+                    p2u(&raw mut e)
                 )?;
                 let dfc = gen_init_fn(dfn, e, fd_addr(nga, FD_AGGGENAGG_DESERIALFN), 2, 0, gas)?;
                 fd_set_batch(
@@ -472,8 +472,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     getTypeInputInfo,
                     void_u32_ptr_ptr,
                     tty,
-                    p2u((&raw mut infn).cast()),
-                    p2u((&raw mut iop).cast())
+                    p2u(&raw mut infn),
+                    p2u(&raw mut iop)
                 )?;
                 let cs = invoke::call!(text_to_cstring, ptr_ptr, init_txt)?;
                 let iv = invoke::call!(
@@ -650,7 +650,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         0,
                         tbv,
                         tlen,
-                        p2u((&mut at as *mut *mut u8).cast())
+                        p2u(&raw mut at)
                     )?;
                     unsafe { (*buf).len += sz };
                 }
@@ -676,8 +676,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     invoke::call!(
                         datumRestore,
                         u64_ptr_ptr,
-                        p2u((&mut at as *mut *const u8).cast()),
-                        p2u((&raw mut nl).cast())
+                        p2u(&raw mut at),
+                        p2u(&raw mut nl)
                     )?
                 };
                 let _ = pg_leaf::switch(old);

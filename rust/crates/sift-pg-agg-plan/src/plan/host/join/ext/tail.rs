@@ -509,7 +509,7 @@ pub fn explain_count(state: u64, label: &core::ffi::CStr, count: u64) -> Result<
         sift_agg_explain_count,
         void_ptr_ptr_i64,
         state,
-        p2u(label.as_ptr().cast()),
+        p2u(label.as_ptr()),
         count
     )?;
     Ok(())

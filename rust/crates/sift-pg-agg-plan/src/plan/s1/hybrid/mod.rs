@@ -185,13 +185,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         3 => {
             let mut q = ptr::null_mut::<c_void>();
-            let ok = invoke::call!(
-                sift_match_clause,
-                bool_ptr_ptr_ptr,
-                a0,
-                a1,
-                p2u((&mut q as *mut *mut c_void).cast())
-            )?;
+            let ok = invoke::call!(sift_match_clause, bool_ptr_ptr_ptr, a0, a1, p2u(&raw mut q))?;
             io.out[1] = p2u(q);
             Ok(ok)
         }
@@ -380,9 +374,9 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     bool_ptr_ptr_ptr_ptr_ptr,
                     a1,
                     a2,
-                    p2u((&raw mut docs).cast()),
-                    p2u((&raw mut posts).cast()),
-                    p2u((&raw mut dict).cast())
+                    p2u(&raw mut docs),
+                    p2u(&raw mut posts),
+                    p2u(&raw mut dict)
                 )?;
                 io.f = [docs, posts, dict, f64::from_bits(avf)];
                 io.out[1..3].copy_from_slice(&[pgs, tups]);
@@ -462,7 +456,7 @@ pub fn hyb_plan_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         12 => {
             if sub < 0 {
-                invoke::call!(sift_agg_refuse, void_ptr_u32_ptr_f64_f64, p2u(c"search".as_ptr().cast()), 11, p2u(c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings".as_ptr().cast()), 0.0f64.to_bits(), (-1.0f64).to_bits())?;
+                invoke::call!(sift_agg_refuse, void_ptr_u32_ptr_f64_f64, p2u(c"search".as_ptr()), 11, p2u(c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings".as_ptr()), 0.0f64.to_bits(), (-1.0f64).to_bits())?;
                 return Ok(0);
             }
             if sub == 0 {

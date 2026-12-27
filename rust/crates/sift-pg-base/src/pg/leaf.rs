@@ -33,7 +33,7 @@ macro_rules! pg_leaf {
     (@type in $ty:ty) => { $ty };
     (@type out $ty:ty) => { *mut $ty };
     (@arg in $obj:ident $field:ident) => { $obj.$field };
-    (@arg out $obj:ident $field:ident) => { &raw mut $obj.$field };
+    (@arg out $obj:ident $field:ident) => { &mut $obj.$field };
     ($name:ident, $symbol:ident, $method:ident($($arg:ident: $param:ty),*) -> $ret:ty, $($mode:ident $field:ident: $ty:ty),* $(,)?) => {
         #[derive(Debug, Default, Copy, Clone)]
         pub struct $name {

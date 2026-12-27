@@ -610,7 +610,7 @@ pub(crate) unsafe fn chain_read_inner(
         }
         {
             let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
-            unsafe { ptr::copy_nonoverlapping(buf.page, img.as_mut_ptr(), BLCKSZ) };
+            img.copy_from_slice(unsafe { buf.bytes() });
         }
         unsafe {
             sift_f2_pg_page_expect_try(

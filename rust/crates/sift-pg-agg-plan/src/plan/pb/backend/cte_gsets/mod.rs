@@ -455,8 +455,8 @@ impl InlineCte {
                     r_dp,
                     r_rzb,
                     w_sq,
-                    p2u((&mut es as *mut *mut c_void).cast()),
-                    p2u((&raw mut fwr).cast())
+                    p2u(&raw mut es),
+                    p2u(&raw mut fwr)
                 )? != 0
             {
                 let ub = w_uc != 0
@@ -476,14 +476,14 @@ impl InlineCte {
                     fc,
                     if ub { 2 } else { 1 },
                     mc as u64,
-                    p2u((&raw mut copies).cast()),
+                    p2u(&raw mut copies),
                     p2u(es),
                     u64::from(fwr),
-                    p2u((&raw mut ns).cast()),
+                    p2u(&raw mut ns),
                     fj_ptr,
-                    p2u((&mut bar as *mut *mut c_void).cast()),
-                    p2u((&mut fn_ as *mut *mut c_void).cast()),
-                    p2u((&mut df as *mut *mut c_void).cast())
+                    p2u(&raw mut bar),
+                    p2u(&raw mut fn_),
+                    p2u(&raw mut df)
                 )? != 0;
             }
             let _ = pg_leaf::switch(oc);

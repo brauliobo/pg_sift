@@ -1,6 +1,7 @@
 //! Live C-ABI cutover replacing `src/col/granule/cfilt/str_simd.c`.
 
 use core::ffi::{c_char, c_int};
+use core::mem::MaybeUninit;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -285,17 +286,19 @@ fn src_bits(
 ) -> Result<(), SiftError> {
     let nw = (nn as usize).div_ceil(64);
     // SAFETY: `dense` has at least `nw` words.
-    unsafe { ptr::write_bytes(dense, 0, nw) };
+    let slots = unsafe { raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), nw) };
+    slots.fill(MaybeUninit::new(0));
+    // SAFETY: all words were initialized above.
+    let dense = unsafe { raw_slice_mut(dense, nw) };
     if !dense_live.is_null() {
-        for w in 0..nw {
-            // SAFETY: `dense_live` has `nw` words.
-            let mut bits = unsafe { *dense_live.add(w) };
+        let live = unsafe { raw_slice(dense_live, nw) };
+        for (w, (dst, &word)) in dense.iter_mut().zip(live).enumerate() {
+            let mut bits = word;
             while bits != 0 {
                 let tz = bits.trailing_zeros();
                 let k = ((w as u32) << 6) + tz;
                 if src_hit(o, src, k)? {
-                    // SAFETY: `w < nw`.
-                    unsafe { *dense.add(w) |= 1u64 << (k & 63) };
+                    *dst |= 1u64 << (k & 63);
                 }
                 bits &= bits - 1;
             }
@@ -308,9 +311,9 @@ fn src_bits(
             ptr::null_mut()
         };
         // SAFETY: `sift_like_dict` is a pure Rust FFI function.
-        unsafe { sift_like_dict(&o.nd, nn, src.offs, src.bytes, dense, mb) };
+        unsafe { sift_like_dict(&o.nd, nn, src.offs, src.bytes, dense.as_mut_ptr(), mb) };
         if !mb.is_null() {
-            for (w, &mw) in maybe.iter().enumerate().take(nw) {
+            for (w, (dst, &mw)) in dense.iter_mut().zip(&maybe).enumerate() {
                 let mut bits = mw;
                 while bits != 0 {
                     let tz = bits.trailing_zeros();
@@ -331,21 +334,22 @@ fn src_bits(
                         }
                     })?;
                     if hit {
-                        // SAFETY: `w < nw`.
-                        unsafe { *dense.add(w) |= 1u64 << (k & 63) };
+                        *dst |= 1u64 << (k & 63);
                     }
                     bits &= bits - 1;
                 }
             }
         }
         if o.op == (SIFT_COLOP_NOTCONTAINS as i32) {
-            cfs_invert_impl(dense, nn);
+            invert_bits(dense, nn);
         }
     } else {
-        for k in 0..nn {
-            if src_hit(o, src, k)? {
-                // SAFETY: `(k >> 6) < nw`.
-                unsafe { *dense.add((k >> 6) as usize) |= 1u64 << (k & 63) };
+        for (w, dst) in dense.iter_mut().enumerate() {
+            let first = (w as u32) << 6;
+            for bit in 0..(nn - first).min(64) {
+                if src_hit(o, src, first + bit)? {
+                    *dst |= 1u64 << bit;
+                }
             }
         }
     }
@@ -554,27 +558,29 @@ fn framed_live(
     dense: *mut u64,
 ) -> Result<(), SiftError> {
     let nn = c.nnonnull as u32;
-    let mut k = 0u32;
-    while k < nn {
-        let word = (k >> 6) as usize;
-        let next = ((k + GRANULE_FRAME_ROWS).min(nn) as usize).div_ceil(64);
-        let mut any = 0u64;
-        for w in word..next {
-            // SAFETY: `dense` and `live` have `ceil(nn / 64)` words.
-            unsafe {
-                *dense.add(w) = 0;
-                any |= *live.add(w);
-            }
-        }
-        if any != 0 {
+    let words = (nn as usize).div_ceil(64);
+    const FRAME_WORDS: usize = GRANULE_FRAME_ROWS as usize / 64;
+    const { assert!(GRANULE_FRAME_ROWS % 64 == 0) };
+    // SAFETY: the live bitmap covers nn rows and dense is separate output storage.
+    let (live, dense) = unsafe {
+        (
+            raw_slice(live, words),
+            raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words),
+        )
+    };
+    for (frame, (input, output)) in live
+        .chunks(FRAME_WORDS)
+        .zip(dense.chunks_mut(FRAME_WORDS))
+        .enumerate()
+    {
+        output.fill(MaybeUninit::new(0));
+        if input.iter().any(|&word| word != 0) {
             let mut offs = ptr::null_mut();
             let mut bytes = ptr::null_mut();
             let mut cnt: c_int = 0;
             {
                 // SAFETY: `sift_rs_frame_strs` is a pure Rust FFI function.
-                unsafe {
-                    sift_rs_frame_strs(c, k / GRANULE_FRAME_ROWS, &mut offs, &mut bytes, &mut cnt)
-                }
+                unsafe { sift_rs_frame_strs(c, frame as u32, &mut offs, &mut bytes, &mut cnt) }
             }?;
             let src = StrSrc {
                 offs: offs.cast_const(),
@@ -582,10 +588,13 @@ fn framed_live(
                 views: ptr::null(),
                 heap: ptr::null(),
             };
-            // SAFETY: `live + word` and `dense + word` cover frame `k / GRANULE_FRAME_ROWS`.
-            let r = src_bits(o, &src, cnt as u32, unsafe { live.add(word) }, unsafe {
-                dense.add(word)
-            });
+            let r = src_bits(
+                o,
+                &src,
+                cnt as u32,
+                input.as_ptr(),
+                output.as_mut_ptr().cast(),
+            );
             // SAFETY: `offs` and `bytes` were allocated by `sift_rs_frame_strs`.
             unsafe {
                 scope_free(offs);
@@ -593,7 +602,6 @@ fn framed_live(
             }
             r?;
         }
-        k += GRANULE_FRAME_ROWS;
     }
     Ok(())
 }

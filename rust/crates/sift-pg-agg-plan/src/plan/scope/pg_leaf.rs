@@ -160,10 +160,7 @@ pub const fn pg_only_host() -> PgOnlyHost {
     PgOnlyHost
 }
 
-#[inline]
-pub fn p2u<T>(p: *const T) -> u64 {
-    p as usize as u64
-}
+pub use crate::pg::p2u;
 
 #[inline]
 pub fn u2p<T>(u: u64) -> *mut T {

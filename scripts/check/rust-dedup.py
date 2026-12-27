@@ -16,6 +16,9 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from rust_abi_tramp import leaf_imports
+
 FFI_SRCS = tuple(f"rust/crates/{crate}/src/" for crate in ("sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg"))
 
 STRUCT_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z0-9_]*)")
@@ -36,6 +39,8 @@ def scan_files(file_texts):
         parts = pathlib.PurePosixPath(rel).parts
         if len(parts) > 1 and WAVE_DIR_RE.search(parts[0]):
             wave_dirs.add(parts[0])
+        if "pg_leaf_calls!" in text:
+            externs.update(item[4] for item in leaf_imports(text, rel, "", int))
         in_extern = False
         depth = 0
         for line in text.splitlines():

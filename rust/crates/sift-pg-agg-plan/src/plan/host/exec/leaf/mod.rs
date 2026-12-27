@@ -183,8 +183,8 @@ pub fn star_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         BufFileTell,
                         void_ptr_ptr_ptr,
                         p0,
-                        p2u((&raw mut fn_).cast()),
-                        p2u((&raw mut off).cast())
+                        p2u(&raw mut fn_),
+                        p2u(&raw mut off)
                     )?;
                     *a = SiftApArgs::default().with_u(&[fn_ as u32 as u64, off as u64]);
                 }
@@ -276,8 +276,8 @@ pub fn star_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         sift_bsort_next_raw,
                         bool_ptr_ptr_ptr,
                         p0,
-                        p2u((&mut raw as *mut *const u8).cast()),
-                        p2u((&raw mut len).cast())
+                        p2u(&raw mut raw),
+                        p2u(&raw mut len)
                     )?;
                     a.p[0] = raw.cast_mut().cast();
                 }

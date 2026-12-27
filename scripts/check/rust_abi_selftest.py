@@ -13,6 +13,7 @@ def run_selftest(run_check, scratch_dir):
             "typedef enum SiftStatus { SIFT_OK = 0 } SiftStatus;\n"
             "typedef struct __attribute__((aligned(64))) SiftDemoRec { uint64_t id; uint32_t flags; uint32_t kind; } SiftDemoRec;\n"
             "typedef struct SiftSmall { uint64_t a; uint64_t b; } SiftSmall;\n"
+            "extern SiftStatus demo_leaf(uint64_t x, bool *out, void *err);\n"
             "extern bool demo_ok(const SiftDemoRec *r, int32_t x, size_t n);\n"
             "extern SiftStatus demo_exp(uint64_t a, SiftSmall v, int32_t *out);\n"
             "extern int32_t demo_bad_argc(int32_t a, int32_t b);\nextern void demo_bad_width(int64_t x);\n"
@@ -26,24 +27,26 @@ def run_selftest(run_check, scratch_dir):
             "/// C-ABI mirror of `SiftDemoRec` (`src/demo.h`).\n#[repr(C, align(64))]\npub struct CSiftDemoRec { pub id: u64, pub flags: u32, pub kind: u32 }\n"
             "/// C-ABI mirror of `SiftSmall` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftSmall { pub a: u64, pub b: u64 }\n"
             "const _: () = assert!(core::mem::size_of::<CSiftDemoRec>() == 64);\n"
+            "pg_leaf_calls! { slots u: u64 = [u_0]; slots b: bool = [b_0]; fn invoke(op, a: Args, err) match op; 1 => demo_leaf(u_0, b_0 out), }\n"
             'unsafe extern "C" { fn demo_ok(r: *const CSiftDemoRec, x: i32, n: usize) -> bool; }\n'
             '#[unsafe(no_mangle)]\npub unsafe extern "C" fn demo_exp(a: u64, v: CSiftSmall, out: *mut i32) -> SiftStatus { loop {} }\n', encoding="utf-8",
         )
         f, stale, st = run_check(root, use_cache=False, check_sigs=True)
-        assert not f and not stale and st["consts"] == 6 and st["structs"] == 2 and st["sigs"] == 2, f"clean failed: {f} {st}"
+        assert not f and not stale and st["consts"] == 6 and st["structs"] == 2 and st["sigs"] == 3, f"clean failed: {f} {st}"
 
         rs.write_text(
             "pub const SIFT_FLAG_A: u32 = 1 << 6;\npub const SIFT_DEMO_TWO: u32 = 3;\n"
             "/// C-ABI mirror of `SiftDemoRec` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftDemoRec { pub flags: u32, pub kind: u32, pub id: u64 }\n"
             "/// C-ABI mirror of `SiftSmall` (`src/demo.h`).\n#[repr(C)]\npub struct CSiftSmall { pub a: u64 }\n"
             "const _: () = assert!(core::mem::size_of::<CSiftDemoRec>() == 16);\n"
+            "pg_leaf_calls! { slots u: u64 = [u_0]; slots b: bool = [b_0]; fn invoke(op, a: Args, err) match op; 1 => demo_leaf(u_0, b_0), }\n"
             'unsafe extern "C" {\n    fn demo_bad_argc(a: i32) -> i32;\n    fn demo_bad_width(x: i32);\n'
             "    fn demo_bad_ptr(r: CSiftDemoRec);\n    fn demo_bad_ret(x: i32) -> i32;\n"
             "    fn demo_bad_struct_sz(v: CSiftSmall);\n    fn demo_bad_sign(x: i32);\n}\n", encoding="utf-8",
         )
         f, _, _ = run_check(root, use_cache=False, check_sigs=True)
         got = {(x["kind"], x["symbol"]) for x in f}
-        for want in (("const", "SIFT_FLAG_A"), ("const", "SIFT_DEMO_TWO"), ("struct_size", "CSiftDemoRec (C: SiftDemoRec)"),
+        for want in (("sig_arg", "demo_leaf (import)"), ("const", "SIFT_FLAG_A"), ("const", "SIFT_DEMO_TWO"), ("struct_size", "CSiftDemoRec (C: SiftDemoRec)"),
                      ("struct_align", "CSiftDemoRec (C: SiftDemoRec)"), ("struct_offset", "CSiftDemoRec.id (C: SiftDemoRec.id)"),
                      ("assert_size", "CSiftDemoRec (C: SiftDemoRec)"), ("sig_argc", "demo_bad_argc (import)"),
                      ("sig_arg", "demo_bad_width (import)"), ("sig_arg", "demo_bad_ptr (import)"),

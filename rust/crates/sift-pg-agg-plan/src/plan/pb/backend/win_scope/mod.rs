@@ -118,13 +118,13 @@ pub fn collect_legs_buf(ix: *mut c_void, out: *mut u64, cnt: &mut i64) -> Result
             int_ptr_u32_ptr,
             p2u(ix),
             o as u64,
-            p2u(leg_buf.as_mut_ptr().cast())
+            p2u(leg_buf.as_mut_ptr())
         )? as i64;
         for l in 0..n {
             if *cnt >= 64 {
                 break;
             }
-            let lg = (p2u(leg_buf.as_ptr().cast()) + (l as u64) * 48) as usize as *mut c_void;
+            let lg = (p2u(leg_buf.as_ptr()) + (l as u64) * 48) as usize as *mut c_void;
             read_fields!(
                 lg,
                 rel = FD_SIFTSCOPELEG_REL,
@@ -169,8 +169,8 @@ impl ScopeClause {
                 bool_ptr_ptr_ptr_ptr,
                 p2u(sp),
                 p2u(a.clause),
-                p2u((&raw mut m).cast()),
-                p2u((&raw mut bm).cast())
+                p2u(&raw mut m),
+                p2u(&raw mut bm)
             )? == 0
             || ((bqm as i64) >= 0 && bqm as i64 != i64::from(m))
         {
@@ -285,7 +285,7 @@ impl BandFilter {
                     bool_ptr_ptr_ptr,
                     p2u(sp),
                     ex,
-                    p2u((&raw mut pm).cast())
+                    p2u(&raw mut pm)
                 )? != 0
             } else {
                 invoke::call!(
@@ -293,8 +293,8 @@ impl BandFilter {
                     bool_ptr_ptr_ptr_ptr,
                     p2u(sp),
                     ex,
-                    p2u((&raw mut m).cast()),
-                    p2u((&raw mut pm).cast())
+                    p2u(&raw mut m),
+                    p2u(&raw mut pm)
                 )? != 0
             };
         *a = if ok {
@@ -333,7 +333,7 @@ impl SetBands {
             [
                 (FD_SCOPEPLAN_SPEC_NBIN_BANDS, a.count as u64),
                 (FD_SCOPEPLAN_SPEC_BIN_BAND_MEAS, a.measure as u64),
-                (FD_SCOPEPLAN_SPEC_BIN_BAND_VALS, p2u(a.values.cast())),
+                (FD_SCOPEPLAN_SPEC_BIN_BAND_VALS, p2u(a.values)),
                 (FD_SCOPEPLAN_BIN_BAND_EXPR, p2u(a.group)),
             ],
         );
@@ -474,8 +474,7 @@ impl ScopeRelation {
         if ix == 0 && to == 0 && ops != 0 {
             let sfn = u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA));
             let mut sch = [0u64; 32];
-            if !sfn.is_null()
-                && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr().cast()))? != 0
+            if !sfn.is_null() && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr()))? != 0
             {
                 fd_set(
                     sp,
@@ -714,15 +713,15 @@ impl FinishScope {
                 rt,
                 lf,
                 fid,
-                p2u(a.index.cast())
+                p2u(a.index)
             )?
         } else {
-            p2u(a.index.cast())
+            p2u(a.index)
         };
         fd_set_batch(
             sp,
             [
-                (FD_SCOPEPLAN_LEAF_INDEX, p2u(a.index.cast())),
+                (FD_SCOPEPLAN_LEAF_INDEX, p2u(a.index)),
                 (FD_SCOPEPLAN_INDEX, ix),
             ],
         );

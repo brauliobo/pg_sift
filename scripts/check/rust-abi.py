@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rust_abi_includes import include_contexts, scan_includes
 from rust_abi_selftest import run_selftest
-from rust_abi_tramp import check_trampolines
+from rust_abi_tramp import check_trampolines, leaf_imports
 
 PROBE_VERSION, ALLOW_FILE, CACHE_DIR_NAME = "8", "scripts/check/rust-abi.allow", "sift-rust-abi"
 SKIP_CFG_FEATURES = frozenset({"testing", "sb-shift-3"})
@@ -264,6 +264,7 @@ def parse_rs_fields(body):
 
 def scan_rs_extern_fns(clean, rel, crate, nls):
     items, line_of = [], lambda pos: bisect.bisect_right(nls, pos) + 1
+    items.extend(leaf_imports(clean, rel, crate, line_of))
     for m in re.finditer(r'\b(?:unsafe\s+)?extern\s+"C(?:-unwind)?"\s*\{', clean):
         if (end := find_balanced(clean, m.end() - 1)) < 0: continue
         body, pos = clean[m.end():end], 0

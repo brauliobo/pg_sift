@@ -11,10 +11,7 @@ pub mod runtime;
 
 use core::ffi::c_void;
 
-#[inline]
-pub fn p2u(p: *const c_void) -> u64 {
-    p as usize as u64
-}
+pub use crate::pg::p2u;
 
 #[inline]
 pub fn u2p(v: u64) -> *mut c_void {

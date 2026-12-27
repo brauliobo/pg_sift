@@ -38,10 +38,7 @@ fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
 
-#[inline]
-fn p2u(p: *const c_void) -> u64 {
-    p as usize as u64
-}
+use crate::pg::p2u;
 
 use sift_pg_agg_abi::externs::MemoryContextReset;
 use sift_pg_agg_abi::externs::get_collation_isdeterministic;

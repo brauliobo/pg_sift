@@ -29,7 +29,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::call!(
                     sift_agg_scope_show,
                     void_ptr_ptr_ptr_ptr,
-                    p2u((&raw const sh).cast()),
+                    p2u(&raw const sh),
                     in_u(5),
                     in_u(6),
                     p0
@@ -63,7 +63,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             invoke::call!(
                 ScanKeyInit,
                 void_ptr_i16_u16_u32_u64,
-                p2u(sk.as_mut_ptr().cast()),
+                p2u(sk.as_mut_ptr()),
                 in_u(1),
                 3,
                 in_u(2),
@@ -73,7 +73,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::call!(
                     ScanKeyInit,
                     void_ptr_i16_u16_u32_u64,
-                    p2u(unsafe { sk.as_mut_ptr().cast::<u8>().add(sk_sz).cast() }),
+                    p2u(unsafe { sk.as_mut_ptr().byte_add(sk_sz) }),
                     in_u(4),
                     3,
                     in_u(5),
@@ -90,7 +90,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 index_rescan,
                 void_ptr_ptr_int_ptr_int,
                 sc,
-                p2u(sk.as_ptr().cast()),
+                p2u(sk.as_ptr()),
                 nk as u64,
                 0,
                 0
@@ -118,7 +118,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     in_u(2),
                     in_u(3),
                     1,
-                    p2u((&raw mut n).cast())
+                    p2u(&raw mut n)
                 )?);
                 a.u[0] = u64::from(n);
             } else {
@@ -287,7 +287,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     in_u(8),
                     in_u(10),
                     in_u(13),
-                    p2u((&mut sb as *mut *const core::ffi::c_char).cast())
+                    p2u(&raw mut sb)
                 )? as i64
             } else {
                 0
@@ -314,7 +314,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 )?;
             }
             a.u[0] = w as u64;
-            a.u[1] = p2u(sb.cast());
+            a.u[1] = p2u(sb);
         }
         6 => {
             let o = a.p[0];
@@ -395,8 +395,8 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::void_ptr_ptr_ptr(
                     u2p(fd_get(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_COUNTS)),
                     in_u(0),
-                    p2u((&raw mut kp).cast()),
-                    p2u((&raw mut tot).cast()),
+                    p2u(&raw mut kp),
+                    p2u(&raw mut tot),
                 )?;
                 let rn = fd_get(u2p(sc), FD_SIFTSCOPEOPS_ROUTER_NPARTS);
                 a.u[0] = kp as u64;
@@ -425,7 +425,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         a2,
                         a3,
                         a4,
-                        p2u((&raw mut rw).cast()),
+                        p2u(&raw mut rw),
                     )?
                 } else {
                     0
@@ -441,7 +441,7 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         in_u(1),
                         in_u(2),
                         in_u(3),
-                        p2u((&raw mut ex).cast()),
+                        p2u(&raw mut ex),
                     )?
                 } else {
                     0
@@ -458,9 +458,9 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     in_u(3),
                     in_u(4),
                     in_u(5),
-                    p2u((&raw mut ord_v).cast()),
-                    p2u((&mut ks as *mut *mut c_void).cast()),
-                    p2u((&raw mut sm).cast()),
+                    p2u(&raw mut ord_v),
+                    p2u(&raw mut ks),
+                    p2u(&raw mut sm),
                 )?;
                 a.u[1] = i64::from(ord_v) as u64;
                 a.u[2] = p2u(ks);
@@ -479,9 +479,9 @@ pub fn scope_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         in_u(2),
                         in_u(3),
                         in_u(4),
-                        p2u((&raw mut pub_v).cast()),
-                        p2u((&raw mut dm).cast()),
-                        p2u((&raw mut dlp).cast()),
+                        p2u(&raw mut pub_v),
+                        p2u(&raw mut dm),
+                        p2u(&raw mut dlp),
                     )?
                 } else {
                     0
@@ -697,10 +697,10 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 ptr_ptr_int_ptr_ptr_ptr_ptr_int_ptr_int,
                 p0,
                 2,
-                p2u(cols.as_ptr().cast()),
-                p2u(ops.as_ptr().cast()),
-                p2u(colls.as_ptr().cast()),
-                p2u(nf.as_ptr().cast()),
+                p2u(cols.as_ptr()),
+                p2u(ops.as_ptr()),
+                p2u(colls.as_ptr()),
+                p2u(nf.as_ptr()),
                 g0.work_mem as u64,
                 0,
                 0
@@ -808,7 +808,7 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     a2,
                     a3,
                     a4,
-                    p2u((&raw mut pidx).cast()),
+                    p2u(&raw mut pidx),
                 )? as i64;
                 a.u[0] = u64::from(pidx);
             } else if a.i[0] == 1 {
@@ -819,7 +819,7 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     in_u(0),
                     in_u(1),
                     in_u(2),
-                    p2u((&raw mut bf).cast()),
+                    p2u(&raw mut bf),
                 )?);
                 a.u[0] = u64::from(bf);
             } else if a.i[0] == 2 {
@@ -872,10 +872,10 @@ pub fn join_exec(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     in_u(3),
                     iq,
                     0,
-                    p2u((&mut keys as *mut *mut c_void).cast()),
-                    p2u((&raw mut nkeys).cast()),
-                    p2u((&mut rtkeys as *mut *mut c_void).cast()),
-                    p2u((&raw mut nrt).cast())
+                    p2u(&raw mut keys),
+                    p2u(&raw mut nkeys),
+                    p2u(&raw mut rtkeys),
+                    p2u(&raw mut nrt)
                 )?;
                 if nrt > 0 {
                     invoke::call!(

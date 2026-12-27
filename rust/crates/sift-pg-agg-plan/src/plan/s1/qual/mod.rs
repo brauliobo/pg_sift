@@ -89,8 +89,8 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     bool_ptr_u32_ptr_ptr,
                     a0,
                     1,
-                    p2u(qbuf.as_mut_ptr().cast()),
-                    p2u((&mut col as *mut *const c_void).cast())
+                    p2u(qbuf.as_mut_ptr()),
+                    p2u(&raw mut col)
                 )?;
                 if is_tq != 0 {
                     return Ok(0);
@@ -101,22 +101,18 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     i64_ptr_u32_ptr_ptr,
                     a0,
                     1,
-                    p2u((&mut col as *mut *const c_void).cast()),
-                    p2u((&raw mut loc).cast())
+                    p2u(&raw mut col),
+                    p2u(&raw mut loc)
                 )?);
             }
-            let dst = if a2 != 0 {
-                a2
-            } else {
-                p2u(qbuf.as_mut_ptr().cast())
-            };
+            let dst = if a2 != 0 { a2 } else { p2u(qbuf.as_mut_ptr()) };
             let ok = invoke::call!(
                 sift_text_qual_of,
                 bool_ptr_u32_ptr_ptr,
                 a1,
                 1,
                 dst,
-                p2u((&mut col as *mut *const c_void).cast())
+                p2u(&raw mut col)
             )?;
             if ok == 0 {
                 return Ok((-1i64) as u64);
@@ -134,7 +130,7 @@ pub fn qual_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 a1,
                 1,
                 p2u(st),
-                p2u((&mut v as *mut *const c_void).cast())
+                p2u(&raw mut v)
             )?;
             io.out[1] = invoke::call!(sift_agg_input_add_var, int_ptr_ptr, a2, p2u(v.cast_mut()))?;
             Ok(p2u(st))

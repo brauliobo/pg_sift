@@ -248,3 +248,18 @@ def check_trampolines(root, h):
             for sym, want, got in check_call(res, rel, scope, parts, args): rec(rel, bisect.bisect_right(nls, pos) + 1, sym, want, got)
     for stale in sorted(set(res.targets) - res.used_targets): rec(TARGETS_FILE, 0, " ".join(stale), "a call that needs it", "stale entry")
     return findings, checked
+
+def leaf_imports(clean, rel, crate, line_of):
+    """Expand the signatures declared by pg_leaf_calls! for the normal C import checks."""
+    for block in re.finditer(r"\bpg_leaf_calls!\s*\{(\s*slots\b[^{}]*)\}", clean):
+        body = block[1]
+        types = {slot.strip(): ty.strip()
+                 for ty, names in re.findall(r"slots\s+\w+\s*:\s*([^=]+)=\s*\[([^]]+)\]", body)
+                 for slot in names.split(",")}
+        for call in re.finditer(r"=>\s*(\w+)\s*\(([^)]*)\)", body):
+            args = []
+            for arg in filter(str.strip, call[2].split(",")):
+                slot, *mode = arg.split()
+                args.append(("&mut " if mode else "") + types[slot])
+            args.append("*mut SiftErrBuf")
+            yield "import", rel, crate, line_of(block.start(1) + call.start()), call[1], ", ".join(args), "SiftStatus"

@@ -118,7 +118,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         sift_par_get_bind,
                         ptr_ptr_ptr,
                         p2u(hp.par),
-                        p2u((&raw mut bl).cast())
+                        p2u(&raw mut bl)
                     )?;
                     let sd = invoke::call!(sift_shared_dir, ptr_ptr, bind)?;
                     u2p(invoke::call!(
@@ -300,7 +300,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         let cols = u2p(invoke::ptr_ptr_ptr(
                             u2p(fd_get(hy, FD_SIFTHYBRIDOPS_FOLD_COLS)),
                             p2u(f),
-                            p2u((&raw mut nc).cast()),
+                            p2u(&raw mut nc),
                         )?);
                         *a = SiftApArgs::default()
                             .ptrs((f, cols))
@@ -424,7 +424,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                                 sift_agg_par_dsm_reinit,
                                 void_ptr_ptr,
                                 p2u(b),
-                                p2u(g.as_ptr().cast())
+                                p2u(g.as_ptr())
                             )?;
                             b
                         } else {
@@ -435,7 +435,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                                 p2u(blk_p),
                                 seg,
                                 p2u(shape),
-                                p2u(g.as_ptr().cast())
+                                p2u(g.as_ptr())
                             )?)
                         };
                         *a = SiftApArgs::default().ptrs((hdr, ah)).with_u(&[off as u64]);
@@ -448,7 +448,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                                 sift_vis_fetch,
                                 bool_ptr_ptr_ptr,
                                 p2u(hp.vis),
-                                p2u(t.as_mut_ptr().cast()),
+                                p2u(t.as_mut_ptr()),
                                 p2u(hs)
                             )?;
                             *a = SiftApArgs::default().with_u(&[ok, key_of_tid(t)]);
@@ -458,8 +458,8 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                                 sift_rank_next,
                                 bool_ptr_ptr_ptr,
                                 p1,
-                                p2u(t.as_mut_ptr().cast()),
-                                p2u((&raw mut sc).cast())
+                                p2u(t.as_mut_ptr()),
+                                p2u(&raw mut sc)
                             )?;
                             a.u[0] = ok;
                             a.u[1] = key_of_tid(t);
@@ -551,7 +551,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             sift_index_dir_export,
                             ptr_ptr_ptr,
                             p1,
-                            p2u((&raw mut len).cast())
+                            p2u(&raw mut len)
                         )?);
                         a.u[0] = len as u64;
                     }

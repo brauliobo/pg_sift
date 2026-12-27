@@ -119,7 +119,7 @@ fn read_tail_page_inner(
     let mut pg = [0u8; BLCKSZ];
     {
         let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
-        unsafe { ptr::copy_nonoverlapping(buf.page, pg.as_mut_ptr(), BLCKSZ) };
+        pg.copy_from_slice(unsafe { buf.bytes() });
     }
     let why = part_tail_page_check_inner(rel, &pg, blk, part_id, snap_manifest_ver)?;
     if !why.is_null() {

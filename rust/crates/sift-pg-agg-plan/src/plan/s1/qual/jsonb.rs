@@ -192,7 +192,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             match lit.kind {
                 b'z' => Ok(0),
                 b's' => {
-                    io.out[2] = p2u(lit.s.cast());
+                    io.out[2] = p2u(lit.s);
                     io.out[3] = lit.len as u32 as u64;
                     Ok(1)
                 }
@@ -366,11 +366,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     o[3] = 0;
                     o[4] = 0;
                 }
-                o[5] = if lit.kind == b's' {
-                    p2u(lit.s.cast())
-                } else {
-                    0
-                };
+                o[5] = if lit.kind == b's' { p2u(lit.s) } else { 0 };
                 o[6] = if lit.kind == b's' {
                     lit.len as u32 as u64
                 } else {
@@ -402,7 +398,7 @@ pub fn jsonb_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
         }
         27 => {
             let mut ty: u32 = 0;
-            let r = invoke::int_ptr_ptr_ptr(u2p(a0), a1, a2, p2u((&raw mut ty).cast()))?;
+            let r = invoke::int_ptr_ptr_ptr(u2p(a0), a1, a2, p2u(&raw mut ty))?;
             io.out[1] = u64::from(ty);
             Ok(r)
         }

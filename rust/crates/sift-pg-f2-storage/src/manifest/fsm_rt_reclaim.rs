@@ -339,7 +339,7 @@ fn reclaim_head_inner(
     let mut copy = [0u8; BLCKSZ];
     {
         let hbuf = read_list_page_inner(c.rel, head, SIFT_FSM_CLASS_QUEUE, BUFFER_LOCK_EXCLUSIVE)?;
-        unsafe { ptr::copy_nonoverlapping(hbuf.page, copy.as_mut_ptr(), BLCKSZ) };
+        copy.copy_from_slice(unsafe { hbuf.bytes() });
     }
     let mut eligible = [false; SIFT_FSM_QUEUE_CAP];
     let mut conflict = 0u64;

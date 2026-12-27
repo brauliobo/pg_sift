@@ -148,7 +148,7 @@ pub fn jb_exc_text(pl: *mut c_void, ln: u64) -> Result<*mut c_void, SiftError> {
             } else {
                 c"false".as_ptr()
             };
-            Ok(u2p(invoke::call!(pstrdup, ptr_ptr, p2u(s.cast()))?))
+            Ok(u2p(invoke::call!(pstrdup, ptr_ptr, p2u(s))?))
         }
         _ => Ok(ptr::null_mut()),
     }
@@ -421,7 +421,7 @@ pub fn make_clause(
     let result = invoke::call!(
         sift_agg_clause_make,
         bool_ptr_ptr_ptr_ptr_ptr,
-        p2u(context.cast()),
+        p2u(context),
         p2u(clause),
         p2u(sp),
         p2u(gt),
@@ -462,7 +462,7 @@ pub fn scan_keys(
             } else if invoke::bool_ptr_ptr_ptr(
                 u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
                 sq_cur,
-                p2u((&mut ks as *mut *mut c_void).cast()),
+                p2u(&raw mut ks),
                 p2u(count),
             )? == 0
             {
@@ -479,12 +479,12 @@ pub fn scan_keys(
             p2u(ps),
             jq,
             ix,
-            p2u(quals.cast()),
+            p2u(quals),
             0,
-            p2u((&mut ks as *mut *mut c_void).cast()),
+            p2u(&raw mut ks),
             p2u(count),
-            p2u((&mut rt as *mut *mut c_void).cast()),
-            p2u((&raw mut nrt).cast())
+            p2u(&raw mut rt),
+            p2u(&raw mut nrt)
         )?;
         if nrt > 0 {
             let ec = fd_get(ps, FD_PLANSTATE_PS_EXPRCONTEXT);
@@ -505,7 +505,7 @@ pub fn scan_keys(
             let sq = invoke::ptr_ptr_ptr_ptr_ptr(
                 u2p(fd_get(zn, FD_SIFTZONEOPS_COMPILE_QUALS)),
                 hp,
-                p2u(quals.cast()),
+                p2u(quals),
                 jq,
                 p2u(context),
             )?;
@@ -514,7 +514,7 @@ pub fn scan_keys(
             if invoke::bool_ptr_ptr_ptr(
                 u2p(fd_get(zn, FD_SIFTZONEOPS_QUALS_KEYS)),
                 sq,
-                p2u((&mut ks as *mut *mut c_void).cast()),
+                p2u(&raw mut ks),
                 p2u(count),
             )? == 0
             {
@@ -703,7 +703,7 @@ pub fn average_numeric(average: *mut c_void) -> Result<u64, SiftError> {
     let result = invoke::call!(
         sift_agg_numeric_from_words,
         u64_ptr_int_bool_int,
-        p2u(ws.as_ptr().cast()),
+        p2u(ws.as_ptr()),
         2,
         u64::from(na.neg),
         na.scale as u64

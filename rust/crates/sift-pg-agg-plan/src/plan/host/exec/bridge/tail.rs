@@ -72,7 +72,7 @@ pub fn bind_marker(
         0,
         qcx,
         0,
-        p2u((&raw mut mm).cast()),
+        p2u(&raw mut mm),
         p2u(fd_addr(m, FD_SIFTAGGMARKER_ROUTER)),
     )?;
     let g0 = crate::plan::host::snapshot::planner_settings();
@@ -119,8 +119,8 @@ pub fn bind_marker(
         invoke::void_ptr_ptr_ptr(
             u2p(fd_get(sc, FD_SIFTSCOPEOPS_ROUTER_COUNTS)),
             rtr,
-            p2u((&raw mut kp).cast()),
-            p2u((&raw mut tt).cast()),
+            p2u(&raw mut kp),
+            p2u(&raw mut tt),
         )?;
         fd_set(m, FD_SIFTAGGMARKER_UNITS_SKIPPED, (tt - kp) as u64);
     }
@@ -173,11 +173,11 @@ pub fn star_keys(
         sift_agg_star_attr_pushes,
         int_ptr_ptr_ptr_ptr_ptr_ptr,
         p2u(state),
-        p2u(att.as_mut_ptr().cast()),
-        p2u(xd.as_mut_ptr().cast()),
-        p2u(dm.as_mut_ptr().cast()),
-        p2u(key.as_mut_ptr().cast()),
-        p2u(ps.as_mut_ptr().cast())
+        p2u(att.as_mut_ptr()),
+        p2u(xd.as_mut_ptr()),
+        p2u(dm.as_mut_ptr()),
+        p2u(key.as_mut_ptr()),
+        p2u(ps.as_mut_ptr())
     )? as usize;
     let nk = key_count as usize;
     let ix = index;
@@ -414,7 +414,7 @@ pub fn answer_fraction(
         index_id,
         0,
         p2u(spec),
-        p2u(clauses.cast()),
+        p2u(clauses),
     )?);
     Ok(result)
 }

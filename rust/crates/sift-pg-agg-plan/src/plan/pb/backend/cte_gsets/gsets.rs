@@ -229,7 +229,7 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
         sift_stats_index_advice,
         void_u32_ptr_i64_ptr,
         tb,
-        p2u(c"scope_join_missing".as_ptr().cast()),
+        p2u(c"scope_join_missing".as_ptr()),
         rows as u64,
         p2u(sql_p)
     )?;
@@ -329,7 +329,7 @@ pub(crate) fn add_path(
         sift_agg_add_group_path,
         void_ptr_ptr_ptr_ptr,
         p2u(plan),
-        p2u(group.output.cast()),
+        p2u(group.output),
         p2u(group.expressions),
         p2u(hv)
     )?;
@@ -386,7 +386,7 @@ pub(crate) fn add_path(
                     sift_agg_add_group_path,
                     void_ptr_ptr_ptr_ptr,
                     p2u(pp),
-                    p2u(group.output.cast()),
+                    p2u(group.output),
                     p2u(group.expressions),
                     p2u(hv)
                 )?;
@@ -488,7 +488,7 @@ pub(crate) fn text_qual(p: Ptr, restriction: Ptr, limit: i64) -> Result<bool, Si
             ptr_ptr_ptr_ptr,
             rl,
             p2u(restriction),
-            p2u((&raw mut br).cast())
+            p2u(&raw mut br)
         )?)
     } else {
         ptr::null_mut()
@@ -565,7 +565,7 @@ pub(crate) fn score_column(plan: Ptr, expr: Ptr, column: Ptr) -> Result<u64, Sif
             bool_ptr_u32_ptr,
             p2u(expr),
             read::relopt_relid(rl),
-            p2u((&raw mut mx).cast())
+            p2u(&raw mut mx)
         )? != 0
         && !mx;
 
@@ -597,9 +597,9 @@ fn new_plan(
     fd_set_batch(
         p,
         [
-            (FD_AGGPLAN_ROOT, p2u(group.root.cast())),
-            (FD_AGGPLAN_REL, p2u(group.input.cast())),
-            (FD_AGGPLAN_OUT, p2u(group.output.cast())),
+            (FD_AGGPLAN_ROOT, p2u(group.root)),
+            (FD_AGGPLAN_REL, p2u(group.input)),
+            (FD_AGGPLAN_OUT, p2u(group.output)),
             (mode, 1),
         ],
     );

@@ -208,9 +208,9 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         int_u32_u64_ptr_int_ptr,
                         cty,
                         cv,
-                        p2u(kbuf.as_mut_ptr().cast()),
+                        p2u(kbuf.as_mut_ptr()),
                         64,
-                        p2u((&mut skeys as *mut *mut i64).cast())
+                        p2u(&raw mut skeys)
                     )? as i64;
                     let ok = if nk > 0 {
                         let snap = invoke::call!(GetActiveSnapshot, ptr)?;
@@ -220,7 +220,7 @@ pub fn op_408_0_3_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             p2u(sm),
                             a.i[1] as u64,
                             snap,
-                            p2u(skeys.cast()),
+                            p2u(skeys),
                             nk as u64,
                             p2,
                             a.u[2],

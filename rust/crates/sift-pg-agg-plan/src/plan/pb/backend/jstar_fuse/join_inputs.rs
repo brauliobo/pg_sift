@@ -366,7 +366,7 @@ impl Residuals {
             sift_agg_unnest_path_members,
             ptr_ptr_ptr,
             p2u(c),
-            p2u((&mut rs as *mut *mut c_void).cast())
+            p2u(&raw mut rs)
         )?);
         let op0 = u2p(list_ptr(pt.cast(), 0));
         let op1 = u2p(crate::plan::host::client::list_ptr(

@@ -22,8 +22,8 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 bool_ptr_ptr_ptr_ptr,
                 p2u(a.p[2]),
                 p2u(a.p[0]),
-                p2u((&raw mut ad).cast()),
-                p2u((&raw mut an).cast())
+                p2u(&raw mut ad),
+                p2u(&raw mut an)
             )? == 0
             {
                 a.u[0] = 0;
@@ -236,7 +236,7 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 bool_u32_i32_ptr,
                 a.u[1],
                 a.u[2],
-                p2u(col.as_mut_ptr().cast())
+                p2u(col.as_mut_ptr())
             )?;
             a.i[0] = fd_get(col.as_ptr().cast(), FD_SIFTAGGINCOL_SCALE) as i64;
             Ok(true)
@@ -327,7 +327,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_api_check_desc,
                 void_ptr_ptr_int_int,
                 sd,
-                p2u(tys.as_ptr().cast()),
+                p2u(tys.as_ptr()),
                 3,
                 4
             )?;
@@ -403,7 +403,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_cache_create_context_in,
                 ptr_ptr_ptr,
                 p2u(g0.current_context),
-                p2u(c"sift cache scope specs".as_ptr().cast())
+                p2u(c"sift cache scope specs".as_ptr())
             )?);
             Ok(true)
         }
@@ -488,7 +488,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_cache_create_context_in,
                 ptr_ptr_ptr,
                 p2u(g0.current_context),
-                p2u(c"sift cache scope legs".as_ptr().cast())
+                p2u(c"sift cache scope legs".as_ptr())
             )?);
             let old = pg_leaf::switch(cx);
             let mut cp = [unsafe { *a.p[0].cast::<SiftScopeLeg>() }, unsafe {
@@ -523,7 +523,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     hash_search,
                     ptr_ptr_ptr_int_ptr,
                     ctes,
-                    p2u((&raw const k).cast()),
+                    p2u(&raw const k),
                     0,
                     0
                 )? != 0,
@@ -602,8 +602,8 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 sift_agg_pgexpr_item,
                 void_ptr_ptr_ptr,
                 p2u(a.p[1]),
-                p2u(deriv.cast()),
-                p2u(item.as_mut_ptr().cast())
+                p2u(deriv),
+                p2u(item.as_mut_ptr())
             )?;
             let hdr = unsafe { &*item.as_ptr().cast::<SiftAggPgItemHdr>() };
             let qc = pg_leaf::qual_cost(hdr.expr, a.p[0], 0)?;
@@ -643,8 +643,8 @@ fn put_values(a: &SiftApArgs, v: &[u64], n: &[bool]) -> Result<(), SiftError> {
         void_ptr_ptr_ptr_ptr,
         p2u(a.p[0]),
         p2u(a.p[1]),
-        p2u(v.as_ptr().cast()),
-        p2u(n.as_ptr().cast())
+        p2u(v.as_ptr()),
+        p2u(n.as_ptr())
     )?;
     Ok(())
 }

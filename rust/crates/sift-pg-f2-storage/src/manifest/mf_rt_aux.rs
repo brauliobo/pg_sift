@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64
             let mut copy = [0u8; BLCKSZ];
             {
                 let b = PgBuf::read(rel, 0, BUFFER_LOCK_SHARE)?;
-                unsafe { ptr::copy_nonoverlapping(b.page, copy.as_mut_ptr(), BLCKSZ) };
+                copy.copy_from_slice(unsafe { b.bytes() });
             }
             host_try(|eb| unsafe { sift_mf_pg_store_open_meta_try(rel, copy.as_ptr(), eb) })?;
         }

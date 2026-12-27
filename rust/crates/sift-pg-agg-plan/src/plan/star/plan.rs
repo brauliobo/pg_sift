@@ -385,12 +385,12 @@ pub unsafe extern "C" fn sift_agg_star_upper_paths(
         call_sp(
             170,
             [
-                p2u(root.cast()),
-                p2u(input_rel.cast()),
-                p2u(output_rel.cast()),
+                p2u(root),
+                p2u(input_rel),
+                p2u(output_rel),
                 p2u(extra),
-                p2u(group_exprs.cast()),
-                p2u(charge.cast()),
+                p2u(group_exprs),
+                p2u(charge),
             ],
             p2u(cut) as i64,
         )
@@ -408,14 +408,7 @@ pub unsafe extern "C" fn sift_agg_star_rows_paths(
     let _ = unsafe {
         call_sp(
             171,
-            [
-                p2u(root.cast()),
-                p2u(input_rel.cast()),
-                p2u(output_rel.cast()),
-                p2u(cut),
-                0,
-                0,
-            ],
+            [p2u(root), p2u(input_rel), p2u(output_rel), p2u(cut), 0, 0],
             i64::from(k),
         )
     };
@@ -457,7 +450,7 @@ pub unsafe extern "C" fn sift_agg_compile_snap(p: *const c_void) -> CSiftAggComp
 
 pub unsafe fn sift_agg_compile_restore(p: *mut c_void, s: *const CSiftAggCompileSnap) {
     // SAFETY: forwards to guarded Rust dispatcher.
-    let _ = unsafe { call_sp(175, [p2u(p), p2u(s.cast()), 0, 0, 0, 0], 0) };
+    let _ = unsafe { call_sp(175, [p2u(p), p2u(s), 0, 0, 0, 0], 0) };
 }
 
 pub unsafe extern "C" fn sift_agg_group_key_resno(
@@ -465,7 +458,7 @@ pub unsafe extern "C" fn sift_agg_group_key_resno(
     idx: c_int,
 ) -> c_int {
     // SAFETY: forwards to guarded Rust dispatcher.
-    unsafe { call_sp(176, [p2u(root.cast()), 0, 0, 0, 0, 0], i64::from(idx)) as c_int }
+    unsafe { call_sp(176, [p2u(root), 0, 0, 0, 0, 0], i64::from(idx)) as c_int }
 }
 
 pub unsafe extern "C" fn sift_agg_star_column(

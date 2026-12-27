@@ -190,20 +190,10 @@ fn gen_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let mut pd = false;
             let w = fnoid == 3984 && varies; // F_MODE == 3984
             let pc = varies
-                && invoke::call!(
-                    sift_agg_pct_cont_of,
-                    bool_ptr_ptr,
-                    rf,
-                    p2u((&raw mut pd).cast())
-                )? != 0;
+                && invoke::call!(sift_agg_pct_cont_of, bool_ptr_ptr, rf, p2u(&raw mut pd))? != 0;
             let pdisc = !pc
                 && varies
-                && invoke::call!(
-                    sift_agg_pct_disc_of,
-                    bool_ptr_ptr,
-                    rf,
-                    p2u((&raw mut pd).cast())
-                )? != 0;
+                && invoke::call!(sift_agg_pct_disc_of, bool_ptr_ptr, rf, p2u(&raw mut pd))? != 0;
             let cut = if pc || pdisc || dist != 0 {
                 0
             } else {
@@ -545,7 +535,7 @@ pub fn exec_leaf(op: u32, io: &mut S1Io) -> Result<u64, SiftError> {
                     a1,
                     1,
                     a2,
-                    p2u((&mut v as *mut *const c_void).cast())
+                    p2u(&raw mut v)
                 )?;
                 Ok(0)
             }

@@ -348,8 +348,8 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
                 a,
                 b,
                 1,
-                p2u((&raw mut lo).cast()),
-                p2u((&raw mut hi).cast()),
+                p2u(&raw mut lo),
+                p2u(&raw mut hi),
                 0,
                 0
             )?;
@@ -363,8 +363,8 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
                 a,
                 b,
                 g(0),
-                p2u((&raw mut lo).cast()),
-                p2u((&raw mut hi).cast())
+                p2u(&raw mut lo),
+                p2u(&raw mut hi)
             )?;
             out = [ok, lo as u64, hi as u64, 0];
         }
@@ -390,14 +390,14 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
                 g(0),
                 g(1),
                 g(6),
-                p2u((&raw mut dv).cast())
+                p2u(&raw mut dv)
             )?;
             out = [ks, dv.to_bits(), 0, 0];
         }
         3 => {
             let (mut open, mut scan) = (0.0f64, 0.0f64);
-            let op = p2u((&raw mut open).cast());
-            let sc = p2u((&raw mut scan).cast());
+            let op = p2u(&raw mut open);
+            let sc = p2u(&raw mut scan);
             let [x, y, z] = core::array::from_fn(g);
             if g(3) == 0 {
                 invoke::call!(
@@ -428,12 +428,7 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
         }
         4 => {
             let mut f: *mut c_void = ptr::null_mut();
-            let ok = invoke::call!(
-                ext::sift_cte_fold_consts,
-                bool_ptr_ptr,
-                a,
-                p2u((&raw mut f).cast())
-            )?;
+            let ok = invoke::call!(ext::sift_cte_fold_consts, bool_ptr_ptr, a, p2u(&raw mut f))?;
             out = [ok, p2u(f), 0, 0];
         }
         5 => {
@@ -521,7 +516,7 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
                 ptr_ptr_int_ptr,
                 a,
                 b,
-                p2u((&raw mut att).cast())
+                p2u(&raw mut att)
             )?;
             out = [p, i64::from(att) as u64, 0, 0];
         }
@@ -532,7 +527,7 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
                 ptr_ptr_ptr_ptr,
                 a,
                 b,
-                p2u((&raw mut iv).cast())
+                p2u(&raw mut iv)
             )?;
         }
         _ => {
@@ -543,7 +538,7 @@ pub fn lookup(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], SiftError
                 a,
                 b,
                 g(0),
-                p2u((&raw mut dv).cast())
+                p2u(&raw mut dv)
             )?;
         }
     };

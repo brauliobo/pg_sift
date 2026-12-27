@@ -434,9 +434,9 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 hash_search,
                 ptr_ptr_ptr_int_ptr,
                 rels,
-                p2u((&raw const rid).cast()),
+                p2u(&raw const rid),
                 1,
-                p2u((&raw mut ex).cast())
+                p2u(&raw mut ex)
             )?)
             .cast::<RelRead>();
             if ex {
@@ -450,55 +450,47 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         }
         6 if a.u[1] == 1 || a.u[1] == 3 => {
             let [ctes, names] = fd_batch(a.p[0], [FD_SCANMEMO_CTES, FD_SCANMEMO_NAMES]);
-            if a.u[1] == 1 {
-                let k = copy_cte_name(a.p[1], a.p[2]);
-                let en = u2p(invoke::call!(
-                    hash_search,
-                    ptr_ptr_ptr_int_ptr,
-                    names,
-                    p2u((&raw const k).cast()),
-                    1,
-                    0
-                )?)
-                .cast::<NamedCte>();
+            let insert = a.u[1] == 1;
+            if !insert && names == 0 {
+                return Ok(true);
+            }
+            let nm = copy_cte_name(a.p[1], a.p[2]);
+            let en = u2p(invoke::call!(
+                hash_search,
+                ptr_ptr_ptr_int_ptr,
+                names,
+                p2u(&nm),
+                u64::from(insert),
+                0
+            )?)
+            .cast::<NamedCte>();
+            if insert {
                 unsafe { (*en).cte = a.p[3] };
-            } else if names != 0 {
-                let nm = copy_cte_name(a.p[1], a.p[2]);
-                let en = u2p(invoke::call!(
-                    hash_search,
-                    ptr_ptr_ptr_int_ptr,
-                    names,
-                    p2u((&raw const nm).cast()),
-                    0,
-                    0
-                )?)
-                .cast::<NamedCte>();
-                if !en.is_null() {
-                    let cte = unsafe { (*en).cte };
-                    let rec = fd_get(cte, FD_COMMONTABLEEXPR_CTERECURSIVE);
-                    let rd = if rec == 0 {
-                        let ck = CteKey {
-                            owner: nm.owner,
-                            cte,
-                        };
-                        u2p(invoke::call!(
-                            hash_search,
-                            ptr_ptr_ptr_int_ptr,
-                            ctes,
-                            p2u((&raw const ck).cast()),
-                            0,
-                            0
-                        )?)
-                    } else {
-                        ptr::null_mut()
+            } else if let Some(entry) = unsafe { en.as_ref() } {
+                let cte = entry.cte;
+                let rec = fd_get(cte, FD_COMMONTABLEEXPR_CTERECURSIVE);
+                let rd = if rec == 0 {
+                    let ck = CteKey {
+                        owner: nm.owner,
+                        cte,
                     };
-                    a.p[0] = cte.cast_mut();
-                    a.u[0] = rec;
-                    a.p[1] = rd;
+                    u2p(invoke::call!(
+                        hash_search,
+                        ptr_ptr_ptr_int_ptr,
+                        ctes,
+                        p2u(&raw const ck),
+                        0,
+                        0
+                    )?)
                 } else {
-                    a.p[0] = ptr::null_mut();
-                    a.p[1] = ptr::null_mut();
-                }
+                    ptr::null_mut()
+                };
+                a.p[0] = cte.cast_mut();
+                a.u[0] = rec;
+                a.p[1] = rd;
+            } else {
+                a.p[0] = ptr::null_mut();
+                a.p[1] = ptr::null_mut();
             }
             Ok(true)
         }
@@ -509,7 +501,7 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 bci = invoke::call!(
                     sift_cte_scan_memo_table,
                     ptr_ptr_size_size,
-                    p2u(c"sift CTE body copies".as_ptr().cast()),
+                    p2u(c"sift CTE body copies".as_ptr()),
                     core::mem::size_of::<*mut c_void>() as u64,
                     core::mem::size_of::<CteCopies>() as u64
                 )?;
@@ -520,9 +512,9 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 hash_search,
                 ptr_ptr_ptr_int_ptr,
                 bci,
-                p2u((&tg as *const *mut c_void).cast()),
+                p2u(&raw const tg),
                 1,
-                p2u((&raw mut ex).cast())
+                p2u(&raw mut ex)
             )?)
             .cast::<CteCopies>();
             if !ex {
@@ -569,11 +561,11 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 invoke::call!(
                     sift_agg_derive_of,
                     bool_ptr_ptr_bool_ptr_ptr,
-                    p2u((&raw const rs).cast()),
+                    p2u(&raw const rs),
                     p2u(a.p[2]),
                     u64::from(a.u[2] != 0),
                     p2u(a.p[1]),
-                    p2u((&raw mut rtype).cast())
+                    p2u(&raw mut rtype)
                 )? != 0
                     && (xs == 0
                         || un
@@ -585,12 +577,12 @@ pub fn cte_host(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     sift_agg_pgexpr_derive_of,
                     bool_ptr_ptr_u32_ptr_bool_ptr_ptr_ptr,
                     rt_p,
-                    p2u((&raw const rs).cast()),
+                    p2u(&raw const rs),
                     read::relopt_relid(rl),
                     p2u(a.p[2]),
                     u64::from(a.u[2] != 0),
                     p2u(a.p[1]),
-                    p2u((&raw mut rtype).cast()),
+                    p2u(&raw mut rtype),
                     p2u(pgx)
                 )? != 0
             };

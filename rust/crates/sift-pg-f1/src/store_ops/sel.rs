@@ -3,12 +3,14 @@
 use crate::common::host_out;
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
 use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
 
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
 
 use crate::abi::ws::{
     SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE,
@@ -130,13 +132,7 @@ pub unsafe fn sift_srcsel_init(a: *mut SiftSrcSelC, mcxt: *mut HostMemCtx, heapo
 /// `bits` must be valid for `(nrow + 63) / 64` `u64` words.
 pub unsafe fn sift_srcsel_rows_left(bits: *const u64, nrow: u32) -> bool {
     let nw = (nrow as usize).div_ceil(64);
-    for w in 0..nw {
-        // SAFETY: `w < nw` and `bits` holds at least `nw` words.
-        if unsafe { *bits.add(w) } != 0 {
-            return true;
-        }
-    }
-    false
+    unsafe { opt_slice(bits, nw) }.iter().any(|&word| word != 0)
 }
 
 unsafe fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
@@ -233,18 +229,18 @@ pub(crate) unsafe fn srcsel_live_impl(
     bits: *mut u64,
 ) -> Result<(), SiftError> {
     if a.compact {
-        let nw = (a.sel.count as usize).div_ceil(64);
-        // SAFETY: `bits` holds at least `nw` words.
-        unsafe { ptr::write_bytes(bits, 0, nw) };
-        for i in 0..(a.sel.count as usize) {
-            // SAFETY: `(i >> 6) < nw`.
-            unsafe { *bits.add(i >> 6) |= 1u64 << (i & 63) };
+        let count = a.sel.count as usize;
+        // SAFETY: the caller provides writable, possibly uninitialized selection words.
+        let words = unsafe { opt_slice_mut(bits.cast::<MaybeUninit<u64>>(), count.div_ceil(64)) };
+        words.fill(MaybeUninit::new(u64::MAX));
+        if let Some(last) = words.last_mut() {
+            last.write(u64::MAX >> (count.wrapping_neg() & 63));
         }
         return Ok(());
     }
     if !a.keep.is_null() {
         // SAFETY: `a.sel.bits` and `bits` hold `a.sel.nwords` words.
-        unsafe { ptr::copy_nonoverlapping(a.sel.bits, bits, a.sel.nwords as usize) };
+        unsafe { write_slice(bits, opt_slice(a.sel.bits, a.sel.nwords as usize)) };
         return Ok(());
     }
     let mut all = SiftColSelC {
@@ -258,7 +254,7 @@ pub(crate) unsafe fn srcsel_live_impl(
     // SAFETY: `cu`, `all` are valid.
     unsafe { sift_rs_col_point_narrow(cu, &mut all) }?;
     // SAFETY: `all.bits` and `bits` hold `all.nwords` words.
-    unsafe { ptr::copy_nonoverlapping(all.bits, bits, all.nwords as usize) };
+    unsafe { write_slice(bits, opt_slice(all.bits, all.nwords as usize)) };
     Ok(())
 }
 
@@ -438,24 +434,29 @@ pub(crate) unsafe fn srcsel_fill_impl(
     }
     match l.vtype {
         SCV_I32 => {
-            let dst = buf.data as *mut i32;
-            for i in 0..n {
-                // SAFETY: `v.i` and `dst` hold `n` entries.
-                unsafe { *dst.add(i) = *v.i.add(i) as i32 };
+            // SAFETY: the lane holds n values and the output has n writable slots.
+            let (dst, src) = unsafe {
+                (
+                    opt_slice_mut(buf.data.cast::<MaybeUninit<i32>>(), n),
+                    opt_slice(v.i, n),
+                )
+            };
+            for (slot, &value) in dst.iter_mut().zip(src) {
+                slot.write(value as i32);
             }
         }
         SCV_I64 => {
             // SAFETY: `v.i` and `buf.data` hold `n` `i64` entries.
-            unsafe { ptr::copy_nonoverlapping(v.i, buf.data as *mut i64, n) };
+            unsafe { write_slice(buf.data.cast(), opt_slice(v.i, n)) };
         }
         SCV_F64 => {
             // SAFETY: `v.f` and `buf.data` hold `n` `f64` entries.
-            unsafe { ptr::copy_nonoverlapping(v.f, buf.data as *mut f64, n) };
+            unsafe { write_slice(buf.data.cast(), opt_slice(v.f, n)) };
         }
         SCV_CODE => {
             // SAFETY: `v.codes`, `buf.data`, `v.dict`, and `dict` are valid.
             unsafe {
-                ptr::copy_nonoverlapping(v.codes, buf.data as *mut u32, n);
+                write_slice(buf.data.cast(), opt_slice(v.codes, n));
                 *dict = src_dict_from_col(&*v.dict);
             }
         }
@@ -475,14 +476,20 @@ pub(crate) unsafe fn srcsel_fill_impl(
     if !v.ovf.is_null() {
         let nw = col_nwords(n);
         // SAFETY: `v.ovf` and `buf.ovf` hold `nw` words.
-        unsafe { ptr::copy_nonoverlapping(v.ovf, buf.ovf, nw) };
+        unsafe { write_slice(buf.ovf, opt_slice(v.ovf, nw)) };
         vec.ovf = buf.ovf;
     }
     if !v.nulls.is_null() {
-        for i in 0..n {
-            // SAFETY: `v.nulls` has bitmap for `n` values and `buf.isnull` has `n` bytes.
-            unsafe {
-                *buf.isnull.add(i) = (((*v.nulls.add(i >> 6)) >> (i & 63)) & 1) as u8;
+        // SAFETY: the null bitmap covers n rows and the output holds n bytes.
+        let (words, flags) = unsafe {
+            (
+                opt_slice(v.nulls, n.div_ceil(64)),
+                opt_slice_mut(buf.isnull.cast::<MaybeUninit<u8>>(), n),
+            )
+        };
+        for (&word, chunk) in words.iter().zip(flags.chunks_mut(64)) {
+            for (bit, flag) in chunk.iter_mut().enumerate() {
+                flag.write(((word >> bit) & 1) as u8);
             }
         }
         vec.isnull = buf.isnull;
@@ -520,24 +527,24 @@ pub(crate) unsafe fn sift_rs_srcsel_ords(
     let alloc_n = count.max(1) + SIFT_COL_IDXPAD;
     // SAFETY: allocates in `CurrentMemoryContext` via `sift_host_alloc`.
     let ords =
-            // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { pg_alloc(ptr::null_mut(), alloc_n * size_of::<u32>(), 8, false)? } as *mut u32;
-    for i in 0..count {
-        // SAFETY: `rows` has `count` elements; when compact, `a_ref.idx` holds mapped ordinals.
-        unsafe {
-            let r = *rows.add(i);
-            *ords.add(i) = if a_ref.compact {
-                *a_ref.idx.add(r as usize)
-            } else {
-                r
-            };
-        }
+        unsafe { pg_alloc(ptr::null_mut(), alloc_n * size_of::<u32>(), 8, false)? }.cast::<u32>();
+    // SAFETY: rows covers count ordinals, and ords includes the trailing padding.
+    let (rows, slots) = unsafe {
+        (
+            opt_slice(rows, count),
+            opt_slice_mut(ords.cast::<MaybeUninit<u32>>(), count + SIFT_COL_IDXPAD),
+        )
+    };
+    let (values, pad) = slots.split_at_mut(count);
+    for (slot, &row) in values.iter_mut().zip(rows) {
+        slot.write(if a_ref.compact {
+            unsafe { *a_ref.idx.add(row as usize) }
+        } else {
+            row
+        });
     }
-    // SAFETY: zero-pads trailing `SIFT_COL_IDXPAD` slots.
-    unsafe {
-        ptr::write_bytes(ords.add(count), 0, SIFT_COL_IDXPAD);
-        *out = ords;
-    }
+    pad.fill(MaybeUninit::new(0));
+    unsafe { *out = ords };
     Ok(())
 }
 
@@ -586,7 +593,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
         })?;
         let nw = col_nwords(info.n as usize);
         // SAFETY: `v.ovf` and `buf.ovf` hold `nw` words.
-        unsafe { ptr::copy_nonoverlapping(v.ovf, buf.ovf, nw) };
+        unsafe { write_slice(buf.ovf, opt_slice(v.ovf, nw)) };
         vec.ovf = buf.ovf;
     } else if info.ovf {
         // SAFETY: invalidates plans via `SIFT_HOST_TRY`.

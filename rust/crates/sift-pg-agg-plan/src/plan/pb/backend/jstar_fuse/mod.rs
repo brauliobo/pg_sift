@@ -74,7 +74,7 @@ pub fn member_flags(
         sift_agg_unnest_path_members,
         ptr_ptr_ptr,
         p2u(c),
-        p2u(rs.cast())
+        p2u(rs)
     )?);
     let mut fl = ptr::null_mut();
     for i in 0..list_length(ms.cast()) as i64 {
@@ -104,9 +104,7 @@ pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, Sif
     if !ops.is_null() {
         let sfn = u2p(fd_get(ops, FD_SIFTSTOREOPS_SCHEMA));
         let mut sch = [0u64; 32];
-        if !sfn.is_null()
-            && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr().cast()))? != 0
-        {
+        if !sfn.is_null() && invoke::bool_u32_bool_ptr(sfn, rid, 1, p2u(sch.as_mut_ptr()))? != 0 {
             let [natts, opfs] = fd_batch(
                 sch.as_ptr().cast(),
                 [FD_SIFTSTORESCHEMA_NATTS, FD_SIFTSTORESCHEMA_ATT_OPFAMILY],

@@ -279,7 +279,7 @@ impl ValuesRows {
             p2u(a.relation),
             p2u(a.values),
             0,
-            p2u((&mut vl as *mut *mut c_void).cast())
+            p2u(&raw mut vl)
         )?;
         a.root = vl;
 
@@ -458,7 +458,7 @@ impl UnionBudget {
             sift_agg_union_buckets_rewrite,
             bool_ptr_ptr,
             p2u(a.query),
-            p2u((&raw mut ma).cast())
+            p2u(&raw mut ma)
         )?;
         a.count = i64::from(ma);
 
@@ -596,7 +596,7 @@ impl EndProof {
                     ow,
                     cte,
                     deps,
-                    p2u((&raw mut h).cast())
+                    p2u(&raw mut h)
                 )?;
             }
             fd_set(w, FD_CTEWALK_HOISTED, h as i64 as u64);

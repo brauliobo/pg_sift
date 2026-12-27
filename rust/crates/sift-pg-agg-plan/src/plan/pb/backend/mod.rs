@@ -32,10 +32,7 @@ pub fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
 
-#[inline]
-pub fn p2u(p: *const c_void) -> u64 {
-    p as usize as u64
-}
+pub use crate::pg::p2u;
 
 #[inline]
 pub fn pb_cb(idx: u32) -> *mut c_void {

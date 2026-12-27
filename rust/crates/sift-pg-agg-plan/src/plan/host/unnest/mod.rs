@@ -19,10 +19,7 @@ pub fn u2p(v: u64) -> *mut c_void {
     v as usize as *mut c_void
 }
 
-#[inline]
-pub fn p2u(p: *const c_void) -> u64 {
-    p as usize as u64
-}
+pub use crate::pg::p2u;
 
 fn inspect_plan_or_state(n: *const c_void, hint: u32, plan_tag: u8, out: &mut SiftUnPgNode) {
     let field_ptr = |id| u2p(fd_get(n, id));

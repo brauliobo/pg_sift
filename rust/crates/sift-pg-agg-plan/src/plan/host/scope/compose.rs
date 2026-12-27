@@ -386,7 +386,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             sift_api_check_desc,
             void_ptr_ptr_int_int,
             sd,
-            p2u(tys.as_ptr().cast()),
+            p2u(tys.as_ptr()),
             tys.len() as u64,
             tys.len() as u64
         )?;
@@ -399,17 +399,12 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
         let [ctes, names] = fd_batch(m, [FD_SCANMEMO_CTES, FD_SCANMEMO_NAMES]);
         if ctes != 0 {
             let mut sq = [0u64; 8];
-            invoke::call!(
-                hash_seq_init,
-                void_ptr_ptr,
-                p2u(sq.as_mut_ptr().cast()),
-                ctes
-            )?;
+            invoke::call!(hash_seq_init, void_ptr_ptr, p2u(sq.as_mut_ptr()), ctes)?;
             loop {
                 let rd = u2p(invoke::call!(
                     hash_seq_search,
                     ptr_ptr,
-                    p2u(sq.as_mut_ptr().cast())
+                    p2u(sq.as_mut_ptr())
                 )?);
                 if rd.is_null() {
                     break;

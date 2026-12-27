@@ -164,10 +164,10 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 getTypeInputInfo,
                 void_u32_ptr_ptr,
                 a.u64s[0],
-                p2u((&raw mut ti).cast()),
-                p2u(unsafe { vio.add(a.i32s[1] as usize) }.cast())
+                p2u(&raw mut ti),
+                p2u(unsafe { vio.add(a.i32s[1] as usize) })
             )?;
-            invoke::call!(fmgr_info, void_u32_ptr, u64::from(ti), p2u(vin.cast()))?;
+            invoke::call!(fmgr_info, void_u32_ptr, u64::from(ti), p2u(vin))?;
         }
         3 => {
             let desc = fd_get(f, FD_SIFTAGGRECFN_DESC);
@@ -239,7 +239,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                 p2u(doc),
                 u64::from(vsz),
                 p2u(a.arg1),
-                p2u(val.as_mut_ptr().cast())
+                p2u(val.as_mut_ptr())
             )?;
             *a = requests::RecordFunction::default();
             a.u32s[0] = ex as u32;

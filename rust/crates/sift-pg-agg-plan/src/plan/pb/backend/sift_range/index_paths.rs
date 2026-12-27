@@ -16,7 +16,7 @@ pub fn add_relation_paths(
         sift_agg_sip_rel_paths,
         void_ptr_ptr_u32_ptr,
         p2u(root),
-        p2u(rel.cast()),
+        p2u(rel),
         rti,
         p2u(rte)
     )?;
@@ -24,7 +24,7 @@ pub fn add_relation_paths(
         sift_agg_col_scan_rel_paths,
         void_ptr_ptr_u32_ptr,
         p2u(root),
-        p2u(rel.cast()),
+        p2u(rel),
         rti,
         p2u(rte)
     )?;
@@ -397,7 +397,7 @@ pub fn column_estimate(
         }
     } else if col > 0
         && (ix.is_null()
-            || invoke::call!(agg_index_col, int_ptr_i16, p2u(ix.cast()), col as u64)? as i64 >= 0)
+            || invoke::call!(agg_index_col, int_ptr_i16, p2u(ix), col as u64)? as i64 >= 0)
     {
         col
     } else {
@@ -509,7 +509,7 @@ pub fn granule_cells(
         sift_agg_preagg_granule_cells,
         f64_ptr_ptr_ptr_f64,
         p2u(view),
-        p2u(index.cast()),
+        p2u(index),
         p2u(spec),
         rows.to_bits()
     )?))
@@ -557,7 +557,7 @@ pub fn read_columns(
     let bq = u2p(invoke::call!(
         sift_agg_bq_pg_clauses,
         ptr_ptr_ptr,
-        p2u(index.cast()),
+        p2u(index),
         p2u(quals)
     )?);
     Ok(ReadColumnsResult {
@@ -587,7 +587,7 @@ pub fn base_clauses(
     Ok(u2p(invoke::call!(
         sift_agg_bq_pg_clauses,
         ptr_ptr_ptr,
-        p2u(index.cast()),
+        p2u(index),
         p2u(quals)
     )?))
 }

@@ -157,7 +157,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     p2u(cp),
                     tgt,
                     0,
-                    p2u((&raw mut gr).cast())
+                    p2u(&raw mut gr)
                 )?);
                 fd_set_batch(
                     g,
@@ -312,7 +312,7 @@ pub fn hyb_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     bool_ptr_u32_ptr,
                     a0,
                     a1,
-                    p2u((&raw mut im).cast())
+                    p2u(&raw mut im)
                 )?;
                 Ok(ok | (u64::from(im) << 1))
             }

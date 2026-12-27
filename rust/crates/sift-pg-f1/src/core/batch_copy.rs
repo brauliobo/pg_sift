@@ -394,12 +394,11 @@ fn copy_slot_inner(
 
 fn copy_str_rows(
     dst: &mut SiftColBatchC,
-    rref: *const SiftColRowRefC,
-    stride: usize,
-    n: u32,
+    rows: impl ExactSizeIterator<Item = SiftColRowRefC>,
     id: usize,
 ) -> Result<(), SiftError> {
     use std::collections::HashMap;
+    let n = rows.len() as u32;
     let mut maps: HashMap<usize, Vec<i64>> = HashMap::new();
     let mcxt = dst.mcxt;
     // SAFETY: `id < ncols`.
@@ -407,9 +406,7 @@ fn copy_str_rows(
     // SAFETY: `id < ncols`.
     let ddict = unsafe { *dst.dict.add(id) };
     let dict_bytes_lim = SIFT_COL_DICT_MAX_BYTES as u64;
-    for i in 0..(n as usize) {
-        // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.byte_add(i * stride)) };
+    for rr in rows {
         // SAFETY: `rr.b` is valid.
         let src = unsafe { &*rr.b };
         // SAFETY: `id < ncols`.
@@ -493,52 +490,48 @@ fn copy_str_rows(
 
 fn batch_copy_rows_inner(
     dst: &mut SiftColBatchC,
-    rref: *const SiftColRowRefC,
-    stride: usize,
-    n: u32,
+    rows: impl ExactSizeIterator<Item = SiftColRowRefC> + Clone,
     scope_leaf: c_int,
     scope_key: i64,
-    kept: *const bool,
+    kept: Option<&[bool]>,
 ) -> Result<(), SiftError> {
     // SAFETY: `dst.schema` is valid.
     let sr = unsafe { &*dst.schema };
     let ncols = sr.ncols.max(0) as usize;
     // SAFETY: `sr.cols` has `ncols` entries.
     let cols = unsafe { slice::from_raw_parts(sr.cols, ncols) };
+    let n = rows.len() as u32;
     let base = dst.nrows;
     let mcxt = dst.mcxt;
 
     batch_reserve_rows_inner(dst, n);
-    for i in 0..(n as usize) {
-        // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.byte_add(i * stride)) };
+    for (i, rr) in rows.clone().enumerate() {
         // SAFETY: `rr.b` and `rr.row` are valid; `base + i < dst.rowcap`.
         unsafe { *dst.keys.add((base as usize) + i) = *(*rr.b).keys.add(rr.row as usize) };
     }
     batch_check_keys_inner(dst, n, dst.keyed)?;
 
+    let mut keep = kept.unwrap_or_default().iter();
     for (id, cdef) in cols.iter().enumerate() {
+        let is_kept = keep.next().copied().unwrap_or(true);
         if cdef.parent >= 0 {
             continue;
         }
-        // SAFETY: `kept` has `ncols` entries when non-null.
-        let is_kept = kept.is_null() || unsafe { *kept.add(id) };
-        if (id as c_int) == scope_leaf {
-            // SAFETY: `id < ncols`.
+        let scoped = id as c_int == scope_leaf;
+        if scoped || (!is_kept && cdef.kind != SIFT_COLK_GROUP && cdef.store != SIFT_COLS_VAR) {
             let dv = unsafe { &mut *dst.col.add(id) };
             vals_reserve_inner(mcxt, dv, n);
-            for i in 0..(n as usize) {
-                // SAFETY: `dv.n + i < dv.cap`.
-                unsafe { *dv.key.add((dv.n as usize) + i) = scope_key };
+            // SAFETY: the reserved tail is writable and may be uninitialized.
+            let keys = unsafe {
+                opt_slice_mut(
+                    dv.key.add(dv.n as usize).cast::<MaybeUninit<i64>>(),
+                    rows.len(),
+                )
+            };
+            keys.fill(MaybeUninit::new(if scoped { scope_key } else { 0 }));
+            if !scoped {
+                bitmap_set_range(mcxt, &mut dv.nulls, dv.cap, dv.n, n);
             }
-            dv.n += n;
-        } else if !is_kept && cdef.kind != SIFT_COLK_GROUP && cdef.store != SIFT_COLS_VAR {
-            // SAFETY: `id < ncols`.
-            let dv = unsafe { &mut *dst.col.add(id) };
-            vals_reserve_inner(mcxt, dv, n);
-            // SAFETY: `dv.n + n <= dv.cap`.
-            unsafe { ptr::write_bytes(dv.key.add(dv.n as usize), 0, n as usize) };
-            bitmap_set_range(mcxt, &mut dv.nulls, dv.cap, dv.n, n);
             dv.n += n;
         } else if is_kept
             && cdef.kind != SIFT_COLK_GROUP
@@ -547,9 +540,7 @@ fn batch_copy_rows_inner(
             // SAFETY: `id < ncols`.
             let dv = unsafe { &mut *dst.col.add(id) };
             vals_reserve_inner(mcxt, dv, n);
-            for i in 0..(n as usize) {
-                // SAFETY: `rref + i * stride` is valid.
-                let rr = unsafe { &*(rref.byte_add(i * stride)) };
+            for (i, rr) in rows.clone().enumerate() {
                 // SAFETY: `rr.b` is valid and `id < ncols`.
                 let sv = unsafe { &*(*rr.b).col.add(id) };
                 let r = rr.row;
@@ -584,7 +575,7 @@ fn batch_copy_rows_inner(
             }
             dv.n += n;
         } else if n > 1 && is_kept && cdef.store == SIFT_COLS_STR && cdef.kind != SIFT_COLK_GROUP {
-            copy_str_rows(dst, rref, stride, n, id)?;
+            copy_str_rows(dst, rows.clone(), id)?;
         } else {
             let null_val = SiftColValueC {
                 v: 0,
@@ -596,9 +587,7 @@ fn batch_copy_rows_inner(
                 xplen: 0,
                 tag: 0,
             };
-            for i in 0..(n as usize) {
-                // SAFETY: `rref + i * stride` is valid.
-                let rr = unsafe { &*(rref.byte_add(i * stride)) };
+            for (i, rr) in rows.clone().enumerate() {
                 // SAFETY: `rr.b` is valid.
                 let src = unsafe { &*rr.b };
                 let r = rr.row;
@@ -633,9 +622,7 @@ fn batch_copy_rows_inner(
             }
         }
     }
-    for i in 0..(n as usize) {
-        // SAFETY: `rref + i * stride` is valid.
-        let rr = unsafe { &*(rref.byte_add(i * stride)) };
+    for (i, rr) in rows.clone().enumerate() {
         // SAFETY: `rr.b` is valid.
         let src = unsafe { &*rr.b };
         let xmin = if src.hasver {
@@ -678,16 +665,12 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_scoped_rows(
         if dst.is_null() || rref.is_null() || n == 0 {
             return Ok(());
         }
-        // SAFETY: caller guarantees valid `dst` and `rref`.
-        batch_copy_rows_inner(
-            unsafe { &mut *dst },
-            rref,
-            stride,
-            n,
-            scope_leaf,
-            scope_key,
-            kept,
-        )
+        // SAFETY: each strided address points at a row reference, with arbitrary padding between rows.
+        let rows = (0..n as usize).map(|i| unsafe { *rref.byte_add(i * stride) });
+        let dst = unsafe { &mut *dst };
+        let kept = (!kept.is_null())
+            .then(|| unsafe { opt_slice(kept, (*dst.schema).ncols.max(0) as usize) });
+        batch_copy_rows_inner(dst, rows, scope_leaf, scope_key, kept)
     })
 }
 
@@ -844,15 +827,7 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
                 b: srcs[fi],
                 row: pos[fi],
             };
-            batch_copy_rows_inner(
-                dr,
-                &rref,
-                size_of::<SiftColRowRefC>(),
-                1,
-                -1,
-                0,
-                ptr::null(),
-            )?;
+            batch_copy_rows_inner(dr, core::iter::once(rref), -1, 0, None)?;
             for i in 0..ns {
                 // SAFETY: `srcs[i]` is valid.
                 let sb = unsafe { &*srcs[i] };

@@ -6,6 +6,18 @@ use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
 
+fn refuse_single(message: &str) -> Result<(), SiftError> {
+    let reason = crate::plan::pb::pg_pstrdup(message)?;
+    invoke::call!(
+        sift_agg_arm_refused_by,
+        void_ptr_u32_ptr,
+        p2u(c"single".as_ptr()),
+        12,
+        p2u(reason)
+    )?;
+    Ok(())
+}
+
 pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
     let sub = io.i[0];
     let [a0, a1, a2, a3, a4, a5] = io.a;
@@ -102,8 +114,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                     a3,
                     a4,
                     a4,
-                    p2u((&raw mut gd).cast()),
-                    p2u((&raw mut ga).cast())
+                    p2u(&raw mut gd),
+                    p2u(&raw mut ga)
                 )?;
                 if ok != 0 {
                     io.out[1..3].copy_from_slice(&[u64::from(gd), u64::from(ga)]);
@@ -125,8 +137,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 a2,
                 dt,
                 a4,
-                p2u((&raw mut r_out).cast()),
-                p2u((&raw mut ok_out).cast())
+                p2u(&raw mut r_out),
+                p2u(&raw mut ok_out)
             )?;
             io.out[1..3].copy_from_slice(&[r_out.to_bits(), u64::from(ok_out)]);
             Ok(b)
@@ -134,15 +146,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
         37 => {
             let rows = f64::from_bits(read::relopt_rows(a0));
             let msg =
-                format!("a limited lookup table ({rows:.0} rows) passes its share of work_mem\0");
-            let p = copy_string(msg.as_ptr().cast_mut().cast())?;
-            invoke::call!(
-                sift_agg_arm_refused_by,
-                void_ptr_u32_ptr,
-                p2u(c"single".as_ptr().cast()),
-                12,
-                p2u(p)
-            )?;
+                format!("a limited lookup table ({rows:.0} rows) passes its share of work_mem");
+            refuse_single(&msg)?;
             Ok(0)
         }
         38 => invoke::call!(
@@ -218,15 +223,8 @@ pub fn star_plan_leaf_part(io: &mut S1Io) -> Result<u64, SiftError> {
                 return Ok(0);
             }
             if i1 > 0 {
-                let msg = format!("{i1} tables, the fact table and up to 8 it looks up\0");
-                let p = copy_string(msg.as_ptr().cast_mut().cast())?;
-                invoke::call!(
-                    sift_agg_arm_refused_by,
-                    void_ptr_u32_ptr,
-                    p2u(c"single".as_ptr().cast()),
-                    12,
-                    p2u(p)
-                )?;
+                let msg = format!("{i1} tables, the fact table and up to 8 it looks up");
+                refuse_single(&msg)?;
             }
             Ok(1)
         }

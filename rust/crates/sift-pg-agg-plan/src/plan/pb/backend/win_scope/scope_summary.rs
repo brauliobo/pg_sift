@@ -144,7 +144,7 @@ impl MarkerKeys {
                 fd_set(
                     mk,
                     FD_SIFTAGGMARKER_LEFT,
-                    p2u(c"second scope qual: a scan reads one scope".as_ptr().cast()),
+                    p2u(c"second scope qual: a scan reads one scope".as_ptr()),
                 );
             }
             *a = Default::default();

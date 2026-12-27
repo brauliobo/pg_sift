@@ -140,7 +140,7 @@ pub fn schema_col(sp: u64, v1: u64, idx: i64) -> Result<[u64; 4], SiftError> {
             u2p(fd_get(u2p(ops), FD_SIFTSTOREOPS_SCHEMA)),
             relid,
             1,
-            p2u(sch.as_mut_ptr().cast()),
+            p2u(sch.as_mut_ptr()),
         )? != 0
     {
         u2p(fd_get(sch.as_ptr().cast(), FD_SIFTSTORESCHEMA_LEAVES))
@@ -232,7 +232,7 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                     g(2),
                     g(3),
                     g(4),
-                    p2u((&mut kept as *mut *mut c_void).cast())
+                    p2u(&raw mut kept)
                 )?;
                 Ok([ok, if ok != 0 { p2u(kept) } else { 0 }, 0, 0])
             }
@@ -263,8 +263,8 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                 ix,
                 0,
                 vq,
-                p2u((&raw mut bo).cast()),
-                p2u((&raw mut bs).cast())
+                p2u(&raw mut bo),
+                p2u(&raw mut bs)
             )?;
         } else {
             invoke::call!(
@@ -275,8 +275,8 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                 relid,
                 p2u(ss),
                 g(0),
-                p2u((&raw mut bo).cast()),
-                p2u((&raw mut bs).cast())
+                p2u(&raw mut bo),
+                p2u(&raw mut bs)
             )?;
         }
         let mut nd = 0.0f64;
@@ -293,7 +293,7 @@ pub fn plan_cost_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                     p2u(ss),
                     g(0),
                     g(1),
-                    p2u((&raw mut nd).cast())
+                    p2u(&raw mut nd)
                 )?)
         } else {
             0.0
@@ -362,7 +362,7 @@ pub fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
                     a,
                     g(0),
                     g(1),
-                    p2u((&raw mut ex).cast())
+                    p2u(&raw mut ex)
                 )?,
                 0,
                 0,
@@ -371,9 +371,9 @@ pub fn card_view_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftE
         }
         3 => {
             let (mut pl, mut ep) = (0u64, 0u64);
-            let ok = invoke::call!(sift_col_plan_memo, ptr_ptr, p2u((&raw mut pl).cast()))? != 0;
+            let ok = invoke::call!(sift_col_plan_memo, ptr_ptr, p2u(&raw mut pl))? != 0;
             if ok {
-                invoke::call!(sift_col_plan_cache_memo, ptr_ptr, p2u((&raw mut ep).cast()))?;
+                invoke::call!(sift_col_plan_cache_memo, ptr_ptr, p2u(&raw mut ep))?;
             }
             Ok([
                 u64::from(ok),

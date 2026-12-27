@@ -267,7 +267,7 @@ pub fn cat_ap_part(
                 pg_leaf::free(arr)?;
             }
             out[0] = n as u64;
-            out[1] = p2u(ks.cast());
+            out[1] = p2u(ks);
         }
         35 => match b {
             0 => {

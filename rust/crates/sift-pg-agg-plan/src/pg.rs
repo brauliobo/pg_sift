@@ -13,3 +13,8 @@ pub fn pg_special_vars() -> (u32, u32, u32) {
         (-3i32) as u32,
     ))
 }
+
+#[inline]
+pub fn p2u<T>(p: *const T) -> u64 {
+    p.expose_provenance() as u64
+}

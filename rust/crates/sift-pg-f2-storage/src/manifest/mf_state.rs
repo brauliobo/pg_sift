@@ -383,7 +383,7 @@ pub fn read_image_inner(
     unsafe { sift_mf_pg_phase_visit(1) };
     {
         let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
-        unsafe { ptr::copy_nonoverlapping(buf.page, copy.as_mut_ptr(), BLCKSZ) };
+        copy.copy_from_slice(unsafe { buf.bytes() });
     }
     unsafe { sift_f2_pg_page_expect_try(rel, copy.as_ptr(), blk, ptype, generation, part_id) }?;
     let got_magic = u32::from_ne_bytes([

@@ -70,7 +70,7 @@ impl RangeClause {
             p2u(rta),
             rn_att,
             0,
-            p2u((&mut rgs as *mut *mut c_void).cast())
+            p2u(&raw mut rgs)
         )? == 0
             || rgs.is_null()
         {

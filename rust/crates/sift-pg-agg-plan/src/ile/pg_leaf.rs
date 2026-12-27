@@ -30,10 +30,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 
-#[inline]
-pub fn ptr_u64<T>(p: *const T) -> u64 {
-    p as usize as u64
-}
+pub use crate::pg::p2u as ptr_u64;
 
 #[inline]
 pub fn u64_ptr<T>(v: u64) -> *mut T {
