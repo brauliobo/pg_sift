@@ -107,8 +107,6 @@ extern PlannedStmt *sift_agg_try_adaptive_key_plan(SIFT_PLANNER_PARAMS,
 												   const PlannedStmt *rewritten,
 												   bool (*runs_agg) (const PlannedStmt *));
 
-#define SIFT_U64(x) ((uint64) (uintptr_t) (x))
-
 typedef struct SiftFilterReg SiftFilterReg;
 
 extern SiftFilterReg *sift_freg_create(MemoryContext cx);

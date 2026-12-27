@@ -4,7 +4,6 @@
  */
 /* check-memory: allow-allocs leaf allocations follow PG query/DDL/cache context lifetime */
 #include "postgres.h"
-#include "parser/parser.h"
 #include "core/bounds.h"
 
 #include <ctype.h>
@@ -57,6 +56,7 @@
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
+#include "utils/guc.h"
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -135,6 +135,12 @@ static List *pdl_raw_parse(const char *sql) {
 	static PdlRawParse cache[8];
 	static unsigned next;
 	int encoding = pg_get_client_encoding();
+#if PG_VERSION_NUM < 190000
+	bool standard_strings = standard_conforming_strings;
+#else
+	const char *scs = GetConfigOption("standard_conforming_strings", true, false);
+	bool standard_strings = !scs || strcmp(scs, "on") == 0;
+#endif
 	PdlRawParse *entry;
 	MemoryContext old;
 	List *raw;
@@ -143,7 +149,7 @@ static List *pdl_raw_parse(const char *sql) {
 		entry = &cache[i];
 		if (entry->sql && entry->generation == SharedInvalidMessageCounter &&
 			entry->encoding == encoding && entry->quote == backslash_quote &&
-			entry->standard_strings == standard_conforming_strings &&
+			entry->standard_strings == standard_strings &&
 			entry->warn_escape == escape_string_warning && strcmp(entry->sql, sql) == 0)
 			return copyObject(entry->tree);
 	}
@@ -159,7 +165,7 @@ static List *pdl_raw_parse(const char *sql) {
 	entry->generation = SharedInvalidMessageCounter;
 	entry->encoding = encoding;
 	entry->quote = backslash_quote;
-	entry->standard_strings = standard_conforming_strings;
+	entry->standard_strings = standard_strings;
 	entry->warn_escape = escape_string_warning;
 	entry->sql = pstrdup(sql);
 	MemoryContextSwitchTo(old);
