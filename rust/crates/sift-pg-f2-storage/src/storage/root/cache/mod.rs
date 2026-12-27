@@ -29,8 +29,9 @@ use crate::f2::storage::meta::plan_cache::{
     sift_rs_plan_cache_unlink_for_refresh, sift_rs_plan_cache_unpin,
 };
 use crate::f2::storage::root::tail::prims::{
-    SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_tail_mcxt_alloc_in_try,
-    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
+    SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try,
+    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_alloc_in_try, sift_f2s3_tail_mcxt_bytes,
+    sift_f2s3_tail_mcxt_current,
 };
 use crate::f2::storage::source_root::{
     F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC,
@@ -102,6 +103,8 @@ pub(crate) struct PlanMetaEntry {
 
 pub(crate) struct RootCacheState {
     pub(crate) cache_cx: *mut sift_abi::HostMemCtx,
+    /// Level-4 container context under `cache_cx`, torn down when `by_loc` empties on `DISCARD ALL`.
+    pub(crate) dir_cx: *mut sift_abi::HostMemCtx,
     pub(crate) by_loc: HashMap<LocKey, *mut CSiftPlanSnapshot>,
     /// Live snapshots in LRU order (oldest first).
     pub(crate) lru: Vec<*mut CSiftPlanSnapshot>,
@@ -113,6 +116,7 @@ impl RootCacheState {
     fn new() -> Self {
         Self {
             cache_cx: ptr::null_mut(),
+            dir_cx: ptr::null_mut(),
             by_loc: HashMap::new(),
             lru: Vec::new(),
             meta_plan_id: 0,
@@ -349,17 +353,31 @@ pub unsafe extern "C" fn sift_f2s3_cache_bytes_rs(_ctx: *mut c_void) -> usize {
 }
 
 pub(crate) unsafe fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    let existing = CACHE.with(|c| c.borrow().cache_cx);
-    if !existing.is_null() {
-        return Ok(existing);
+    let (mut cx, dir_cx) = CACHE.with(|c| {
+        let st = c.borrow();
+        (st.cache_cx, st.dir_cx)
+    });
+    if cx.is_null() {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = unsafe { sift_f2s3_cache_init_cx_try(&mut cx, &mut eb) };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        CACHE.with(|c| c.borrow_mut().cache_cx = cx);
     }
-    let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { sift_f2s3_cache_init_cx_try(&mut cx, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
+    if dir_cx.is_null() {
+        let old = unsafe { sift_f2s3_chk_mcxt_switch(cx) };
+        let mut dcx = ptr::null_mut();
+        let mut eb = SiftErrBuf::zeroed();
+        let st = unsafe {
+            sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshots".as_ptr(), &mut dcx, &mut eb)
+        };
+        unsafe { sift_f2s3_chk_mcxt_switch(old) };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
+        }
+        CACHE.with(|c| c.borrow_mut().dir_cx = dcx);
     }
-    CACHE.with(|c| c.borrow_mut().cache_cx = cx);
     Ok(cx)
 }
 
@@ -426,6 +444,21 @@ pub unsafe extern "C" fn sift_plan_cache_evict_all() {
             break;
         }
         unsafe { retire_snap(s) };
+    }
+    let drop_dir = CACHE.with(|c| {
+        let mut st = c.borrow_mut();
+        if st.by_loc.is_empty() && !st.dir_cx.is_null() {
+            st.by_loc.shrink_to_fit();
+            st.lru.shrink_to_fit();
+            let cx = st.dir_cx;
+            st.dir_cx = ptr::null_mut();
+            Some(cx)
+        } else {
+            None
+        }
+    });
+    if let Some(cx) = drop_dir {
+        unsafe { leaf::f2r_cache_delete_context(cx.cast()) };
     }
 }
 
