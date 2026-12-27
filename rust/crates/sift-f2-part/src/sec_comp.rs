@@ -538,7 +538,7 @@ pub(crate) fn prepare_sections<H: PartHost>(
             s.tag = SiftSectionTag::SecCompactSourceGens as u16;
         }
     }
-    secs.sort_by_key(|s| s.tag);
+    sift_host::sort::sort_by_key(&mut secs[..], |s| s.tag);
     let mut req_compat = 0u64;
     for i in 0..secs.len() {
         let s = &secs[i];

@@ -257,7 +257,7 @@ impl RdepBuilder {
         if self.overflow || self.recs.is_empty() {
             return Ok(None);
         }
-        self.recs.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut self.recs[..], &mut |a, b| {
             a.domain
                 .cmp(&b.domain)
                 .then_with(|| a.binding_id.cmp(&b.binding_id))

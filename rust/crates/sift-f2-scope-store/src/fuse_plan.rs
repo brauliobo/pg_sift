@@ -126,7 +126,7 @@ pub const fn fuse_builder_budget(
 /// Orders scope indices `0..nkeys.len()` by ascending `nkeys` (`flush_order_cmp`).
 pub fn compute_flush_order(nkeys: &[u32]) -> Vec<i32> {
     let mut order: Vec<i32> = (0..nkeys.len() as i32).collect();
-    order.sort_by(|&a, &b| {
+    sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
         nkeys[a as usize]
             .cmp(&nkeys[b as usize])
             .then_with(|| a.cmp(&b))

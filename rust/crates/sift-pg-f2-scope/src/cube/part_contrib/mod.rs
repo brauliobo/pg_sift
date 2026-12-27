@@ -122,7 +122,9 @@ pub unsafe fn sift_scope_parts_base_order(
                 *slot = i as u32;
             }
             let ps = core::slice::from_raw_parts(parts, n);
-            s.sort_unstable_by_key(|&idx| ps[idx as usize].base_granule_idx);
+            sift_host::sort::sort_unstable_by_key(&mut s[..], |&idx| {
+                ps[idx as usize].base_granule_idx
+            });
         }
         order
     }

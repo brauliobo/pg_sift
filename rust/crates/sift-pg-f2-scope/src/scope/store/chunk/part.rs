@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
                 });
             }
         }
-        sp.sort_by_key(|p| p.sec.off);
+        sift_host::sort::sort_by_key(&mut sp[..], |p| p.sec.off);
         if sp.is_empty() {
             let n = emit_byte_split(
                 segs,

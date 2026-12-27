@@ -286,7 +286,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         } else {
             0
         };
-        at.sort_by(|&a, &b| (*a).key_lo.cmp(&(*b).key_lo));
+        sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| (*a).key_lo.cmp(&(*b).key_lo));
         let mut src: Vec<*mut c_void> = Vec::with_capacity(n_us);
         let mut sorted: Vec<CSiftPartDesc> = Vec::with_capacity(n_us);
         let mut nrows: Vec<u64> = Vec::with_capacity(n_us);

@@ -20,7 +20,7 @@ pub unsafe fn sift_rs_cdfo_sort_density(rank: *mut CFoldDensity, n: c_int) {
         return;
     }
     let slice = unsafe { core::slice::from_raw_parts_mut(rank, n as usize) };
-    slice.sort_unstable_by(|x, y| {
+    sift_host::sort::sort_unstable_by(&mut slice[..], &mut |x, y| {
         let left = (x.patches as f64) * (y.bytes as f64);
         let right = (y.patches as f64) * (x.bytes as f64);
         if left != right {

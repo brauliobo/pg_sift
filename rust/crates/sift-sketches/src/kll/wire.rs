@@ -63,7 +63,7 @@ impl Kll {
             let sorted_l0;
             let slice: &[f64] = if h == 0 && !self.l0_sorted {
                 let mut tmp = lvl.clone();
-                tmp.sort_unstable_by(f64::total_cmp);
+                sift_host::sort::sort_unstable_by(&mut tmp[..], &mut |a, b| f64::total_cmp(a, b));
                 sorted_l0 = tmp;
                 &sorted_l0
             } else {

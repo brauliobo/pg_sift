@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         if wal_pct > 0.0 {
             limit = limit.min(((wal_bytes as f64) * wal_pct / 100.0) as u64);
         }
-        idx.sort_by_key(|&i| (*vr.imm.add(i)).bytes);
+        sift_host::sort::sort_by_key(&mut idx[..], |&i| (*vr.imm.add(i)).bytes);
         let (mut bytes, mut ntake) = (0u64, 0usize);
         for &i in &idx {
             let b = (*vr.imm.add(i)).bytes;
@@ -599,7 +599,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 let mut ord: Vec<usize> = (0..n)
                     .filter(|&i| sift_rs_maint_key_meets(v, i as c_int))
                     .collect();
-                ord.sort_by(|&a, &b| {
+                sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| {
                     let (ka, kb) = (*vr.klo.add(a), *vr.klo.add(b));
                     ka.cmp(&kb).then_with(|| a.cmp(&b))
                 });

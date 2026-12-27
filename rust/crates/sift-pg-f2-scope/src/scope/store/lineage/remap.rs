@@ -245,8 +245,12 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         }
         if by_old.len() > 1 {
             let mut by_new = by_old.clone();
-            by_old.sort_unstable_by_key(|x| (x.ev_idx, x.gm.old_gen, x.gm.old_granule));
-            by_new.sort_unstable_by_key(|x| (x.ev_idx, x.gm.new_gen, x.gm.new_granule));
+            sift_host::sort::sort_unstable_by_key(&mut by_old[..], |x| {
+                (x.ev_idx, x.gm.old_gen, x.gm.old_granule)
+            });
+            sift_host::sort::sort_unstable_by_key(&mut by_new[..], |x| {
+                (x.ev_idx, x.gm.new_gen, x.gm.new_granule)
+            });
             for i in 1..by_old.len() {
                 if by_old[i].ev_idx == by_old[i - 1].ev_idx
                     && by_old[i].gm.old_gen == by_old[i - 1].gm.old_gen
@@ -364,7 +368,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         }
         let d = &*diff;
         let want_bytes = !d.added_bytes.is_null();
-        cov.sort_unstable_by_key(|&(pg, pf, _)| (pg, pf));
+        sift_host::sort::sort_unstable_by_key(&mut cov[..], |&(pg, pf, _)| (pg, pf));
         let mut mand_parts: Vec<CSiftScopeNewPart> = Vec::new();
         let mut mand_bytes: Vec<u64> = Vec::new();
         let mut opt_parts: Vec<CSiftScopeNewPart> = Vec::new();

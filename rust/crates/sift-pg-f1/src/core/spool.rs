@@ -105,7 +105,9 @@ pub struct SiftEntSrcC {
     pub innulls: bool,
 }
 fn ent_sort(a: &mut [SiftEntC]) {
-    a.sort_unstable_by(|x, y| x.key.cmp(&y.key).then_with(|| x.code.cmp(&y.code)));
+    sift_host::sort::sort_unstable_by(&mut a[..], &mut |x, y| {
+        x.key.cmp(&y.key).then_with(|| x.code.cmp(&y.code))
+    });
 }
 fn bf_create() -> *mut HostBufFile {
     let mut f = ptr::null_mut();

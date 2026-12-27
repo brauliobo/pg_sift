@@ -217,7 +217,9 @@ impl TDigest {
             self.total_weight = 0.0;
             return;
         }
-        work.sort_by(|a, b| a.mean.partial_cmp(&b.mean).unwrap_or(Ordering::Equal));
+        sift_host::sort::sort_by(&mut work[..], &mut |a, b| {
+            a.mean.partial_cmp(&b.mean).unwrap_or(Ordering::Equal)
+        });
         let mut total = 0.0;
         for c in &work {
             total += c.weight;

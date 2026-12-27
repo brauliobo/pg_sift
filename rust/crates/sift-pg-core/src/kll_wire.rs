@@ -75,7 +75,7 @@ fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
         let lvl_slice = unsafe { slice::from_raw_parts(s.items.add(lo), c) };
         if h == 0 && !s.l0_sorted && c > 1 {
             let mut sorted = lvl_slice.to_vec();
-            sorted.sort_unstable_by(f64::total_cmp);
+            sift_host::sort::sort_unstable_by(&mut sorted[..], &mut |a, b| f64::total_cmp(a, b));
             for &v in &sorted {
                 buf[item_off..item_off + 8].copy_from_slice(&v.to_bits().to_le_bytes());
                 item_off += 8;

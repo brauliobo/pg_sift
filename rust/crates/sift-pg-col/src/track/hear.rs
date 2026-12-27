@@ -212,7 +212,7 @@ fn compute_witness(trigs: &[*mut CHearTrig], event: c_int) -> u32 {
             ((t.events & mask) != 0).then_some((t.relid, t.oid, t.witness))
         })
         .collect();
-    entries.sort_by_key(|&(relid, oid, _)| (relid, oid));
+    sift_host::sort::sort_by_key(&mut entries[..], |&(relid, oid, _)| (relid, oid));
     let (mut w, mut first) = (0u32, true);
     for (_, _, witness) in entries {
         w = if first {

@@ -291,7 +291,7 @@ unsafe fn ring_granules(
             }
             g.push(RingGran { zmax, gr });
         }
-        g.sort_unstable_by(|a, b| {
+        sift_host::sort::sort_unstable_by(&mut g[..], &mut |a, b| {
             b.zmax
                 .cmp(&a.zmax)
                 .then_with(|| a.gr.global_granule_idx.cmp(&b.gr.global_granule_idx))
@@ -621,7 +621,7 @@ pub(crate) unsafe fn sift_scope_rings_pick(
                 ok.push(c);
             }
         }
-        ok.sort_unstable_by(|x, y| {
+        sift_host::sort::sort_unstable_by(&mut ok[..], &mut |x, y| {
             let xs = u128::from(x.nrows - x.nnull) * u128::from(y.nrows);
             let ys = u128::from(y.nrows - y.nnull) * u128::from(x.nrows);
             x.kind

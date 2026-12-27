@@ -153,7 +153,7 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             )));
         }
 
-        all.sort_by_key(|e| e.start.as_u32());
+        sift_host::sort::sort_by_key(&mut all[..], |e| e.start.as_u32());
         for i in 0..all.len() {
             let end = u64::from(all[i].start.as_u32()) + u64::from(all[i].nblocks);
             if end > u64::from(meta.high_water)

@@ -146,7 +146,9 @@ pub fn star_coalesce_ranges(ranges: &mut [(i64, i64)], max_ranges: usize) -> usi
         let gap = (ranges[i + 1].0 as u64).wrapping_sub(ranges[i].1 as u64);
         gaps.push((gap, i));
     }
-    gaps.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    sift_host::sort::sort_unstable_by(&mut gaps[..], &mut |a, b| {
+        b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+    });
     let mut keep = vec![false; ngaps];
     for &(_, idx) in gaps.iter().take(max_ranges - 1) {
         keep[idx] = true;

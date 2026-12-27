@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_derived_order_ledger(ledger: *mut SiftDerivedLedger) {
         let l = &mut *ledger;
         let records = opt_slice_mut(l.records, l.n.max(0) as usize);
         let mode = l.header.link_mode;
-        records.sort_unstable_by(|a, b| {
+        sift_host::sort::sort_unstable_by(&mut records[..], &mut |a, b| {
             compare_ledger_records(
                 mode,
                 a.link.src_gen,

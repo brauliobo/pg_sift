@@ -293,7 +293,7 @@ pub unsafe fn sift_cgord_text_order(d: *const SiftCDictC, collid: u32) -> *mut u
             let sp = sift_cdict_str(d, code, &mut slen);
             ents.push((sp, slen, code));
         }
-        ents.sort_unstable_by(|&(pa, la, _), &(pb, lb, _)| {
+        sift_host::sort::sort_unstable_by(&mut ents[..], &mut |&(pa, la, _), &(pb, lb, _)| {
             let c = sift_cgord_str_order(pa, la, pb, lb, collid);
             c.cmp(&0)
         });

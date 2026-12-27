@@ -114,7 +114,7 @@ fn prepare_pred_vals<'a>(
         if p.is_hash {
             dst.sort_unstable();
         } else {
-            dst.sort_unstable_by_key(|&x| x as i64);
+            sift_host::sort::sort_unstable_by_key(&mut dst[..], |&x| x as i64);
         }
         let mut w = 1usize;
         for r in 1..n {
@@ -130,7 +130,7 @@ fn prepare_pred_vals<'a>(
     if p.is_hash {
         v.sort_unstable();
     } else {
-        v.sort_unstable_by_key(|&x| x as i64);
+        sift_host::sort::sort_unstable_by_key(&mut v[..], |&x| x as i64);
     }
     v.dedup();
     PredVals::Owned(v)

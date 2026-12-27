@@ -285,7 +285,7 @@ pub unsafe fn sift_rs_compact_read_inputs(
                 let pg = (*parts_p.add(i)).part_gen;
                 by_gen.push((pg, i));
             }
-            by_gen.sort_unstable_by_key(|&(g, _)| g);
+            sift_host::sort::sort_unstable_by_key(&mut by_gen[..], |&(g, _)| g);
         }
         for i in 0..ng {
             let dst = ins.add(i * COMPACT_IN_SIZE);

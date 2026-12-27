@@ -132,7 +132,7 @@ pub unsafe fn sift_sdim_sort(s: *const SiftScopeShapeC, d: *mut SiftScopeDimC) {
         let gs = rec_size(sr, nk);
         if ng > 1 {
             let mut order: Vec<usize> = (0..ng).collect();
-            order.sort_unstable_by(|&a, &b| {
+            sift_host::sort::sort_unstable_by(&mut order[..], &mut |&a, &b| {
                 let (ra, rb) = (dr.groups.add(a * gs), dr.groups.add(b * gs));
                 record_key(ra, nk).cmp(record_key(rb, nk))
             });

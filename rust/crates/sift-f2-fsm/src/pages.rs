@@ -603,7 +603,7 @@ impl FsmListPage {
         } else {
             entries.extend_from_slice(&ext[..take]);
             if take > 1 {
-                entries.sort_by_key(|b| std::cmp::Reverse(b.start));
+                sift_host::sort::sort_by_key(&mut entries[..], |b| std::cmp::Reverse(b.start));
             }
         }
         let mut list_page = Self {

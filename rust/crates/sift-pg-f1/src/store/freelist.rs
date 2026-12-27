@@ -389,7 +389,7 @@ pub(crate) fn prepare_free_rs(
         let (mut hwm, mut fl_head) = (0u32, 0u32);
         sift_f1c_meta_hwm_head(metabuf, &mut hwm, &mut fl_head);
         let mut rel = release.to_vec();
-        rel.sort_unstable_by_key(|e| e.start);
+        sift_host::sort::sort_unstable_by_key(&mut rel[..], |e| e.start);
         let mut coalesced: Vec<CSiftFreeExtent> = Vec::with_capacity(rel.len());
         for e in &rel {
             if e.nblocks == 0
@@ -536,7 +536,7 @@ pub(crate) fn read_chain_rs(
 }
 pub(crate) fn coalesce_exts(ext: &mut Vec<CSiftFreeExtent>) {
     if ext.len() > 1 {
-        ext.sort_unstable_by_key(|e| e.start);
+        sift_host::sort::sort_unstable_by_key(&mut ext[..], |e| e.start);
     }
     let mut m = 0usize;
     for i in 0..ext.len() {

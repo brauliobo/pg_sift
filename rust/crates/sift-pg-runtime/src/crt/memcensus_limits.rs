@@ -289,7 +289,7 @@ fn emit_census_line(
             &mut sift_bytes,
         );
         let count = (nsums.max(0) as usize).min(sums.len());
-        sums[..count].sort_by_key(|a| core::cmp::Reverse(a.bytes));
+        sift_host::sort::sort_by_key(&mut sums[..count], |a| core::cmp::Reverse(a.bytes));
         let d_top = (now.top as isize - from.top as isize) / 1024;
         let d_kept = (now.kept as isize - from.kept as isize) / 1024;
         let d_cache = (now.cache as isize - from.cache as isize) / 1024;

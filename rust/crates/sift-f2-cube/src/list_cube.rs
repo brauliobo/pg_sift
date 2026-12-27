@@ -420,7 +420,7 @@ impl ListCubeBuilder {
             .into_iter()
             .filter(|(k, _)| self.groups[usize::from(k.group_idx)].complete != 0)
             .collect();
-        kept.sort_by_key(|a| a.0);
+        sift_host::sort::sort_by_key(&mut kept[..], |a| a.0);
 
         let mut kdir = Vec::new();
         let mut payload = Vec::new();

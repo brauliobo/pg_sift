@@ -597,7 +597,7 @@ impl GranFoldAcc {
                 != core::cmp::Ordering::Greater
         });
         if !canonical {
-            self.groups.sort_by(|a, b| {
+            sift_host::sort::sort_by(&mut self.groups[..], &mut |a, b| {
                 key_cmp(a.nullmask, &a.key, b.nullmask, &b.key, SIFT_PREAGG_MAX_DIMS)
             });
         }

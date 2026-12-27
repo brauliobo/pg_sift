@@ -631,7 +631,7 @@ pub fn rollup_elidable(full: &PreaggCubeDesc, cd: &PreaggCubeDesc) -> bool {
 
 fn children_by_group(full: &[PreaggCell], ndims: usize) -> Vec<usize> {
     let mut idx: Vec<usize> = (0..full.len()).collect();
-    idx.sort_by(|&a, &b| {
+    sift_host::sort::sort_by(&mut idx[..], &mut |&a, &b| {
         key_cmp(
             projected_mask(&full[a].hdr, ndims),
             &full[a].hdr.keys,

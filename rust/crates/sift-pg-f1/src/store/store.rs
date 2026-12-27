@@ -271,7 +271,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
                 edges.push((u64::from(s.sb_hi) + 1, -1));
             }
         }
-        edges.sort_unstable_by_key(|&(sb, _)| sb);
+        sift_host::sort::sort_unstable_by_key(&mut edges[..], |&(sb, _)| sb);
         let mut ranges: Vec<CSiftSbRange> = Vec::new();
         let (mut cover, mut shared, mut listed, mut i) = (0i32, 0u64, 0u64, 0usize);
         while i < edges.len() {

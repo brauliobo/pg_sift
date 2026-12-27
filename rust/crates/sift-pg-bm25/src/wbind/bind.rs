@@ -577,7 +577,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
             sum_dl += rsum;
         }
         if hits.len() > 1 {
-            hits.sort_by_key(|h| h.key);
+            sift_host::sort::sort_by_key(&mut hits[..], |h| h.key);
             let mut k = 1usize;
             for j in 1..hits.len() {
                 if hits[j].key != hits[k - 1].key {

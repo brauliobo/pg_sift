@@ -330,7 +330,7 @@ impl SuggestTree {
             return;
         }
         let mut sorted_kids = kids;
-        sorted_kids.sort_by(|&a, &b| {
+        sift_host::sort::sort_by(&mut sorted_kids[..], &mut |&a, &b| {
             self.nodes[b]
                 .seen
                 .cmp(&self.nodes[a].seen)

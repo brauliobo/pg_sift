@@ -151,7 +151,9 @@ pub unsafe fn sift_cpagg_super_cube(
                     all.push((is_null, d.key[g], ui, g));
                 }
             }
-            all.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            sift_host::sort::sort_unstable_by(&mut all[..], &mut |a, b| {
+                a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
+            });
             let (mut keys, mut cnts) = (Vec::new(), Vec::new());
             let mut nns: [Vec<u32>; SIFT_PAGG_MAX_MEAS] = core::array::from_fn(|_| Vec::new());
             let mut sums: [Vec<i128>; SIFT_PAGG_MAX_MEAS] = core::array::from_fn(|_| Vec::new());

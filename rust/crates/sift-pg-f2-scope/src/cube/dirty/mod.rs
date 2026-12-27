@@ -447,8 +447,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         let mem = palloc(total * size_of::<i64>(), false).cast::<i64>();
         let mut edited: Vec<i64> = c[..nedited].iter().map(|x| x.key).collect();
         edited.sort_unstable();
-        c.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member)));
-        h.sort_unstable_by(|a, b| a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member)));
+        sift_host::sort::sort_unstable_by(&mut c[..], &mut |a, b| {
+            a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member))
+        });
+        sift_host::sort::sort_unstable_by(&mut h[..], &mut |a, b| {
+            a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member))
+        });
         let (mut nd, mut i, mut j, mut u) = (0usize, 0usize, 0usize, 0usize);
         while i < c.len() || j < h.len() {
             let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) {

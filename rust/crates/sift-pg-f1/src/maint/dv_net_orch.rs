@@ -73,7 +73,7 @@ pub unsafe fn sift_rs_dv_settle_new(
         .map(|i| unsafe { *segs.add(i) })
         .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
         .collect();
-    imm.sort_unstable_by_key(|e| e.seg_gen);
+    sift_host::sort::sort_unstable_by_key(&mut imm[..], |e| e.seg_gen);
     let nw = crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS);
     let st = Box::new(DvSettleRs {
         index,

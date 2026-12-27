@@ -304,7 +304,7 @@ pub unsafe fn sift_rs_point_dir_build(
                 weak.push((c, dist));
             }
         }
-        weak.sort_by_key(|b| core::cmp::Reverse(b.1));
+        sift_host::sort::sort_by_key(&mut weak[..], |b| core::cmp::Reverse(b.1));
         weak.truncate(POINT_POOL);
         let max_comp = sift_f2d_limit_point_comp().max(0) as usize;
         let mut taken: Vec<u32> = Vec::new();
@@ -338,7 +338,7 @@ pub unsafe fn sift_rs_point_dir_build(
                 }
             }
         }
-        keys.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut keys[..], &mut |a, b| {
             b.distinct
                 .cmp(&a.distinct)
                 .then_with(|| a.nleaves.cmp(&b.nleaves))

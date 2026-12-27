@@ -209,18 +209,18 @@ unsafe fn build_end_emit(
         let evictions = *v.evictions;
         if nactive > 1 {
             let ks = core::slice::from_raw_parts_mut(*v.keys_ptr, nactive);
-            ks.sort_unstable_by_key(|kp| (**kp).ord);
+            sift_host::sort::sort_unstable_by_key(&mut ks[..], |kp| (**kp).ord);
         }
         if nnodes > 1 {
             let ns = core::slice::from_raw_parts_mut(*v.nodes_ptr, nnodes);
             if evictions > 0 {
-                ns.sort_unstable_by(|x, y| {
+                sift_host::sort::sort_unstable_by(&mut ns[..], &mut |x, y| {
                     x.pm_ord
                         .cmp(&y.pm_ord)
                         .then_with(|| x.first_arrival.cmp(&y.first_arrival))
                 });
             } else {
-                ns.sort_unstable_by(node_ord);
+                sift_host::sort::sort_unstable_by(&mut ns[..], &mut |a, b| node_ord(a, b));
             }
         }
         let st_s1 = sift_rs_f2a_scpool_seal(v.l1pool, err);

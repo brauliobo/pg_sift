@@ -76,7 +76,7 @@ fn ref_missing(r: &mut SiftCWbufReaderC) -> Vec<*mut RefRowC> {
                 ord.push(row);
             }
         }
-        ord.sort_by(|&a, &b| tid_cmp((*a).tid, (*b).tid));
+        sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| tid_cmp((*a).tid, (*b).tid));
         ord
     }
 }

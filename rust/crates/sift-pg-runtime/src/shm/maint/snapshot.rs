@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_maint_snapshot(
                 }
             }
         }
-        rs.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut rs[..], &mut |a, b| {
             a.queued
                 .cmp(&b.queued)
                 .then_with(|| b.priority.cmp(&a.priority))

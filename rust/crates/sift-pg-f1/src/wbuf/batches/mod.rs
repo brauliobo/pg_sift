@@ -356,8 +356,9 @@ fn fresh_read(
         }
         r.pagefn = None;
         r.pagearg = ptr::null_mut();
-        f.held
-            .sort_by(|a, b| a.key.cmp(&b.key).then_with(|| a.seq.cmp(&b.seq)));
+        sift_host::sort::sort_by(&mut f.held[..], &mut |a, b| {
+            a.key.cmp(&b.key).then_with(|| a.seq.cmp(&b.seq))
+        });
         Ok(f)
     }
 }

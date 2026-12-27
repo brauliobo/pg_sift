@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_scope_resolve(
             }
             host_result!(super::ffi::sift_sc_ensure(ks_list, index))?;
             if make != SIFT_JOURNAL_DEFER {
-                needs.sort_by_key(|n| n.rel_oid);
+                sift_host::sort::sort_by_key(&mut needs[..], |n| n.rel_oid);
                 for n in &needs {
                     let mut joid = 0u32;
                     sift_rs_scope_journal_make(

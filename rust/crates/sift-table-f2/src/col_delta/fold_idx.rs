@@ -222,7 +222,7 @@ pub fn finalize_gran_col_digests<T>(
         h0 = 1;
     }
     if cols.len() > 1 {
-        cols.sort_unstable_by_key(|c| attnum_of(c));
+        sift_host::sort::sort_unstable_by_key(&mut cols[..], |c| attnum_of(c));
     }
     (h0, h1)
 }

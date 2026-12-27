@@ -81,8 +81,8 @@ pub fn order_vac_chunks(parts: &[VacPartMeta]) -> VacOrderOutput {
             .cmp(&parts[b].key_lo)
             .then_with(|| a.cmp(&b))
     };
-    hosts.sort_unstable_by(cmp_by_lo);
-    strays.sort_unstable_by(cmp_by_lo);
+    sift_host::sort::sort_unstable_by(&mut hosts[..], &mut |a, b| cmp_by_lo(a, b));
+    sift_host::sort::sort_unstable_by(&mut strays[..], &mut |a, b| cmp_by_lo(a, b));
 
     let nh = hosts.len();
     let mut seg = vec![usize::MAX; 2 * nh];

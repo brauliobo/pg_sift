@@ -117,7 +117,7 @@ impl QualSet {
             let h = backend::sift_range::index_paths::node_hash(q)?;
             ents.push((h, q.cast_const()));
         }
-        ents.sort_by_key(|&(hash, _)| hash);
+        sift_host::sort::sort_by_key(&mut ents[..], |&(hash, _)| hash);
         Ok(Self { ents })
     }
     fn has(&self, hash: u64, q: *const c_void) -> Result<bool, SiftError> {

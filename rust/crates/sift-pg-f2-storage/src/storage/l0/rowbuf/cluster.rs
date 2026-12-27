@@ -209,7 +209,7 @@ fn morton_order_run(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usiz
     let g_hi = (hi - 1) / p.g0;
     if g_lo > g_hi {
         if hi - lo >= 2 {
-            perm[lo..hi].sort_by(|&a, &b| morton_cmp(p, a, b));
+            sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| morton_cmp(p, a, b));
         }
         return;
     }
@@ -229,9 +229,9 @@ pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) 
             if p.kind == ClusterKind::Morton && p.g0 > 0 {
                 morton_order_run(p, perm, lo, hi, 0);
             } else if p.kind == ClusterKind::Hilbert {
-                perm[lo..hi].sort_by(|&a, &b| hilbert_cmp(p, a, b));
+                sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| hilbert_cmp(p, a, b));
             } else {
-                perm[lo..hi].sort_by(|&a, &b| snake_cmp(p, a, b));
+                sift_host::sort::sort_by(&mut perm[lo..hi], &mut |&a, &b| snake_cmp(p, a, b));
                 snake(p, perm, lo, hi, 0, (g & 1) != 0);
             }
         }

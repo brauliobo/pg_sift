@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
                     items.push((v, c));
                 }
             }
-            items.sort_unstable_by_key(|&(v, _)| v);
+            sift_host::sort::sort_unstable_by_key(&mut items[..], |&(v, _)| v);
             let mut w = SiftPreaggSetWriter::zeroed();
             sift_preagg_set_begin(&mut w, dist);
             loop {

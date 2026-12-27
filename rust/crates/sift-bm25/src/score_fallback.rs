@@ -233,7 +233,7 @@ pub fn fb_classify_clauses(
     qual_sec_level: u32,
 ) -> Vec<(usize, FbClauseBucket)> {
     let mut order: Vec<usize> = (0..levels.len()).collect();
-    order.sort_by_key(|&i| levels[i]);
+    sift_host::sort::sort_by_key(&mut order[..], |&i| levels[i]);
     let mut cut_level = u32::MAX;
     let mut out = Vec::with_capacity(order.len());
     for i in order {

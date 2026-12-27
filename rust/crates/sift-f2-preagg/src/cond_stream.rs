@@ -70,7 +70,9 @@ pub struct CondPred {
 
 impl CondPred {
     pub fn canonicalize(&mut self) {
-        self.terms.sort_by(CondTerm::cmp_canonical);
+        sift_host::sort::sort_by(&mut self.terms[..], &mut |a, b| {
+            CondTerm::cmp_canonical(a, b)
+        });
         let mut h = fmix64((self.terms.len() as u64).wrapping_add(0xA24B_AED4_963E_E407));
         for t in &self.terms {
             h = fold64(h, u64::from(t.leaf));

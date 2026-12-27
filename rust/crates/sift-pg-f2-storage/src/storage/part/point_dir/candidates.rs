@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_point_dir_cands(
                 vals_vec.push(v);
             }
         }
-        vals_vec.sort_by(|a, b| cmp_col_val(a, b, is_str));
+        sift_host::sort::sort_by(&mut vals_vec[..], &mut |a, b| cmp_col_val(a, b, is_str));
         let mut buckets: Vec<u32> = Vec::with_capacity(best_lookups);
         let mut digit = [0usize; SIFT_POINT_MAX_COMP];
         let nleaves = usize::from(col.nleaves);

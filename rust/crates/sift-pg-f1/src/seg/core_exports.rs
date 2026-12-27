@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
             sift_cseg_unit_head_span(seg, next, &mut h.off, &mut h.len);
             ranges.push(h);
         }
-        ranges.sort_unstable_by_key(|r| r.off);
+        sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
         let reads = host_out(0u64, |output, err| {
             sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int, output, err)
         })?;
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const c_void) -> u64 {
                 imm.push((e.sb_lo, e.sb_hi));
             }
         }
-        imm.sort_unstable_by_key(|&(lo, _)| lo);
+        sift_host::sort::sort_unstable_by_key(&mut imm[..], |&(lo, _)| lo);
         let (mut units, mut end) = (0u64, 0u64);
         for (sb_lo, sb_hi) in imm {
             let lo = u64::from(sb_lo).max(end);

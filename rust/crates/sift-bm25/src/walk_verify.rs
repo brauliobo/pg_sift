@@ -167,7 +167,7 @@ impl BoundHeap {
 
     pub fn drain_sorted(&self) -> Vec<CLive2BoundEntry> {
         let mut entries: Vec<CLive2BoundEntry> = self.heap.iter().map(|c| c.ent).collect();
-        entries.sort_by(bound_entry_ord);
+        sift_host::sort::sort_by(&mut entries[..], &mut |a, b| bound_entry_ord(a, b));
         entries
     }
 }

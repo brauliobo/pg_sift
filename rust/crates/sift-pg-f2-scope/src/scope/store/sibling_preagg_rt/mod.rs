@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 }
                 if sp.ncands > 1 {
                     let sl = slice::from_raw_parts_mut(sp.cands, sp.ncands as usize);
-                    sl.sort_by(|x, y| {
+                    sift_host::sort::sort_by(&mut sl[..], &mut |x, y| {
                         let c = sift_rs_f2b_sibling_cmp_cand(
                             x.stored.granularity,
                             x.stored.derived_bytes,

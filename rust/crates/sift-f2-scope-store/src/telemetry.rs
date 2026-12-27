@@ -219,7 +219,7 @@ impl ScopeTestTelemetry {
 
     pub fn format_decoded_by_partition(&self) -> String {
         let mut sorted = self.refresh.part_decodes.clone();
-        sorted.sort_by_key(|e| e.part_id);
+        sift_host::sort::sort_by_key(&mut sorted[..], |e| e.part_id);
         let mut out = String::from("{");
         let mut first = true;
         for e in &sorted {

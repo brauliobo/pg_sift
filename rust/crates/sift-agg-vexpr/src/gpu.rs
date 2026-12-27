@@ -268,7 +268,9 @@ pub struct CpuGranule {
 /// Partitions granules into fully covered `skip_gens` (no retry mask on any granule
 /// of that generation) and sorted `partial_grans` for binary search in `cpu_rows`.
 pub fn partition_covered_rows(mut grans: Vec<CpuGranule>) -> (Vec<u64>, Vec<CpuGranule>) {
-    grans.sort_unstable_by(|a, b| a.gen_id.cmp(&b.gen_id).then(a.granule.cmp(&b.granule)));
+    sift_host::sort::sort_unstable_by(&mut grans[..], &mut |a, b| {
+        a.gen_id.cmp(&b.gen_id).then(a.granule.cmp(&b.granule))
+    });
     let mut skip = Vec::new();
     let mut partial = Vec::new();
     let mut i = 0;

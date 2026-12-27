@@ -53,7 +53,7 @@ pub fn build_int_keyed_perm(
             row as i32,
         ));
     }
-    keyed.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut keyed[..], &mut |a, b| {
         a.0.cmp(&b.0)
             .then_with(|| cmp_rows(a.1 as usize, b.1 as usize))
     });
@@ -67,7 +67,9 @@ pub fn build_generic_perm(cmp_rows: impl Fn(usize, usize) -> Ordering, perm_out:
     for (row, dst) in perm_out.iter_mut().enumerate() {
         *dst = row as i32;
     }
-    perm_out.sort_unstable_by(|&a, &b| cmp_rows(a as usize, b as usize));
+    sift_host::sort::sort_unstable_by(&mut perm_out[..], &mut |&a, &b| {
+        cmp_rows(a as usize, b as usize)
+    });
 }
 
 /// Returns `true` when `0..n` is already non-decreasing under `cmp_rows`.

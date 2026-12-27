@@ -270,7 +270,7 @@ impl MergeGroupsState {
         }
 
         if self.groups.len() > 1 {
-            self.groups.sort_by(|a, b| {
+            sift_host::sort::sort_by(&mut self.groups[..], &mut |a, b| {
                 key_cmp(
                     a.cell.hdr.dim_null_mask,
                     &a.cell.hdr.keys,

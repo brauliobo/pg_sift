@@ -184,7 +184,7 @@ fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftEr
         }
         let ndu = nd as usize;
         let mut order: Vec<usize> = (0..ndu).collect();
-        order.sort_by(|&a, &b| {
+        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
             let fa = first[a] as usize;
             let fb = first[b] as usize;
             let sa = slice_of(*col.s.add(fa), *col.slen.add(fa));

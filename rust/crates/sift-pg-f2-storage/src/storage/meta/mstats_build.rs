@@ -188,7 +188,7 @@ fn rest_fences(
     true
 }
 fn sort_mcvs_desc(m: &mut [SiftMStatsMcv]) {
-    m.sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut m[..], &mut |a, b| {
         b.count
             .cmp(&a.count)
             .then_with(|| a.val_or_hash.cmp(&b.val_or_hash))

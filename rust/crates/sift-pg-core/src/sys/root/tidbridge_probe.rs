@@ -141,10 +141,13 @@ fn place_side(br: &mut SiftTidBridge) {
         let (sbs, pages, arr, bm, pending, scores_sl, rowlocs_sl) = {
             let pend = opt_slice_mut(br.pending, br.npending as usize);
             if pend.len() > 1 {
-                pend.sort_unstable_by(|x, y| match x.key.cmp(&y.key) {
-                    Ordering::Equal => x.seq.cmp(&y.seq),
-                    ord => ord,
-                });
+                sift_host::sort::sort_unstable_by(
+                    &mut pend[..],
+                    &mut |x, y| match x.key.cmp(&y.key) {
+                        Ordering::Equal => x.seq.cmp(&y.seq),
+                        ord => ord,
+                    },
+                );
             }
             (
                 opt_slice(br.sbs, br.nsbs as usize),

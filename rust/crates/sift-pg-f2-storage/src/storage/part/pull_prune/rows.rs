@@ -186,7 +186,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             };
             ord.push((k, len));
         }
-        ord.sort_by_key(|&(_, len)| len);
+        sift_host::sort::sort_by_key(&mut ord[..], |&(_, len)| len);
         let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
         let mut alive = true;
         for (k, _) in ord {

@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         pr.nitems = nitems;
         pr.active_items = active_items;
         let mut ord: Vec<u32> = (0..nitems).collect();
-        ord.sort_unstable_by(|&ia, &ib| {
+        sift_host::sort::sort_unstable_by(&mut ord[..], &mut |&ia, &ib| {
             pr.items[ib as usize]
                 .weight
                 .cmp(&pr.items[ia as usize].weight)

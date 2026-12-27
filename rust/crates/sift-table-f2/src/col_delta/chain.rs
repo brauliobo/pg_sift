@@ -323,7 +323,7 @@ pub fn resolve_placed_rows(
     want: &[u64],
     placed: &mut [PlacedRow],
 ) -> (bool, Vec<Option<PlacedRow>>) {
-    placed.sort_unstable_by_key(|p| p.tid);
+    sift_host::sort::sort_unstable_by_key(&mut placed[..], |p| p.tid);
     let mut twice = false;
     for i in 1..placed.len() {
         if placed[i].tid == placed[i - 1].tid {

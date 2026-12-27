@@ -68,7 +68,7 @@ pub(super) fn refresh(
                 }
             }
         }
-        now.sort_by_key(|c| c.id.part_gen);
+        sift_host::sort::sort_by_key(&mut now[..], |c| c.id.part_gen);
         if !f.covered.is_null() {
             let old = core::slice::from_raw_parts(f.covered, f.ncovered as usize);
             let mut j = 0usize;

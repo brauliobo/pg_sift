@@ -399,7 +399,7 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
             }
         }
         let ord_slice = slice::from_raw_parts_mut(ord, live);
-        ord_slice.sort_by(|&a, &b| {
+        sift_host::sort::sort_by(&mut ord_slice[..], &mut |&a, &b| {
             let (ia, ib) = (
                 (*stage.items.add(a as usize)).part_id,
                 (*stage.items.add(b as usize)).part_id,

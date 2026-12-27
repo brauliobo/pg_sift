@@ -55,7 +55,7 @@ impl SampleSpanCollector {
         if self.items.is_empty() {
             return SampleSpanMap::default();
         }
-        self.items.sort_unstable_by_key(|s| (s.lo, s.hi));
+        sift_host::sort::sort_unstable_by_key(&mut self.items[..], |s| (s.lo, s.hi));
         let mut merged: Vec<SampleSpan> = Vec::with_capacity(self.items.len());
         for sp in self.items {
             if let Some(last) = merged.last_mut()
@@ -150,7 +150,7 @@ impl<R> PageRowBuffer<R> {
     }
 
     pub fn sort_by_offset(&mut self, off_of: impl Fn(&R) -> u16) {
-        self.rows.sort_by_key(off_of);
+        sift_host::sort::sort_by_key(&mut self.rows[..], off_of);
     }
 
     pub fn drain_all(&mut self) -> std::vec::Drain<'_, R> {

@@ -269,7 +269,7 @@ pub(crate) unsafe fn auto_gorder_impl(
             }
             cand.push(gc);
         }
-        cand.sort_unstable_by(|x, y| {
+        sift_host::sort::sort_unstable_by(&mut cand[..], &mut |x, y| {
             y.time
                 .cmp(&x.time)
                 .then_with(|| y.text.cmp(&x.text))

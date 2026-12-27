@@ -491,7 +491,7 @@ fn distinct_sorted(v: &[i64], st: &CcStats, limit: usize) -> Option<(Vec<i64>, V
         }
     }
 
-    pairs.sort_unstable_by_key(|&(val, _)| val);
+    sift_host::sort::sort_unstable_by_key(&mut pairs[..], |&(val, _)| val);
     let d = pairs.len();
     let mut out = Vec::with_capacity(d);
     let mut rank = vec![0i64; d];

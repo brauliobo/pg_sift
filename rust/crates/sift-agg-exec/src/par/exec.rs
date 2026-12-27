@@ -84,7 +84,9 @@ pub fn radix_test_verify(
             g
         })
         .collect();
-    rows.sort_unstable_by(|a, b| a.id.cmp(&b.id).then_with(|| a.d.cmp(&b.d)));
+    sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| {
+        a.id.cmp(&b.id).then_with(|| a.d.cmp(&b.d))
+    });
 
     let bad = if mode == MODE_UNGROUPED {
         let total: i64 = got.iter().map(|r| r.cnt).sum();
@@ -96,7 +98,7 @@ pub fn radix_test_verify(
         }
         i64::from(total != expect) + i64::from(got.len() != n_parts as usize)
     } else {
-        got.sort_unstable_by_key(|r| r.id);
+        sift_host::sort::sort_unstable_by_key(&mut got[..], |r| r.id);
         let mut bad: i64 = 0;
         let mut j: usize = 0;
         let distinct = mode == MODE_DISTINCT;
@@ -329,7 +331,7 @@ pub fn sort_and_reindex_stream_units(
         ]);
         items.push((i as u32, known, best_val));
     }
-    items.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut items[..], &mut |a, b| {
         if a.1 != b.1 {
             return a.1.cmp(&b.1);
         }

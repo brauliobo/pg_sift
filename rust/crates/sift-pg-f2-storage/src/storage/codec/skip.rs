@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
             }
             let total_ng_usize = usize::try_from(total_ng)
                 .map_err(|_| corrupt_data("skip join granule count overflow"))?;
-            keys.sort_by(|a, b| {
+            sift_host::sort::sort_by(&mut keys[..], &mut |a, b| {
                 a.col
                     .cmp(&b.col)
                     .then(a.kind.cmp(&b.kind))

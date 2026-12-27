@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_free_profile_build(
         } else {
             slice::from_raw_parts(ext, nu).to_vec()
         };
-        items.sort_unstable_by_key(|e| e.start);
+        sift_host::sort::sort_unstable_by_key(&mut items[..], |e| e.start);
         let p = host_alloc(ptr::null_mut(), size_of::<SiftFreeProfileC>(), 8, true)
             .cast::<SiftFreeProfileC>();
         if p.is_null() {

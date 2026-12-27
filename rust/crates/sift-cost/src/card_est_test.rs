@@ -64,7 +64,9 @@ fn fold_col(vals: &[i64], nulls: &[bool], col: u16) -> (ColCardStats, f64) {
     cs.min_i64 = non_null[0];
     cs.max_i64 = non_null[non_null.len() - 1];
     cs.ndv_est = nd as f64;
-    counts.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    sift_host::sort::sort_unstable_by(&mut counts[..], &mut |a, b| {
+        b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0))
+    });
     let n_mcv = nd.min(CARD_MCV_MAX);
     cs.mcvs.reserve(n_mcv);
     for &(v, cnt) in counts.iter().take(n_mcv) {

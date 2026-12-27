@@ -20,7 +20,7 @@ pub fn collect_epoch_runs<T: KsSegMeta>(segs: &[T], epoch: u64) -> Result<Vec<T>
             e.ks_kind() == SiftSegKind::ValRun as u8 && e.ks_epoch() == epoch && e.ks_ndocs() > 0
         })
         .collect();
-    runs.sort_by_key(T::ks_base);
+    sift_host::sort::sort_by_key(&mut runs[..], T::ks_base);
     for i in 0..runs.len() {
         let expected = if i == 0 {
             0

@@ -139,7 +139,7 @@ pub fn pick_smallest_tier_segs(
     if floor_docs == u64::MAX {
         floor_docs = 1;
     }
-    imm.sort_by_key(|s| s.bytes);
+    sift_host::sort::sort_by_key(&mut imm[..], |s| s.bytes);
     let floor_bytes = imm[0].bytes.max(1);
     let fan_u = fanin.max(1) as usize;
     let cap_k = want.min(fan_u);

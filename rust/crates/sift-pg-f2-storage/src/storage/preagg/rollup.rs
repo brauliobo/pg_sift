@@ -36,7 +36,7 @@ fn projected_cmp(child: &[u8], cell: &[u8], ndims: usize) -> Ordering {
 }
 fn children_by_group(cells: &[u8], n: usize, csize: usize, ndims: usize) -> Vec<usize> {
     let mut idx: Vec<usize> = (0..n).collect();
-    idx.sort_by(|&a, &b| {
+    sift_host::sort::sort_by(&mut idx[..], &mut |&a, &b| {
         let xa = &cells[a * csize..(a + 1) * csize];
         let xb = &cells[b * csize..(b + 1) * csize];
         let (am, ak) = read_hdr(xa);

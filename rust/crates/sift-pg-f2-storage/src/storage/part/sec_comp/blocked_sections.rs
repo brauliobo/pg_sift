@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_part_prepare_sections(
                 sec.tag = SEC_COMPACT_SOURCE_GENS;
             }
         }
-        s.sort_by_key(|x| x.tag);
+        sift_host::sort::sort_by_key(&mut s[..], |x| x.tag);
         let mut req_compat = 0u64;
         for i in 0..s.len() {
             if i > 0 && s[i].tag == s[i - 1].tag {

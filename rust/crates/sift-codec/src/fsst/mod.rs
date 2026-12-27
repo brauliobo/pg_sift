@@ -482,7 +482,7 @@ fn next_table(t: &mut FsstTable, sample: &[&[u8]], cn: &mut Counts) {
         }
     }
     let mut cands: Vec<Cand> = cn.live.iter().map(|&idx| cn.slots[idx]).collect();
-    cands.sort_unstable_by(cmp_cand_best);
+    sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| cmp_cand_best(a, b));
     let m = cands.len().min(FSST_MAX_SYMBOLS);
     t.nsym = m;
     for (i, c) in cands.iter().take(m).enumerate() {

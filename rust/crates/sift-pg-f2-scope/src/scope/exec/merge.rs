@@ -603,7 +603,7 @@ fn emit_in_memory(
         let rows = &m.rows;
         let pg_ctx = m.pg_ctx;
         let has_key = m.has_key;
-        order.sort_by(|&ai, &bi| {
+        sift_host::sort::sort_by(&mut order[..], &mut |&ai, &bi| {
             if cmp_err.is_some() {
                 return Ordering::Equal;
             }

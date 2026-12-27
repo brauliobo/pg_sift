@@ -53,8 +53,8 @@ impl PartialEq for DistinctSet {
         }
         let mut a = self.entries.clone();
         let mut b = other.entries.clone();
-        a.sort_unstable_by_key(|&(v, _)| v);
-        b.sort_unstable_by_key(|&(v, _)| v);
+        sift_host::sort::sort_unstable_by_key(&mut a[..], |&(v, _)| v);
+        sift_host::sort::sort_unstable_by_key(&mut b[..], |&(v, _)| v);
         a == b
     }
 }
@@ -181,7 +181,7 @@ impl DistinctSet {
             };
         }
         let mut sorted = self.entries.clone();
-        sorted.sort_unstable_by_key(|&(v, _)| v);
+        sift_host::sort::sort_unstable_by_key(&mut sorted[..], |&(v, _)| v);
         write_sorted_int_set(dist, sorted)
     }
 

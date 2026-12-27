@@ -165,7 +165,7 @@ pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
             na.cmp(&nb)
                 .then_with(|| if na { Ordering::Equal } else { ka.cmp(&kb) })
         };
-        ents.sort_unstable_by(|x, y| {
+        sift_host::sort::sort_unstable_by(&mut ents[..], &mut |x, y| {
             let ord1 = cmp_key(x.null1, x.k, y.null1, y.k);
             if ord1 != Ordering::Equal {
                 return ord1;
@@ -194,7 +194,7 @@ fn sort_by_tid(refs: &mut [RowRefC], tp: &mut Vec<(u64, u32)>, tmp: &mut Vec<Row
     for (i, r) in refs.iter().enumerate() {
         tp.push((unsafe { *(*r.b).keys.add(r.r as usize) }, i as u32));
     }
-    tp.sort_unstable_by_key(|&(tid, _)| tid);
+    sift_host::sort::sort_unstable_by_key(&mut tp[..], |&(tid, _)| tid);
     tmp.clear();
     for &(_, pos) in tp.iter() {
         tmp.push(refs[pos as usize]);

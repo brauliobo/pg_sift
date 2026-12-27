@@ -96,7 +96,7 @@ pub fn merge_two_path_changed(
 /// concurrent builds lock journal indexes in a single deadlock-free order.
 pub fn order_dedup_start_journals(entries: &[(u32, u32, i32)]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..entries.len()).collect();
-    order.sort_by(|&i, &j| entries[i].cmp(&entries[j]));
+    sift_host::sort::sort_by(&mut order[..], &mut |&i, &j| entries[i].cmp(&entries[j]));
     let mut out = Vec::with_capacity(order.len());
     let mut prev_jidx: Option<u32> = None;
     for idx in order {
@@ -186,7 +186,7 @@ impl PendingJournalState {
 /// concurrent builds lock pair tables in deadlock-free OID order (`sift_scope_journals_validate`).
 pub fn order_and_group_journals_by_heap(pairs: &[(u32, u32)]) -> (Vec<u32>, Vec<u32>, Vec<usize>) {
     let mut sorted = pairs.to_vec();
-    sorted.sort_by_key(|&(_, heap)| heap);
+    sift_host::sort::sort_by_key(&mut sorted[..], |&(_, heap)| heap);
     let mut joids = Vec::with_capacity(sorted.len());
     let mut group_heaps = Vec::new();
     let mut group_starts = Vec::new();

@@ -43,8 +43,8 @@ pub(crate) unsafe fn sift_rs_r3_extents_subtract(
         for i in 0..n_b {
             vb.push(*b.add(i));
         }
-        va.sort_unstable_by_key(|e| e.start);
-        vb.sort_unstable_by_key(|e| e.start);
+        sift_host::sort::sort_unstable_by_key(&mut va[..], |e| e.start);
+        sift_host::sort::sort_unstable_by_key(&mut vb[..], |e| e.start);
         let mut result = Vec::with_capacity(n_a + n_b);
         let mut j = 0usize;
         for ext in &va {
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_rs_r3_bulk_trim_spare(
             return;
         }
         let slice = core::slice::from_raw_parts_mut(spare, n);
-        slice.sort_unstable_by_key(|e| e.start);
+        sift_host::sort::sort_unstable_by_key(&mut slice[..], |e| e.start);
         let (mut len, mut nxt) = (n, *next_blk);
         while len > 0 && slice[len - 1].start + slice[len - 1].nblocks == nxt {
             len -= 1;

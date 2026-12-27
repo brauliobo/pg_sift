@@ -481,7 +481,7 @@ impl<S: TouchedStorage> TouchedCore<S> {
             }
             cur = r.sub_next;
         }
-        out.sort_unstable_by(|a, b| b.cmp(a));
+        sift_host::sort::sort_unstable_by(&mut out[..], &mut |a, b| b.cmp(a));
         out
     }
 

@@ -110,7 +110,9 @@ pub unsafe fn sift_rs_merge_immutables(
         qr.n = cnt as c_int;
         let mut comps = 0i64;
         if cnt > 1 {
-            order_all[..cnt].sort_by(|&a, &b| candidate_cmp(a, b, &mut comps));
+            sift_host::sort::sort_by(&mut order_all[..cnt], &mut |&a, &b| {
+                candidate_cmp(a, b, &mut comps)
+            });
         }
         update_reducible(qr);
         sift_pg_base::guard::write_opt(comps_out, comps);

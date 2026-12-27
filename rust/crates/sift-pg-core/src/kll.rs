@@ -124,7 +124,7 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         s.parity_bits ^= 1u64 << h;
         if h == 0 && !s.l0_sorted && sz > 1 {
             let l0 = slice::from_raw_parts_mut(s.items.add(lo), sz);
-            l0.sort_unstable_by(f64::total_cmp);
+            sift_host::sort::sort_unstable_by(&mut l0[..], &mut |a, b| f64::total_cmp(a, b));
         }
         if h + 1 == usize::from(s.nlevels) {
             s.nlevels += 1;

@@ -57,7 +57,7 @@ pub unsafe fn runs_choose_cuts(
         if nranges < 2 {
             return 0;
         }
-        samples.sort_by(|x, y| {
+        sift_host::sort::sort_by(&mut samples[..], &mut |x, y| {
             let xs = slice::from_raw_parts(x.term, x.len.max(0) as usize);
             let ys = slice::from_raw_parts(y.term, y.len.max(0) as usize);
             cmp_terms(xs, ys)

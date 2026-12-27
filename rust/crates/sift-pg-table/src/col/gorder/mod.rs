@@ -107,7 +107,7 @@ fn entry_positions(plain: &SiftCGOrdPlainC, ent: &[OrdEnt]) -> Vec<i64> {
         for (idx, item) in pe.iter_mut().enumerate() {
             item.group = idx as i64;
         }
-        pe.sort_unstable_by_key(|x| x.code);
+        sift_host::sort::sort_unstable_by_key(&mut pe[..], |x| x.code);
         let mut pv = Vec::with_capacity(ent.len());
         for item in ent {
             if let Ok(pos) = pe.binary_search_by_key(&item.code, |x| x.code) {

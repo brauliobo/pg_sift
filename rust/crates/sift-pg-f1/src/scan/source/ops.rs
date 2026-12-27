@@ -298,12 +298,15 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
                     norder += 1;
                 }
             }
-            core::slice::from_raw_parts_mut(order, norder).sort_by(|&x, &y| {
-                (*(*x).b)
-                    .sb
-                    .cmp(&(*(*y).b).sb)
-                    .then_with(|| (*x).id.cmp(&(*y).id))
-            });
+            sift_host::sort::sort_by(
+                core::slice::from_raw_parts_mut(order, norder),
+                &mut |&x, &y| {
+                    (*(*x).b)
+                        .sb
+                        .cmp(&(*(*y).b).sb)
+                        .then_with(|| (*x).id.cmp(&(*y).id))
+                },
+            );
             *src_field_mut::<*mut *mut ColMemC>(src, CS_OFF_ORDER) = order;
             *src_field_mut::<c_int>(src, CS_OFF_NORDER) = norder as c_int;
             *src_field_mut::<c_int>(src, CS_OFF_OCUR) = 0;

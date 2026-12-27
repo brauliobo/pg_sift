@@ -25,7 +25,7 @@ pub fn slabs_idle_from_table(
     is_relation: bool,
 ) -> Vec<SiftFsmExtent> {
     let mut order: Vec<&SiftFsmSlab> = slabs.iter().skip(1).collect();
-    order.sort_by_key(|b| std::cmp::Reverse(b.start));
+    sift_host::sort::sort_by_key(&mut order[..], |b| std::cmp::Reverse(b.start));
 
     let mut out = Vec::new();
     let mut left = slabs.len() as u32;

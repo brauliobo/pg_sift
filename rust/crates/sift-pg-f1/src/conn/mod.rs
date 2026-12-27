@@ -231,7 +231,7 @@ pub(crate) unsafe fn conn_changed_impl(
         if nk > 0 {
             let mut items: Vec<(i64, bool, bool)> =
                 map.into_iter().map(|(k, (kp, ad))| (k, kp, ad)).collect();
-            items.sort_unstable_by_key(|&(k, _, _)| k);
+            sift_host::sort::sort_unstable_by_key(&mut items[..], |&(k, _, _)| k);
             let cur = sift_r3_mcxt_current();
             let kbuf: *mut i64 = host_alloc(cur, nk * size_of::<i64>(), 8, false).cast();
             let kpbuf: *mut bool = host_alloc(cur, nk * size_of::<bool>(), 1, false).cast();

@@ -597,7 +597,9 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                     tid_hash_fp(tid),
                 ));
             }
-            cands.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| {
+                a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
+            });
             if !probes_done.is_null() {
                 *probes_done += wn as u64;
             }

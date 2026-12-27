@@ -137,7 +137,7 @@ impl SynthWorld {
                 meas0.push(1 + i64::from(t.rng.range(100)));
             }
             let mut order: Vec<usize> = (0..nrows).collect();
-            order.sort_by_key(|&i| (member[i], time[i]));
+            sift_host::sort::sort_by_key(&mut order[..], |&i| (member[i], time[i]));
             let member: Vec<i64> = order.iter().map(|&i| member[i]).collect();
             let time: Vec<i64> = order.iter().map(|&i| time[i]).collect();
             let dim0: Vec<i64> = order.iter().map(|&i| dim0[i]).collect();

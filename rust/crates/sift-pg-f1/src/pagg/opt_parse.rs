@@ -509,7 +509,7 @@ fn parse_option(
             && sp.nrollups > 1
         {
             let nr = sp.nrollups as usize;
-            sp.rollup[..nr].sort_by_key(|r| r.list);
+            sift_host::sort::sort_by_key(&mut sp.rollup[..nr], |r| r.list);
         }
         Ok(())
     }
@@ -605,7 +605,7 @@ fn parse_rollup_dims(
             n += 1;
         }
         sp.nrollups = n as c_int;
-        sp.rollup[..n].sort_by_key(|r| r.list);
+        sift_host::sort::sort_by_key(&mut sp.rollup[..n], |r| r.list);
     }
     Ok(())
 }

@@ -482,7 +482,9 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
     }
     if hits.n > 1 {
         let sl = unsafe { slice::from_raw_parts_mut(hits.v, hits.n as usize) };
-        sl.sort_unstable_by(|x, y| x.member.cmp(&y.member).then(x.granule.cmp(&y.granule)));
+        sift_host::sort::sort_unstable_by(&mut sl[..], &mut |x, y| {
+            x.member.cmp(&y.member).then(x.granule.cmp(&y.granule))
+        });
     }
     if a.nentries > 0 || a.seen != 0 {
         unsafe { *out_ptr = a_raw };

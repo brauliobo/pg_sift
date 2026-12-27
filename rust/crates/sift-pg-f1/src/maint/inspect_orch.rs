@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_rs_maint_extents_emit(
         let nu = n.max(0) as usize;
         if nu > 0 {
             let slice = core::slice::from_raw_parts_mut(rows, nu);
-            slice.sort_by_key(|r| r.start);
+            sift_host::sort::sort_by_key(&mut slice[..], |r| r.start);
             for r in slice.iter() {
                 let what_s = CStr::from_ptr(r.what).to_bytes();
                 let is_free = what_s == b"free extent";

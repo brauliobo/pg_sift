@@ -555,7 +555,9 @@ pub(super) unsafe fn rank_unit_stg(
                 crate::phrase_api::posctx_group(r.phrpos.cast(), pl as c_int, t.gc, t.g);
             }
             r.posok = posok;
-            order[..nblk].sort_by(|&a, &b| u.ub[b].total_cmp(&u.ub[a]));
+            sift_host::sort::sort_by(&mut order[..nblk], &mut |&a, &b| {
+                u.ub[b].total_cmp(&u.ub[a])
+            });
             for &b in &order[..nblk] {
                 let theta = rank_theta_rs(r, &stg.tk);
                 if u.ub[b] <= theta {
@@ -740,7 +742,7 @@ pub(super) unsafe fn rank_units_rs(
                         (*r.plan).stats.blocks_skipped += i64::from(cur.nblk);
                     }
                 }
-                batch.sort_by_key(|c| (c.seg, c.gid));
+                sift_host::sort::sort_by_key(&mut batch[..], |c| (c.seg, c.gid));
                 for cur in &batch {
                     rank_ready_unit(r, stg, cur, err)?;
                 }

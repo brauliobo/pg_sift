@@ -377,7 +377,7 @@ pub unsafe fn sift_rs_col_zone_rows(
                 }
             }
         }
-        zu.sort_by_key(|&(_, hi_v, _)| hi_v);
+        sift_host::sort::sort_by_key(&mut zu[..], |&(_, hi_v, _)| hi_v);
         let mut before = 0u64;
         let mut cut = i64::MAX;
         for &(_, hi_v, urows) in &zu {

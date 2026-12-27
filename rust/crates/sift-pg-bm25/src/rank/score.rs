@@ -204,7 +204,7 @@ fn build_leaf_order_rest(r: &mut Ranker, nl: usize) -> usize {
         }
     }
     let ub_slice = &r.leafub;
-    r.ord[..n].sort_by(|&a, &b_l| {
+    sift_host::sort::sort_by(&mut r.ord[..n], &mut |&a, &b_l| {
         let ua = ub_slice[a as usize];
         let ubv = ub_slice[b_l as usize];
         if ua != ubv {

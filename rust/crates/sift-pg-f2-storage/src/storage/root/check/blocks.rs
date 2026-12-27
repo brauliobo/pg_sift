@@ -122,7 +122,7 @@ unsafe fn check_blocks_impl(rel: *mut HostRel) -> Result<(), SiftError> {
             )));
         }
         sift_f2s3_chk_test_bump(4, 1);
-        wc.claims.sort_unstable_by_key(|x| (x.0, x.1));
+        sift_host::sort::sort_unstable_by_key(&mut wc.claims[..], |x| (x.0, x.1));
         let mut end = 0i64;
         let mut first = -1i64;
         let mut missing = 0i64;

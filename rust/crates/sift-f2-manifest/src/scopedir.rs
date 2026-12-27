@@ -171,7 +171,7 @@ pub fn merge_scope_refs(
         }
         keyed.push((r.scope_ord, seq, *r));
     }
-    keyed.sort_by_key(|(ord, seq, _)| (*ord, *seq));
+    sift_host::sort::sort_by_key(&mut keyed[..], |(ord, seq, _)| (*ord, *seq));
 
     // Deduplicate keeping the latest update per scope_ord.
     let mut dedup: Vec<SiftManifestScopeRef> = Vec::with_capacity(keyed.len());

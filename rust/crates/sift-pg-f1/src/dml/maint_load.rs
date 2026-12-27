@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_smallest(
             return 0;
         }
         let sl = slice::from_raw_parts_mut(cand, n as usize);
-        sl.sort_by_key(|e| (e.bytes, e.generation));
+        sift_host::sort::sort_by_key(&mut sl[..], |e| (e.bytes, e.generation));
         let take = sl.len().min(SIFT_MERGE_FANIN as usize);
         let out = slice::from_raw_parts_mut(sel, take);
         out.copy_from_slice(&sl[..take]);
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
             return n;
         }
         let sl = slice::from_raw_parts_mut(all, na as usize);
-        sl.sort_by_key(|e| e.sb_lo);
+        sift_host::sort::sort_by_key(&mut sl[..], |e| e.sb_lo);
         let target_gen = if n == 1 { (*sel).generation } else { 0 };
         let mut lo: Option<usize> = None;
         for i in 0..sl.len() {

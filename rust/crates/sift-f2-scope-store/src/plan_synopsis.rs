@@ -201,7 +201,7 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
             };
             if top_keys.len() < SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS {
                 top_keys.push(cand);
-                top_keys.sort_by(|a, b| {
+                sift_host::sort::sort_by(&mut top_keys[..], &mut |a, b| {
                     b.row_count
                         .cmp(&a.row_count)
                         .then_with(|| a.scope_key.cmp(&b.scope_key))
@@ -212,7 +212,7 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
             {
                 let last_idx = top_keys.len() - 1;
                 top_keys[last_idx] = cand;
-                top_keys.sort_by(|a, b| {
+                sift_host::sort::sort_by(&mut top_keys[..], &mut |a, b| {
                     b.row_count
                         .cmp(&a.row_count)
                         .then_with(|| a.scope_key.cmp(&b.scope_key))
@@ -230,7 +230,7 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
             hdr.median_key_rows = samples[samples.len() / 2];
             hdr.p90_key_rows = samples[(samples.len() * 9) / 10];
         }
-        top_keys.sort_by_key(|k| k.scope_key);
+        sift_host::sort::sort_by_key(&mut top_keys[..], |k| k.scope_key);
         hdr.ntop_keys = top_keys.len() as u16;
     }
 

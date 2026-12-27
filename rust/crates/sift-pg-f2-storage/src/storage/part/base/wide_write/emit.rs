@@ -94,7 +94,7 @@ pub(crate) fn wide_write_impl(
                     hdr_w.append(&mut spool, &mut comp_buf, bytes, false)?;
                 }
             }
-            nongran.sort_by_key(|x| x.virt_off);
+            sift_host::sort::sort_by_key(&mut nongran[..], |x| x.virt_off);
             let mut gran_crc = sift_r3_pf_crc_init();
             let mut gbuf: Vec<u8> = Vec::new();
             let mut cum_bytes = 0u64;
@@ -178,8 +178,10 @@ pub(crate) fn wide_write_impl(
                     )?;
                     g_stored += 1;
                 }
-                chunks[g_chunk_base as usize..(g_chunk_base + g_stored) as usize]
-                    .sort_by_key(|x| x.virt_off);
+                sift_host::sort::sort_by_key(
+                    &mut chunks[g_chunk_base as usize..(g_chunk_base + g_stored) as usize],
+                    |x| x.virt_off,
+                );
                 gidx[g as usize].nchunks_stored = g_stored;
                 cum_bytes += dlen as u64;
                 mark_bytes += dlen as u64;

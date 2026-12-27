@@ -56,7 +56,9 @@ pub fn merge_day_spans(sp: &mut [DaySpan]) -> usize {
     if sp.is_empty() {
         return 0;
     }
-    sp.sort_unstable_by(|a, b| a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi)));
+    sift_host::sort::sort_unstable_by(&mut sp[..], &mut |a, b| {
+        a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi))
+    });
     let mut out = 0usize;
     for i in 0..sp.len() {
         let cur = sp[i];

@@ -140,8 +140,8 @@ pub fn merge_runs_and_coalesce(
     record_runs: bool,
     mut on_finish: impl FnMut(),
 ) -> Result<MergedRuns, SiftError> {
-    listed.sort_unstable_by_key(|&(start, _)| start);
-    added.sort_unstable_by_key(|&(start, _)| start);
+    sift_host::sort::sort_unstable_by_key(&mut listed[..], |&(start, _)| start);
+    sift_host::sort::sort_unstable_by_key(&mut added[..], |&(start, _)| start);
 
     let mut merged = MergedRuns {
         runs: Vec::new(),

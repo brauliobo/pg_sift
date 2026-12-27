@@ -80,7 +80,7 @@ fn part_sort(e: &mut SiftDirPartsC) {
     let n = e.n.max(0) as usize;
     if n > 1 && !e.of.is_null() {
         let s = unsafe { slice::from_raw_parts_mut(e.of, n) };
-        s.sort_unstable_by_key(|p| p.r#gen);
+        sift_host::sort::sort_unstable_by_key(&mut s[..], |p| p.r#gen);
     }
 }
 fn part_find_idx(e: &SiftDirPartsC, generation: u64) -> Option<usize> {
@@ -242,7 +242,9 @@ pub unsafe fn sift_rs_dirpart_arrange(
                 refs.push((p.lineage, p.lo, i));
             }
         }
-        refs.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+        sift_host::sort::sort_unstable_by(&mut refs[..], &mut |a, b| {
+            a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2))
+        });
         struct Group {
             lineage: u64,
             lo: [u8; SIFT_BOUND_BYTES],
@@ -269,7 +271,9 @@ pub unsafe fn sift_rs_dirpart_arrange(
                 return -(g.len as c_int);
             }
         }
-        groups.sort_unstable_by(|a, b| a.lo.cmp(&b.lo).then_with(|| a.first.cmp(&b.first)));
+        sift_host::sort::sort_unstable_by(&mut groups[..], &mut |a, b| {
+            a.lo.cmp(&b.lo).then_with(|| a.first.cmp(&b.first))
+        });
         let mut out = Vec::with_capacity(nu);
         for s in seg_slice.iter() {
             if part_find_idx(er, s.r#gen).is_none() {

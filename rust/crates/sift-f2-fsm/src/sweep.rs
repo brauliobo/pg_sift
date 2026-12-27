@@ -234,7 +234,7 @@ pub(crate) fn compute_orphan_runs(
     slabs: &[SiftFsmSlab],
 ) -> Result<SweepPlan, SiftError> {
     let mut held = named_and_free.to_vec();
-    held.sort_by_key(|e| e.start.as_u32());
+    sift_host::sort::sort_by_key(&mut held[..], |e| e.start.as_u32());
 
     let mut cur = 0u64;
     let mut slab_idx = 0usize;

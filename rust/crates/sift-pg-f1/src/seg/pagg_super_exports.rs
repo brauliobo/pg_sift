@@ -155,7 +155,7 @@ pub unsafe fn sift_rs_cseg_sb_spans(
                 }
             }
             if keyed {
-                r.sort_unstable_by_key(|x| x.lo);
+                sift_host::sort::sort_unstable_by_key(&mut r[..], |x| x.lo);
             }
             let mut merged: Vec<SiftCSbSpanC> = Vec::with_capacity(r.len());
             for sp in r {

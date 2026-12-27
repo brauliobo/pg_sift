@@ -478,7 +478,7 @@ pub unsafe fn sift_cpagg_rollup_dim(
         let isnull_j = rr.isnull[j];
         let key_j = rr.key[j];
         let mut ord: Vec<usize> = (0..nt).collect();
-        ord.sort_unstable_by(|&a, &b| {
+        sift_host::sort::sort_unstable_by(&mut ord[..], &mut |&a, &b| {
             let na = !isnull_j.is_null() && *isnull_j.add(a) != 0;
             let nb = !isnull_j.is_null() && *isnull_j.add(b) != 0;
             if na != nb {

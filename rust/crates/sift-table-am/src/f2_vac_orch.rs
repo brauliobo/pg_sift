@@ -364,7 +364,9 @@ pub fn dv_xmax_removable(xmax: u32, old_x: u32, did_commit: impl FnOnce(u32) -> 
 
 /// Sorts `(part_idx, oldest_fx)` pairs by `(oldest_fx, part_idx)` (`sift_vac_by_held`).
 pub fn sort_parts_by_held(entries: &mut [(i32, u64)]) {
-    entries.sort_unstable_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    sift_host::sort::sort_unstable_by(&mut entries[..], &mut |a, b| {
+        a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0))
+    });
 }
 
 /// Selects dead row indices inside one granule (`sift_r3_vac_run_try`).

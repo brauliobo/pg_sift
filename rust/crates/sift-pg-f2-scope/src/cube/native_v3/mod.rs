@@ -81,7 +81,7 @@ fn build_part_dir_vec(
                 live_granules += u64::from(parts[i].ngranules);
             }
         }
-        ord.sort_unstable_by(|a, b| {
+        sift_host::sort::sort_unstable_by(&mut ord[..], &mut |a, b| {
             a.part_id
                 .cmp(&b.part_id)
                 .then_with(|| a.orig_idx.cmp(&b.orig_idx))

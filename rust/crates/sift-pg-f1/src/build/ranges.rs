@@ -111,7 +111,9 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
             });
             i = j;
         }
-        runs.sort_unstable_by(|a, b| b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key)));
+        sift_host::sort::sort_unstable_by(&mut runs[..], &mut |a, b| {
+            b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key))
+        });
         let max_s = max_single.max(0) as usize;
         let mut nsingle = 0usize;
         while nsingle < runs.len()
@@ -125,8 +127,8 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
         for r in &runs[nsingle..] {
             tail += u64::from(r.count);
         }
-        runs[..nsingle].sort_unstable_by_key(|r| r.key);
-        runs[nsingle..].sort_unstable_by_key(|r| r.key);
+        sift_host::sort::sort_unstable_by_key(&mut runs[..nsingle], |r| r.key);
+        sift_host::sort::sort_unstable_by_key(&mut runs[nsingle..], |r| r.key);
         let cap = (nr.max(1) as usize) + 2 * nsingle + 2;
         let (bp, sp) = alloc_range_arrays(cx, cap)?;
         let mut n = 0usize;
@@ -180,7 +182,7 @@ pub unsafe fn sift_rs_colb_publish(
             return Ok(());
         }
         let slice = core::slice::from_raw_parts_mut(segs, nsegs as usize);
-        slice.sort_unstable_by(|a, b| {
+        sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
             a.sb_lo
                 .cmp(&b.sb_lo)
                 .then_with(|| a.seg_gen.cmp(&b.seg_gen))

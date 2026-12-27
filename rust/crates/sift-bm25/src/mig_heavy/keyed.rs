@@ -256,7 +256,7 @@ pub fn keyed_round<H: KeyedHost>(h: &mut H, kheld: usize) -> Result<KeyedRound<H
         ties,
         seen,
     } = top;
-    rows.sort_unstable_by_key(|r| r.tid);
+    sift_host::sort::sort_unstable_by_key(&mut rows[..], |r| r.tid);
     if !rows.is_empty() {
         score_rows(h, &mut rows, ties)?;
     }

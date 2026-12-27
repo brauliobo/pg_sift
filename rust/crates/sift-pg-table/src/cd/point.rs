@@ -258,7 +258,9 @@ fn build_run(
                 }
             }
         }
-        items.sort_unstable_by(|a, b| a.hash.cmp(&b.hash).then_with(|| b.depth.cmp(&a.depth)));
+        sift_host::sort::sort_unstable_by(&mut items[..], &mut |a, b| {
+            a.hash.cmp(&b.hash).then_with(|| b.depth.cmp(&a.depth))
+        });
         let run = PointRun {
             next: run_next,
             items,

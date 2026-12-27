@@ -287,8 +287,9 @@ impl VmPlan {
     }
 
     fn prepare(&mut self) {
-        self.clean
-            .sort_unstable_by(|a, b| a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi)));
+        sift_host::sort::sort_unstable_by(&mut self.clean[..], &mut |a, b| {
+            a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi))
+        });
         let nu = coalesce_u64_ranges(&mut self.unfit);
         self.unfit.truncate(nu);
         let nf = coalesce_u64_ranges(&mut self.unfrozen);

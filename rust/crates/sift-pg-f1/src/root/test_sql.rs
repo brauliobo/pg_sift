@@ -448,5 +448,5 @@ pub unsafe extern "C" fn sift_rs_test_sort_tombs_by_seq(all: *mut SiftTombC, n: 
         return;
     }
     let slice = unsafe { core::slice::from_raw_parts_mut(all, n as usize) };
-    slice.sort_by_key(|e| e.seq);
+    sift_host::sort::sort_by_key(&mut slice[..], |e| e.seq);
 }

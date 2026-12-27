@@ -323,7 +323,7 @@ impl SlabDirectory {
                 ));
             }
         }
-        entries.sort_by_key(|(start, _)| *start);
+        sift_host::sort::sort_by_key(&mut entries[..], |(start, _)| *start);
         self.index = entries.into_iter().map(|(_, r)| r).collect();
     }
 

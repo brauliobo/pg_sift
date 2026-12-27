@@ -178,7 +178,7 @@ unsafe fn add_set(c: &SiftKeyCol, k: &mut ColCon, vals: *const SiftKeyValC, n: i
                 vs.push(p);
             }
         }
-        vs.sort_by(|&a, &b| cmp_val(c, a, b).cmp(&0));
+        sift_host::sort::sort_by(&mut vs[..], &mut |&a, &b| cmp_val(c, a, b).cmp(&0));
         if let Some(existing) = k.set.as_mut() {
             let mut kept = Vec::with_capacity(existing.len().min(vs.len()));
             let mut j = 0usize;
@@ -456,7 +456,7 @@ fn order_ranges(plan: &mut SiftKeyPlanC) {
         return;
     }
     let ranges = unsafe { slice::from_raw_parts_mut(plan_ranges_mut(plan), plan.n as usize) };
-    ranges.sort_by(mark_range_cmp);
+    sift_host::sort::sort_by(&mut ranges[..], &mut |a, b| mark_range_cmp(a, b));
     let mut n = 0usize;
     for i in 0..ranges.len() {
         let cur = ranges[i];

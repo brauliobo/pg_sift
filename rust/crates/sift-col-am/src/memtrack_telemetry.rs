@@ -88,7 +88,7 @@ impl MemKinds {
     pub fn format_top(&self) -> String {
         use core::fmt::Write;
         let mut sorted: Vec<&KindEntry> = self.entries.iter().filter(|e| e.count > 0).collect();
-        sorted.sort_by_key(|e| core::cmp::Reverse(e.bytes));
+        sift_host::sort::sort_by_key(&mut sorted[..], |e| core::cmp::Reverse(e.bytes));
         let mut out = String::new();
         for (i, e) in sorted.into_iter().take(MEM_TOP).enumerate() {
             if i > 0 {
@@ -144,7 +144,7 @@ impl MemTrace {
         }
         let total: u64 = kinds.entries.iter().map(|e| e.bytes).sum();
         let mut top: Vec<&KindEntry> = kinds.entries.iter().filter(|e| e.count > 0).collect();
-        top.sort_by_key(|e| core::cmp::Reverse(e.bytes));
+        sift_host::sort::sort_by_key(&mut top[..], |e| core::cmp::Reverse(e.bytes));
         let kept = top
             .into_iter()
             .take(TRACE_KINDS)

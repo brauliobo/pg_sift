@@ -9,7 +9,7 @@ pub unsafe fn sift_r3_part_in_memory(
         let pin = &*pin_ptr;
         let nsec = pin.nsections as usize;
         let mut secs: Vec<CSecInput> = (0..nsec).map(|i| *pin.sections.add(i)).collect();
-        secs.sort_by_key(|s| s.tag);
+        sift_host::sort::sort_by_key(&mut secs[..], |s| s.tag);
         let mut dir = vec![CSecDirEntry::default(); nsec];
         let fixed = core::mem::size_of::<CPartHeaderData>() as u32
             + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;

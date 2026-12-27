@@ -149,7 +149,7 @@ pub(crate) fn put_dict(
     unsafe {
         let ndu = nd as usize;
         let mut order: Vec<usize> = (0..ndu).collect();
-        order.sort_by(|&a, &b| {
+        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
             let fa = first[a] as usize;
             let fb = first[b] as usize;
             let sa = slice_of(*p.add(fa), *len.add(fa));

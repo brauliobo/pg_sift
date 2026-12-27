@@ -220,7 +220,7 @@ pub fn plan_compact_chunks(
     if ch.is_empty() {
         return Vec::new();
     }
-    ch.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut ch[..], &mut |a, b| {
         a.min_xid
             .cmp(&b.min_xid)
             .then_with(|| a.part_gen.cmp(&b.part_gen))

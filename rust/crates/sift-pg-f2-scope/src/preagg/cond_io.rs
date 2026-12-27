@@ -367,7 +367,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
         }
         if b.nentries > 1 && !b.entries.is_null() {
             let es = slice::from_raw_parts_mut(b.entries, b.nentries as usize);
-            es.sort_by(cmp_cond_entry);
+            sift_host::sort::sort_by(&mut es[..], &mut |a, b| cmp_cond_entry(a, b));
             let mut out_n = 0usize;
             for i in 0..es.len() {
                 if out_n > 0 && cmp_cond_entry(&es[out_n - 1], &es[i]) == Ordering::Equal {

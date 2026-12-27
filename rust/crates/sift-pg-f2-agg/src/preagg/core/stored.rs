@@ -755,7 +755,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         return_on_error!(err, ptr::null());
         if n > 1 {
             let sl = sift_pg_base::guard::opt_slice_mut(units, n as usize);
-            sl.sort_by_key(|u| (*u.desc).part_gen);
+            sift_host::sort::sort_by_key(&mut sl[..], |u| (*u.desc).part_gen);
         }
         let skipped = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
         let global_done = router.is_null()

@@ -389,7 +389,7 @@ pub unsafe fn sc_validate_window_try(
                     });
                 }
             }
-            parts.sort_by_key(|vp| {
+            sift_host::sort::sort_by_key(&mut parts[..], |vp| {
                 let d = &*vp.desc;
                 if d.tid_max != 0 { d.tid_min } else { 0 }
             });

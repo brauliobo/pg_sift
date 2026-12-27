@@ -174,7 +174,7 @@ impl RdepBuilder {
             return Ok(None);
         }
         let keys_ref = &self.keys;
-        self.recs.sort_by(|x, y| {
+        sift_host::sort::sort_by(&mut self.recs[..], &mut |x, y| {
             x.domain
                 .cmp(&y.domain)
                 .then_with(|| x.binding_id.cmp(&y.binding_id))

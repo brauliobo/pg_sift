@@ -185,7 +185,7 @@ impl DelOrder {
             ordered += 1;
         }
         if ordered < nu {
-            ord.sort_unstable_by(|&a, &b| {
+            sift_host::sort::sort_unstable_by(&mut ord[..], &mut |&a, &b| {
                 let (ta, tb) =
                     unsafe { ((*recs.add(a as usize)).tid, (*recs.add(b as usize)).tid) };
                 ta.cmp(&tb).then_with(|| a.cmp(&b))
@@ -435,8 +435,9 @@ fn locate_via_tid_hash(
             scope_free(probe.tids);
         }
         res?;
-        ctx.hits
-            .sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        sift_host::sort::sort_unstable_by(&mut ctx.hits[..], &mut |a, b| {
+            a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
+        });
         for (g, target, row) in ctx.hits {
             let rec = *o.recs.add(target as usize);
             mk.push(CDvMark {
@@ -486,7 +487,7 @@ fn mark_granule(
                 c += 1;
             }
         }
-        hits.sort_unstable_by_key(|h| h.0);
+        sift_host::sort::sort_unstable_by_key(&mut hits[..], |h| h.0);
         for &(target, row) in hits.iter() {
             let rec = *o.recs.add(target as usize);
             mk.push(CDvMark {

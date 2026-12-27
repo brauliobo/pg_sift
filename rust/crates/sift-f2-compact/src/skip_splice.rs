@@ -560,7 +560,9 @@ pub fn capture_generic_draft_parts(
 ) -> GenericDraftOut {
     let mut order: Vec<usize> = (0..inputs.len()).collect();
     if pure_granule_order && order.len() > 1 {
-        order.sort_by(|&a, &b| inputs[a].key_lo.cmp(&inputs[b].key_lo));
+        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
+            inputs[a].key_lo.cmp(&inputs[b].key_lo)
+        });
     }
     let mut sum_rows = 0u64;
     let mut srcs = Vec::with_capacity(inputs.len());

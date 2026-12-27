@@ -514,7 +514,9 @@ pub unsafe fn sift_rs_range_join_merge_intervals(intervals: *mut SiftRsInterval,
         return n;
     }
     let slice = unsafe { slice::from_raw_parts_mut(intervals, n as usize) };
-    slice.sort_unstable_by(|a, b| a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi)));
+    sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
+        a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi))
+    });
     let mut nr = 0usize;
     for i in 0..slice.len() {
         let cur = slice[i];

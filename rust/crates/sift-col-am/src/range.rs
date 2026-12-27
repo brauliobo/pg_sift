@@ -382,15 +382,13 @@ pub fn range_apart(ranges: &[SiftRange], weights: &[u64]) -> Vec<u32> {
         return Vec::new();
     }
     let mut cand: Vec<u32> = (0..n as u32).collect();
-    cand.sort_unstable_by(|&x, &y| {
-        match ranges[x as usize]
-            .hi
-            .cmp_bytes(&ranges[y as usize].hi)
-            .cmp(&0)
-        {
-            Ordering::Equal => x.cmp(&y),
-            ord => ord,
-        }
+    sift_host::sort::sort_unstable_by(&mut cand[..], &mut |&x, &y| match ranges[x as usize]
+        .hi
+        .cmp_bytes(&ranges[y as usize].hi)
+        .cmp(&0)
+    {
+        Ordering::Equal => x.cmp(&y),
+        ord => ord,
     });
 
     let mut before = vec![0usize; n];

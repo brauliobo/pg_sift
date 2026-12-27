@@ -126,7 +126,7 @@ pub(crate) fn fit_smallest_generic<P: CompactPartView>(
     budget: u64,
     minimum: usize,
 ) -> usize {
-    at.sort_by_key(|&i| parts[i].nbytes());
+    sift_host::sort::sort_by_key(&mut at[..], |&i| parts[i].nbytes());
     let mut bytes = 0u64;
     let mut taken = 0usize;
     while taken < at.len()
@@ -181,7 +181,7 @@ pub(crate) fn order_epoch_items<P: CompactPartView>(
             pure: pe[i].pure,
         })
         .collect();
-    items.sort_by(|x, y| {
+    sift_host::sort::sort_by(&mut items[..], &mut |x, y| {
         x.cold
             .cmp(&y.cold)
             .then_with(|| y.pure.cmp(&x.pure))
@@ -328,7 +328,7 @@ pub(crate) fn fit_smallest(
     budget: u64,
     minimum: usize,
 ) -> usize {
-    idxs.sort_by_key(|&i| parts[i].nbytes);
+    sift_host::sort::sort_by_key(&mut idxs[..], |&i| parts[i].nbytes);
     fit_budget(parts, idxs, budget, minimum)
 }
 
@@ -413,7 +413,9 @@ fn plan_join(
             idxs.push(i);
         }
     }
-    idxs.sort_by(|&a, &b| parts[a].key_lo.cmp(&parts[b].key_lo));
+    sift_host::sort::sort_by(&mut idxs[..], &mut |&a, &b| {
+        parts[a].key_lo.cmp(&parts[b].key_lo)
+    });
     let mut skipped = false;
     let mut i = 0usize;
     while i < idxs.len() {

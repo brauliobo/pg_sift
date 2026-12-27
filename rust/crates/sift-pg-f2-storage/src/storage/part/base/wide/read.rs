@@ -106,7 +106,9 @@ pub(crate) fn wide_read_ranges_impl(
             }
         }
     }
-    pieces.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    sift_host::sort::sort_unstable_by(&mut pieces[..], &mut |a, b| {
+        a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
+    });
     for (sid, raw_off, plen, dst_off) in pieces {
         read_stream_span(
             rel,

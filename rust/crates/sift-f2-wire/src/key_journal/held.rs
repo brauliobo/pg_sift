@@ -91,9 +91,9 @@ fn fold(v: &mut [Held], mut absorb: impl FnMut(&mut Held, &Held) -> bool) -> usi
 /// Drops the insert that replaces a version the transaction ended and merges
 /// repeated records in place; returns how many remain at the front.
 pub fn resolve_changes(v: &mut [Held]) -> usize {
-    v.sort_by(|a, b| order(a, b, true));
+    sift_host::sort::sort_by(&mut v[..], &mut |a, b| order(a, b, true));
     let kept = fold(v, |prev, next| reinserted(next, prev));
-    v[..kept].sort_by(|a, b| order(a, b, false));
+    sift_host::sort::sort_by(&mut v[..kept], &mut |a, b| order(a, b, false));
     fold(&mut v[..kept], |prev, next| {
         if !same(next, prev) {
             return false;

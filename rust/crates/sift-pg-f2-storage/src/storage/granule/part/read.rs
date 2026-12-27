@@ -373,7 +373,7 @@ pub(super) fn read_granule_ranges(
     rec: *mut c_char,
 ) -> Result<(), SiftError> {
     if ranges.len() > 1 {
-        ranges.sort_unstable_by_key(|r| r.off);
+        sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
     }
     let coalesce_page = part_wide(part).is_null() && part_remote(part).is_null();
     let mut nr = 0usize;

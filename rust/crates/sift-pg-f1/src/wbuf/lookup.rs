@@ -375,7 +375,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
                 }
             }
             if tids.len() > 1 {
-                tids.sort_by(|&a, &b| tid_cmp(a, b));
+                sift_host::sort::sort_by(&mut tids[..], &mut |&a, &b| tid_cmp(a, b));
                 tids.dedup_by(|a, b| tid_cmp(*a, *b).is_eq());
             }
             let m = tids.len();

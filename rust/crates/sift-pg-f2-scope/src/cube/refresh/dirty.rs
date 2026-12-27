@@ -380,7 +380,7 @@ unsafe fn retire_parts(
         };
         let mut ix: Vec<(u64, usize)> =
             (0..nparts).map(|p| ((*parts.add(p)).part_gen, p)).collect();
-        ix.sort_unstable_by_key(|&(g, _)| g);
+        sift_host::sort::sort_unstable_by_key(&mut ix[..], |&(g, _)| g);
         for &pgen in sift_pg_base::guard::opt_slice(swap.old_gens, swap.nold as usize) {
             let Ok(mut pos) = ix.binary_search_by_key(&pgen, |&(g, _)| g) else {
                 let msg = format!("scope refresh: part {pgen} is not in the summary");
@@ -465,7 +465,7 @@ pub(super) unsafe fn prepare_part_swap(
                 }
             }
         }
-        retired_out.sort_unstable_by_key(|r| r.lo);
+        sift_host::sort::sort_unstable_by_key(&mut retired_out[..], |r| r.lo);
         let (mut nparts, mut max_part_gen) = (oldr.hdr.nparts, oldr.hdr.max_part_gen);
         let mut total64 = oldr.hdr.total_granules;
         for add in sift_pg_base::guard::opt_slice(swr.added, swr.nadded as usize) {

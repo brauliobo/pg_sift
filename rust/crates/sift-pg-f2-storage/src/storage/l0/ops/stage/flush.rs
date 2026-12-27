@@ -318,7 +318,9 @@ pub(crate) unsafe fn sift_rs_stage_sort_dels(
         .windows(2)
         .all(|w| (w[0]._head, w[0].tid) < (w[1]._head, w[1].tid));
     if !ordered {
-        s.sort_unstable_by(|a, b| a._head.cmp(&b._head).then_with(|| a.tid.cmp(&b.tid)));
+        sift_host::sort::sort_unstable_by(&mut s[..], &mut |a, b| {
+            a._head.cmp(&b._head).then_with(|| a.tid.cmp(&b.tid))
+        });
     }
     Ok(())
 }

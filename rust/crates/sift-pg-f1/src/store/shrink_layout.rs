@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
                 end,
             });
         }
-        segs.sort_unstable_by_key(|b| core::cmp::Reverse(b.end));
+        sift_host::sort::sort_unstable_by_key(&mut segs[..], |b| core::cmp::Reverse(b.end));
         let chain = if nchain > 0 && !chain_ptr.is_null() {
             slice::from_raw_parts(chain_ptr, nchain as usize).to_vec()
         } else {
@@ -168,7 +168,7 @@ fn shrink_seg_fits(free: &mut [CSiftFreeExtent], s: &ShrinkSeg, keep: u32) -> bo
             });
         }
     }
-    pieces.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut pieces[..], &mut |a, b| {
         let ea = u64::from(a.run.start) + u64::from(a.run.nblocks);
         let eb = u64::from(b.run.start) + u64::from(b.run.nblocks);
         eb.cmp(&ea)

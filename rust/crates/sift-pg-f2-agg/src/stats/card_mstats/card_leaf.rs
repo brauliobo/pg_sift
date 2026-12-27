@@ -197,7 +197,7 @@ fn zone_hist(
     if zones < 2 {
         return 0;
     }
-    steps.sort_by_key(|&(at, _)| at);
+    sift_host::sort::sort_by_key(&mut steps[..], |&(at, _)| at);
     bounds[0] = gmin;
     let (mut acc, mut dens, mut j) = (0.0f64, 0.0f64, 1usize);
     for e in 0..steps.len().saturating_sub(1) {

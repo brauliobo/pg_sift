@@ -673,7 +673,7 @@ pub fn sort_terms(inv_terms: &[InvTerm], tbytes: &[u8], out: &mut [SortTerm]) {
             idx: i as u32,
         };
     }
-    out.sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut out[..], &mut |a, b| {
         if a.prefix != b.prefix {
             return a.prefix.cmp(&b.prefix);
         }

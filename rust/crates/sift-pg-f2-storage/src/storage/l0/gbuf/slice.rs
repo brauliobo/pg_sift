@@ -210,7 +210,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
             return Ok(0);
         }
         if reqs.len() > 1 {
-            reqs.sort_unstable_by_key(|r| r.off);
+            sift_host::sort::sort_unstable_by_key(&mut reqs[..], |r| r.off);
         }
         let part = gb.pin().part();
         let mut bytes_read = 0u64;

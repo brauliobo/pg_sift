@@ -23,7 +23,7 @@ use sift_abi::bytes::{u16_at as u16_le, u32_at as u32_le};
 pub fn lookup_dict_write_wire(entries: &[(&[u8], u32)]) -> (Vec<u8>, Vec<u32>) {
     let n = entries.len();
     let mut sorted: Vec<(&[u8], u32)> = entries.to_vec();
-    sorted.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    sift_host::sort::sort_unstable_by(&mut sorted[..], &mut |a, b| a.0.cmp(b.0));
     let mut rank = vec![0u32; n];
     let total_str: usize = sorted.iter().map(|(s, _)| s.len()).sum();
     let mut out = Vec::with_capacity((n + 2) * 4 + total_str);

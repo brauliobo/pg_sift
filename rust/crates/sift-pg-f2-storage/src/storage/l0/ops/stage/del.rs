@@ -185,7 +185,7 @@ pub unsafe fn sift_r3_stage_del_stream(
             }
             let n = (*st_ndels_mut(st)).max(0) as usize;
             let dels = raw_slice_mut(st_dels(st), n);
-            dels.sort_by_key(|d| d.tid);
+            sift_host::sort::sort_by_key(&mut dels[..], |d| d.tid);
             *st_dels_disordered_mut(st) = true;
             n
         };

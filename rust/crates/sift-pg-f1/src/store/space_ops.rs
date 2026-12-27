@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
                     cands.push((s.generation, end));
                 }
             }
-            cands.sort_unstable_by_key(|b| core::cmp::Reverse(b.1));
+            sift_host::sort::sort_unstable_by_key(&mut cands[..], |b| core::cmp::Reverse(b.1));
             let mut moved = 0u64;
             for (g, _) in cands {
                 let Some(e) = segs_vec.iter().find(|x| x.generation == g) else {

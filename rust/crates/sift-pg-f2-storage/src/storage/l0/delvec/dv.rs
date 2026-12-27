@@ -125,7 +125,7 @@ pub(super) fn marks_sorted(
             seq: k as c_int,
         });
     }
-    v.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| {
         a.granule
             .cmp(&b.granule)
             .then_with(|| a.row.cmp(&b.row))

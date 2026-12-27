@@ -697,7 +697,7 @@ pub fn apply_corrections_section(
 
             let ndims = usize::from(cd.ndims);
             if cells.len() > orig_len && cells.len() > 1 {
-                cells.sort_by(|a, b| {
+                sift_host::sort::sort_by(&mut cells[..], &mut |a, b| {
                     key_cmp(
                         a.hdr.dim_null_mask,
                         &a.hdr.keys,
@@ -922,7 +922,7 @@ pub fn patch_contrib_sections(
 
         cells.retain(|c| c.hdr.row_count > 0);
         if cells.len() > 1 {
-            cells.sort_by(|a, b| {
+            sift_host::sort::sort_by(&mut cells[..], &mut |a, b| {
                 key_cmp(
                     a.hdr.dim_null_mask,
                     &a.hdr.keys,

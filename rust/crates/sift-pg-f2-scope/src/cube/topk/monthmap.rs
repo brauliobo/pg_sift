@@ -18,7 +18,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
         }
         if ar.unsorted && ar.n > 1 {
             let sl = slice::from_raw_parts_mut(ar.e, ar.n as usize);
-            sl.sort_unstable_by_key(|e| e.month_id);
+            sift_host::sort::sort_unstable_by_key(&mut sl[..], |e| e.month_id);
             ar.unsorted = false;
         }
         let h = SiftScopeMonthMapHeaderC {

@@ -912,7 +912,7 @@ impl RollupMissTable {
     /// Returns indices sorted by `(fixable desc, scans desc, rel asc, slug asc)`.
     pub fn sorted_indices(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
-        order.sort_by(|&ia, &ib| {
+        sift_host::sort::sort_by(&mut order[..], &mut |&ia, &ib| {
             let a = &self.entries[ia];
             let b = &self.entries[ib];
             b.fixable

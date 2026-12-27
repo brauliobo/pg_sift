@@ -368,7 +368,7 @@ impl DynBuilder {
                 cands.push((k_idx as u32, ks.count, ks.total_bytes));
             }
         }
-        cands.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut cands[..], &mut |a, b| {
             b.1.cmp(&a.1)
                 .then_with(|| b.2.cmp(&a.2))
                 .then_with(|| a.0.cmp(&b.0))
@@ -395,7 +395,7 @@ impl DynBuilder {
                 }
             })
             .collect();
-        subcols.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut subcols[..], &mut |a, b| {
             let ka = &key_names[a.name_off as usize..(a.name_off + a.name_len) as usize];
             let kb = &key_names[b.name_off as usize..(b.name_off + b.name_len) as usize];
             ka.cmp(kb)

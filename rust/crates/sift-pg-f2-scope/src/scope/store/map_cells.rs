@@ -259,7 +259,7 @@ pub unsafe fn sift_rs_f2b_scope_cells(
         for k in 0..n {
             order.push(rows.add(k));
         }
-        order.sort_by_key(|&ptr| (*ptr).gidx);
+        sift_host::sort::sort_by_key(&mut order[..], |&ptr| (*ptr).gidx);
         let (cx, out_cx) = super::create_temp_allocset(c"sift scope row cells")?;
         let mut res = Ok(());
         let mut k = 0usize;

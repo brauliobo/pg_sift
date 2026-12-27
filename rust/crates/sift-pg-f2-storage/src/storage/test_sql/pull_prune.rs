@@ -533,7 +533,7 @@ impl PullTest {
         Ok(())
     }
     fn groups_text(&mut self) -> String {
-        self.groups.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut self.groups[..], &mut |a, b| {
             let a0 = a.k0.as_deref().unwrap_or("~");
             let b0 = b.k0.as_deref().unwrap_or("~");
             a0.cmp(b0).then_with(|| {

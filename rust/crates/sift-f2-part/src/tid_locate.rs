@@ -91,7 +91,9 @@ pub fn build_gran_interval_from_gdir(
             pad: 0,
         };
     }
-    slots_out[..n].sort_unstable_by(|a, b| a.tid_min.cmp(&b.tid_min).then(a.gid.cmp(&b.gid)));
+    sift_host::sort::sort_unstable_by(&mut slots_out[..n], &mut |a, b| {
+        a.tid_min.cmp(&b.tid_min).then(a.gid.cmp(&b.gid))
+    });
     let maxes: Vec<u64> = slots_out[..n].iter().map(|s| s.tid_max).collect();
     fill_max_tree(&maxes, leaves, tree_max_out);
 }
@@ -159,8 +161,9 @@ pub fn build_tid_index_slots(
             nloose += 1;
         }
     }
-    slots_out[..n]
-        .sort_unstable_by(|a, b| a.tid_min.cmp(&b.tid_min).then(a.tid_max.cmp(&b.tid_max)));
+    sift_host::sort::sort_unstable_by(&mut slots_out[..n], &mut |a, b| {
+        a.tid_min.cmp(&b.tid_min).then(a.tid_max.cmp(&b.tid_max))
+    });
     (n, nloose)
 }
 

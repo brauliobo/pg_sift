@@ -257,7 +257,7 @@ pub fn pack_enum_candidates(
     cur_nmeas: usize,
     cnt_slot: u16,
 ) -> (Vec<PackedListEnum>, u32) {
-    cands.sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut cands[..], &mut |a, b| {
         a.vals
             .len()
             .cmp(&b.vals.len())

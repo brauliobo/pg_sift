@@ -270,7 +270,7 @@ pub unsafe fn sift_rs_tourn_finish(t: *mut SiftRsTournament) -> Result<(), sift_
         .ok_or_else(|| SiftError::invalid("sift_rs_tourn_finish: null handle"))?;
     let spec = tr.spec;
     if tr.win.len() > 1 {
-        tr.win.sort_by(|a, b| row_cmp(&spec, a, b));
+        sift_host::sort::sort_by(&mut tr.win[..], &mut |a, b| row_cmp(&spec, a, b));
     }
     tr.result_at = (tr.win.len() as u64).min(tr.spec.offset);
     seek_ties_start(tr)

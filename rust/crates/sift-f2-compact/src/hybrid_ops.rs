@@ -138,7 +138,7 @@ pub fn hybrid_parts_disjoint(
         return false;
     }
     let mut ord: Vec<usize> = (0..n).collect();
-    ord.sort_by(|&a, &b| key_los[a].cmp(&key_los[b]));
+    sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| key_los[a].cmp(&key_los[b]));
     for w in ord.windows(2) {
         if key_his[w[0]] >= key_los[w[1]] {
             return false;
@@ -575,7 +575,7 @@ pub fn merge_derived_dicts(
             refs.push((s, p, i));
         }
     }
-    refs.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    sift_host::sort::sort_unstable_by(&mut refs[..], &mut |a, b| a.0.cmp(b.0));
 
     let mut maps: Vec<Vec<u32>> = sources.iter().map(|d| vec![0u32; d.len()]).collect();
     let mut unique: Vec<&[u8]> = Vec::new();

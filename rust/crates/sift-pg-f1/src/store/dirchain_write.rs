@@ -568,7 +568,7 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
                 pos: i,
             })
             .collect();
-        by_gen.sort_unstable_by_key(|gp| gp.generation);
+        sift_host::sort::sort_unstable_by_key(&mut by_gen[..], |gp| gp.generation);
         let head = if !part_slice.is_empty() {
             part_slice[0].first as usize
         } else {

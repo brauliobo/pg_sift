@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
                 }
             }
             if cnt > 1 {
-                core::slice::from_raw_parts_mut(bk, cnt).sort_by(|a, b| {
+                sift_host::sort::sort_by(core::slice::from_raw_parts_mut(bk, cnt), &mut |a, b| {
                     sift_colk_bound_order(ptr::from_ref(a).cast(), ptr::from_ref(b).cast()).cmp(&0)
                 });
             }

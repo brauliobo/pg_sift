@@ -263,7 +263,7 @@ pub(super) unsafe fn runs_merge_docs_rs(
         let mut fdl = [0u16; BATCH * SIFT_MAX_FIELDS];
         let mut nulls = [0u8; BATCH];
         let mut order: Vec<*mut CRunReader> = (0..nr).map(|i| rd.add(i)).collect();
-        order.sort_by_key(|&p| (*p).klo);
+        sift_host::sort::sort_by_key(&mut order[..], |&p| (*p).klo);
         let mut heap: BinaryHeap<DocHeapItem> = BinaryHeap::with_capacity(nr);
         let (mut next, mut n, mut done) = (0usize, 0usize, 0u64);
         loop {

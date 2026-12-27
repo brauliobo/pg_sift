@@ -313,7 +313,7 @@ pub fn topk_excl_mask<E: TopKEntry>(
     for i in 0..n {
         items[i] = (entries[i].as_newest(), ((excl_bits >> i) & 1) as u8);
     }
-    items[..n].sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut items[..n], &mut |a, b| {
         let c = ring_cmp(order, &a.0, &b.0);
         (-c).cmp(&0)
     });
@@ -347,7 +347,7 @@ pub fn topk_encode_wire<E: TopKEntry>(
     for i in 0..n {
         sorted[i] = entries[i].as_newest();
     }
-    sorted[..n].sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut sorted[..n], &mut |a, b| {
         let c = ring_cmp(order, a, b);
         (-c).cmp(&0)
     });

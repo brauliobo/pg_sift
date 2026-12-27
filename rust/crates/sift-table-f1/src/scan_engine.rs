@@ -650,7 +650,7 @@ impl F1ScanEngine {
         self.sample_blk = blk;
         host.sample_reset_rowcxt()?;
         self.bitmap_page(host, blk, None, false, 50, false)?;
-        self.brows.sort_unstable_by_key(|r| r.off);
+        sift_host::sort::sort_unstable_by_key(&mut self.brows[..], |r| r.off);
         self.sample_max = self.brows.last().map_or(0, |r| r.off);
         Ok(true)
     }
@@ -758,7 +758,7 @@ pub fn run_index_delete_tuples<E>(
     mut check_item: impl FnMut(u64, bool) -> Result<(bool, u32), E>,
 ) -> Result<(usize, u32), E> {
     if !bottomup {
-        items.sort_unstable_by_key(|d| d.key);
+        sift_host::sort::sort_unstable_by_key(&mut items[..], |d| d.key);
     }
     let mut horizon = 0u32;
     let mut final_n = 0usize;

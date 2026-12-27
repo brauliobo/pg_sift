@@ -325,5 +325,5 @@ pub fn i64_in_sorted(arr: &[i64], val: i64) -> bool {
 
 /// Sorts `(part_gen, phys_first)` route-part entries in place.
 pub fn sort_route_parts<T>(parts: &mut [T], key: impl Fn(&T) -> (u64, u32)) {
-    parts.sort_unstable_by_key(key);
+    sift_host::sort::sort_unstable_by_key(&mut parts[..], key);
 }

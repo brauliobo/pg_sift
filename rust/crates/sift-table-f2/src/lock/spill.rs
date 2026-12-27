@@ -98,7 +98,7 @@ pub const fn esc_allow_rel_whole(lim: u32, nparts: u32, stripe_full: bool, pglm:
 /// Sorts and deduplicates `recs` in place by `(locator, tid, xid)`, returning unique count.
 pub fn sort_dedup_spill_recs(recs: &mut [TouchedSpillRec]) -> usize {
     if recs.len() > 1 {
-        recs.sort_unstable_by(spill_rec_cmp);
+        sift_host::sort::sort_unstable_by(&mut recs[..], &mut |a, b| spill_rec_cmp(a, b));
     }
     let mut uniq = 0usize;
     for i in 0..recs.len() {

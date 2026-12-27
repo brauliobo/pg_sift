@@ -373,7 +373,10 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         (*src).parts.nparts = nparts;
         (*src).parts.nlinks = ln.max(0);
         if nparts > 1 {
-            core::slice::from_raw_parts_mut(parts_arr, nparts as usize).sort_by_key(|d| d.part_gen);
+            sift_host::sort::sort_by_key(
+                core::slice::from_raw_parts_mut(parts_arr, nparts as usize),
+                |d| d.part_gen,
+            );
         }
         let cols_n: c_int = (*proj_ctx).cols.n;
         let used = f2_palloc_in(ptr::null_mut(), cols_n.max(1) as usize, false, err).cast::<bool>();

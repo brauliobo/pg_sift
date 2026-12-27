@@ -236,7 +236,7 @@ pub fn cov_sort_merge<T: CdCovItem>(cov: &mut [T]) -> usize {
     if cov.is_empty() {
         return 0;
     }
-    cov.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut cov[..], &mut |a, b| {
         a.part_gen()
             .cmp(&b.part_gen())
             .then_with(|| a.word_no().cmp(&b.word_no()))

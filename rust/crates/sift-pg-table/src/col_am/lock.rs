@@ -86,7 +86,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             pairs.extend(slice.iter().map(|k| (k.table, k.att)));
             sift_cpg_pfree(raw_keys.cast());
         }
-        pairs.sort_by_key(|&(table, _)| table);
+        sift_host::sort::sort_by_key(&mut pairs[..], |&(table, _)| table);
         for (table, att) in pairs {
             if table >= child {
                 continue;

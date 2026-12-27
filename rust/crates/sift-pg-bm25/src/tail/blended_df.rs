@@ -299,7 +299,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                         .unwrap_or(SIFT_MAX_TERM_BYTES);
                     wb_terms.push((e.term[..tlen].to_vec(), f64::from(e.df)));
                 }
-                wb_terms.sort_by(|a, b| a.0.cmp(&b.0));
+                sift_host::sort::sort_by(&mut wb_terms[..], &mut |a, b| a.0.cmp(&b.0));
             }
         }
         streams.push(TermStream {
@@ -501,7 +501,7 @@ pub(crate) unsafe fn tail_top_install_rs(
     unsafe {
         let nt = tt.n.max(0) as usize;
         let items = slice::from_raw_parts_mut(tt.t, nt);
-        items.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut items[..], &mut |a, b| {
             let sa = slice::from_raw_parts(a.term.cast::<u8>(), a.len as usize);
             let sb = slice::from_raw_parts(b.term.cast::<u8>(), b.len as usize);
             sa.cmp(sb)

@@ -112,7 +112,7 @@ pub fn vq_merge_spans(spans: &mut [VqSpan]) -> usize {
     if spans.is_empty() {
         return 0;
     }
-    spans.sort_unstable_by(|a, b| a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi)));
+    sift_host::sort::sort_unstable_by_key(spans, |a| (a.lo, a.hi));
     let mut out = 0usize;
     for i in 0..spans.len() {
         let cur = spans[i];

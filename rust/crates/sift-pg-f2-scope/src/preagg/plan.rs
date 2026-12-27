@@ -439,7 +439,7 @@ fn bucket_dist(
             .filter(|&c| ci[c].dist && ci[c].dkind != SIFT_PDIM_NULLFLAG)
             .map(|c| c as c_int)
             .collect();
-        cand.sort_by(|&x, &y| {
+        sift_host::sort::sort_by(&mut cand[..], &mut |&x, &y| {
             let cx = ci[x as usize].card;
             let cy = ci[y as usize].card;
             cx.cmp(&cy).then_with(|| x.cmp(&y))

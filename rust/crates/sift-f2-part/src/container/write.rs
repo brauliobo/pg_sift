@@ -86,7 +86,7 @@ pub(crate) fn inline_small_sections(secs: &mut [SecInput], extent_reserve_bytes:
             cands.push((i, s.data.len()));
         }
     }
-    cands.sort_by_key(|&(_, len)| len);
+    sift_host::sort::sort_by_key(&mut cands[..], |&(_, len)| len);
     for (idx, len) in cands {
         let aligned = rup8(len);
         if aligned <= room {

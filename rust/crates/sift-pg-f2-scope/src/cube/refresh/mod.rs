@@ -230,7 +230,9 @@ unsafe fn granules_hit(
                 });
             }
         }
-        all.sort_unstable_by(|a, b| a.member.cmp(&b.member).then_with(|| a.k.cmp(&b.k)));
+        sift_host::sort::sort_unstable_by(&mut all[..], &mut |a, b| {
+            a.member.cmp(&b.member).then_with(|| a.k.cmp(&b.k))
+        });
         let mut last = vec![0u32; (ndirty as usize).max(1)];
         let mut members: Vec<i64> = Vec::new();
         if !all.is_empty() && (coded || oldr.member_postings.len > 0) {

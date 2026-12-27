@@ -74,27 +74,31 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result
         } else {
             let (ent, collid) = (g.ent, g.collid);
             let mut failed: Option<SiftStatus> = None;
-            core::slice::from_raw_parts_mut(g.raw.add(from), to - from).sort_by(|x, y| {
-                if failed.is_some() {
-                    return Ordering::Equal;
-                }
-                if x.key != y.key {
-                    return x.key.cmp(&y.key);
-                }
-                let a = &*ent.add(x.tid as usize);
-                let b_ent = &*ent.add(y.tid as usize);
-                let mut cmp = 0;
-                let st = cgord_str_order_try(a.s, a.len, b_ent.s, b_ent.len, collid, &mut cmp, err);
-                if st != SiftStatus::Ok {
-                    failed = Some(st);
-                    return Ordering::Equal;
-                }
-                if cmp != 0 {
-                    cmp.cmp(&0)
-                } else {
-                    a.tid.cmp(&b_ent.tid)
-                }
-            });
+            sift_host::sort::sort_by(
+                core::slice::from_raw_parts_mut(g.raw.add(from), to - from),
+                &mut |x, y| {
+                    if failed.is_some() {
+                        return Ordering::Equal;
+                    }
+                    if x.key != y.key {
+                        return x.key.cmp(&y.key);
+                    }
+                    let a = &*ent.add(x.tid as usize);
+                    let b_ent = &*ent.add(y.tid as usize);
+                    let mut cmp = 0;
+                    let st =
+                        cgord_str_order_try(a.s, a.len, b_ent.s, b_ent.len, collid, &mut cmp, err);
+                    if st != SiftStatus::Ok {
+                        failed = Some(st);
+                        return Ordering::Equal;
+                    }
+                    if cmp != 0 {
+                        cmp.cmp(&0)
+                    } else {
+                        a.tid.cmp(&b_ent.tid)
+                    }
+                },
+            );
             if let Some(st) = failed {
                 return Err(st);
             }

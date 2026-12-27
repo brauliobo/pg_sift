@@ -424,7 +424,7 @@ fn analyze_node<H: AnalyzeHooks>(
                 }
                 kids.push(QNode::new(QKind::All, raw.loc));
             }
-            kids.sort_by(cmp_node);
+            sift_host::sort::sort_by(&mut kids[..], &mut |a, b| cmp_node(a, b));
             let mut dedup: Vec<QNode> = Vec::with_capacity(kids.len());
             for k in kids {
                 let merged = if let Some(last) = dedup.last_mut()
@@ -450,7 +450,7 @@ fn analyze_node<H: AnalyzeHooks>(
                     dedup.push(k);
                 }
             }
-            dedup.sort_by(cmp_node);
+            sift_host::sort::sort_by(&mut dedup[..], &mut |a, b| cmp_node(a, b));
             if op == QKind::And {
                 for n in &dedup {
                     if n.kind == QKind::Not

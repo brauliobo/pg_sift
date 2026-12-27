@@ -223,7 +223,7 @@ pub fn star_add_costs(
 pub fn star_sort_facts(relids: &mut [u32], tuples: &mut [f64]) {
     let n = relids.len().min(tuples.len());
     let mut pairs: Vec<(u32, f64)> = (0..n).map(|i| (relids[i], tuples[i])).collect();
-    pairs.sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut pairs[..], &mut |a, b| {
         if a.1 != b.1 {
             if a.1 > b.1 {
                 core::cmp::Ordering::Less

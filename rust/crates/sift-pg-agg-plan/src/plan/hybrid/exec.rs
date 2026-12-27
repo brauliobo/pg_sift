@@ -184,8 +184,9 @@ impl HybridChunkBuf {
     }
     pub fn finish(&mut self, ranked: bool) -> usize {
         if ranked && self.rows.len() > 1 {
-            self.rows
-                .sort_unstable_by(|a, b| hybrid_row_cmp(a.score, a.key, b.score, b.key));
+            sift_host::sort::sort_unstable_by(&mut self.rows[..], &mut |a, b| {
+                hybrid_row_cmp(a.score, a.key, b.score, b.key)
+            });
         }
         self.rows.len()
     }

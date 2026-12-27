@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_f2b_np_finish(
     let p = unsafe { &mut *p_ptr };
     if p.n > 1 {
         let sl = unsafe { slice::from_raw_parts_mut(p.s, p.n as usize) };
-        sl.sort_by_key(|s| s.base);
+        sift_host::sort::sort_by_key(&mut sl[..], |s| s.base);
     }
     unsafe {
         sift_pg_base::guard::free_opt(mask_want);

@@ -32,7 +32,7 @@ fn latest_only(v: &mut [Collected]) -> usize {
         }
     }
     if !sorted {
-        v.sort_unstable_by(cmp);
+        sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| cmp(a, b));
     }
     let mut kept = 0usize;
     for i in 0..n {

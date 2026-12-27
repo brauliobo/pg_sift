@@ -74,7 +74,7 @@ pub fn build_csr<P: PairLike>(pairs: &mut [P], multiset: bool) -> BuiltCsrPairMa
             key_ordinals: Vec::new(),
         };
     }
-    pairs.sort_unstable_by(pair_cmp);
+    sift_host::sort::sort_unstable_by(&mut pairs[..], &mut |a, b| pair_cmp(a, b));
     let mut m = 0usize;
     for i in 0..pairs.len() {
         if multiset || i == 0 || pair_cmp(&pairs[i - 1], &pairs[i]) != Ordering::Equal {
@@ -332,7 +332,7 @@ pub fn diff_pair_maps<S: PairMapSource>(a: &S, b: &S) -> Result<Vec<MemberKeyPai
             }
         }
     }
-    out.sort_unstable_by(pair_by_key);
+    sift_host::sort::sort_unstable_by(&mut out[..], &mut |a, b| pair_by_key(a, b));
     out.dedup();
     Ok(out)
 }

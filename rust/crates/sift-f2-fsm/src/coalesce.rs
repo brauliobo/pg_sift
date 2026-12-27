@@ -10,7 +10,7 @@ use crate::wire::{SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, class_blocks, class_flo
 /// Sorts extents by start block, rejects any overlap with `Err(CorruptIndex)`,
 /// and coalesces contiguous runs (`coalesce` in `coalesce.c`).
 pub fn coalesce_extents(mut extents: Vec<ExtentRange>) -> Result<Vec<ExtentRange>, SiftError> {
-    extents.sort_by_key(|e| e.start.as_u32());
+    sift_host::sort::sort_by_key(&mut extents[..], |e| e.start.as_u32());
     let mut runs: Vec<ExtentRange> = Vec::with_capacity(extents.len());
     for ext in extents {
         if let Some(last) = runs.last_mut() {
@@ -134,7 +134,7 @@ impl MergeSplitPlan {
         cut: Option<BlockNo>,
     ) {
         let mut sorted_listed = listed.to_vec();
-        sorted_listed.sort_by_key(|e| e.start.as_u32());
+        sift_host::sort::sort_by_key(&mut sorted_listed[..], |e| e.start.as_u32());
         let mut old_idx = 0usize;
 
         for slot in &mut self.by_class {
@@ -199,7 +199,7 @@ pub fn release_guard_check_batch(extents: &[ExtentRange]) -> Result<(), SiftErro
     }
     if extents.len() > 1 {
         let mut sorted = extents.to_vec();
-        sorted.sort_by_key(|e| e.start.as_u32());
+        sift_host::sort::sort_by_key(&mut sorted[..], |e| e.start.as_u32());
         for w in sorted.windows(2) {
             let prev_end = u64::from(w[0].start.as_u32()) + u64::from(w[0].nblocks);
             if prev_end > u64::from(w[1].start.as_u32()) {
@@ -224,7 +224,7 @@ pub fn release_guard_check_unheld(
         return Ok(());
     }
     let mut held = existing_held.to_vec();
-    held.sort_by_key(|e| e.start.as_u32());
+    sift_host::sort::sort_by_key(&mut held[..], |e| e.start.as_u32());
 
     for &e in extents {
         let e_start = u64::from(e.start.as_u32());
@@ -252,7 +252,7 @@ pub fn sort_extents_and_max_end(
     extents: &mut [(u32, u32)],
     max_block_number: u32,
 ) -> Result<u32, SiftError> {
-    extents.sort_by_key(|e| e.0);
+    sift_host::sort::sort_by_key(&mut extents[..], |e| e.0);
     let mut max_end = 0u32;
     for &(start, nblocks) in extents.iter() {
         let end64 = u64::from(start) + u64::from(nblocks);

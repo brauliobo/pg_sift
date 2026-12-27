@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
                 secs.push(e);
             }
         }
-        secs.sort_by_key(|s| s.off);
+        sift_host::sort::sort_by_key(&mut secs[..], |s| s.off);
         let mut ents: Vec<CScopeOptSubEntry> = Vec::new();
         let mut pos = 0u64;
         for s in &secs {

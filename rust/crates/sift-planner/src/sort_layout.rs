@@ -294,7 +294,7 @@ fn lsd_radix_sort_by<T: Copy + Default>(
         return;
     }
     if n <= 64 {
-        rows.sort_unstable_by(small_cmp);
+        sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| small_cmp(a, b));
         return;
     }
     let mut scratch = vec![T::default(); n];

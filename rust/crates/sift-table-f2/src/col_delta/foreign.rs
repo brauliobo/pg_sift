@@ -164,7 +164,9 @@ pub fn retain_runs_in_place(
 pub fn merge_runs_tail(runs: &mut [ForeignRun], sorted: usize) {
     let k = runs.len().saturating_sub(sorted);
     if k > 1 {
-        runs[sorted..].sort_unstable_by(|a, b| a.tid.cmp(&b.tid).then(a.seq.cmp(&b.seq)));
+        sift_host::sort::sort_unstable_by(&mut runs[sorted..], &mut |a, b| {
+            a.tid.cmp(&b.tid).then(a.seq.cmp(&b.seq))
+        });
     }
     if k == 0
         || sorted == 0
@@ -275,7 +277,7 @@ pub fn scan_matching_runs(runs: &[ForeignRun], maxspan: u32, tid: u64) -> ScanHd
         &mut before_heap
     };
     if before.len() > 1 {
-        before.sort_unstable_by_key(|b| core::cmp::Reverse(b.0));
+        sift_host::sort::sort_unstable_by_key(&mut before[..], |b| core::cmp::Reverse(b.0));
     }
 
     let mut i = end as isize - 1;

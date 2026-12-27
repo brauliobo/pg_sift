@@ -320,7 +320,7 @@ pub(super) unsafe fn fold_heap_fallback(
             return SiftStatus::Ok;
         }
         if rows.len() > 1 {
-            rows.sort_unstable_by_key(|&(tid, _)| tid);
+            sift_host::sort::sort_unstable_by_key(&mut rows[..], |&(tid, _)| tid);
         }
         for (tid, row) in rows {
             if let Err(st) = check_interrupts(err) {

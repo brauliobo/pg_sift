@@ -396,7 +396,7 @@ pub fn merge_out_idx_entries(prev: &[OutIdxEntry], new: &[OutIdxEntry]) -> Vec<O
 
 /// Sorts [`OutIdxEntry`] slice by `(out_gen, dir_idx)`.
 pub fn sort_out_idx_entries(entries: &mut [OutIdxEntry]) {
-    entries.sort_by_key(|e| (e.out_gen, e.dir_idx));
+    sift_host::sort::sort_by_key(&mut entries[..], |e| (e.out_gen, e.dir_idx));
 }
 
 /// Assembles a complete `SiftTransformRoot` section (`sift_transform_write_root_part_merged`).

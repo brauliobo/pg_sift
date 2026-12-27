@@ -38,7 +38,7 @@ pub fn select_serving_index(
 ) -> Option<(HostRelId, FormatMajor)> {
     let mut best: Option<(HostRelId, FormatMajor, bool)> = None;
     let mut sorted: Vec<&ParentIndexCandidate> = candidates.iter().collect();
-    sorted.sort_by_key(|c| c.index_oid);
+    sift_host::sort::sort_by_key(&mut sorted[..], |c| c.index_oid);
 
     for cand in sorted {
         if !cand.is_sift_col || !cand.is_ready || !cand.is_valid || cand.is_quarantined {

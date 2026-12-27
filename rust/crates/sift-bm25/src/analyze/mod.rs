@@ -762,7 +762,9 @@ impl Analyzer {
             })
             .collect();
 
-        terms.sort_by(|a, b| a.hash.cmp(&b.hash).then_with(|| a.term.cmp(&b.term)));
+        sift_host::sort::sort_by(&mut terms[..], &mut |a, b| {
+            a.hash.cmp(&b.hash).then_with(|| a.term.cmp(&b.term))
+        });
         let dl = ntok.min(max_dl) as u16;
         Ok((terms, dl))
     }

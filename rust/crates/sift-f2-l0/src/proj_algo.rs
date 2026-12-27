@@ -125,7 +125,7 @@ pub fn proj_carried_sort_unique(pairs: &mut [(u64, usize)]) -> bool {
     if pairs.len() <= 1 {
         return true;
     }
-    pairs.sort_unstable_by_key(|&(dgen, _)| dgen);
+    sift_host::sort::sort_unstable_by_key(&mut pairs[..], |&(dgen, _)| dgen);
     for w in pairs.windows(2) {
         if w[0].0 == w[1].0 {
             return false;

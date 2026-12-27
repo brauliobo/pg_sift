@@ -276,7 +276,9 @@ fn build_dim_vec(
         let mut ord: Vec<(bool, i64, usize)> = (0..ng)
             .map(|g| (nullg == Some(g as u32), gkey[g], g))
             .collect();
-        ord.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        sift_host::sort::sort_unstable_by(&mut ord[..], &mut |a, b| {
+            a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
+        });
         let mut mm = Vec::with_capacity(sd.nmeas as usize);
         for i in 0..(sd.nmeas as usize) {
             let ml = sd.meas[i];

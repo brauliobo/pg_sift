@@ -164,8 +164,9 @@ fn encode_object_container(pairs: &[(String, JsonbOwned)]) -> Result<Vec<u8>, Si
         .enumerate()
         .map(|(i, (k, v))| (i, k.as_str(), v))
         .collect();
-    indexed
-        .sort_by(|a, b| cmp_jsonb_key(a.1.as_bytes(), b.1.as_bytes()).then_with(|| a.0.cmp(&b.0)));
+    sift_host::sort::sort_by(&mut indexed[..], &mut |a, b| {
+        cmp_jsonb_key(a.1.as_bytes(), b.1.as_bytes()).then_with(|| a.0.cmp(&b.0))
+    });
 
     let mut deduped: Vec<(&str, &JsonbOwned)> = Vec::with_capacity(indexed.len());
     for (_, k, v) in indexed {

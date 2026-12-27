@@ -662,7 +662,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
             all_spans
                 .extend_from_slice(slice::from_raw_parts(d2.add(1).cast::<CScopeCowSpan>(), n2));
         }
-        all_spans.sort_unstable_by_key(|s| s.part_gen);
+        sift_host::sort::sort_unstable_by_key(&mut all_spans[..], |s| s.part_gen);
         let mut last_gen = 0u64;
         for s in &all_spans {
             if s.part_gen == last_gen {

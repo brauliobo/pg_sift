@@ -132,7 +132,7 @@ where
     }
 
     // Order matches `f2b_radd`: count DESC, val_leaf ASC, strcmp(key) ASC.
-    cands.sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut cands[..], &mut |a, b| {
         b.0.cmp(&a.0)
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| cstr_slice(&a.3).cmp(cstr_slice(&b.3)))

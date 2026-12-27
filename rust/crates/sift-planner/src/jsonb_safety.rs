@@ -69,7 +69,9 @@ pub(crate) fn check_jsonb_safety(
             (i, cost, q.position)
         })
         .collect();
-    ordered_quals.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
+    sift_host::sort::sort_by(&mut ordered_quals[..], &mut |a, b| {
+        a.1.total_cmp(&b.1).then_with(|| a.2.cmp(&b.2))
+    });
 
     let mut non_raising_where_seen = false;
     let mut where_always_casts: BTreeSet<JsonbCastRef> = BTreeSet::new();

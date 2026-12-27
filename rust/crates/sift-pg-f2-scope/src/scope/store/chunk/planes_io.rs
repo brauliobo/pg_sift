@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_rs_f2b_plane_spans(
                 _ => {}
             }
         }
-        out_spans.sort_by_key(|s| s.off);
+        sift_host::sort::sort_by_key(&mut out_spans[..], |s| s.off);
         sift_pg_base::guard::write_slice(spans, out_spans.as_ref());
         *count_out = out_spans.len() as i32;
         Ok(())

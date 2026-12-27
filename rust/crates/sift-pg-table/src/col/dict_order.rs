@@ -62,7 +62,9 @@ pub unsafe fn cdict_sort(d: *mut SiftCDictC) {
         let dr = &mut *d;
         let n = dr.n as usize;
         let mut codes: Vec<u32> = (0..dr.n).collect();
-        codes.sort_unstable_by(|&a, &b| cdict_slice(dr, a).cmp(cdict_slice(dr, b)));
+        sift_host::sort::sort_unstable_by(&mut codes[..], &mut |&a, &b| {
+            cdict_slice(dr, a).cmp(cdict_slice(dr, b))
+        });
         let sorted = host_alloc(dr.mcxt, n * 4, 4, false).cast::<u32>();
         if !sorted.is_null() && n > 0 {
             ptr::copy_nonoverlapping(codes.as_ptr(), sorted, n);

@@ -607,7 +607,7 @@ pub(crate) fn cmp_top_rows(a: &TopRowC, b: &TopRowC, tie_desc: bool) -> Ordering
 
 /// Sorts `rows` by `(time DESC, tie ASC/DESC, seq ASC)` in place.
 pub fn topn_sort_rows(rows: &mut [TopRowC], tie_desc: bool) {
-    rows.sort_unstable_by(|a, b| cmp_top_rows(a, b, tie_desc));
+    sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| cmp_top_rows(a, b, tie_desc));
 }
 
 #[derive(Copy, Clone)]

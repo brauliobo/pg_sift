@@ -154,7 +154,7 @@ const _: () = assert!(size_of::<WinOrdItem>() == 24);
 
 /// Sorts Top-N winner fetch descriptors by `(src, tid, pos)` for sequential heap I/O.
 pub fn sort_win_ord(items: &mut [WinOrdItem]) {
-    items.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut items[..], &mut |a, b| {
         a.src
             .cmp(&b.src)
             .then_with(|| a.tid.cmp(&b.tid))

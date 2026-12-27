@@ -72,7 +72,7 @@ fn order_correlation(p: &mut [Probe]) -> Option<f64> {
     if n < 2 {
         return None;
     }
-    p.sort_by(|x, y| cmp_f64_c(x.mid, y.mid));
+    sift_host::sort::sort_by(&mut p[..], &mut |x, y| cmp_f64_c(x.mid, y.mid));
     let mut i = 0usize;
     while i < n {
         let mut j = i;
@@ -124,7 +124,7 @@ pub fn compute_leaf_clustering(
     };
 
     if zones.len() > 1 {
-        zones.sort_by_key(|z| z.order);
+        sift_host::sort::sort_by_key(&mut zones[..], |z| z.order);
     }
 
     let mut lo = Vec::with_capacity(zones.len());
@@ -163,8 +163,8 @@ pub fn compute_leaf_clustering(
         let half = width * span / 2.0;
         let mut slo = lo.clone();
         let mut shi = hi.clone();
-        slo.sort_by(|&a, &b| cmp_f64_c(a, b));
-        shi.sort_by(|&a, &b| cmp_f64_c(a, b));
+        sift_host::sort::sort_by(&mut slo[..], &mut |&a, &b| cmp_f64_c(a, b));
+        sift_host::sort::sort_by(&mut shi[..], &mut |&a, &b| cmp_f64_c(a, b));
 
         let mut point = 0.0f64;
         let mut range = 0.0f64;

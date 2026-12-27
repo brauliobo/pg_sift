@@ -98,7 +98,7 @@ pub struct DrainPartCandidate {
 /// (tightening the Top-K threshold conservatively) and parts with time envelopes
 /// follow in best-first order (`desc`: highest `time_max` first; `asc`: lowest `time_min` first).
 pub fn sort_drain_candidates(cands: &mut [DrainPartCandidate], desc: bool) {
-    cands.sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut cands[..], &mut |a, b| {
         if a.has_time != b.has_time {
             return if a.has_time {
                 Ordering::Greater

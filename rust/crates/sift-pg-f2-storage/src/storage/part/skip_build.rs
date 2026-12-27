@@ -770,7 +770,7 @@ pub unsafe fn sift_rs_skip_build(
         if b.streams.is_empty() {
             return Ok(());
         }
-        b.streams.sort_by_key(|s| (s.col, s.kind));
+        sift_host::sort::sort_by_key(&mut b.streams[..], |s| (s.col, s.kind));
         let nslots = b.streams.len();
         let hdr_sz = core::mem::size_of::<SkipIndexHeader>() as u64;
         let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;

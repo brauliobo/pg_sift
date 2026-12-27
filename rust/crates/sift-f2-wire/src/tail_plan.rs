@@ -64,7 +64,7 @@ pub fn pick(span: &[Span], hw: u32, free_blocks: u64, min_gap: u32) -> (Pick, bo
         ..Pick::default()
     };
     let mut order: Vec<usize> = (0..span.len()).collect();
-    order.sort_by_key(|&i| core::cmp::Reverse(span[i].hi));
+    sift_host::sort::sort_by_key(&mut order[..], |&i| core::cmp::Reverse(span[i].hi));
     let Some(&first) = order.first() else {
         return (out, false);
     };

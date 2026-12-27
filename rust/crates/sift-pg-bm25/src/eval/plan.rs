@@ -273,7 +273,9 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), 
                 crate::host::host_alloc_typed::<c_int>(p.mcxt, nt.max(1), false, false, err)?;
             let mut order: Vec<c_int> = (0..ph.nterms).collect();
             let ph_leaf = ph.leaf;
-            order.sort_by_key(|&j| (df[*ph_leaf.add(j as usize) as usize], j));
+            sift_host::sort::sort_by_key(&mut order[..], |&j| {
+                (df[*ph_leaf.add(j as usize) as usize], j)
+            });
             ptr::copy_nonoverlapping(order.as_ptr(), ph.order, nt);
             for s in 0..ns {
                 let mut ok = true;

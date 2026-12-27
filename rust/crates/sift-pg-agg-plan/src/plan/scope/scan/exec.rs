@@ -200,7 +200,7 @@ pub fn run_keys(st: &ScopeScanRt, econtext: u64) -> Result<(Vec<u64>, i32), Sift
         }
         let cmp_finfo = cat(3, u64::from(st.key_type), 13, 1, &[0x40])?[2];
         let mut err_slot: Option<SiftError> = None;
-        vals.sort_by(|&a, &b| {
+        sift_host::sort::sort_by(&mut vals[..], &mut |&a, &b| {
             if err_slot.is_some() {
                 return core::cmp::Ordering::Equal;
             }

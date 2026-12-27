@@ -317,7 +317,7 @@ fn sort_batch(s: &mut SiftScopeSortC) {
             return;
         };
         let mut order: Vec<usize> = (0..n).collect();
-        order.sort_unstable_by(|&a, &b| {
+        sift_host::sort::sort_unstable_by(&mut order[..], &mut |&a, &b| {
             let c = cmp_fn(
                 s.items.add(a * sz).cast::<c_void>(),
                 s.items.add(b * sz).cast::<c_void>(),

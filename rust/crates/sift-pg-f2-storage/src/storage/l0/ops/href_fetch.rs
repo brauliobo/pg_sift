@@ -87,7 +87,7 @@ fn ref_blk(r: &CL0HeapRef) -> u32 {
 }
 pub unsafe fn sift_href_sort_dedup(refs: *mut CL0HeapRef, n: u32) -> u32 {
     let slice = unsafe { core::slice::from_raw_parts_mut(refs, n as usize) };
-    slice.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
         let ax = ref_addr(a);
         let ay = ref_addr(b);
         if ax != ay {

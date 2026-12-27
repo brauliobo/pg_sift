@@ -132,7 +132,7 @@ unsafe fn merge_postings_rs(
     let mut pos = [0u8; BLCKSZ];
     let n = cur.len();
     unsafe {
-        cur.sort_by_key(|&p| (*p).klo);
+        sift_host::sort::sort_by_key(&mut cur[..], |&p| (*p).klo);
         loop {
             while next < n && (live == 0 || (*cur[next]).klo <= (*act[0]).pkey) {
                 let r = &mut *cur[next];

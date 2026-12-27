@@ -37,7 +37,7 @@ pub struct TopNDevPart {
 /// Sorts device parts by ascending `gen_id`.
 #[inline]
 pub fn sort_dev_parts(parts: &mut [TopNDevPart]) {
-    parts.sort_unstable_by_key(|p| p.gen_id);
+    sift_host::sort::sort_unstable_by_key(&mut parts[..], |p| p.gen_id);
 }
 
 /// Binary-searches sorted `parts` for `gen_id`.
@@ -52,7 +52,7 @@ pub fn sort_dev_row_order(part_gens: &[u64], granules: &[u32], order_out: &mut [
     for (i, slot) in order_out.iter_mut().take(n).enumerate() {
         *slot = i as u32;
     }
-    order_out[..n].sort_by(|&a, &b| {
+    sift_host::sort::sort_by(&mut order_out[..n], &mut |&a, &b| {
         let ai = a as usize;
         let bi = b as usize;
         part_gens[ai]
@@ -94,7 +94,7 @@ pub const fn part_ord_key(
 
 /// Sorts `entries` in tournament expansion priority order (`topn.c:part_ord_cmp`).
 pub fn sort_part_ord(entries: &mut [TopNPartOrd], desc: bool) {
-    entries.sort_by(|x, y| {
+    sift_host::sort::sort_by(&mut entries[..], &mut |x, y| {
         if x.null_prio != y.null_prio {
             return y.null_prio.cmp(&x.null_prio);
         }

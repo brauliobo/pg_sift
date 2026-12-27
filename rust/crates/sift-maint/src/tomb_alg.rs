@@ -39,7 +39,7 @@ pub fn tomb_radix_sort<T: TombRec>(slice: &mut [T]) {
         return;
     }
     if len < TOMB_RADIX_MIN {
-        slice.sort_unstable_by(|x, y| {
+        sift_host::sort::sort_unstable_by(&mut slice[..], &mut |x, y| {
             x.tomb_key()
                 .cmp(&y.tomb_key())
                 .then_with(|| x.tomb_seq().cmp(&y.tomb_seq()))

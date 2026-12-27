@@ -63,7 +63,7 @@ pub(crate) fn pick_tiered(
     if items.len() < SIFT_TIERED_MIN_PARTS {
         return Vec::new();
     }
-    items.sort_by_key(|&(_, nb)| nb);
+    sift_host::sort::sort_by_key(&mut items[..], |&(_, nb)| nb);
 
     let n = items.len();
     let mut best: Option<(usize, usize, u64, f64)> = None;

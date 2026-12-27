@@ -162,7 +162,7 @@ impl F1VacBatch {
         }
         self.dead_tids.sort_unstable();
         self.redirects.sort_unstable();
-        self.dead_runs.sort_unstable_by_key(|r| r.0);
+        sift_host::sort::sort_unstable_by_key(&mut self.dead_runs[..], |r| r.0);
         (true, self.sb_lo, self.sb_hi)
     }
 

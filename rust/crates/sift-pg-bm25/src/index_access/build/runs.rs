@@ -574,7 +574,7 @@ pub(crate) fn flush_page(bs: &mut BuildCtx) -> Result<(), SiftError> {
             }
         }
         if need_sort {
-            bs.docs.sort_unstable_by_key(|d| (d.blk, d.off_num));
+            sift_host::sort::sort_unstable_by_key(&mut bs.docs[..], |d| (d.blk, d.off_num));
         }
         let docs = core::mem::take(&mut bs.docs);
         let text = core::mem::take(&mut bs.text);

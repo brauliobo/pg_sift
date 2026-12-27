@@ -147,7 +147,7 @@ pub fn merge_settled_epochs(
     settled: &[SiftDerivedEpoch],
 ) -> (Vec<SiftDerivedEpoch>, bool) {
     let mut s_sorted = settled.to_vec();
-    s_sorted.sort_by(cmp_epoch);
+    sift_host::sort::sort_by(&mut s_sorted[..], &mut |a, b| cmp_epoch(a, b));
     let mut out = Vec::with_capacity(previous.len() + s_sorted.len());
     let mut i = 0usize;
     let mut j = 0usize;

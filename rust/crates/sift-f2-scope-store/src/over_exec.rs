@@ -21,7 +21,7 @@ pub const fn scale_time(v: i64, unit: i64) -> i64 {
 /// Computes the stable-by-index permutation ordering rows by ascending `members[i]`.
 pub fn rowset_sort_perm(members: &[i64]) -> Vec<u32> {
     let mut perm: Vec<u32> = (0..members.len() as u32).collect();
-    perm.sort_unstable_by(|&a, &b| {
+    sift_host::sort::sort_unstable_by(&mut perm[..], &mut |&a, &b| {
         members[a as usize]
             .cmp(&members[b as usize])
             .then_with(|| a.cmp(&b))

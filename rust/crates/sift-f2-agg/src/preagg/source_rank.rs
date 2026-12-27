@@ -214,7 +214,7 @@ pub struct StoredRankKey {
 
 /// Sorts `entries` in leanest-first stored preagg order (`sift_preagg_stored_sort`).
 pub fn rank_stored_preaggs(entries: &mut [StoredRankKey], preferred: u32, blcksz: u64) {
-    entries.sort_by(|x, y| {
+    sift_host::sort::sort_by(&mut entries[..], &mut |x, y| {
         let xb = if x.derived_bytes > 0 {
             x.derived_bytes
         } else {
@@ -270,7 +270,9 @@ pub fn select_and_sort_visible_parts(
             kept += 1;
         }
     }
-    out_indices[..kept].sort_by_key(|&idx| cands[idx as usize].part_gen);
+    sift_host::sort::sort_by_key(&mut out_indices[..kept], |&idx| {
+        cands[idx as usize].part_gen
+    });
     kept
 }
 

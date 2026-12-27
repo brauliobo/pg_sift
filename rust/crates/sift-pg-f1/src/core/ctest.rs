@@ -217,7 +217,7 @@ fn cstrset_make(vals: *const SiftColValueC, n: c_int) -> *mut SiftCStrSetC {
             *slot = vals.add(i);
         }
         if n_u > SIFT_CSTRSET_MIN {
-            vp.sort_unstable_by(|&a, &b| {
+            sift_host::sort::sort_unstable_by(&mut vp[..], &mut |&a, &b| {
                 let (xa, xb) = (&*a, &*b);
                 let (sa, sb) = (
                     slice::from_raw_parts(xa.as_str_ptr(), xa.len as usize),

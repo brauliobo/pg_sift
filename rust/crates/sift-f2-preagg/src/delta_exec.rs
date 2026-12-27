@@ -594,7 +594,7 @@ where
 
     let mut out_dist = Vec::new();
     let mut work_items: Vec<((usize, usize), Vec<i64>)> = dw.into_iter().collect();
-    work_items.sort_unstable_by_key(|&(k, _)| k);
+    sift_host::sort::sort_unstable_by_key(&mut work_items[..], |&(k, _)| k);
     for ((cidx, dslot), mut taken) in work_items {
         taken.sort_unstable();
         let dref = cells[cidx].dists[dslot];

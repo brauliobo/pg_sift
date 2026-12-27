@@ -71,13 +71,13 @@ pub struct FrontierGran {
 /// Sorts frontier parts: unknown-bound parts first (tighten threshold conservatively),
 /// then ascending `rank`, breaking ties by `(pi, pj)` (`frontier.c:frontier_part_cmp`).
 pub fn sort_frontier_parts(parts: &mut [FrontierPart]) {
-    parts.sort_by_key(|x| (x.known, x.rank, x.pi, x.pj));
+    sift_host::sort::sort_by_key(&mut parts[..], |x| (x.known, x.rank, x.pi, x.pj));
 }
 
 /// Sorts frontier granules: unknown-bound granules first, then ascending `rank`,
 /// breaking ties by granule id `g` (`frontier.c:frontier_gran_cmp`).
 pub fn sort_frontier_grans(grans: &mut [FrontierGran]) {
-    grans.sort_by_key(|x| (x.known, x.rank, x.g));
+    sift_host::sort::sort_by_key(&mut grans[..], |x| (x.known, x.rank, x.g));
 }
 
 /// One side of a key bound in `SiftRescanScan` (`rescan_cache.c:RcBound`).

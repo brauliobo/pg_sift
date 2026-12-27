@@ -92,7 +92,7 @@ fn write_run(s: &mut ScopeSpool, rows: &mut [CSiftScopeMemberKey]) -> Result<(),
         s.file = new_file(s.mem)?;
     }
     let mut comps = 0u64;
-    rows.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| {
         comps += 1;
         a.cmp(b)
     });
@@ -323,7 +323,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_sort(
         if s.file.is_null() {
             let rows = slice::from_raw_parts_mut(s.rows, s.n as usize);
             let mut comps = 0u64;
-            rows.sort_unstable_by(|a, b| {
+            sift_host::sort::sort_unstable_by(&mut rows[..], &mut |a, b| {
                 comps += 1;
                 a.cmp(b)
             });

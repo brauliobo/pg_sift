@@ -43,7 +43,7 @@ pub fn sort_and_group_probe_hits(
     hits: &mut [ProbeDeadHitC],
     recs_out: &mut [PendDelRecC],
 ) -> Vec<ProbeSlotRunC> {
-    hits.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut hits[..], &mut |a, b| {
         a.part_slot
             .cmp(&b.part_slot)
             .then(a.rec.tid.cmp(&b.rec.tid))

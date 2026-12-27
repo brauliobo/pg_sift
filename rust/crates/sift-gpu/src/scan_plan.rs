@@ -279,7 +279,9 @@ pub fn select_top_k_cands(cands: &mut [GpuTopnCand], k: usize, desc: bool, nulls
 
 /// Sorts `cands` in place according to `(desc, nulls_first)`.
 pub fn sort_topn_cands(cands: &mut [GpuTopnCand], desc: bool, nulls_first: bool) {
-    cands.sort_unstable_by(|a, b| cmp_topn_cand(a, b, desc, nulls_first));
+    sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| {
+        cmp_topn_cand(a, b, desc, nulls_first)
+    });
 }
 
 /// Returns the human-readable kernel label for `EXPLAIN`.

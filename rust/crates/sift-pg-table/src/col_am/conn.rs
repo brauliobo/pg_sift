@@ -448,7 +448,9 @@ pub unsafe fn sift_rs_conn_parents(
                 });
             }
         }
-        refs.sort_by(|a, b| a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index)));
+        sift_host::sort::sort_by(&mut refs[..], &mut |a, b| {
+            a.table.cmp(&b.table).then_with(|| a.index.cmp(&b.index))
+        });
         for (i, item) in refs.iter().enumerate() {
             *out.add(i) = *item;
         }

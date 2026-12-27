@@ -149,7 +149,7 @@ fn values_period_disjoint<H: JoinHost>(
     }
     if ranges.len() > 1 {
         let mut cmp_err: Option<H::Error> = None;
-        ranges.sort_by(|&a, &b| {
+        sift_host::sort::sort_by(&mut ranges[..], &mut |&a, &b| {
             if cmp_err.is_some() {
                 return Ordering::Equal;
             }

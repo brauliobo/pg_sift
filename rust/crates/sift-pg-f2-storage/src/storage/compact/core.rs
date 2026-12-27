@@ -319,7 +319,7 @@ pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -
             for (i, slot) in ord.iter_mut().enumerate() {
                 *slot = i as c_int;
             }
-            ord.sort_by(|&a, &b| {
+            sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| {
                 let (ka, kb) = (&(*at_s[a as usize]).key_lo, &(*at_s[b as usize]).key_lo);
                 ka.cmp(kb).then_with(|| a.cmp(&b))
             });

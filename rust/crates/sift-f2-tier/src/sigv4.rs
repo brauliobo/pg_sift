@@ -130,7 +130,7 @@ pub fn sigv4_sign(input: &SigV4Input<'_>) -> TierResult<SigV4Output> {
         .iter()
         .map(|h| (h.name.to_ascii_lowercase(), trim_collapse_ws(h.value)))
         .collect();
-    norm.sort_by(|a, b| a.0.cmp(&b.0));
+    sift_host::sort::sort_by(&mut norm[..], &mut |a, b| a.0.cmp(&b.0));
 
     for pair in norm.windows(2) {
         if pair[0].0 == pair[1].0 {

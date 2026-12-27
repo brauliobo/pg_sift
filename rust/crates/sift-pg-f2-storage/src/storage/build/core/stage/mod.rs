@@ -434,7 +434,7 @@ unsafe fn store_run(
                 let ep = sift_r3_st_epoch_of_row(st.cut.as_ptr(), spec, rb, *keys.add(i as usize));
                 pairs.push((ep, i));
             }
-            pairs.sort_unstable_by_key(|&(ep, i)| (ep, i));
+            sift_host::sort::sort_unstable_by_key(&mut pairs[..], |&(ep, i)| (ep, i));
             for (dst, &(_, i)) in pairs.iter().enumerate() {
                 *epochs.add(dst) = *keys.add(i as usize);
             }
@@ -572,7 +572,7 @@ pub(crate) unsafe fn stage_claim_order_impl(st: &CF2Stage, order: *mut u32, rem:
                 (bucket_weight[b], b as u32, weight[p], p as u32)
             })
             .collect();
-        claims.sort_unstable_by(|a, b| {
+        sift_host::sort::sort_unstable_by(&mut claims[..], &mut |a, b| {
             b.0.cmp(&a.0)
                 .then_with(|| a.1.cmp(&b.1))
                 .then_with(|| b.2.cmp(&a.2))

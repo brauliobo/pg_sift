@@ -91,7 +91,7 @@ unsafe fn weigh_leaf(
             idx += tail_wbuf_terms_rs(l, all_ptr.add(idx), err)? as usize;
             n_all = idx;
             let all_slice = slice::from_raw_parts_mut(all_ptr, n_all);
-            all_slice.sort_by(|&a, &b| {
+            sift_host::sort::sort_by(&mut all_slice[..], &mut |&a, &b| {
                 let sa = slice::from_raw_parts((*a).term.cast::<u8>(), (*a).len as usize);
                 let sb = slice::from_raw_parts((*b).term.cast::<u8>(), (*b).len as usize);
                 sa.cmp(sb)

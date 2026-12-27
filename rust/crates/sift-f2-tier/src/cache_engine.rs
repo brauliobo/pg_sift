@@ -414,7 +414,7 @@ impl TierCacheEngine {
     /// Sorts discovered chunk files oldest-mtime first and adopts them newest-to-oldest
     /// at the LRU tail so the oldest chunks end up closest to the LRU eviction head.
     pub fn adopt_found_chunks(&mut self, found: &mut [FoundChunk]) {
-        found.sort_by_key(|f| f.mtime_ns);
+        sift_host::sort::sort_by_key(&mut found[..], |f| f.mtime_ns);
         for f in found.iter().rev() {
             self.add_lru((f.hi, f.lo, f.idx), f.bytes);
         }

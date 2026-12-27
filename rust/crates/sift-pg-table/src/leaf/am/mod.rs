@@ -252,7 +252,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
     unsafe {
         let rel = r.bulk.rel;
         sift_r3_stage_flush(rel)?;
-        r.dead.sort_by(|a, b| a.key.cmp(&b.key));
+        sift_host::sort::sort_by(&mut r.dead[..], &mut |a, b| a.key.cmp(&b.key));
         let mut hi = r.dead[r.dead.len() - 1].key;
         sift_rs_f2_bound_key_inc(hi.as_mut_ptr());
         let meta = crate::leaf::read_col_meta(rel)?;

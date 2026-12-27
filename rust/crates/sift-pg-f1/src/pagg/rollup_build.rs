@@ -193,7 +193,7 @@ pub(crate) fn build_rollup_vec(
                 let mut gstart = vec![0u32; nt + 1];
                 group_rows(&gid, &cnt, nt, &mut perm, &mut gstart);
                 let mut ord: Vec<usize> = (0..nt).collect();
-                ord.sort_unstable_by(|&a, &b| {
+                sift_host::sort::sort_unstable_by(&mut ord[..], &mut |&a, &b| {
                     for (j, (&ka, &kb)) in tkey[a][..k].iter().zip(&tkey[b][..k]).enumerate() {
                         let na = ((tnull[a] >> j) & 1) != 0;
                         let nb = ((tnull[b] >> j) & 1) != 0;

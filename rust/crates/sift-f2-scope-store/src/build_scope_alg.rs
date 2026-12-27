@@ -66,7 +66,9 @@ pub fn sum_part_runs_rows(
     mut gran_rows: impl FnMut(u32, u32) -> u64,
 ) -> u64 {
     let mut ord: Vec<usize> = (0..slots.len()).collect();
-    ord.sort_unstable_by_key(|&i| (slots[i].part_gen, slots[i].phys_first));
+    sift_host::sort::sort_unstable_by_key(&mut ord[..], |&i| {
+        (slots[i].part_gen, slots[i].phys_first)
+    });
     let mut total = 0u64;
     let mut i = 0usize;
     while i < ord.len() {

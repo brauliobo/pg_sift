@@ -361,7 +361,9 @@ fn build_shared_dict(
                 )
             }
         };
-        order.sort_by(|&a, &b| entry_bytes(a).cmp(entry_bytes(b)));
+        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
+            entry_bytes(a).cmp(entry_bytes(b))
+        });
         let maxnd = sift_part_dict_max(m.non_null_count);
         let use_part_dict = maxnd > 0 && acc.dict_n <= maxnd;
         let d_ptr = scope_alloc(core::mem::size_of::<CR3DictEnc>(), true)?.cast::<CR3DictEnc>();

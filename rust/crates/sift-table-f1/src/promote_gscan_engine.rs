@@ -137,7 +137,7 @@ pub fn plan_bulk_copy_segments(segs: &[F1DirSegMeta]) -> Vec<usize> {
         .iter()
         .filter(|s| s.kind == SIFT_SEG_IMMUTABLE)
         .collect();
-    imm.sort_by_key(|s| s.sb_lo);
+    sift_host::sort::sort_by_key(&mut imm[..], |s| s.sb_lo);
     imm.into_iter().map(|s| s.index).collect()
 }
 

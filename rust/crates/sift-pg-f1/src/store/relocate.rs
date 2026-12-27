@@ -35,7 +35,7 @@ pub struct CSiftRelocMap {
 impl CSiftRelocMap {
     fn new(old: Vec<CSiftExtent>, fresh: Vec<CSiftExtent>) -> Self {
         let mut by_start: Vec<usize> = (0..old.len()).collect();
-        by_start.sort_unstable_by_key(|&i| old[i].start);
+        sift_host::sort::sort_unstable_by_key(&mut by_start[..], |&i| old[i].start);
         Self {
             old,
             fresh,
@@ -356,7 +356,7 @@ pub(crate) fn load_shift_pieces(
             ext: -1,
         });
     }
-    pieces.sort_unstable_by(|a, b| {
+    sift_host::sort::sort_unstable_by(&mut pieces[..], &mut |a, b| {
         let ea = u64::from(a.run.start) + u64::from(a.run.nblocks);
         let eb = u64::from(b.run.start) + u64::from(b.run.nblocks);
         eb.cmp(&ea)
@@ -463,7 +463,7 @@ pub(crate) fn shift_finish(
             }
             moved += u64::from(p.src.nblocks);
         }
-        parts.sort_unstable_by_key(|p| p.src.start);
+        sift_host::sort::sort_unstable_by_key(&mut parts[..], |p| p.src.start);
         let mut list: Vec<CSiftExtent> = Vec::with_capacity(orig_extents.len() + parts.len());
         let mut by_ext: Vec<Vec<usize>> = vec![Vec::new(); orig_extents.len()];
         let mut set_live = false;

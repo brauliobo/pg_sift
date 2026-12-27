@@ -360,7 +360,7 @@ pub fn build_slab_dir_index(
             .windows(2)
             .all(|w| slabs[w[0]].0.start <= slabs[w[1]].0.start)
     {
-        order.sort_by_key(|&i| slabs[i].0.start);
+        sift_host::sort::sort_by_key(&mut order[..], |&i| slabs[i].0.start);
     }
     let words = n.div_ceil(64).max(1);
     let mut has_free_bits = vec![0u64; words];

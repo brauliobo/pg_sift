@@ -234,7 +234,7 @@ unsafe fn key_ranges(f: *const c_void, preds: &[CColPred], ks: &mut CF2KeySet) -
             }
         }
         if (flags & SIFT_KEY_DESC) != 0 {
-            vals.sort_unstable_by(|a, b| b.cmp(a));
+            sift_host::sort::sort_unstable_by(&mut vals[..], &mut |a, b| b.cmp(a));
         } else {
             vals.sort_unstable();
         }

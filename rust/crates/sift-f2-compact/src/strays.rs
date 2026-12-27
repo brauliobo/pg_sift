@@ -127,7 +127,7 @@ pub(crate) fn match_hosts_sweep<P: CompactPartView>(
     v: &mut [Endpoint],
     best: &mut [Option<usize>],
 ) {
-    v.sort_by(|x, y| {
+    sift_host::sort::sort_by(&mut v[..], &mut |x, y| {
         parts[x.part_idx]
             .is_cold()
             .cmp(&parts[y.part_idx].is_cold())
@@ -146,7 +146,7 @@ pub(crate) fn match_hosts_sweep<P: CompactPartView>(
         }
         let span = end - start;
         let mut tree: Vec<Option<usize>> = vec![None; span];
-        v[start..end].sort_by(|x, y| {
+        sift_host::sort::sort_by(&mut v[start..end], &mut |x, y| {
             parts[x.part_idx]
                 .key_lo()
                 .cmp(parts[y.part_idx].key_lo())
@@ -348,7 +348,9 @@ fn component_end(parts: &[SiftPartDesc], idxs: &[usize], start: usize) -> usize 
 
 fn should_reorder_sorted(parts: &[SiftPartDesc], starts: &[usize]) -> bool {
     let mut ends: Vec<usize> = starts.to_vec();
-    ends.sort_by(|&a, &b| parts[a].key_hi.cmp(&parts[b].key_hi));
+    sift_host::sort::sort_by(&mut ends[..], &mut |&a, &b| {
+        parts[a].key_hi.cmp(&parts[b].key_hi)
+    });
     let mut expired = 0usize;
     let mut depth = 0u64;
     for (i, &si) in starts.iter().enumerate() {
@@ -442,7 +444,9 @@ pub(crate) fn plan_overlap(
     if idxs.len() < 16 {
         return Ok(false);
     }
-    idxs.sort_by(|&a, &b| parts[a].key_lo.cmp(&parts[b].key_lo));
+    sift_host::sort::sort_by(&mut idxs[..], &mut |&a, &b| {
+        parts[a].key_lo.cmp(&parts[b].key_lo)
+    });
     let mut i = 0usize;
     while i < idxs.len() {
         let end = component_end(parts, &idxs, i);
@@ -536,7 +540,9 @@ pub(crate) fn attach_l2_overlaps(
             tmax = tmax.max(parts[i].time_max[0]);
         }
     }
-    at.sort_by(|&a, &b| parts[a].key_lo.cmp(&parts[b].key_lo));
+    sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| {
+        parts[a].key_lo.cmp(&parts[b].key_lo)
+    });
     let zero_ref = &[0u8; 40];
     let mut ends = vec![zero_ref; n];
     index_ends(parts, at, &mut ends, 0, n);
@@ -569,7 +575,9 @@ pub(crate) fn attach_l2_overlaps(
     }
 
     at.extend(overlaps);
-    at.sort_by(|&a, &b| parts[a].key_lo.cmp(&parts[b].key_lo));
+    sift_host::sort::sort_by(&mut at[..], &mut |&a, &b| {
+        parts[a].key_lo.cmp(&parts[b].key_lo)
+    });
     let mut kept = Vec::new();
     let mut rewrite_kept = false;
     let mut i = 0usize;

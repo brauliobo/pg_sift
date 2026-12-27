@@ -8,7 +8,7 @@ pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
         }
         let ssz = a.slot_size;
         let mut order: Vec<usize> = (0..n).collect();
-        order.sort_unstable_by(|&ia, &ib| {
+        sift_host::sort::sort_unstable_by(&mut order[..], &mut |&ia, &ib| {
             let (ka, kb) = (
                 &(*a.slots.add(ia * ssz).cast::<EmSlotHdrC>()).k,
                 &(*a.slots.add(ib * ssz).cast::<EmSlotHdrC>()).k,

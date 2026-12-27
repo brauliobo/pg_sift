@@ -387,7 +387,9 @@ pub unsafe extern "C" fn sift_rs_ks_ensure_all(
                     return Ok(());
                 }
                 let mut list: Vec<CKeystoreNeed> = slice::from_raw_parts(needs, nneeds).to_vec();
-                list.sort_by(|a, b| a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno)));
+                sift_host::sort::sort_by(&mut list[..], &mut |a, b| {
+                    a.relid.cmp(&b.relid).then_with(|| a.attno.cmp(&b.attno))
+                });
                 let mut prev: Option<(u32, i16)> = None;
                 for n in list {
                     if prev == Some((n.relid, n.attno)) {

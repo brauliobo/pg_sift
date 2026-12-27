@@ -486,7 +486,7 @@ impl WinRegroup {
         }
         let err_slot = core::cell::RefCell::new(None::<E>);
         let mut perm: Vec<usize> = (0..before).collect();
-        perm.sort_unstable_by(|&a, &b| {
+        sift_host::sort::sort_unstable_by(&mut perm[..], &mut |&a, &b| {
             if err_slot.borrow().is_some() {
                 return Ordering::Equal;
             }

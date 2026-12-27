@@ -43,7 +43,7 @@ unsafe fn member_write(m: &mut SiftMembershipsC, err: *mut SiftErrBuf) -> SiftSt
         sift_f2a_phase_visit_member(0);
         if !m.sorted && m.n > 1 {
             let s = core::slice::from_raw_parts_mut(m.items, m.n as usize);
-            s.sort_unstable_by_key(|&x| membership_key(x));
+            sift_host::sort::sort_unstable_by_key(&mut s[..], |&x| membership_key(x));
         }
         if m.file.is_null() {
             crate::try_status!(member_file(m.cx, &mut m.file, err));
@@ -290,7 +290,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_sort(
         if mr.file.is_null() {
             if !mr.sorted && mr.total > 1 {
                 let s = core::slice::from_raw_parts_mut(mr.items, mr.total as usize);
-                s.sort_unstable_by_key(|&x| membership_key(x));
+                sift_host::sort::sort_unstable_by_key(&mut s[..], |&x| membership_key(x));
             }
         } else {
             crate::try_status!(member_write(mr, err));

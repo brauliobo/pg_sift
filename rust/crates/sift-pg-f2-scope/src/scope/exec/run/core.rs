@@ -46,7 +46,7 @@ pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
         .enumerate()
         .map(|(i, &k)| (k, i as u32))
         .collect();
-    pairs.sort_by_key(|&(k, _)| k);
+    sift_host::sort::sort_by_key(&mut pairs[..], |&(k, _)| k);
     let mut out_k = Vec::with_capacity(pairs.len());
     let mut out_i = Vec::with_capacity(pairs.len());
     for (k, idx) in pairs {

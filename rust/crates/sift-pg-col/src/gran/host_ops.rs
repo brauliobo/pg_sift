@@ -95,7 +95,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
             return sift_r3_part_read_ranges(rel, part.cast(), ranges, n, dst_base, mode, eb);
         }
         let mut sorted = core::slice::from_raw_parts(ranges, n as usize).to_vec();
-        sorted.sort_unstable_by_key(|r| r.off);
+        sift_host::sort::sort_unstable_by_key(&mut sorted[..], |r| r.off);
         let (page_pay, mut cap) = (SIFT_PAGE_PAYLOAD as u64, 0u64);
         for r in &sorted {
             if r.len > 0 {

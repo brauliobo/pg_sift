@@ -133,7 +133,7 @@ impl ZoneOff {
 
     /// Builds a piecewise timezone table from transitions sorted by ascending `from_us`.
     pub fn from_pieces(mut pieces: Vec<ZonePiece>) -> Self {
-        pieces.sort_by_key(|p| p.from_us);
+        sift_host::sort::sort_by_key(&mut pieces[..], |p| p.from_us);
         if pieces.is_empty() {
             return Self::utc();
         }

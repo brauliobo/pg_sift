@@ -390,7 +390,7 @@ impl HybColStatsBuilder {
 pub fn sort_hyb_class_order(keys: &[([u8; 40], [u8; 40], u16, u32)], key_bytes: u8) -> Vec<usize> {
     let kb = usize::from(key_bytes).min(40);
     let mut order: Vec<usize> = (0..keys.len()).collect();
-    order.sort_by(|&a, &b| {
+    sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
         let (la, ha, pa, ga) = &keys[a];
         let (lb, hb, pb, gb) = &keys[b];
         la[..kb]

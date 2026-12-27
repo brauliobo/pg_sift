@@ -328,10 +328,11 @@ pub(crate) fn dvd_read_tail_impl(
         }
         if why.is_null() && !buckets.is_empty() {
             let mut blist: Vec<DeltaBucket> = buckets.into_values().collect();
-            blist.sort_unstable_by_key(|b| b.gid);
+            sift_host::sort::sort_unstable_by_key(&mut blist[..], |b| b.gid);
             for b in &mut blist {
-                b.rows
-                    .sort_unstable_by(|x, y| x.row.cmp(&y.row).then_with(|| x.seq.cmp(&y.seq)));
+                sift_host::sort::sort_unstable_by(&mut b.rows[..], &mut |x, y| {
+                    x.row.cmp(&y.row).then_with(|| x.seq.cmp(&y.seq))
+                });
                 b.rows.dedup_by_key(|r| r.row);
             }
             let out_cap = (dv.ndirty as usize + blist.len()).max(1);

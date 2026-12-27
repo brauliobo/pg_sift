@@ -80,7 +80,7 @@ fn list_segments(dir: &str, check_int: bool) -> Result<Vec<(u32, u64)>, SiftErro
             out.push((sid, m.len()));
         }
     }
-    out.sort_unstable_by_key(|&(sid, _)| sid);
+    sift_host::sort::sort_unstable_by_key(&mut out[..], |&(sid, _)| sid);
     Ok(out)
 }
 fn enforce_seg_budget_locked(c: &mut CSiftTierCache, dir: &str, keep_seg_id: u32) {

@@ -435,7 +435,7 @@ pub unsafe extern "C" fn sift_r3_part_read_ranges(
                 return Ok(());
             }
             let mut sorted: Vec<CByteRange> = (0..nu).map(|i| *ranges.add(i)).collect();
-            sorted.sort_unstable_by_key(|r| r.off);
+            sift_host::sort::sort_unstable_by_key(&mut sorted[..], |r| r.off);
             let mut cap = 0u64;
             for r in &sorted {
                 check_range(part, r.off, r.len as u64)?;

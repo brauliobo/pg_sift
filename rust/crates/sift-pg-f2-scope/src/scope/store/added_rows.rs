@@ -399,7 +399,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             *count_out = u32::MAX;
             return Ok(());
         }
-        picked.sort_by_key(|a| Reverse(a.time));
+        sift_host::sort::sort_by_key(&mut picked[..], |a| Reverse(a.time));
         let out_ptr = host_palloc(picked.len().max(1) * size_of::<CSiftF2ScopeAdded>(), false)?
             as *mut CSiftF2ScopeAdded;
         sift_pg_base::guard::write_slice(out_ptr, picked.as_ref());
@@ -431,7 +431,7 @@ pub unsafe fn sift_rs_f2b_added_cells(
                 row_ord: r.row,
             });
         }
-        order.sort_by_key(|&ptr| {
+        sift_host::sort::sort_by_key(&mut order[..], |&ptr| {
             let r = &*ptr;
             (r.src, r.g)
         });

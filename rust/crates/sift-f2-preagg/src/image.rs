@@ -79,7 +79,7 @@ impl ImageLeafDict {
             return (Vec::new(), vec![0u32], Vec::new());
         }
         let mut order: Vec<u32> = (0..n as u32).collect();
-        order.sort_unstable_by(|&a, &b| {
+        sift_host::sort::sort_unstable_by(&mut order[..], &mut |&a, &b| {
             let sa = self.entry(a).unwrap_or(&[]);
             let sb = self.entry(b).unwrap_or(&[]);
             sa.cmp(sb)

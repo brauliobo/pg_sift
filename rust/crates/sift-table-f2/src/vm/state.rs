@@ -28,7 +28,7 @@ pub fn vm_merge_ranges(ranges: &mut [VmClearRange]) -> usize {
     if ranges.is_empty() {
         return 0;
     }
-    ranges.sort_unstable_by_key(|r| r.lo);
+    sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.lo);
     let mut merged = 1usize;
     for i in 1..ranges.len() {
         if u64::from(ranges[i].lo) <= u64::from(ranges[merged - 1].hi) + 1 {

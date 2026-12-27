@@ -162,7 +162,7 @@ fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
             let drop_n = owned.len() - kept;
             if drop_n > 0 && !shm_ptr.is_null() {
                 if drop_n > 4 {
-                    owned[kept..].sort_by_key(|o| o.stripe);
+                    sift_host::sort::sort_by_key(&mut owned[kept..], |o| o.stripe);
                 }
                 let u = &mut *shm_ptr;
                 let mut n = kept;

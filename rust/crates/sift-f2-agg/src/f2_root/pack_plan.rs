@@ -24,7 +24,7 @@ pub fn filter_pack_candidates(
 ) -> usize {
     let n = from_blks.len().min(lens.len());
     let mut order: Vec<usize> = (0..n).collect();
-    order.sort_by_key(|&i| from_blks[i]);
+    sift_host::sort::sort_by_key(&mut order[..], |&i| from_blks[i]);
 
     let half_payload = page_payload / 2;
     let mut keep = 0usize;
@@ -100,7 +100,7 @@ pub fn group_pack_slots(part_ids: &[u64], groups_out: &mut [PackSlotGroup]) -> u
         groups_out[ng] = g;
         ng += 1;
     }
-    groups_out[..ng].sort_by_key(|g| g.part_id);
+    sift_host::sort::sort_by_key(&mut groups_out[..ng], |g| g.part_id);
     ng
 }
 

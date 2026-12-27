@@ -61,7 +61,7 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
 
     let mut comp = vec![usize::MAX; n];
     let mut order: Vec<usize> = (0..n).filter(|&i| items[i].epoch_ok).collect();
-    order.sort_by(|&a, &b| {
+    sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
         items[a]
             .epoch_id
             .cmp(&items[b].epoch_id)
@@ -88,7 +88,7 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
     start.push(order.len());
 
     let mut by_gran: Vec<usize> = (0..n).collect();
-    by_gran.sort_by(|&a, &b| {
+    sift_host::sort::sort_by(&mut by_gran[..], &mut |&a, &b| {
         items[a]
             .part_idx
             .cmp(&items[b].part_idx)
@@ -145,7 +145,9 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
 
     // Mark known-epoch components overlapping any unknown-epoch granule.
     let mut unk: Vec<usize> = (0..n).filter(|&i| !items[i].epoch_ok).collect();
-    unk.sort_by(|&a, &b| items[a].lo[..kb].cmp(&items[b].lo[..kb]));
+    sift_host::sort::sort_by(&mut unk[..], &mut |&a, &b| {
+        items[a].lo[..kb].cmp(&items[b].lo[..kb])
+    });
     let mut segs: Vec<(&[u8], &[u8])> = Vec::new();
     for &idx in &unk {
         let lo = &items[idx].lo[..kb];

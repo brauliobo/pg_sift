@@ -258,7 +258,7 @@ impl RouteViewEngine {
 /// Deduplicates and sorts `(derived_gen, record_index)` pairs (`collect_live` in `route.c`).
 pub fn collect_unique_live_payloads(pairs: &[(u64, u32)]) -> Vec<(u64, u32)> {
     let mut sorted = pairs.to_vec();
-    sorted.sort_by_key(|&(g, _)| g);
+    sift_host::sort::sort_by_key(&mut sorted[..], |&(g, _)| g);
     let mut out: Vec<(u64, u32)> = Vec::with_capacity(sorted.len());
     for (g, rec_i) in sorted {
         if out.last().is_none_or(|&(prev, _)| prev != g) {

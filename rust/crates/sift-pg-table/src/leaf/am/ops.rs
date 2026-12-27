@@ -403,7 +403,7 @@ pub unsafe fn sift_vac_runs_add(runs_p: *mut CSiftVacRuns, page_p: *mut CSiftSou
         } else {
             &mut []
         };
-        slice.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut slice[..], &mut |a, b| {
             a.min_xid
                 .cmp(&b.min_xid)
                 .then_with(|| a.part_gen.cmp(&b.part_gen))

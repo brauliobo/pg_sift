@@ -120,7 +120,7 @@ pub fn spans_apart(mut iv: Vec<(u32, u32, usize)>, allowed: u64) -> bool {
         act.push(k);
     }
     if share.len() > 1 {
-        share.sort_unstable_by_key(|&(a, b, _)| (a, b));
+        sift_host::sort::sort_unstable_by_key(&mut share[..], |&(a, b, _)| (a, b));
         let mut s = 0usize;
         while s < share.len() {
             let mut total = 0u64;
@@ -166,7 +166,7 @@ pub fn span_cover(spans: &mut [(i64, i64)]) -> f64 {
     if spans.is_empty() {
         return 0.0;
     }
-    spans.sort_unstable_by_key(|x| x.0);
+    sift_host::sort::sort_unstable_by_key(&mut spans[..], |x| x.0);
     let mut end_hi = spans[0].1;
     let mut cover = (spans[0].1 as f64) - (spans[0].0 as f64) + 1.0;
     for &(lo, hi) in &spans[1..] {

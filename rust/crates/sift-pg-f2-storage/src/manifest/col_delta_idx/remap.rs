@@ -165,7 +165,9 @@ pub unsafe fn sift_rs_cd_remap_build(
                 *out = ptr::null_mut();
                 return Ok(());
             }
-            v.sort_unstable_by(|a, b| slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq)));
+            sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| {
+                slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq))
+            });
             let cx = sift_r3_current_mcxt();
             let map_ptr: *mut CSiftCdRemapMap =
                 try_alloc(cx, size_of::<CSiftCdRemapMap>(), true, false)?.cast();
@@ -181,7 +183,10 @@ pub unsafe fn sift_rs_cd_remap_build(
             map.n = m as c_int;
             map.by_new = try_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast();
             ptr::copy_nonoverlapping(map.slot, map.by_new, m);
-            slice::from_raw_parts_mut(map.by_new, m).sort_unstable_by(new_cmp);
+            sift_host::sort::sort_unstable_by(
+                slice::from_raw_parts_mut(map.by_new, m),
+                &mut |a, b| new_cmp(a, b),
+            );
             remap_index(map)?;
             *out = map_ptr;
             Ok(())

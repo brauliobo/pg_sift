@@ -300,7 +300,7 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         return Ok(None);
     }
 
-    aff.sort_by_key(|a| a.pidx);
+    sift_host::sort::sort_by_key(&mut aff[..], |a| a.pidx);
 
     let mut runs: Vec<V3GenRun> = Vec::with_capacity(naff_runs as usize);
     let mut raw_runs_buf: Vec<u8> = Vec::new();

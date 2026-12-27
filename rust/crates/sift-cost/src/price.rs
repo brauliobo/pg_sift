@@ -197,7 +197,9 @@ pub fn price_partitioned_scan(
     let used_template = leaves.len() > TEMPLATE_MIN_PARTS && all_alike;
     if used_template {
         let mut order: Vec<usize> = (0..leaves.len()).collect();
-        order.sort_by(|&a, &b| leaves[a].tuples.total_cmp(&leaves[b].tuples));
+        sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| {
+            leaves[a].tuples.total_cmp(&leaves[b].tuples)
+        });
         let n = leaves.len();
         let picks = [order[0], order[n / 2], order[n - 1]];
         let total_tuples: f64 = leaves.iter().map(|l| l.tuples.max(0.0)).sum();

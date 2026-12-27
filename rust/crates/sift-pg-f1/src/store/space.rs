@@ -243,7 +243,7 @@ fn space_segments(rel: *mut HostRel, segs: &[CSiftSegEntry]) -> Result<Vec<Space
             end,
         });
     }
-    out.sort_unstable_by_key(|b| core::cmp::Reverse(b.end));
+    sift_host::sort::sort_unstable_by_key(&mut out[..], |b| core::cmp::Reverse(b.end));
     Ok(out)
 }
 fn space_plan_pass(

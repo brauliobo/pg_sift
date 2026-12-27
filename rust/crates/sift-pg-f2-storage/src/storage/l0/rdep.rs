@@ -393,7 +393,7 @@ pub unsafe fn sift_rdep_builder_finish(
             { crate::guard::opt_slice(builder.keys.cast::<u8>(), builder.keys_len as usize) };
         let recs = slice::from_raw_parts_mut(builder.recs, builder.nrecs as usize);
         if recs.len() > 1 {
-            recs.sort_unstable_by(|x, y| {
+            sift_host::sort::sort_unstable_by(&mut recs[..], &mut |x, y| {
                 let kx =
                     &keys_slice[x.key_off as usize..x.key_off as usize + usize::from(x.key_len)];
                 let ky =

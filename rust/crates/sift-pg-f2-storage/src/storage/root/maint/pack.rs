@@ -161,7 +161,7 @@ fn assign_bins(cands: &mut [PackCand]) -> Vec<PackBin> {
     if n == 0 {
         return Vec::new();
     }
-    cands.sort_by(|a, b| b.len.cmp(&a.len));
+    sift_host::sort::sort_by(&mut cands[..], &mut |a, b| b.len.cmp(&a.len));
     let lens: Vec<u16> = cands.iter().map(|c| c.len).collect();
     let mut assigned = vec![0i32; n];
     let nbins = unsafe { sift_rs_pack_assign_bins(lens.as_ptr(), n as i32, assigned.as_mut_ptr()) };
@@ -172,7 +172,7 @@ fn assign_bins(cands: &mut [PackCand]) -> Vec<PackBin> {
     for (c, &b) in cands.iter_mut().zip(assigned.iter()) {
         c.bin = b;
     }
-    cands.sort_by(|a, b| match a.bin.cmp(&b.bin) {
+    sift_host::sort::sort_by(&mut cands[..], &mut |a, b| match a.bin.cmp(&b.bin) {
         Ordering::Equal => b.len.cmp(&a.len),
         other => other,
     });

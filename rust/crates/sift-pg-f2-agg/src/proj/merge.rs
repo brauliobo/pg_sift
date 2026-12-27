@@ -600,7 +600,7 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
                     let spec = tr.spec;
                     let cols = tr.cols;
                     let slice_kept = slice::from_raw_parts_mut(tr.kept, tr.n as usize);
-                    slice_kept.sort_unstable_by(|a, b| {
+                    sift_host::sort::sort_unstable_by(&mut slice_kept[..], &mut |a, b| {
                         let c = proj_order_cmp(spec, cols, a.cell, b.cell);
                         match c.cmp(&0) {
                             Ordering::Equal => a.tid.cmp(&b.tid),

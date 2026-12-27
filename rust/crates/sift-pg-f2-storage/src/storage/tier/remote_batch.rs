@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                 }
                 covers.push((first, first + nr - 1));
             }
-            covers.sort_unstable_by_key(|&(f, _)| f);
+            sift_host::sort::sort_unstable_by_key(&mut covers[..], |&(f, _)| f);
             let mut spans: Vec<(u32, u32)> = Vec::with_capacity(SIFT_TIER_FETCH_BATCH);
             let (mut next, mut bytes) = (0u32, 0u64);
             for &(cf, cl) in &covers {

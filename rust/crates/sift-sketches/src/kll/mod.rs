@@ -310,7 +310,9 @@ impl Kll {
         let par = ((self.parity_bits >> h) & 1) as usize;
         self.parity_bits ^= 1u64 << h;
         if h == 0 && !self.l0_sorted {
-            self.levels[0].sort_unstable_by(f64::total_cmp);
+            sift_host::sort::sort_unstable_by(&mut self.levels[0][..], &mut |a, b| {
+                f64::total_cmp(a, b)
+            });
         }
         if h + 1 == self.levels.len() {
             self.levels.push(Vec::new());
@@ -406,7 +408,7 @@ impl Kll {
                 view.push((v, w));
             }
         }
-        view.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        sift_host::sort::sort_unstable_by(&mut view[..], &mut |a, b| a.0.total_cmp(&b.0));
         let mut run = 0u64;
         for item in &mut view {
             run += item.1;

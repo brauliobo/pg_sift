@@ -575,7 +575,7 @@ pub fn walk_allocator_blocks(
     for cp in &chain_pages {
         all_slabs.extend_from_slice(&cp.slabs);
     }
-    all_slabs.sort_by_key(|s| s.start);
+    sift_host::sort::sort_by_key(&mut all_slabs[..], |s| s.start);
 
     let mut free_runs = Vec::new();
     for s in &all_slabs {

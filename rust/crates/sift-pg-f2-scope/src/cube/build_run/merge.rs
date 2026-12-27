@@ -50,11 +50,11 @@ unsafe fn run_write(
         let (nactive, nnodes) = ((*v.nactive) as usize, (*v.nnodes) as usize);
         if nactive > 1 {
             let ks = core::slice::from_raw_parts_mut(*v.keys_ptr, nactive);
-            ks.sort_unstable_by_key(|kp| (**kp).ord);
+            sift_host::sort::sort_unstable_by_key(&mut ks[..], |kp| (**kp).ord);
         }
         if nnodes > 1 {
             let ns = core::slice::from_raw_parts_mut(*v.nodes_ptr, nnodes);
-            ns.sort_unstable_by(|x, y| {
+            sift_host::sort::sort_unstable_by(&mut ns[..], &mut |x, y| {
                 x.pm_ord
                     .cmp(&y.pm_ord)
                     .then_with(|| x.first_arrival.cmp(&y.first_arrival))

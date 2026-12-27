@@ -211,7 +211,7 @@ fn sort_or_spill_edits<S: OwnerSpillHost>(
     let run_cap = run_size.max(1);
     let total = edits.len();
     if total <= run_cap {
-        edits.sort_by_key(edit_key);
+        sift_host::sort::sort_by_key(&mut edits[..], edit_key);
         return Ok(None);
     }
 
@@ -219,7 +219,7 @@ fn sort_or_spill_edits<S: OwnerSpillHost>(
     let mut buf = Vec::with_capacity(run_cap * OWNER_EDIT_BYTES);
     let spill_res: Result<(), SiftError> = (|| {
         for (chunk_idx, chunk) in edits.chunks_mut(run_cap).enumerate() {
-            chunk.sort_by_key(edit_key);
+            sift_host::sort::sort_by_key(&mut chunk[..], edit_key);
             let k = chunk_idx & 1;
             if runs[k].is_none() {
                 runs[k] = Some(spill.create_run()?);

@@ -26,7 +26,7 @@ pub unsafe fn sift_part_inline_sections(
                 cand.push(i);
             }
         }
-        cand.sort_by_key(|&i| (*secs.add(i)).len);
+        sift_host::sort::sort_by_key(&mut cand[..], |&i| (*secs.add(i)).len);
         for i in cand {
             let s = &mut *secs.add(i);
             let need = maxalign_u64(s.len);

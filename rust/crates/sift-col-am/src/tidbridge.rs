@@ -270,7 +270,7 @@ pub fn index_superblocks<S: TidBridgeSbMut, P: TidBridgePageView>(
     mut max_tid: u64,
 ) -> (u64, u64, u64) {
     if sbs.len() > 1 {
-        sbs.sort_unstable_by_key(S::sb_id);
+        sift_host::sort::sort_unstable_by_key(&mut sbs[..], S::sb_id);
     }
     let mut blk_bloom_union = 0u64;
     let mut idx = 0u32;

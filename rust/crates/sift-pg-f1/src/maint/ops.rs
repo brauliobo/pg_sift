@@ -44,7 +44,7 @@ fn dv_rekey_impl(
         } else {
             Vec::new()
         };
-        bu.sort_unstable_by_key(|m| (m.seg_gen, m.unit));
+        sift_host::sort::sort_unstable_by_key(&mut bu[..], |m| (m.seg_gen, m.unit));
         let mut bc = crate::maint::maintenance_dispatch::DvRekeyBegin {
             arg0: (index).cast(),
             ..Default::default()

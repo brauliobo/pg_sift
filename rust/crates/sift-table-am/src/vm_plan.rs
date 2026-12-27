@@ -69,7 +69,9 @@ pub fn coalesce_u64_ranges(ranges: &mut [(u64, u64)]) -> usize {
     if ranges.len() < 2 {
         return ranges.len();
     }
-    ranges.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    sift_host::sort::sort_unstable_by(&mut ranges[..], &mut |a, b| {
+        a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1))
+    });
     let mut k = 0usize;
     for i in 1..ranges.len() {
         if ranges[k].1 == u64::MAX || ranges[i].0 <= ranges[k].1.saturating_add(1) {

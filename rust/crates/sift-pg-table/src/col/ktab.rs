@@ -282,7 +282,7 @@ fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
                 sorted.push(*l.grp.add(g as usize));
             }
         }
-        sorted.sort_unstable_by_key(|g| g.key);
+        sift_host::sort::sort_unstable_by_key(&mut sorted[..], |g| g.key);
         if l.nullg != KT_NONE {
             sorted.push(*l.grp.add(l.nullg as usize));
         }

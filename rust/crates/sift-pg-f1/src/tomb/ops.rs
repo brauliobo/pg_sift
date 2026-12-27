@@ -369,7 +369,7 @@ pub(crate) unsafe fn f1lt_hotm_spill_rs(
         let n = a.n1 as usize;
         if n > 0 && !links.is_null() {
             let sl = core::slice::from_raw_parts_mut(links, n);
-            sl.sort_unstable_by_key(|x| x.succ);
+            sift_host::sort::sort_unstable_by_key(&mut sl[..], |x| x.succ);
         }
         let st = f1lt_srun_add_rs(hotspilled, links.cast(), n as u64, err);
         sift_pg_base::guard::free_opt(links);

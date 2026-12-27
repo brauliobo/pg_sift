@@ -408,7 +408,7 @@ unsafe fn prepare_tier_ops(
             }
         }
         if why.is_none() && !set.is_empty() {
-            set.sort_unstable_by_key(|r| r.part_gen);
+            sift_host::sort::sort_unstable_by_key(&mut set[..], |r| r.part_gen);
             for i in 1..set.len() {
                 if set[i - 1].part_gen == set[i].part_gen {
                     why = Some("a ref is added twice or a ref that is dropped is not there");

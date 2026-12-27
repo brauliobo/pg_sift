@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         sift_pg_w4_index_close_nolock(ix.cast());
         sift_pg_w4_table_close_nolock(prel.cast());
         sift_pg_base::try_status!(ret_st);
-        nw.sort_unstable_by_key(|x| (x.member, x.key));
+        sift_host::sort::sort_unstable_by_key(&mut nw[..], |x| (x.member, x.key));
         nw.dedup_by_key(|x| (x.member, x.key));
         let dummy_mk = SiftScopeMemberKeyC { member: 0, key: 0 };
         let nw_ptr = if nw.is_empty() {

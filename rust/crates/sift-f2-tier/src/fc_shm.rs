@@ -630,7 +630,7 @@ pub fn build_object_ranges(secs: &[SecRangeSpec]) -> Vec<RemoteRange> {
         .copied()
         .filter(|s| (s.flags & SIFT_SEC_FLAG_INLINE) == 0 && s.len > 0)
         .collect();
-    active.sort_by_key(|s| s.off);
+    sift_host::sort::sort_by_key(&mut active[..], |s| s.off);
     let mut ranges = Vec::new();
     for s in active {
         let mut at = 0u64;

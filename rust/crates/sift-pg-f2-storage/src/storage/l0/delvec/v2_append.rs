@@ -218,7 +218,7 @@ fn encode_chunks(
     room: usize,
 ) -> bool {
     let next = unsafe { sift_r3_dv_next_fxid() };
-    marks.sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut marks[..], &mut |a, b| {
         a.granule
             .cmp(&b.granule)
             .then_with(|| a.xmax.cmp(&b.xmax))

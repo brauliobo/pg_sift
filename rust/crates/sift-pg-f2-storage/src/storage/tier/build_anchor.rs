@@ -460,7 +460,7 @@ pub unsafe fn sift_rs_tier_release_extents(
             let pgen = (*parts_p.add(i)).part_gen;
             by_gen.push((pgen, i));
         }
-        by_gen.sort_unstable_by_key(|&(g, _)| g);
+        sift_host::sort::sort_unstable_by_key(&mut by_gen[..], |&(g, _)| g);
         let gslice = if ngens <= 0 || gens.is_null() {
             &[]
         } else {

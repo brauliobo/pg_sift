@@ -247,7 +247,7 @@ impl Du64GCore {
                     st.sort_bound += 4 * n * bits;
                 }
                 let mut cmps = 0u64;
-                p.sort_unstable_by(|a, b| {
+                sift_host::sort::sort_unstable_by(&mut p[..], &mut |a, b| {
                     cmps += 1;
                     a.gid1.cmp(&b.gid1).then_with(|| a.val.cmp(&b.val))
                 });

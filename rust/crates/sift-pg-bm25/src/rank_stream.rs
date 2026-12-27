@@ -226,7 +226,7 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
                 cur_gid: u32::MAX,
             });
         }
-        cur.sort_by(|a, b| {
+        sift_host::sort::sort_by(&mut cur[..], &mut |a, b| {
             if a.lmax != b.lmax {
                 if a.lmax < b.lmax {
                     core::cmp::Ordering::Less
@@ -640,7 +640,7 @@ pub(crate) unsafe fn rank_seed_units_rs(
                 );
             }
         }
-        ent.sort_by_key(|&(_, s, gid)| (s, gid));
+        sift_host::sort::sort_by_key(&mut ent[..], |&(_, s, gid)| (s, gid));
         ent.dedup_by_key(|&mut (_, s, gid)| (s, gid));
         let mut out = Vec::with_capacity(ent.len());
         for (_, s, gid) in ent {
@@ -800,7 +800,7 @@ pub(crate) unsafe fn unit_stream_batch_rs(
             };
             batch.push(u);
         }
-        batch.sort_by(unit_cmp_rs);
+        sift_host::sort::sort_by(&mut batch[..], &mut |a, b| unit_cmp_rs(a, b));
         Ok(batch)
     }
 }

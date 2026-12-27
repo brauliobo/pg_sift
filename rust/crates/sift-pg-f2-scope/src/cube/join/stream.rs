@@ -298,7 +298,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         if ns.is_empty() {
             return SiftStatus::Ok;
         }
-        ns.sort_unstable_by(|a, b| {
+        sift_host::sort::sort_unstable_by(&mut ns[..], &mut |a, b| {
             a.nd.member_lo
                 .cmp(&b.nd.member_lo)
                 .then_with(|| a.origin.cmp(&b.origin))

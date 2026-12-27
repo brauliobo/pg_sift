@@ -397,7 +397,9 @@ impl GenSortState {
             }
         }
         Self::filter_td_chunk(&mut bg, &self.raw_buf, &mut band, max_cap);
-        band.sort_unstable_by(|a, b| a.sid.cmp(&b.sid).then_with(|| f8_cmp(a.val, b.val)));
+        sift_host::sort::sort_unstable_by(&mut band[..], &mut |a, b| {
+            a.sid.cmp(&b.sid).then_with(|| f8_cmp(a.val, b.val))
+        });
         let mut pos = 0usize;
         let mut need_fb = false;
         for sid in 0..ng {

@@ -257,7 +257,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             sift_kern_topk_sort(&raw mut stg.tk);
             stg.hits.truncate(stg.tk.n as usize);
             if !stg.ties.is_empty() {
-                stg.ties.sort_by_key(|h| h.key);
+                sift_host::sort::sort_by_key(&mut stg.ties[..], |h| h.key);
                 rank_budget(&stg, (stg.hits.len() + stg.ties.len()) as i64, err)?;
                 stg.hits.extend_from_slice(&stg.ties);
             }
@@ -386,7 +386,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                     err,
                 ))?;
                 let all = core::slice::from_raw_parts_mut(all_p, n.max(0) as usize);
-                all.sort_by(|a, b| {
+                sift_host::sort::sort_by(&mut all[..], &mut |a, b| {
                     if a.score != b.score {
                         if a.score > b.score {
                             core::cmp::Ordering::Less

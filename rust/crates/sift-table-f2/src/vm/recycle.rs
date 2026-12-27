@@ -213,7 +213,7 @@ pub fn vm_recycle_compute_gaps(
             }
         }
     }
-    merged.sort_unstable_by_key(|r| (r.lo, r.hi));
+    sift_host::sort::sort_unstable_by_key(&mut merged[..], |r| (r.lo, r.hi));
 
     let mut gaps = [VmClearRange::default(); SIFT_VBLK_RUNS_PER_REL];
     let mut ngaps = 0usize;

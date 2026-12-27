@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
             if contig {
                 (*out).gidx_shift = shift0;
             } else {
-                map.sort_unstable_by_key(|x| x.local_base);
+                sift_host::sort::sort_unstable_by_key(&mut map[..], |x| x.local_base);
                 let pg_map = host_palloc(map.len() * size_of::<CSiftPartGidxMap>(), false)?
                     as *mut CSiftPartGidxMap;
                 {

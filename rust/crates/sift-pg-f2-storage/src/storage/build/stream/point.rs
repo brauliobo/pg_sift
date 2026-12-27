@@ -18,7 +18,7 @@ fn stream_skip_finish_impl(
         let streams_ptr = *w.skip_streams();
         let mut list: Vec<*mut CSkipStreamCol> =
             (0..nstreams as usize).map(|i| streams_ptr.add(i)).collect();
-        list.sort_by(|&a, &b| {
+        sift_host::sort::sort_by(&mut list[..], &mut |&a, &b| {
             let (xa, xb) = (&*a, &*b);
             xa.col.cmp(&xb.col).then_with(|| xa.kind.cmp(&xb.kind))
         });

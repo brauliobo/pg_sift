@@ -194,7 +194,9 @@ pub unsafe fn sift_rs_col_auto_cube(
         if sample_cube_cands(heap, &mut cands)? == 0 {
             return Ok(());
         }
-        cands.sort_unstable_by(|a, b| b.fit.cmp(&a.fit).then_with(|| a.rank.cmp(&b.rank)));
+        sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| {
+            b.fit.cmp(&a.fit).then_with(|| a.rank.cmp(&b.rank))
+        });
         let mut list = String::new();
         for c in cands.iter().take(max_dims as usize) {
             let d = &*(*rel.schema).cols.add(c.leaf as usize);
@@ -250,7 +252,9 @@ pub unsafe fn sift_rs_col_auto_rows(
         if nst == 0 {
             return Ok(());
         }
-        cands.sort_unstable_by(|a, b| a.groups.cmp(&b.groups).then_with(|| a.rank.cmp(&b.rank)));
+        sift_host::sort::sort_unstable_by(&mut cands[..], &mut |a, b| {
+            a.groups.cmp(&b.groups).then_with(|| a.rank.cmp(&b.rank))
+        });
         let top: Vec<CubeCandC> = cands
             .into_iter()
             .filter(|c| c.fit * 100 >= (nst as u32) * ROWS_AGREE_PCT)

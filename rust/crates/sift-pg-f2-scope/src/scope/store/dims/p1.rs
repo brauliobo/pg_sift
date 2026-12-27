@@ -110,7 +110,7 @@ fn rollup_pair_score(ka: u8, kb: u8) -> i32 {
     }
 }
 pub(crate) fn dim_cand_arr_flags(leaf: i32, items: &mut [CSiftDimStrItem]) -> CSiftDimCand {
-    items.sort_by(|a, b| {
+    sift_host::sort::sort_by(&mut items[..], &mut |a, b| {
         b.freq
             .cmp(&a.freq)
             .then_with(|| item_bytes(a).cmp(item_bytes(b)))
@@ -337,7 +337,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
         let explicit = sift_f2b_hook_dims_cfg_explicit(cfg.cast());
         if !explicit && nraw > 1 {
             let sl = slice::from_raw_parts_mut(raw, nraw as usize);
-            sl.sort_by_key(|c| (c.card, c.desc.kind, c.desc.leaf));
+            sift_host::sort::sort_by_key(&mut sl[..], |c| (c.card, c.desc.kind, c.desc.leaf));
         }
         let mut cands: Vec<CSiftDimCand> = Vec::with_capacity(SIFT_SCOPE_DIMS_CAP);
         let mut total_cells = 0u32;
@@ -447,7 +447,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
                 }
             }
         }
-        rcands.sort_unstable_by(|x, y| {
+        sift_host::sort::sort_unstable_by(&mut rcands[..], &mut |x, y| {
             y.0.cmp(&x.0)
                 .then_with(|| x.1.cmp(&y.1))
                 .then_with(|| x.2.cmp(&y.2))

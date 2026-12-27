@@ -608,7 +608,7 @@ pub(crate) unsafe fn rank_sort_units_rs(
         }
         if !r.by_maxub && r.nunit > 1 {
             let sl = core::slice::from_raw_parts_mut(r.unit_ptr, r.nunit as usize);
-            sl.sort_by(unit_cmp_rs);
+            sift_host::sort::sort_by(&mut sl[..], &mut |a, b| unit_cmp_rs(a, b));
         }
         r.by_maxub = true;
     }
