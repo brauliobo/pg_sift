@@ -114,19 +114,59 @@ leaf_a_strip_relabel(const Node *n)
 		n = (const Node *) ((const RelabelType *) n)->arg;
 	return n;
 }
+MemoryContext
+sift_f2agg_context_parent(MemoryContext cx)
+{
+	return cx ? cx->parent : CurrentMemoryContext;
+}
+
+void *
+sift_f2agg_context_alloc(MemoryContext cx, Size size, Size align, bool zero, SiftErrBuf *err)
+{
+	MemoryContext context = cx ? cx : CurrentMemoryContext;
+
+	F2AGG_TRY_RET(err, void *, NULL,
+				 align ? MemoryContextAllocAligned(context, size, align, zero ? MCXT_ALLOC_ZERO : 0) :
+				 zero ? MemoryContextAllocZero(context, size) : MemoryContextAlloc(context, size));
+}
+
+void *
+sift_f2agg_context_huge(MemoryContext cx, Size size, SiftErrBuf *err)
+{
+	F2AGG_TRY_RET(err, void *, NULL, MemoryContextAllocHuge(cx ? cx : CurrentMemoryContext, size));
+}
+
+void *
+sift_f2agg_resize(void *ptr, Size size, SiftErrBuf *err)
+{
+	F2AGG_TRY_RET(err, void *, NULL, repalloc(ptr, size));
+}
+
+void *
+sift_f2agg_resize_zero(void *ptr, Size old, Size size, SiftErrBuf *err)
+{
+	F2AGG_TRY_RET(err, void *, NULL, repalloc0(ptr, old, size));
+}
+
+void
+sift_f2agg_free(void *ptr)
+{
+	if (ptr)
+		pfree(ptr);
+}
+
+void
+sift_f2agg_register_reset(MemoryContext cx, MemoryContextCallback *callback)
+{
+	MemoryContextRegisterResetCallback(cx ? cx : CurrentMemoryContext, callback);
+}
+
 static void
 leaf_a_mem_list(uint32 op, F2AggLeafArgs *a)
 {
 	uint32		w = a->w[0];
-	if (op == 0)
-		w == 4 ? (void) (a->u[0] = (uint64) MemoryContextMemAllocated((MemoryContext) a->p[0], true)) :
-			(void) (a->p[0] = w == 0 ? CurrentMemoryContext : w == 1 ? (a->p[0] ? MemoryContextSwitchTo((MemoryContext) a->p[0]) : CurrentMemoryContext) : w == 2 ? (a->p[0] ? ((MemoryContext) a->p[0])->parent : CurrentMemoryContext) : GetMemoryChunkContext(a->p[0]));
-	else if (op == 1)
+	if (op == 1)
 		a->p[0] = w == 0 ? sift_mem_allocset_create(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (const char *) a->p[1]) : w == 1 ? sift_mem_allocset_exact_create(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (const char *) a->p[1]) : w == 2 ? AllocSetContextCreateInternal(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (const char *) a->p[1], ALLOCSET_SMALL_SIZES) : w == 3 ? sift_cache_create_context((const char *) a->p[1]) : sift_cache_create_context_in(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (const char *) a->p[1]);
-	else if (op == 2)
-		w == 4 ? pfree(a->p[0]) : w == 5 ? MemoryContextRegisterResetCallback(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (MemoryContextCallback *) a->p[1]) :
-			(void) (a->p[0] = w == 1 ? MemoryContextAllocHuge(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (Size) a->u[0]) : w == 2 ? repalloc(a->p[0], (Size) a->u[0]) : w == 3 ? repalloc0(a->p[0], (Size) a->u[0], (Size) a->u[1]) :
-					a->u[1] > 0 ? MemoryContextAllocAligned(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (Size) a->u[0], (Size) a->u[1], a->b[0] ? MCXT_ALLOC_ZERO : 0) : a->b[0] ? MemoryContextAllocZero(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (Size) a->u[0]) : MemoryContextAlloc(a->p[0] ? (MemoryContext) a->p[0] : CurrentMemoryContext, (Size) a->u[0]));
 	else if (op == 3)
 		w == 8 ? (a->p[0] = palloc0(sizeof(SiftMemTracker)), sift_mem_init((SiftMemTracker *) a->p[0], "proj_sort_rest", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 2)) :
 			w == 9 ? (sift_mem_end((SiftMemTracker *) a->p[0]), pfree(a->p[0])) :
@@ -412,6 +452,106 @@ leaf_a_type_datum(uint32 op, F2AggLeafArgs *a)
 			a->b[0] = w == 0 ? (cid == C_COLLATION_OID || sift_collation_deterministic(cid)) : w == 1 ? (cid == C_COLLATION_OID || sift_collate_is_c(cid)) : w == 2 ? (cid == C_COLLATION_OID || sift_ctype_is_c(cid)) : w == 3 ? sift_collation_ascii_lower(cid) : sift_text_bytes_equal(cid);
 	}
 }
+typedef struct F2NodeView
+{
+	void * args;
+	void * first;
+	void * second;
+	uint64 value;
+	uint32 type_id;
+	uint32 collation;
+	uint32 operator_id;
+	uint32 function_id;
+	int32 kind;
+	int32 varno;
+	int32 attno;
+	int32 levels_up;
+	int32 param_kind;
+	int32 param_id;
+	int32 typmod;
+	int32 test_kind;
+	int32 bool_op;
+	int32 count;
+	int32 const_len;
+	bool unextended;
+	bool is_null;
+	bool by_value;
+	bool row_test;
+	bool use_or;
+} F2NodeView;
+
+void
+sift_f2_node_view(const Node *node, bool strip, F2NodeView *out)
+{
+	const Node *n = strip ? leaf_a_strip_relabel(node) : node;
+	List *args = NIL;
+
+	*out = (F2NodeView) {0};
+	if (!n)
+		return;
+	if (IsA(n, Var))
+	{
+		const Var *v = (const Var *) n;
+		*out = (F2NodeView) {.kind = 1, .varno = (int32) v->varno, .attno = v->varattno,
+			.levels_up = (int32) v->varlevelsup, .type_id = v->vartype, .collation = v->varcollid,
+			.unextended = bms_is_empty(v->varnullingrels)};
+	}
+	else if (IsA(n, Const))
+	{
+		const Const *v = (const Const *) n;
+		*out = (F2NodeView) {.kind = 2, .value = v->constvalue, .type_id = v->consttype,
+			.const_len = v->constlen, .is_null = v->constisnull, .by_value = v->constbyval};
+	}
+	else if (IsA(n, OpExpr))
+	{
+		const OpExpr *v = (const OpExpr *) n;
+		*out = (F2NodeView) {.kind = 3, .operator_id = v->opno, .function_id = v->opfuncid, .collation = v->inputcollid};
+		args = v->args;
+	}
+	else if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *v = (const FuncExpr *) n;
+		*out = (F2NodeView) {.kind = 4, .function_id = v->funcid, .collation = v->inputcollid};
+		args = v->args;
+	}
+	else if (IsA(n, NullTest))
+	{
+		const NullTest *v = (const NullTest *) n;
+		*out = (F2NodeView) {.kind = 5, .args = v->arg, .test_kind = v->nulltesttype, .row_test = v->argisrow};
+	}
+	else if (IsA(n, BoolExpr))
+	{
+		const BoolExpr *v = (const BoolExpr *) n;
+		*out = (F2NodeView) {.kind = 6, .bool_op = v->boolop};
+		args = v->args;
+	}
+	else if (IsA(n, ScalarArrayOpExpr))
+	{
+		const ScalarArrayOpExpr *v = (const ScalarArrayOpExpr *) n;
+		*out = (F2NodeView) {.kind = 7, .operator_id = v->opno, .collation = v->inputcollid, .use_or = v->useOr};
+		args = v->args;
+	}
+	else if (IsA(n, List))
+	{
+		out->kind = 8;
+		args = (List *) n;
+	}
+	else if (IsA(n, Param))
+	{
+		const Param *v = (const Param *) n;
+		*out = (F2NodeView) {.kind = 9, .type_id = v->paramtype, .collation = v->paramcollid,
+			.param_kind = v->paramkind, .param_id = v->paramid, .typmod = v->paramtypmod};
+	}
+	if (args)
+	{
+		out->args = args;
+		out->count = list_length(args);
+		out->first = linitial(args);
+		if (out->count >= 2)
+			out->second = lsecond(args);
+	}
+}
+
 static void
 leaf_a_ast_sys(uint32 op, F2AggLeafArgs *a)
 {
@@ -419,30 +559,7 @@ leaf_a_ast_sys(uint32 op, F2AggLeafArgs *a)
 	if (op == 40)
 	{
 		const Node *n = (const Node *) a->p[0];
-		if (w != 0)
-			return (void) (w == 2 ? (void) (a->p[0] = (void *) leaf_a_strip_relabel(n)) : w == 3 ? (void) (a->w[0] = exprType(n)) : (void) (a->b[0] = is_orclause(n), a->p[0] = a->b[0] ? ((const BoolExpr *) n)->args : NULL));
-		n = a->b[0] ? leaf_a_strip_relabel(n) : n;
-		*a = (F2AggLeafArgs) {0};
-		if (n == NULL)
-			return;
-		if (IsA(n, Var))
-			*a = (F2AggLeafArgs) {.w = {((const Var *) n)->vartype, ((const Var *) n)->varcollid}, .s = {1, (int32) ((const Var *) n)->varno, ((const Var *) n)->varattno, (int32) ((const Var *) n)->varlevelsup}, .b = {bms_is_empty(((const Var *) n)->varnullingrels)}};
-		else if (IsA(n, Const))
-			*a = (F2AggLeafArgs) {.u = {(uint64) ((const Const *) n)->constvalue}, .w = {((const Const *) n)->consttype}, .s = {2, ((const Const *) n)->constlen}, .b = {((const Const *) n)->constisnull, ((const Const *) n)->constbyval}};
-		else if (IsA(n, OpExpr))
-			*a = (F2AggLeafArgs) {.p = {NULL, ((const OpExpr *) n)->args, list_length(((const OpExpr *) n)->args) >= 1 ? linitial(((const OpExpr *) n)->args) : NULL, list_length(((const OpExpr *) n)->args) >= 2 ? lsecond(((const OpExpr *) n)->args) : NULL}, .w = {((const OpExpr *) n)->opno, ((const OpExpr *) n)->opfuncid, ((const OpExpr *) n)->inputcollid}, .s = {3, list_length(((const OpExpr *) n)->args)}};
-		else if (IsA(n, FuncExpr))
-			*a = (F2AggLeafArgs) {.p = {NULL, ((const FuncExpr *) n)->args, list_length(((const FuncExpr *) n)->args) >= 1 ? linitial(((const FuncExpr *) n)->args) : NULL}, .w = {((const FuncExpr *) n)->funcid, ((const FuncExpr *) n)->inputcollid}, .s = {4, list_length(((const FuncExpr *) n)->args)}};
-		else if (IsA(n, NullTest))
-			*a = (F2AggLeafArgs) {.p = {NULL, ((const NullTest *) n)->arg}, .s = {5, (int32) ((const NullTest *) n)->nulltesttype}, .b = {((const NullTest *) n)->argisrow}};
-		else if (IsA(n, BoolExpr))
-			*a = (F2AggLeafArgs) {.p = {NULL, ((const BoolExpr *) n)->args, list_length(((const BoolExpr *) n)->args) >= 1 ? linitial(((const BoolExpr *) n)->args) : NULL}, .s = {6, (int32) ((const BoolExpr *) n)->boolop, list_length(((const BoolExpr *) n)->args)}};
-		else if (IsA(n, ScalarArrayOpExpr))
-			*a = (F2AggLeafArgs) {.p = {NULL, ((const ScalarArrayOpExpr *) n)->args, list_length(((const ScalarArrayOpExpr *) n)->args) >= 1 ? linitial(((const ScalarArrayOpExpr *) n)->args) : NULL, list_length(((const ScalarArrayOpExpr *) n)->args) >= 2 ? lsecond(((const ScalarArrayOpExpr *) n)->args) : NULL}, .w = {((const ScalarArrayOpExpr *) n)->opno, ((const ScalarArrayOpExpr *) n)->inputcollid, ((const ScalarArrayOpExpr *) n)->inputcollid}, .s = {7, list_length(((const ScalarArrayOpExpr *) n)->args)}, .b = {((const ScalarArrayOpExpr *) n)->useOr}};
-		else if (IsA(n, List))
-			*a = (F2AggLeafArgs) {.p = {NULL, (void *) n, list_length((const List *) n) > 0 ? linitial((const List *) n) : NULL}, .s = {8, list_length((const List *) n)}};
-		else if (IsA(n, Param))
-			*a = (F2AggLeafArgs) {.w = {((const Param *) n)->paramtype, ((const Param *) n)->paramcollid}, .s = {9, (int32) ((const Param *) n)->paramkind, ((const Param *) n)->paramid, ((const Param *) n)->paramtypmod}};
+		return (void) (w == 2 ? (void) (a->p[0] = (void *) leaf_a_strip_relabel(n)) : w == 3 ? (void) (a->w[0] = exprType(n)) : (void) (a->b[0] = is_orclause(n), a->p[0] = a->b[0] ? ((const BoolExpr *) n)->args : NULL));
 	}
 	else if (op == 41)
 		w == 5 ? (void) (a->p[0] = get_tle_by_resno((List *) a->p[0], a->s[0]) ? (void *) (a->b[0] ? leaf_a_strip_relabel((const Node *) get_tle_by_resno((List *) a->p[0], a->s[0])->expr) : (const Node *) get_tle_by_resno((List *) a->p[0], a->s[0])->expr) : NULL) :
@@ -487,7 +604,7 @@ sift_f2agg_leaf_a(uint32 op, F2AggLeafArgs *a, SiftErrBuf *err)
 	SiftStatus	st;
 	uint32		w = a->w[0];
 
-	if ((op == 0 && (w == 0 || w == 2)) || (op == 10 && w <= 3) ||
+	if ((op == 10 && w <= 3) ||
 		(op == 11 && ((w == 0 && a->s[0] >= 0) || w == 4 || w == 5 || w == 6)) ||
 		(op == 12 && (w <= 1 || w == 6)))
 		leaf_a_mem_list(op, a);

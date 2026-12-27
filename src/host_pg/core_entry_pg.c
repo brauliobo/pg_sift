@@ -153,6 +153,17 @@ typedef struct SiftCorePgReq
 StaticAssertDecl(sizeof(QuarEntry) == 264 && offsetof(QuarEntry, reason) == 44 && offsetof(QuarEntry, refused_scans) == 256, "QuarEntry ABI");
 StaticAssertDecl(BLCKSZ - MAXALIGN(SizeOfPageHeaderData) == 8168 && SIFT_OFFMASK_WORDS == 8 && offsetof(SiftVis, heap_pages) + sizeof(int64) == sizeof(SiftVis), "SiftVis ABI");
 
+extern SiftStatus sift_register_guc_bool(const char *name, const char *brief, const char *detail, bool *var, bool boot, int ctx, void *check, void *assign, SiftErrBuf *err);
+extern SiftStatus sift_register_guc_int(const char *name, const char *brief, const char *detail, int *var, int boot, int min, int max, int ctx, int flags, void *check, void *assign, SiftErrBuf *err);
+extern SiftStatus sift_register_guc_enum(const char *name, const char *brief, const char *detail, int *var, int boot, const struct config_enum_entry *opts, int ctx, SiftErrBuf *err);
+extern SiftStatus sift_register_refresh_scale(double *var, int ctx, SiftErrBuf *err);
+extern SiftStatus sift_register_prefix(const char *prefix, SiftErrBuf *err);
+extern SiftStatus sift_register_relopt_bool(uint32 kind, const char *name, const char *description, bool def, int lock, SiftErrBuf *err);
+extern SiftStatus sift_register_relopt_int(uint32 kind, const char *name, const char *description, int def, int min, int max, int lock, SiftErrBuf *err);
+extern SiftStatus sift_register_relopt_real(uint32 kind, const char *name, const char *description, double def, double min, double max, int lock, SiftErrBuf *err);
+extern SiftStatus sift_register_relopt_str(uint32 kind, const char *name, const char *description, void *validator, int lock, SiftErrBuf *err);
+extern SiftStatus sift_register_relopt_kind(uint32 *kind, SiftErrBuf *err);
+extern SiftStatus sift_register_relopt_enum(uint32 kind, const char *name, const char *description, relopt_enum_elt_def *members, const char *hint, int lock, SiftErrBuf *err);
 extern SiftStatus sift_pg_core_op(uint32 op, SiftCorePgReq *r, SiftErrBuf *err);
 extern Datum sift_rs_core_cb(uint32 id, void *a, uint64 b);
 extern bytea *sift_rs_amoptions(Datum reloptions, bool validate);
@@ -241,36 +252,156 @@ vis_row_ok(SiftVis *v, Buffer buf, Page page, OffsetNumber maxoff, bool quick, B
 	return heap_hot_search_buffer(&tid, v->heap, buf, v->snapshot, &tup, &all_dead, true);
 }
 
-/* ---- Unified SIFT_HOST_TRY PG leaf dispatcher ---- */
+SiftStatus
+sift_register_guc_bool(const char *name, const char *brief, const char *detail, bool *var, bool boot, int ctx, void *check, void *assign, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		DefineCustomBoolVariable(name, brief, detail, var, boot, ctx, 0, check, assign, NULL);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_guc_int(const char *name, const char *brief, const char *detail, int *var, int boot, int min, int max, int ctx, int flags, void *check, void *assign, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		DefineCustomIntVariable(name, brief, detail, var, boot, min, max, ctx, flags, check, assign, NULL);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_guc_enum(const char *name, const char *brief, const char *detail, int *var, int boot, const struct config_enum_entry *opts, int ctx, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		DefineCustomEnumVariable(name, brief, detail, var, boot, opts, ctx, 0, NULL, NULL, NULL);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_refresh_scale(double *var, int ctx, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		DefineCustomRealVariable("sift.derived_refresh_scale_factor", "Live row fraction added to the refresh threshold.", NULL, var, 0.01, 0.0, 1.0, ctx, 0, NULL, NULL, NULL);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_prefix(const char *prefix, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		MarkGUCPrefixReserved(prefix);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_relopt_bool(uint32 kind, const char *name, const char *description, bool def, int lock, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		add_bool_reloption((relopt_kind) kind, name, description, def, lock);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_relopt_int(uint32 kind, const char *name, const char *description, int def, int min, int max, int lock, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		add_int_reloption((relopt_kind) kind, name, description, def, min, max, lock);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_relopt_real(uint32 kind, const char *name, const char *description, double def, double min, double max, int lock, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		add_real_reloption((relopt_kind) kind, name, description, def, min, max, lock);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_relopt_str(uint32 kind, const char *name, const char *description, void *validator, int lock, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		add_string_reloption((relopt_kind) kind, name, description, "", validator, lock);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_relopt_kind(uint32 *kind, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		*kind = (uint32) (sift_relopt_kind = add_reloption_kind());
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
+SiftStatus
+sift_register_relopt_enum(uint32 kind, const char *name, const char *description, relopt_enum_elt_def *members, const char *hint, int lock, SiftErrBuf *err)
+{
+	SiftStatus st;
+
+	SIFT_HOST_TRY(err, st)
+	{
+		add_enum_reloption((relopt_kind) kind, name, description, members, 0, hint, lock);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
+
 SiftStatus
 sift_pg_core_op(uint32 op, SiftCorePgReq *r, SiftErrBuf *err)
 {
 	SiftStatus	st;
 	SIFT_HOST_TRY(err, st)
 	{
-		if (op == 0)
-			DefineCustomBoolVariable(r->p[0], r->p[1], r->p[2], r->p[3], r->b[0], r->i32[0], r->i32[1], r->p[4], r->p[5], r->p[6]);
-		else if (op == 1)
-			DefineCustomIntVariable(r->p[0], r->p[1], r->p[2], r->p[3], r->i32[0], r->i32[1], r->i32[2], r->i32[3], r->i32[4], r->p[4], r->p[5], r->p[6]);
-		else if (op == 2)
-			DefineCustomRealVariable(r->p[0], r->p[1], r->p[2], r->p[3], r->f64[0], r->f64[1], (double) r->i64[0], r->i32[0], r->i32[1], r->p[4], r->p[5], r->p[6]);
-		else if (op == 3)
-			DefineCustomEnumVariable(r->p[0], r->p[1], r->p[2], r->p[3], r->i32[0], r->p[4], r->i32[1], r->i32[2], r->p[5], r->p[6], r->p[7]);
-		else if (op == 4)
-			MarkGUCPrefixReserved(r->p[0]);
-		else if (op == 5)
-			r->u32[0] = (uint32) (sift_relopt_kind = add_reloption_kind());
-		else if (op == 6)
-			add_bool_reloption((relopt_kind) r->u32[0], r->p[0], r->p[1], r->b[0], r->i32[0]);
-		else if (op == 7)
-			add_int_reloption((relopt_kind) r->u32[0], r->p[0], r->p[1], r->i32[0], r->i32[1], r->i32[2], r->i32[3]);
-		else if (op == 8)
-			add_real_reloption((relopt_kind) r->u32[0], r->p[0], r->p[1], r->f64[0], r->f64[1], (double) r->i64[0], r->i32[0]);
-		else if (op == 9)
-			add_string_reloption((relopt_kind) r->u32[0], r->p[0], r->p[1], r->p[2], r->p[3], r->i32[0]);
-		else if (op == 10)
-			add_enum_reloption((relopt_kind) r->u32[0], r->p[0], r->p[1], r->p[2], r->i32[0], r->p[3], r->i32[1]);
-		else if (op == 11)
+		if (op == 11)
 		{
 			r->p[0] = build_reloptions((Datum) r->u64[0], r->b[0], sift_relopt_kind, sizeof(SiftOptions), sift_relopt_tab, lengthof(sift_relopt_tab));
 			r->p[1] = r->p[0] ? untransformRelOptions((Datum) r->u64[0]) : NIL;

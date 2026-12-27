@@ -45,6 +45,10 @@ typedef struct Bm25HostCall
 	bool		b[4];
 } Bm25HostCall;
 
+extern SiftStatus sift_bm25_mcxt_create(MemoryContext cx, const char *name, bool small, void **out, SiftErrBuf *err);
+extern SiftStatus sift_bm25_alloc(MemoryContext cx, Size bytes, bool zero, bool huge, void **out, SiftErrBuf *err);
+extern SiftStatus sift_bm25_alloc_aligned(MemoryContext cx, Size bytes, Size align, bool zero, void **out, SiftErrBuf *err);
+extern SiftStatus sift_bm25_repalloc(void *ptr, Size bytes, bool huge, void **out, SiftErrBuf *err);
 extern SiftStatus sift_bm25_host_op(int32 op, Bm25HostCall *c, SiftErrBuf *err);
 extern SiftStatus r3_host_try(void (*cb) (void *), void *ctx, SiftErrBuf *err);
 extern void bm25_budget_check(Size b, int kb, const char *w, const char *s, const char *h);
@@ -261,6 +265,37 @@ bm25_regex_free(void *arg)
 	pg_regfree((regex_t *) arg);
 }
 
+SiftStatus
+sift_bm25_mcxt_create(MemoryContext cx, const char *name, bool small, void **out, SiftErrBuf *err)
+{
+#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
+	BM25_TRY_RET(err, *out = small ? AllocSetContextCreate(cx, name, ALLOCSET_SMALL_SIZES) : AllocSetContextCreate(cx, name, ALLOCSET_DEFAULT_SIZES));
+#else
+	BM25_TRY_RET(err, *out = small ? AllocSetContextCreateInternal(cx, name, ALLOCSET_SMALL_SIZES) : AllocSetContextCreateInternal(cx, name, ALLOCSET_DEFAULT_SIZES));
+#endif
+}
+
+SiftStatus
+sift_bm25_alloc(MemoryContext cx, Size bytes, bool zero, bool huge, void **out, SiftErrBuf *err)
+{
+	MemoryContext context = cx ? cx : CurrentMemoryContext;
+
+	BM25_TRY_RET(err, *out = huge ? MemoryContextAllocExtended(context, bytes, MCXT_ALLOC_HUGE | (zero ? MCXT_ALLOC_ZERO : 0)) :
+				 (zero ? MemoryContextAllocZero(context, bytes) : MemoryContextAlloc(context, bytes)));
+}
+
+SiftStatus
+sift_bm25_alloc_aligned(MemoryContext cx, Size bytes, Size align, bool zero, void **out, SiftErrBuf *err)
+{
+	BM25_TRY_RET(err, *out = MemoryContextAllocAligned(cx ? cx : CurrentMemoryContext, bytes, align, zero ? MCXT_ALLOC_ZERO : 0));
+}
+
+SiftStatus
+sift_bm25_repalloc(void *ptr, Size bytes, bool huge, void **out, SiftErrBuf *err)
+{
+	BM25_TRY_RET(err, *out = huge ? repalloc_huge(ptr, bytes) : repalloc(ptr, bytes));
+}
+
 static void
 bm25_exec_a(int32 op, Bm25HostCall *c)
 {
@@ -268,17 +303,7 @@ bm25_exec_a(int32 op, Bm25HostCall *c)
 
 	if (op == 0)
 	{
-		if (sub == 0)
-			c->p[0] = CurrentMemoryContext;
-		else if (sub == 1)
-			c->p[0] = MemoryContextSwitchTo((MemoryContext) c->p[0]);
-		else if (sub == 2)
-#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
-			c->p[0] = c->b[0] ? AllocSetContextCreate((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_SMALL_SIZES) : AllocSetContextCreate((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_DEFAULT_SIZES);
-#else
-			c->p[0] = c->b[0] ? AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_SMALL_SIZES) : AllocSetContextCreateInternal((MemoryContext) c->p[0], (const char *) c->p[1], ALLOCSET_DEFAULT_SIZES);
-#endif
-		else if (sub == 3)
+		if (sub == 3)
 			MemoryContextReset((MemoryContext) c->p[0]);
 		else if (sub == 4)
 			MemoryContextDelete((MemoryContext) c->p[0]);
@@ -299,15 +324,7 @@ bm25_exec_a(int32 op, Bm25HostCall *c)
 	}
 	else if (op == 1)
 	{
-		MemoryContext mcxt = c->p[0] != NULL ? (MemoryContext) c->p[0] : CurrentMemoryContext;
-
-		if (sub == 0)
-			c->p[0] = c->b[1] ? MemoryContextAllocExtended(mcxt, (Size) c->u[0], MCXT_ALLOC_HUGE | (c->b[0] ? MCXT_ALLOC_ZERO : 0)) : (c->b[0] ? MemoryContextAllocZero(mcxt, (Size) c->u[0]) : MemoryContextAlloc(mcxt, (Size) c->u[0]));
-		else if (sub == 1)
-			c->p[0] = MemoryContextAllocAligned(mcxt, (Size) c->u[0], (Size) c->u[1], c->b[0] ? MCXT_ALLOC_ZERO : 0);
-		else if (sub == 2)
-			c->p[0] = c->b[0] ? repalloc_huge(c->p[0], (Size) c->u[0]) : repalloc(c->p[0], (Size) c->u[0]);
-		else if (sub == 3 && c->p[0] != NULL)
+		if (c->p[0] != NULL)
 			pfree(c->p[0]);
 	}
 	else if (op == 2)

@@ -1,5 +1,6 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 use sift_abi::ffi::CRelFileLocator;
@@ -11,9 +12,9 @@ use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_BMS_OP, A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_LIST_OP, A_NODE_UNPACK, A_REL_META,
-    A_STAT_PHASE, A_STORE_META, A_STR_NODE, F2AggLeafArgs, call_a, call_b, call_c, pg_list_len,
-    pg_list_nth, pg_mcxt_alloc, pg_mcxt_switch,
+    A_BMS_OP, A_DATUM_OP, A_ERR_OP, A_FUNC_TZ_OP, A_LIST_OP, A_REL_META, A_STAT_PHASE,
+    A_STORE_META, A_STR_NODE, F2AggLeafArgs, call_a, call_b, call_c, pg_list_len, pg_list_nth,
+    pg_mcxt_alloc, pg_mcxt_switch,
 };
 
 use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
@@ -449,9 +450,8 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
         }
         6 => {
             let nm = unsafe { (*(*c).member).numeric_match };
-            let mut nu = F2AggLeafArgs::default().ps([nm.cast_mut()]);
-            unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
-            unsafe { *i_out = nu.u[0] as i64 };
+            let nu = unsafe { node_view(nm.cast_mut(), false) };
+            unsafe { *i_out = nu.value as i64 };
             true
         }
         _ => {
@@ -510,9 +510,8 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                 let nv = unsafe { pg_list_len(vc.p[0]) };
                 let mut hit = false;
                 for vi in 0..nv {
-                    let mut nu = F2AggLeafArgs::default().ps([unsafe { pg_list_nth(vc.p[0], vi) }]);
-                    unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
-                    let att = nu.s[2];
+                    let nu = unsafe { node_view(pg_list_nth(vc.p[0], vi), false) };
+                    let att = nu.attno;
                     if att > 0 {
                         let mut chk = F2AggLeafArgs::default()
                             .ss_arr([12, pp.rslot[(att - 1) as usize]])
@@ -573,9 +572,8 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
                 if n >= cap {
                     break;
                 }
-                let mut nu = F2AggLeafArgs::default().ps([unsafe { pg_list_nth(vars, i) }]);
-                unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
-                unsafe { *out.add(n as usize) = nu.s[2] };
+                let nu = unsafe { node_view(pg_list_nth(vars, i), false) };
+                unsafe { *out.add(n as usize) = nu.attno };
                 n += 1;
             }
             n as usize as *mut c_void

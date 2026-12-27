@@ -4,7 +4,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
+use crate::plan::pb::leaf_helpers::pb_op1;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -120,11 +120,8 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
     if idx_am != BTREE_AM_OID {
         return Ok(-1.0);
     }
-    let mut f1 = SiftPbLeafArgs::default();
-    f1.u[0] = 9; // sift_tbl_is_f1_oid(IndexGetRelation(indexid, false))
-    f1.u[1] = indexid as u64;
-    backend::sift_range::op_sift_call(&mut f1)?;
-    if f1.u[0] != 0 {
+    let f1 = backend::sift_range::format_one_index(indexid as u64)?;
+    if f1 != 0 {
         return Ok(scan_total
             + if scan != inner {
                 SIFT_SUBSELECT_RUN_OPS * params.cpu_operator_cost
@@ -234,9 +231,9 @@ fn rewritten_unnest_fanout(plan: *const c_void) -> Result<f64, SiftError> {
     let tag = node_tag(plan);
     if tag == TAG_CUSTOM_SCAN {
         if has_agg_spec_rs(plan) {
-            let fa = pb_op1(backend::sift_range::op_sift_call, 15, plan.cast_mut())?;
-            if fa.d[0] >= 0.0 {
-                return Ok(fa.d[0]);
+            let fa = backend::sift_range::scan_fraction(plan.cast_mut())?;
+            if fa >= 0.0 {
+                return Ok(fa);
             }
         }
         let pe = query::tail::plan_extra(plan.cast_mut());
@@ -584,22 +581,17 @@ pub fn plan_no_costlier_rs(
     b: *const c_void,
     fuzz: f64,
 ) -> Result<bool, SiftError> {
-    let pa = pb_op2(
-        backend::sift_range::op_sift_call,
-        16,
-        a.cast_mut(),
-        b.cast_mut(),
-    )?;
+    let pa = backend::sift_range::compare_paths(a.cast_mut(), b.cast_mut())?;
     Ok(plan_no_costlier(
         PathCost {
-            disabled_nodes: pa.i[0] as i32,
+            disabled_nodes: pa.left_disabled as i32,
             startup: 0.0,
-            total: pa.d[0],
+            total: pa.left_cost,
         },
         PathCost {
-            disabled_nodes: pa.i[1] as i32,
+            disabled_nodes: pa.right_disabled as i32,
             startup: 0.0,
-            total: pa.d[1],
+            total: pa.right_cost,
         },
         fuzz,
     ))
@@ -613,8 +605,13 @@ pub fn plan_no_costlier_plain_rs(
 ) -> Result<bool, SiftError> {
     let rpsi = query::tail::pstmt_info(rewritten.cast_mut());
     let ppsi = query::tail::pstmt_info(plain.cast_mut());
-    let pa = pb_op2(backend::sift_range::op_sift_call, 16, rpsi.plan, ppsi.plan)?;
-    let (da, db, ca, cb) = (pa.i[0] as i32, pa.i[1] as i32, pa.d[0], pa.d[1]);
+    let pa = backend::sift_range::compare_paths(rpsi.plan, ppsi.plan)?;
+    let (da, db, ca, cb) = (
+        pa.left_disabled as i32,
+        pa.right_disabled as i32,
+        pa.left_cost,
+        pa.right_cost,
+    );
     let (has_equiv, equiv) = if da == db && db == 0 {
         let scratch = pg_leaf::create_context(
             core::ptr::null_mut(),

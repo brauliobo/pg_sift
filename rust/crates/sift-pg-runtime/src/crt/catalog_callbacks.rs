@@ -771,10 +771,10 @@ pub unsafe extern "C" fn sift_maint_register_options(maint_relopt_kind: u32) {
 }
 
 pub(super) unsafe fn define_reloptions() {
-    let mut r = SiftCorePgReq::default();
     unsafe {
-        core_op(5, &mut r);
-        let k = r.u32s[0];
+        let k = sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), 0, |out, err| {
+            super::entry_pg_ops::sift_register_relopt_kind(out, err)
+        });
         sift_maint_register_options(k);
         relopt_real(
             k,
@@ -835,17 +835,9 @@ pub(super) unsafe fn define_reloptions() {
         relopt_bool(k, c"positions", c"Store word positions, so phrase queries are decided by the index instead of rechecked in the heap (REINDEX to apply)", true, LOCK_ACCESS_EXCL);
         relopt_str(k, c"fields", c"Names of the first sections of the indexed text (split at chr(29)) that queries can search apart: lowercase names separated by commas, as in 'title,body'", (crate::bm25::analyze_api::sift_analyze_validate_fields as *const ()).cast_mut().cast(), LOCK_ACCESS_EXCL);
         relopt_int(k, c"prefix_index", c"Index the first 1..n characters of every word, so prefix queries of up to n characters need no expansion (0 = off, REINDEX to apply)", 0, 0, 15, LOCK_ACCESS_EXCL);
-        let mut er = SiftCorePgReq::default();
-        er.u32s[0] = k;
-        er.p[0] = c"analyzer".as_ptr().cast_mut().cast();
-        er.p[1] = c"Analyzer: text, or keyword to index each whole value as one term (facets, REINDEX to apply)".as_ptr().cast_mut().cast();
-        er.p[2] = ANALYZER_NAMES.as_ptr().cast_mut().cast();
-        er.p[3] = c"Valid values are \"text\" and \"keyword\"."
-            .as_ptr()
-            .cast_mut()
-            .cast();
-        er.i32s[1] = LOCK_ACCESS_EXCL;
-        core_op(10, &mut er);
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |err| {
+            super::entry_pg_ops::sift_register_relopt_enum(k, c"analyzer".as_ptr(), c"Analyzer: text, or keyword to index each whole value as one term (facets, REINDEX to apply)".as_ptr(), ANALYZER_NAMES.as_ptr().cast_mut(), c"Valid values are \"text\" and \"keyword\".".as_ptr(), LOCK_ACCESS_EXCL, err)
+        });
         relopt_int(k, c"dead_rewrite_pct", c"Percent of dead documents above which maintenance rewrites a lone segment to drop them (100 never)", 25, 1, 100, LOCK_SHARE_UPD_EXCL);
         relopt_bool(k, c"vacuum_truncate", c"VACUUM gives the free blocks at the end of the index file back to the operating system (takes a brief exclusive lock when it can)", true, LOCK_SHARE_UPD_EXCL);
     }

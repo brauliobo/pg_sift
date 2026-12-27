@@ -2,6 +2,8 @@
 //! `jsonb_exact_safe`, and `IleExactBridge` replacing `sift_jsonb_exact_pg_cb`).
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::plan::host::client::bitmap;
+use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::abi::consts::SIFT_AGG_JVIRT_SPAN;
@@ -326,7 +328,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
             let indpred = u64_ptr::<c_void>(ixw[1]);
             if !indpred.is_null() {
                 if ixw[2] == 0 {
-                    ile_op(23, &[ptr_u64(leaves_bms), 5])?;
+                    bms_free(leaves_bms)?;
                     return Ok(ptr::null_mut());
                 }
                 for j in 0..list_len(indpred)? {
@@ -353,7 +355,7 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                         }
                     }
                     if !matched {
-                        ile_op(23, &[ptr_u64(leaves_bms), 5])?;
+                        bms_free(leaves_bms)?;
                         return Ok(ptr::null_mut());
                     }
                 }
@@ -372,14 +374,14 @@ pub unsafe extern "C" fn sift_agg_fact_numeric_paths(p: *mut c_void) -> *mut c_v
                 ptr_u64(leaves_bms),
             ],
         )? {
-            let mut leaf = ile_op(23, &[ptr_u64(leaves_bms), 4, (-1i64) as u64])? as i64 as i32;
+            let mut leaf = bitmap(leaves_bms).next(-1);
             while leaf >= 0 {
                 out_l = list_append_int(out_l, leaf)?;
-                leaf = ile_op(23, &[ptr_u64(leaves_bms), 4, i64::from(leaf) as u64])? as i64 as i32;
+                leaf = bitmap(leaves_bms).next(leaf);
             }
         }
         ile_op(125, &[13, ptr_u64(host), (NO_LOCK as u64)])?;
-        ile_op(23, &[ptr_u64(leaves_bms), 5])?;
+        bms_free(leaves_bms)?;
         Ok(out_l)
     })
 }
@@ -480,7 +482,7 @@ pub fn json_check_safe_impl(p: *const c_void, c: *const CSiftAggCol) -> Result<b
             ptr_u64(paths_bms),
         ],
     )?;
-    ile_op(23, &[ptr_u64(paths_bms), 5])?;
+    bms_free(paths_bms)?;
     ile_op(125, &[13, ptr_u64(host), (NO_LOCK as u64)])?;
     Ok(exact)
 }

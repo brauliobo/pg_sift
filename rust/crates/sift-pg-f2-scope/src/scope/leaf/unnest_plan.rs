@@ -1,5 +1,6 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -17,7 +18,6 @@ use crate::host::pg_repalloc0;
 use crate::shared::A_DATUM_OP;
 use crate::shared::A_ENV_GLOBALS;
 use crate::shared::A_ERR_OP;
-use crate::shared::A_NODE_UNPACK;
 use crate::shared::A_REL_META;
 use crate::shared::A_STAT_PHASE;
 use crate::shared::A_STORE_META;
@@ -33,49 +33,52 @@ use crate::shared::F2AggLeafArgs;
 
 pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: *mut CUNodeInfo) {
     unsafe { ptr::write_bytes(o, 0, 1) };
-    let a = unsafe {
-        F2AggLeafArgs::default()
-            .ps([n.cast_mut()])
-            .bs_arr([strip_relabel])
-            .qa(A_NODE_UNPACK)
-    };
+    let a = unsafe { node_view(n.cast_mut(), strip_relabel) };
     let ov = unsafe { &mut *o };
-    ov.kind = a.s[0];
-    let (o1, o2, i1, i2, b1, p1, p2) = match a.s[0] {
+    ov.kind = a.kind;
+    let (o1, o2, i1, i2, b1, p1, p2) = match a.kind {
         1 => (
-            a.w[0],
+            a.type_id,
             0,
-            a.s[1],
-            a.s[2],
-            a.s[3] == 0,
+            a.varno,
+            a.attno,
+            a.levels_up == 0,
             ptr::null_mut(),
             ptr::null_mut(),
         ),
         2 => {
-            ov.oid = a.w[0];
-            ov.b1 = a.b[0];
-            ov.val = a.u[0] as usize;
+            ov.oid = a.type_id;
+            ov.b1 = a.is_null;
+            ov.val = a.value as usize;
             return;
         }
         3 => (
-            a.w[0],
-            a.w[1],
-            a.s[1],
-            a.w[2] as c_int,
+            a.operator_id,
+            a.function_id,
+            a.count,
+            a.collation as c_int,
             false,
-            a.p[1],
-            a.p[3],
+            a.args,
+            a.second,
         ),
-        4 => (a.w[0], 0, a.s[1], 0, false, a.p[1], ptr::null_mut()),
-        5 => (0, 0, a.s[1], 0, a.b[0], a.p[1], ptr::null_mut()),
-        6 => (0, 0, a.s[1], a.s[2], false, a.p[1], ptr::null_mut()),
-        7 => (a.w[0], a.w[2], a.s[1], 0, a.b[0], a.p[1], ptr::null_mut()),
-        8 => (0, 0, a.s[1], 0, false, a.p[1], a.p[2]),
-        9 => (
-            a.w[0],
+        4 => (a.function_id, 0, a.count, 0, false, a.args, ptr::null_mut()),
+        5 => (0, 0, a.test_kind, 0, a.row_test, a.args, ptr::null_mut()),
+        6 => (0, 0, a.bool_op, a.count, false, a.args, ptr::null_mut()),
+        7 => (
+            a.operator_id,
+            a.collation,
+            a.count,
             0,
-            a.s[1],
-            a.s[2],
+            a.use_or,
+            a.args,
+            ptr::null_mut(),
+        ),
+        8 => (0, 0, a.count, 0, false, a.args, a.first),
+        9 => (
+            a.type_id,
+            0,
+            a.param_kind,
+            a.param_id,
             false,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -102,12 +105,8 @@ pub(crate) unsafe fn u_pg_const_extract(
     it: &mut i64,
     fin: &mut bool,
 ) {
-    let nu = unsafe {
-        F2AggLeafArgs::default()
-            .ps([c.cast_mut()])
-            .qa(A_NODE_UNPACK)
-    };
-    let mut a = F2AggLeafArgs::default().us_arr([nu.u[0]]);
+    let nu = unsafe { node_view(c.cast_mut(), false) };
+    let mut a = F2AggLeafArgs::default().us_arr([nu.value]);
     if kind == 0 {
         a.w[0] = 4;
         unsafe { call_a(A_DATUM_OP, &mut a, ptr::null_mut()) };

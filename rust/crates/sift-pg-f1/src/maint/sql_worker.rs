@@ -29,13 +29,10 @@ use crate::maint::inspect_orch::{
 };
 use crate::maint::merge_orch::{begin_colw_with_fill, sift_rs_maint_set_unordered};
 use crate::maint::ops::{
-    MNT_OP_BUILD_MERGE_RUN, MNT_OP_CLOSE_REL, MNT_OP_DIR_FREE, MNT_OP_DIR_READ,
-    MNT_OP_OPEN_INSPECT, MNT_OP_PROMOTE_COMMIT, MNT_OP_PROMOTE_POST_WRITE, MNT_OP_PROMOTE_PREP,
     MNT_OP_ROOTS_CHECK_COMMIT, MNT_OP_SQL_EXTENTS, MNT_OP_SQL_INFO_AUX, MNT_OP_SQL_LEAVES_NAMES,
     MNT_OP_SQL_MAINTAIN, MNT_OP_SQL_REPAIR_LOCK, MNT_OP_SQL_SPACE, MNT_OP_SQL_STATUS_AUX,
-    MNT_OP_TRACK_STEP, MNT_OP_WORKER_FAIL_SWEEP, MNT_OP_WORKER_RUN, MNT_OP_WORKER_STEP_TX, mnt_op,
-    sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb,
-    sift_cpg_mnt_repair_gate_cb,
+    MNT_OP_WORKER_FAIL_SWEEP, MNT_OP_WORKER_STEP_TX, mnt_op, sift_cpg_mnt_is_ov_cb,
+    sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb, sift_cpg_mnt_repair_gate_cb,
 };
 use crate::maint::{
     maint_after_build, maint_merge_workers, sift_rs_maint_overlay_rows,
@@ -87,28 +84,19 @@ fn form_row(fcinfo: *mut c_void, vals: &[usize], nulls: &[bool]) -> Result<usize
     })
 }
 
-fn open_inspect(relid: u32, bm25_use: *const c_char) -> Result<*mut c_void, SiftError> {
-    let mut c = CpgCall::default()
-        .u(0, u64::from(relid))
-        .p(0, bm25_use.cast_mut().cast());
-    mnt_op(MNT_OP_OPEN_INSPECT, &mut c)?;
-    Ok(c.p[0])
+use super::worker_dispatch as worker;
+use crate::col::pg_prim::sift_cpg_dir_free;
+
+fn open_inspect(relid: u32, usage: *const c_char) -> Result<*mut c_void, SiftError> {
+    host_out(ptr::null_mut(), |out, err| unsafe {
+        worker::open_inspect(relid, usage, out, err)
+    })
 }
 
-fn close_rel(index: *mut c_void, exclusive: bool) -> Result<(), SiftError> {
-    let mut c = CpgCall::default().p(0, index).b(0, exclusive);
-    mnt_op(MNT_OP_CLOSE_REL, &mut c)
-}
-
-fn dir_read(index: *mut c_void, col_dir: bool) -> Result<CpgCall, SiftError> {
-    let mut c = CpgCall::default().p(0, index).b(0, col_dir);
-    mnt_op(MNT_OP_DIR_READ, &mut c)?;
-    Ok(c)
-}
-
-fn dir_free(snap: *mut c_void) -> Result<(), SiftError> {
-    let mut c = CpgCall::default().p(0, snap);
-    mnt_op(MNT_OP_DIR_FREE, &mut c)
+fn dir_read(index: *mut c_void, col_dir: bool) -> Result<worker::Directory, SiftError> {
+    host_out(worker::Directory::default(), |out, err| unsafe {
+        worker::read_directory(index, col_dir, out, err)
+    })
 }
 
 /// Rust driver for `sift_col_f1_*` and `sift_col_repair` SQL functions (`which = 0..=9`).
@@ -119,7 +107,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
             let index = open_inspect(relid, ptr::null())?;
             let mut sc = CpgCall::default().p(0, index).b(0, true);
             let res = mnt_op(MNT_OP_SQL_STATUS_AUX, &mut sc);
-            let _ = close_rel(index, false);
+            unsafe { worker::close_inspection(index) };
             res?;
             let why = sc.p[0].cast::<c_char>();
             if why.is_null() {
@@ -188,7 +176,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                 ];
                 form_row(fcinfo, &vals, &nulls)
             })();
-            let _ = close_rel(index, false);
+            unsafe { worker::close_inspection(index) };
             res
         }
         2 => {
@@ -210,8 +198,8 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                     sift_rs_maint_repair_scan(
                         index,
                         mcxt,
-                        dc.p[1].cast::<SiftSegEntry>(),
-                        dc.i[0] as c_int,
+                        dc.segments,
+                        dc.nsegs,
                         dry,
                         sift_cpg_mnt_repair_gate_cb,
                         rsi,
@@ -227,10 +215,10 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
             let index = open_inspect(relid, c"index_info".as_ptr())?;
             let res = (|| -> Result<usize, SiftError> {
                 let dc = dir_read(index, true)?;
-                let segs = dc.p[1].cast::<SiftSegEntry>();
-                let nsegs = dc.i[0] as c_int;
-                let nblocks = dc.i[1];
-                let high_water = dc.i[2];
+                let segs = dc.segments;
+                let nsegs = dc.nsegs;
+                let nblocks = dc.nblocks;
+                let high_water = dc.high_water;
                 let mut ic = CpgCall::default()
                     .p(0, index)
                     .i(0, i64::from(nsegs))
@@ -279,7 +267,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                 nulls[12] = rec;
                 form_row(fcinfo, &vals, &nulls)
             })();
-            let _ = close_rel(index, false);
+            unsafe { worker::close_inspection(index) };
             res
         }
         5 => {
@@ -294,7 +282,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                     sift_rs_maint_extents_emit(rsi, ec.p[1].cast::<ExtRowC>(), ec.i[0] as c_int)
                 }
             })();
-            let _ = close_rel(index, false);
+            unsafe { worker::close_inspection(index) };
             res?;
             Ok(0)
         }
@@ -309,8 +297,8 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                 let tail_end = sc.u[1];
                 let to_blk = sc.u[2];
                 let vals: [usize; 12] = [
-                    dc.i[1] as usize,
-                    dc.i[2] as usize,
+                    dc.nblocks as usize,
+                    dc.high_water as usize,
                     sc.i[0] as usize,
                     sc.i[1] as usize,
                     sc.i[2] as usize,
@@ -330,21 +318,21 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                 nulls[8] = tail_gen == 0;
                 form_row(fcinfo, &vals, &nulls)
             })();
-            let _ = close_rel(index, false);
+            unsafe { worker::close_inspection(index) };
             res
         }
         7 => {
             let index = open_inspect(relid, ptr::null())?;
             let res = (|| -> Result<usize, SiftError> {
                 let dc = dir_read(index, false)?;
-                let blocked_name = dc.p[2].cast::<c_char>();
-                let blocked_code = dc.i[3];
-                let last_shrink = dc.i[4];
+                let blocked_name = dc.blocked_name;
+                let blocked_code = dc.blocked_code;
+                let last_shrink = dc.last_shrink;
                 let vals: [usize; 2] = [cstr_datum(blocked_name)?, last_shrink as usize];
                 let nulls: [bool; 2] = [blocked_code == SIFT_SHRINK_OPEN as i64, last_shrink == 0];
                 form_row(fcinfo, &vals, &nulls)
             })();
-            let _ = close_rel(index, false);
+            unsafe { worker::close_inspection(index) };
             res
         }
         8 => {
@@ -360,13 +348,13 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                         rsi,
                         index,
                         mcxt,
-                        dc.p[1].cast::<SiftSegEntry>(),
-                        dc.i[0] as c_int,
-                        dc.i[5],
+                        dc.segments,
+                        dc.nsegs,
+                        dc.tomb_segment,
                     )
                 }
             })();
-            let _ = close_rel(index, false);
+            unsafe { worker::close_inspection(index) };
             res?;
             Ok(0)
         }
@@ -377,9 +365,9 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                     sift_cpg_srf_init(fcinfo, output, err)
                 })?;
                 let dc = dir_read(index, false)?;
-                let sc = dc.p[3].cast::<SiftColSchema>();
-                let nsegs = dc.i[0] as c_int;
-                let ncols = (dc.u[0] as usize).max(1);
+                let sc = dc.schema;
+                let nsegs = dc.nsegs;
+                let ncols = dc.ncols.max(1);
                 let mut ch = vec![0i64; ncols * 5];
                 let mut by = vec![0i64; ncols];
                 let mut dn = vec![0i64; ncols];
@@ -392,7 +380,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                         index,
                         mcxt,
                         sc,
-                        dc.p[1].cast::<SiftSegEntry>(),
+                        dc.segments,
                         nsegs,
                         sift_cpg_mnt_leaves_unit_cb,
                         ch.as_mut_ptr(),
@@ -419,7 +407,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                     )
                 }
             })();
-            let _ = close_rel(index, false);
+            unsafe { worker::close_inspection(index) };
             res?;
             Ok(0)
         }
@@ -434,8 +422,8 @@ pub(crate) fn col_stats_impl(index: *mut c_void, st: *mut c_void) -> Result<(), 
         sift_rs_maint_stats_scan(
             index,
             mcxt,
-            dc.p[1].cast::<SiftSegEntry>(),
-            dc.i[0] as c_int,
+            dc.segments,
+            dc.nsegs,
             st.cast::<SiftIndexStatsC>(),
         )
     }
@@ -443,12 +431,12 @@ pub(crate) fn col_stats_impl(index: *mut c_void, st: *mut c_void) -> Result<(), 
 
 pub(crate) fn roots_verify_impl(index: *mut c_void, heap: *mut c_void) -> Result<(), SiftError> {
     let dc = dir_read(index, false)?;
-    if dc.b[0] {
-        let _ = dir_free(dc.p[0]);
+    if dc.recovery {
+        unsafe { sift_cpg_dir_free(dc.snapshot) };
         return Ok(());
     }
-    let segs = dc.p[1].cast::<SiftSegEntry>();
-    let nsegs = dc.i[0] as usize;
+    let segs = dc.segments;
+    let nsegs = dc.nsegs as usize;
     let mut gens: Vec<u64> = Vec::new();
     let mut nd = 0u64;
     for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) } {
@@ -457,7 +445,7 @@ pub(crate) fn roots_verify_impl(index: *mut c_void, heap: *mut c_void) -> Result
             nd += e.ndocs;
         }
     }
-    let _ = dir_free(dc.p[0]);
+    unsafe { sift_cpg_dir_free(dc.snapshot) };
     if gens.is_empty() {
         return Ok(());
     }
@@ -497,9 +485,9 @@ pub(crate) struct PromotePrepC {
 
 pub(crate) fn promote_next_impl(index: *mut c_void) -> Result<c_int, SiftError> {
     let dc = dir_read(index, true)?;
-    let snap = dc.p[0];
-    let segs = dc.p[1].cast::<SiftSegEntry>();
-    let nsegs = dc.i[0] as usize;
+    let snap = dc.snapshot;
+    let segs = dc.segments;
+    let nsegs = dc.nsegs as usize;
     let mut sealed_idx: Option<usize> = None;
     let mut imm: Vec<SiftSegEntry> = Vec::new();
     let mut xpend: Vec<usize> = Vec::new();
@@ -517,16 +505,11 @@ pub(crate) fn promote_next_impl(index: *mut c_void) -> Result<c_int, SiftError> 
         }
     }
     let mut prep = core::mem::MaybeUninit::<PromotePrepC>::zeroed();
-    let mut bc = CpgCall::default()
-        .p(0, index)
-        .p(1, snap)
-        .p(2, xpend.as_ptr().cast_mut().cast())
-        .p(3, prep.as_mut_ptr().cast())
-        .i(0, xpend.len() as i64)
-        .i(1, sealed_idx.map_or(-1, |x| x as i64));
-    let prep_res = mnt_op(MNT_OP_PROMOTE_PREP, &mut bc);
+    let prep_res = host_try(|err| unsafe {
+        worker::prepare_promotion(index, snap, &xpend, sealed_idx, prep.as_mut_ptr(), err)
+    });
     if prep_res.is_err() || sealed_idx.is_none() {
-        let _ = dir_free(snap);
+        unsafe { sift_cpg_dir_free(snap) };
         prep_res?;
         return Ok(SIFT_STEP_IDLE);
     }
@@ -540,21 +523,15 @@ pub(crate) fn promote_next_impl(index: *mut c_void) -> Result<c_int, SiftError> 
             rows = r_out;
             fmt = f_out;
             idx_rows = ir_out;
-            let mut pc = CpgCall::default()
-                .p(0, p.ctx_state)
-                .i(0, i64::from(fmt))
-                .u(0, idx_rows);
-            mnt_op(MNT_OP_PROMOTE_POST_WRITE, &mut pc)?;
+            host_try(|err| unsafe { worker::finish_write(p.ctx_state, fmt, idx_rows, err) })?;
         }
         Ok(())
     })();
-    let mut cc = CpgCall::default()
-        .p(0, p.ctx_state)
-        .u(0, rows)
-        .b(0, write_res.is_ok());
-    let commit_res = mnt_op(MNT_OP_PROMOTE_COMMIT, &mut cc);
+    let commit_res = host_try(|err| unsafe {
+        worker::commit_promotion(p.ctx_state, rows, write_res.is_ok(), err)
+    });
     unsafe { sift_cpg_mcxt_switch(p.old_cx) };
-    let _ = dir_free(snap);
+    unsafe { sift_cpg_dir_free(snap) };
     let _ = unsafe { host_mcxt_delete(p.cx) };
     write_res?;
     commit_res?;
@@ -640,28 +617,18 @@ pub(crate) fn build_merge_impl(
     gapn: u32,
     workers: c_int,
 ) -> Result<(), SiftError> {
-    let mut c = CpgCall::default()
-        .p(0, index)
-        .u(0, u64::from(gap))
-        .u(1, u64::from(gapn))
-        .i(0, i64::from(workers));
-    let res = mnt_op(MNT_OP_BUILD_MERGE_RUN, &mut c);
+    let res = host_try(|err| unsafe { worker::build_merge(index, gap, gapn, workers, err) });
     maint_merge_workers.store(0, Ordering::Relaxed);
     maint_after_build.store(false, Ordering::Relaxed);
     res
 }
 
 pub(crate) fn track_step_impl(index: *mut c_void) -> Result<c_int, SiftError> {
-    let mut c = CpgCall::default().p(0, index);
-    mnt_op(MNT_OP_TRACK_STEP, &mut c)?;
-    Ok(c.i[0] as c_int)
+    host_out(0, |out, err| unsafe { worker::track_step(index, out, err) })
 }
 
 pub(crate) fn worker_main_impl(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
-    let mut c = CpgCall::default()
-        .u(0, main_arg as u64)
-        .i(0, i64::from(kind));
-    mnt_op(MNT_OP_WORKER_RUN, &mut c)
+    host_try(|err| unsafe { worker::run_worker(main_arg, kind, err) })
 }
 
 pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftError> {

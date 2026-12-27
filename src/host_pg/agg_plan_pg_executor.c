@@ -757,58 +757,53 @@ ap_win_feed_next(void *p, SiftWinBatch *o)
 
 static void ap_win_feed_skip(void *p, const int64 *k, const bool *n) { ((ApWinRunFeed *) p)->src->skip(((ApWinRunFeed *) p)->src, k, n); }
 
-static void
-ap_e_pb_exec(SiftApArgs *a)
-{
-	uint64		sub = a->u[0];
-	uint64		k = a->u[1];
+AP_PG_CALL(sift_ap_json_scalar, (void *data, uint64 length, bool render, ApJsonScalar *out, SiftErrBuf *err),
+	Jsonb *jb = memcpy(palloc((uint32) length), data, (uint32) length);
+	JsonbValue value;
 
-	if (sub == 0)
-	{
-		if (k == 98)
-		{
-			Jsonb	   *jb = memcpy(palloc((uint32) a->u[4]), a->p[0], (uint32) a->u[4]);
-			JsonbValue	jv;
-
-			if (!JsonbExtractScalar(&jb->root, &jv))
-				*a = (SiftApArgs) {.p = {a->u[2] ? JsonbToCString(NULL, &jb->root, (int) a->u[4]) : NULL}, .u = {0}};
-			else
-				*a = (SiftApArgs) {.p = {jv.type == jbvString ? jv.val.string.val : jv.type == jbvNumeric ? (void *) jv.val.numeric : NULL}, .u = {1, (uint64) jv.type, jv.type == jbvString ? (uint64) jv.val.string.len : jv.type == jbvBool ? (uint64) jv.val.boolean : 0}};
-		}
-		else if (k == 97)
-		{
-			ErrorSaveContext esc = {.type = T_ErrorSaveContext};
-			Datum		val = 0;
-
-			a->u[0] = DirectInputFunctionCallSafe((PGFunction) a->p[0], (char *) a->p[1], InvalidOid, -1, (Node *) &esc, &val);
-			a->u[1] = (uint64) val;
-		}
-		else if (k == 7)
-			a->p[0] = zone_open(a->p[0], session_timezone);
-		return;
-	}
-	if (k == 4)
-	{
-		SiftAggWindowRun *r = MemoryContextAllocAligned(a->p[0], sizeof(*r), _Alignof(SiftAggWindowRun), MCXT_ALLOC_ZERO);
-
-		r->fd = (ApWinRunFeed) {.src = a->p[2], .spec = a->p[1], .carry = a->p[3]};
-		r->w = sift_window_create(a->p[0], &((const SiftAggWindowSpec *) a->p[1])->win, (uint64) work_mem * 1024 / 4, ap_win_feed_next, ((SiftAggSource *) a->p[2])->skip ? ap_win_feed_skip : NULL, &r->fd, (SiftWinEmit) a->p[4], a->p[5]);
-		a->p[0] = r;
-	}
-	else if (k == 6)
-	{
-		if (a->u[2] != SDB_OK)
-			ereport(ERROR, (errcode(a->u[2] == SDB_STRIDE_MONTHS ? ERRCODE_FEATURE_NOT_SUPPORTED : ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), errmsg("%s", sift_datebin_message((SiftDateBinStatus) a->u[2]))));
-	}
+	if (!JsonbExtractScalar(&jb->root, &value))
+		*out = (ApJsonScalar) {.data = render ? JsonbToCString(NULL, &jb->root, (int) length) : NULL};
 	else
-		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
-}
+		*out = (ApJsonScalar) {
+			.scalar = true,
+			.kind = value.type,
+			.data = value.type == jbvString ? value.val.string.val : value.type == jbvNumeric ? (void *) value.val.numeric : NULL,
+			.length = value.type == jbvString ? value.val.string.len : 0,
+			.boolean = value.type == jbvBool && value.val.boolean
+		};
+)
+AP_PG_CALL(sift_ap_parse_input, (void *input, void *text, ApRecordValue *out, SiftErrBuf *err),
+	ErrorSaveContext esc = {.type = T_ErrorSaveContext};
+	Datum value = 0;
+
+	out->valid = DirectInputFunctionCallSafe((PGFunction) input, (char *) text, InvalidOid, -1, (Node *) &esc, &value);
+	out->value = (uint64) value;
+)
+AP_PG_CALL(sift_ap_session_zone, (void *name, void **out, SiftErrBuf *err),
+	*out = zone_open(name, session_timezone);
+)
+AP_PG_CALL(sift_ap_window_run, (void *context, void *spec, void *source, void *carry, void *emit, void *arg, void **out, SiftErrBuf *err),
+	SiftAggWindowRun *r = MemoryContextAllocAligned(context, sizeof(*r), _Alignof(SiftAggWindowRun), MCXT_ALLOC_ZERO);
+
+	r->fd = (ApWinRunFeed) {.src = source, .spec = spec, .carry = carry};
+	r->w = sift_window_create(context, &((const SiftAggWindowSpec *) spec)->win, (uint64) work_mem * 1024 / 4,
+							  ap_win_feed_next, ((SiftAggSource *) source)->skip ? ap_win_feed_skip : NULL,
+							  &r->fd, (SiftWinEmit) emit, arg);
+	*out = r;
+)
+AP_PG_CALL(sift_ap_datebin_check, (uint64 status, SiftErrBuf *err),
+	if (status != SDB_OK)
+		ereport(ERROR, (errcode(status == SDB_STRIDE_MONTHS ? ERRCODE_FEATURE_NOT_SUPPORTED : ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+						errmsg("%s", sift_datebin_message((SiftDateBinStatus) status))));
+)
+AP_PG_CALL(sift_ap_bigint_overflow, (SiftErrBuf *err),
+	ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
+)
 
 AP_PG_CALL(sift_ap_scope_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_scope_exec(a))
 AP_PG_CALL(sift_ap_join_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_join_exec(a))
 AP_PG_CALL(sift_ap_star_build, (SiftApArgs *a, SiftErrBuf *err), ap_e_s1_gen(a))
 AP_PG_CALL(sift_ap_star_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_s1_exec(a))
-AP_PG_CALL(sift_ap_bridge_exec, (SiftApArgs *a, SiftErrBuf *err), ap_e_pb_exec(a))
 
 static inline uint64
 ap_cut_u64(SiftCut c)

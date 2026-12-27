@@ -2,6 +2,7 @@
 //! `src/host_pg/agg_exec_inset_keys.c`.
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::plan::host::client::bitmap;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 pub use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
@@ -179,7 +180,7 @@ fn tbl_scan_price(
         row_frac: unsafe { sift_agg_rel_row_frac(relid) },
         groups: 1.0,
         f_join: 0.0,
-        ncols_read: ile_op(23, &[ptr_u64(cols), 3])? as c_int,
+        ncols_read: bitmap(cols).count() as c_int,
         natts: r2[0] as c_int,
     };
     let res = ile_op_raw(224, &[1, ptr_u64(&ci)])?;

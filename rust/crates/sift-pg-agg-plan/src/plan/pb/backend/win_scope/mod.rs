@@ -14,7 +14,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use super::{op_e, p2u, pb_cb, u2p};
+use super::{bridge, p2u, pb_cb, u2p};
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
@@ -152,11 +152,8 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         fd_set(sp, FD_SCOPEPLAN_OPS, ops);
         Ok(ops != 0 && fd_get(u2p(ops), FD_SIFTSTOREOPS_SCOPE) == fd_get(sp, FD_SCOPEPLAN_SCOPE))
     };
-    let bind_relation = |rel| -> Result<u64, SiftError> {
-        let ap = SiftApArgs::default().with_p(&[sp, rel]);
-        Ok(op_e(1, 12, ap)?.u[0])
-    };
-    let mut ap = SiftApArgs::default();
+    let bind_relation = |rel| -> Result<u64, SiftError> { bridge::tail::scope_readable(sp, rel) };
+
     match a.u[0] {
         0 => {
             read_fields!(
@@ -422,9 +419,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             let [rl, ix] = [a.p[1], a.p[2]];
             let to = scope_tbl_oid(sp)?;
             fd_set(sp, FD_SCOPEPLAN_SUMMARY_INDEX, 0);
-            ap.p[0] = sp;
-            ap.u[2] = 3;
-            let sc_fl = op_e(1, 12, ap)?.u[0];
+            let sc_fl = bridge::tail::scope_flags(sp)?;
             read_fields!(
                 ix,
                 pred = FD_INDEXOPTINFO_INDPRED,
@@ -479,12 +474,7 @@ pub fn op_scope(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             } else {
                 ptr::null_mut()
             };
-            let mut rd = SiftApArgs::default();
-            rd.p[0] = sp;
-            rd.p[1] = bo;
-            rd.p[2] = sr;
-            rd.u[2] = 1;
-            let st = op_e(1, 12, rd)?.u[0];
+            let st = bridge::tail::scope_readiness(sp, bo, sr)?;
             if !sr.is_null() {
                 pg_leaf::index_close(sr, 0)?;
             }

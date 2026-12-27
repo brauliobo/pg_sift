@@ -5,32 +5,21 @@ use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
 
 pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
-            ap.p = a.p;
-            ap.d = a.d;
-            a.d[0] = op_e(1, 0, ap)?.d[0];
+            a.d[0] = bridge::combine_values(a.p[0], a.p[1], a.d[0], a.d[1])?;
         }
         1 => {
-            ap.p = a.p;
-            ap.u[2] = a.u[1];
-            ap.i = a.i;
-            let _ = op_e(1, 1, ap)?;
+            bridge::set_frame(a.p[0], a.i[0], a.i[1], a.i[2], a.u[1])?;
         }
         2 => {
-            ap.p = a.p;
-            ap.i = a.i;
-            let _ = op_e(1, 2, ap)?;
+            bridge::allocate_window(a.p[0], a.i[0], a.i[1], a.i[2])?;
         }
         3 => {
-            ap.u[2] = a.u[1];
-            ap.i = a.i;
-            a.u[0] = op_e(1, 3, ap)?.u[0];
+            a.u[0] = bridge::scaled_numeric(a.u[1], a.i[0], a.i[1])?;
         }
         4 => {
-            ap.p = a.p;
-            a.p[0] = op_e(1, 4, ap)?.p[0];
+            a.p[0] = pg_leaf::window_run(a.p[0], a.p[1], a.p[2], a.p[3], a.p[4], a.p[5])?;
         }
         5 => {
             let s = a.p[0];
@@ -48,11 +37,10 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 );
                 let mut qs = ptr::null_mut();
                 for k in 0..ntd as i64 {
-                    let mut qa = SiftApArgs::default();
-                    qa.p[0] = s;
-                    qa.u[2] = 2;
-                    qa.i[0] = k;
-                    qs = pg_leaf::append(qs, op_e(1, 8, qa)?.p[0])?;
+                    qs = pg_leaf::append(
+                        qs,
+                        u2p(fd_get(bridge::topk_dimension(s, k), FD_SCOPETOPKDIM_QUALS)),
+                    )?;
                 }
                 let items = if lc != 0 || (nbb as i64) > 0 {
                     pg_leaf::list5(a.p[2], qs, u2p(tde), u2p(msv), u2p(bbv))?
@@ -111,24 +99,21 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.i[0] = fd_get(s, FD_SCOPESPEC_NPERIODS) as i64;
         }
         8 => {
-            ap.p = a.p;
-            ap.u[2] = 0;
-            a.p = op_e(1, 8, ap)?.p;
+            let allocated = bridge::allocate_groups(a.p[0], a.p[1])?;
+            a.p = SiftPbLeafArgs::default().with_p(&allocated).p;
         }
         9 => {
             for k in 0..a.i[0] {
-                let mut qa = SiftApArgs::default();
-                qa.p[0] = a.p[0];
-                qa.p[1] = u2p(list_ptr(a.p[1], k));
-                qa.u[2] = 3;
-                qa.i[0] = k;
-                let _ = op_e(1, 8, qa)?;
+                fd_set(
+                    bridge::topk_dimension(a.p[0], k),
+                    FD_SCOPETOPKDIM_QUALS,
+                    list_ptr(a.p[1], k),
+                );
             }
         }
         10 => {
-            ap.p = a.p;
-            ap.u[2] = 1;
-            a.p = op_e(1, 8, ap)?.p;
+            let allocated = bridge::allocate_columns(a.p[0], a.p[1])?;
+            a.p = SiftPbLeafArgs::default().with_p(&allocated).p;
         }
         11 => {
             let il = pg_leaf::relation_indexes(a.p[0])?;
@@ -161,16 +146,13 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             );
         }
         13 => {
-            ap.p[0] = a.p[0];
-            a.u[0] = op_e(1, 5, ap)?.u[0];
+            a.u[0] = bridge::window_step(a.p[0])?;
         }
         14 => {
-            ap.u[2] = a.u[1];
-            let _ = op_e(1, 6, ap)?;
+            pg_leaf::datebin_check(a.u[1])?;
         }
         15 => {
-            ap.p[0] = a.p[0];
-            a.u[0] = op_e(1, 7, ap)?.u[0];
+            a.u[0] = bridge::average_numeric(a.p[0])?;
         }
         16 => {
             let ap = pg_leaf::range_dates(a.p[0])?;
@@ -281,7 +263,7 @@ pub fn op_range_win(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.p[0] = sa;
         }
         21 => {
-            let _ = op_e(1, 14, ap)?;
+            pg_leaf::bigint_overflow()?;
         }
         22 => {
             let (mut ln, mut bv) = (-1i64, 0i64);

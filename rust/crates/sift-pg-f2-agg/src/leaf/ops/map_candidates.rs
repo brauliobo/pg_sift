@@ -1,5 +1,6 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::pg::BOOLOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -11,9 +12,9 @@ use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_BMS_OP, A_ENV_GLOBALS, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_NODE_UNPACK, A_REL_META,
-    A_REL_OPEN_CLOSE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b,
-    pg_bms_free, pg_list_free, pg_list_len, pg_list_nth,
+    A_BMS_OP, A_ENV_GLOBALS, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_REL_META, A_REL_OPEN_CLOSE,
+    A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, pg_bms_free, pg_list_free,
+    pg_list_len, pg_list_nth,
 };
 
 use crate::consts::{
@@ -187,31 +188,23 @@ pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const c_void) -> c_int
     if unsafe { pg_list_len(quals) } != 1 {
         return -1;
     }
-    let a = unsafe {
-        F2AggLeafArgs::default()
-            .ps([pg_list_nth(quals, 0)])
-            .qa(A_NODE_UNPACK)
-    };
-    if a.s[0] != 5 || a.b[0] || a.s[1] != 1 {
+    let a = unsafe { node_view(pg_list_nth(quals, 0), false) };
+    if a.kind != 5 || a.row_test || a.test_kind != 1 {
         return -1; // NullTest, !argisrow, IS_NOT_NULL (1)
     }
-    let v = unsafe { F2AggLeafArgs::default().ps([a.p[1]]).qa(A_NODE_UNPACK) };
+    let v = unsafe { node_view(a.args, false) };
     let (_, _, index_var) = pg_special_vars();
-    if v.s[0] != 1 || v.s[1] != (index_var as i32) {
+    if v.kind != 1 || v.varno != (index_var as i32) {
         return -1;
     }
-    v.s[2] - SIFT_AGG_ELEM_VATT
+    v.attno - SIFT_AGG_ELEM_VATT
 }
 
 pub(crate) unsafe fn sift_pg_map_on_const_true(on: *const c_void) -> bool {
     let n = unsafe { pg_list_len(on) };
     for i in 0..n {
-        let a = unsafe {
-            F2AggLeafArgs::default()
-                .ps([pg_list_nth(on, i)])
-                .qa(A_NODE_UNPACK)
-        };
-        if a.s[0] != 2 || a.b[0] || a.w[0] != BOOLOID || a.u[0] == 0 {
+        let a = unsafe { node_view(pg_list_nth(on, i), false) };
+        if a.kind != 2 || a.is_null || a.type_id != BOOLOID || a.value == 0 {
             return false;
         }
     }
@@ -270,23 +263,14 @@ unsafe fn map_cal_align_walk(
     if node.is_null() {
         return true;
     }
-    let mut nu = F2AggLeafArgs::default()
-        .ps([node.cast_mut()])
-        .bs_arr([true]);
-    if unsafe { call_a(A_NODE_UNPACK, &mut nu, err) } != SiftStatus::Ok {
-        return false;
-    }
-    match nu.s[0] {
+    let nu = unsafe { node_view(node, true) };
+    match nu.kind {
         3 => {
-            if nu.s[1] == 2 {
-                let mut a0 = F2AggLeafArgs::default().ps([nu.p[2]]).bs_arr([true]);
-                let mut a1 = F2AggLeafArgs::default().ps([nu.p[3]]).bs_arr([true]);
-                unsafe {
-                    call_a(A_NODE_UNPACK, &mut a0, err);
-                    call_a(A_NODE_UNPACK, &mut a1, err);
-                }
-                let swapped = a1.s[0] == 1 && a0.s[0] == 2;
-                let (v, c) = if a0.s[0] == 1 && a1.s[0] == 2 {
+            if nu.count == 2 {
+                let a0 = unsafe { node_view(nu.first, true) };
+                let a1 = unsafe { node_view(nu.second, true) };
+                let swapped = a1.kind == 1 && a0.kind == 2;
+                let (v, c) = if a0.kind == 1 && a1.kind == 2 {
                     (Some(a0), Some(a1))
                 } else if swapped {
                     (Some(a1), Some(a0))
@@ -295,14 +279,14 @@ unsafe fn map_cal_align_walk(
                 };
                 if let (Some(v), Some(c)) = (v, c) {
                     // DATEOID=1082, F_DATE_EQ=1086, LT=1087, LE=1088, GT=1089, GE=1090
-                    let att = v.s[2];
-                    if !c.b[0]
-                        && c.w[0] == 1082
+                    let att = v.attno;
+                    if !c.is_null
+                        && c.type_id == 1082
                         && att > 0
                         && !first.is_null()
                         && unsafe { *first.add(att as usize) } == target_leaf
                     {
-                        let mut oc = F2AggLeafArgs::default().ws_arr([9, nu.w[0]]);
+                        let mut oc = F2AggLeafArgs::default().ws_arr([9, nu.operator_id]);
                         unsafe { call_a(A_TYPE_OP, &mut oc, err) };
                         let fid = if swapped {
                             match oc.w[0] {
@@ -315,7 +299,7 @@ unsafe fn map_cal_align_walk(
                         } else {
                             oc.w[0]
                         };
-                        let dt = i64::from(c.u[0] as i32);
+                        let dt = i64::from(c.value as i32);
                         let ok = match fid {
                             1090 | 1087 => crate::preagg::elem_month::day_is_month_start(dt),
                             1088 | 1089 => crate::preagg::elem_month::day_is_month_end(dt),
@@ -330,16 +314,16 @@ unsafe fn map_cal_align_walk(
             true
         }
         4 | 6 | 7 | 8 => {
-            let n = unsafe { pg_list_len(nu.p[1]) };
+            let n = unsafe { pg_list_len(nu.args) };
             for i in 0..n {
-                if !unsafe { map_cal_align_walk(pg_list_nth(nu.p[1], i), first, target_leaf, err) }
+                if !unsafe { map_cal_align_walk(pg_list_nth(nu.args, i), first, target_leaf, err) }
                 {
                     return false;
                 }
             }
             true
         }
-        5 => unsafe { map_cal_align_walk(nu.p[1], first, target_leaf, err) },
+        5 => unsafe { map_cal_align_walk(nu.args, first, target_leaf, err) },
         _ => true,
     }
 }
@@ -370,8 +354,8 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     let mut n = 0i32;
     for i in 0..nq {
         let q = unsafe { pg_list_nth(lst, i) };
-        let nu = unsafe { F2AggLeafArgs::default().ps([q]).qa(A_NODE_UNPACK) };
-        if nu.s[0] == 5 {
+        let nu = unsafe { node_view(q, false) };
+        if nu.kind == 5 {
             continue; // NullTest
         }
         let mut pv = F2AggLeafArgs::default()

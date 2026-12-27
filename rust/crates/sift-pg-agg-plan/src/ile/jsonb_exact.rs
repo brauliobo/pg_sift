@@ -2,6 +2,7 @@
 //! `jsonb_exact_safe`, and `IleExactBridge` replacing `sift_jsonb_exact_pg_cb`).
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -241,10 +242,10 @@ fn index_exact_and_bounded(
             226,
             &[3, ptr_u64(ops), 2, ptr_u64(ir), 0, g as u64, ptr_u64(ch)],
         )?;
-        ile_op(23, &[ptr_u64(ch), 5])?;
+        bms_free(ch)?;
     }
-    ile_op(23, &[ptr_u64(exact), 5])?;
-    ile_op(23, &[ptr_u64(f8), 5])?;
+    bms_free(exact)?;
+    bms_free(f8)?;
     if !ok {
         return Ok(false);
     }
@@ -450,7 +451,7 @@ fn stream_recordset_exact(
             ptr_u64(ch),
         ],
     )?;
-    ile_op(23, &[ptr_u64(ch), 5])?;
+    bms_free(ch)?;
     Ok(ok)
 }
 

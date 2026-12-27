@@ -43,10 +43,6 @@ struct HeapDeadRs {
     ord: *mut c_int,
     scx: *mut HostMemCtx,
 }
-use super::worker_dispatch::{
-    mnt_op_build_merge, mnt_op_promote_commit, mnt_op_promote_post, mnt_op_promote_prep,
-    mnt_op_track_step,
-};
 
 unsafe fn open_dv_walk_state(
     index: *mut c_void,
@@ -464,12 +460,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             }
             SiftStatus::Ok
         }
-        15 => unsafe { mnt_op_promote_prep(cr, eb) },
-        16 => unsafe { mnt_op_promote_post(cr, eb) },
-        17 => unsafe { mnt_op_promote_commit(cr, eb) },
-        18 => unsafe { mnt_op_build_merge(cr, eb) },
-        19 => unsafe { mnt_op_track_step(cr, eb) },
-        _ => unsafe { super::worker_dispatch::sift_cpg_mnt_op_hi(op, c, eb) },
+        _ => unsafe { super::worker_dispatch::mnt_op_sql_worker(op, cr, eb) },
     }
 }
 

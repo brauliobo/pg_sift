@@ -194,14 +194,8 @@ fn series_bound_ok(
     fact_relids: *const c_void,
     e: *const c_void,
 ) -> Result<bool, SiftError> {
-    let ex = pb_op3(
-        backend::core_ops::expr_extract,
-        2,
-        root,
-        e.cast_mut(),
-        fact_relids.cast_mut(),
-    )?;
-    if ex.u[0] == 0 {
+    let ex = backend::core_ops::vars_within(root, e.cast_mut(), fact_relids.cast_mut())?;
+    if !ex {
         return Ok(false);
     }
     Ok(
@@ -456,13 +450,9 @@ pub(super) fn star_lazy_rewrite_ios_mut(
         let vi = query::var_info(node);
         if vi.varno == u64::from((-3i32) as u32) {
             // INDEX_VAR
-            let mut ex = SiftPbLeafArgs::default();
-            ex.u[0] = 16; // get_tle_by_resno(ctx, varattno)
-            ex.p[0] = ctx;
-            ex.i[0] = vi.attno;
-            backend::core_ops::expr_extract(&mut ex)?;
-            if !ex.p[0].is_null() {
-                let ti = query::tail::tle_info(ex.p[0]);
+            let ex = pg_leaf::ast_tle_by_resno(ctx, vi.attno);
+            if !ex.is_null() {
+                let ti = query::tail::tle_info(ex);
                 return pg_copy_object(ti.expr);
             }
             return pg_copy_object(node);
@@ -498,14 +488,12 @@ pub(super) fn star_lazy_match_const_col_rs(
             continue;
         }
         for side in 0..2 {
-            let st = pb_op2(
-                backend::sift_range::op_sift_call,
-                5,
+            let st = backend::sift_range::strip_operands(
                 list_nth(oi.args, side),
                 list_nth(oi.args, 1 - side),
             )?;
-            let lhs = st.p[0];
-            let rhs = st.p[1];
+            let lhs = st.left;
+            let rhs = st.right;
             if lhs.is_null() || rhs.is_null() || node_tag(rhs) != TAG_CONST {
                 continue;
             }
@@ -525,8 +513,9 @@ pub(super) fn star_lazy_match_const_col_rs(
                 if ix_expr.is_null() {
                     continue;
                 }
-                let sx = pb_op1(backend::sift_range::op_sift_call, 5, ix_expr.cast_mut())?;
-                if !pg_equal(lhs, sx.p[0])? {
+                let sx =
+                    backend::sift_range::strip_operands(ix_expr.cast_mut(), core::ptr::null_mut())?;
+                if !pg_equal(lhs, sx.left)? {
                     continue;
                 }
             }

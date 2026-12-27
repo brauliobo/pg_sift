@@ -1,12 +1,13 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::two::core::abi::CTwoPsStep;
 use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_EXPR_PRED, A_NODE_UNPACK, A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_list_len, pg_list_nth,
+    A_EXPR_PRED, A_TYPE_OP, F2AggLeafArgs, call_a, call_c, pg_list_len, pg_list_nth,
 };
 
 use sift_pg_base::pg::pg_special_vars;
@@ -39,13 +40,12 @@ unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: *mut SiftErrBuf) -> Option<B
     if unsafe { call_a(A_EXPR_PRED, &mut te, err) } != SiftStatus::Ok || te.p[0].is_null() {
         return None;
     }
-    let mut nu = F2AggLeafArgs::default().ps([te.p[0]]);
-    unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
-    if nu.s[0] == 1 && nu.s[3] == 0 && nu.b[0] {
+    let nu = unsafe { node_view(te.p[0], false) };
+    if nu.kind == 1 && nu.levels_up == 0 && nu.unextended {
         Some(BVar {
-            varno: nu.s[1],
-            attno: nu.s[2] as i16,
-            vartype: nu.w[0],
+            varno: nu.varno,
+            attno: nu.attno as i16,
+            vartype: nu.type_id,
         })
     } else {
         None
@@ -66,23 +66,22 @@ unsafe fn two_op_pk(
     val_out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut lu = F2AggLeafArgs::default().ps([l]).bs_arr([true]);
-    unsafe { call_a(A_NODE_UNPACK, &mut lu, err) };
-    if lu.s[0] != 1 {
+    let lu = unsafe { node_view(l, true) };
+    if lu.kind != 1 {
         return false;
     }
     let (_, _, index_var) = pg_special_vars();
     let index_var = index_var as i32;
-    let v = if lu.s[1] == index_var && pl_kind == 4 {
-        match unsafe { two_bvar(indextlist, lu.s[2] as i16, err) } {
+    let v = if lu.varno == index_var && pl_kind == 4 {
+        match unsafe { two_bvar(indextlist, lu.attno as i16, err) } {
             Some(bv) => bv,
             None => return false,
         }
-    } else if lu.s[3] == 0 && lu.b[0] {
+    } else if lu.levels_up == 0 && lu.unextended {
         BVar {
-            varno: lu.s[1],
-            attno: lu.s[2] as i16,
-            vartype: lu.w[0],
+            varno: lu.varno,
+            attno: lu.attno as i16,
+            vartype: lu.type_id,
         }
     } else {
         return false;
@@ -90,27 +89,26 @@ unsafe fn two_op_pk(
     if v.varno != relid || v.attno != pk || !unsafe { two_bt_eq(opno, v.vartype, err) } {
         return false;
     }
-    let mut ru = F2AggLeafArgs::default().ps([r]).bs_arr([true]);
-    unsafe { call_a(A_NODE_UNPACK, &mut ru, err) };
+    let ru = unsafe { node_view(r, true) };
     if paramno >= 0 {
-        return ru.s[0] == 9 && ru.s[1] == 1 && ru.s[2] == paramno;
+        return ru.kind == 9 && ru.param_kind == 1 && ru.param_id == paramno;
     }
-    if ru.s[0] == 2 && !ru.b[0] {
-        if ru.w[0] != INT2OID && ru.w[0] != INT4OID && ru.w[0] != INT8OID {
+    if ru.kind == 2 && !ru.is_null {
+        if ru.type_id != INT2OID && ru.type_id != INT4OID && ru.type_id != INT8OID {
             return false;
         }
         let mut ik = F2AggLeafArgs::default()
-            .ws_arr([1, ru.w[0]])
+            .ws_arr([1, ru.type_id])
             .ss_arr([4])
-            .us_arr([ru.u[0]]);
+            .us_arr([ru.value]);
         unsafe { call_c(202, &mut ik, err) };
         *val_out = ik.i[0];
         return true;
     }
-    if ru.s[0] == 9 && ru.s[1] == 0 && !pli.is_null() {
+    if ru.kind == 9 && ru.param_kind == 0 && !pli.is_null() {
         let mut pr = F2AggLeafArgs::default()
             .ws_arr([1])
-            .ss_arr([3, ru.s[2]])
+            .ss_arr([3, ru.param_id])
             .ps([pli]);
         if unsafe { call_c(202, &mut pr, err) } == SiftStatus::Ok
             && pr.b[0]
@@ -137,17 +135,34 @@ unsafe fn two_quals_pk(
 ) -> bool {
     let n = unsafe { pg_list_len(quals) };
     for i in 0..n {
-        let mut qu = F2AggLeafArgs::default().ps([unsafe { pg_list_nth(quals, i) }]);
-        unsafe { call_a(A_NODE_UNPACK, &mut qu, err) };
-        if qu.s[0] == 3
-            && qu.s[1] == 2
+        let qu = unsafe { node_view(pg_list_nth(quals, i), false) };
+        if qu.kind == 3
+            && qu.count == 2
             && (unsafe {
                 two_op_pk(
-                    qu.w[0], qu.p[2], qu.p[3], relid, pk, pl_kind, indextlist, pli, paramno,
-                    val_out, err,
+                    qu.operator_id,
+                    qu.first,
+                    qu.second,
+                    relid,
+                    pk,
+                    pl_kind,
+                    indextlist,
+                    pli,
+                    paramno,
+                    val_out,
+                    err,
                 ) || two_op_pk(
-                    qu.w[0], qu.p[3], qu.p[2], relid, pk, pl_kind, indextlist, pli, paramno,
-                    val_out, err,
+                    qu.operator_id,
+                    qu.second,
+                    qu.first,
+                    relid,
+                    pk,
+                    pl_kind,
+                    indextlist,
+                    pli,
+                    paramno,
+                    val_out,
+                    err,
                 )
             })
         {
@@ -239,37 +254,35 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             if !pc.is_null() && pl_kind == 2 {
                 let nc = unsafe { pg_list_len(extra_list) };
                 for i in 0..nc {
-                    let mut qu =
-                        F2AggLeafArgs::default().ps([unsafe { pg_list_nth(extra_list, i) }]);
-                    unsafe { call_a(A_NODE_UNPACK, &mut qu, err) };
-                    if qu.s[0] != 3 || qu.s[1] != 2 {
+                    let qu = unsafe { node_view(pg_list_nth(extra_list, i), false) };
+                    if qu.kind != 3 || qu.count != 2 {
                         continue;
                     }
-                    let mut va = F2AggLeafArgs::default().ps([qu.p[2]]).bs_arr([true]);
-                    unsafe { call_a(A_NODE_UNPACK, &mut va, err) };
-                    let mut vb = F2AggLeafArgs::default().ps([qu.p[3]]).bs_arr([true]);
-                    unsafe { call_a(A_NODE_UNPACK, &mut vb, err) };
-                    if va.s[0] != 1
-                        || vb.s[0] != 1
-                        || va.s[3] != 0
-                        || vb.s[3] != 0
-                        || !va.b[0]
-                        || !vb.b[0]
-                        || !unsafe { two_bt_eq(qu.w[0], va.w[0], err) }
+                    let va = unsafe { node_view(qu.first, true) };
+                    let vb = unsafe { node_view(qu.second, true) };
+                    if va.kind != 1
+                        || vb.kind != 1
+                        || va.levels_up != 0
+                        || vb.levels_up != 0
+                        || !va.unextended
+                        || !vb.unextended
+                        || !unsafe { two_bt_eq(qu.operator_id, va.type_id, err) }
                     {
                         continue;
                     }
-                    if (va.s[1] == k.varno && va.s[2] == i32::from(k.attno) && vb.s[1] == p.varno)
-                        || (vb.s[1] == k.varno
-                            && vb.s[2] == i32::from(k.attno)
-                            && va.s[1] == p.varno)
+                    if (va.varno == k.varno
+                        && va.attno == i32::from(k.attno)
+                        && vb.varno == p.varno)
+                        || (vb.varno == k.varno
+                            && vb.attno == i32::from(k.attno)
+                            && va.varno == p.varno)
                     {
                         ov.kind = 2;
                         ov.child = pc;
-                        ov.next_k = if va.s[1] == p.varno {
-                            va.s[2] as i16
+                        ov.next_k = if va.varno == p.varno {
+                            va.attno as i16
                         } else {
-                            vb.s[2] as i16
+                            vb.attno as i16
                         };
                         ov.next_p = p.attno;
                         return;

@@ -310,8 +310,8 @@ pub fn plan_query_ok_rs(root: *mut c_void, output_rel: *mut c_void) -> Result<bo
         return Ok(false);
     }
     let triple = pg_list_make3(tlist, having_qual, jointree)?;
-    let ca = pb_op2(backend::sift_range::op_sift_call, 0, triple, root)?;
-    Ok(ca.u[0] == 0)
+    let ca = backend::sift_range::nulled_placeholder(triple, root)?;
+    Ok(ca == 0)
 }
 
 pub fn plan_fact_ok_rs(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
@@ -322,13 +322,8 @@ pub fn plan_fact_ok_rs(root: *mut c_void, rel: *mut c_void) -> Result<bool, Sift
     if reloptkind != RELOPT_BASEREL || !lateral_relids.is_null() {
         return Ok(false);
     }
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 1; // agg_query_has_rls(root) || !agg_rel_security_ok(root, rel) || reads_other_score
-    ca.p[0] = root;
-    ca.p[1] = rel;
-    ca.u[1] = relid;
-    backend::sift_range::op_sift_call(&mut ca)?;
-    if ca.u[0] != 0 {
+    let ca = backend::sift_range::unsafe_relation(root, rel, relid)?;
+    if ca != 0 {
         return Ok(false);
     }
     let rta = query::planner_rt(root, relid);
@@ -339,8 +334,8 @@ pub fn plan_fact_ok_rs(root: *mut c_void, rel: *mut c_void) -> Result<bool, Sift
     if inh || !tablesample.is_null() {
         return Ok(false);
     }
-    let cb = pb_op3(backend::sift_range::op_sift_call, 2, root, rel, rte)?;
-    Ok(cb.u[0] != 0)
+    let cb = backend::sift_range::stored_source(root, rel, rte)?;
+    Ok(cb != 0)
 }
 
 pub fn plan_base_relids_rs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c_void, SiftError> {
@@ -362,12 +357,8 @@ pub fn plan_base_relids_rs(root: *mut c_void, rel: *mut c_void) -> Result<*mut c
             if !sub.is_null() {
                 let sri = query::rel_info(sub);
                 if sri.kind == RELOPT_BASEREL {
-                    let mut ba = SiftPbLeafArgs::default();
-                    ba.u[0] = 0; // bms_add_member
-                    ba.p[0] = base;
-                    ba.i[0] = r as i64;
-                    backend::core_ops::bms(&mut ba)?;
-                    base = ba.p[0];
+                    let ba = pg_leaf::bms_add_member(base, r as i64)?;
+                    base = ba;
                 }
             }
         }
@@ -405,9 +396,9 @@ pub fn plan_shape_rs(
     if rtekind != RTE_RELATION || !tablesample.is_null() {
         return Ok(false);
     }
-    let ca = pb_op3(backend::sift_range::op_sift_call, 3, root, input_rel, rte)?;
-    let sec_ok = (ca.u[0] & 1) != 0;
-    let rte_stored = (ca.u[0] & 2) != 0;
+    let ca = backend::sift_range::relation_flags(root, input_rel, rte)?;
+    let sec_ok = (ca & 1) != 0;
+    let rte_stored = (ca & 2) != 0;
     if !sec_ok {
         return Ok(false);
     }
@@ -462,15 +453,15 @@ pub fn group_exprs_of_rs(root: *mut c_void) -> Result<*mut c_void, SiftError> {
     let group_clause = ql.groups;
     let grouping_sets = ql.grouping_sets;
 
-    let ex = pb_op2(backend::core_ops::expr_extract, 14, group_clause, tlist)?;
-    let grouped = ex.p[0];
+    let ex = pg_leaf::sort_expressions(group_clause, tlist)?;
+    let grouped = ex;
 
     let mut keys: *mut c_void = ptr::null_mut();
     let n = list_len(proc_gc);
     for i in 0..n {
         let sgc = list_nth(proc_gc, i);
-        let ge = pb_op2(backend::core_ops::expr_extract, 15, sgc, tlist)?;
-        keys = pg_lappend(keys, ge.p[0])?;
+        let ge = pg_leaf::sort_expression(sgc, tlist)?;
+        keys = pg_lappend(keys, ge)?;
     }
     if !upper_group_exprs.is_null() && grouping_sets.is_null() {
         let _ = dependent_cols_walk(upper_group_exprs, &mut keys, grouped)?;

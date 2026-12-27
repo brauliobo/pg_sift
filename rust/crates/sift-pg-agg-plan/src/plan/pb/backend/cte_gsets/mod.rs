@@ -15,7 +15,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use super::{op_d, op_e, p2u, pb_cb, u2p};
+use super::{bridge, op_d, p2u, pb_cb, u2p};
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
@@ -152,10 +152,7 @@ pub fn members_flags(p: *mut c_void, ok: bool) -> Result<u64, SiftError> {
         ext = FD_SIFTAGGSPEC_EXT
     );
     let [ops, txt] = fd_batch(p, [FD_AGGPLAN_OPS, FD_AGGPLAN_TEXT]);
-    let mut oa = SiftApArgs::default();
-    oa.p[0] = u2p(ops);
-    oa.u[2] = 3;
-    let jb_fl = op_e(1, 13, oa)?.u[0];
+    let jb_fl = bridge::tail::json_flags(u2p(ops))?;
     let (pc, ic, ev) = ((jb_fl & 1) != 0, (jb_fl & 2) != 0, (jb_fl & 4) != 0);
     let (mut mp, mut rz) = (false, false);
     for i in 0..list_length(u2p(jm)) as i64 {

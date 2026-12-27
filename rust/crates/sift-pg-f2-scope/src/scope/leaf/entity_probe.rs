@@ -3,6 +3,7 @@
 use core::ffi::c_void;
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
@@ -332,15 +333,14 @@ pub(crate) unsafe fn f2s_pg_two_op(
             let mut s = F2AggLeafArgs::ws(2, 0).ps([a0]);
             unsafe { call_a(A_NODE_UNPACK, &mut s, err) };
             set_p(s.p[0]);
-            let mut u = F2AggLeafArgs::default().ps([s.p[0]]);
-            unsafe { call_a(A_NODE_UNPACK, &mut u, err) };
-            let is_c = u.s[0] == 2;
+            let u = unsafe { node_view(s.p[0], false) };
+            let is_c = u.kind == 2;
             set_b(is_c);
             if is_c {
-                set_i(i64::from(u.w[0]));
+                set_i(i64::from(u.type_id));
                 unsafe {
-                    *b0.cast::<Datum>() = u.u[0] as usize;
-                    *c0.cast::<bool>() = u.b[0];
+                    *b0.cast::<Datum>() = u.value as usize;
+                    *c0.cast::<bool>() = u.is_null;
                 }
             }
             SiftStatus::Ok

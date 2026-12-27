@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf_helpers::pb_op1;
+use crate::plan::host::pg_leaf;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
@@ -39,8 +39,8 @@ fn own_quals_sel(root: *mut c_void, rel: *mut c_void, v_attno: i16) -> Result<f6
     for i in 0..list_len(baserestrict) {
         let ri = list_nth(baserestrict, i);
         let rii = query::restrict_info(ri);
-        let ex = pb_op1(backend::core_ops::expr_extract, 0, rii.clause)?;
-        let vars = ex.p[0];
+        let ex = backend::core_ops::expression_vars(rii.clause)?;
+        let vars = ex;
         if list_len(vars) == 1 {
             let vi = query::var_info(list_nth(vars, 0));
             if vi.attno as i16 == v_attno {
@@ -160,8 +160,8 @@ fn calendar_groups(
     let ri = query::rel_info(rel);
     let relid = ri.relid as u32;
 
-    let ex = pb_op1(backend::core_ops::expr_extract, 0, e.cast_mut())?;
-    let vars = ex.p[0];
+    let ex = backend::core_ops::expression_vars(e.cast_mut())?;
+    let vars = ex;
 
     let mut v: *const c_void = ptr::null();
     let mut other_rels: Vec<i32> = Vec::new();
@@ -434,12 +434,8 @@ pub fn card_groups_rs(
 
     let mut dim_key_rels: *mut c_void = ptr::null_mut();
     for i in 0..nge {
-        let ex = pb_op1(
-            backend::core_ops::expr_extract,
-            0,
-            list_nth(group_exprs, i as i32),
-        )?;
-        let vars = ex.p[0];
+        let ex = backend::core_ops::expression_vars(list_nth(group_exprs, i as i32))?;
+        let vars = ex;
         let mut dim_only = !vars.is_null();
         for j in 0..list_len(vars) {
             let vi = query::var_info(list_nth(vars, j));
@@ -451,12 +447,8 @@ pub fn card_groups_rs(
         if dim_only {
             for j in 0..list_len(vars) {
                 let vi = query::var_info(list_nth(vars, j));
-                let mut ba = SiftPbLeafArgs::default();
-                ba.u[0] = 0; // bms_add_member
-                ba.p[0] = dim_key_rels;
-                ba.i[0] = vi.varno as i64;
-                backend::core_ops::bms(&mut ba)?;
-                dim_key_rels = ba.p[0];
+                let ba = pg_leaf::bms_add_member(dim_key_rels, vi.varno as i64)?;
+                dim_key_rels = ba;
             }
         }
         let _ = pg_list_free(vars);
@@ -482,10 +474,7 @@ pub fn card_groups_rs(
         Ok(())
     })();
     if !dim_key_rels.is_null() {
-        let mut bf = SiftPbLeafArgs::default();
-        bf.u[0] = 7; // bms_free
-        bf.p[0] = dim_key_rels;
-        let _ = backend::core_ops::bms(&mut bf);
+        let _ = pg_leaf::bms_free(dim_key_rels);
     }
     let _ = pg_list_free(cq.rest);
     res?;

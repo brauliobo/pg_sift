@@ -1,5 +1,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -8,8 +9,8 @@ use sift_pg_agg_exec::CSiftVec;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::ZoneVerdict;
 use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_ENV_GLOBALS, A_ERR_OP, A_LIST_OP, A_NODE_UNPACK, A_REL_META, A_TYPE_OP, F2AggLeafArgs,
-    call_a, call_b, pg_chunk_cx, pg_list_len, pg_list_nth,
+    A_ENV_GLOBALS, A_ERR_OP, A_LIST_OP, A_REL_META, A_TYPE_OP, F2AggLeafArgs, call_a, call_b,
+    pg_chunk_cx, pg_list_len, pg_list_nth,
 };
 
 pub(crate) unsafe fn sift_pg_map_my_pid() -> u32 {
@@ -49,12 +50,8 @@ pub(crate) unsafe fn sift_pg_map_list_append(
 }
 
 pub(crate) unsafe fn sift_pg_map_var_attno(v: *const c_void) -> c_int {
-    let a = unsafe {
-        F2AggLeafArgs::default()
-            .ps([v.cast_mut()])
-            .qa(A_NODE_UNPACK)
-    };
-    a.s[2]
+    let a = unsafe { node_view(v.cast_mut(), false) };
+    a.attno
 }
 
 pub(crate) unsafe fn sift_pg_map_base_type(typid: u32) -> u32 {

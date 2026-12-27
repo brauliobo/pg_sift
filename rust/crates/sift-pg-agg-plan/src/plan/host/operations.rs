@@ -118,12 +118,3 @@ pub(crate) fn star_exec(a: &mut SiftApArgs) -> Result<(), SiftError> {
         pg_star_exec(a)
     }
 }
-pg_operation!(pg_bridge_exec, sift_ap_bridge_exec);
-#[inline]
-pub(crate) fn bridge_exec(a: &mut SiftApArgs) -> Result<(), SiftError> {
-    if exec::bridge::handle(a)? {
-        Ok(())
-    } else {
-        pg_bridge_exec(a)
-    }
-}

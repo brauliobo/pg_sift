@@ -15,6 +15,7 @@ pub mod sift_range;
 #[cfg(feature = "host-pg")]
 pub mod win_scope;
 
+use crate::plan::host::exec::bridge;
 use crate::plan::host::operations;
 use core::ffi::c_void;
 
@@ -47,13 +48,5 @@ pub fn op_d(sub: u64, k: u64, mut a: SiftApArgs) -> Result<SiftApArgs, SiftError
     a.u[0] = sub;
     a.u[1] = k;
     operations::plan_hooks(&mut a)?;
-    Ok(a)
-}
-
-#[inline]
-pub fn op_e(sub: u64, k: u64, mut a: SiftApArgs) -> Result<SiftApArgs, SiftError> {
-    a.u[0] = sub;
-    a.u[1] = k;
-    operations::bridge_exec(&mut a)?;
     Ok(a)
 }

@@ -927,3 +927,19 @@ pub(crate) struct ApMinimalTuple {
 pg_call!(minimal_tuple, sift_ap_minimal_tuple, (slot:Ptr), ApMinimalTuple);
 pg_call!(result_count, sift_ap_result_count, (state:Ptr), u64);
 pg_call!(scope_shell, sift_ap_scope_shell, (shell:Ptr, state:Ptr, write:i64), Ptr);
+
+#[repr(C)]
+#[derive(Default, Debug)]
+pub(crate) struct ApJsonScalar {
+    pub(crate) data: Ptr,
+    pub(crate) length: u64,
+    pub(crate) kind: u32,
+    pub(crate) scalar: bool,
+    pub(crate) boolean: bool,
+}
+pg_call!(json_scalar, sift_ap_json_scalar, (data: Ptr, length: u64, render: bool), ApJsonScalar);
+pg_call!(parse_input, sift_ap_parse_input, (input: Ptr, text: Ptr), ApRecordValue);
+pg_call!(session_zone, sift_ap_session_zone, (name: Ptr), Ptr);
+pg_call!(window_run, sift_ap_window_run, (context: Ptr, spec: Ptr, source: Ptr, carry: Ptr, emit: Ptr, arg: Ptr), Ptr);
+pg_action!(datebin_check, sift_ap_datebin_check, (status: u64));
+pg_action!(bigint_overflow, sift_ap_bigint_overflow, ());

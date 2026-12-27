@@ -4,7 +4,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1};
+use crate::plan::pb::leaf_helpers::pb_op_run;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -97,11 +97,8 @@ fn scan_collate_ops(scan: *const c_void) -> Result<f64, SiftError> {
         0
     };
     let non_c = if coll != 0 {
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 8; // sift_collate_is_c(coll)
-        ca.u[1] = coll as u64;
-        backend::sift_range::op_sift_call(&mut ca)?;
-        ca.u[0] == 0
+        let ca = backend::sift_range::c_collation(coll as u64)?;
+        ca == 0
     } else {
         false
     };
@@ -118,11 +115,8 @@ fn cached_index_cost(scan: *const c_void, rows: f64, descents: f64) -> Result<f6
         let pe = query::tail::path_extra(q.cast_mut());
         let ii = query::index_info(pe.outer);
         let idx_oid = ii.oid;
-        let mut fa = SiftPbLeafArgs::default();
-        fa.u[0] = 9; // sift_tbl_is_f1_oid(IndexGetRelation(idx_oid, false))
-        fa.u[1] = idx_oid;
-        backend::sift_range::op_sift_call(&mut fa)?;
-        if fa.u[0] != 0 {
+        let fa = backend::sift_range::format_one_index(idx_oid)?;
+        if fa != 0 {
             return Ok(scan_total);
         }
     }
@@ -238,8 +232,8 @@ fn param_keyed(scan: *const c_void) -> Result<bool, SiftError> {
     for i in 0..list_len(indexclauses) {
         let ic = list_nth(indexclauses, i);
         let mi = query::node_fields::index_clause(ic);
-        let ex = pb_op1(backend::core_ops::expr_extract, 3, mi)?;
-        if !bms_is_empty(ex.p[0]) {
+        let ex = backend::core_ops::param_ids(mi)?;
+        if !bms_is_empty(ex) {
             return Ok(true);
         }
     }
@@ -256,8 +250,8 @@ fn in_list_keys(ip: *const c_void) -> Result<f64, SiftError> {
         let cl = mi;
         if node_tag(cl) == TAG_SAOP {
             let oi = query::tail::op_func_info(cl);
-            let ca = pb_op1(backend::sift_range::op_sift_call, 10, list_nth(oi.args, 1))?;
-            keys *= (ca.u[0] as u32).max(1) as f64;
+            let ca = backend::sift_range::const_array_len(list_nth(oi.args, 1))?;
+            keys *= (ca as u32).max(1) as f64;
         }
     }
     Ok(keys)
@@ -334,22 +328,15 @@ fn rel_scannable(root: *const c_void, rel: *const c_void) -> Result<bool, SiftEr
             let rta = query::planner_rt(root.cast_mut(), relid as u64);
             let rti = query::rte_info(rta);
             if rti.kind == RTE_RELATION {
-                let mut ca = SiftPbLeafArgs::default();
-                ca.u[0] = 11; // sift_agg_rel_scannable(rte->relid)
-                ca.u[1] = rti.relid;
-                backend::sift_range::op_sift_call(&mut ca)?;
-                return Ok(ca.u[0] != 0);
+                let ca = backend::sift_range::scannable(rti.relid)?;
+                return Ok(ca != 0);
             }
         }
     }
     let indexlist = ri.indexes;
     for i in 0..list_len(indexlist) {
-        let ca = pb_op1(
-            backend::sift_range::op_sift_call,
-            12,
-            list_nth(indexlist, i),
-        )?;
-        if ca.u[0] != 0 {
+        let ca = backend::sift_range::index_owned(list_nth(indexlist, i))?;
+        if ca != 0 {
             return Ok(true);
         }
     }
@@ -428,11 +415,8 @@ pub fn dim_price(
 
     if tag == TAG_CUSTOM_PATH {
         let own = if is_agg_path_rs(child) {
-            let mut ua = SiftPbLeafArgs::default();
-            ua.u[0] = 13; // sift_agg_unforced(child_total)
-            ua.d[0] = child_total;
-            backend::sift_range::op_sift_call(&mut ua)?;
-            ua.d[0]
+            let ua = backend::sift_range::unforced_cost(child_total)?;
+            ua
         } else {
             child_total
         };
@@ -474,8 +458,8 @@ pub fn dim_price(
     let owned_ios =
         pathtype == TAG_INDEX_ONLY_SCAN && param_info.is_null() && tag == TAG_INDEX_PATH && {
             let pe = query::tail::path_extra(child.cast_mut());
-            let ca = pb_op1(backend::sift_range::op_sift_call, 12, pe.outer)?;
-            ca.u[0] != 0
+            let ca = backend::sift_range::index_owned(pe.outer)?;
+            ca != 0
         };
     if pathtype != TAG_SEQ_SCAN && !owned_ios {
         return Ok(child_total);
@@ -499,11 +483,8 @@ pub fn dim_price(
     }
     let params = pg_cost_params();
     let div = if par_workers > 0 {
-        let mut pa = SiftPbLeafArgs::default();
-        pa.u[0] = 14; // sift_agg_par_participants(par_workers)
-        pa.i[0] = par_workers as i64;
-        backend::sift_range::op_sift_call(&mut pa)?;
-        pa.d[0]
+        let pa = backend::sift_range::participants(par_workers as i64)?;
+        pa
     } else {
         1.0
     };

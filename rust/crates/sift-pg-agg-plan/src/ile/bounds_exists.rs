@@ -2,6 +2,7 @@
 //! and `agg/exists_raise.c`), backed by `sift_col_am::bounds_eval` and
 //! `sift_agg_vexpr::exists_raise_ops`.
 
+use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::pg::{INT4OID, INT8OID, JSONBOID, TEXTOID};
@@ -371,7 +372,7 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     if in_relids == 0 || out_relids == 0 {
         return Ok(false);
     }
-    Ok(ile_op(23, &[in_relids, 0])? == BMS_SINGLETON
+    Ok(bitmap(u64_ptr(in_relids)).membership() == BMS_SINGLETON
         && ile_op_bool(23, &[in_relids, 1, u64::from(fn_rti)])?
         && !ile_op_bool(23, &[out_relids, 1, u64::from(fn_rti)])?)
 }
@@ -521,10 +522,10 @@ impl ExistsRaiseHost for IleExistsBridge {
         root: PgPtr,
         d: &ExistsDimSnap,
     ) -> Result<bool, SiftError> {
-        if d.lateral || ile_op(23, &[d.rels, 0])? != BMS_SINGLETON {
+        if d.lateral || bitmap(u64_ptr(d.rels)).membership() != BMS_SINGLETON {
             return Ok(false);
         }
-        let rti = ile_op(23, &[d.rels, 4, (-1i64) as u64])?;
+        let rti = bitmap(u64_ptr(d.rels)).next(-1) as u64;
         let rte = ile_op_ptr(207, &[root, rti])?;
         let rw = ile_op_raw(37, &[ptr_u64(rte), 16])?;
         if rw[0] != RTE_VALUES {

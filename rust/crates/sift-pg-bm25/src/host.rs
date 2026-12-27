@@ -11,7 +11,7 @@ pub(crate) use crate::host_ops::io_ops::{
 pub(crate) use crate::host_ops::{
     bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create,
     pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_mem_sample, pg_pfree,
-    pg_raise_err, pg_repalloc, rs_register_drop, sift_codec_corrupt,
+    pg_raise_err, rs_register_drop, sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
 };
 
 /// Checks for query cancellation / interrupts using the fast atomic check first.

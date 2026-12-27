@@ -146,118 +146,82 @@ pub unsafe extern "C" fn ap_pb_mut_tramp(
     out
 }
 
-pub fn bms(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    a.p[0] = match a.u[0] {
-        0 => pg_leaf::bms_add_member(a.p[0], a.i[0])?,
-        2 => pg_leaf::bms_del_members(a.p[0], a.p[1])?,
-        3 => pg_leaf::bms_union(a.p[0], a.p[1])?,
-        5 => pg_leaf::bms_difference(a.p[0], a.p[1])?,
-        7 => pg_leaf::bms_free(a.p[0])?,
-        _ => return Ok(()),
-    };
-    Ok(())
+pub fn expression_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
+    pull_vars(expr, PVC_RECURSE_PLACEHOLDERS)
 }
-pub fn expr_extract(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match a.u[0] {
-        0 => *a = SiftPbLeafArgs::default().with_p(&[pull_vars(a.p[0], PVC_RECURSE_PLACEHOLDERS)?]),
-        1 => *a = SiftPbLeafArgs::default().with_p(&[pg_leaf::ast_varattnos(a.p[0], a.u[1])?]),
-        2 => {
-            let vn = pg_leaf::ast_varnos(a.p[1], a.p[0])?;
-            *a = SiftPbLeafArgs::default().with_u(&[u64::from(
-                crate::plan::host::client::bitmap(vn)
-                    .subset(crate::plan::host::client::bitmap(a.p[2])),
-            )]);
-        }
-        3 => {
-            let p = invoke::call!(super::sift_range::pull_paramids, ptr_ptr, p2u(a.p[0]))?;
-            *a = SiftPbLeafArgs::default().with_p(&[u2p(p)]);
-        }
-        4 => {
-            let ac = pg_leaf::ast_actual_clauses(a.p[0], 0)?;
-            let vs = pull_vars(ac, PVC_RECURSE_PLACEHOLDERS)?;
-            *a = SiftPbLeafArgs::default().with_p(&[vs, ac]);
-        }
-        5 => {
-            let vs = pull_vars(a.p[0], PVC_RECURSE_PLACEHOLDERS)?;
-            let mut uq = ptr::null_mut();
-            let n = list_length(vs);
-            for i in 0..n as i64 {
-                let v = u2p(list_ptr(vs, i));
-                uq = pg_leaf::append_unique(uq, v)?;
-            }
-            *a = SiftPbLeafArgs::default().with_p(&[uq]);
-        }
-        6 => {
-            let vs = pull_vars(a.p[0], 0)?;
-            let mut b = ptr::null_mut();
-            let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
-            for i in 0..list_length(vs) as i64 {
-                let v = u2p(list_ptr(vs, i));
-                let ti = pg_leaf::type_is_array(read::var_type(v as u64) as u32)?;
-                if ti != 0 {
-                    let att = read::var_attno(v as u64) as i64;
-                    b = pg_leaf::bms_add_member(b, att - low)?;
-                }
-            }
-            *a = SiftPbLeafArgs::default().with_u(&[crate::plan::host::client::bitmap(b).count()]);
-        }
-        7 => {
-            let atts = pg_leaf::ast_varattnos(a.p[0], 1)?;
-            let b = if !a.p[1].is_null() {
-                pg_leaf::bms_add_members(a.p[1], atts)?
-            } else {
-                atts
-            };
-            let _ = pg_leaf::ast_change_vars(a.p[0], 1, a.u[1], 0)?;
-            *a = SiftPbLeafArgs::default().with_p(&[b]);
-        }
-        8 => *a = SiftPbLeafArgs::default().with_p(&[pg_leaf::ast_ands_explicit(a.p[0])?]),
-        9 => *a = SiftPbLeafArgs::default().with_p(&[pg_leaf::ast_ands_implicit(a.p[0])?]),
-        10 => *a = SiftPbLeafArgs::default().with_p(&[pg_leaf::ast_copy(a.p[0])?]),
-        11 => {
-            *a = SiftPbLeafArgs::default().with_p(&[pull_vars(
-                a.p[0],
-                PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
-            )?])
-        }
-        12 => {
-            let _ = pg_leaf::ast_set_op(a.p[0])?;
-            *a = SiftPbLeafArgs::default();
-        }
-        14 => {
-            let ap = pg_leaf::sort_expressions(a.p[0], a.p[1])?;
-            *a = SiftPbLeafArgs::default().with_p(&[ap]);
-        }
-        15 => {
-            let ap = pg_leaf::sort_expression(a.p[0], a.p[1])?;
-            *a = SiftPbLeafArgs::default().with_p(&[ap]);
-        }
-        16 => *a = SiftPbLeafArgs::default().with_p(&[pg_leaf::ast_tle_by_resno(a.p[0], a.i[0])]),
-        17 => {
-            let ap = pg_leaf::target_member(a.p[0], a.p[1])?;
-            *a = SiftPbLeafArgs::default().with_p(&[ap]);
-        }
-        18 => {
-            let sgr = fd_get(a.p[0], FD_PATHTARGET_SORTGROUPREFS);
-            let v = if sgr != 0 {
-                crate::plan::host::client::arr_rw(u2p(sgr), 4, a.i[0] as u64, false, 0)
-            } else {
-                0
-            };
-            *a = SiftPbLeafArgs::default().with_u(&[v]);
-        }
-        19 => {
-            let ap = pg_leaf::expression_info(a.p[0])?;
-            *a = SiftPbLeafArgs::default().with_u(&[ap.ty]);
-        }
-        20 => {
-            let ap = pg_leaf::expression_info(a.p[0])?;
-            *a = SiftPbLeafArgs::default().with_i(&[ap.typmod]);
-        }
-        _ => *a = SiftPbLeafArgs::default(),
+
+pub fn window_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
+    pull_vars(expr, PVC_INCLUDE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS)
+}
+
+pub fn vars_within(
+    root: *mut c_void,
+    expr: *mut c_void,
+    relids: *mut c_void,
+) -> Result<bool, SiftError> {
+    use crate::plan::host::client::bitmap;
+    Ok(bitmap(pg_leaf::ast_varnos(expr, root)?).subset(bitmap(relids)))
+}
+
+pub fn param_ids(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(u2p(invoke::call!(
+        super::sift_range::pull_paramids,
+        ptr_ptr,
+        p2u(expr)
+    )?))
+}
+
+pub fn clause_vars(clauses: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let actual = pg_leaf::ast_actual_clauses(clauses, 0)?;
+    Ok((expression_vars(actual)?, actual))
+}
+
+pub fn unique_vars(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let vars = expression_vars(expr)?;
+    let mut unique = ptr::null_mut();
+    for i in 0..list_length(vars) as i64 {
+        unique = pg_leaf::append_unique(unique, u2p(list_ptr(vars, i)))?;
     }
-    Ok(())
+    Ok(unique)
 }
+
+pub fn array_column_count(expr: *mut c_void) -> Result<u64, SiftError> {
+    let vars = pull_vars(expr, 0)?;
+    let mut columns = ptr::null_mut();
+    let low = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
+    for i in 0..list_length(vars) as i64 {
+        let var = list_ptr(vars, i);
+        if pg_leaf::type_is_array(read::var_type(var) as u32)? != 0 {
+            columns = pg_leaf::bms_add_member(columns, read::var_attno(var) as i64 - low)?;
+        }
+    }
+    Ok(crate::plan::host::client::bitmap(columns).count())
+}
+
+pub fn remap_columns(
+    expr: *mut c_void,
+    columns: *mut c_void,
+    relid: u64,
+) -> Result<*mut c_void, SiftError> {
+    let attrs = pg_leaf::ast_varattnos(expr, 1)?;
+    let result = if columns.is_null() {
+        attrs
+    } else {
+        pg_leaf::bms_add_members(columns, attrs)?
+    };
+    pg_leaf::ast_change_vars(expr, 1, relid, 0)?;
+    Ok(result)
+}
+
+pub fn sort_group_ref(target: *mut c_void, index: i64) -> u64 {
+    let refs = fd_get(target, FD_PATHTARGET_SORTGROUPREFS);
+    if refs == 0 {
+        0
+    } else {
+        arr_rw(u2p(refs), 4, index as u64, false, 0)
+    }
+}
+
 pub fn expr_build(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     a.p[0] = match a.u[0] {
         0 => {

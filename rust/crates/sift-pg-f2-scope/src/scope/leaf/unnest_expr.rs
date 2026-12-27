@@ -1,6 +1,7 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_agg_exec::shared::plan_node_misc::CSiftAggExec;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT, SVEC_DATUM};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -146,12 +147,8 @@ pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
     {
         return -1;
     }
-    let vu = unsafe {
-        F2AggLeafArgs::default()
-            .ps([pg_list_nth(pv.p[1], 0)])
-            .qa(A_NODE_UNPACK)
-    };
-    vu.s[2] - 1
+    let vu = unsafe { node_view(pg_list_nth(pv.p[1], 0), false) };
+    vu.attno - 1
 }
 
 #[allow(clippy::too_many_arguments)]

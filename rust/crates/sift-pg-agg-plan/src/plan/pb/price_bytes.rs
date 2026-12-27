@@ -5,7 +5,8 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
+use crate::plan::host::pg_leaf;
+use crate::plan::pb::leaf_helpers::pb_op2;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
@@ -100,13 +101,9 @@ fn heap_leaf(ix: *const c_void, attno: i32) -> Result<i32, SiftError> {
     if ix.is_null() {
         return Ok(-1);
     }
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 26; // agg_index_col(ix, attno)
-    ca.p[0] = ix.cast_mut();
-    ca.i[0] = attno as i64;
-    backend::sift_range::op_sift_call(&mut ca)?;
-    if ca.i[0] >= 0 {
-        card_leaf_rs(ix, ca.i[0] as i32)
+    let ca = backend::sift_range::index_column(ix.cast_mut(), attno as i64, 0)?;
+    if ca.column >= 0 {
+        card_leaf_rs(ix, ca.column as i32)
     } else {
         Ok(-1)
     }
@@ -151,12 +148,8 @@ fn one_col_bytes(
     let icol = if index_cols {
         col - 1
     } else if !ix.is_null() {
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 26;
-        ca.p[0] = ix.cast_mut();
-        ca.i[0] = col as i64;
-        backend::sift_range::op_sift_call(&mut ca)?;
-        ca.i[0] as i32
+        let ca = backend::sift_range::index_column(ix.cast_mut(), col as i64, 0)?;
+        ca.column as i32
     } else {
         -1
     };
@@ -285,20 +278,23 @@ fn image_ops(
         if a < 0 {
             break;
         }
-        let mut ia = SiftPbLeafArgs::default();
-        ia.u[0] = 59; // resolve att, type, is_range, is_array, nd/isdefault/avgwidth
-        ia.p[0] = root;
-        ia.p[1] = rel.cast_mut();
-        ia.p[2] = ix.cast_mut();
-        ia.u[1] = reloid;
-        ia.u[2] = u64::from(index_cols);
-        ia.i[0] = (a + FIRST_LOW_INVALID_HEAP_ATT) as i64;
-        backend::sift_range::op_sift_call(&mut ia)?;
-        if ia.u[0] == 1 {
+        let ia = backend::sift_range::index_paths::column_estimate(
+            root,
+            rel.cast_mut(),
+            ix.cast_mut(),
+            (a + FIRST_LOW_INVALID_HEAP_ATT) as i64,
+            reloid,
+            u64::from(index_cols),
+        )?;
+        if ia.kind == 1 {
             ops += SIFT_RANGE_IMAGE_ROW_OPS;
-        } else if ia.u[0] == 2 {
-            let nd = if ia.u[1] != 0 { ri.tuples } else { ia.d[0] };
-            ops += granule_new_share(nd, gran_rows) * ia.d[1] / 64.0 * SIFT_ARRAY_INTERN_OPS;
+        } else if ia.kind == 2 {
+            let nd = if ia.default_estimate != 0 {
+                ri.tuples
+            } else {
+                ia.distinct
+            };
+            ops += granule_new_share(nd, gran_rows) * ia.width / 64.0 * SIFT_ARRAY_INTERN_OPS;
         }
     }
     Ok(ops)
@@ -311,8 +307,8 @@ fn pg_qual_cost(root: *mut c_void, pg_vquals: *const c_void) -> Result<f64, Sift
     for i in 0..list_len(pg_vquals) {
         let clause = list_nth(pg_vquals, i);
         let qc = pb_op2(backend::core_ops::tail::selectivity, 3, clause, root)?;
-        let ex = pb_op1(backend::core_ops::expr_extract, 6, clause)?;
-        per_row += qc.d[1] + (ex.u[0] as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
+        let ex = backend::core_ops::array_column_count(clause)?;
+        per_row += qc.d[1] + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
     }
     Ok(per_row)
 }
@@ -347,16 +343,13 @@ pub fn in_lists_cost(
         if len <= 1.0 {
             continue;
         }
-        let et = pb_op1(backend::core_ops::expr_extract, 19, arg)?;
-        let ty = et.u[0] as u32;
+        let et = pg_leaf::expression_info(arg)?.ty;
+        let ty = et as u32;
         if ty == NUMERICOID {
             continue;
         }
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 21;
-        ca.u[1] = ty as u64;
-        backend::sift_range::op_sift_call(&mut ca)?;
-        if ca.u[0] as u32 != SAGG_C_I32 && ca.u[0] as u32 != SAGG_C_I64 {
+        let ca = backend::sift_range::type_features(None, ty as u64)?;
+        if ca.class as u32 != SAGG_C_I32 && ca.class as u32 != SAGG_C_I64 {
             continue;
         }
         let att = if node_tag(arg) == TAG_VAR {
@@ -433,13 +426,8 @@ fn pg_qual_rows_cost(
     let mut ops = 0.0;
     for i in 0..list_len(pg_vquals) {
         let own = pg_copy_object(list_nth(pg_vquals, i))?;
-        let mut ex = SiftPbLeafArgs::default();
-        ex.u[0] = 7; // pull_varattnos(own, SIFT_AGG_BQ_RELID, &cols) + ChangeVarNodes(own, BQ, relid)
-        ex.p[0] = own;
-        ex.p[1] = cols;
-        ex.u[1] = relid as u64;
-        backend::core_ops::expr_extract(&mut ex)?;
-        cols = ex.p[0];
+        let ex = backend::core_ops::remap_columns(own, cols, relid as u64)?;
+        cols = ex;
         let _ = match_walk(own, &mut ops)?;
         pg = pg_lappend(pg, own)?;
     }
@@ -449,11 +437,11 @@ fn pg_qual_rows_cost(
         if a < 0 {
             break;
         }
-        let mut ja = SiftPbLeafArgs::default();
-        ja.u[0] = 60; // vatt_json_ops(attno) -> 0.0 / 1.0 / 2.0
-        ja.i[0] = (a + FIRST_LOW_INVALID_HEAP_ATT) as i64;
-        backend::sift_range::op_sift_call(&mut ja)?;
-        ops += ja.d[0];
+        let ja = backend::sift_range::index_paths::json_leaf(
+            core::ptr::null_mut(),
+            (a + FIRST_LOW_INVALID_HEAP_ATT) as i64,
+        )?;
+        ops += ja.weight;
     }
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 1; // clauselist_selectivity(root, pg, relid, JOIN_INNER, NULL)
@@ -536,11 +524,8 @@ fn fill_scan_price_inputs(
     let p = PgCostParams::from(snapshot_cost_params());
     let addr = if !ix.is_null() {
         let ii = query::index_info(ix.cast_mut());
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 61; // sift_agg_index_addr_frac(ix->indexoid)
-        ca.u[1] = ii.oid;
-        backend::sift_range::op_sift_call(&mut ca)?;
-        ca.d[0]
+        let ca = backend::sift_range::index_paths::address_fraction(ii.oid)?;
+        ca
     } else {
         0.0
     };
@@ -601,16 +586,11 @@ fn fill_scan_price_inputs(
         b.pages,
         &p,
     );
-    let bu = pb_op2(
-        backend::core_ops::bms,
-        3,
-        filter.cast_mut(),
-        measure.cast_mut(),
-    )?;
+    let bu = pg_leaf::bms_union(filter.cast_mut(), measure.cast_mut())?;
     let gc = query::guc_costs();
     let qual_row = pg_qual_cost(root, pg_vquals)?
         + in_lists_cost(b.view, ix, index_cols, in_clauses)?
-        + image_ops(root, rel, ix, bu.p[0], index_cols)? * gc.operator_cost;
+        + image_ops(root, rel, ix, bu, index_cols)? * gc.operator_cost;
     Ok(SiftCostInputs {
         g_eff: ci.g_eff,
         b_dec: ci.b_dec,
@@ -635,8 +615,8 @@ pub fn agg_price_rs(
     let (filter, filter_leaves, read, measure_leaves_all, keys, derive_row) =
         super::cost_scan::spec_cols_keys_derive_rs(root, ix, spec)?;
     let (vqual, indexqual) = (sp.vqual, sp.indexqual);
-    let bq = pb_op2(backend::sift_range::op_sift_call, 67, ix.cast_mut(), vqual)?;
-    let pg_vquals = bq.p[0];
+    let bq = backend::sift_range::index_paths::base_clauses(ix.cast_mut(), vqual)?;
+    let pg_vquals = bq;
     let key_share = sp.key_share;
     let nparts = sp.nparts as i64;
     let key_runs = sp.key_runs as i64;
@@ -699,22 +679,21 @@ pub fn agg_price_rs(
     let answered = preagg_answered_rs(root, rel, ix, spec)?;
     if answered > 0.0 {
         let g_rows = b.table_rows / b.granules;
-        let mut gc_a = SiftPbLeafArgs::default();
-        gc_a.u[0] = 63; // sift_agg_preagg_granule_cells(b.view, ix, spec, g_rows)
-        gc_a.p[0] = b.view.cast_mut().cast();
-        gc_a.p[1] = ix.cast_mut();
-        gc_a.p[2] = spec.cast_mut();
-        gc_a.d[0] = g_rows;
-        backend::sift_range::op_sift_call(&mut gc_a)?;
-        let scale = preagg_scale_exact(answered, gc_a.d[0], g_rows);
+        let gc_a = backend::sift_range::index_paths::granule_cells(
+            b.view.cast_mut().cast(),
+            ix.cast_mut(),
+            spec.cast_mut(),
+            g_rows,
+        )?;
+        let scale = preagg_scale_exact(answered, gc_a, g_rows);
         b.f_prune *= scale;
         b.surv = (b.surv * scale).max(1.0);
     }
     let rows_in_units = (b.f_prune * b.table_rows).max(b.surv);
-    let md = pb_op2(backend::core_ops::bms, 5, read, filter)?;
-    let measure = md.p[0];
-    let ml = pb_op2(backend::core_ops::bms, 2, measure_leaves_all, filter_leaves)?;
-    let measure_leaves = ml.p[0];
+    let md = pg_leaf::bms_difference(read, filter)?;
+    let measure = md;
+    let ml = pg_leaf::bms_del_members(measure_leaves_all, filter_leaves)?;
+    let measure_leaves = ml;
 
     let mut inp = fill_scan_price_inputs(
         root,
@@ -778,14 +757,13 @@ pub(super) fn scan_price_rs(
 ) -> Result<(f64, f64), SiftError> {
     let _ri = query::rel_info(rel);
     let rli = query::rel_lists(rel);
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 64; // build scan_price filter/measure/read BMS + sift_agg_bq_pg_clauses(ix, vqual)
-    sa.p[0] = rel;
-    sa.p[1] = ix.cast_mut();
-    sa.p[2] = vqual.cast_mut();
-    sa.i[0] = key as i64;
-    backend::sift_range::op_sift_call(&mut sa)?;
-    let (filter, measure, read, pg_vquals) = (sa.p[0], sa.p[1], sa.p[2], sa.p[3]);
+    let sa = backend::sift_range::index_paths::read_columns(
+        rel,
+        ix.cast_mut(),
+        vqual.cast_mut(),
+        key as i64,
+    )?;
+    let (filter, measure, read, pg_vquals) = (sa.filter, sa.measure, sa.combined, sa.clauses);
 
     let lead = lead_heap_att_rs(ix)?;
     let b = scan_bytes_init(root, rel, ix, lead)?;

@@ -411,8 +411,8 @@ fn collect_inner_join_quals(n: *const c_void, quals: &mut *mut c_void) -> Result
             collect_inner_join_quals(list_nth(mi.from, i), quals)?;
         }
         if !mi.quals.is_null() {
-            let ex = pb_op1(backend::core_ops::expr_extract, 9, mi.quals)?;
-            *quals = pg_leaf::concat(*quals, ex.p[0])?;
+            let ex = pg_leaf::ast_ands_implicit(mi.quals)?;
+            *quals = pg_leaf::concat(*quals, ex)?;
         }
     } else if tag == TAG_JOINEXPR {
         let mi = query::node_fields::join_expr(n.cast_mut());
@@ -420,8 +420,8 @@ fn collect_inner_join_quals(n: *const c_void, quals: &mut *mut c_void) -> Result
             collect_inner_join_quals(mi.left, quals)?;
             collect_inner_join_quals(mi.right, quals)?;
             if !mi.quals.is_null() {
-                let ex = pb_op1(backend::core_ops::expr_extract, 9, mi.quals)?;
-                *quals = pg_leaf::concat(*quals, ex.p[0])?;
+                let ex = pg_leaf::ast_ands_implicit(mi.quals)?;
+                *quals = pg_leaf::concat(*quals, ex)?;
             }
         } else if mi.kind == JOIN_LEFT {
             collect_inner_join_quals(mi.left, quals)?;
@@ -455,9 +455,9 @@ pub(super) fn resolve_values_rtes_rs(
             collect_inner_join_quals(ql.jointree, &mut jquals)?;
             if !jquals.is_null() {
                 copy = pg_copy_object(q)?;
-                let ex = pb_op1(backend::core_ops::expr_extract, 8, jquals)?;
+                let ex = pg_leaf::ast_ands_explicit(jquals)?;
                 let cql = query::query_lists(copy);
-                query::node_fields::set_quals(cql.jointree, ex.p[0]);
+                query::node_fields::set_quals(cql.jointree, ex);
             }
         }
     }

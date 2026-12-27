@@ -14,7 +14,7 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use super::{op_e, p2u, pb_cb, u2p};
+use super::{bridge, p2u, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
@@ -125,17 +125,13 @@ pub fn rel_opf(rel: *mut c_void, tb: bool, att: i64, ty: u64) -> Result<u64, Sif
 }
 
 pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
             let ti = pg_leaf::type_len(a.u[1] as u32)?;
             a.u[0] = u64::from(crate::plan::node::datum::type_native(a.u[1] as u32)? || ti > 0);
         }
         3 => {
-            ap.p = a.p;
-            ap.u[2] = a.u[1];
-            ap.i[0] = a.i[0];
-            a.p[0] = op_e(1, 11, ap)?.p[0];
+            a.p[0] = bridge::tail::star_keys(a.p[0], a.p[1], a.p[2], a.p[3], a.u[1], a.i[0])?;
         }
         4 => {
             let [p, sr, fn_] = [a.p[0], a.p[1], a.p[2]];
@@ -194,7 +190,6 @@ pub fn op_jstar(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 for j in 0..list_length(vs) as i64 {
                     let v = u2p(list_ptr(vs, j));
                     let att = read::var_attno(v as u64) as i64;
-                    // Read rcol[att - 1].typid via op_e or known SiftAggCol stride! Wait: use `sizeof(SiftAggCol)` from C or `FD_SIFTAGGCOL_TYPID`!
                     let col_ptr = (p2u(rcol) + ((att - 1) as u64) * 44) as usize as *mut c_void;
                     let ty = fd_get(col_ptr, FD_SIFTAGGCOL_TYPID);
                     if crate::plan::host::inlines::sift_agg_class(ty) == 0 {

@@ -295,8 +295,8 @@ fn scope_float_nan_walk(
         ) && list_len(ai.args) == 1
         {
             let ti = query::tail::tle_info(list_nth(ai.args, 0));
-            let st = pb_op1(backend::sift_range::op_sift_call, 5, ti.expr)?;
-            let arg = st.p[0];
+            let st = backend::sift_range::strip_operands(ti.expr, core::ptr::null_mut())?;
+            let arg = st.left;
             if !arg.is_null() && node_tag(arg) == TAG_VAR {
                 let vi = query::var_info(arg);
                 let pi = query::planner_info(root.cast_mut());

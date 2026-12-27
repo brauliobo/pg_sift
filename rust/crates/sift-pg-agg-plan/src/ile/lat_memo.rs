@@ -3,6 +3,13 @@
 //! and `sift_planner::exists_rel_plan`.
 
 use crate::abi::consts::RTE_SUBQUERY;
+use crate::ile::pg_leaf::{raise_cte_level, remap_var, set_join_quals};
+use crate::plan::host::client::{fd_get, fd_set};
+use crate::plan::host::fields::{
+    FD_FUNCEXPR_LOCATION, FD_QUERY_JOINTREE, FD_QUERY_LIMITOFFSET, FD_QUERY_RTABLE,
+    FD_QUERY_RTEPERMINFOS, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS, FD_TARGETENTRY_EXPR,
+};
+use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_agg_vexpr::lateral_memo_ops::SIFT_DEFERRED_LOC_BASE;
@@ -138,9 +145,9 @@ pub fn lat_lift_columns_impl(
             // SAFETY: `map` covers `vno`.
             let mapped = unsafe { *map.add(vno) };
             ok &= mapped != 0;
-            ile_op(45, &[0, ptr_u64(v), 1, u64::from(mapped), 0, 0, 1, 0])?;
+            remap_var(v, Some(u64::from(mapped)), None, Some(0));
         } else {
-            ile_op(45, &[0, ptr_u64(v), 0, 0, 0, 0, 1, 0])?;
+            remap_var(v, None, None, Some(0));
         }
         Ok(MutAction::Replace(v))
     })?;
@@ -215,7 +222,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
             out_from = list_append(out_from, ile_op_ptr(227, &[16, u64::from(lat_map[i])])?)?;
         } else {
             if rw[0] == RTE_CTE {
-                ile_op(45, &[4, ptr_u64(rte), 0, 1])?;
+                raise_cte_level(rte, 1);
             }
             sub_rtes = list_append(sub_rtes, rte)?;
             base_map[i] = list_len(sub_rtes)? as u32;
@@ -244,7 +251,7 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
                     let vv = pg_op(10, ptr_u64(v), 0, 0)?;
                     if ((vv >> 32) & 0xffff) == 0 {
                         let mapped = base_map[(vv & 0xffff) as usize];
-                        ile_op(45, &[0, ptr_u64(v), 1, u64::from(mapped), 0, 0, 0, 0])?;
+                        remap_var(v, Some(u64::from(mapped)), None, None);
                     }
                     return Ok(MutAction::Replace(v));
                 }
@@ -254,19 +261,19 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
         } else {
             out_quals = list_append(out_quals, qual)?;
         }
-        ile_op(23, &[ptr_u64(vnos), 5])?;
+        bms_free(vnos)?;
     }
     let sq_node = if sub_quals.is_null() {
         ptr::null_mut()
     } else {
         u64_ptr::<c_void>(pg_op(7, ptr_u64(sub_quals), 0, 1)?)
     };
-    ile_op(45, &[6, ptr_u64(sub), 10, ptr_u64(sq_node)])?;
+    set_join_quals(sub, ptr_u64(sq_node));
     let zero_c = ile_op_ptr(
         12,
         &[u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, 0, 0, 1],
     )?;
-    ile_op(45, &[6, ptr_u64(sub), 9, ptr_u64(zero_c)])?;
+    fd_set(sub, FD_QUERY_LIMITOFFSET, ptr_u64(zero_c));
 
     let mut sub_tl: *mut c_void = ptr::null_mut();
     let mut mutate_outer = |node: *mut c_void| -> Result<*mut c_void, SiftError> {
@@ -337,13 +344,13 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
         let rte = list_nth(lat_rtes, i)?;
         let fns = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(rte), 16])?[4]);
         let nfns = mutate_outer(fns)?;
-        ile_op(45, &[4, ptr_u64(rte), 2, ptr_u64(nfns)])?;
+        fd_set(rte, FD_RANGETBLENTRY_FUNCTIONS, ptr_u64(nfns));
         for j in 0..list_len(nfns)? {
             let fe = ile_op_ptr(37, &[ptr_u64(list_nth(nfns, j)?), 15])?;
             if node_tag(fe)? == TAG_FUNCEXPR
-                && (ile_op(45, &[5, ptr_u64(fe), 0])? as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
+                && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
-                ile_op(45, &[5, ptr_u64(fe), 1])?;
+                fd_set(fe, FD_FUNCEXPR_LOCATION, u64::MAX);
             }
         }
     }
@@ -353,20 +360,20 @@ fn fence_deferred_keys(keys: *mut c_void) -> Result<bool, SiftError> {
         let te = list_nth(ktl, i)?;
         let ex = u64_ptr::<c_void>(pg_op(18, ptr_u64(te), 0, 0)?);
         let nex = mutate_outer(ex)?;
-        ile_op(45, &[7, ptr_u64(te), 0, ptr_u64(nex)])?;
+        fd_set(te, FD_TARGETENTRY_EXPR, ptr_u64(nex));
     }
-    ile_op(45, &[6, ptr_u64(sub), 3, ptr_u64(sub_tl)])?;
+    fd_set(sub, FD_QUERY_TARGETLIST, ptr_u64(sub_tl));
     let sub_rte = subquery_rte_impl(sub, c"sift_keys_base".as_ptr(), false)?;
     let new_rt = ile_op_ptr(42, &[ptr_u64(sub_rte), ptr_u64(lat_rtes)])?;
-    ile_op(45, &[6, ptr_u64(keys), 0, ptr_u64(new_rt)])?;
-    ile_op(45, &[6, ptr_u64(keys), 1, 0])?;
+    fd_set(keys, FD_QUERY_RTABLE, ptr_u64(new_rt));
+    fd_set(keys, FD_QUERY_RTEPERMINFOS, 0);
     let oq_node = if out_quals.is_null() {
         ptr::null_mut()
     } else {
         u64_ptr::<c_void>(pg_op(7, ptr_u64(out_quals), 0, 1)?)
     };
     let ojt = ile_op_ptr(44, &[19, ptr_u64(out_from), ptr_u64(oq_node)])?;
-    ile_op(45, &[6, ptr_u64(keys), 2, ptr_u64(ojt)])?;
+    fd_set(keys, FD_QUERY_JOINTREE, ptr_u64(ojt));
     Ok(true)
 }
 
@@ -431,7 +438,7 @@ impl LateralMemoHost for IleMemoBridge {
         for i in 0..list_len(u64_ptr(functions))? {
             let fe = ile_op_ptr(37, &[ptr_u64(list_nth(u64_ptr(functions), i)?), 15])?;
             if node_tag(fe)? == super::pg_leaf::TAG_FUNCEXPR
-                && (ile_op(45, &[5, ptr_u64(fe), 0])? as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
+                && (fd_get(fe, FD_FUNCEXPR_LOCATION) as i64) <= i64::from(SIFT_DEFERRED_LOC_BASE)
             {
                 return Ok(true);
             }

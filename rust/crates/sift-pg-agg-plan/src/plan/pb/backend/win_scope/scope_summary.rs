@@ -8,7 +8,7 @@ use crate::plan::host::pg_leaf;
 
 pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     let sp = a.p[0];
-    let mut ap = SiftApArgs::default();
+
     match a.u[0] {
         14 => {
             let [sum, irel] = fd_batch(sp, [FD_SCOPEPLAN_SUMMARY, FD_SCOPEPLAN_IREL]);
@@ -22,8 +22,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.i[0] = if sum != 0 {
                 1
             } else {
-                pack!(ap, p = [sp, u2p(irel)], u[2] = [2]);
-                op_e(1, 12, ap)?.i[0]
+                bridge::tail::scope_count(sp, u2p(irel))?
             };
         }
         16 => {
@@ -254,9 +253,7 @@ pub fn op_scope_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.p[0] = m;
         }
         21 => {
-            ap.p = a.p;
-            ap.i = a.i;
-            let _ = op_e(1, 9, ap)?;
+            bridge::tail::bind_marker(a.p[0], a.p[1], a.i[0])?;
         }
         22 => {
             let [m, es] = [a.p[0], a.p[1]];

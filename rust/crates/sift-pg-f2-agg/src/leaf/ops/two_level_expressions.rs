@@ -1,5 +1,6 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -423,9 +424,8 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         let n = unsafe { pg_list_len(vars) };
         *nin = n;
         for c in 0..n {
-            let mut vu = F2AggLeafArgs::default().ps([unsafe { pg_list_nth(vars, c) }]);
-            unsafe { call_a(A_NODE_UNPACK, &mut vu, err) };
-            unsafe { *ridxs.add(c as usize) = vu.s[2] - 1 };
+            let vu = unsafe { node_view(pg_list_nth(vars, c), false) };
+            unsafe { *ridxs.add(c as usize) = vu.attno - 1 };
         }
         return true;
     }
@@ -619,16 +619,15 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
         let _rs =
             unsafe { sift_pg_f2_storage::storage::leaf_bridge::qc(200, 9, 20, &[cr.sp.spine_cx]) };
     } else if mode == 1 {
-        let mut nu = F2AggLeafArgs::default().ps([arg]);
-        unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
-        unsafe { *isnull_out = nu.b[0] };
-        if !nu.b[0] {
+        let nu = unsafe { node_view(arg, false) };
+        unsafe { *isnull_out = nu.is_null };
+        if !nu.is_null {
             unsafe {
                 sift_pg_agg_plan::plan::node::datum::sift_agg_vec_put_datum(
                     put_vec.cast(),
                     0,
                     put_typid,
-                    nu.u[0] as usize,
+                    nu.value as usize,
                 );
             }
         }
@@ -701,19 +700,18 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
             }
         }
         1 => {
-            let mut nu = F2AggLeafArgs::default().ps([ptr_in.cast_mut()]);
-            unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
+            let nu = unsafe { node_view(ptr_in.cast_mut(), false) };
             let mut sl = F2AggLeafArgs::ws(2, 21).ps([slot]);
             unsafe { call_c(201, &mut sl, err) };
             let idx = (att - 1) as usize;
-            unsafe { *sl.p[1].cast::<bool>().add(idx) = nu.b[0] };
-            let v = if nu.b[0] {
+            unsafe { *sl.p[1].cast::<bool>().add(idx) = nu.is_null };
+            let v = if nu.is_null {
                 0
             } else {
                 let mut dc = F2AggLeafArgs::default()
-                    .us_arr([nu.u[0]])
-                    .bs_arr([nu.b[1]])
-                    .ss_arr([nu.s[1]]);
+                    .us_arr([nu.value])
+                    .bs_arr([nu.by_value])
+                    .ss_arr([nu.const_len]);
                 unsafe { call_a(A_DATUM_OP, &mut dc, err) };
                 dc.u[0] as usize
             };

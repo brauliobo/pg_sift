@@ -3,7 +3,8 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
+use crate::plan::host::pg_leaf;
+use crate::plan::pb::leaf_helpers::pb_op2;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
@@ -82,12 +83,8 @@ pub fn range_prune_rs(indexoid: u32, quals: *const c_void) -> Result<f64, SiftEr
     if quals.is_null() {
         return Ok(1.0);
     }
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 43; // ops->range_prune(indexoid, quals)
-    ca.u[1] = indexoid as u64;
-    ca.p[0] = quals.cast_mut();
-    backend::sift_range::op_sift_call(&mut ca)?;
-    Ok(ca.d[0])
+    let ca = backend::sift_range::index_paths::range_prune(quals.cast_mut(), indexoid as u64)?;
+    Ok(ca)
 }
 
 pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Result<f64, SiftError> {
@@ -112,21 +109,13 @@ fn bms_add_att(bms: *mut c_void, attno: i32) -> Result<*mut c_void, SiftError> {
     if attno <= 0 {
         return Ok(bms);
     }
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 0; // bms_add_member
-    a.p[0] = bms;
-    a.i[0] = (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64;
-    backend::core_ops::bms(&mut a)?;
-    Ok(a.p[0])
+    let a = pg_leaf::bms_add_member(bms, (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)?;
+    Ok(a)
 }
 
 fn bms_add_member_raw(bms: *mut c_void, member: i32) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 0;
-    a.p[0] = bms;
-    a.i[0] = member as i64;
-    backend::core_ops::bms(&mut a)?;
-    Ok(a.p[0])
+    let a = pg_leaf::bms_add_member(bms, member as i64)?;
+    Ok(a)
 }
 
 fn pull_attnos_into(
@@ -137,16 +126,12 @@ fn pull_attnos_into(
     if node.is_null() {
         return Ok(cols);
     }
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 1; // pull_varattnos
-    a.p[0] = node;
-    a.u[1] = varno;
-    backend::core_ops::expr_extract(&mut a)?;
-    if a.p[0].is_null() {
+    let a = pg_leaf::ast_varattnos(node, varno)?;
+    if a.is_null() {
         return Ok(cols);
     }
-    let u = pb_op2(backend::core_ops::bms, 3, cols, a.p[0])?;
-    Ok(u.p[0])
+    let u = pg_leaf::bms_union(cols, a)?;
+    Ok(u)
 }
 
 pub(super) fn spec_ncols_read_rs(spec: *const c_void) -> Result<i32, SiftError> {
@@ -171,10 +156,7 @@ pub(super) fn spec_ncols_read_rs(spec: *const c_void) -> Result<i32, SiftError> 
     cols = pull_attnos_into(sp.indexqual, INDEX_VAR, cols)?;
     cols = pull_attnos_into(sp.filter, INDEX_VAR, cols)?;
     let n = crate::plan::host::client::bitmap(cols).count() as i32;
-    let mut fr = SiftPbLeafArgs::default();
-    fr.u[0] = 7; // bms_free
-    fr.p[0] = cols;
-    let _ = backend::core_ops::bms(&mut fr);
+    let _ = pg_leaf::bms_free(cols);
     Ok(n)
 }
 
@@ -201,12 +183,8 @@ pub fn spec_cols_keys_derive_rs(
     filter = pull_attnos_into(sp.filter, INDEX_VAR, filter)?;
     let virt = pull_attnos_into(sp.vqual, SIFT_AGG_BQ_RELID, ptr::null_mut())?;
     let vatt_json_leaf = |att: i32| -> Result<Option<i32>, SiftError> {
-        let mut vj = SiftPbLeafArgs::default();
-        vj.u[0] = 60;
-        vj.p[0] = spec.cast_mut();
-        vj.i[0] = i64::from(att);
-        backend::sift_range::op_sift_call(&mut vj)?;
-        Ok((vj.u[0] != 0).then_some((vj.i[0] - 1) as i32))
+        let vj = backend::sift_range::index_paths::json_leaf(spec.cast_mut(), i64::from(att))?;
+        Ok((vj.is_json != 0).then_some((vj.leaf - 1) as i32))
     };
     let mut to_del: Vec<i32> = Vec::new();
     let mut a = -1;
@@ -224,8 +202,8 @@ pub fn spec_cols_keys_derive_rs(
         for m in to_del {
             del_bms = bms_add_member_raw(del_bms, m)?;
         }
-        let dm = pb_op2(backend::core_ops::bms, 2, filter, del_bms)?;
-        filter = dm.p[0];
+        let dm = pg_leaf::bms_del_members(filter, del_bms)?;
+        filter = dm;
     }
     a = -1;
     while {
@@ -236,13 +214,9 @@ pub fn spec_cols_keys_derive_rs(
         if let Some(leaf) = vatt_json_leaf(att)? {
             filter_leaves = bms_add_member_raw(filter_leaves, leaf)?;
         } else if att > 0 {
-            let mut ca = SiftPbLeafArgs::default();
-            ca.u[0] = 26;
-            ca.p[0] = ix.cast_mut();
-            ca.i[0] = att as i64;
-            backend::sift_range::op_sift_call(&mut ca)?;
-            if ca.i[0] >= 0 {
-                filter = bms_add_att(filter, (ca.i[0] + 1) as i32)?;
+            let ca = backend::sift_range::index_column(ix.cast_mut(), att as i64, 0)?;
+            if ca.column >= 0 {
+                filter = bms_add_att(filter, (ca.column + 1) as i32)?;
             }
         }
     }
@@ -274,24 +248,23 @@ pub fn spec_cols_keys_derive_rs(
     let mut pg_exprs = 0i32;
     for i in 0..(sp.nderive.max(0) as usize) {
         if sp.derive[i].kind == SVD_PG_EXPR {
-            let mut pi = SiftPbLeafArgs::default();
-            pi.u[0] = 62; // pgexpr_item cost + attno list
-            pi.p[0] = root;
-            pi.p[1] = spec.cast_mut();
-            pi.p[2] = read;
-            pi.i[0] = i as i64;
-            backend::sift_range::op_sift_call(&mut pi)?;
-            per_row += pi.d[0];
-            read = pi.p[0];
+            let pi = backend::sift_range::index_paths::expression_cost(
+                root,
+                spec.cast_mut(),
+                read,
+                i as i64,
+            )?;
+            per_row += pi.cost;
+            read = pi.columns;
             pg_exprs += 1;
         }
     }
     if !sp.ext.is_null() {
         let ext = unsafe { &*sp.ext };
         for i in 0..list_len(ext.jexpr) {
-            let va = pb_op1(backend::core_ops::expr_extract, 0, list_nth(ext.jexpr, i))?;
-            for j in 0..list_len(va.p[0]) {
-                let vi = query::var_info(list_nth(va.p[0], j));
+            let va = backend::core_ops::expression_vars(list_nth(ext.jexpr, i))?;
+            for j in 0..list_len(va) {
+                let vi = query::var_info(list_nth(va, j));
                 let idx = vi.attno as i32;
                 if idx >= 1 && idx <= ext.nrcol {
                     let rc = ext.rcol[(idx - 1) as usize];
@@ -331,10 +304,7 @@ pub(super) fn quals_sel_rs(
         }
     }
     if unest > 0 {
-        let mut st = SiftPbLeafArgs::default();
-        st.u[0] = 45; // sift_stat_add(SIFT_STAT_QUAL_ESTIMATED, unest)
-        st.u[1] = unest;
-        backend::sift_range::op_sift_call(&mut st)?;
+        backend::sift_range::index_paths::note_qual_estimate(unest)?;
     }
     let mut sa = SiftPbLeafArgs::default();
     sa.u[0] = 1; // clauselist_selectivity(root, quals, var_relid, JOIN_INNER, NULL)
@@ -377,11 +347,11 @@ pub(super) fn aggs_row_cost_rs(root: *mut c_void, spec: *const c_void) -> Result
         let ext = unsafe { &*sp.ext };
         for i in 0..list_len(ext.jexpr) {
             let je = list_nth(ext.jexpr, i);
-            let va = pb_op1(backend::core_ops::expr_extract, 0, je)?;
+            let va = backend::core_ops::expression_vars(je)?;
             let mut has_dim = false;
-            let nv = list_len(va.p[0]);
+            let nv = list_len(va);
             for j in 0..nv {
-                let vi = query::var_info(list_nth(va.p[0], j));
+                let vi = query::var_info(list_nth(va, j));
                 let idx = vi.attno as i32;
                 if idx >= 1 && idx <= ext.nrcol && ext.rcol[(idx - 1) as usize].src == SAGG_SRC_DIM
                 {
@@ -448,11 +418,8 @@ fn cheap_native_path(
     let ix = pe.outer;
     let clauses = pe.inner;
     let ii = query::index_info(ix);
-    let mut ow = SiftPbLeafArgs::default();
-    ow.u[0] = 47; // sift_store_ops_may_own(ix->relam, false)
-    ow.u[1] = ii.am;
-    backend::sift_range::op_sift_call(&mut ow)?;
-    if ow.u[0] == 0 {
+    let ow = backend::sift_range::index_paths::may_own(ii.am)?;
+    if ow == 0 {
         return Ok(true);
     }
     let gc = query::guc_costs();
@@ -522,24 +489,18 @@ pub fn open_cost_rs(
             && rli.cheapest_startup != ri.cheapest
             && cheap_native_path(rel, rli.cheapest_startup, is_table)?);
 
-    let mut sp = SiftPbLeafArgs::default();
-    sp.u[0] = 48; // inspect spec open flags + vqual/indexqual + cached_open
-    sp.p[0] = root;
-    sp.p[1] = spec.cast_mut();
-    sp.u[1] = relid as u64;
-    sp.u[2] = u64::from(is_table);
-    backend::sift_range::op_sift_call(&mut sp)?;
-    let has_route_sum = (sp.u[0] & 1) != 0;
-    let is_unnest = (sp.u[0] & 2) != 0;
-    let base_cached_ok = (sp.u[0] & 4) != 0;
-    let is_map = (sp.u[0] & 8) != 0;
-    let has_ext = (sp.u[0] & 16) != 0;
-    let vqual = sp.p[0];
+    let sp = backend::sift_range::index_paths::open_flags(root, spec.cast_mut())?;
+    let has_route_sum = (sp.flags & 1) != 0;
+    let is_unnest = (sp.flags & 2) != 0;
+    let base_cached_ok = (sp.flags & 4) != 0;
+    let is_map = (sp.flags & 8) != 0;
+    let has_ext = (sp.flags & 16) != 0;
+    let vqual = sp.quals;
 
     let cat = query::catalog_oids();
     let targeted_open = has_route_sum || (pi.query_level > 1 && is_unnest);
     let single_ok = pi.query_level == 1
-        && (sp.u[0] & 32) != 0 // boundParams == NULL && init_plans == NIL
+        && (sp.flags & 32) != 0 // boundParams == NULL && init_plans == NIL
         && bms_membership(pi.base_rels) == BMS_SINGLETON
         && (qi.flags & (1 << 4)) == 0
         && !has_ext
@@ -549,12 +510,8 @@ pub fn open_cost_rs(
         && !row_search_walk(vqual, cat.match_op, cat.match_func, cat.match_index)?;
 
     let cached = if cached_ok {
-        let mut co = SiftPbLeafArgs::default();
-        co.u[0] = 49; // ops->cached_open(relid)
-        co.u[1] = relid as u64;
-        co.u[2] = u64::from(is_table);
-        backend::sift_range::op_sift_call(&mut co)?;
-        co.u[0] != 0
+        let co = backend::sift_range::index_paths::cached_open(relid as u64, u64::from(is_table))?;
+        co != 0
     } else {
         false
     };
@@ -625,23 +582,18 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const c_void) -> Result<f64, SiftError
         if p.is_null() || node_tag(p) != TAG_CUSTOM_PATH {
             continue;
         }
-        let td = pb_op1(backend::sift_range::op_sift_call, 50, p.cast_mut())?;
-        let ncand = td.i[0] as usize;
+        let td = backend::sift_range::index_paths::dimension_paths(p.cast_mut())?;
+        let ncand = td.count as usize;
         if ncand == 0 {
             continue;
         }
         let mut arm_extra = 0.0f64;
         for d in 0..ncand {
-            let mut di = SiftPbLeafArgs::default();
-            di.u[0] = 51; // check dim[d] of spec against unwrapped child path
-            di.p[0] = td.p[0]; // unpacked spec
-            di.p[1] = td.p[1]; // cp->custom_paths
-            di.i[0] = d as i64;
-            backend::sift_range::op_sift_call(&mut di)?;
-            if di.u[0] == 0 {
+            let di = backend::sift_range::index_paths::dimension_at(td.spec, td.paths, d as i64)?;
+            if di.found == 0 {
                 continue;
             }
-            let child = di.p[0];
+            let child = di.path;
             let scan = unwrap_dim_scan(child);
             if scan.is_null() {
                 continue;
@@ -654,14 +606,14 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const c_void) -> Result<f64, SiftError
             if ri.tuples <= 1000.0 {
                 continue;
             }
-            let lb = pb_op1(backend::sift_range::op_sift_call, 52, spi.parent)?;
-            if lb.u[0] != 0 || dim_has_lazy_btree_rs(spi.parent, di.p[1].cast()) {
+            let lb = backend::sift_range::index_paths::relation_flag(spi.parent)?;
+            if lb != 0 || dim_has_lazy_btree_rs(spi.parent, di.dimension.cast()) {
                 continue;
             }
             let cpi = query::tail::path_info(child);
             arm_extra += two_dim_floor_extra(ri.pages as f64, ri.tuples, cpi.total, &params);
         }
-        let _fr = pb_op1(backend::sift_range::op_sift_call, 53, td.p[0])?;
+        backend::sift_range::index_paths::free_spec(td.spec)?;
         if arm_extra > extra {
             extra = arm_extra;
         }

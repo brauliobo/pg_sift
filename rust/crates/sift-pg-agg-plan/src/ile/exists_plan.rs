@@ -4,6 +4,8 @@
 use crate::abi::consts::{
     RTE_RELATION, RTE_RESULT, RTE_SUBQUERY, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI,
 };
+use crate::ile::pg_leaf::{remap_var, reset_subquery};
+use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -74,7 +76,7 @@ pub fn subst_subplan(
             let mapped = if vno < map.len() { map[vno] } else { 0 };
             *ok &= lup == 0 && vno < sub_arr_sz && mapped != 0;
             if *ok {
-                ile_op(45, &[0, ptr_u64(v), 1, u64::from(mapped), 0, 0, 0, 0])?;
+                remap_var(v, Some(u64::from(mapped)), None, None);
             }
             return Ok(MutAction::Replace(v));
         }
@@ -303,7 +305,7 @@ impl ExistsPlanHost for IleExHost {
             for j in 0..list_len(srcs)? {
                 let cr = ile_op_raw(19, &[ptr_u64(list_nth(srcs, j)?)])?[1];
                 let mut hp = false;
-                let mut r = ile_op(23, &[cr, 4, (-1i64) as u64])? as i64 as i32;
+                let mut r = bitmap(u64_ptr(cr)).next(-1);
                 while r >= 0 {
                     if (r as usize) < arr_sz {
                         // SAFETY: `r < simple_rel_array_size`.
@@ -314,7 +316,7 @@ impl ExistsPlanHost for IleExHost {
                             hp = true;
                         }
                     }
-                    r = ile_op(23, &[cr, 4, i64::from(r) as u64])? as i64 as i32;
+                    r = bitmap(u64_ptr(cr)).next(r);
                 }
                 all_p &= hp;
             }
@@ -355,7 +357,7 @@ impl ExistsPlanHost for IleExHost {
         let mut sjs = Vec::new();
         for i in 0..list_len(jil)? {
             let sjw = ile_op_raw(45, &[9, ptr_u64(list_nth(jil, i)?)])?;
-            let rhs_sing = ile_op(23, &[sjw[2], 0])? == BMS_SINGLETON;
+            let rhs_sing = bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON;
             let rhs_rti = if rhs_sing {
                 ile_op(40, &[sjw[2], 4])? as u32
             } else {
@@ -459,7 +461,7 @@ impl ExistsPlanHost for IleExHost {
         for &lid in lat_ids {
             let orig = ile_op_ptr(207, &[ptr_u64(self.sub), u64::from(lid)])?;
             let cp = ile_op_ptr(45, &[8, 5, ptr_u64(orig), 0, 0])?;
-            ile_op(45, &[4, ptr_u64(cp), 5])?;
+            reset_subquery(cp);
             self.map[lid as usize] = ile_op(45, &[8, 4, ptr_u64(self.root), ptr_u64(cp)])? as u32;
         }
         self.outer_resid_len = list_len(s.resid)?;
@@ -832,7 +834,7 @@ impl ExistsPlanHost for IleExHost {
         for d in 0..nd {
             let jd = &s.dim[d];
             let mode = jd.mode as i32;
-            let sing = ile_op(23, &[ptr_u64(jd.rels), 0])? == BMS_SINGLETON;
+            let sing = bitmap(jd.rels).membership() == BMS_SINGLETON;
             let rti = if sing {
                 ile_op(40, &[ptr_u64(jd.rels), 4])? as u32
             } else {

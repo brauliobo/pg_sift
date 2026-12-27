@@ -1,3 +1,7 @@
+use crate::ile::pg_leaf::remap_var;
+use crate::plan::host::client::{bitmap, fd_get, fd_set};
+use crate::plan::host::fields::{FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_JOINALIASVARS};
+use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_char, c_void};
 
 use sift_abi::pg::{JSONBOID, TEXTOID};
@@ -146,7 +150,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             out[3] = pg_op(22, b, 0, 3)?;
             out[4] = rw[4];
             out[5] = rw[5];
-            out[6] = ile_op(45, &[4, b, 6])?;
+            out[6] = fd_get(u64_ptr(b), FD_RANGETBLENTRY_JOINALIASVARS);
             out[7] = rw[6];
         }
         47 => {
@@ -175,7 +179,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
         }
         50 => {
-            ile_op(45, &[4, a, 2, 0])?;
+            fd_set(u64_ptr(a), FD_RANGETBLENTRY_FUNCTIONS, 0);
         }
         60 => out[0] = u64::from(super::jsonb::jp_const_numeric_impl(u64_ptr(a), u64_ptr(b))?),
         61 => out[0] = ile_op(125, &[16, a])?,
@@ -250,12 +254,12 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         }
         76 => out[0] = ile_op(227, &[8, a, b])?,
         77 => match c {
-            1 => out[0] = ile_op(23, &[b, 1, a])?,
+            1 => out[0] = u64::from(bitmap(u64_ptr(b)).member(a as i32)),
             2 => out[0] = ile_op(38, &[a, 7, b])?,
-            3 => out[0] = ile_op(23, &[a, 2, b])?,
-            4 => out[0] = ile_op(23, &[a, 3])?,
+            3 => out[0] = u64::from(bitmap(u64_ptr(a)).overlaps(bitmap(u64_ptr(b)))),
+            4 => out[0] = bitmap(u64_ptr(a)).count(),
             5 => {
-                if ile_op(23, &[a, 0])? == 1 {
+                if bitmap(u64_ptr(a)).membership() == 1 {
                     out[0] = 1;
                     out[1] = ile_op(40, &[a, 4])?;
                 }
@@ -265,11 +269,11 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             8 => out[0] = ile_op(44, &[11, a, b])?,
             9 => out[0] = ile_op(44, &[12, a])?,
             10 => {
-                ile_op(23, &[a, 5])?;
+                bms_free(u64_ptr(a))?;
             }
             _ => {}
         },
-        78 => out[0] = ile_op(23, &[a, 4, b])?,
+        78 => out[0] = bitmap(u64_ptr(a)).next(b as i32) as u64,
         79 => {
             let w = ile_op_raw(45, &[9, a])?;
             out[0] = w[0];
@@ -353,7 +357,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         }
         91 => {
             let v = copy_object(u64_ptr(b))?;
-            ile_op(45, &[0, ptr_u64(v), 0, 0, 0, 0, 1, 0])?;
+            remap_var(v, None, None, Some(0));
             out[0] = ile_op(211, &[a, ptr_u64(v)])?;
         }
         _ => {}

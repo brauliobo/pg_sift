@@ -1,5 +1,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -274,18 +275,13 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
 }
 
 unsafe fn fill_zvar(n: *const c_void, out: &mut CF2ZoneClauseInfo, idx: usize) {
-    let a = unsafe {
-        F2AggLeafArgs::default()
-            .ps([n.cast_mut()])
-            .bs_arr([true])
-            .qa(A_NODE_UNPACK)
-    };
-    if a.s[0] == 1 {
+    let a = unsafe { node_view(n.cast_mut(), true) };
+    if a.kind == 1 {
         out.v_is[idx] = true;
-        out.v_no[idx] = a.s[1] as u32;
-        out.v_att[idx] = a.s[2] as i16;
-        out.v_sup[idx] = a.s[3] as u32;
-        out.v_ty[idx] = a.w[0];
+        out.v_no[idx] = a.varno as u32;
+        out.v_att[idx] = a.attno as i16;
+        out.v_sup[idx] = a.levels_up as u32;
+        out.v_ty[idx] = a.type_id;
     }
 }
 
@@ -299,17 +295,16 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
         return;
     }
     let ov = &mut *out;
-    let mut a = F2AggLeafArgs::default().ps([clause.cast_mut()]);
-    unsafe { call_a(A_NODE_UNPACK, &mut a, err) };
-    if a.s[0] == 3 || a.s[0] == 7 {
-        let arr = a.s[0] == 7;
-        if a.s[1] == 2 {
-            let a0 = a.p[2];
-            let a1 = a.p[3];
+    let a = unsafe { node_view(clause.cast_mut(), false) };
+    if a.kind == 3 || a.kind == 7 {
+        let arr = a.kind == 7;
+        if a.count == 2 {
+            let a0 = a.first;
+            let a1 = a.second;
             ov.kind = if arr { 2 } else { 1 };
-            ov.opno = a.w[0];
-            ov.collid = if arr { a.w[1] } else { a.w[2] };
-            ov.use_or = !arr || a.b[0];
+            ov.opno = a.operator_id;
+            ov.collid = a.collation;
+            ov.use_or = !arr || a.use_or;
             if !arr {
                 let mut cm = F2AggLeafArgs::default().ws_arr([8, ov.opno]);
                 unsafe { call_a(A_TYPE_OP, &mut cm, err) };
@@ -344,23 +339,22 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
             }
             for s in 0..if arr { 1 } else { 2 } {
                 let side = if s == 0 { ov.lhs } else { ov.rhs };
-                let mut fu = F2AggLeafArgs::default().ps([side.cast_mut()]);
-                unsafe { call_a(A_NODE_UNPACK, &mut fu, err) };
-                if fu.s[0] == 4 && fu.w[0] == F_LOWER_TEXT && fu.s[1] == 1 {
+                let fu = unsafe { node_view(side.cast_mut(), false) };
+                if fu.kind == 4 && fu.function_id == F_LOWER_TEXT && fu.count == 1 {
                     ov.lower_side = s + 1;
-                    ov.lower_collid = fu.w[1];
-                    unsafe { fill_zvar(fu.p[2], ov, 0) };
+                    ov.lower_collid = fu.collation;
+                    unsafe { fill_zvar(fu.first, ov, 0) };
                     break;
                 }
             }
         }
-    } else if a.s[0] == 5 && !a.b[0] {
+    } else if a.kind == 5 && !a.row_test {
         ov.kind = 3;
-        ov.is_not_null = a.s[1] == 1;
-        unsafe { fill_zvar(a.p[1], ov, 0) };
-    } else if a.s[0] == 6 && a.s[1] == NOT_EXPR && a.s[2] == 1 {
+        ov.is_not_null = a.test_kind == 1;
+        unsafe { fill_zvar(a.args, ov, 0) };
+    } else if a.kind == 6 && a.bool_op == NOT_EXPR && a.count == 1 {
         ov.kind = 4;
-        unsafe { fill_zvar(a.p[2], ov, 0) };
+        unsafe { fill_zvar(a.first, ov, 0) };
     } else {
         unsafe { fill_zvar(clause, ov, 0) };
         if ov.v_is[0] {

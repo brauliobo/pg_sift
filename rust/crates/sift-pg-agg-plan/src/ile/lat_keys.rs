@@ -1,3 +1,10 @@
+use crate::ile::pg_leaf::{raise_cte_level, remap_var};
+use crate::plan::host::client::{bitmap, fd_set};
+use crate::plan::host::fields::{
+    FD_QUERY_DISTINCTCLAUSE, FD_QUERY_GROUPCLAUSE, FD_QUERY_JOINTREE, FD_QUERY_RTABLE,
+    FD_QUERY_RTEPERMINFOS, FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS,
+    FD_RANGETBLENTRY_PERMINFOINDEX, FD_RANGETBLENTRY_SECURITYQUALS,
+};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -97,7 +104,7 @@ fn mutate_key_cols(
                 for i in 0..list_len(cols)? {
                     if same_col(list_nth(cols, i)?, n)? {
                         let v = copy_object(n)?;
-                        ile_op(45, &[0, ptr_u64(v), 1, 1, 1, (i + 1) as u64, 0, 0])?;
+                        remap_var(v, Some(1), Some((i + 1) as u64), None);
                         return Ok(MutAction::Replace(v));
                     }
                 }
@@ -128,14 +135,14 @@ pub fn lift_outer_cols_impl(sub: *const c_void, map: *const u32) -> Result<*mut 
             // SAFETY: caller provides `map` covering valid range table indices.
             let mapped = unsafe { *map.add(vno) };
             ok &= mapped != 0;
-            ile_op(45, &[0, ptr_u64(v), 1, u64::from(mapped), 0, 0, 0, 0])?;
+            remap_var(v, Some(u64::from(mapped)), None, None);
         } else if lup == 2 {
-            ile_op(45, &[0, ptr_u64(v), 0, 0, 0, 0, 1, 1])?;
+            remap_var(v, None, None, Some(1));
         } else if lup > 2 {
             ok = false;
-            ile_op(45, &[0, ptr_u64(v), 0, 0, 0, 0, 0, 0])?;
+            remap_var(v, None, None, None);
         } else {
-            ile_op(45, &[0, ptr_u64(v), 0, 0, 0, 0, 0, 0])?;
+            remap_var(v, None, None, None);
         }
         Ok(MutAction::Replace(v))
     })?;
@@ -197,7 +204,7 @@ pub fn remap_columns_impl(
                 // SAFETY: caller provides `map` covering `vno`.
                 let mapped = unsafe { *map.add(vno) };
                 ok &= lup == 0 && mapped != 0;
-                ile_op(45, &[0, ptr_u64(v), 1, u64::from(mapped), 0, 0, 0, 0])?;
+                remap_var(v, Some(u64::from(mapped)), None, None);
                 return Ok(MutAction::Replace(v));
             }
             TAG_PARAM => {
@@ -348,7 +355,7 @@ pub fn filter_dim_keys_unique(
     let arr = u64_ptr::<*mut c_void>(rw[4]);
     let arr_sz = rw[5] as i32;
     let mut keys: Vec<CSiftAggKey> = Vec::new();
-    let mut h = ile_op(23, &[ptr_u64(both), 4, (-1i64) as u64])? as i64 as i32;
+    let mut h = bitmap(both).next(-1);
     while h >= 0 {
         if h < arr_sz {
             // SAFETY: `h < simple_rel_array_size`.
@@ -399,7 +406,7 @@ pub fn filter_dim_keys_unique(
                 }
             }
         }
-        h = ile_op(23, &[ptr_u64(both), 4, i64::from(h) as u64])? as i64 as i32;
+        h = bitmap(both).next(h);
     }
     let ecs = u64_ptr::<c_void>(rw[2]);
     for i in 0..list_len(ecs)? {
@@ -482,7 +489,7 @@ fn keys_rte(
         if (rw[2] & 2) != 0 {
             return Ok(ptr::null_mut());
         }
-        ile_op(45, &[4, ptr_u64(rte), 0, 2])?;
+        raise_cte_level(rte, 2);
     } else if rw[0] == u64::from(RTE_SUBQUERY) {
         let sub = u64_ptr::<c_void>(pg_op(22, ptr_u64(rte), 0, 3)?);
         let rfl = pg_op(22, ptr_u64(rte), 0, 1)?;
@@ -512,12 +519,16 @@ fn keys_rte(
         let perm = copy_object(list_nth(rperms, (rw[3] as i32) - 1)?)?;
         let mut qperms = u64_ptr::<c_void>(ile_op_raw(37, &[ptr_u64(q), 17])?[2]);
         qperms = list_append(qperms, perm)?;
-        ile_op(45, &[6, ptr_u64(q), 1, ptr_u64(qperms)])?;
-        ile_op(45, &[4, ptr_u64(rte), 3, list_len(qperms)? as u64])?;
+        fd_set(q, FD_QUERY_RTEPERMINFOS, ptr_u64(qperms));
+        fd_set(
+            rte,
+            FD_RANGETBLENTRY_PERMINFOINDEX,
+            list_len(qperms)? as u64,
+        );
     }
-    ile_op(45, &[4, ptr_u64(rte), 1])?;
+    fd_set(rte, FD_RANGETBLENTRY_SECURITYQUALS, 0);
     let (fns, ok) = remap_columns_impl(u64_ptr(rw[4]), map)?;
-    ile_op(45, &[4, ptr_u64(rte), 2, ptr_u64(fns)])?;
+    fd_set(rte, FD_RANGETBLENTRY_FUNCTIONS, ptr_u64(fns));
     Ok(if ok { rte } else { ptr::null_mut() })
 }
 
@@ -547,7 +558,7 @@ pub fn keys_query_build(
             quals = list_append(quals, cl)?;
         }
     }
-    ile_op(45, &[6, ptr_u64(q), 0, ptr_u64(rtable)])?;
+    fd_set(q, FD_QUERY_RTABLE, ptr_u64(rtable));
     let mut conds: *mut c_void = ptr::null_mut();
     for i in 0..list_len(quals)? {
         let (r, ok) = remap_columns_impl(list_nth(quals, i)?, map)?;
@@ -561,7 +572,7 @@ pub fn keys_query_build(
         u64_ptr::<c_void>(pg_op(7, ptr_u64(conds), 0, 1)?)
     };
     let jt = ile_op_ptr(44, &[19, ptr_u64(from), ptr_u64(qn)])?;
-    ile_op(45, &[6, ptr_u64(q), 2, ptr_u64(jt)])?;
+    fd_set(q, FD_QUERY_JOINTREE, ptr_u64(jt));
     let mut tlist: *mut c_void = ptr::null_mut();
     let mut dcl: *mut c_void = ptr::null_mut();
     for i in 0..list_len(cols)? {
@@ -593,14 +604,14 @@ pub fn keys_query_build(
                 0,
             ],
         )?;
-        ile_op(45, &[6, ptr_u64(q), 3, ptr_u64(tlist)])?;
+        fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tlist));
         let sgc = ile_op_ptr(227, &[18, ptr_u64(q), ptr_u64(te)])?;
         if sgc.is_null() {
             return Ok(ptr::null_mut());
         }
         dcl = list_append(dcl, sgc)?;
     }
-    ile_op(45, &[6, ptr_u64(q), 5, ptr_u64(dcl)])?;
+    fd_set(q, FD_QUERY_DISTINCTCLAUSE, ptr_u64(dcl));
     Ok(q)
 }
 
@@ -713,10 +724,10 @@ pub fn keys_order_apply(
         }
         scl = ile_op_ptr(40, &[ptr_u64(scl), 7, ptr_u64(sgc)])?;
     }
-    ile_op(45, &[6, ptr_u64(q), 4, ptr_u64(scl)])?;
+    fd_set(q, FD_QUERY_SORTCLAUSE, ptr_u64(scl));
     if !scl.is_null() {
-        ile_op(45, &[6, ptr_u64(q), 6, ptr_u64(dcl)])?;
-        ile_op(45, &[6, ptr_u64(q), 5, 0])?;
+        fd_set(q, FD_QUERY_GROUPCLAUSE, ptr_u64(dcl));
+        fd_set(q, FD_QUERY_DISTINCTCLAUSE, 0);
     }
     Ok(())
 }

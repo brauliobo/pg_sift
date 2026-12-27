@@ -16,10 +16,10 @@ use sift_pg_f2_scope::preagg::decl::SiftColDef;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_ENV_GLOBALS, A_ERR_OP, A_LIST_OP, A_MEM_ALLOC, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE,
-    A_STAT_PHASE, A_STORE_META, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_chunk_cx,
-    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_alloc, pg_mcxt_current,
-    pg_mcxt_switch, pg_pfree, pg_repalloc, qb, qc,
+    A_ENV_GLOBALS, A_ERR_OP, A_LIST_OP, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE,
+    A_STORE_META, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, call_c, pg_chunk_cx, pg_list_free,
+    pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
+    pg_pfree, pg_register_reset, pg_repalloc, qb, qc,
 };
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 
@@ -52,11 +52,7 @@ pub(crate) unsafe fn sift_f2pg_two_mcxt_reg_cb(
     cx: *mut HostMemCtx,
     cb: *mut CMemoryContextCallback,
 ) {
-    let _a = unsafe {
-        F2AggLeafArgs::ws(5, 0)
-            .ps([cx.cast(), cb.cast()])
-            .qa(A_MEM_ALLOC)
-    };
+    unsafe { pg_register_reset(cx, cb.cast()) };
 }
 pub(crate) unsafe fn sift_f2pg_two_chunk_cx(p: *mut c_void) -> *mut HostMemCtx {
     unsafe { pg_chunk_cx(p) }

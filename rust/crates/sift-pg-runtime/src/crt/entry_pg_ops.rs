@@ -430,6 +430,114 @@ unsafe extern "C" fn rs_cpu_rebind_cb(cpu: *const CSiftCpu) {
     }
 }
 
+unsafe extern "C" {
+    pub(super) fn sift_register_guc_bool(
+        name: *const c_char,
+        brief: *const c_char,
+        detail: *const c_char,
+        var: *mut bool,
+        boot: bool,
+        ctx: i32,
+        check: *mut c_void,
+        assign: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_register_guc_int(
+        name: *const c_char,
+        brief: *const c_char,
+        detail: *const c_char,
+        var: *mut i32,
+        boot: i32,
+        min: i32,
+        max: i32,
+        ctx: i32,
+        flags: i32,
+        check: *mut c_void,
+        assign: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_register_guc_enum(
+        name: *const c_char,
+        brief: *const c_char,
+        detail: *const c_char,
+        var: *mut i32,
+        boot: i32,
+        opts: *const PgConfigEnumEntry,
+        ctx: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_register_refresh_scale(
+        var: *mut f64,
+        ctx: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_register_prefix(prefix: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn sift_register_relopt_bool(
+        kind: u32,
+        name: *const c_char,
+        description: *const c_char,
+        def: bool,
+        lock: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_register_relopt_int(
+        kind: u32,
+        name: *const c_char,
+        description: *const c_char,
+        def: i32,
+        min: i32,
+        max: i32,
+        lock: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_register_relopt_real(
+        kind: u32,
+        name: *const c_char,
+        description: *const c_char,
+        def: f64,
+        min: f64,
+        max: f64,
+        lock: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_register_relopt_str(
+        kind: u32,
+        name: *const c_char,
+        description: *const c_char,
+        validator: *mut c_void,
+        lock: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(super) fn sift_register_relopt_kind(kind: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
+    pub(super) fn sift_register_relopt_enum(
+        kind: u32,
+        name: *const c_char,
+        description: *const c_char,
+        members: *mut PgReloptEnumEltDef,
+        hint: *const c_char,
+        lock: i32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+unsafe fn register_setting(
+    name: &'static CStr,
+    short: &'static CStr,
+    long: Option<&'static CStr>,
+    register: impl FnOnce(*const c_char, *const c_char, *const c_char, *mut SiftErrBuf) -> SiftStatus,
+) {
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |err| {
+            register(
+                name.as_ptr(),
+                short.as_ptr(),
+                long.map_or(ptr::null(), CStr::as_ptr),
+                err,
+            )
+        })
+    };
+}
+
 unsafe fn guc_bool(
     name: &'static CStr,
     short: &'static CStr,
@@ -440,16 +548,11 @@ unsafe fn guc_bool(
     check: *mut c_void,
     assign: *mut c_void,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = name.as_ptr().cast_mut().cast();
-    r.p[1] = short.as_ptr().cast_mut().cast();
-    r.p[2] = long.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    r.p[3] = var.cast();
-    r.b[0] = boot;
-    r.i32s[0] = ctx;
-    r.p[4] = check;
-    r.p[5] = assign;
-    unsafe { core_op(0, &mut r) };
+    unsafe {
+        register_setting(name, short, long, |name, short, long, err| {
+            sift_register_guc_bool(name, short, long, var, boot, ctx, check, assign, err)
+        })
+    };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -466,15 +569,13 @@ unsafe fn guc_int(
     check: *mut c_void,
     assign: *mut c_void,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = name.as_ptr().cast_mut().cast();
-    r.p[1] = short.as_ptr().cast_mut().cast();
-    r.p[2] = long.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    r.p[3] = var.cast();
-    r.i32s = [boot, min, max, ctx, flags, 0];
-    r.p[4] = check;
-    r.p[5] = assign;
-    unsafe { core_op(1, &mut r) };
+    unsafe {
+        register_setting(name, short, long, |name, short, long, err| {
+            sift_register_guc_int(
+                name, short, long, var, boot, min, max, ctx, flags, check, assign, err,
+            )
+        })
+    };
 }
 
 pub unsafe fn guc_enum(
@@ -486,15 +587,11 @@ pub unsafe fn guc_enum(
     opts: *const PgConfigEnumEntry,
     ctx: i32,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.p[0] = name.as_ptr().cast_mut().cast();
-    r.p[1] = short.as_ptr().cast_mut().cast();
-    r.p[2] = long.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-    r.p[3] = var.cast();
-    r.i32s[0] = boot;
-    r.p[4] = opts.cast_mut().cast();
-    r.i32s[1] = ctx;
-    unsafe { core_op(3, &mut r) };
+    unsafe {
+        register_setting(name, short, long, |name, short, long, err| {
+            sift_register_guc_enum(name, short, long, var, boot, opts, ctx, err)
+        })
+    };
 }
 
 unsafe fn define_gucs() {
@@ -598,20 +695,9 @@ unsafe fn define_gucs() {
             ptr::null_mut(),
             ptr::null_mut(),
         );
-        let mut rr = SiftCorePgReq::default();
-        rr.p[0] = c"sift.derived_refresh_scale_factor"
-            .as_ptr()
-            .cast_mut()
-            .cast();
-        rr.p[1] = c"Live row fraction added to the refresh threshold."
-            .as_ptr()
-            .cast_mut()
-            .cast();
-        rr.p[3] = (&raw mut sift_derived_refresh_scale_factor).cast();
-        rr.f64s = [0.01, 0.0];
-        rr.i64s[0] = 1;
-        rr.i32s[0] = PGC_SIGHUP;
-        core_op(2, &mut rr);
+        pg_rs_call(ptr::null_mut(), |err| {
+            sift_register_refresh_scale(&raw mut sift_derived_refresh_scale_factor, PGC_SIGHUP, err)
+        });
         guc_int(
             c"sift.max_derived_workers",
             c"Maximum simultaneous automatic derived refreshes.",
@@ -669,13 +755,11 @@ pub(super) unsafe fn relopt_bool(
     def: bool,
     lock: i32,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.u32s[0] = kind;
-    r.p[0] = name.as_ptr().cast_mut().cast();
-    r.p[1] = desc.as_ptr().cast_mut().cast();
-    r.b[0] = def;
-    r.i32s[0] = lock;
-    unsafe { core_op(6, &mut r) };
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |err| {
+            sift_register_relopt_bool(kind, name.as_ptr(), desc.as_ptr(), def, lock, err)
+        })
+    };
 }
 
 pub(super) unsafe fn relopt_int(
@@ -687,12 +771,11 @@ pub(super) unsafe fn relopt_int(
     max: i32,
     lock: i32,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.u32s[0] = kind;
-    r.p[0] = name.as_ptr().cast_mut().cast();
-    r.p[1] = desc.as_ptr().cast_mut().cast();
-    r.i32s = [def, min, max, lock, 0, 0];
-    unsafe { core_op(7, &mut r) };
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |err| {
+            sift_register_relopt_int(kind, name.as_ptr(), desc.as_ptr(), def, min, max, lock, err)
+        })
+    };
 }
 
 pub(super) unsafe fn relopt_real(
@@ -704,14 +787,20 @@ pub(super) unsafe fn relopt_real(
     max: i64,
     lock: i32,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.u32s[0] = kind;
-    r.p[0] = name.as_ptr().cast_mut().cast();
-    r.p[1] = desc.as_ptr().cast_mut().cast();
-    r.f64s = [def, min];
-    r.i64s[0] = max;
-    r.i32s[0] = lock;
-    unsafe { core_op(8, &mut r) };
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |err| {
+            sift_register_relopt_real(
+                kind,
+                name.as_ptr(),
+                desc.as_ptr(),
+                def,
+                min,
+                max as f64,
+                lock,
+                err,
+            )
+        })
+    };
 }
 
 pub(super) unsafe fn relopt_str(
@@ -721,14 +810,11 @@ pub(super) unsafe fn relopt_str(
     validator: *mut c_void,
     lock: i32,
 ) {
-    let mut r = SiftCorePgReq::default();
-    r.u32s[0] = kind;
-    r.p[0] = name.as_ptr().cast_mut().cast();
-    r.p[1] = desc.as_ptr().cast_mut().cast();
-    r.p[2] = c"".as_ptr().cast_mut().cast();
-    r.p[3] = validator;
-    r.i32s[0] = lock;
-    unsafe { core_op(9, &mut r) };
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |err| {
+            sift_register_relopt_str(kind, name.as_ptr(), desc.as_ptr(), validator, lock, err)
+        })
+    };
 }
 
 pub(super) unsafe fn pg_init_core(host: &'static crate::RuntimeHost) {
@@ -846,9 +932,9 @@ pub(super) unsafe fn pg_init_core(host: &'static crate::RuntimeHost) {
             sift_agg_define_test_gucs();
             sift_limits_init();
         }
-        let mut mr = SiftCorePgReq::default();
-        mr.p[0] = c"sift".as_ptr().cast_mut().cast();
-        core_op(4, &mut mr);
+        pg_rs_call(ptr::null_mut(), |err| {
+            sift_register_prefix(c"sift".as_ptr(), err)
+        });
         use crate::table::pg_leaf::dispatch::pg_off;
         for idx in [
             pg_off::SC_AMOID,

@@ -41,16 +41,6 @@ const MNT_OP_NET_BEGIN: c_int = 10;
 const MNT_OP_REAP_BEGIN: c_int = 12;
 const MNT_OP_REAP_END: c_int = 13;
 pub(crate) const MNT_OP_ROOTS_CHECK_COMMIT: c_int = 14;
-pub(crate) const MNT_OP_PROMOTE_PREP: c_int = 15;
-pub(crate) const MNT_OP_PROMOTE_POST_WRITE: c_int = 16;
-pub(crate) const MNT_OP_PROMOTE_COMMIT: c_int = 17;
-pub(crate) const MNT_OP_BUILD_MERGE_RUN: c_int = 18;
-pub(crate) const MNT_OP_TRACK_STEP: c_int = 19;
-pub(crate) const MNT_OP_WORKER_RUN: c_int = 20;
-pub(crate) const MNT_OP_OPEN_INSPECT: c_int = 21;
-pub(crate) const MNT_OP_CLOSE_REL: c_int = 22;
-pub(crate) const MNT_OP_DIR_READ: c_int = 23;
-pub(crate) const MNT_OP_DIR_FREE: c_int = 24;
 pub(crate) const MNT_OP_SQL_STATUS_AUX: c_int = 25;
 pub(crate) const MNT_OP_SQL_MAINTAIN: c_int = 26;
 pub(crate) const MNT_OP_SQL_REPAIR_LOCK: c_int = 27;
@@ -438,8 +428,7 @@ pub unsafe fn sift_rs_maint_net_refresh(index: *mut c_void, eb: *mut SiftErrBuf)
             )
         };
         let _ = unsafe { host_mcxt_delete(scx) };
-        let mut fc = CpgCall::default().p(0, snap);
-        let _ = mnt_op(MNT_OP_DIR_FREE, &mut fc);
+        unsafe { crate::col::pg_prim::sift_cpg_dir_free(snap) };
         res
     })
 }

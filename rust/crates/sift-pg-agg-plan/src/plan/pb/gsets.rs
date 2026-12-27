@@ -177,8 +177,8 @@ fn bounded_int_expr(q: *mut c_void, n: *const c_void) -> Result<Option<ArithBoun
     if n.is_null() {
         return Ok(None);
     }
-    let et = pb_op1(backend::core_ops::expr_extract, 19, n.cast_mut())?;
-    let typid = et.u[0] as u32;
+    let et = pg_leaf::expression_info(n.cast_mut())?.ty;
+    let typid = et as u32;
     let bits: u8 = match typid {
         INT2OID => 16,
         INT4OID => 32,
@@ -243,8 +243,8 @@ fn bounded_real_expr(
         return Ok(None);
     }
     let is_f8 = want_type == FLOAT8OID;
-    let et = pb_op1(backend::core_ops::expr_extract, 19, n.cast_mut())?;
-    if (et.u[0] as u32) != want_type {
+    let et = pg_leaf::expression_info(n.cast_mut())?.ty;
+    if (et as u32) != want_type {
         return Ok(None);
     }
     if let Some((b, _)) = const_finite_bound(n)? {
@@ -328,8 +328,8 @@ pub(super) fn strip_bounded_arith_mut(
     }
     pg_check_interrupts()?;
     if node_tag(n) == TAG_OPEXPR {
-        let et = pb_op1(backend::core_ops::expr_extract, 19, n)?;
-        let ty = et.u[0] as u32;
+        let et = pg_leaf::expression_info(n)?.ty;
+        let ty = et as u32;
         if (ty == FLOAT8OID || ty == NUMERICOID) && bounded_real_expr(q, n, ty)?.is_some() {
             let mut b = SiftPbLeafArgs::default();
             b.u[0] = 2; // makeNullConst(ty, -1, InvalidOid)
@@ -606,12 +606,12 @@ fn bounded_column(n: *mut c_void) -> Result<bool, SiftError> {
     if node_tag(n) != TAG_VAR {
         return Ok(false);
     }
-    let et = pb_op1(backend::core_ops::expr_extract, 19, n)?;
-    if (et.u[0] as u32) != NUMERICOID {
+    let et = pg_leaf::expression_info(n)?.ty;
+    if (et as u32) != NUMERICOID {
         return Ok(false);
     }
-    let tm = pb_op1(backend::core_ops::expr_extract, 20, n)?;
-    Ok(tm.i[0] >= i64::from(VARHDRSZ))
+    let tm = pg_leaf::expression_info(n)?.typmod;
+    Ok(tm >= i64::from(VARHDRSZ))
 }
 
 fn bounded_numeric(n: *mut c_void) -> Result<bool, SiftError> {
@@ -656,7 +656,7 @@ fn factor_mut(n: *mut c_void, changed: &mut bool) -> Result<*mut c_void, SiftErr
             let ti = query::tail::tle_info(list_nth(ai.args, 0));
             let mul = ti.expr;
             if node_tag(mul) == TAG_OPEXPR {
-                let _ex = pb_op1(backend::core_ops::expr_extract, 12, mul)?;
+                let _ex = pg_leaf::ast_set_op(mul)?;
                 let oi = query::tail::op_func_info(mul);
                 if oi.function == F_NUMERIC_MUL {
                     let l = list_nth(oi.args, 0);

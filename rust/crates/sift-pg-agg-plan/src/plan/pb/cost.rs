@@ -5,7 +5,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_op3};
+use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::slice;
@@ -44,13 +44,8 @@ pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
 
 pub fn card_leaf_rs(ix: *const c_void, col: i32) -> Result<i32, SiftError> {
     let ii = query::index_info(ix.cast_mut());
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 36; // SIFT_INVARIANT(col < ncolumns) + sift_agg_rel_card_leaf(ix->indexoid, col)
-    ca.u[1] = ii.oid;
-    ca.i[0] = col as i64;
-    ca.i[1] = ii.columns;
-    backend::sift_range::op_sift_call(&mut ca)?;
-    Ok(ca.i[0] as i32)
+    let ca = backend::sift_range::index_paths::cardinality_leaf(col as i64, ii.oid)?;
+    Ok(ca as i32)
 }
 
 pub fn card_ndistinct_stats_rs(rel: *const c_void) -> bool {
@@ -107,12 +102,8 @@ pub fn card_group_estimate_rs(
         if (ii.flags & 1) != 0 {
             ptr::null()
         } else {
-            let mut va = SiftPbLeafArgs::default();
-            va.u[0] = 34; // sift_agg_rel_card_view(ix->indexoid, false)
-            va.u[1] = ii.oid;
-            va.u[2] = 0;
-            backend::sift_range::op_sift_call(&mut va)?;
-            va.p[0].cast()
+            let va = backend::sift_range::relation_cardinality(ii.oid, 0)?;
+            va.cast()
         }
     };
     let groups = card_groups_rs(root, rel, ix, view, group_exprs, rows.max(1.0))?;
@@ -139,23 +130,19 @@ pub fn group_spill_cost_rs(
     need_bytes_out: *mut f64,
 ) -> Result<f64, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
-    let sp = pb_op1(backend::sift_range::op_sift_call, 37, spec.cast_mut())?;
-    let nkeys = sp.i[0] as i32;
-    let naggs = sp.i[1] as i32;
-    let slot64_bytes = sp.u[0] as usize;
-    let acc_bytes = sp.u[1] as usize;
-    let relid = sp.u[2] as u32;
-    let is_table = (sp.u[3] & 1) != 0;
-    let budget = sp.d[0];
+    let sp = backend::sift_range::index_paths::cost_settings(spec.cast_mut())?;
+    let nkeys = sp.keys as i32;
+    let naggs = sp.aggregates as i32;
+    let slot64_bytes = sp.slot64_bytes as usize;
+    let acc_bytes = sp.acc_bytes as usize;
+    let relid = sp.relid as u32;
+    let is_table = (sp.is_table & 1) != 0;
+    let budget = sp.hash_limit;
 
     let mut eff = groups;
     if nkeys > 1 && relid != 0 {
-        let mut va = SiftPbLeafArgs::default();
-        va.u[0] = 34;
-        va.u[1] = relid as u64;
-        va.u[2] = u64::from(is_table);
-        backend::sift_range::op_sift_call(&mut va)?;
-        let view = va.p[0].cast::<SiftCardStatsView>();
+        let va = backend::sift_range::relation_cardinality(relid as u64, u64::from(is_table))?;
+        let view = va.cast::<SiftCardStatsView>();
         let total = if let Some(sv) = unsafe { view.as_ref() } {
             (sv.total_live_rows as f64).max(1.0)
         } else {
@@ -181,12 +168,11 @@ pub fn group_spill_cost_rs(
                 if is_table {
                     attno - 1
                 } else {
-                    let mut cl = SiftPbLeafArgs::default();
-                    cl.u[0] = 39; // sift_agg_rel_card_leaf(relid, attno - 1)
-                    cl.u[1] = relid as u64;
-                    cl.i[0] = (attno - 1) as i64;
-                    backend::sift_range::op_sift_call(&mut cl)?;
-                    cl.i[0] as i32
+                    let cl = backend::sift_range::index_paths::cardinality_leaf(
+                        (attno - 1) as i64,
+                        relid as u64,
+                    )?;
+                    cl as i32
                 }
             } else {
                 -1
@@ -254,14 +240,13 @@ pub fn preagg_answered_rs(
     ix: *const c_void,
     spec: *const c_void,
 ) -> Result<f64, SiftError> {
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 40; // check preagg answered eligibility
-    ca.p[0] = root;
-    ca.p[1] = rel.cast_mut();
-    ca.p[2] = ix.cast_mut();
-    ca.p[3] = spec.cast_mut();
-    backend::sift_range::op_sift_call(&mut ca)?;
-    if ca.u[0] == 0 {
+    let ca = backend::sift_range::index_paths::can_use_index(
+        root,
+        rel.cast_mut(),
+        ix.cast_mut(),
+        spec.cast_mut(),
+    )?;
+    if ca == 0 {
         return Ok(0.0);
     }
     let ri = query::rel_info(rel.cast_mut());
@@ -272,14 +257,9 @@ pub fn preagg_answered_rs(
         let rii = query::restrict_info(list_nth(rli.restrictions, i));
         quals = pg_lappend(quals, probe_qual_mut(rii.clause, relid)?)?;
     }
-    let ans = pb_op3(
-        backend::sift_range::op_sift_call,
-        41,
-        ix.cast_mut(),
-        spec.cast_mut(),
-        quals,
-    )?;
-    Ok(ans.d[0])
+    let ans =
+        backend::sift_range::index_paths::index_selectivity(ix.cast_mut(), spec.cast_mut(), quals)?;
+    Ok(ans)
 }
 
 // ============================================================================

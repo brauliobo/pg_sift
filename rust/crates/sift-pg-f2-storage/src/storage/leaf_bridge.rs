@@ -288,9 +288,7 @@ pub unsafe fn call_c(op: u32, a: &mut F2AggLeafArgs, err: *mut SiftErrBuf) -> Si
 
 // ---- Universal PG primitive opcodes (`sift_f2agg_leaf_a`) ----
 // 0..9: MemoryContext, Allocation, SiftMemTracker
-pub const A_MCXT_QUERY: u32 = 0; // w[0]: 0=cur, 1=switch(p[0]), 2=parent(p[0]), 3=chunk_cx(p[0]), 4=mem_allocated(p[0])
 pub const A_MCXT_CREATE: u32 = 1; // w[0]: 0=allocset, 1=exact, 2=small, 3=cache_cx, 4=cache_cx_in
-pub const A_MEM_ALLOC: u32 = 2; // w[0]: 0=alloc(p[0]=cx,u[0]=sz,u[1]=align,b[0]=zero), 1=huge, 2=repalloc, 3=repalloc0, 4=pfree, 5=reg_cb
 pub const A_MEM_TRACKER: u32 = 3; // w[0]: 0=init, 1=end, 2=would_exceed, 3=alloc, 4=pressure, 5=used, 6=budget_bytes, 7=init_sub, 8=topk_new, 9=topk_end
 // 10..19: List, Bitmapset, String, Node copy/make
 pub const A_LIST_OP: u32 = 10; // w[0]: 0=len, 1=nth, 2=nth_int, 3=nth_oid, 4=free, 5=lappend, 6=lappend_oid, 7=lappend_int, 8=append_uniq_ptr, 9=append_uniq_oid, 10=list_concat_copy, 11=list_member, 12=lcons_del_oid, 13=list_make1/2/5
@@ -310,7 +308,7 @@ pub const A_ARRAY_OP: u32 = 32; // w[0]: 0=deconstruct, 1=store_deconstruct, 2=c
 pub const A_FUNC_TZ_OP: u32 = 33; // w[0]: 0=fc1_coll, 1=fc2_coll_bool, 2=fc2_coll_i32, 3=fc1_text_invoke, 4=datum_conv(s[0]), 5=tz_op(s[0]), 6=tz_date_trunc_eq, 7=jsonb_op(s[0])
 pub const A_COLL_OP: u32 = 34; // w[0]: 0=det, 1=collate_c, 2=ctype_c, 3=ascii_lower, 4=icontains_utf8, 5=text_bytes_eq
 // 40..49: Unified PG AST Node Unpacker, Expr/Qual, SysCache
-pub const A_NODE_UNPACK: u32 = 40; // w[0]: 0=generic unpack (strip if b[0]), 1=zone clause unpack, 2=strip_relabel, 3=exprType, 4=is_orclause
+pub const A_NODE_UNPACK: u32 = 40; // w[0]: 2=strip_relabel, 3=exprType, 4=is_orclause
 pub const A_EXPR_PRED: u32 = 41; // w[0]: 0=pred_implied, 1=eval_const_canon, 2=fix_opfuncids, 3=node_pred(s[0]), 4=date_in_range, 5=tle_by_resno
 pub const A_SYSCACHE_OP: u32 = 42; // w[0]: 0=hist_span_days, 1=att_notnull_settled
 
@@ -318,120 +316,58 @@ pub const A_SYSCACHE_OP: u32 = 42; // w[0]: 0=hist_span_days, 1=att_notnull_sett
 
 #[inline]
 pub unsafe fn pg_mcxt_current() -> *mut HostMemCtx {
-    let mut a = F2AggLeafArgs::default();
-    unsafe { call_a(A_MCXT_QUERY, &mut a, ptr::null_mut()) };
-    a.p[0].cast()
+    unsafe { sift_pg_base::pg::mcxt_current().cast() }
 }
 
 #[inline]
 pub unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 1;
-    a.p[0] = cx.cast();
-    unsafe { call_a(A_MCXT_QUERY, &mut a, ptr::null_mut()) };
-    a.p[0].cast()
-}
-
-#[inline]
-pub unsafe fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 2;
-    a.p[0] = cx.cast();
-    unsafe { call_a(A_MCXT_QUERY, &mut a, ptr::null_mut()) };
-    a.p[0].cast()
+    if cx.is_null() {
+        unsafe { pg_mcxt_current() }
+    } else {
+        unsafe { sift_pg_base::pg::mcxt_switch(cx.cast()).cast() }
+    }
 }
 
 #[inline]
 pub unsafe fn pg_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 3;
-    a.p[0] = p.cast_mut();
-    unsafe { call_a(A_MCXT_QUERY, &mut a, ptr::null_mut()) };
-    a.p[0].cast()
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast_mut()).cast() }
 }
 
 #[inline]
 pub unsafe fn pg_mcxt_mem_allocated(cx: *mut HostMemCtx) -> usize {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 4;
-    a.p[0] = cx.cast();
-    unsafe { call_a(A_MCXT_QUERY, &mut a, ptr::null_mut()) };
-    a.u[0] as usize
+    unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated(cx.cast(), true) }
 }
 
-#[inline]
-pub unsafe fn pg_mcxt_alloc(
-    cx: *mut HostMemCtx,
-    sz: usize,
-    align: usize,
-    zero: bool,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    let mut a = F2AggLeafArgs::default();
-    a.p[0] = cx.cast();
-    a.u[0] = sz as u64;
-    a.u[1] = align as u64;
-    a.b[0] = zero;
-    if unsafe { call_a(A_MEM_ALLOC, &mut a, err) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
-    a.p[0]
-}
-
-#[inline]
-pub unsafe fn pg_mcxt_alloc_huge(
-    cx: *mut HostMemCtx,
-    sz: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 1;
-    a.p[0] = cx.cast();
-    a.u[0] = sz as u64;
-    if unsafe { call_a(A_MEM_ALLOC, &mut a, err) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
-    a.p[0]
-}
-
-#[inline]
-pub unsafe fn pg_repalloc(ptr_in: *mut c_void, sz: usize, err: *mut SiftErrBuf) -> *mut c_void {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 2;
-    a.p[0] = ptr_in;
-    a.u[0] = sz as u64;
-    if unsafe { call_a(A_MEM_ALLOC, &mut a, err) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
-    a.p[0]
-}
-
-#[inline]
-pub unsafe fn pg_repalloc0(
-    ptr_in: *mut c_void,
-    old_sz: usize,
-    sz: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    let mut a = F2AggLeafArgs::default();
-    a.w[0] = 3;
-    a.p[0] = ptr_in;
-    a.u[0] = old_sz as u64;
-    a.u[1] = sz as u64;
-    if unsafe { call_a(A_MEM_ALLOC, &mut a, err) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
-    a.p[0]
-}
-
-#[inline]
-pub unsafe fn pg_pfree(p: *mut c_void) {
-    if !p.is_null() {
-        let mut a = F2AggLeafArgs::default();
-        a.w[0] = 4;
-        a.p[0] = p;
-        unsafe { call_a(A_MEM_ALLOC, &mut a, ptr::null_mut()) };
-    }
+unsafe extern "C" {
+    #[link_name = "sift_f2agg_context_parent"]
+    pub fn pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx;
+    #[link_name = "sift_f2agg_context_alloc"]
+    pub fn pg_mcxt_alloc(
+        cx: *mut HostMemCtx,
+        size: usize,
+        align: usize,
+        zero: bool,
+        err: *mut SiftErrBuf,
+    ) -> *mut c_void;
+    #[link_name = "sift_f2agg_context_huge"]
+    pub fn pg_mcxt_alloc_huge(
+        cx: *mut HostMemCtx,
+        size: usize,
+        err: *mut SiftErrBuf,
+    ) -> *mut c_void;
+    #[link_name = "sift_f2agg_resize"]
+    pub fn pg_repalloc(ptr: *mut c_void, size: usize, err: *mut SiftErrBuf) -> *mut c_void;
+    #[link_name = "sift_f2agg_resize_zero"]
+    pub fn pg_repalloc0(
+        ptr: *mut c_void,
+        old: usize,
+        size: usize,
+        err: *mut SiftErrBuf,
+    ) -> *mut c_void;
+    #[link_name = "sift_f2agg_free"]
+    pub fn pg_pfree(ptr: *mut c_void);
+    #[link_name = "sift_f2agg_register_reset"]
+    pub fn pg_register_reset(cx: *mut HostMemCtx, callback: *mut c_void);
 }
 
 #[inline]
@@ -572,4 +508,43 @@ pub unsafe fn pg_placeholder_datum(
     let st = unsafe { call_a(A_TYPE_OP, &mut ti, err) };
     *ok_out = ti.b[0];
     (st, 0)
+}
+
+#[repr(C)]
+#[derive(Default, Debug)]
+pub struct F2NodeView {
+    pub args: *mut c_void,
+    pub first: *mut c_void,
+    pub second: *mut c_void,
+    pub value: u64,
+    pub type_id: u32,
+    pub collation: u32,
+    pub operator_id: u32,
+    pub function_id: u32,
+    pub kind: i32,
+    pub varno: i32,
+    pub attno: i32,
+    pub levels_up: i32,
+    pub param_kind: i32,
+    pub param_id: i32,
+    pub typmod: i32,
+    pub test_kind: i32,
+    pub bool_op: i32,
+    pub count: i32,
+    pub const_len: i32,
+    pub unextended: bool,
+    pub is_null: bool,
+    pub by_value: bool,
+    pub row_test: bool,
+    pub use_or: bool,
+}
+
+pub unsafe fn node_view(node: *const c_void, strip: bool) -> F2NodeView {
+    unsafe extern "C" {
+        fn sift_f2_node_view(node: *const c_void, strip: bool, out: *mut F2NodeView);
+    }
+    let mut view = F2NodeView::default();
+    // SAFETY: the caller supplies a live expression or null, and the host only reads node fields.
+    unsafe { sift_f2_node_view(node, strip, &raw mut view) };
+    view
 }

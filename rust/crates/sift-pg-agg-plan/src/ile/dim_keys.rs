@@ -6,6 +6,8 @@
 use crate::abi::consts::{BTREE_AM_OID, RELKIND_INDEX};
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
 use crate::plan::consts::JOIN_INNER;
+use crate::plan::host::client::{bitmap, fd_set};
+use crate::plan::host::fields::FD_RANGETBLENTRY_PERMINFOINDEX;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
@@ -344,7 +346,7 @@ fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftE
     if jd.nkeys != 1 || jd.null_safe[0] || !jd.kexpr[0].is_null() || jd.lateral {
         return Ok(false);
     }
-    if ile_op(23, &[ptr_u64(jd.rels), 0])? != BMS_SINGLETON {
+    if bitmap(jd.rels).membership() != BMS_SINGLETON {
         return Ok(false);
     }
     if (ile_op_raw(204, &[ptr_u64(jd.rel)])?[3] & 1) == 0 {
@@ -523,7 +525,7 @@ pub unsafe extern "C" fn sift_agg_dim_keys_join(root: *mut c_void, sh: *mut CSif
             let tl = list_append(ptr::null_mut(), te)?;
             let perms = ile_op(225, &[8, ptr_u64(root), ptr_u64(rte)])?;
             if perms != 0 {
-                ile_op(45, &[4, ptr_u64(rte), 3, 1])?;
+                fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, 1);
             }
             let q = ile_op_ptr(227, &[15, ptr_u64(rte), perms, qn, ptr_u64(tl)])?;
             let sub = ile_op_ptr(

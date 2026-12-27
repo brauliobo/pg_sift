@@ -263,12 +263,8 @@ fn output_grouping(
         return Ok(ptr::null_mut());
     }
     let gf = const_key_grouping(ref_id, key)?;
-    let tm = pb_op2(backend::core_ops::expr_extract, 17, gf, scan_tlist)?;
-    Ok(if tm.p[0].is_null() {
-        ptr::null_mut()
-    } else {
-        gf
-    })
+    let tm = pg_leaf::target_member(gf, scan_tlist)?;
+    Ok(if tm.is_null() { ptr::null_mut() } else { gf })
 }
 
 pub fn const_keys_as_written_rs(p: *const c_void) -> Result<bool, SiftError> {
@@ -294,12 +290,8 @@ pub fn const_keys_as_written_rs(p: *const c_void) -> Result<bool, SiftError> {
         if k.is_null() {
             continue;
         }
-        let mut sg = SiftPbLeafArgs::default();
-        sg.u[0] = 18; // get_pathtarget_sortgroupref(target, i)
-        sg.p[0] = target;
-        sg.i[0] = i as i64;
-        backend::core_ops::expr_extract(&mut sg)?;
-        if !output_grouping(gsets, sg.u[0] as u32, k, scan_tlist)?.is_null() {
+        let sg = backend::core_ops::sort_group_ref(target, i as i64);
+        if !output_grouping(gsets, sg as u32, k, scan_tlist)?.is_null() {
             return Ok(false);
         }
     }
@@ -323,15 +315,11 @@ fn key_bit_of(p: *const c_void, ref_id: u32) -> i32 {
 
 pub(super) fn const_grouping_ok_rs(p: *const c_void, gf: *const c_void) -> Result<bool, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
-    let mut tm = SiftPbLeafArgs::default();
-    tm.u[0] = 17;
-    tm.p[0] = gf.cast_mut();
-    tm.p[1] = api.scan_targets; // scan_tlist
-    backend::core_ops::expr_extract(&mut tm)?;
-    if tm.p[0].is_null() {
+    let tm = pg_leaf::target_member(gf.cast_mut(), api.scan_targets)?;
+    if tm.is_null() {
         return Ok(true);
     }
-    let ti = query::tail::tle_info(tm.p[0]);
+    let ti = query::tail::tle_info(tm);
     let seen = ti.expr;
     if node_tag(seen) != TAG_GROUPINGFUNC {
         return Ok(true);
@@ -406,8 +394,8 @@ pub(super) fn const_key_groupings_rs(
             continue;
         }
         let sgc = list_nth(proc_gc, i);
-        let ge = pb_op2(backend::core_ops::expr_extract, 15, sgc, tlist)?;
-        let c = const_of(ge.p[0]);
+        let ge = pg_leaf::sort_expression(sgc, tlist)?;
+        let c = const_of(ge);
         if c.is_null() {
             continue;
         }
@@ -428,13 +416,8 @@ pub(super) fn const_key_groupings_rs(
             let sr = query::node_fields::grouping_refs(seen);
             let seen_ref = list_nth_int(sr, 0) as u32;
             if !const_key_same_set_presence(masks, key_bit_of(p, seen_ref), kb) {
-                let mut ra = SiftPbLeafArgs::default();
-                ra.u[0] = 23; // agg_refused_at(p, AGG_REFUSE_KEY, gf)
-                ra.p[0] = p;
-                ra.p[1] = gf;
-                ra.u[1] = AGG_REFUSE_KEY as u64;
-                backend::sift_range::op_sift_call(&mut ra)?;
-                return Ok(ra.u[0] != 0);
+                let ra = backend::sift_range::refused_at(p, gf, AGG_REFUSE_KEY as u64)?;
+                return Ok(ra != 0);
             }
             dup = true;
             break;
@@ -561,11 +544,8 @@ fn rel_att_notnull(rte: *const c_void, att: i16) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let rels = if inh {
-        let mut fa = SiftPbLeafArgs::default();
-        fa.u[0] = 24; // find_all_inheritors(relid, AccessShareLock, NULL)
-        fa.u[1] = relid as u64;
-        backend::sift_range::op_sift_call(&mut fa)?;
-        fa.p[0]
+        let fa = backend::sift_range::inheritors(relid as u64)?;
+        fa
     } else {
         pg_leaf::oid_list(relid as u64)?
     };
@@ -713,5 +693,5 @@ pub(super) fn export_shared_flatten_vars(
     n: *mut c_void,
     rt: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    pb_op2(backend::sift_range::op_sift_call, 25, n, rt).map(|r| r.p[0])
+    backend::sift_range::flatten_join_vars(n, rt)
 }

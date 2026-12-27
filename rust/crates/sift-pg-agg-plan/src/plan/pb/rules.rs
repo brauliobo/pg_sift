@@ -6,7 +6,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::pb_op1;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -23,8 +22,8 @@ use super::misc_plan::is_agg_path_rs;
 use super::refuse::{arm_cost_note_rs, arms_noted};
 use super::{
     PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, PB_TAG_GATHER_MERGE_PATH as TAG_GATHER_MERGE_PATH,
-    PB_TAG_PROJ_PATH as TAG_PROJ_PATH, SiftPbLeafArgs, TAG_GATHER_PATH, bms_membership, list_len,
-    list_nth, list_nth_oid, node_tag, pg_cat_oid, pg_cat_str, pg_lappend,
+    PB_TAG_PROJ_PATH as TAG_PROJ_PATH, TAG_GATHER_PATH, bms_membership, list_len, list_nth,
+    list_nth_oid, node_tag, pg_cat_oid, pg_cat_str, pg_lappend,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
@@ -169,22 +168,18 @@ pub fn arm_plan_note_rs(
     scan: f64,
     join_rows: f64,
 ) -> Result<(), SiftError> {
-    let mut pa = SiftPbLeafArgs::default();
-    pa.u[0] = 17; // compute kept = sift_agg_plan_read_share + restore route->share + extract fields
-    pa.p[0] = p.cast_mut();
-    pa.d[0] = join_rows;
-    backend::sift_range::op_sift_call(&mut pa)?;
+    let pa = backend::sift_range::read_estimate(p.cast_mut(), join_rows)?;
     if !arms_noted() {
         return Ok(());
     }
-    let kept = pa.d[0];
-    let has_scan = (pa.u[0] & 1) != 0;
-    let idx_oid = pa.u[1];
-    let rows_in_units = pa.d[1];
-    let granule_rows = pa.d[2];
-    let key_runs = pa.i[0];
-    let key_share = pa.d[3];
-    let why_p = pa.p[0].cast::<c_char>();
+    let kept = pa.read_share;
+    let has_scan = (pa.has_scan & 1) != 0;
+    let idx_oid = pa.oid;
+    let rows_in_units = pa.input_rows;
+    let granule_rows = pa.granules;
+    let key_runs = pa.key_runs;
+    let key_share = pa.key_share;
+    let why_p = pa.reason.cast::<c_char>();
 
     let mut note = String::new();
     if has_scan {
@@ -389,10 +384,10 @@ fn distinct_int_extrema(a: *const c_void) -> Result<Option<u32>, SiftError> {
     };
     let ti = query::tail::tle_info(list_nth(args, 0));
     let si = query::tail::sgc_info(list_nth(aggdistinct, 0));
-    let et = pb_op1(backend::core_ops::expr_extract, 19, ti.expr)?;
+    let et = pg_leaf::expression_info(ti.expr)?.ty;
     if aggtype != typid
         || list_nth_oid(aggargtypes, 0) != typid
-        || (et.u[0] as u32) != typid
+        || (et as u32) != typid
         || ti.sort_ref == 0
         || si.sort_ref != ti.sort_ref
         || si.eq_op == 0
@@ -421,8 +416,8 @@ pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftErr
 
     let name_p = pg_cat_str(4, aggfnoid, 0, ptr::null())?; // get_func_name
     let ns = pg_cat_oid(10, aggfnoid, 0, 0, 0)? as u32; // get_func_namespace
-    let ad = pb_op1(backend::sift_range::op_sift_call, 18, a.cast_mut())?;
-    let argdir = ad.i[0] as i32;
+    let ad = backend::sift_range::aggregate_direction(a.cast_mut())?;
+    let argdir = ad as i32;
     if argdir >= 0 {
         // SAFETY: caller provides writable `kind_out`.
         unsafe {
@@ -460,14 +455,13 @@ pub fn agg_kind_rs(a: *const c_void, kind_out: *mut u32) -> Result<bool, SiftErr
         return Ok(false);
     }
     if list_len(aggargtypes) == 1 {
-        let mut ek = SiftPbLeafArgs::default();
-        ek.u[0] = 19; // sift_agg_ext_kind(name, argtype, &k)
-        ek.p[0] = name_p.cast();
-        ek.u[1] = list_nth_oid(aggargtypes, 0) as u64;
-        backend::sift_range::op_sift_call(&mut ek)?;
-        if ek.u[0] != 0 {
+        let ek = backend::sift_range::aggregate_kind(
+            name_p.cast(),
+            list_nth_oid(aggargtypes, 0) as u64,
+        )?;
+        if ek.matched != 0 {
             // SAFETY: caller provides writable `kind_out`.
-            unsafe { *kind_out = ek.u[1] as u32 };
+            unsafe { *kind_out = ek.kind as u32 };
             return Ok(true);
         }
     }
@@ -484,28 +478,20 @@ pub fn agg_kind_with_const_rs(a: *const c_void, g: *mut c_void) -> Result<bool, 
     if node_tag(sep) != TAG_CONST {
         return Ok(false);
     }
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 20; // set g->kind = SAGG_STRING_AGG, g->sep = constisnull ? NULL : DatumGetTextPP
-    ca.p[0] = g;
-    ca.p[1] = sep;
-    ca.u[1] = SAGG_STRING_AGG as u64;
-    backend::sift_range::op_sift_call(&mut ca)?;
+    backend::sift_range::set_call_kind(g, sep, SAGG_STRING_AGG as u64)?;
     Ok(true)
 }
 
 pub fn agg_kind_takes_rs(kind: u32, typid: u32) -> Result<bool, SiftError> {
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 21; // sift_agg_class, sift_dkey_datum_type, sift_agg_arg_val_type
-    ca.u[1] = typid as u64;
-    backend::sift_range::op_sift_call(&mut ca)?;
+    let ca = backend::sift_range::type_features(None, typid as u64)?;
     Ok(agg_kind_takes(
         kind,
-        ca.u[0] as u32,
+        ca.class as u32,
         typid == FLOAT4OID,
         typid == NUMERICOID,
         typid == TEXTOID,
-        (ca.u[1] & 1) != 0,
-        (ca.u[1] & 2) != 0,
+        (ca.flags & 1) != 0,
+        (ca.flags & 2) != 0,
     ))
 }
 
@@ -517,22 +503,18 @@ pub fn agg_kind_takes_col_rs(a: *const c_void, check_path_avg: bool) -> Result<b
     let gf = query::guc_flags();
     let exact_float = (gf.flags & (1 << 5)) != 0;
 
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 22; // class + dkey + arg_val + path_avg_needs_check(a)
-    ca.u[1] = typid as u64;
-    ca.p[0] = a.cast_mut();
-    backend::sift_range::op_sift_call(&mut ca)?;
+    let ca = backend::sift_range::type_features(Some(a.cast_mut()), typid as u64)?;
     Ok(agg_kind_takes_col(
         kind,
         jleaf,
-        ca.u[0] as u32,
+        ca.class as u32,
         typid == FLOAT4OID,
         typid == NUMERICOID,
         typid == TEXTOID,
-        (ca.u[1] & 1) != 0,
-        (ca.u[1] & 2) != 0,
+        (ca.flags & 1) != 0,
+        (ca.flags & 2) != 0,
         exact_float,
         check_path_avg,
-        (ca.u[1] & 4) != 0,
+        (ca.flags & 4) != 0,
     ))
 }

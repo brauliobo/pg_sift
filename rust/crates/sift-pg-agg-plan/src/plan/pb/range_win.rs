@@ -347,8 +347,8 @@ pub(super) fn win_compat_order_rs(
             if ord.is_null() {
                 return Ok(false);
             }
-            let ex = pb_op1(backend::core_ops::expr_extract, 11, target_exprs.cast_mut())?;
-            let wfs = ex.p[0];
+            let ex = backend::core_ops::window_vars(target_exprs.cast_mut())?;
+            let wfs = ex;
             for j in 0..list_len(wfs) {
                 let e = list_nth(wfs, j);
                 if node_tag(e) != TAG_WINDOWFUNC {
@@ -599,12 +599,9 @@ fn scope_rw_tables_walk(
     if rti.kind == RTE_RELATION && rti.relkind == RELKIND_RELATION {
         scope_rw_see_table(rti.relid as u32, seen, key_rel, key_att, rels)?;
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
-        let mut fa = SiftPbLeafArgs::default();
-        fa.u[0] = 24; // find_all_inheritors
-        fa.u[1] = rti.relid;
-        backend::sift_range::op_sift_call(&mut fa)?;
-        for i in 0..list_len(fa.p[0]) {
-            let leaf = list_nth_oid(fa.p[0], i);
+        let fa = backend::sift_range::inheritors(rti.relid)?;
+        for i in 0..list_len(fa) {
+            let leaf = list_nth_oid(fa, i);
             if pg_cat_oid(8, leaf as u64, 0, 0, 0)? == RELKIND_RELATION {
                 scope_rw_see_table(leaf, seen, key_rel, key_att, rels)?;
             }

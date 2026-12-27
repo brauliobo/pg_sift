@@ -300,13 +300,9 @@ fn prune_ranges_share(
         && let Some(sv) = unsafe { view.as_ref() }
         && sv.n_sample > 0
     {
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 26; // agg_index_col(ix, col->varattno)
-        ca.p[0] = ix.cast_mut();
-        ca.i[0] = cvi.attno;
-        backend::sift_range::op_sift_call(&mut ca)?;
-        if ca.i[0] >= 0 {
-            let leaf = card_leaf_rs(ix, ca.i[0] as i32)?;
+        let ca = backend::sift_range::index_column(ix.cast_mut(), cvi.attno, 0)?;
+        if ca.column >= 0 {
+            let leaf = card_leaf_rs(ix, ca.column as i32)?;
             if leaf >= 0 && (leaf as u32) < sv.ncols {
                 return sample_intervals_share(view, leaf as u32, &raw, granules);
             }
@@ -497,12 +493,8 @@ pub fn range_join_prune_rs(
                 true
             } else {
                 let cvi = query::var_info(col);
-                let mut ca = SiftPbLeafArgs::default();
-                ca.u[0] = 26;
-                ca.p[0] = ix.cast_mut();
-                ca.i[0] = cvi.attno;
-                backend::sift_range::op_sift_call(&mut ca)?;
-                ca.i[0] >= 0
+                let ca = backend::sift_range::index_column(ix.cast_mut(), cvi.attno, 0)?;
+                ca.column >= 0
             };
             if indexed {
                 share = share.min(prune_ranges_share(root, ix, view, granules, col, ranges)?);

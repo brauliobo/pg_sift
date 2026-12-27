@@ -6,7 +6,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2};
+use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::slice;
@@ -399,12 +399,9 @@ pub fn text_qual_of_rs(
     if list_len(args) != 2 {
         return Ok(false);
     }
-    let chk = pb_op_run(
-        backend::sift_range::op_sift_call,
-        SiftPbLeafArgs::default().with_u(&[4, opno, opfuncid, inputcollid]),
-    )?;
-    let name_p = chk.p[0].cast::<c_char>();
-    let bytes_eq = chk.u[0] != 0;
+    let chk = backend::sift_range::text_operator(opno, opfuncid, inputcollid)?;
+    let name_p = chk.name.cast::<c_char>();
+    let bytes_eq = chk.bytes_equal != 0;
     if name_p.is_null() || !bytes_eq {
         return Ok(false);
     }
@@ -414,14 +411,9 @@ pub fn text_qual_of_rs(
     if kind == 0 {
         return Ok(false);
     }
-    let strip = pb_op2(
-        backend::sift_range::op_sift_call,
-        5,
-        list_nth(args, 0),
-        list_nth(args, 1),
-    )?;
-    let l = strip.p[0];
-    let r = strip.p[1];
+    let strip = backend::sift_range::strip_operands(list_nth(args, 0), list_nth(args, 1))?;
+    let l = strip.left;
+    let r = strip.right;
     if l.is_null() || r.is_null() || node_tag(l) != TAG_VAR || node_tag(r) != TAG_CONST {
         return Ok(false);
     }
@@ -436,11 +428,8 @@ pub fn text_qual_of_rs(
     let varattno = vi.attno as i16;
     // SAFETY: caller provides writable `col_out`.
     unsafe { *col_out = l };
-    let mut bt_a = SiftPbLeafArgs::default();
-    bt_a.u[0] = 6; // sift_base_type(vartype)
-    bt_a.u[1] = vartype as u64;
-    backend::sift_range::op_sift_call(&mut bt_a)?;
-    let bt = bt_a.u[0] as u32;
+    let bt_a = backend::sift_range::base_type(vartype as u64)?;
+    let bt = bt_a as u32;
     if varno != relid || varlevelsup != 0 || varattno <= 0 || (bt != TEXTOID && bt != VARCHAROID) {
         return Ok(false);
     }

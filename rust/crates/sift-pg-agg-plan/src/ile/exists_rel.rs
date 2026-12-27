@@ -3,6 +3,10 @@
 //! and `sift_planner::exists_rel_plan`.
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, RTE_RELATION};
+use crate::ile::pg_leaf::{remap_var, reset_subquery};
+use crate::plan::host::client::{bitmap, fd_set};
+use crate::plan::host::fields::{FD_RANGETBLENTRY_INFROMCL, FD_RANGETBLENTRY_PERMINFOINDEX};
+use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -48,7 +52,7 @@ fn remap_single_var(n: *mut c_void, from: u32) -> Result<Option<*mut c_void>, Si
                     ok = false;
                     return Ok(MutAction::Replace(ptr::null_mut()));
                 }
-                ile_op(45, &[0, ptr_u64(v), 1, 1, 0, 0, 0, 0])?;
+                remap_var(v, Some(1), None, None);
                 return Ok(MutAction::Replace(v));
             }
             TAG_PARAM => {
@@ -75,7 +79,7 @@ fn rel_key_side(
     srels: *mut c_void,
     relid: u32,
 ) -> Result<Option<(*const c_void, *const c_void)>, SiftError> {
-    if ile_op(23, &[ptr_u64(srels), 0])? != BMS_SINGLETON
+    if bitmap(srels).membership() != BMS_SINGLETON
         || ile_op(40, &[ptr_u64(srels), 4])? as u32 != relid
     {
         return Ok(None);
@@ -150,9 +154,9 @@ fn add_rel_equi_keys(
         let may_raise = node_may_raise_impl(cl)?;
         let is_vol = pg_op(8, ptr_u64(cl), 0, 0)? != 0;
         let c_rels = ile_op_ptr(26, &[ptr_u64(root), ptr_u64(cl)])?;
-        let singleton = ile_op(23, &[ptr_u64(c_rels), 0])? == BMS_SINGLETON
+        let singleton = bitmap(c_rels).membership() == BMS_SINGLETON
             && ile_op(40, &[ptr_u64(c_rels), 4])? as u32 == relid;
-        ile_op(23, &[ptr_u64(c_rels), 5])?;
+        bms_free(c_rels)?;
         let (nargs, opno, icoll, coll_det, op_ok, a, b) = if is_op {
             let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(cl), 0, 1)?);
             let na = list_len(args)?;
@@ -190,8 +194,8 @@ fn add_rel_equi_keys(
                 kexpr = ke;
                 b_ok = true;
             }
-            ile_op(23, &[ptr_u64(a_rels), 5])?;
-            ile_op(23, &[ptr_u64(b_rels), 5])?;
+            bms_free(a_rels)?;
+            bms_free(b_rels)?;
         }
         let has_later =
             !is_left && !singleton && !a_ok && !b_ok && clause_has_later_dim(sh, cl, relid, at)?;
@@ -205,7 +209,7 @@ fn add_rel_equi_keys(
                 let vars = ile_op_ptr(25, &[ptr_u64(remapped)])?;
                 for j in 0..list_len(vars)? {
                     let v = list_nth(vars, j)?;
-                    ile_op(45, &[0, ptr_u64(v), 1, u64::from(sub_relid), 0, 0, 0, 0])?;
+                    remap_var(v, Some(u64::from(sub_relid)), None, None);
                 }
                 let ri = ile_op_ptr(40, &[ptr_u64(root), 8, ptr_u64(remapped)])?;
                 *base_clauses = list_append(*base_clauses, ri)?;
@@ -334,9 +338,9 @@ pub fn exists_plain_rel_dim_impl(
     }
     ile_op(411, &[1, ptr_u64(tbl), (NO_LOCK as u64)])?;
     let qrte = copy_object(rte)?;
-    ile_op(45, &[4, ptr_u64(qrte), 4, 1])?;
+    fd_set(qrte, FD_RANGETBLENTRY_INFROMCL, 1);
     let perms = if rw[3] > 0 {
-        ile_op(45, &[4, ptr_u64(qrte), 3, 1])?;
+        fd_set(qrte, FD_RANGETBLENTRY_PERMINFOINDEX, 1);
         let sp = ile_op_raw(37, &[ptr_u64(sub_home), 18])?[1];
         let rps = u64_ptr::<c_void>(ile_op_raw(37, &[sp, 17])?[2]);
         list_append(
@@ -344,7 +348,7 @@ pub fn exists_plain_rel_dim_impl(
             copy_object(list_nth(rps, (rw[3] as i32) - 1)?)?,
         )?
     } else {
-        ile_op(45, &[4, ptr_u64(qrte), 3, 0])?;
+        fd_set(qrte, FD_RANGETBLENTRY_PERMINFOINDEX, 0);
         ptr::null_mut()
     };
     let dq = ile_op_ptr(
@@ -405,7 +409,7 @@ pub fn exists_plain_rel_dim_impl(
             return Ok(false);
         }
         let col = copy_object(n)?;
-        ile_op(45, &[0, ptr_u64(col), 1, u64::from(relid), 0, 0, 0, 0])?;
+        remap_var(col, Some(u64::from(relid)), None, None);
         ile_op(227, &[5, 2, ptr_u64(target), ptr_u64(col)])?;
     }
     // SAFETY: `sh` is valid and `at < 16`.
@@ -443,7 +447,7 @@ pub fn exists_plain_rel_dim_impl(
     for i in 0..list_len(jil)? {
         let sjw = ile_op_raw(45, &[9, ptr_u64(list_nth(jil, i)?)])?;
         if sjw[0] == JOIN_ANTI
-            && ile_op(23, &[sjw[2], 0])? == BMS_SINGLETON
+            && bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON
             && ile_op(40, &[sjw[2], 4])? as u32 == r_id
         {
             is_anti = true;
@@ -497,7 +501,7 @@ pub fn exists_plain_rel_dim_impl(
     );
     ile_op(45, &[8, 7, ptr_u64(dim), ptr_u64(subpath), tot.to_bits()])?;
     let rrte = ile_op_ptr(207, &[ptr_u64(root), u64::from(relid)])?;
-    ile_op(45, &[4, ptr_u64(rrte), 5])?;
+    reset_subquery(rrte);
     jd.rel = dim;
     jd.lateral = false;
     if !ile_op_bool(227, &[20, ptr_u64(root), ptr_u64(dim), ndims as u64])? {

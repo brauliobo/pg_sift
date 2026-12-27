@@ -12,6 +12,7 @@ pub(crate) use crate::f2::scope::leaf::plan_ops::{
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -164,8 +165,8 @@ use crate::shared::{
 };
 
 pub unsafe fn list_const(l: *const c_void, idx: i32) -> (Datum, bool) {
-    let node = unsafe { Args::default().ps([list_nth(l, idx)]).qa(A_NODE_UNPACK) };
-    (node.u[0] as Datum, node.b[0])
+    let node = unsafe { node_view(list_nth(l, idx), false) };
+    (node.value as Datum, node.is_null)
 }
 
 pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
@@ -179,7 +180,7 @@ pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
 
 pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
     let pair = unsafe { list_nth(l, idx) };
-    if unsafe { Args::default().ps([pair]).qa(A_NODE_UNPACK).s[0] } != 8 {
+    if unsafe { node_view(pair, false).kind } != 8 {
         return unsafe { (pg_list_nth_int(pair, 0), pg_list_nth_int(pair, 1)) };
     }
     let integer = |i| Args::ws(1, 0).ps([unsafe { list_nth(pair, i) }]);
@@ -194,7 +195,7 @@ pub unsafe fn const_lists_equal(l: *const c_void, i: i32, j: i32) -> bool {
 
 pub unsafe fn tlist_varattno(tlist: *const c_void, idx: i32) -> i32 {
     let expr = unsafe { *list_nth(tlist, idx).cast::<*mut c_void>().add(1) };
-    unsafe { Args::default().ps([expr]).qa(A_NODE_UNPACK).s[2] }
+    unsafe { node_view(expr, false).attno }
 }
 
 #[derive(Debug)]

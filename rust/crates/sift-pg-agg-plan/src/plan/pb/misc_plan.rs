@@ -4,7 +4,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
+use crate::plan::pb::leaf_helpers::pb_op2;
 use core::ffi::c_void;
 use core::ptr;
 
@@ -155,12 +155,12 @@ fn collect_derived_scan(
     let preagg_am = cat.preagg_am as u32;
     let proj_am = cat.proj_am as u32;
 
-    let da = pb_op1(backend::sift_range::op_sift_call, 7, scan.cast_mut())?;
-    let proj_oid = da.u[0] as u32;
-    let der_preagg = da.u[1] as u32;
-    let der_list = da.u[2] as u32;
-    let spec_scope = da.u[3] as u32;
-    let scope_oids_list = da.p[0];
+    let da = backend::sift_range::derived_sources(scan.cast_mut())?;
+    let proj_oid = da.projection as u32;
+    let der_preagg = da.preagg as u32;
+    let der_list = da.list_preagg as u32;
+    let spec_scope = da.summary as u32;
+    let scope_oids_list = da.summaries;
 
     if proj_oid != 0 {
         push_unique_u32(oids, proj_oid);

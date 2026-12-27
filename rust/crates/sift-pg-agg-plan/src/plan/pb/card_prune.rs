@@ -4,7 +4,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
+use crate::plan::pb::leaf_helpers::pb_op2;
 use core::ffi::c_void;
 use core::ptr;
 use core::slice;
@@ -107,9 +107,9 @@ fn card_rel_apply(
         1.0
     };
     let mut est_rows = (est.est_rows * rest_sel).round().max(1.0);
-    let ub = pb_op1(backend::sift_range::op_sift_call, 32, rel)?;
-    if ub.u[0] != 0 {
-        est_rows = est_rows.min((ub.u[1] as f64).round().max(1.0));
+    let ub = backend::sift_range::unique_rows(rel)?;
+    if ub.bounded != 0 {
+        est_rows = est_rows.min((ub.rows as f64).round().max(1.0));
     }
     let ri = query::rel_info(rel);
     if !card_rel_should_apply(
@@ -381,9 +381,9 @@ pub fn card_undecided_rs(
             keep[c] = keep[c].max(1.0 - est.decided[i]);
         }
     }
-    let ex = pb_op1(backend::core_ops::expr_extract, 4, cq.rest)?;
-    let vars = ex.p[0];
-    let actual = ex.p[1];
+    let ex = backend::core_ops::clause_vars(cq.rest)?;
+    let vars = ex.0;
+    let actual = ex.1;
     for i in 0..list_len(vars) {
         let leaf = leaf_of(ix, relid, list_nth(vars, i))?;
         if leaf >= 0 && (leaf as usize) < ncols {
@@ -404,13 +404,8 @@ fn card_apply_rel(root: *mut c_void, rel: *mut c_void) -> Result<(), SiftError> 
     if (!enable_agg && !enable_col) || ri.kind != RELOPT_BASEREL || may_leak(root, rel)? {
         return Ok(());
     }
-    let mut ub = SiftPbLeafArgs::default();
-    ub.u[0] = 33; // sift_rel_unique_bound(root, rel) || (tuples > 0 && sift_agg_rel_unique_in_bound)
-    ub.p[0] = root;
-    ub.p[1] = rel;
-    ub.d[0] = ri.tuples;
-    backend::sift_range::op_sift_call(&mut ub)?;
-    if ub.u[0] != 0 {
+    let ub = backend::sift_range::unique_relation(root, rel, ri.tuples)?;
+    if ub != 0 {
         return Ok(());
     }
     let cat = query::catalog_oids();
@@ -436,12 +431,8 @@ fn card_apply_rel(root: *mut c_void, rel: *mut c_void) -> Result<(), SiftError> 
         let mut cq = build_card_query(clauses, relid, ix)?;
         let mut applied = false;
         if cq.npreds > 0 || !ii.predicate.is_null() || tuples == 0.0 {
-            let mut va = SiftPbLeafArgs::default();
-            va.u[0] = 34; // sift_agg_rel_card_view(ix->indexoid, false)
-            va.u[1] = ii.oid;
-            va.u[2] = 0;
-            backend::sift_range::op_sift_call(&mut va)?;
-            applied = card_rel_apply(root, rel, va.p[0].cast(), &mut cq)?;
+            let va = backend::sift_range::relation_cardinality(ii.oid, 0)?;
+            applied = card_rel_apply(root, rel, va.cast(), &mut cq)?;
         }
         let _ = pg_list_free(cq.rest);
         if applied {
@@ -463,13 +454,8 @@ pub(super) fn rel_paths_rs(
     }
     card_apply_rel(root, rel)?;
     range_join_rows_rs(root, rel)?;
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 35; // sift_agg_sip_rel_paths + sift_agg_col_scan_rel_paths
-    ca.p[0] = root;
-    ca.p[1] = rel;
-    ca.p[2] = rte;
-    ca.u[1] = rti as u64;
-    backend::sift_range::op_sift_call(&mut ca)
+    backend::sift_range::index_paths::add_relation_paths(root, rel, rte, rti as u64)?;
+    Ok(())
 }
 
 pub(super) fn export_const_array_len(e: *mut c_void) -> Result<u64, SiftError> {

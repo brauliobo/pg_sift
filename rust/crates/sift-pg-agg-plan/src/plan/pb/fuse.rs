@@ -3,6 +3,7 @@
 
 use super::backend;
 use super::backend::query;
+use crate::plan::host::pg_leaf;
 use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2, pb_op3};
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -71,8 +72,8 @@ fn bounded_keys_rs(
             if !lead_var(a0, att) {
                 return Ok(None);
             }
-            let tp = pb_op2(backend::sift_range::op_sift_call, 65, a0, a1)?;
-            if tp.u[0] == 0 {
+            let tp = backend::sift_range::index_paths::compatible_types(a0, a1)?;
+            if tp == 0 {
                 return Ok(None);
             }
             let strat = pg_cat_oid(2, oi.op_or_result_type, family as u64, 0, 0)? as i32;
@@ -127,8 +128,8 @@ impl QualSet {
         let mut ents = Vec::with_capacity(n);
         for i in 0..n {
             let q = list_nth(quals, i as i32);
-            let h = pb_op1(backend::sift_range::op_sift_call, 66, q)?;
-            ents.push((h.u[0], q.cast_const()));
+            let h = backend::sift_range::index_paths::node_hash(q)?;
+            ents.push((h, q.cast_const()));
         }
         ents.sort_by_key(|&(hash, _)| hash);
         Ok(Self { ents })
@@ -191,12 +192,8 @@ pub fn fuse_describe_rs(
     let mut lead: *mut c_void = ptr::null_mut();
     for i in 0..list_len(indexqual) {
         let q = list_nth(indexqual, i);
-        let mut ex = SiftPbLeafArgs::default();
-        ex.u[0] = 1; // pull_varattnos(q, INDEX_VAR, &atts)
-        ex.p[0] = q;
-        ex.u[1] = INDEX_VAR as u64;
-        backend::core_ops::expr_extract(&mut ex)?;
-        if bms_is_member(lead_att - FIRST_LOW_INVALID_HEAP_ATT, ex.p[0]) {
+        let ex = pg_leaf::ast_varattnos(q, INDEX_VAR as u64)?;
+        if bms_is_member(lead_att - FIRST_LOW_INVALID_HEAP_ATT, ex) {
             lead = pg_lappend(lead, q)?;
         }
     }
@@ -379,11 +376,8 @@ pub fn json_exc_read_rs(
 ) -> Result<u32, SiftError> {
     let old = pg_mcxt_switch(cx)?;
     let res = (|| -> Result<u32, SiftError> {
-        let mut cls_a = SiftPbLeafArgs::default();
-        cls_a.u[0] = 21;
-        cls_a.u[1] = typid as u64;
-        backend::sift_range::op_sift_call(&mut cls_a)?;
-        let cls = cls_a.u[0] as u32;
+        let cls_a = backend::sift_range::type_features(None, typid as u64)?;
+        let cls = cls_a.class as u32;
         let mut ja = SiftPbLeafArgs::default();
         ja.u[0] = 8; // jsonb_exc_read_leaf(typid, cls, jsonb_cast, payload, len, out)
         ja.u[1] = typid as u64;

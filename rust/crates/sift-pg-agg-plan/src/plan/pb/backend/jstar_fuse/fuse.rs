@@ -7,7 +7,6 @@ use crate::plan::host::operations;
 use crate::plan::host::pg_leaf;
 
 pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
     match a.u[0] {
         0 => {
             read_fields!(
@@ -93,9 +92,7 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 .with_i(&[la]);
         }
         2 => {
-            ap.p = a.p;
-            ap.i = a.i;
-            let _ = op_e(1, 10, ap)?;
+            bridge::tail::set_key_spans(a.p[0], a.p[1], a.p[2], a.i[0])?;
         }
         3 => {
             let ap = pg_leaf::timezone(a.p[0])?;
@@ -109,42 +106,36 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         5 => {
             fd_set(a.p[1], FD_SIFTAGGSTEP_US, a.i[0] as u64);
             let z = if a.i[0] > 0 && a.u[1] != 0 {
-                ap.p[0] = a.p[0];
-                p2u(op_e(0, 7, ap)?.p[0])
+                p2u(pg_leaf::session_zone(a.p[0])?)
             } else {
                 0
             };
             fd_set(a.p[1], FD_SIFTAGGSTEP_ZONE, z);
         }
         6 => {
-            ap.p = a.p;
-            let r = op_e(0, 0, ap)?;
-            *a = SiftPbLeafArgs {
-                p: r.p,
-                u: r.u,
-                i: r.i,
-                d: r.d,
-            };
+            let batch = bridge::prepare_batch(a.p[0], a.p[1], a.p[2], a.p[3])?;
+            *a = SiftPbLeafArgs::default()
+                .with_p(&[
+                    batch.data,
+                    batch.valid,
+                    batch.mask,
+                    batch.offsets,
+                    batch.active,
+                ])
+                .with_u(&[batch.rows])
+                .with_i(&[batch.micros]);
         }
         7 => {
-            pack!(ap, p = [a.p[0]], u[2] = [a.u[1], a.u[2]]);
-            let _ = op_e(0, 8, ap)?;
+            bridge::finish_batch(a.p[0], a.u[1], a.u[2])?;
         }
         8 => {
-            ap.p = a.p;
-            ap.u[2] = a.u[1];
-            ap.u[3] = a.u[2];
-            ap.u[4] = a.u[3];
-            a.u[0] = op_e(0, 1, ap)?.u[0];
+            a.u[0] = bridge::extract_json(a.p[0], a.p[1], a.u[1], a.u[2], a.u[3])?;
         }
         9 => {
-            ap.p = a.p;
-            pack!(ap, u[2] = [a.u[1], a.u[2], a.u[3]]);
-            let _ = op_e(0, 2, ap)?;
+            bridge::check_json_cast(a.p[0], a.p[1], a.u[1], a.u[2], a.u[3])?;
         }
         10 => {
-            pack!(ap, u[2] = [a.u[1]], d = [a.d[0]]);
-            let _ = op_e(0, 3, ap)?;
+            bridge::check_numeric_cast(a.u[1], a.d[0])?;
         }
         11 => {
             let cx = pg_leaf::small_context(
@@ -178,8 +169,7 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 .with_u(&[pp]);
         }
         13 => {
-            ap.p = a.p;
-            a.u[0] = op_e(0, 4, ap)?.u[0];
+            a.u[0] = bridge::make_clause(a.p[0], a.p[1], a.p[2])?;
         }
         14 => {
             let [sk, na] = fd_batch(
@@ -285,14 +275,10 @@ pub fn op_qual_fuse(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
             a.p[0] = pg_leaf::append(cp, sa)?;
         }
         17 => {
-            ap.p = a.p;
-            ap.u[2] = a.u[1];
-            a.p[0] = op_e(0, 5, ap)?.p[0];
+            a.p[0] = bridge::scan_keys(a.p[0], a.p[1], a.p[2], a.p[3], a.p[4], a.u[1])?;
         }
         18 => {
-            ap.p = a.p;
-            ap.i = a.i;
-            let _ = op_e(0, 6, ap)?;
+            bridge::set_arm_gate(a.p[0], a.p[1], a.p[2], a.i[0])?;
         }
         _ => {}
     }

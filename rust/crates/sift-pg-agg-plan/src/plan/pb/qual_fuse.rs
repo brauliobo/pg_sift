@@ -4,6 +4,7 @@
 
 use super::backend;
 use super::backend::query;
+use crate::plan::host::pg_leaf;
 use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -223,13 +224,13 @@ fn chain_step(c: &mut StepCtx, n: *const c_void) -> Result<i64, SiftError> {
     if inner == 0 {
         return Ok(0);
     }
-    let et = pb_op1(backend::core_ops::expr_extract, 19, arg.cast_mut())?;
+    let et = pg_leaf::expression_info(arg.cast_mut())?.ty;
     let want_clk = if instant {
         StepClock::Instant
     } else {
         StepClock::Session
     };
-    if (et.u[0] as u32) == TIMESTAMPTZOID && c.clock != want_clk {
+    if (et as u32) == TIMESTAMPTZOID && c.clock != want_clk {
         return Ok(inner);
     }
     let (_, _, inner_bin, _) = call_step(arg)?;

@@ -3,6 +3,8 @@
 //! `sift_ht::lateral_driver::LatPlanHost` directly in Rust.
 
 use crate::abi::consts::{RTE_SUBQUERY, SAGG_J_LEFT_EQUI};
+use crate::ile::pg_leaf::set_join_quals;
+use crate::plan::host::pg_leaf::bms_free;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -567,7 +569,7 @@ impl LatPlanHost for IleLatHost {
         if strat != 1 && !dq.is_null() {
             if unread {
                 let f = ile_op_ptr(44, &[17, 0, 0])?;
-                ile_op(45, &[6, ptr_u64(dq), 10, ptr_u64(f)])?;
+                set_join_quals(dq, ptr_u64(f));
             }
             lat_levels_query(dq, &mut r)?;
         }
@@ -979,7 +981,7 @@ pub fn lateral_join_dim_impl(
     };
     let ok = lat_run_join_dim(&mut host, at, check_raise)?;
     if !host.attrs.is_null() {
-        ile_op(23, &[ptr_u64(host.attrs), 5])?;
+        bms_free(host.attrs)?;
     }
     Ok(ok)
 }

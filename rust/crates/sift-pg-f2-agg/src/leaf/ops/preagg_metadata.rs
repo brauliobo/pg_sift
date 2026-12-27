@@ -1,6 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -9,9 +10,8 @@ use crate::preagg::core::abi::{CPgEnvState, CPgNodeView, CPgRelInfo};
 use sift_pg_agg_plan::plan::bridge::pg_common::sift_agg_class;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
 use sift_pg_f2_storage::storage::leaf_bridge::{
-    A_ARRAY_OP, A_ENV_GLOBALS, A_EXPR_PRED, A_LIST_OP, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE,
-    A_STAT_PHASE, A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b,
-    pg_mcxt_alloc, pg_pfree,
+    A_ARRAY_OP, A_ENV_GLOBALS, A_EXPR_PRED, A_LIST_OP, A_REL_META, A_REL_OPEN_CLOSE, A_STAT_PHASE,
+    A_STORE_META, A_STR_NODE, A_TYPE_OP, F2AggLeafArgs, call_a, call_b, pg_mcxt_alloc, pg_pfree,
 };
 
 use crate::consts::NOT_EXPR;
@@ -243,12 +243,7 @@ pub(crate) unsafe fn sift_pg_pp_node_view(
     o: *mut CPgNodeView,
 ) {
     unsafe { ptr::write_bytes(o, 0, 1) };
-    let a = unsafe {
-        F2AggLeafArgs::default()
-            .ps([n.cast_mut()])
-            .bs_arr([strip_relabel])
-            .qa(A_NODE_UNPACK)
-    };
+    let a = unsafe { node_view(n.cast_mut(), strip_relabel) };
     let ov = unsafe { &mut *o };
     let (k, fl, opno, coll, sub, args, inner): (
         u8,
@@ -258,30 +253,40 @@ pub(crate) unsafe fn sift_pg_pp_node_view(
         c_int,
         *const c_void,
         *const c_void,
-    ) = match a.s[0] {
-        3 => (1, false, a.w[0], a.w[2], 0, a.p[1], ptr::null()),
-        7 => (2, a.b[0], a.w[0], a.w[1], 0, a.p[1], ptr::null()),
-        5 => (3, a.b[0], 0, 0, a.s[1], ptr::null(), a.p[1]),
+    ) = match a.kind {
+        3 => (1, false, a.operator_id, a.collation, 0, a.args, ptr::null()),
+        7 => (
+            2,
+            a.use_or,
+            a.operator_id,
+            a.collation,
+            0,
+            a.args,
+            ptr::null(),
+        ),
+        5 => (3, a.row_test, 0, 0, a.test_kind, ptr::null(), a.args),
         6 => {
-            let is_not = a.s[1] == NOT_EXPR;
+            let is_not = a.bool_op == NOT_EXPR;
             (
                 if is_not { 8 } else { 4 },
                 false,
                 0,
                 0,
-                a.s[1],
-                a.p[1],
-                if is_not { a.p[2] } else { ptr::null() },
+                a.bool_op,
+                a.args,
+                if is_not { a.first } else { ptr::null() },
             )
         }
         1 | 2 | 9 => {
-            ov.typid = a.w[0];
-            if a.s[0] == 1 {
-                (ov.kind, ov.varno, ov.subkind, ov.varlevelsup) = (5, a.s[1], a.s[2], a.s[3]);
-            } else if a.s[0] == 2 {
-                (ov.kind, ov.flag, ov.constval) = (6, a.b[0], a.u[0]);
+            ov.typid = a.type_id;
+            if a.kind == 1 {
+                (ov.kind, ov.varno, ov.subkind, ov.varlevelsup) =
+                    (5, a.varno, a.attno, a.levels_up);
+            } else if a.kind == 2 {
+                (ov.kind, ov.flag, ov.constval) = (6, a.is_null, a.value);
             } else {
-                (ov.kind, ov.flag, ov.subkind) = (7, a.s[1] == 0 || a.s[1] == 1, a.s[1]);
+                (ov.kind, ov.flag, ov.subkind) =
+                    (7, a.param_kind == 0 || a.param_kind == 1, a.param_kind);
             }
             return;
         }
@@ -445,15 +450,14 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             if unsafe { call_b(107, &mut a, err) } != SiftStatus::Ok || a.p[0].is_null() {
                 return false;
             }
-            let mut vu = F2AggLeafArgs::default().ps([a.p[0]]);
-            unsafe { call_a(A_NODE_UNPACK, &mut vu, err) };
+            let vu = unsafe { node_view(a.p[0], false) };
             unsafe {
                 *out1.cast::<CSiftPreaggDictPred>() = CSiftPreaggDictPred {
                     node: out0,
-                    attno: vu.s[2] as i16,
-                    typid: vu.w[0],
+                    attno: vu.attno as i16,
+                    typid: vu.type_id,
                     typmod: -1,
-                    collid: vu.w[1],
+                    collid: vu.collation,
                     leaf: -1,
                 };
             }
@@ -472,18 +476,13 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             if node.is_null() {
                 return false;
             }
-            let (_, nu) = unsafe {
-                F2AggLeafArgs::default()
-                    .ps([node])
-                    .run_a(A_NODE_UNPACK, err)
-            };
-            let sa = nu.s[0] == 7;
-            let rhs = nu.p[3];
-            let mut ru = F2AggLeafArgs::default().ps([rhs]).bs_arr([true]);
-            unsafe { call_a(A_NODE_UNPACK, &mut ru, err) };
-            let ptype = ru.w[0];
-            let pcoll = ru.w[1];
-            let ptypmod = ru.s[3];
+            let nu = unsafe { node_view(node, false) };
+            let sa = nu.kind == 7;
+            let rhs = nu.second;
+            let ru = unsafe { node_view(rhs, true) };
+            let ptype = ru.type_id;
+            let pcoll = ru.collation;
+            let ptypmod = ru.typmod;
             let mut ph_ok = false;
             let (ph_st, ph_val) = unsafe {
                 sift_pg_f2_storage::storage::leaf_bridge::pg_placeholder_datum(
@@ -506,9 +505,8 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             if unsafe { call_a(A_STR_NODE, &mut mc, err) } != SiftStatus::Ok {
                 return false;
             }
-            let mut raw_u = F2AggLeafArgs::default().ps([rhs]);
-            unsafe { call_a(A_NODE_UNPACK, &mut raw_u, err) };
-            let replacement = if raw_u.s[0] != 9 {
+            let raw_u = unsafe { node_view(rhs, false) };
+            let replacement = if raw_u.kind != 9 {
                 let mut rl = F2AggLeafArgs::ws(11, 0).ps([mc.p[0], rhs]);
                 if unsafe { call_a(A_STR_NODE, &mut rl, err) } != SiftStatus::Ok {
                     return false;
@@ -519,7 +517,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             };
             // Replace `lsecond(ca)` in-place: `List.elements[1].ptr_value` (PG List: tag:4,len:4,max:4,pad:4,elements:ptr).
             unsafe {
-                let elems = *nu.p[1].cast::<u8>().add(16).cast::<*mut *mut c_void>();
+                let elems = *nu.args.cast::<u8>().add(16).cast::<*mut *mut c_void>();
                 *elems.add(1) = replacement;
                 *out1.cast::<*mut c_void>() = node;
             }

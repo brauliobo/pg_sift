@@ -4,6 +4,7 @@
 
 use super::backend;
 use super::backend::query;
+use crate::plan::host::pg_leaf;
 use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -44,12 +45,8 @@ pub fn index_view(ix: *const c_void) -> Result<*const SiftCardStatsView, SiftErr
     if (ii.flags & 1) != 0 {
         return Ok(ptr::null());
     }
-    let mut va = SiftPbLeafArgs::default();
-    va.u[0] = 34; // sift_agg_rel_card_view(ix->indexoid, false)
-    va.u[1] = ii.oid;
-    va.u[2] = 0;
-    backend::sift_range::op_sift_call(&mut va)?;
-    Ok(va.p[0].cast())
+    let va = backend::sift_range::relation_cardinality(ii.oid, 0)?;
+    Ok(va.cast())
 }
 
 fn var_correlation(
@@ -132,9 +129,9 @@ fn clause_share(
     let c = if !only_var.is_null() {
         var_correlation(root, only_var, lead_att, strict_lead)?
     } else {
-        let ex = pb_op1(backend::core_ops::expr_extract, 5, cl)?;
-        if list_len(ex.p[0]) == 1 {
-            var_correlation(root, list_nth(ex.p[0], 0), lead_att, strict_lead)?
+        let ex = backend::core_ops::unique_vars(cl)?;
+        if list_len(ex) == 1 {
+            var_correlation(root, list_nth(ex, 0), lead_att, strict_lead)?
         } else {
             0.0
         }
@@ -210,9 +207,9 @@ pub fn sets_groups_rs(
     let root = api.root;
     let rel = api.rel;
     let spec = api.spec;
-    let ix_a = pb_op1(backend::sift_range::op_sift_call, 54, p.cast_mut())?;
-    let ix = ix_a.p[0];
-    let lock_k = ix_a.i[0];
+    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut())?;
+    let ix = ix_a.index;
+    let lock_k = ix_a.lock_key;
 
     let sp = query::node_fields::spec_info(spec);
     let nkeys = sp.keys;
@@ -277,8 +274,8 @@ pub(super) fn reported_groups_rs(
 ) -> Result<f64, SiftError> {
     let api = query::node_fields::aggplan_info(p.cast_mut());
     let sp = query::node_fields::spec_info(api.spec);
-    let ix_a = pb_op1(backend::sift_range::op_sift_call, 54, p.cast_mut())?;
-    let lift_rows = ix_a.d[0];
+    let ix_a = backend::sift_range::index_paths::plan_index(p.cast_mut())?;
+    let lift_rows = ix_a.lift_rows;
     if lift_rows <= 0.0 || sp.keys == 0 {
         return Ok(groups);
     }
@@ -325,13 +322,10 @@ fn tid_share(view: *const SiftCardStatsView, lo: u64, hi: u64) -> f64 {
 }
 
 fn block_share(reloid: u32, lo: u64, hi: u64, lead_att: i16) -> Result<f64, SiftError> {
-    let mut ba = SiftPbLeafArgs::default();
-    ba.u[0] = 55; // table_open(NoLock) + sift_vis_nblocks + table_close(NoLock)
-    ba.u[1] = reloid as u64;
-    backend::sift_range::op_sift_call(&mut ba)?;
+    let ba = backend::sift_range::index_paths::visible_blocks(reloid as u64)?;
     let gc = query::guc_costs();
     Ok(block_share_exact(
-        ba.d[0],
+        ba,
         lo,
         hi,
         lead_att != 0,
@@ -398,12 +392,8 @@ pub(super) fn table_prune_rs(
     let share = if !bounded {
         clauses_prune(root, rel, clauses, lead_att, false)?
     } else {
-        let mut va = SiftPbLeafArgs::default();
-        va.u[0] = 34; // sift_agg_rel_card_view(reloid, true)
-        va.u[1] = reloid as u64;
-        va.u[2] = 1;
-        backend::sift_range::op_sift_call(&mut va)?;
-        let ts = tid_share(va.p[0].cast(), lo, hi);
+        let va = backend::sift_range::relation_cardinality(reloid as u64, 1)?;
+        let ts = tid_share(va.cast(), lo, hi);
         let base_sh = if ts >= 0.0 {
             ts
         } else {
@@ -434,8 +424,8 @@ pub fn lead_heap_att_rs(ix: *const c_void) -> Result<i16, SiftError> {
     if ix.is_null() {
         return Ok(0);
     }
-    let ca = pb_op1(backend::sift_range::op_sift_call, 56, ix.cast_mut())?;
-    Ok(ca.i[0] as i16)
+    let ca = backend::sift_range::index_paths::leading_attribute(ix.cast_mut())?;
+    Ok(ca as i16)
 }
 
 fn clause_indexed(
@@ -445,12 +435,8 @@ fn clause_indexed(
     ri: *const c_void,
 ) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast_mut());
-    let mut ex = SiftPbLeafArgs::default();
-    ex.u[0] = 1; // pull_varattnos(clause, relid, &attrs)
-    ex.p[0] = rii.clause;
-    ex.u[1] = relid as u64;
-    backend::core_ops::expr_extract(&mut ex)?;
-    let attrs = ex.p[0];
+    let ex = pg_leaf::ast_varattnos(rii.clause, relid as u64)?;
+    let attrs = ex;
     let mut a = -1;
     loop {
         a = bms_next_member(attrs, a);
@@ -461,12 +447,8 @@ fn clause_indexed(
         if tid_ok && att == SELF_ITEM_POINTER_ATTNO {
             continue;
         }
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 26;
-        ca.p[0] = ix.cast_mut();
-        ca.i[0] = att as i64;
-        backend::sift_range::op_sift_call(&mut ca)?;
-        if ca.i[0] < 0 {
+        let ca = backend::sift_range::index_column(ix.cast_mut(), att as i64, 0)?;
+        if ca.column < 0 {
             return Ok(false);
         }
     }
@@ -476,18 +458,18 @@ fn clause_indexed(
 fn param_zone_clause(ri: *const c_void) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast_mut());
     let cl = rii.clause;
-    let ex = pb_op1(backend::core_ops::expr_extract, 0, cl)?;
-    let t = if list_len(ex.p[0]) == 1 {
-        let et = pb_op1(backend::core_ops::expr_extract, 19, list_nth(ex.p[0], 0))?;
-        et.u[0] as u32
+    let ex = backend::core_ops::expression_vars(cl)?;
+    let t = if list_len(ex) == 1 {
+        let et = pg_leaf::expression_info(list_nth(ex, 0))?.ty;
+        et as u32
     } else {
         0
     };
     if t == 0 || t == TEXTOID || t == VARCHAROID || t == BPCHAROID {
         return Ok(false);
     }
-    let ca = pb_op1(backend::sift_range::op_sift_call, 57, cl)?;
-    Ok(ca.u[0] != 0)
+    let ca = backend::sift_range::index_paths::has_param(cl)?;
+    Ok(ca != 0)
 }
 
 pub fn f_prune(

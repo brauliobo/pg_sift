@@ -144,42 +144,44 @@ pub(crate) unsafe fn call_op_ok(
     c
 }
 
-/* ---- MemoryContext & allocation wrappers (op 0..3) ---- */
+pub(crate) use sift_pg_base::pg::mcxt::{
+    mcxt_current as pg_mcxt_current, mcxt_switch as pg_mcxt_switch,
+};
 
-#[inline]
-pub(crate) unsafe fn pg_mcxt_current() -> *mut c_void {
-    unsafe { call_op_ok(0, 0, |_| {}) }.p[0]
-}
-
-#[inline]
-pub(crate) unsafe fn pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
-    unsafe { call_op_ok(0, 1, |c| c.p[0] = cx) }.p[0]
-}
-
-#[inline]
-pub(crate) unsafe fn pg_mcxt_create(
-    parent: *mut c_void,
-    name: *const c_char,
-    small: bool,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe {
-        call_op(
-            0,
-            2,
-            |c| {
-                c.p[0] = parent;
-                c.p[1] = name.cast_mut().cast();
-                c.b[0] = small;
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[0] };
-    }
-    st
+unsafe extern "C" {
+    #[link_name = "sift_bm25_mcxt_create"]
+    pub(crate) fn pg_mcxt_create(
+        cx: *mut c_void,
+        name: *const c_char,
+        small: bool,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    #[link_name = "sift_bm25_alloc"]
+    pub(crate) fn pg_alloc(
+        cx: *mut c_void,
+        bytes: usize,
+        zero: bool,
+        huge: bool,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    #[link_name = "sift_bm25_alloc_aligned"]
+    pub(crate) fn pg_alloc_aligned(
+        cx: *mut c_void,
+        bytes: usize,
+        align: usize,
+        zero: bool,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub(crate) fn sift_bm25_repalloc(
+        ptr: *mut c_void,
+        bytes: usize,
+        huge: bool,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }
 
 #[inline]
@@ -206,88 +208,6 @@ pub(crate) unsafe fn pg_mcxt_allocated(cx: *mut c_void) -> usize {
 #[inline]
 pub(crate) unsafe fn pg_mem_chunk_space(ptr: *mut c_void) -> usize {
     unsafe { call_op_ok(0, 7, |c| c.p[0] = ptr) }.u[0] as usize
-}
-
-#[inline]
-pub(crate) unsafe fn pg_alloc(
-    cx: *mut c_void,
-    bytes: usize,
-    zero: bool,
-    huge: bool,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe {
-        call_op(
-            1,
-            0,
-            |c| {
-                c.p[0] = cx;
-                c.u[0] = bytes as u64;
-                c.b[0] = zero;
-                c.b[1] = huge;
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[0] };
-    }
-    st
-}
-
-#[inline]
-pub(crate) unsafe fn pg_alloc_aligned(
-    cx: *mut c_void,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe {
-        call_op(
-            1,
-            1,
-            |c| {
-                c.p[0] = cx;
-                c.u[0] = bytes as u64;
-                c.u[1] = align as u64;
-                c.b[0] = zero;
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[0] };
-    }
-    st
-}
-
-#[inline]
-pub(crate) unsafe fn pg_repalloc(
-    ptr: *mut c_void,
-    bytes: usize,
-    huge: bool,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, c) = unsafe {
-        call_op(
-            1,
-            2,
-            |c| {
-                c.p[0] = ptr;
-                c.u[0] = bytes as u64;
-                c.b[0] = huge;
-            },
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[0] };
-    }
-    st
 }
 
 #[inline]

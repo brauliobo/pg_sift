@@ -429,3 +429,56 @@ pub const TAG_SEQ_SCAN: i32 = 77;
 pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
 pub const TAG_SUBPLAN: i32 = 21;
 pub const TAG_WINFUNC: i32 = 13;
+
+use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
+use crate::plan::host::fields::*;
+
+pub(super) fn remap_var(
+    var: *mut c_void,
+    relation: Option<u64>,
+    attribute: Option<u64>,
+    level: Option<u64>,
+) {
+    if let Some(id) = relation {
+        fd_set_batch(var, [(FD_VAR_VARNO, id), (FD_VAR_VARNOSYN, id)]);
+    }
+    if let Some(id) = attribute {
+        fd_set_batch(var, [(FD_VAR_VARATTNO, id), (FD_VAR_VARATTNOSYN, id)]);
+    }
+    if let Some(level) = level {
+        fd_set(var, FD_VAR_VARLEVELSUP, level);
+    }
+    fd_set(var, FD_VAR_VARNULLINGRELS, 0);
+}
+
+pub(super) fn reset_subquery(rte: *mut c_void) {
+    fd_set_batch(
+        rte,
+        [
+            (
+                FD_RANGETBLENTRY_RTEKIND,
+                crate::plan::consts::RTE_SUBQUERY_WORD,
+            ),
+            (FD_RANGETBLENTRY_RELID, 0),
+            (FD_RANGETBLENTRY_PERMINFOINDEX, 0),
+            (FD_RANGETBLENTRY_SUBQUERY, 0),
+            (FD_RANGETBLENTRY_LATERAL, 0),
+        ],
+    );
+}
+
+pub(super) fn raise_cte_level(rte: *mut c_void, by: u64) {
+    fd_set(
+        rte,
+        FD_RANGETBLENTRY_CTELEVELSUP,
+        fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP) + by,
+    );
+}
+
+pub(super) fn set_join_quals(query: *mut c_void, quals: u64) {
+    fd_set(
+        u64_ptr(fd_get(query, FD_QUERY_JOINTREE)),
+        FD_FROMEXPR_QUALS,
+        quals,
+    );
+}

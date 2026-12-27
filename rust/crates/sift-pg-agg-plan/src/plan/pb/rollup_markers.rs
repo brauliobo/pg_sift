@@ -45,8 +45,8 @@ pub fn scope_compile_member_rollup_rs(
     for i in 0..list_len(proc_gc) {
         let sgc = list_nth(proc_gc, i);
         let si = query::tail::sgc_info(sgc);
-        let ge = pb_op2(backend::core_ops::expr_extract, 15, sgc, tlist)?;
-        let g = ge.p[0];
+        let ge = pg_leaf::sort_expression(sgc, tlist)?;
+        let g = ge;
         let chk = pb_op2(backend::win_scope::op_scope, 23, p, g)?;
         if chk.u[0] != 0 && chk.i[0] as i32 == member_col {
             member_ref = si.sort_ref as u32;

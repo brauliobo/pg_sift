@@ -1,6 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::offset_of;
 use core::ptr;
+use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 
 use sift_abi::pg::{INT8OID, INVALID_BUFFER};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -59,11 +60,10 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
 ) {
     let a_list = unsafe { pg_list_nth(k, 0) };
     let arg = unsafe { pg_list_nth(k, 1) };
-    let mut nu = F2AggLeafArgs::default().ps([arg]);
-    unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
+    let nu = unsafe { node_view(arg, false) };
     let mut is_null = false;
-    let v = if nu.s[0] == 2 {
-        nu.u[0]
+    let v = if nu.kind == 2 {
+        nu.value
     } else if econtext.is_null() {
         let mut et = F2AggLeafArgs::ws(3, 0).ps([arg]);
         if unsafe { call_a(A_NODE_UNPACK, &mut et, err) } != SiftStatus::Ok {
@@ -193,13 +193,12 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
         return false;
     }
     let (coll, sortop, opfam, relid, desc, nf) = (a.w[0], a.w[1], a.w[2], a.s[0], a.b[1], a.b[2]);
-    let mut nu = F2AggLeafArgs::default().ps([a.p[0]]).bs_arr([true]);
-    unsafe { call_a(A_NODE_UNPACK, &mut nu, err) };
-    if nu.s[0] != 1 || nu.s[1] != relid || nu.s[3] != 0 || nu.s[2] <= 0 {
+    let nu = unsafe { node_view(a.p[0], true) };
+    if nu.kind != 1 || nu.varno != relid || nu.levels_up != 0 || nu.attno <= 0 {
         return false;
     }
-    let vatt = nu.s[2];
-    let vty = nu.w[0];
+    let vatt = nu.attno;
+    let vty = nu.type_id;
     let mut rm = F2AggLeafArgs::default().ps([heap]);
     if unsafe { call_a(A_REL_META, &mut rm, err) } != SiftStatus::Ok {
         return false;

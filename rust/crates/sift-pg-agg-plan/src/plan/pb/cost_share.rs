@@ -3,6 +3,7 @@
 
 use super::backend;
 use super::backend::query;
+use crate::plan::host::pg_leaf;
 use crate::plan::pb::leaf_helpers::pb_op2;
 use crate::plan::pb::range::range_join_strip_var;
 use core::ffi::c_int;
@@ -101,15 +102,11 @@ fn cte_keys_clause(
     if !ql.set_operations.is_null() {
         return Ok(None);
     }
-    let mut ex = SiftPbLeafArgs::default();
-    ex.u[0] = 16; // get_tle_by_resno
-    ex.p[0] = ql.targets;
-    ex.i[0] = resno as i64;
-    backend::core_ops::expr_extract(&mut ex)?;
-    if ex.p[0].is_null() {
+    let ex = pg_leaf::ast_tle_by_resno(ql.targets, resno as i64);
+    if ex.is_null() {
         return Ok(None);
     }
-    let ti = query::tail::tle_info(ex.p[0]);
+    let ti = query::tail::tle_info(ex);
     let v = range_join_strip_var(ti.expr);
     if v.is_null() {
         return Ok(None);
@@ -237,12 +234,8 @@ fn off_key_quals(rel: *mut c_void, lead: i16) -> Result<*mut c_void, SiftError> 
     for i in 0..list_len(rli.restrictions) {
         let r = list_nth(rli.restrictions, i);
         let rii = query::restrict_info(r);
-        let mut ex = SiftPbLeafArgs::default();
-        ex.u[0] = 1; // pull_varattnos(clause, relid, &atts)
-        ex.p[0] = rii.clause;
-        ex.u[1] = relid;
-        backend::core_ops::expr_extract(&mut ex)?;
-        if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex.p[0]) {
+        let ex = pg_leaf::ast_varattnos(rii.clause, relid)?;
+        if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex) {
             rest = pg_lappend(rest, r)?;
         }
     }
@@ -335,11 +328,8 @@ pub fn stat_int_span_rs(
 
 pub(super) fn base_lead_att(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     a.i[0] = if a.u[1] != 0 {
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 42; // sift_agg_table_lead(relid)
-        ca.u[1] = a.u[0];
-        backend::sift_range::op_sift_call(&mut ca)?;
-        ca.i[0]
+        let ca = backend::sift_range::index_paths::table_lead(a.u[0])?;
+        ca
     } else {
         lead_heap_att_rs(a.p[0])? as i64
     };

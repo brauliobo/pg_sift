@@ -3,6 +3,13 @@
 //! `sift_ht::lateral_driver::LatPlanHost` directly in Rust.
 
 use crate::abi::consts::TIDOID;
+use crate::ile::pg_leaf::{remap_var, set_join_quals};
+use crate::plan::host::client::{fd_get, fd_set};
+use crate::plan::host::fields::{
+    FD_QUERY_DISTINCTCLAUSE, FD_QUERY_HASDISTINCTON, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET,
+    FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST, FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNAME,
+    FD_TARGETENTRY_RESNO,
+};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -89,7 +96,7 @@ pub fn visible_outputs(
                         pg_op(6, ex, 0, 2)?,
                     ],
                 )?;
-                ile_op(45, &[7, ptr_u64(te), 0, ptr_u64(nul)])?;
+                fd_set(te, FD_TARGETENTRY_EXPR, ptr_u64(nul));
             }
             visible = list_append(visible, te)?;
         }
@@ -147,8 +154,8 @@ pub fn init_dim_query(
     } else {
         u64_ptr::<c_void>(pg_op(7, ptr_u64(copy_object(t.rest)?), 0, 1)?)
     };
-    ile_op(45, &[6, ptr_u64(q), 10, ptr_u64(rq)])?;
-    ile_op(45, &[6, ptr_u64(q), 8, 0])?;
+    set_join_quals(q, ptr_u64(rq));
+    fd_set(q, FD_QUERY_LIMITCOUNT, 0);
     let mut keys_out: *mut c_void = ptr::null_mut();
     for i in 0..list_len(t.keys)? {
         let nm = format!("sift_key{}\0", i + 1);
@@ -165,7 +172,7 @@ pub fn init_dim_query(
         tl = list_append(tl, te)?;
         keys_out = list_append(keys_out, te)?;
     }
-    ile_op(45, &[6, ptr_u64(q), 3, ptr_u64(tl)])?;
+    fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
     Ok((q, junk, keys_out))
 }
 
@@ -204,26 +211,26 @@ pub fn dimension_query(
     let (q, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
     let mut tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(q), 0, 1)?);
     if unique {
-        ile_op(45, &[6, ptr_u64(q), 4, 0])?;
+        fd_set(q, FD_QUERY_SORTCLAUSE, 0);
     } else {
         tl = list_concat(tl, junk)?;
-        ile_op(45, &[6, ptr_u64(q), 3, ptr_u64(tl)])?;
+        fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
         let mut order: *mut c_void = ptr::null_mut();
         if ix.is_null() {
             let tid = make_tid_te()?;
             tl = list_append(tl, tid)?;
-            ile_op(45, &[6, ptr_u64(q), 3, ptr_u64(tl)])?;
+            fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
             for i in 0..list_len(keys)? {
                 if !add_sort_clause(q, list_nth(keys, i)?, &mut order)? {
                     return Ok(ptr::null_mut());
                 }
             }
-            ile_op(45, &[6, ptr_u64(q), 5, ptr_u64(list_copy(order)?)])?;
+            fd_set(q, FD_QUERY_DISTINCTCLAUSE, ptr_u64(list_copy(order)?));
             let mut sc = list_concat(order, u64_ptr(pg_op(21, ptr_u64(q), 0, 6)?))?;
             if !add_sort_clause(q, tid, &mut sc)? {
                 return Ok(ptr::null_mut());
             }
-            ile_op(45, &[6, ptr_u64(q), 4, ptr_u64(sc)])?;
+            fd_set(q, FD_QUERY_SORTCLAUSE, ptr_u64(sc));
         } else {
             let ix5 = ile_op_raw(225, &[1, ptr_u64(ix)])?;
             let nk = ix5[1] as usize;
@@ -253,20 +260,20 @@ pub fn dimension_query(
                         &[ptr_u64(mv), 8, 0, c"sift_order".as_ptr() as usize as u64, 1],
                     )?;
                     tl = list_append(tl, found)?;
-                    ile_op(45, &[6, ptr_u64(q), 3, ptr_u64(tl)])?;
+                    fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
                 }
                 if !add_sort_clause(q, found, &mut order)? {
                     return Ok(ptr::null_mut());
                 }
             }
             let dcl = ile_op_ptr(44, &[6, ptr_u64(order), list_len(keys)? as u64])?;
-            ile_op(45, &[6, ptr_u64(q), 5, ptr_u64(dcl)])?;
-            ile_op(45, &[6, ptr_u64(q), 4, ptr_u64(order)])?;
+            fd_set(q, FD_QUERY_DISTINCTCLAUSE, ptr_u64(dcl));
+            fd_set(q, FD_QUERY_SORTCLAUSE, ptr_u64(order));
         }
-        ile_op(45, &[6, ptr_u64(q), 7, 1])?;
+        fd_set(q, FD_QUERY_HASDISTINCTON, 1);
     }
     for i in 0..list_len(tl)? {
-        ile_op(45, &[7, ptr_u64(list_nth(tl, i)?), 1, (i + 1) as u64])?;
+        fd_set(list_nth(tl, i)?, FD_TARGETENTRY_RESNO, (i + 1) as u64);
     }
     Ok(q)
 }
@@ -281,7 +288,7 @@ pub fn ranked_query(
     fl_low: i32,
 ) -> Result<*mut c_void, SiftError> {
     let (inn, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
-    ile_op(45, &[6, ptr_u64(inn), 9, 0])?;
+    fd_set(inn, FD_QUERY_LIMITOFFSET, 0);
     lat_levels_query(inn, r)?;
     lat_levels_walk(junk, r)?;
     let wfw = ile_op_raw(45, &[8, 3, 0, 0])?;
@@ -300,7 +307,7 @@ pub fn ranked_query(
     )?;
     let mut in_tl = u64_ptr::<c_void>(pg_op(21, ptr_u64(inn), 0, 1)?);
     in_tl = list_append(list_concat(list_append(in_tl, r_te)?, junk)?, tid)?;
-    ile_op(45, &[6, ptr_u64(inn), 3, ptr_u64(in_tl)])?;
+    fd_set(inn, FD_QUERY_TARGETLIST, ptr_u64(in_tl));
     let mut part: *mut c_void = ptr::null_mut();
     for i in 0..list_len(keys)? {
         if !add_sort_clause(inn, list_nth(keys, i)?, &mut part)? {
@@ -323,12 +330,12 @@ pub fn ranked_query(
             1,
         ],
     )?;
-    ile_op(45, &[6, ptr_u64(inn), 4, 0])?;
+    fd_set(inn, FD_QUERY_SORTCLAUSE, 0);
     let mut cols: *mut c_void = ptr::null_mut();
     let mut tlist: *mut c_void = ptr::null_mut();
     for i in 0..list_len(in_tl)? {
         let te = list_nth(in_tl, i)?;
-        ile_op(45, &[7, ptr_u64(te), 1, (i + 1) as u64])?;
+        fd_set(te, FD_TARGETENTRY_RESNO, (i + 1) as u64);
         if (pg_op(18, ptr_u64(te), 0, 1)? & 1) == 0 {
             let rn = ile_op_ptr(45, &[7, ptr_u64(te), 2])?;
             let cn = if rn.is_null() {
@@ -466,7 +473,7 @@ pub fn keyed_query(
                     ],
                 )?
             };
-            let rn = ile_op(45, &[7, ptr_u64(te), 2])?;
+            let rn = fd_get(te, FD_TARGETENTRY_RESNAME);
             ile_op(227, &[17, ptr_u64(&mut tl), ptr_u64(ex), rn, 0])?;
         }
     }
@@ -478,7 +485,7 @@ pub fn keyed_query(
             &[17, ptr_u64(&mut tl), ptr_u64(p), ptr_u64(nm.as_ptr()), 0],
         )?;
     }
-    ile_op(45, &[6, ptr_u64(q), 3, ptr_u64(tl)])?;
+    fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tl));
     Ok(q)
 }
 
@@ -511,7 +518,7 @@ pub fn dimension_rel(
             return Ok(ptr::null_mut());
         }
         let col = copy_object(n)?;
-        ile_op(45, &[0, ptr_u64(col), 1, u64::from(relid), 0, 0, 0, 0])?;
+        remap_var(col, Some(u64::from(relid)), None, None);
         ile_op(227, &[5, 1, ptr_u64(target), ptr_u64(col)])?;
     }
     out.nkeys = list_len(t.keys)?;
@@ -592,9 +599,9 @@ pub fn ungated_sub(
         }
     }
     let qn = u64_ptr::<c_void>(pg_op(7, ptr_u64(quals), 0, 1)?);
-    ile_op(45, &[6, ptr_u64(q), 10, ptr_u64(qn)])?;
+    set_join_quals(q, ptr_u64(qn));
     let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
-    ile_op(45, &[6, ptr_u64(q), 3, ptr_u64(list_concat(vis, junk)?)])?;
+    fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(list_concat(vis, junk)?));
     if !map.is_null() {
         lift_outer_cols_impl(q, map)
     } else {

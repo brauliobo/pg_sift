@@ -317,14 +317,7 @@ pub fn op_jstar_part(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
                 cl = FD_CONST_CONSTLEN
             );
             let dc = pg_leaf::copy_datum(cv, bv as i64, cl as i64)?;
-            pack!(
-                ap,
-                p = [a.p[0]],
-                u[2] = [0],
-                i = [a.i[0], 3],
-                u[3] = [0, a.u[2], a.u[1], dc]
-            );
-            let _ = op_e(0, 9, ap)?;
+            bridge::init_equal_key(a.p[0], a.i[0], a.u[2], a.u[1], dc)?;
         }
         20 => {
             let [ps, v] = [a.p[0], a.p[1]];

@@ -488,14 +488,14 @@ pub(super) fn plan_lateral_share_alt_rs(
     let order_ok = alternative_order_ok(lw, plain, &trial)?;
     let tpsi = query::tail::pstmt_info(trial.stmt);
     let bpsi = query::tail::pstmt_info(best);
-    let pd = pb_op2(backend::sift_range::op_sift_call, 16, tpsi.plan, bpsi.plan)?;
+    let pd = backend::sift_range::compare_paths(tpsi.plan, bpsi.plan)?;
     if cte_lateral_beats(
         order_ok,
-        pd.i[0] as i32,
-        pd.i[1] as i32,
-        pd.d[0],
+        pd.left_disabled as i32,
+        pd.right_disabled as i32,
+        pd.left_cost,
         extra,
-        pd.d[1],
+        pd.right_cost,
         CTE_COST_FUZZ,
     ) {
         if !best_cx.is_null() {

@@ -2,6 +2,7 @@
 //! migrated from `src/host_pg/agg_exec_inset_sip.c`.
 
 use crate::abi::consts::NO_LOCK;
+use crate::plan::host::client::bitmap;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -118,7 +119,7 @@ fn sip_path(
     let rt_exprs = u64_ptr::<c_void>(rtw[1]);
     let rt_ptr = u64_ptr::<c_void>(rtw[2]);
     sys = ile_op_ptr(24, &[ptr_u64(rt_exprs), u64::from(rel_relid), ptr_u64(sys)])?;
-    let first = ile_op(23, &[ptr_u64(sys), 4, (-1i64) as u64])? as i64 as i32;
+    let first = bitmap(sys).next(-1);
     let fl_low = ile_op_raw(28, &[])?[0] as i64 as i32;
     if first >= 0 && first < -fl_low {
         return Ok(false);
@@ -447,7 +448,7 @@ fn sip_try_join(
         let ri = list_nth(dim_br, i)?;
         let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(ri)])?[0]);
         let a = ile_op_ptr(24, &[ptr_u64(cl), u64::from(dim_relid), 0])?;
-        if ile_op(23, &[ptr_u64(a), 0])? == BMS_SINGLETON
+        if bitmap(a).membership() == BMS_SINGLETON
             && ile_op_bool(
                 23,
                 &[ptr_u64(a), 1, (i32::from(dk_att) - fl_low) as i64 as u64],
@@ -528,7 +529,7 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
 ) {
     ile_pg_entry!((), {
         let rootw = ile_op_raw(206, &[ptr_u64(root)])?;
-        if ile_op(23, &[rootw[0], 0])? != BMS_MULTIPLE {
+        if bitmap(u64_ptr(rootw[0])).membership() != BMS_MULTIPLE {
             return Ok(());
         }
         let g = pg_globals()?;
@@ -550,7 +551,10 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
             let ri = list_nth(ji, i)?;
             let riw = ile_op_raw(19, &[ptr_u64(ri)])?;
             let mut lp = false;
-            if riw[4] != 0 && ile_op(23, &[riw[4], 0])? != 0 && pg_op(8, riw[0], 0, 2)? != 0 {
+            if riw[4] != 0
+                && bitmap(u64_ptr(riw[4])).membership() != 0
+                && pg_op(8, riw[0], 0, 2)? != 0
+            {
                 for j in 0..list_len(jil)? {
                     let sjw = ile_op_raw(22, &[ptr_u64(list_nth(jil, j)?)])?;
                     if sjw[0] == JOIN_LEFT
@@ -572,7 +576,7 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
             let ecw = ile_op_raw(20, &[ptr_u64(ec)])?;
             if ecw[0] != 0
                 || !ile_op_bool(23, &[ecw[1], 1, u64::from(rel_relid)])?
-                || ile_op(23, &[ecw[1], 3])? < 2
+                || bitmap(u64_ptr(ecw[1])).count() < 2
             {
                 continue;
             }
@@ -591,8 +595,8 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
             let ri = list_nth(ji, i)?;
             let riw = ile_op_raw(19, &[ptr_u64(ri)])?;
             if sip_std_merge(ri)?
-                && ile_op(23, &[riw[2], 0])? == BMS_SINGLETON
-                && ile_op(23, &[riw[3], 0])? == BMS_SINGLETON
+                && bitmap(u64_ptr(riw[2])).membership() == BMS_SINGLETON
+                && bitmap(u64_ptr(riw[3])).membership() == BMS_SINGLETON
             {
                 let fl = ile_op_bool(23, &[riw[2], 1, u64::from(rel_relid)])?;
                 let args = u64_ptr::<c_void>(pg_op(12, riw[0], 0, 1)?);
