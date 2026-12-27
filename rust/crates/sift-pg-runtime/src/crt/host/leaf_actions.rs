@@ -98,7 +98,17 @@ unsafe fn jb_datum_json(
 pub(super) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
-        pg::sift_crt_pg_acl_mask(a_u0, a_u1, &mut a_ret, err)
+        let heap = super::leaf_q_rt::heap_of_rel(a_u0 as u32);
+        st_try!(pg::sift_crt_pg_acl_mask(
+            u64::from(heap),
+            a_u1,
+            &mut a_ret,
+            err
+        ));
+        if a_ret == 0 {
+            return pg::sift_crt_pg_access_denied(a_u0, err);
+        }
+        SiftStatus::Ok
     }
 }
 
@@ -129,17 +139,10 @@ pub(super) unsafe fn inspect_open_target(
             err
         ));
         let rel = oa_ret as usize as *mut c_void;
-        let mut aa_ret: u64 = 0;
-
-        let st = pg::sift_crt_pg_acl_mask(u64::from(verified), u64::from(any_of), &mut aa_ret, err);
+        let st = inspect_acl_mask(u64::from(verified), u64::from(any_of), err);
         if st != SiftStatus::Ok {
             relation_close(rel.cast(), lock);
             return st;
-        }
-        if aa_ret == 0 {
-            relation_close(rel.cast(), lock);
-
-            return pg::sift_crt_pg_access_denied(u64::from(verified), err);
         }
         *out_ret = rel as usize as u64;
         SiftStatus::Ok
@@ -651,12 +654,7 @@ pub(super) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
             };
             if !may {
                 let ac_u1: u64 = (1u64 << 1) | (1u64 << 14); // ACL_SELECT | ACL_MAINTAIN
-                st_try!(pg::sift_crt_pg_acl_mask(
-                    u64::from(idx_oid),
-                    ac_u1,
-                    &mut 0,
-                    err
-                ));
+                st_try!(inspect_acl_mask(u64::from(idx_oid), ac_u1, err));
             }
 
             st_try!(super::leaf_actions::analyzer_lookup_idx(
@@ -797,7 +795,7 @@ pub(super) unsafe fn filter_build(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (f, tbm, maxbytes) = (a_p0, a_p1, a_u0 as i64);
+        let (f, tbm, maxbytes) = (a_p0, a_p1, a_u0);
         let mut ba_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_tbm_begin(tbm, &mut ba_ret, err));
         let it = ba_ret as usize as *mut c_void;

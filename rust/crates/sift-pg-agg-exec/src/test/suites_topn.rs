@@ -5,14 +5,20 @@ use core::ffi::{CStr, c_char};
 use core::mem::MaybeUninit;
 use std::sync::Mutex;
 
-use sift_abi::SiftErrBuf;
-use sift_agg_exec::topn::tourn::{
-    SiftTournSpec, SiftTournStats, SiftTournament, TopNWinRow, TournBound, TournKeyOrder,
-    TournUnitKind, f64_order_i64,
-};
-
 use crate::abi::spec::CSiftAggExplainStats;
+use crate::host::{
+    sift_rs_tourn_create, sift_rs_tourn_drop, sift_rs_tourn_expand_end, sift_rs_tourn_finish,
+    sift_rs_tourn_merge, sift_rs_tourn_next, sift_rs_tourn_offer, sift_rs_tourn_pop_step,
+    sift_rs_tourn_push, sift_rs_tourn_stats,
+};
+use crate::shared::plan_order_tournament::SiftRsTournament;
 use crate::win::plan_exports::{CSiftWinZone, sift_win_tail_tie_first};
+use core::ptr;
+use sift_abi::SiftErrBuf;
+use sift_agg_exec::topn::tourn::{TournUnitKind, f64_order_i64};
+use sift_planner::tourn_sched::{
+    SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec, SiftTournStats,
+};
 
 use crate::test::pg_host::{
     SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_string, form_tuple,
@@ -148,128 +154,233 @@ pub fn run_topn(
     let limit = fc_i64(fcinfo, 10, err)?.max(0) as u64;
     let offset = fc_i64(fcinfo, 11, err)?.max(0) as u64;
     let with_ties = fc_bool(fcinfo, 12, err)?;
-    let orders: Vec<TournKeyOrder> = (0..keys.len())
-        .map(|j| TournKeyOrder {
-            desc: descs.get(j).copied().unwrap_or(false),
-            nulls_first: nfirst.get(j).copied().unwrap_or(false),
-        })
-        .collect();
-    let spec = SiftTournSpec::new(&orders, offset, limit, with_ties);
-    let mut t = SiftTournament::new(spec);
+    let frontier = fc_bool(fcinfo, 14, err)?;
+    let mut spec = SiftTournSpec {
+        nkeys: keys.len() as u8,
+        offset,
+        limit,
+        with_ties,
+        ..Default::default()
+    };
+    for j in 0..keys.len() {
+        spec.keys[j] = SiftTournKey {
+            desc: descs[j],
+            nulls_first: nfirst[j],
+        };
+    }
+    let budget = super::pg_host::pg_work_mem_kb(err)? as u64 * 256;
+    let mut pool = Vec::new();
+    let workers = workers as usize;
+    let mut theta = 0;
     let part_span = gran_rows * g_per_part;
     let partn_span = part_span * p_per_partn;
-    let npartns = unit_rows.div_ceil(partn_span);
-    for p in 0..npartns {
-        let from = p * partn_span;
-        push_range(
-            &mut t,
-            &keys,
-            TournUnitKind::Partition,
-            p as u32,
-            0,
-            p as u32,
-            from,
-            ((p + 1) * partn_span).min(unit_rows),
-        );
-    }
-    if unit_rows < nrows {
-        t.push_unit(TournUnitKind::L0Slab, 0, 0, 0, TournBound::unknown(), None);
-    }
-    while let Some(tok) = t.pop_unit() {
-        let idx = tok.part_idx as usize;
-        if tok.kind == TournUnitKind::Partition as u8 {
-            for i in 0..p_per_partn {
-                let from = idx * partn_span + i * part_span;
-                if from >= unit_rows {
-                    break;
-                }
-                let pidx = (idx * p_per_partn + i) as u32;
-                push_range(
-                    &mut t,
-                    &keys,
-                    TournUnitKind::Part,
-                    pidx,
-                    0,
-                    pidx,
-                    from,
-                    (from + part_span).min(unit_rows),
-                );
-            }
-        } else if tok.kind == TournUnitKind::Part as u8 {
-            for i in 0..g_per_part {
-                let from = idx * part_span + i * gran_rows;
-                if from >= unit_rows {
-                    break;
-                }
-                let gidx = (idx * g_per_part + i) as u32;
-                push_range(
-                    &mut t,
-                    &keys,
-                    TournUnitKind::Granule,
-                    tok.part_slot,
-                    gidx,
-                    gidx,
-                    from,
-                    (from + gran_rows).min(unit_rows),
-                );
-            }
-        } else if tok.kind == TournUnitKind::Granule as u8
-            || tok.kind == TournUnitKind::L0Slab as u8
-        {
-            let (from, to) = if tok.kind == TournUnitKind::L0Slab as u8 {
-                (unit_rows, nrows)
-            } else {
-                let f = idx * gran_rows;
-                (f, (f + gran_rows).min(unit_rows))
+    let mut st = SiftTournStats::default();
+    // SAFETY: worker handles own their tournaments until all winners have been read.
+    unsafe {
+        for _ in 0..workers {
+            let mut t = ptr::null_mut();
+            check_status(sift_rs_tourn_create(&spec, budget, &mut t, err))?;
+            pool.push(Worker(t));
+        }
+        let push =
+            |t, kind: TournUnitKind, slot: usize, g: usize, from: usize, to: usize, bound| {
+                let b0 = range_bound(&keys, 0, from, to.min(unit_rows));
+                let b1 = (keys.len() > 1).then(|| range_bound(&keys, 1, from, to.min(unit_rows)));
+                check_res(
+                    sift_rs_tourn_push(
+                        t,
+                        kind as u8,
+                        slot as u32,
+                        g as u32,
+                        0,
+                        &b0,
+                        b1.as_ref().map_or(ptr::null(), ptr::from_ref),
+                        bound,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    ),
+                    err,
+                )
             };
-            for r in from..to {
-                if !keep.get(r).copied().unwrap_or(true) {
+        for p in 0..unit_rows.div_ceil(partn_span) {
+            push(
+                pool[p % workers].0,
+                TournUnitKind::Partition,
+                p,
+                0,
+                p * partn_span,
+                (p + 1) * partn_span,
+                theta,
+            )?;
+        }
+        let leader = pool[0].0;
+        if unit_rows < nrows {
+            check_res(
+                sift_rs_tourn_push(
+                    leader,
+                    TournUnitKind::L0Slab as u8,
+                    0,
+                    0,
+                    0,
+                    ptr::null(),
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                ),
+                err,
+            )?;
+        }
+        loop {
+            let mut active = false;
+            for worker in &pool {
+                let t = worker.0;
+                let mut tok = SiftTopNSchedTok::default();
+                let mut base = 0;
+                let action = sift_rs_tourn_pop_step(t, theta, &mut tok, &mut base);
+                if action == 0 {
                     continue;
                 }
-                let mut row = TopNWinRow {
-                    tid: r as u64,
-                    ..Default::default()
-                };
-                for (j, (vals, nulls)) in keys.iter().enumerate() {
-                    if nulls[r] {
-                        row.nulls |= 1u8 << j;
+                active = true;
+                if action == 1 {
+                    continue;
+                }
+                let slot = tok.part_slot as usize;
+                let g = tok.local_g as usize;
+                let first = slot * g_per_part;
+                let end = (first + g_per_part).min(unit_rows.div_ceil(gran_rows));
+                let push_gran =
+                    |k, g| push(t, k, slot, g, g * gran_rows, (g + 1) * gran_rows, theta);
+                if action == 2 {
+                    if tok.kind == TournUnitKind::Partition as u8 {
+                        for part in slot * p_per_partn
+                            ..((slot + 1) * p_per_partn).min(unit_rows.div_ceil(part_span))
+                        {
+                            push(
+                                t,
+                                TournUnitKind::Part,
+                                part,
+                                0,
+                                part * part_span,
+                                (part + 1) * part_span,
+                                theta,
+                            )?;
+                        }
+                    } else if frontier {
+                        push_gran(
+                            TournUnitKind::KeyFrontier,
+                            if descs[0] { end - 1 } else { first },
+                        )?;
                     } else {
-                        row.key[j] = vals[r];
+                        for gran in first..end {
+                            push_gran(TournUnitKind::Granule, gran)?;
+                        }
+                    }
+                    sift_rs_tourn_expand_end(t, base);
+                    continue;
+                }
+                if action == 3 {
+                    let next = if descs[0] {
+                        g.checked_sub(1)
+                    } else {
+                        Some(g + 1)
+                    };
+                    if let Some(next) = next.filter(|n| (first..end).contains(n)) {
+                        push_gran(TournUnitKind::KeyFrontier, next)?;
                     }
                 }
-                t.offer(row);
+                let rows = if tok.kind == TournUnitKind::L0Slab as u8 {
+                    unit_rows..nrows
+                } else {
+                    g * gran_rows..((g + 1) * gran_rows).min(unit_rows)
+                };
+                for r in rows {
+                    if !keep[r] {
+                        continue;
+                    }
+                    let mut row = SiftTopNWinRow {
+                        tid: r as u64,
+                        ..Default::default()
+                    };
+                    for (j, (vals, nulls)) in keys.iter().enumerate() {
+                        if nulls[r] {
+                            row.nulls |= 1 << j;
+                        } else {
+                            row.key[j] = vals[r];
+                        }
+                    }
+                    let mut update = 0;
+                    check_res(
+                        sift_rs_tourn_offer(t, &row, ptr::null_mut(), &mut update, ptr::null_mut()),
+                        err,
+                    )?;
+                    if workers > 1 {
+                        theta = theta.max(update);
+                    }
+                }
+            }
+            if !active {
+                break;
             }
         }
+        for worker in &pool {
+            if worker.0 != leader {
+                check_status(sift_rs_tourn_merge(leader, worker.0, ptr::null_mut(), err))?;
+            }
+            let stats = &*sift_rs_tourn_stats(worker.0);
+            st.partitions_pruned += stats.partitions_pruned;
+            st.parts_pruned += stats.parts_pruned;
+            st.granules_pruned += stats.granules_pruned;
+            st.granules_scanned += stats.granules_scanned;
+            st.early_terminated |= stats.early_terminated;
+        }
+        check_res(sift_rs_tourn_finish(leader), err)?;
+        for i in 1.. {
+            let mut w = SiftTopNWinRow::default();
+            let mut has = false;
+            check_res(sift_rs_tourn_next(leader, &mut w, &mut has), err)?;
+            if !has {
+                break;
+            }
+            srf_put(rsi, &[i, w.tid + 1], &[false, false], err)?;
+        }
     }
-    let st = t.stats();
     if let Ok(mut guard) = LAST_TOPN_STATS.lock() {
         *guard = Some(st);
-    }
-    let winners = t.finish();
-    for (i, w) in winners.iter().enumerate() {
-        let row = [(i + 1) as u64, w.tid + 1];
-        srf_put(rsi, &row, &[false, false], err)?;
     }
     Ok((0, false))
 }
 
-fn push_range(
-    t: &mut SiftTournament,
-    keys: &[(Vec<i64>, Vec<bool>)],
-    kind: TournUnitKind,
-    part_slot: u32,
-    local_g: u32,
-    idx: u32,
-    from: usize,
-    to: usize,
-) {
-    let b0 = range_bound(keys, 0, from, to);
-    let b1 = (keys.len() > 1).then(|| range_bound(keys, 1, from, to));
-    t.push_unit(kind, part_slot, local_g, idx, b0, b1);
+struct Worker(*mut SiftRsTournament);
+impl Drop for Worker {
+    fn drop(&mut self) {
+        // SAFETY: each worker owns one handle from sift_rs_tourn_create.
+        unsafe { sift_rs_tourn_drop(self.0.cast()) }
+    }
 }
 
-fn range_bound(keys: &[(Vec<i64>, Vec<bool>)], col: usize, from: usize, to: usize) -> TournBound {
-    let mut b = TournBound {
+fn check_status(st: sift_abi::SiftStatus) -> TestResult<()> {
+    if st.is_ok() { Ok(()) } else { Err(st) }
+}
+
+fn check_res(res: Result<(), sift_host::SiftError>, err: *mut SiftErrBuf) -> TestResult<()> {
+    match res {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            // SAFETY: `err` is caller-provided error buffer for this FFI call.
+            unsafe { sift_pg_base::guard::write_error(err, &e) };
+            Err(e.status())
+        }
+    }
+}
+
+fn range_bound(
+    keys: &[(Vec<i64>, Vec<bool>)],
+    col: usize,
+    from: usize,
+    to: usize,
+) -> SiftTournBound {
+    let mut b = SiftTournBound {
         min: i64::MAX,
         max: i64::MIN,
         has_null: false,

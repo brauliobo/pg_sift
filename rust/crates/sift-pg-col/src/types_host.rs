@@ -492,7 +492,7 @@ pub unsafe fn sift_flip7_types_datum_to_values(
             return;
         }
         SIFT_COLT_FLOAT4 => {
-            val.v.f = f32::from_bits(d as u32) as f64;
+            val.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32));
             return;
         }
         SIFT_COLT_BYTEA | SIFT_COLT_VARLENA | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER => {}

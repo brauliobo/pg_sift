@@ -510,13 +510,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
             break 'body;
         }
         let has_part = !b.part.is_null();
-        let why: c_int = if visible {
-            0
-        } else if has_part {
-            1
-        } else {
-            2
-        };
+        let why = sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as c_int;
         let pgen: u64 = if has_part {
             unsafe { (*b.part).part_gen }
         } else {

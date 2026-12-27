@@ -18,7 +18,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
 use crate::f2::cube::cube::{sift_scube_bytes, sift_scube_copy};
 
-use super::caches::{CGonePartsKey, CSiftScopeSpan};
+use super::caches::CGonePartsKey;
 use super::over_core::CSiftMeasMask;
 use super::pg_leaf::{sift_pg_mcxt_switch, sift_pg_part_section, sift_pg_rel_locator_hash};
 use super::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
@@ -39,28 +39,6 @@ pub unsafe fn sift_cache_room(sz: usize) -> bool {
 }
 
 use crate::host::maxalign;
-
-#[inline]
-pub(crate) fn span_month_c(month: i32) -> CSiftScopeSpan {
-    if month == i32::MIN {
-        return CSiftScopeSpan {
-            lo: 0,
-            hi: 0,
-            all: true,
-            hi_open: false,
-            pad: [0; 6],
-        };
-    }
-    let lo = sift_f2_cube::shape::scope_month_first(month);
-    let hi = sift_f2_cube::shape::scope_month_end(month);
-    CSiftScopeSpan {
-        lo,
-        hi,
-        all: false,
-        hi_open: false,
-        pad: [0; 6],
-    }
-}
 
 /* ---- 1. MVCC hot-cache delta layout & copy-in (replaces hot_cache_layout.h C copy) ---- */
 

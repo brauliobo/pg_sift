@@ -60,12 +60,12 @@ pub const fn vec_cell_size(vt: u32) -> u32 {
 
 #[inline]
 fn f4_datum_wide(d: usize) -> f64 {
-    f64::from(f32::from_bits(d as u32))
+    sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
 }
 
 #[inline]
 fn f4_datum(x: f64) -> usize {
-    (x as f32).to_bits() as usize
+    sift_pg_base::pg::float4::narrow(x).to_bits() as usize
 }
 
 fn numeric_scaled(lo: u64, hi: i64, scale: i32) -> Result<usize, SiftError> {

@@ -210,8 +210,8 @@ unsafe extern "C" {
     fn sift_check_bind(input: *mut c_void, es: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_check_connect(err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_check_disconnect(err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_check_hooks(ops: *mut c_void, remove: bool, err: *mut SiftErrBuf) -> SiftStatus;
-    fn sift_check_restore(ops: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_check_hooks(remove: bool, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_check_restore(err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_check_execute(
         sql: *mut c_void,
         rows: *mut u64,
@@ -280,7 +280,6 @@ unsafe extern "C" {
         rel: *mut c_void,
         rte: *mut c_void,
         id: u64,
-        view: *mut c_void,
         preds: *mut i64,
         rest: *mut i64,
         before: *mut f64,
@@ -354,8 +353,8 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
             (13, 5) => sift_check_bind(a.p0, a.p1, err),
             (14, 0) => sift_check_connect(err),
             (14, 1) => sift_check_disconnect(err),
-            (14, 2) => sift_check_hooks(a.p0, a.b0, err),
-            (14, 3) => sift_check_restore(a.p0, err),
+            (14, 2) => sift_check_hooks(a.b0, err),
+            (14, 3) => sift_check_restore(err),
             (14, 4) => sift_check_execute(a.p0, &mut a.u0, &mut a.n1, err),
             (14, 5) => sift_check_value(a.u0, a.n1, &mut a.p0, err),
             (14, 6) => sift_check_rls(a.p0, &mut a.b0, err),
@@ -371,7 +370,7 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
             (14, 12) => sift_check_type(a.u0, a.n1, &mut a.u0, err),
             (14, 13) => sift_check_upper(a.n1, a.p0, a.i0, a.p1, a.p2, a.p3, err),
             (14, 14) => sift_check_rel(
-                a.n1, a.p0, a.p1, a.p2, a.u0, a.p3, &mut a.i0, &mut a.i1, &mut a.f0, &mut a.f1,
+                a.n1, a.p0, a.p1, a.p2, a.u0, &mut a.i0, &mut a.i1, &mut a.f0, &mut a.f1,
                 &mut a.b0, &mut a.b1, err,
             ),
             (14, 15) => sift_check_guards(&mut a.n1, err),

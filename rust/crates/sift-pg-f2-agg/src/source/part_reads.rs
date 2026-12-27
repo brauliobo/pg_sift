@@ -23,10 +23,10 @@ use sift_pg_f2_storage::storage::abi::structs::{
 
 use crate::consts::{
     OFF_CTX_F, OFF_CTX_INDEX, OFF_CTX_SCHEMA, OFF_CTX_SNAP, OFF_CTX_VET, OFF_PART_CD, OFF_PART_CX,
-    OFF_PART_D, OFF_PART_NGRANULES, OFF_PART_PIN, SIFT_VET_NONE, SIFT_VET_UNSETTLED,
+    OFF_PART_D, OFF_PART_NGRANULES, OFF_PART_PIN, SIFT_VET_NONE,
 };
 
-const SIFT_VET_L0_SLAB: c_int = 4;
+use sift_pg_agg_exec::scan::vet::{SIFT_VET_L0_SLAB, SIFT_VET_UNSETTLED};
 const SIFT_VET_COL_DELTA: c_int = 5;
 use sift_abi::format::SIFT_ZONE_NONE;
 
@@ -194,7 +194,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_f2agg_vet(
 /// `c`, `p` must be valid per the C-ABI contract.
 pub(crate) unsafe extern "C" fn f2agg_part_why(c: *mut c_void, p: *const c_void) -> c_int {
     if p.is_null() {
-        return SIFT_VET_L0_SLAB;
+        return SIFT_VET_L0_SLAB as c_int;
     }
     let d = unsafe { rd_off::<*const c_void>(p, OFF_PART_D) };
     let vet = unsafe { c.byte_add(OFF_CTX_VET) };
@@ -205,7 +205,7 @@ pub(crate) unsafe extern "C" fn f2agg_part_why(c: *mut c_void, p: *const c_void)
     if !cd.is_null() {
         SIFT_VET_COL_DELTA
     } else {
-        SIFT_VET_UNSETTLED
+        SIFT_VET_UNSETTLED as c_int
     }
 }
 

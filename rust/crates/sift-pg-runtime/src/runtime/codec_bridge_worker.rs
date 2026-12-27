@@ -1,7 +1,7 @@
 //! Arena-scoped worker codec entrypoints (`sift_cc_*_a`) and portable shredder
 //! spec parser bridge (`sift_shred_spec_parse*`), split from `codec_bridge_ffi.rs`.
 
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -21,7 +21,6 @@ use sift_pg_f2_storage::storage::codec::core::{
 };
 use sift_pg_f2_storage::storage::codec::shred_spec::{CSiftShredSpec, sift_rs_shred_spec_parse};
 
-const SHRED_TYPE_HINT: &str = "Name the type of every path, 'doc.id int4, doc.items[]{sku text}'; 'auto' lets the build choose the paths from the documents.";
 const SHRED_LIMIT_HINT: &str = "Reduce the number or length of shredded paths in the paths option.";
 
 // ---- Arena-scoped worker entrypoints (zero setjmp/longjmp, pure Rust) ----
@@ -330,18 +329,7 @@ unsafe fn shred_spec_parse_common(text: *const c_char, one_level: bool) -> *mut 
             eb.msg_len = copy_cbytes(&mut eb.msg, b"invalid sift shred paths\0");
         }
         let mapped = match st {
-            SiftStatus::ErrSyntax => {
-                if eb.hint[0] == 0 {
-                    let msg_str = CStr::from_bytes_until_nul(&eb.msg)
-                        .ok()
-                        .and_then(|c| c.to_str().ok())
-                        .unwrap_or("");
-                    if msg_str.contains("expected a type after the path") {
-                        eb.hint_len = copy_cbytes(&mut eb.hint, SHRED_TYPE_HINT.as_bytes());
-                    }
-                }
-                SiftStatus::ErrSyntax
-            }
+            SiftStatus::ErrSyntax | SiftStatus::ErrHostPropagate => st,
             SiftStatus::ErrLimit => {
                 if eb.hint[0] == 0 {
                     eb.hint_len = copy_cbytes(&mut eb.hint, SHRED_LIMIT_HINT.as_bytes());

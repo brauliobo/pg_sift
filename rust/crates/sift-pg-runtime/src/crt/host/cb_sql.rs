@@ -2,6 +2,7 @@ use super::pg;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_agg_exec::group::argext::{SIFT_ARG_MAX, SIFT_ARG_MIN};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -204,16 +205,16 @@ sql_entry!(sift_json_build_object_entry, |fc, d, n, err| unsafe {
     sql_misc::sift_crt_json_build_object(fc.cast(), d, n, err)
 });
 sql_entry!(sift_argmax_trans_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_trans(fc.cast(), 1, d, n, err)
+    sql_misc::sift_crt_argext_trans(fc.cast(), SIFT_ARG_MAX, d, n, err)
 });
 sql_entry!(sift_argmin_trans_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_trans(fc.cast(), -1, d, n, err)
+    sql_misc::sift_crt_argext_trans(fc.cast(), SIFT_ARG_MIN, d, n, err)
 });
 sql_entry!(sift_argmax_combine_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_combine(fc.cast(), 1, d, n, err)
+    sql_misc::sift_crt_argext_combine(fc.cast(), SIFT_ARG_MAX, d, n, err)
 });
 sql_entry!(sift_argmin_combine_entry, |fc, d, n, err| unsafe {
-    sql_misc::sift_crt_argext_combine(fc.cast(), -1, d, n, err)
+    sql_misc::sift_crt_argext_combine(fc.cast(), SIFT_ARG_MIN, d, n, err)
 });
 sql_entry!(sift_argext_serial_entry, |fc, d, _n, err| unsafe {
     sql_misc::sift_crt_argext_serial(fc.cast(), d, err)
@@ -498,7 +499,8 @@ pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut c_void) {
 pub(crate) unsafe extern "C" fn entry_start(qd: *mut c_void, ef: c_int) {
     // SAFETY: dispatches to sift or prior `ExecutorStart_hook`.
     unsafe {
-        let fp = if sift_db_has_extension() {
+        let enabled = sift_db_has_extension();
+        let fp = if enabled {
             sift_r3_sift_hooks.start
         } else {
             sift_r3_before_hooks.start
@@ -507,6 +509,9 @@ pub(crate) unsafe extern "C" fn entry_start(qd: *mut c_void, ef: c_int) {
             f(qd, ef);
         } else {
             standard_ExecutorStart(qd, ef);
+        }
+        if enabled {
+            sift_pg_agg_plan::plan::fuse::scope::fuse_dependencies(qd);
         }
     }
 }

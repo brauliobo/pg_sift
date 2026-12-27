@@ -40,7 +40,7 @@ use crate::f2::scope::exec::merge::{
 use crate::shared::CScopeSpec;
 use crate::shared::SiftScopeCubeAccC;
 
-use abi::{CSiftScopeDerivedDim, spec_has_agg_kind, spec_is_scalar};
+use abi::{spec_has_agg_kind, spec_is_scalar};
 use core_bridge::{
     apply_period_shift, month_window, scope_key_datum, scope_key_list, switch_cx,
     verify_member_cover,
@@ -70,7 +70,6 @@ struct OpenSource {
     kr_vals: Vec<*mut Datum>,
     kr_nulls: Vec<*mut bool>,
     keys_read: u64,
-    derived_cache: Option<*mut CSiftScopeDerivedDim>,
 }
 
 impl Default for OpenSource {
@@ -84,7 +83,6 @@ impl Default for OpenSource {
             kr_vals: Vec::new(),
             kr_nulls: Vec::new(),
             keys_read: 0,
-            derived_cache: None,
         }
     }
 }
@@ -251,7 +249,6 @@ unsafe fn read_one_source(
     st_ptr: *mut c_void,
     w: &ScopeMonthWindowC,
     os: &mut OpenSource,
-    open_cx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
@@ -293,8 +290,8 @@ unsafe fn read_one_source(
                     &mut st.dx,
                     if use_ext { Some(&mut st.dim_ext) } else { None },
                     false,
-                    open_cx,
-                    &mut os.derived_cache,
+                    st.query_cx,
+                    &mut st.derived,
                     err,
                 )?
             };
@@ -346,8 +343,8 @@ unsafe fn read_one_source(
                             &mut st.dx,
                             Some(&mut st.dim_ext),
                             true,
-                            open_cx,
-                            &mut os.derived_cache,
+                            st.query_cx,
+                            &mut st.derived,
                             err,
                         )?
                     } == 1;
@@ -416,7 +413,6 @@ unsafe fn read_open_sources(
     spec: *const c_void,
     opened: &mut [OpenSource],
     w: &ScopeMonthWindowC,
-    open_cx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
@@ -433,7 +429,7 @@ unsafe fn read_open_sources(
     st.w_cur = w;
     let mut ok = true;
     for os in opened.iter_mut() {
-        match unsafe { read_one_source(st_ptr, w, os, open_cx, err) } {
+        match unsafe { read_one_source(st_ptr, w, os, err) } {
             Ok(true) => {}
             Ok(false) => {
                 ok = false;
@@ -741,14 +737,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                 st.period = p as i32;
                 unsafe { apply_period_shift(st.scopes, st.spec, p as i32) };
                 match unsafe {
-                    read_open_sources(
-                        st_ptr,
-                        spec_p.cast(),
-                        &mut opened[..nopened],
-                        win,
-                        open_cx,
-                        err,
-                    )
+                    read_open_sources(st_ptr, spec_p.cast(), &mut opened[..nopened], win, err)
                 } {
                     Ok(ok) => from_summary = ok,
                     Err(s) => {

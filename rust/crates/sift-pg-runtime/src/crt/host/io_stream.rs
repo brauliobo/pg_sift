@@ -43,7 +43,7 @@ pub(crate) unsafe fn sift_r3_host_wt_spare_take(
 ) -> bool {
     unsafe {
         let wt = &mut *wt.cast::<super::pg_syms::CSiftWriteTarget>();
-        for i in (0..wt.nspare).rev() {
+        for i in 0..wt.nspare {
             let e = &mut *wt.spare.add(i as usize);
             if e.nblocks >= min {
                 let take = e.nblocks.min(want);
@@ -70,9 +70,13 @@ pub(crate) unsafe fn sift_r3_host_wt_bulk_take(
 ) {
     unsafe {
         let wt = &mut *wt.cast::<super::pg_syms::CSiftWriteTarget>();
+        sift_rs_r3_bulk_trim_spare(wt.spare.cast(), &mut wt.nspare, &mut wt.next);
         *out_start = wt.next;
-        wt.next = wt.next.wrapping_add(want);
-        *out_overflow = false;
+        let end = u64::from(wt.next) + u64::from(want);
+        *out_overflow = end > u64::from(crate::crt::MAX_BLOCK_NUMBER);
+        if !*out_overflow {
+            wt.next = end as u32;
+        }
     }
 }
 

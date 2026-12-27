@@ -20,6 +20,10 @@ pub struct CVexprFail {
     pub host: *mut c_void,
 }
 
+pub(crate) const E_FOVF: u8 = 4;
+pub(crate) const E_FUNF: u8 = 5;
+pub(crate) const E_FDIV0: u8 = 6;
+
 #[inline]
 fn err_kind_to_c(k: &VexprErrKind) -> u8 {
     match k {
@@ -27,9 +31,9 @@ fn err_kind_to_c(k: &VexprErrKind) -> u8 {
         VexprErrKind::Int4OutOfRange => 1,
         VexprErrKind::Int8OutOfRange => 2,
         VexprErrKind::DivisionByZero => 3,
-        VexprErrKind::FloatOverflow => 4,
-        VexprErrKind::FloatUnderflow => 5,
-        VexprErrKind::FloatDivisionByZero => 6,
+        VexprErrKind::FloatOverflow => E_FOVF,
+        VexprErrKind::FloatUnderflow => E_FUNF,
+        VexprErrKind::FloatDivisionByZero => E_FDIV0,
         VexprErrKind::TimestampOutOfRange => 7,
         VexprErrKind::DateOutOfRange => 8,
         VexprErrKind::NegativeSubstrLen => 9,

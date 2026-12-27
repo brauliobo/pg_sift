@@ -160,12 +160,14 @@ pub unsafe extern "C" fn sift_rs_filter_add_tbm_page(
     lossy_in: bool,
     offs: *const u16,
     n: i32,
-    maxrows: i64,
+    maxbytes: u64,
 ) {
     // SAFETY: caller guarantees `f` is valid and `offs` holds `n` elements when `!lossy && n > 0`.
     let Some(filt) = (unsafe { f.as_mut() }) else {
         return;
     };
+    let row_bytes = size_of::<[u64; SIFT_OFFMASK_WORDS]>() as u64;
+    let maxrows = (maxbytes / row_bytes).min(u64::from(u32::MAX)) as i64;
     let lossy = lossy_in || filt.nrow >= maxrows;
     if !lossy && n <= 0 {
         return;

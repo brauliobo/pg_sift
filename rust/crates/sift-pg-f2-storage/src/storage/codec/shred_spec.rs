@@ -310,7 +310,18 @@ pub unsafe fn sift_rs_shred_spec_parse(
                 .max(1) as u32,
             }
         };
-        let parsed = parse_spec_with_limits(s, one_level, limits)?;
+        let parsed = match parse_spec_with_limits(s, one_level, limits) {
+            #[cfg(feature = "host-pg")]
+            Err(SiftError::Syntax { msg }) if msg.contains("expected a type after the path") => {
+                const SHRED_TYPE_HINT: &str = "Name the type of every path, 'doc.id int4, doc.items[]{sku text}'; 'auto' lets the build choose the paths from the documents.";
+                return Err(crate::storage::root::host::pg_sqlstate_err(
+                    *b"42601",
+                    msg,
+                    SHRED_TYPE_HINT,
+                ));
+            }
+            other => other?,
+        };
         // SAFETY: allocates C mirror structs via `sift_host_alloc`.
         let c_spec = unsafe { materialize_spec(&parsed)? };
         // SAFETY: `out_spec` checked non-null.

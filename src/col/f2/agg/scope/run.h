@@ -75,6 +75,8 @@ typedef struct ScopeState
 	int			dset1_meas;
 	Datum		member_key_datum;
 	bool		member_is_null;
+	MemoryContext query_cx;
+	SiftScopeDerivedDim *derived;
 	SiftScopeExecStats xs;		/* EXPLAIN (ANALYZE): what the reads of the summary did */
 } ScopeState;
 

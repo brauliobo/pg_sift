@@ -401,10 +401,16 @@ SIFT_PG_LEAF(sift_cf2_pg_visit_block, (void *arg_p0, void *arg_p1, uint32 arg_n0
 SIFT_PG_LEAF(sift_cf2_pg_test_point, (uint32 arg_n0, SiftErrBuf *err)) {
 #ifdef SIFT_TESTING
 	static const char *const toks[] = {"manifest_reserve", "manifest_held", "bulk_extent", "chain_write"};
+	static const char *const reasons[] = {
+		"the extents of the commit find no room in the release queue",
+		"the commit fails after its hold",
+		"the file grew and its high-water mark did not",
+		"a page of a new chain is not written"
+	};
 	if (arg_n0 == 4)
 		sift_shm_manifest_test_postwal_fault();
 	else if (arg_n0 < lengthof(toks) && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, toks[arg_n0]) != NULL)
-		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: injected fault (%s)", toks[arg_n0]))); /* check-errors: allow */
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: %s (%s)", reasons[arg_n0], toks[arg_n0]))); /* check-errors: allow */
 #endif
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_emit_block, (void *arg_p0, void *arg_p1, uint32 arg_n0, uint64 arg_u0, uint32 arg_n1, uint32 arg_n2, SiftErrBuf *err)) {

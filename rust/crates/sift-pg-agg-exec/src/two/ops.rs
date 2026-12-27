@@ -166,8 +166,7 @@ pub(super) unsafe fn spine_expr_ok(
             ok = !vars.is_null();
             for i in 0..list_len(vars) {
                 let f = node_fields(0, list_nth_ptr(vars, i))?;
-                if f[0] != u64::from(pg_layout().outer_var as u32) || f[2] != 0 || (f[1] as i64) < 1
-                {
+                if f[0] as c_int != pg_layout().outer_var || f[2] != 0 || (f[1] as i64) < 1 {
                     ok = false;
                 }
             }

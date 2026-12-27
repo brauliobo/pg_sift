@@ -7,6 +7,7 @@ use sift_agg_exec::argext::{
     ARGEXT_WIRE_HDR_BYTES, ArgextWireHdr, argext_aggref_dir, argext_is_better, argext_wire_decode,
     argext_wire_encode,
 };
+pub use sift_agg_exec::argext::{SIFT_ARG_MAX, SIFT_ARG_MIN};
 
 use crate::guard::{opt_slice, opt_slice_mut};
 

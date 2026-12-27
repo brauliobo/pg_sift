@@ -231,7 +231,6 @@ pub use sift_pg_f2_storage::consts::SIFT_PREAGG_UNIT_WHOLE_PART;
 pub const SIFT_PROJLINK_HAS_WHERE_EXC: u32 = 2;
 pub const SIFT_ROW_BOUNDS_MAX: usize = 4;
 pub use sift_pg_f2_storage::consts::SIFT_VET_NONE;
-pub const SIFT_VET_UNSETTLED: i32 = 2;
 pub use sift_pg_f2_storage::consts::{SIFT_VET_VM, SIFT_VIS_PART_SETTLED_DV};
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SK_ISNULL;
 pub const SK_ROW_END: i32 = 0x0010;

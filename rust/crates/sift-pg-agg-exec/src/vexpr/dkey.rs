@@ -33,7 +33,6 @@ use crate::vexpr::eval::{
 use crate::vexpr::types::{CSiftVexprProg, VOP_DATE_TRUNC, VOP_FLAG_CONST_B};
 use sift_ht::hash::canon_f64_bits;
 
-use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
 unsafe extern "C" {
     fn sift_distinct_varlena(
@@ -305,14 +304,7 @@ fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftEr
             ERRCODE_SUBSTRING,
             "negative substring length not allowed",
         )),
-        _ => {
-            let mut a = SiftCoreBArgs {
-                p0: fail.host,
-                u0: u64::from(fail.kind),
-                ..SiftCoreBArgs::default()
-            };
-            crate::pipe::callbacks::vexpr_raise_special(&mut a)
-        }
+        _ => crate::pipe::callbacks::vexpr_raise_special(fail),
     }
 }
 

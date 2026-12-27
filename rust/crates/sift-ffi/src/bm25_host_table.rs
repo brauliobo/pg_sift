@@ -226,6 +226,12 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_inspect_expect: sift_pg_runtime::crt::host::sql_misc::sift_inspect_expect,
     #[cfg(feature = "host-pg")]
+    require_inspect_access: sift_pg_runtime::crt::host::sql_misc::require_inspect_access,
+    #[cfg(feature = "host-pg")]
+    sift_check_inspect: sift_pg_runtime::crt::host::sql_misc::sift_check_inspect,
+    #[cfg(feature = "host-pg")]
+    sift_inspect_require_ready: sift_pg_runtime::crt::host::sql_misc::sift_inspect_require_ready,
+    #[cfg(feature = "host-pg")]
     sift_check_maintain: sift_pg_runtime::crt::host::worker_par::sift_check_maintain,
     #[cfg(feature = "host-pg")]
     sift_par_end: sift_pg_runtime::crt::host::worker_par::sift_par_end,

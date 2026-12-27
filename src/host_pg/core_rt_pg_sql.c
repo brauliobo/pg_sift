@@ -879,9 +879,16 @@ CRT_READ(uint64 sift_crt_pg_attach_dsa(const void *p0, SiftShmDHashCtrl *p1))
 	return (uint64) (uintptr_t) a;
 }
 CRT_QUERY(int sift_crt_pg_lock_count(const LockData *locks), return locks->nelements;)
-CRT_READ(Oid sift_crt_pg_lock_entry(const LockData *locks, int index))
-	const LOCKTAG *tag = &locks->locks[index].locktag;
-	return tag->locktag_type == LOCKTAG_RELATION && tag->locktag_field1 == MyDatabaseId ? tag->locktag_field2 : InvalidOid;
+CRT_READ(Oid sift_crt_pg_lock_entry(const LockData *locks, int index, int *pid))
+	const LockInstanceData *lock = &locks->locks[index];
+	const LOCKTAG *tag = &lock->locktag;
+	*pid = lock->pid;
+	return tag->locktag_type == LOCKTAG_RELATION && tag->locktag_field1 == MyDatabaseId &&
+		(lock->holdMask & LOCKBIT_ON(ShareUpdateExclusiveLock)) ? tag->locktag_field2 : InvalidOid;
+}
+CRT_READ(void sift_crt_pg_lock_free(LockData *locks))
+	pfree(locks->locks);
+	pfree(locks);
 }
 CRT_READ(uint64 sift_crt_pg_rel_info(Oid oid, uint64 *p1))
 	Relation rel = RelationIdGetRelation(oid);

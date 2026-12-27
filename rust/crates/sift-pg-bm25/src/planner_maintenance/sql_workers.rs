@@ -51,10 +51,17 @@ unsafe fn open_bm25_rel_rs(
     col_fn: *const c_char,
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
     let mut info = Bm25aIndexInfo::default();
-    let idx = pg_try(|| unsafe { index_open(sift_rel_must_exist(relid), ACCESS_SHARE_LOCK) })?;
+    let idx = pg_try(|| unsafe {
+        crate::bm25_host::require_inspect_access(sift_rel_must_exist(relid));
+        index_open(relid, ACCESS_SHARE_LOCK)
+    })?;
     // SAFETY: `idx` is an open valid `Relation`.
     unsafe { bm25a_index_info(idx, &mut info) };
     if info.is_sift_am {
+        pg_try(|| unsafe {
+            crate::bm25_host::sift_inspect_require_ready(idx);
+            crate::bm25_host::sift_check_inspect(relid);
+        })?;
         return Ok(idx);
     }
     let is_col = pg_try(|| unsafe {

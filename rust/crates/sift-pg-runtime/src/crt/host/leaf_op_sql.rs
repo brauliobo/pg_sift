@@ -8,14 +8,12 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::pg_syms::{
-    ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, IndexGetRelation, MyDatabaseId, MyProcPid,
-    pfree, relation_close, sift_catalog,
+    ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, IndexGetRelation, MyDatabaseId,
+    relation_close, sift_catalog,
 };
 use super::{ERRCODE_WRONG_OBJECT_TYPE, set_pg_err};
 use crate::abi::consts::{
-    PROGRESS_COMMAND_CREATE_INDEX, PROGRESS_CREATEIDX_COMMAND_CREATE,
-    PROGRESS_CREATEIDX_COMMAND_CREATE_CONCURRENTLY, PROGRESS_CREATEIDX_COMMAND_REINDEX,
-    PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY,
+    PROGRESS_COMMAND_CREATE_INDEX, PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY,
 };
 use crate::csys::sql_api::CApiRel;
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
@@ -109,6 +107,20 @@ pub(super) unsafe fn sql_l0_backlog_due(
     }
 }
 
+unsafe fn inspectable_relation(relid: u32, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
+    unsafe {
+        let mut oid = 0;
+        let st = pg::sift_crt_pg_must_exist(u64::from(relid), &mut oid, err);
+        if st != SiftStatus::Ok {
+            return Err(st);
+        }
+        if !super::sql_misc::may_inspect_rel_inner(oid as u32, err)? {
+            return Err(pg::sift_crt_pg_access_denied(oid, err));
+        }
+        Ok(oid as u32)
+    }
+}
+
 pub(super) unsafe fn sql_api_open(
     a_p0: *mut c_void,
     a_u0: u64,
@@ -125,15 +137,10 @@ pub(super) unsafe fn sql_api_open(
             ptr::null(),
             err
         ));
-        let mut ma_ret: u64 = 0;
-
-        st_try!(pg::sift_crt_pg_must_exist(
-            u64::from(relid),
-            &mut ma_ret,
-            err
-        ));
-        let verified = ma_ret as u32;
-        st_try!(super::sql_misc::check_inspect_inner(verified, err));
+        let verified = match inspectable_relation(relid, err) {
+            Ok(oid) => oid,
+            Err(st) => return st,
+        };
         let heap = IndexGetRelation(verified, true);
         if heap != 0 {
             st_try!(pg::sift_crt_pg_lock_oid(
@@ -147,6 +154,7 @@ pub(super) unsafe fn sql_api_open(
             Ok(p) => p,
             Err(st) => return st,
         };
+        st_try!(super::sql_misc::check_inspect_inner(verified, err));
         let am_oid = super::leaf_q_sql::sql_rel_am(rel) as u32;
         let cat = &*sift_catalog();
         let api_am: u32 = if am_oid == cat.am {
@@ -205,7 +213,10 @@ pub(super) unsafe fn sql_maint_f2_probe(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let relid = a_u0 as u32;
+        let relid = match inspectable_relation(a_u0 as u32, err) {
+            Ok(oid) => oid,
+            Err(st) => return st,
+        };
         let mut oa_ret: u64 = 0;
 
         st_try!(pg::sift_crt_pg_try_relation(
@@ -304,34 +315,6 @@ pub(super) unsafe fn sql_collect_cands(
         let has_relid = (*out_u0) != 0;
         let target_relid = a_u1 as u32;
         let cat = &*sift_catalog();
-        // Collect active CREATE INDEX OIDs from backend progress stats
-        let mut active = std::vec::Vec::<u32>::new();
-        let mut nb_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_backend_count(&mut nb_ret, err));
-        let nbe = nb_ret as i64;
-        for idx in 1..=nbe {
-            let mut ba_u0: u64 = 0;
-            let mut ba_u1: u64 = 0;
-            let mut ba_u2: u64 = 0;
-            let mut ba_u3: u64 = 0;
-            let mut ba_i2: i64 = 0;
-            st_try!(pg::sift_crt_pg_backend_status(
-                idx, &mut ba_u0, &mut ba_u1, &mut ba_u2, &mut ba_u3, &mut ba_i2, err
-            ));
-            if ba_u0 == u64::from(MyDatabaseId)
-                && ba_u1 == PROGRESS_COMMAND_CREATE_INDEX
-                && ba_i2 != i64::from(MyProcPid)
-                && matches!(
-                    ba_u3,
-                    PROGRESS_CREATEIDX_COMMAND_CREATE
-                        | PROGRESS_CREATEIDX_COMMAND_CREATE_CONCURRENTLY
-                        | PROGRESS_CREATEIDX_COMMAND_REINDEX
-                        | PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY
-                )
-            {
-                active.push(ba_u2 as u32);
-            }
-        }
         let mut cands = std::vec::Vec::<CStatusCandidate>::new();
         st_try!(super::leaf_op::scan_pg_class(err, |row_buf| {
             let oid = *row_buf.as_ptr().cast::<u32>();
@@ -383,13 +366,12 @@ pub(super) unsafe fn sql_collect_cands(
                 heap = ia_u1 as u32;
                 valid = ia_u2 != 0;
             }
-            let building = active.contains(&oid);
             cands.push(CStatusCandidate {
                 relid: oid,
                 heap,
                 am: api_am,
                 valid,
-                building,
+                building: false,
             });
             Ok(())
         }));
@@ -413,19 +395,42 @@ pub(super) unsafe fn sql_active_idxs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut la_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_lock_status(&mut la_ret, err));
-        let ld = la_ret as usize as *mut c_void;
-        let ne = pg::sift_crt_pg_lock_count(ld);
-        let mut oids = std::vec::Vec::<u32>::new();
-        for idx in 0..ne {
-            let oid = pg::sift_crt_pg_lock_entry(ld, idx);
-            if oid != 0 && !oids.contains(&oid) {
-                oids.push(oid);
+        // Collect active CREATE INDEX OIDs from backend progress stats
+        let mut oids = Vec::new();
+        let mut reindex = Vec::new();
+        let mut nb_ret: u64 = 0;
+        st_try!(pg::sift_crt_pg_backend_count(&mut nb_ret, err));
+        let nbe = nb_ret as i64;
+        for idx in 1..=nbe {
+            let mut ba_u0: u64 = 0;
+            let mut ba_u1: u64 = 0;
+            let mut ba_u2: u64 = 0;
+            let mut ba_u3: u64 = 0;
+            let mut ba_i2: i64 = 0;
+            st_try!(pg::sift_crt_pg_backend_status(
+                idx, &mut ba_u0, &mut ba_u1, &mut ba_u2, &mut ba_u3, &mut ba_i2, err
+            ));
+            if ba_u0 == u64::from(MyDatabaseId) && ba_u1 == PROGRESS_COMMAND_CREATE_INDEX {
+                if ba_u2 != 0 {
+                    oids.push(ba_u2 as u32);
+                }
+                if ba_u3 == PROGRESS_CREATEIDX_COMMAND_REINDEX_CONCURRENTLY {
+                    reindex.push(ba_i2 as i32);
+                }
             }
         }
-        if !ld.is_null() {
-            pfree(ld);
+        if !reindex.is_empty() {
+            let mut locks = 0;
+            st_try!(pg::sift_crt_pg_lock_status(&mut locks, err));
+            let ld = locks as usize as *mut c_void;
+            for idx in 0..pg::sift_crt_pg_lock_count(ld) {
+                let mut pid = 0;
+                let oid = pg::sift_crt_pg_lock_entry(ld, idx, &mut pid);
+                if oid != 0 && reindex.contains(&pid) {
+                    oids.push(oid);
+                }
+            }
+            pg::sift_crt_pg_lock_free(ld);
         }
         let n = oids.len();
         *out_p0 = match super::palloc_copy_bytes(oids.as_ptr().cast(), n * 4, err) {

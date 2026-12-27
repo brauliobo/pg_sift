@@ -33,8 +33,7 @@ use crate::consts::{
     OFF_AC_LEAF, OFF_AC_VEC, OFF_AS_BS, OFF_AS_COLS, OFF_AS_GATE, OFF_AS_GRANS, OFF_AS_GROUP,
     OFF_AS_HOST, OFF_AS_IS_TABLE, OFF_AS_MEMBERS, OFF_AS_NCOLS, OFF_AS_ROUTER, OFF_AS_ROWS,
     OFF_AS_ROWS_REL, OFF_AS_ROWS_SNAP, OFF_AS_SPEC, OFF_AS_STATS, OFF_BS_ALL_ACT, OFF_BS_MASK,
-    OFF_BS_NACT, OFF_BS_NRAW, OFF_SPEC_TID_RANGE, SIFT_VET_NONE, SIFT_VET_UNSETTLED, SIFT_VET_VM,
-    SPO_IN,
+    OFF_BS_NACT, OFF_BS_NRAW, OFF_SPEC_TID_RANGE, SPO_IN,
 };
 use sift_pg_agg_plan::plan::consts::SIFT_CLAUSE_MAX_PREDS;
 
@@ -283,13 +282,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                 lead_vis = vis;
             }
         }
-        let why = if lead_vis {
-            SIFT_VET_NONE
-        } else if !b.part.is_null() {
-            SIFT_VET_UNSETTLED
-        } else {
-            SIFT_VET_VM
-        };
+        let why = sift_pg_agg_exec::scan::vet::vet_why(lead_vis, !b.part.is_null()) as c_int;
         let lead_stats = unsafe { rd_off::<*mut u64>(lead, OFF_AS_STATS) };
         let lead_bs_mask = unsafe { lead.byte_add(OFF_AS_BS + OFF_BS_MASK).cast::<u64>() };
         let mut off = 0i32;

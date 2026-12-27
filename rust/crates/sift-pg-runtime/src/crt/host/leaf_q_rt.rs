@@ -800,10 +800,12 @@ pub(super) unsafe fn rel_kind_and_name(i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn heap_of_rel(i0: i64) -> u64 {
+pub(super) unsafe fn heap_of_rel(relid: u32) -> u32 {
     unsafe {
-        let relid = (i0 & 0xFFFF_FFFF) as u32;
-        u64::from(IndexGetRelation(relid, true))
+        match rel_kind_and_name(i64::from(relid)) as u8 {
+            b'i' | b'I' => IndexGetRelation(relid, true),
+            _ => relid,
+        }
     }
 }
 

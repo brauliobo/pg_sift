@@ -697,7 +697,7 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
         if !names.is_empty() {
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
             if let Some(txt) = format_rows_counted(&refs) {
-                explain_text(es, "Rows Counted", &txt)?;
+                explain_text(es, "Distinct Row Key", &txt)?;
             }
         }
         Ok(())

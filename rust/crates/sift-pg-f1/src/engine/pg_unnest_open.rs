@@ -676,13 +676,13 @@ pub(super) unsafe fn next_batch(
 
 pub(super) unsafe fn close_source(u_p: *mut UnRun, src: *mut c_void) -> Result<(), SiftError> {
     if !u_p.is_null() {
-        let mut grans = [0u64; 3];
-        let mut rg = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: grans.as_mut_ptr().cast(), b2: true);
+        let mut grans = crate::abi::ws::SiftAggGranCountsC::default();
+        let mut rg = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: (&raw mut grans).cast(), b2: true);
         unsafe { rg.try_call()? };
         let st = unsafe { &mut *(*u_p).stats };
-        st.grans += grans[0];
-        st.grans_pruned_zone += grans[1];
-        st.grans_pruned_skip += grans[2];
+        st.grans += grans.read;
+        st.grans_pruned_zone += grans.pruned_zone;
+        st.grans_pruned_skip += grans.pruned_skip;
     }
     let mut rcl = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true);
     unsafe { rcl.try_call()? };

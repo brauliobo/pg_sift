@@ -18,8 +18,9 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_f1_store::dir_substrate::wire::{SIFT_FREELIST_CAP, SiftPageType};
 
 use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::{corrupt_index_err, invariant_err, limit_err};
+use crate::common::{invariant_err, limit_err};
 use crate::core::freelist_profile::{space_exclusive, space_limit, space_written};
+use crate::store::store::store_corrupt;
 use crate::store::types::{CSiftExtent, CSiftFreeExtent};
 
 pub(crate) use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE};
@@ -450,8 +451,8 @@ pub(crate) fn prepare_free_rs(
             || e.start < FIRST_DATA_BLKNO
             || u64::from(e.start) + u64::from(e.nblocks) > u64::from(hwm)
         {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
+            return Err(store_corrupt(
+                index,
                 format!(
                     "Released extent {}+{} lies outside blocks {FIRST_DATA_BLKNO}..{}.",
                     e.start,
@@ -462,8 +463,8 @@ pub(crate) fn prepare_free_rs(
         }
         if let Some(last) = coalesced.last_mut() {
             if last.start + last.nblocks > e.start {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
+                return Err(store_corrupt(
+                    index,
                     format!("Block {} is released twice.", e.start),
                 ));
             }
@@ -512,8 +513,8 @@ pub(crate) fn prepare_free_rs(
         }
         if lo > 0 && coalesced[lo - 1].start + coalesced[lo - 1].nblocks > h.start {
             let blk = coalesced[lo - 1].start.max(h.start);
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
+            return Err(store_corrupt(
+                index,
                 format!("Block {blk} is released twice."),
             ));
         }

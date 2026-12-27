@@ -717,7 +717,7 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     3 => {
                         let fv = unsafe { *u2p(vdata).cast::<f64>().add(r) };
                         if col.typid == 700 {
-                            u64::from((fv as f32).to_bits())
+                            u64::from(sift_pg_base::pg::float4::narrow(fv).to_bits())
                         } else {
                             fv.to_bits()
                         }

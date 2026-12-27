@@ -21,40 +21,14 @@ use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
 use crate::table::common::pg_alloc_in;
 use sift_pg_col::types_host::sift_flip7_types_key_numeric;
 
-const SIFT_F4_PAYLOAD_SHIFT: u32 = 29;
+use sift_pg_base::pg::float4::{narrow, wide};
+
 const VEC_I_OFF: usize = 8;
 const VEC_F_OFF: usize = 16;
 const VEC_CODES_OFF: usize = 24;
 const DICT_OFF_OFF: usize = 8;
 const DICT_BYTES_OFF: usize = 16;
 const VAL_LEN_OFF: usize = 8;
-
-#[inline]
-pub(crate) fn sift_f4_wide_rs(f: f32) -> f64 {
-    if !f.is_nan() {
-        return f64::from(f);
-    }
-    let b = f.to_bits();
-    let w = (u64::from(b >> 31) << 63)
-        | 0x7FF0_0000_0000_0000u64
-        | (u64::from(b & 0x7F_FFFF) << SIFT_F4_PAYLOAD_SHIFT);
-    f64::from_bits(w)
-}
-
-#[inline]
-pub(crate) fn sift_f4_narrow_rs(d: f64) -> f32 {
-    if !d.is_nan() {
-        return d as f32;
-    }
-    let w = d.to_bits();
-    let mut b = (((w >> 63) as u32) << 31)
-        | 0x7F80_0000u32
-        | (((w >> SIFT_F4_PAYLOAD_SHIFT) as u32) & 0x7F_FFFF);
-    if (b & 0x7F_FFFF) == 0 {
-        b |= 0x40_0000;
-    }
-    f32::from_bits(b)
-}
 
 #[inline]
 fn f8_key_rs(f: f64) -> i64 {
@@ -172,7 +146,7 @@ pub(crate) fn value_out_rs(
         }
         SIFT_COLS_F4 => {
             let fv: f64 = unsafe { *rd_at::<*const f64>(vec, VEC_F_OFF).add(i) };
-            Ok(u64::from(sift_f4_narrow_rs(fv).to_bits()))
+            Ok(u64::from(narrow(fv).to_bits()))
         }
         SIFT_COLS_F8 => {
             let fv: f64 = unsafe { *rd_at::<*const f64>(vec, VEC_F_OFF).add(i) };
@@ -285,7 +259,7 @@ pub(crate) fn row_in_rs(
             }
             SIFT_COLS_F4 | SIFT_COLS_F8 => {
                 let fv = if store == SIFT_COLS_F4 {
-                    sift_f4_wide_rs(f32::from_bits(d as u32))
+                    wide(f32::from_bits(d as u32))
                 } else {
                     f64::from_bits(d)
                 };

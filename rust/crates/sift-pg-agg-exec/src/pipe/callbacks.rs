@@ -36,10 +36,6 @@ unsafe extern "C" {
     pub fn sift_cb_raise_ed(ed: *mut c_void, rethrow: bool) -> !;
 }
 
-const CB_ERR_FOVF: u64 = 1;
-const CB_ERR_FUNF: u64 = 2;
-const CB_ERR_FDIV0: u64 = 3;
-
 pub(crate) fn invoke_u64(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         let f: unsafe extern "C" fn(*mut c_void, u64) = crate::abi::pg_leaves::fn_ptr(a.p0);
@@ -99,14 +95,14 @@ pub(crate) fn coll_info(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     }
 }
 
-pub(crate) fn vexpr_raise_special(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+pub(crate) fn vexpr_raise_special(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
     unsafe {
-        let (u0, p0) = (a.u0, a.p0);
-        c_try(|| match u0 {
-            CB_ERR_FOVF => float_overflow_error(),
-            CB_ERR_FUNF => float_underflow_error(),
-            CB_ERR_FDIV0 => float_zero_divide_error(),
-            _ => sift_cb_raise_ed(p0, true),
+        use crate::vexpr::kern::{E_FDIV0, E_FOVF, E_FUNF};
+        c_try(|| match fail.kind {
+            E_FOVF => float_overflow_error(),
+            E_FUNF => float_underflow_error(),
+            E_FDIV0 => float_zero_divide_error(),
+            _ => sift_cb_raise_ed(fail.host, true),
         })
     }
 }

@@ -13,8 +13,8 @@ use crate::shared::externs::sift_colk;
 
 use crate::common::aggk;
 use crate::topn::rows::{
-    CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_COLW_32, one_key, rows_worst,
-    sift_r3_rows_datum_f4_wide,
+    CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_COLW_32, bound_value, one_key,
+    rows_worst, sift_r3_rows_datum_f4_wide,
 };
 
 unsafe fn dict_search(d: &CSiftGranuleDict, p: *const u8, len: u32, strict: bool) -> u32 {
@@ -182,7 +182,7 @@ pub unsafe fn simd_filter_key0(
                 k0.data.cast(),
                 bs.n_raw,
                 op as u32,
-                worst as i64,
+                bound_value(typid, worst),
             );
         } else {
             let c = if typid == FLOAT4OID {

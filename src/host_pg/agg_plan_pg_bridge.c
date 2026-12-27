@@ -557,6 +557,31 @@ sift_ap_hyb_upper_paths(PlannerInfo *r, UpperRelationKind s, RelOptInfo *in, Rel
 	}
 }
 
+static pg_noinline void
+ap_s1_compile_quals(SiftApArgs *a)
+{
+	void	   *p0 = a->p[0], *p1 = a->p[1], *p2 = a->p[2], *p3 = a->p[3];
+	int			m = (int) a->i[0];
+	MemoryContext cx = p0 ? (MemoryContext) p0 : CurrentMemoryContext;
+	MemoryContext old = m < 2 ? MemoryContextSwitchTo(cx) : NULL;
+	SiftAggInput sc = *(const SiftAggInput *) p2;
+	SiftAggVexpr vx;
+	bool		ok = m == 2 ? sift_agg_vexpr_quals(cx, (const List *) p1, (Index) a->u[1], (ParamListInfo) p3, &sc, &vx)
+		: (sift_store_ops_any() && sift_agg_vexpr_quals(cx, (const List *) p1, SIFT_AGG_BQ_RELID, NULL, &sc, &vx) && sc.nmasks == 0 && !vx.zone);
+
+	if (m < 2)
+		MemoryContextSwitchTo(old);
+	if (m == 0 || m == 2)
+		a->u[0] = ok && (m == 2 || !p3 || vx.ninsets == 0);
+	else if (ok)
+	{
+		*(SiftAggInput *) p2 = sc;
+		a->p[0] = memcpy(MemoryContextAlloc(cx, sizeof(vx)), &vx, sizeof(vx));
+	}
+	else
+		a->p[0] = NULL;
+}
+
 static void
 ap_d_s1_plan(SiftApArgs *a)
 {
@@ -594,27 +619,7 @@ ap_d_s1_plan(SiftApArgs *a)
 		ReleaseSysCache(tup);
 	}
 	else if (sub == 3)
-	{
-		int			m = (int) a->i[0];
-		MemoryContext cx = p0 ? (MemoryContext) p0 : CurrentMemoryContext;
-		MemoryContext old = m < 2 ? MemoryContextSwitchTo(cx) : NULL;
-		SiftAggInput sc = *(const SiftAggInput *) p2;
-		SiftAggVexpr vx;
-		bool		ok = m == 2 ? sift_agg_vexpr_quals(cx, (const List *) p1, (Index) a->u[1], (ParamListInfo) p3, &sc, &vx)
-			: (sift_store_ops_any() && sift_agg_vexpr_quals(cx, (const List *) p1, SIFT_AGG_BQ_RELID, NULL, &sc, &vx) && sc.nmasks == 0 && !vx.zone);
-
-		if (m < 2)
-			MemoryContextSwitchTo(old);
-		if (m == 0 || m == 2)
-			a->u[0] = ok && (m == 2 || !p3 || vx.ninsets == 0);
-		else if (ok)
-		{
-			*(SiftAggInput *) p2 = sc;
-			a->p[0] = memcpy(MemoryContextAlloc(cx, sizeof(vx)), &vx, sizeof(vx));
-		}
-		else
-			a->p[0] = NULL;
-	}
+		ap_s1_compile_quals(a);
 	else if (sub == 4)
 	{
 		Relation	ix = (Relation) p0;

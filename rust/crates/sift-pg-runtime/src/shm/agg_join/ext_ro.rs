@@ -243,7 +243,7 @@ pub(crate) fn handle_ro_ext(
                     || ((s0[0] >> 11) & 1) == 0
                     || ((o0[0] >> 19) & 1) == 0;
                 let mut order_ok = unused || same_or_better;
-                if !order_ok && (o0[0] & 0xff) >= 5 {
+                if !order_ok && matches!(o0[0] & 0xff, 4 | 5) {
                     // IS_UPPER_REL(o): check parent_root limit/fraction & sort path cost
                     let par_r = jpg4(52, a, 0, 0, &[])?[1];
                     let par_ok_lim = par_r == 0 || {

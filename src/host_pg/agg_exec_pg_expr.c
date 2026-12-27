@@ -7,6 +7,7 @@
 
 #include "agg/ffi.h"
 #include "agg/expr/pg.h"
+#include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 
 extern SiftStatus sift_pgexpr_eval_mask(SiftAggPgExpr *x, const SiftVec *const *inputs,
@@ -40,7 +41,7 @@ pgexpr_input(const SiftVec *v, uint16 r, Oid typid, int scale, bool *isnull)
 		{
 			double x = ((const double *)v->data)[r];
 
-			return typid == FLOAT4OID ? Float4GetDatum((float4)x) : Float8GetDatum(x);
+			return typid == FLOAT4OID ? sift_f4_datum(x) : Float8GetDatum(x);
 		}
 		case SVEC_STRVIEW:
 		case SVEC_DICT32:

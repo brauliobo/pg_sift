@@ -39,7 +39,7 @@ use super::delta_rt::{
     sift_host_pg_mcxt_reset, sift_pg_call_added_cube, sift_pg_f2_key_set_bounds,
     sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info, sift_pg_over_cached_slab_cells,
     sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get,
-    sift_pg_rowbuf_copy_cells, span_month_c,
+    sift_pg_rowbuf_copy_cells,
 };
 use super::delta_serve::CSiftScopeQueryNeeds;
 use super::map_cells::sift_rs_f2b_granule_cells;
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     let sc = unsafe { &*sc_ptr };
     let qq = unsafe { &*qq_ptr };
     unsafe { *ex = true };
-    let span = span_month_c(qq.month);
+    let span = super::over_core::span_month(qq.month);
     if !hr {
         if sc.entity.added_cube.is_null() {
             unsafe { *have = false };
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         merge_added_cube_opt(
             sc,
             key,
-            span_month_c((*qq_ptr).month),
+            super::over_core::span_month((*qq_ptr).month),
             out_ptr.cast(),
             &mut hv_inited,
             err,

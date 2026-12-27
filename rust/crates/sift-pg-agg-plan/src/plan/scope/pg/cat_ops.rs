@@ -565,7 +565,7 @@ pub fn xdim_op(a: u64, b: u64, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError>
             } else {
                 let kk = g(1) & 0xFFFF;
                 let fs = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_FSRC), 4, kk, false, 0);
-                let fa = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_FATT), 2, kk, false, 0) & 0xFFFF;
+                let fa = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_FATT), 4, kk, false, 0) & 0xFFFF;
                 let kc = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_KCOL), 2, kk, false, 0) & 0xFFFF;
                 let kx = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_KX), 4, kk, false, 0);
                 let kr = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_KRES), 4, kk, false, 0);

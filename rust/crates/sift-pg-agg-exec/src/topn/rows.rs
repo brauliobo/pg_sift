@@ -104,7 +104,7 @@ const fn bound_type(typid: u32) -> bool {
 }
 
 #[inline]
-const fn bound_value(typid: u32, d: u64) -> i64 {
+pub(super) const fn bound_value(typid: u32, d: u64) -> i64 {
     if typid == INT2OID {
         (d as i16) as i64
     } else if typid == INT4OID || typid == DATEOID {

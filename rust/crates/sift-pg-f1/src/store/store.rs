@@ -24,8 +24,8 @@ use sift_f1_store::dir_substrate::wire::{
 };
 use sift_host::SiftError;
 
+use crate::common::err_from_buf;
 use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::{corrupt_index_err, err_from_buf};
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::ffi_guard;
 use crate::store::types::CSiftSegEntry;
@@ -76,6 +76,12 @@ pub(crate) fn rel_name(index: *mut HostRel) -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
+pub(crate) fn store_corrupt(index: *mut HostRel, detail: String) -> SiftError {
+    let mut eb = SiftErrBuf::zeroed();
+    let st = crate::store::host::raise_store_corrupt(index, &detail, &mut eb);
+    err_from_buf(st, &eb)
+}
+
 fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
     if ptype == SiftPageType::Live as u16 {
         let mut cmsg = detail.into_bytes();
@@ -87,10 +93,7 @@ fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
         };
         err_from_buf(st, &eb)
     } else {
-        corrupt_index_err(
-            format!("sift index \"{}\" is corrupted", rel_name(index)),
-            detail,
-        )
+        store_corrupt(index, detail)
     }
 }
 
@@ -466,8 +469,8 @@ pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
         let minor = u16_at(data, 6);
         let hwm = u32_at(data, 52);
         if used < meta_format_size || magic != SIFT_MAGIC {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
+            return Err(store_corrupt(
+                index,
                 format!("Bad metapage (magic 0x{magic:08x}, {used} bytes)."),
             ));
         }
@@ -477,15 +480,15 @@ pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
             return Err(err_from_buf(st, &eb));
         }
         if used < meta_base_size || used > meta_full_size {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
+            return Err(store_corrupt(
+                index,
                 format!("Bad metapage (magic 0x{magic:08x}, {used} bytes)."),
             ));
         }
         let first_data = SIFT_DIRECTORY_BLKNO + 1;
         if hwm < first_data {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
+            return Err(store_corrupt(
+                index,
                 format!("High-water mark {hwm} is below the first data block."),
             ));
         }
@@ -511,8 +514,8 @@ pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
         let reserved = u16_at(data, 6);
         let chained = (reserved & 1) != 0;
         if (reserved & !1u16) != 0 || (chained && nsegs != 0) {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
+            return Err(store_corrupt(
+                index,
                 format!("Directory holds {nsegs} segments with the flags {reserved}."),
             ));
         }
@@ -522,16 +525,16 @@ pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
             8 + u32::from(nsegs) * (size_of::<CSiftSegEntry>() as u32)
         };
         if usize::from(nsegs) > SIFT_DIR_FLAT_MAX || used != expected_used {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
+            return Err(store_corrupt(
+                index,
                 format!("Directory holds {nsegs} segments in {used} bytes."),
             ));
         }
         if chained {
             let root = u32_at(data, 8);
             if root <= SIFT_DIRECTORY_BLKNO || root == u32::MAX {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
+                return Err(store_corrupt(
+                    index,
                     format!("The directory names the chain root {root}."),
                 ));
             }

@@ -140,6 +140,7 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         )
         .query()
     };
+    st.query_cx = ei.arg0;
     st.rcx = mc.arg0;
     st.nkeys = -1;
     st.dset1_meas = -1;

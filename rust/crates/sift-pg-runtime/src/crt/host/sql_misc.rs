@@ -52,11 +52,7 @@ pub(crate) unsafe fn may_inspect_rel_inner(
     rel: u32,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut heap = rel;
-    let k = unsafe { super::leaf_q_rt::rel_kind_and_name(i64::from(rel)) as u8 };
-    if k == b'i' || k == b'I' {
-        heap = unsafe { super::leaf_q_rt::heap_of_rel(i64::from(rel) | (1i64 << 32)) as u32 };
-    }
+    let heap = unsafe { super::leaf_q_rt::heap_of_rel(rel) };
     unsafe { may_inspect_inner(heap, err) }
 }
 
@@ -256,10 +252,17 @@ pub(crate) unsafe fn set_rel_priv_denied(
     }
 }
 
+pub unsafe extern "C" fn require_inspect_access(relid: u32) {
+    unsafe {
+        if !sift_may_inspect_rel(relid) {
+            sift_require_acl(relid, (1 << 1) | (1 << 14));
+        }
+    }
+}
+
 pub(crate) unsafe fn check_inspect_inner(relid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let h = super::leaf_q_rt::heap_of_rel(i64::from(relid)) as u32;
-        let heap = if h != 0 { h } else { relid };
+        let heap = super::leaf_q_rt::heap_of_rel(relid);
         match may_inspect_inner(heap, eb) {
             Ok(true) => SiftStatus::Ok,
             Ok(false) => set_rel_priv_denied(relid, heap, false, eb),

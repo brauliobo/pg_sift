@@ -7,6 +7,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::amscan::{add_ordered_paths_pg_try, scan_init_pg};
 use crate::core::store_card::SiftColZonesC;
+use crate::scan::{
+    SIFT_CORDER_MAX_KEYS, SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MIN_KEYS,
+};
 use crate::seg::SiftColLeafStatsC;
 
 pub const COL_SCAN_FIXED: f64 = 24.0;
@@ -28,10 +31,6 @@ pub const COL_SCAN_EMIT_IOS_COL: f64 = 0.001;
 pub const COL_SCAN_EMIT_IOS_VAR: f64 = 0.06;
 
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
-const CPOINT_MIN_KEYS: f64 = 16.0;
-const CPOINT_MAX_KEYS: f64 = 1024.0;
-const CORDER_MAX_KEYS: f64 = 128.0;
-const CORDER_MAX_ROWS: f64 = 200_000.0;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -334,7 +333,9 @@ fn compute_point_kept(
         } else {
             1.0
         };
-        if nkeys > CPOINT_MAX_KEYS || (nkeys > CPOINT_MIN_KEYS && nkeys > inp.rel_tuples / 16.0) {
+        if nkeys > f64::from(SIFT_CPOINT_MAX_KEYS)
+            || (nkeys > f64::from(SIFT_CPOINT_MIN_KEYS) && nkeys > inp.rel_tuples / 16.0)
+        {
             continue;
         }
         let share = 1.0 - (-rows / units).exp();
@@ -368,7 +369,10 @@ fn compute_point_kept(
             if q.is_op && q.strategy >= BT_LESS && q.strategy <= BT_GREATER {
                 ranges.push(q.ri_ptr);
                 eqonly &= q.strategy == BT_EQUAL;
-            } else if q.is_sao && q.use_or && q.strategy == BT_EQUAL && q.arr_len <= CORDER_MAX_KEYS
+            } else if q.is_sao
+                && q.use_or
+                && q.strategy == BT_EQUAL
+                && q.arr_len <= f64::from(SIFT_CORDER_MAX_KEYS)
             {
                 ranges.push(q.ri_ptr);
                 keys += q.arr_len;
@@ -404,7 +408,7 @@ fn compute_point_kept(
                 .max(gcover);
             let share = 1.0 - (-rows / units).exp();
             let cand = 1.0 - cover + cover * share;
-            if rows <= CORDER_MAX_ROWS
+            if rows <= f64::from(SIFT_CORDER_MAX_ROWS)
                 && (if nprobes == 0 {
                     cand <= kept
                 } else {

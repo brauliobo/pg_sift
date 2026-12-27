@@ -37,7 +37,7 @@ pub unsafe fn sift_r3_pred_key_value_try(
         INT4OID | DATEOID => v.v.i = d as i32 as i64,
         INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => v.v.i = d as i64,
         BOOLOID => v.v.i = ((d & 0xff) != 0) as i64,
-        FLOAT4OID => v.v.f = f32::from_bits(d as u32) as f64,
+        FLOAT4OID => v.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32)),
         FLOAT8OID => v.v.f = f64::from_bits(d as u64),
         TEXTOID | VARCHAROID | BYTEAOID => {
             let mut c_i1: i64 = 0;

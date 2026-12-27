@@ -7,6 +7,7 @@
 pub mod error;
 #[cfg(feature = "host-pg")]
 pub mod externs;
+pub mod float4;
 #[cfg(feature = "host-pg")]
 pub mod frame;
 mod leaf;

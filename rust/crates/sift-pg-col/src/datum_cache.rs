@@ -41,7 +41,9 @@ pub unsafe fn sift_flip7_types_values_to_datum(
         SIFT_COLT_BOOL => return (unsafe { val.v.i } != 0) as usize,
         SIFT_COLT_INT2 => return unsafe { val.v.i } as i16 as usize,
         SIFT_COLT_INT4 | SIFT_COLT_DATE => return unsafe { val.v.i } as i32 as usize,
-        SIFT_COLT_FLOAT4 => return (unsafe { val.v.f } as f32).to_bits() as usize,
+        SIFT_COLT_FLOAT4 => {
+            return sift_pg_base::pg::float4::narrow(unsafe { val.v.f }).to_bits() as usize;
+        }
         SIFT_COLT_FLOAT8 => return unsafe { val.v.f }.to_bits() as usize,
         SIFT_COLT_INT8
         | SIFT_COLT_TIMESTAMP

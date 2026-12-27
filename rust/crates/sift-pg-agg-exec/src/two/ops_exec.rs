@@ -336,7 +336,7 @@ pub(super) unsafe fn run_cohorts(
     start: i64,
     end: i64,
     allow_bail: bool,
-) -> Result<bool, SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let ists = u64_p::<*mut c_void>(states);
         let ord = order.cast::<c_int>();
@@ -360,8 +360,7 @@ pub(super) unsafe fn run_cohorts(
                 u64_p(folds),
                 u64_p(groups),
             );
-        })?;
-        Ok(agg_state_tail(*ists.add((*ord) as usize)).star_preopened)
+        })
     }
 }
 

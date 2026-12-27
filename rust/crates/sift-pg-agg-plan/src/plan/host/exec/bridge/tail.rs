@@ -196,7 +196,7 @@ pub fn star_keys(
         let ki = key[i] as u64;
         let at = arr_rw(
             fd_addr(xd[i].cast_mut(), FD_SIFTAGGXDIM_FATT),
-            2,
+            4,
             ki,
             false,
             1,

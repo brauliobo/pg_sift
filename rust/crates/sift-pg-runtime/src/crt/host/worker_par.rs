@@ -178,7 +178,13 @@ pub unsafe extern "C" fn sift_worker_register(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_worker_ok(_index: *mut sift_abi::HostRel, _job: c_int, _start: i64) {}
+pub unsafe extern "C" fn sift_worker_ok(index: *mut HostRel, job: c_int, start: i64) {
+    unsafe {
+        pg_rs_call(index, |err| {
+            pg::sift_crt_pg_worker_ok(index, job, start, err)
+        })
+    };
+}
 
 pub unsafe fn sift_worker_init() {
     unsafe { super::leaf_op_par::init_workers() };
@@ -526,7 +532,7 @@ pub unsafe fn sift_ops_init() {
 pub unsafe extern "C" fn sift_check_maintain(relid: u32) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let heap = super::leaf_q_rt::heap_of_rel(i64::from(relid)) as u32;
+            let heap = super::leaf_q_rt::heap_of_rel(relid);
             let mut ok = false;
             let st = super::return_value(&mut ok, |result| {
                 super::pg::sift_crt_pg_check_maintain(u64::from(relid), u64::from(heap), result, eb)

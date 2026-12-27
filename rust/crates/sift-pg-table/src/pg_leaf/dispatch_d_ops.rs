@@ -345,7 +345,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             let attlen = unsafe { *att.byte_add(pg_layout().att_len).cast::<i16>() };
             if attlen == 4 {
                 let dv = f64::from_bits(io.u0);
-                io.u0 = u64::from((dv as f32).to_bits());
+                io.u0 = u64::from(sift_pg_base::pg::float4::narrow(dv).to_bits());
             }
             Ok(())
         }

@@ -105,7 +105,8 @@ host_pg/agg_exec_pg_vector.c	loop	sift_vx_constant sift_vx_index sift_vx_literal
 host_pg/agg_exec_pg_vector.c	loop*3	sift_vx_order
 host_pg/agg_plan_pg_ast/nodes.c	allocate*2	ap_make_or_copy
 host_pg/agg_plan_pg_ast/nodes.c	loop	sift_ap_method_flags
-host_pg/agg_plan_pg_bridge.c	allocate*2	ap_d_pb_plan_refuse ap_d_s1_plan
+host_pg/agg_plan_pg_bridge.c	allocate	ap_d_s1_plan ap_s1_compile_quals
+host_pg/agg_plan_pg_bridge.c	allocate*2	ap_d_pb_plan_refuse
 host_pg/agg_plan_pg_bridge.c	loop*2	ap_d_scope_cat
 host_pg/agg_plan_pg_catalog.c	loop	ap_scan_constraint ap_stat_nan
 host_pg/agg_plan_pg_executor.c		ap_e_join_exec ap_e_scope_exec

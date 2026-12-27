@@ -182,8 +182,7 @@ pub unsafe fn sift_hash_budget() -> u64 {
 
 #[inline]
 pub unsafe fn sift_f4_datum_wide(d: usize) -> f64 {
-    let f = f32::from_bits(d as u32);
-    if f.is_nan() { f64::NAN } else { f64::from(f) }
+    sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
 }
 
 #[inline]

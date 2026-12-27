@@ -783,6 +783,7 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
             && !(*spec).ext.is_null()
             && !(*(*spec).ext).resid.is_null();
         let can_prune_key2 = can_prune
+            && facts.has_family_meta
             && has_lookup
             && base_lead_c
             && base_key2 >= 0

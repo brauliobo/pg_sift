@@ -52,6 +52,8 @@
 #include "core/test_phase.h"
 #include "host_pg/ffi_pg.h"
 
+#include "test/agg_bridge_fixture.h"
+
 SiftDuStats sift_du_stats;
 
 extern SiftStatus sift_rs_test_sql_dispatch(uint32 id, void *fcinfo, uint64 *res_out, bool *is_null_out,
@@ -212,36 +214,35 @@ sift_check_disconnect(SiftErrBuf *err)
 	return st;
 }
 
-extern SiftStatus sift_check_hooks(const SiftStoreOps *ops, bool remove, SiftErrBuf *err);
+extern SiftStatus sift_check_hooks(bool remove, SiftErrBuf *err);
 SiftStatus
-sift_check_hooks(const SiftStoreOps *ops, bool remove, SiftErrBuf *err)
+sift_check_hooks(bool remove, SiftErrBuf *err)
 {
 	SiftStatus st;
 	SIFT_HOST_TRY(err, st)
 	{
+		sift_test_bridge_init();
 		prev_test_upper_hook = create_upper_paths_hook;
 		prev_test_rel_hook = set_rel_pathlist_hook;
 		create_upper_paths_hook = bridge_upper_tramp;
 		set_rel_pathlist_hook = bridge_rel_tramp;
 		if (remove)
-			sift_store_ops_unregister(ops);
-		else
-			sift_store_ops_register(ops);
+			sift_store_ops_unregister(&sift_test_bridge_ops);
 	}
 	SIFT_HOST_CATCH();
 	return st;
 }
 
-extern SiftStatus sift_check_restore(const SiftStoreOps *ops, SiftErrBuf *err);
+extern SiftStatus sift_check_restore(SiftErrBuf *err);
 SiftStatus
-sift_check_restore(const SiftStoreOps *ops, SiftErrBuf *err)
+sift_check_restore(SiftErrBuf *err)
 {
 	SiftStatus st;
 	SIFT_HOST_TRY(err, st)
 	{
 		create_upper_paths_hook = prev_test_upper_hook;
 		set_rel_pathlist_hook = prev_test_rel_hook;
-		sift_store_ops_register(ops);
+		sift_store_ops_register(&sift_test_bridge_ops);
 	}
 	SIFT_HOST_CATCH();
 	return st;
@@ -294,6 +295,36 @@ sift_check_rls(const char *sql, bool *result, SiftErrBuf *err)
 	return st;
 }
 
+SiftTestTable *
+sift_test_load_rows(MemoryContext cx, EState *estate, Oid indexoid)
+{
+	SiftTestTable *t = MemoryContextAllocZero(cx, sizeof(SiftTestTable));
+	Relation	index = index_open(indexoid, AccessShareLock);
+	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	TableScanDesc scan = sift_table_beginscan(heap, estate->es_snapshot, 0, NULL);
+	TupleTableSlot *slot = table_slot_create(heap, NULL);
+	int			cap = 1024;
+
+	t->nkeys = index->rd_index->indnatts;
+	for (int i = 0; i < t->nkeys; i++)
+		t->keys[i] = index->rd_index->indkey.values[i];
+	t->desc = CreateTupleDescCopy(RelationGetDescr(heap));
+	t->rows = palloc(cap * sizeof(HeapTuple));
+	while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
+	{
+		if (t->nrows == cap)
+			t->rows = repalloc(t->rows, (cap *= 2) * sizeof(HeapTuple));
+		t->rows[t->nrows++] = ExecCopySlotHeapTuple(slot);
+	}
+	ExecDropSingleTupleTableSlot(slot);
+	table_endscan(scan);
+	MemoryContextSwitchTo(old);
+	table_close(heap, AccessShareLock);
+	index_close(index, AccessShareLock);
+	return t;
+}
+
 extern SiftStatus sift_check_rows(uint64 oid, MemoryContext ctx, EState *es, AttrNumber *atts,
 								  TupleDesc *desc, int *count, HeapTuple **result, uint64 *length,
 								  SiftErrBuf *err);
@@ -304,30 +335,13 @@ sift_check_rows(uint64 oid, MemoryContext ctx, EState *es, AttrNumber *atts, Tup
 	SiftStatus st;
 	SIFT_HOST_TRY(err, st)
 	{
-		Relation index = index_open((Oid)oid, AccessShareLock),
-				 heap = table_open(index->rd_index->indrelid, AccessShareLock);
-		MemoryContext old = MemoryContextSwitchTo((MemoryContext)ctx);
-		TableScanDesc scan = sift_table_beginscan(heap, ((EState *)es)->es_snapshot, 0, NULL);
-		TupleTableSlot *slot = table_slot_create(heap, NULL);
-		int cap = 1024, nrows = 0;
-		HeapTuple *rows = palloc(cap * sizeof(HeapTuple));
-		*count = index->rd_index->indnatts;
-		for (int i = 0; i < *count; i++)
-			((AttrNumber *)atts)[i] = index->rd_index->indkey.values[i];
-		*desc = CreateTupleDescCopy(RelationGetDescr(heap));
-		while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
-		{
-			if (nrows == cap)
-				rows = repalloc(rows, (cap *= 2) * sizeof(HeapTuple));
-			rows[nrows++] = ExecCopySlotHeapTuple(slot);
-		}
-		ExecDropSingleTupleTableSlot(slot);
-		table_endscan(scan);
-		MemoryContextSwitchTo(old);
-		table_close(heap, AccessShareLock);
-		index_close(index, AccessShareLock);
-		*result = rows;
-		*length = nrows;
+		const SiftTestTable *table = sift_test_load_rows(ctx, es, (Oid) oid);
+
+		*count = table->nkeys;
+		memcpy(atts, table->keys, table->nkeys * sizeof(AttrNumber));
+		*desc = table->desc;
+		*result = table->rows;
+		*length = table->nrows;
 	}
 	SIFT_HOST_CATCH();
 	return st;
@@ -342,6 +356,8 @@ sift_check_attribute(HeapTuple tuple, int att, TupleDesc desc, bool *isnull, Dat
 	SIFT_HOST_TRY(err, st)
 	{
 		*value = heap_getattr(tuple, att, desc, isnull);
+		if (!*isnull && TupleDescAttr(desc, att - 1)->atttypid == NUMERICOID)
+			*value = NumericGetDatum(DatumGetNumeric(*value));
 	}
 	SIFT_HOST_CATCH();
 	return st;
@@ -368,6 +384,8 @@ sift_check_filter(uint64 oid, const char *sql, Datum value, bool isnull, SiftAgg
 		ParamListInfo params = makeParamList(1);
 		SiftAggInput plan_in;
 		SiftAggVexpr plan_prog;
+
+		sift_test_bridge_init();
 		params->params[0] = (ParamExternData){
 			.value = (Datum)value, .isnull = isnull, .pflags = PARAM_FLAG_CONST, .ptype = INT8OID};
 		sift_agg_input_init_rel(&plan_in, index);
@@ -442,11 +460,11 @@ sift_check_upper(int mask, PlannerInfo *root, int64 stage, RelOptInfo *input, Re
 }
 
 extern SiftStatus sift_check_rel(int mask, PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte, uint64 id,
-								 const SiftCardStatsView *view, int64 *preds, int64 *rest, double *before,
+								 int64 *preds, int64 *rest, double *before,
 								 double *after, bool *ok, bool *found, SiftErrBuf *err);
 SiftStatus
 sift_check_rel(int mask, PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte, uint64 id,
-			   const SiftCardStatsView *view, int64 *preds, int64 *rest, double *before, double *after,
+			   int64 *preds, int64 *rest, double *before, double *after,
 			   bool *ok, bool *found, SiftErrBuf *err)
 {
 	SiftStatus st;
@@ -466,7 +484,7 @@ sift_check_rel(int mask, PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte,
 					*preds = cq.q.npreds;
 					*rest = list_length(cq.rest);
 					*before = rel->rows;
-					*ok = sift_agg_card_rel((PlannerInfo *)root, rel, ix, (const SiftCardStatsView *)view);
+					*ok = sift_agg_card_rel((PlannerInfo *)root, rel, ix, &sift_test_card_view);
 					*after = rel->rows;
 					*found = true;
 					break;

@@ -43,6 +43,15 @@ uint64 sift_pg_plan_read_uintptr_t(void) { return (uintptr_t) CurrentMemoryConte
 uint64 sift_pg_plan_read_arg(const void *p0) { return (uintptr_t) ((const RelabelType *) p0)->arg; }
 uint64 sift_pg_plan_read_clause(const void *p0) { return (uintptr_t) ((const RestrictInfo *) p0)->clause; }
 uint64 sift_pg_plan_read_str_val(const void *p0) { return (uintptr_t) strVal(unconstify(void *, p0)); }
+void *
+sift_pg_plan_query_state(const void *query, void **plan)
+{
+	const QueryDesc *qd = query;
+
+	*plan = qd->planstate;
+	return qd->estate;
+}
+
 uint64 sift_pg_plan_read_es_query_cxt(const void *p0) { return (uintptr_t) ((const EState *) p0)->es_query_cxt; }
 uint64
 sift_pg_plan_read_func_expr(const void *p0)

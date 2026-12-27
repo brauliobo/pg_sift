@@ -277,6 +277,39 @@ pub struct FuseDepsCtx {
     pub nested: bool,
 }
 
+unsafe extern "C" {
+    fn sift_pg_plan_query_state(qd: *const c_void, plan: *mut *mut c_void) -> *mut c_void;
+}
+
+pub unsafe fn fuse_dependencies(qd: *mut c_void) {
+    let mut plan = ptr::null_mut();
+    let estate = unsafe { sift_pg_plan_query_state(qd, &raw mut plan) };
+    let Some(reg) = fuse_find_reg(estate) else {
+        return;
+    };
+    // SAFETY: the registry and its arms live in this executor's query context.
+    unsafe {
+        let arms = (*reg).arms;
+        let count = list_len(arms);
+        if count < 2 {
+            return;
+        }
+        let mut walk = FuseDepsCtx {
+            visited: HashMap::new(),
+            scope: 0,
+            nested: false,
+        };
+        sift_rs_plan_fuse_visit_deps_node(plan, ptr::from_mut(&mut walk).cast());
+        for i in 0..count {
+            let arm = list_nth(arms, i).cast::<CSiftAggFuseArm>();
+            (*arm).dependency = walk
+                .visited
+                .get(&((*arm).owner as usize))
+                .is_some_and(|&(_, dep)| dep);
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
     ps: *mut c_void,
@@ -285,50 +318,51 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
     let mut ret = false;
     crate::plan::bridge::pg_common::pg_call(|| {
         // SAFETY: `ctx` points to `FuseDepsCtx`.
-        let walk = unsafe { &mut *ctx.cast::<FuseDepsCtx>() };
-        let key = ps as usize;
-        let (saved_scope, saved_nested) = (walk.scope, walk.nested);
-        let mut child_nested = saved_nested;
-        if let Some(&(v_scope, v_dep)) = walk.visited.get(&key) {
-            if v_dep || (!saved_nested && v_scope == saved_scope) {
-                return Ok(());
+        unsafe {
+            let walk = ctx.cast::<FuseDepsCtx>();
+            let key = ps as usize;
+            let (saved_scope, saved_nested) = ((*walk).scope, (*walk).nested);
+            let mut child_nested = saved_nested;
+            if let Some(&(v_scope, v_dep)) = (*walk).visited.get(&key) {
+                if v_dep || (!saved_nested && v_scope == saved_scope) {
+                    return Ok(());
+                }
+                child_nested = true;
             }
-            child_nested = true;
-        }
-        walk.visited.insert(key, (saved_scope, child_nested));
-        let mut psi = [0u64; 4];
-        let _ = leaf_q(6, ps, psi.as_mut_ptr().cast(), 3);
-        if psi[0] != 0 {
-            let inputs = psi[1] as usize as *const c_void;
-            let n = list_len(inputs);
-            for i in 0..n {
-                walk.scope = key;
-                walk.nested = child_nested;
+            (*walk).visited.insert(key, (saved_scope, child_nested));
+            let mut psi = [0u64; 4];
+            let _ = leaf_q(6, ps, psi.as_mut_ptr().cast(), 3);
+            if psi[0] != 0 {
+                let inputs = psi[1] as usize as *const c_void;
+                let n = list_len(inputs);
+                for i in 0..n {
+                    (*walk).scope = key;
+                    (*walk).nested = child_nested;
+                    // SAFETY: recursive visit.
+                    let _ = sift_rs_plan_fuse_visit_deps_node(list_nth(inputs, i), ctx);
+                }
+            }
+            if psi[2] != 0 {
+                child_nested = true;
+            }
+            let cte_ps = psi[3] as usize as *mut c_void;
+            if !cte_ps.is_null() {
+                (*walk).scope = saved_scope;
+                (*walk).nested = child_nested || saved_scope != 0;
                 // SAFETY: recursive visit.
-                let _ = unsafe { sift_rs_plan_fuse_visit_deps_node(list_nth(inputs, i), ctx) };
+                let _ = sift_rs_plan_fuse_visit_deps_node(cte_ps, ctx);
             }
+            (*walk).scope = saved_scope;
+            (*walk).nested = child_nested;
+            let mut a = planner_pg::CheckStackDepth::default();
+            a.arg0 = ps;
+            a.arg1 = ctx;
+            let r = a.execute();
+            (*walk).scope = saved_scope;
+            (*walk).nested = saved_nested;
+            r?;
+            ret = a.value0 != 0;
         }
-        if psi[2] != 0 {
-            child_nested = true;
-        }
-        let cte_ps = psi[3] as usize as *mut c_void;
-        if !cte_ps.is_null() {
-            walk.scope = saved_scope;
-            walk.nested = child_nested || saved_scope != 0;
-            // SAFETY: recursive visit.
-            let _ = unsafe { sift_rs_plan_fuse_visit_deps_node(cte_ps, ctx) };
-        }
-        walk.scope = saved_scope;
-        walk.nested = child_nested;
-        let mut a = planner_pg::CheckStackDepth::default();
-
-        a.arg0 = ps;
-        a.arg1 = ctx;
-        let r = a.execute();
-        walk.scope = saved_scope;
-        walk.nested = saved_nested;
-        r?;
-        ret = a.value0 != 0;
         Ok(())
     });
     ret

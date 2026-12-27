@@ -126,10 +126,7 @@ pub fn scope_expr(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<u64, Sif
             host_op!(ap, unnest_plan, u = [10], i = [12], p = [pa])?;
             Ok(ap.u[0])
         }
-        39 => {
-            host_op!(ap, cte_predicate, u = [166, a])?;
-            Ok((ap.u[0] >> 1) & 1)
-        }
+        39 => Ok(u64::from(crate::ile::safety::relid_has_rls_impl(a as u32)?)),
         42 => {
             host_op!(ap, unnest_plan, u = [10], i = [7], p = [pa, pb])?;
             Ok(ap.u[0])
@@ -559,16 +556,13 @@ pub fn scope_struct(a: u64, b: u64, c: i32, out: &mut [u64; 4]) -> Result<(), Si
                 cp = FD_CUSTOMSCAN_CUSTOM_PLANS,
                 ce = FD_CUSTOMSCAN_CUSTOM_EXPRS,
                 cr = FD_CUSTOMSCAN_CUSTOM_RELIDS,
-                m = FD_CUSTOMSCAN_METHODS
             );
-            let ga = crate::plan::host::snapshot::plan_methods();
             let fl = inspect::scan_flags(n.cast_mut());
-            let is_push = m == (ga.push as usize as u64);
             *out = [
                 cp,
                 ce,
                 cr,
-                u64::from(is_push)
+                ((fl >> 5) & 1)
                     | (((fl >> 2) & 1) << 1)
                     | (((fl >> 3) & 1) << 2)
                     | (((fl >> 1) & 1) << 3),

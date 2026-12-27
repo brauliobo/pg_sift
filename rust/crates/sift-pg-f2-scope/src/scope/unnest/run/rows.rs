@@ -86,13 +86,7 @@ pub(crate) unsafe fn vet_rows(
             return SiftStatus::Ok;
         }
     }
-    let why: u32 = if visible {
-        0
-    } else if !b.part.is_null() {
-        1
-    } else {
-        2
-    };
+    let why = sift_pg_agg_exec::scan::vet::vet_why(visible, !b.part.is_null());
     // SAFETY: direct Rust `sift_rs_agg_vet_mask`.
     unsafe {
         sift_rs_agg_vet_mask(

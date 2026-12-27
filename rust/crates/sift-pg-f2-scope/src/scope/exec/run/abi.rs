@@ -211,6 +211,8 @@ pub struct CScopeStateTail {
     pub dset1_meas: c_int,
     pub member_key_datum: Datum,
     pub member_is_null: bool,
+    pub query_cx: *mut c_void,
+    pub derived: *mut CSiftScopeDerivedDim,
 }
 
 /// Snapshot returned by `f2s_pg_scope_view`.

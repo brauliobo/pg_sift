@@ -8,9 +8,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::cb_sql::sr_stream_cb;
 use super::pg_syms::{
-    BUFFER_LOCK_UNLOCK, CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER,
-    ReleaseBuffer, UnlockReleaseBuffer, read_stream_end, sift_maint_ring, sift_page_init_data,
-    sift_page_set_used, sift_pg_lock_buffer,
+    CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER, ReleaseBuffer,
+    UnlockReleaseBuffer, read_stream_end, sift_maint_ring, sift_page_init_data, sift_page_set_used,
 };
 use super::set_pg_err;
 use crate::crt::reader::CSrRange;
@@ -655,25 +654,13 @@ pub(super) unsafe fn sr_copy_stream(
         let (index, gen_id) = (sr.index, sr.seg_gen);
         sr_walk_range(sr, a_u0 as u32, a_u1 as u32, err, |buf, eb| {
             let take = left.min(SIFT_PAGE_PAYLOAD - in_off);
-            let mut used = 0;
             let mut data = ptr::null();
-            let st = pg::sift_crt_pg_page_data(index, gen_id, true, buf, &mut used, &mut data, eb);
+            let st =
+                pg::sift_crt_pg_page_data(index, gen_id, true, buf, in_off + take, &mut data, eb);
             if st != SiftStatus::Ok {
                 UnlockReleaseBuffer(buf);
                 return st;
             }
-            let used = used as usize;
-            if in_off.saturating_add(take) > used {
-                UnlockReleaseBuffer(buf);
-                return set_pg_err(
-                    eb,
-                    super::pg_sqlstate(b"XX002"),
-                    "Read past the written bytes of segment data page.",
-                    None,
-                    None,
-                );
-            }
-
             ptr::copy_nonoverlapping(data.add(in_off), dst.add(out_off), take);
             UnlockReleaseBuffer(buf);
             out_off += take;
@@ -695,24 +682,17 @@ pub(super) unsafe fn sr_lock_check(
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
         let in_off = a_u0 as usize;
         let len = a_u1 as usize;
-        let mut used = 0;
         let mut data = ptr::null();
         st_try!(pg::sift_crt_pg_page_data(
-            sr.index, sr.seg_gen, !sr.locked, sr.buf, &mut used, &mut data, err
+            sr.index,
+            sr.seg_gen,
+            !sr.locked,
+            sr.buf,
+            in_off + len,
+            &mut data,
+            err
         ));
         sr.locked = true;
-        let used = used as usize;
-        if in_off.saturating_add(len) > used {
-            sift_pg_lock_buffer(sr.buf, BUFFER_LOCK_UNLOCK);
-            sr.locked = false;
-            return set_pg_err(
-                err,
-                super::pg_sqlstate(b"XX002"),
-                "Segment data page is shorter than requested.",
-                None,
-                None,
-            );
-        }
         *out_ret = data.add(in_off) as usize as u64;
         SiftStatus::Ok
     }

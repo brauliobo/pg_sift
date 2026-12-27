@@ -15,7 +15,20 @@ use crate::abi::vec::CSiftBatchSel;
 use crate::abi::spec::CSiftAggScanStats;
 
 const SIFT_VET_NONE: u32 = 0;
+pub const SIFT_VET_UNSETTLED: u32 = 2;
 const SIFT_VET_FENCE: u32 = 3;
+pub const SIFT_VET_L0_SLAB: u32 = 4;
+
+pub fn vet_why(visible: bool, of_part: bool) -> u32 {
+    if visible {
+        SIFT_VET_NONE
+    } else if of_part {
+        SIFT_VET_UNSETTLED
+    } else {
+        SIFT_VET_L0_SLAB
+    }
+}
+
 const VET_PREFETCH_DIST: i32 = 16;
 
 /// C-ABI mirror of `SiftAggVet` (`src/agg/ffi.h`, size 80).

@@ -426,6 +426,12 @@ c_unsafe fn sift_inspect_expect(relid: u32, want: *const c_char, use_fn: *const 
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_check_maintain(relid: u32);
 #[cfg(feature = "host-pg")]
+c_unsafe fn require_inspect_access(relid: u32);
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_check_inspect(relid: u32);
+#[cfg(feature = "host-pg")]
+c_unsafe fn sift_inspect_require_ready(index: *mut sift_abi::HostRel);
+#[cfg(feature = "host-pg")]
 c_unsafe fn sift_par_end(ldr: *mut c_void);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_par_enter(concurrent: bool) -> *mut c_void;

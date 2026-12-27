@@ -253,8 +253,8 @@ pub unsafe fn dim_prepare_common(
     dx: &mut CSiftScopeDimExec,
     mut ext: Option<&mut CSiftScopeDimExt>,
     retry_active: bool,
-    open_cx: *mut c_void,
-    derived_cache: &mut Option<*mut CSiftScopeDerivedDim>,
+    query_cx: *mut c_void,
+    derived_cache: &mut *mut CSiftScopeDerivedDim,
     err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     let cm = unsafe { css_meta(css) };
@@ -393,7 +393,8 @@ pub unsafe fn dim_prepare_common(
         }
         let has_derived = (0..ngd).any(|s| unsafe { (*sp.dim_groups.add(s)).join } == -2);
         if has_derived {
-            if let Some(cached) = *derived_cache {
+            let cached = *derived_cache;
+            if !cached.is_null() {
                 for s in 0..ngd {
                     if unsafe { (*sp.dim_groups.add(s)).join } == -2
                         && unsafe { (*cached.add(s)).state.is_null() }
@@ -403,7 +404,7 @@ pub unsafe fn dim_prepare_common(
                 }
                 ex.derived = cached;
             } else {
-                let old = unsafe { super::core_bridge::switch_cx(open_cx) };
+                let old = unsafe { super::core_bridge::switch_cx(query_cx) };
                 let arr_res =
                     unsafe { pg_alloc(ngd.max(1) * size_of::<CSiftScopeDerivedDim>(), true, err) };
                 let arr = match arr_res {
@@ -439,7 +440,7 @@ pub unsafe fn dim_prepare_common(
                     }
                 }
                 unsafe { super::core_bridge::switch_cx(old) };
-                *derived_cache = Some(arr);
+                *derived_cache = arr;
                 ex.derived = arr;
                 if !ok {
                     return Ok(0);

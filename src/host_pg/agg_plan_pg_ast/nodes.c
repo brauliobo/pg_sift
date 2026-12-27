@@ -268,7 +268,8 @@ sift_ap_scan_flags(const CustomScan *p)
 			((uint64) sift_is_agg_scan_excl_join_filter((const CustomScan *) p) << 1) |
 			((uint64) sift_has_agg_spec((const CustomScan *) p) << 2) |
 			((uint64) sift_is_scope_scan((const CustomScan *) p) << 3) |
-			((uint64) sift_is_agg_family_scan((const CustomScan *) p) << 4));
+			((uint64) sift_is_agg_family_scan((const CustomScan *) p) << 4) |
+			((uint64) (p->methods == &sift_agg_push_plan_methods) << 5));
 }
 
 uint64

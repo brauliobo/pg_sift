@@ -384,7 +384,7 @@ pub struct SiftF1IdxC {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftAggGranCountsC {
     pub read: u64,
     pub pruned_zone: u64,

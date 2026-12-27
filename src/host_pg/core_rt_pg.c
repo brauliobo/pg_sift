@@ -338,6 +338,32 @@ sift_worker_main(Datum main_arg) {
 	SIFT_INVARIANT(fn != NULL, "sift: no main for worker");
 	fn(main_arg);
 }
+
+typedef struct SiftWorkerSuccess
+{
+	TimestampTz at;
+	uint32		ms;
+	uint16		job;
+} SiftWorkerSuccess;
+
+static bool
+stamp_worker_success(SiftMetaPageData *meta, void *arg)
+{
+	const SiftWorkerSuccess *note = arg;
+
+	meta->maint_ok_at = note->at;
+	meta->maint_ok_ms = note->ms;
+	meta->maint_ok_job = note->job;
+	return true;
+}
+
+CRT_BEGIN(SiftStatus sift_crt_pg_worker_ok(Relation index, int32 job, int64 start, SiftErrBuf *err))
+	TimestampTz now = GetCurrentTimestamp();
+	SiftWorkerSuccess note = {now, (uint32) Min((now - start) / 1000, PG_UINT32_MAX), job};
+
+	sift_meta_update(index, stamp_worker_success, &note);
+CRT_END
+
 #define CRT_SQL(fn) PG_FUNCTION_INFO_V1(fn); extern SiftStatus fn##_entry(FunctionCallInfo, Datum *, bool *, SiftErrBuf *); extern PGDLLEXPORT Datum fn(PG_FUNCTION_ARGS); PGDLLEXPORT Datum fn(PG_FUNCTION_ARGS) { Datum d = 0; bool n = false; SIFT_RS_CALL(NULL, fn##_entry(fcinfo, &d, &n, &_sift_eb)); if (n) PG_RETURN_NULL(); return d; }
 CRT_SQL(sift_resource_usage)
 CRT_SQL(sift_resource_bounds)
@@ -617,7 +643,7 @@ CRT_BEGIN(SiftStatus sift_crt_pg_run_step(SiftCheckStep step, void *arg, MemoryC
 CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_status_row(void *candidate, void *row, MemoryContext cx, ErrorData **error, uint64 *result, SiftErrBuf *err))
 	CrtSubtransaction st = {candidate, row, false};
-	*error = sift_run_in_subxact(status_candidate, &st, NULL, cx, 0);
+	*error = sift_run_in_subxact(status_candidate, &st, cx, CurrentMemoryContext, 0);
 	*result = st.result;
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_extent_add(SiftExtentList *p0, uint64 u0, SiftErrBuf *err), sift_extlist_add(p0, (BlockNumber) u0);)
@@ -648,11 +674,13 @@ SiftStatus sift_crt_pg_read_buffer(Relation index, BlockNumber block, bool timed
 		}
 	CRT_FINISH
 }
-CRT_BEGIN(SiftStatus sift_crt_pg_page_data(Relation index, uint64 gen, bool lock, Buffer buf, uint32 *used, const void **data, SiftErrBuf *err))
+CRT_BEGIN(SiftStatus sift_crt_pg_page_data(Relation index, uint64 gen, bool lock, Buffer buf, size_t end, const void **data, SiftErrBuf *err))
 	if (lock)
 		LockBuffer(buf, BUFFER_LOCK_SHARE);
 	sift_store_check_page(index, buf, SIFT_PT_DATA, gen);
-	*used = SiftPageGetUsed(BufferGetPage(buf));
+	if (end > SiftPageGetUsed(BufferGetPage(buf)))
+		SIFT_CORRUPT(index, "Read past the %u written bytes of block %u (segment %llu).",
+					 SiftPageGetUsed(BufferGetPage(buf)), BufferGetBlockNumber(buf), (unsigned long long) gen);
 	*data = SiftPageGetData(BufferGetPage(buf));
 CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_wait_latch(uint64 u0, int64 i0, SiftErrBuf *err))

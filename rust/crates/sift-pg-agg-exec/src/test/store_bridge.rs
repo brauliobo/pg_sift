@@ -573,7 +573,7 @@ fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Ve
         b0: bridges == 0,
         ..Default::default()
     };
-    let _ = pg_op(14, &mut h_on, err);
+    pg_op(14, &mut h_on, err)?;
     let cs = CString::new(sql).unwrap_or_default();
     let mut ex = SiftTestPgArgs {
         p0: cs.as_ptr().cast_mut().cast(),
@@ -611,9 +611,10 @@ fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Ve
         n0: 3,
         ..Default::default()
     };
-    let _ = pg_op(14, &mut h_off, err);
+    let restored = pg_op(14, &mut h_off, err);
     BRIDGE_ENABLED.store(was, Ordering::SeqCst);
     res?;
+    restored?;
     Ok(lines)
 }
 
@@ -893,6 +894,11 @@ pub fn run_agg_filter(
         err,
     )?;
     Ok((make_i64_array(&ids, err)?, false))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_rs_test_f64_order(value: f64) -> i64 {
+    sift_agg_exec::topn::tourn::f64_order_i64(value)
 }
 
 pub fn run_agg_card(

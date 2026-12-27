@@ -11,7 +11,8 @@ unsafe extern "C" {
     pub(super) fn sift_crt_pg_ctype_c(collid: u32) -> bool;
     pub(super) fn sift_crt_pg_deterministic(collid: u32) -> bool;
     pub(super) fn sift_crt_pg_lock_count(locks: *const c_void) -> i32;
-    pub(super) fn sift_crt_pg_lock_entry(locks: *const c_void, index: i32) -> u32;
+    pub(super) fn sift_crt_pg_lock_entry(locks: *const c_void, index: i32, pid: *mut i32) -> u32;
+    pub(super) fn sift_crt_pg_lock_free(locks: *mut c_void);
     pub(super) fn sift_crt_pg_set_latch(procno: i32);
     pub(super) fn sift_crt_pg_backoff(tries: i32);
     pub(super) fn sift_crt_pg_worker_type() -> *const c_char;
@@ -122,7 +123,7 @@ pg_actions! {
     sift_crt_pg_spool_write(p0: *mut c_void, p1: *mut c_void, u0: u64);
     sift_crt_pg_next_buffer(p0: *mut c_void, u0: u64, out_u1: *mut u64, out_i0: *mut i64);
     sift_crt_pg_read_buffer(index: *mut sift_abi::HostRel, block: u32, timed: bool, elapsed: *mut u64, buffer: *mut i32);
-    sift_crt_pg_page_data(index: *mut sift_abi::HostRel, gen_id: u64, lock: bool, buf: i32, used: *mut u32, data: *mut *const u8);
+    sift_crt_pg_page_data(index: *mut sift_abi::HostRel, gen_id: u64, lock: bool, buf: i32, end: usize, data: *mut *const u8);
     sift_crt_pg_wait_latch(u0: u64, i0: i64);
     sift_crt_pg_lower_ascii(u0: u64, out_ret: *mut u64);
     sift_crt_pg_log_reuse(p0: *mut c_void, u0: u64, u1: u64, out_ret: *mut u64);
@@ -142,6 +143,7 @@ pg_actions! {
     sift_crt_pg_rethrow(p0: *mut c_void);
     sift_crt_pg_lock_partition(p0: *mut c_void, u0: u64, u1: u64, i1: i64, i2: i64, out_ret: *mut u64);
     sift_crt_pg_reads_met(p0: *mut c_void, p1: *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_worker_ok(index: *mut sift_abi::HostRel, job: i32, start: i64);
     sift_crt_pg_update_reads(p0: *mut c_void, p1: *mut c_void, p2: *mut c_void, i0: i64);
     sift_crt_pg_check_removable(p0: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_oldest_xid(p0: *mut c_void, out_ret: *mut u64);
