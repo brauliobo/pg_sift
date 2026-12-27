@@ -51,7 +51,12 @@ class Procs:
         self.cwds, self.args, self.files, self.blind = set(), [], set(), False
         uid = os.getuid()
         if pids is None:
-            pids = [p for p in Path('/proc').iterdir() if p.name.isdigit()]
+            proc = Path('/proc')
+            if proc.is_dir():
+                pids = [p for p in proc.iterdir() if p.name.isdigit()]
+            else:
+                self.blind = True
+                pids = []
         self.count = len(pids)
         for p in pids:
             self.read(p, uid)
