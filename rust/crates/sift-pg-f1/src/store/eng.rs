@@ -628,10 +628,7 @@ pub unsafe extern "C" fn sift_f1_tbl_owns(relid: u32) -> bool {
     let mut owns = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let is_tbl = match relid_is_sift_table_op(relid, eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let is_tbl = sift_pg_base::try_status!(value, relid_is_sift_table_op(relid, eb));
             if !is_tbl {
                 return SiftStatus::Ok;
             }

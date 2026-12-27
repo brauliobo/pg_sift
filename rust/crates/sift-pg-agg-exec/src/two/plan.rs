@@ -313,10 +313,8 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
             if !eligible {
                 return SiftStatus::Ok;
             }
-            let cands = match two_candidates(root.cast(), input_rel.cast(), eb) {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
+            let cands =
+                sift_pg_base::try_status!(value, two_candidates(root.cast(), input_rel.cast(), eb));
             if cands.is_null() {
                 return SiftStatus::Ok;
             }
@@ -359,10 +357,10 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
                     }
                     Err(st) => return st,
                 }
-                let cp = match compile_two_path(&mut t, output_rel, having, groups, eb) {
-                    Ok(p) => p,
-                    Err(st) => return st,
-                };
+                let cp = sift_pg_base::try_status!(
+                    value,
+                    compile_two_path(&mut t, output_rel, having, groups, eb)
+                );
                 if cp.is_null() {
                     if why.is_null() {
                         why = t.why;

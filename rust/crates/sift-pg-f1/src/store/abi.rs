@@ -23,10 +23,10 @@ pub(crate) unsafe fn f1c_init_new_pages_rs(
     let mut srcs = [tmpl.as_mut_ptr(); MAX_LOCKED_ALLOCATION_BLOCKS as usize];
     let cnt = n as usize;
     for i in 0..cnt {
-        let (b, _p) = match crate::store::host::read_buf_mode(index, first + i as u32, 2, 0, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (b, _p) = sift_pg_base::try_status!(
+            value,
+            crate::store::host::read_buf_mode(index, first + i as u32, 2, 0, err)
+        );
         unsafe { *bufs.add(i) = b };
         srcs[i] = tmpl.as_mut_ptr();
     }
@@ -148,10 +148,10 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
     written_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (buf, page) = match crate::store::host::read_buf_mode(index, blk, 0, PG_BUF_EXCL, err) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let (buf, page) = sift_pg_base::try_status!(
+        value,
+        crate::store::host::read_buf_mode(index, blk, 0, PG_BUF_EXCL, err)
+    );
     let nb = nbytes as usize;
     let mut image = [0u8; SIFT_PAGE_PAYLOAD];
     unsafe {

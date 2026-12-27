@@ -354,10 +354,8 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
             *keys_out = palloc(size_of::<i64>(), false).cast::<i64>();
             return SiftStatus::Ok;
         }
-        let mut keys = match collect_cow_touched_keys(pm, src, lo, hi, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let mut keys =
+            sift_pg_base::try_status!(value, collect_cow_touched_keys(pm, src, lo, hi, err));
         keys.sort_unstable();
         let out_p = palloc(keys.len().max(1) * size_of::<i64>(), false).cast::<i64>();
         sift_pg_base::guard::write_slice(out_p, keys.as_ref());

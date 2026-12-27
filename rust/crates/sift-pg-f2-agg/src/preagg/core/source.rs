@@ -7,10 +7,10 @@ use super::abi::{
     SIFT_PREAGG_UNIT_PER_GRANULE, SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART,
 };
 use super::host::{
-    has_err, pag_cell_size, pg_alloc_cur, pg_env, pg_list_append_oid, pg_list_append_ptr,
-    pg_list_free, pg_list_len, pg_list_nth_oid, pg_pred_implied, pg_rel_info, rel_base_ok,
-    run_pg_ret, sift_derived_kind, sift_host_current_mcxt, sift_index_quarantined,
-    sift_pg_pp_derived_op, sift_pg_pp_rel_op, sift_preagg_stored_oid_allowed, store_open_inner,
+    has_err, pg_alloc_cur, pg_env, pg_list_append_oid, pg_list_append_ptr, pg_list_free,
+    pg_list_len, pg_list_nth_oid, pg_pred_implied, pg_rel_info, rel_base_ok, run_pg_ret,
+    sift_derived_kind, sift_host_current_mcxt, sift_index_quarantined, sift_pg_pp_derived_op,
+    sift_pg_pp_rel_op, sift_preagg_stored_oid_allowed, store_open_inner,
 };
 use crate::common::host_free_ptr;
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -494,10 +494,10 @@ pub(crate) unsafe fn stored_open_inner(
         sr.granularity = gran;
         sr.has_lookup = !sp.lookup_decl.is_null();
         sr.ndims = sp.plan.cube[0].ndims;
-        sr.cell_size = pag_cell_size(&sp.plan.cube[0]);
+        sr.cell_size = sp.plan.cube[0].cell_size() as u32;
         let nc = sp.plan.ncubes.max(0) as usize;
         for k in 1..nc {
-            let cs = pag_cell_size(&sp.plan.cube[k]);
+            let cs = sp.plan.cube[k].cell_size() as u32;
             if sp.plan.cube[k].ndims < sr.ndims {
                 sr.ndims = sp.plan.cube[k].ndims;
             }

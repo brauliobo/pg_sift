@@ -257,10 +257,10 @@ unsafe fn sum_nodes(
         let l1_ok = l1_can_serve(mr, q);
         let mut at = 0usize;
         for n in 0..r.l1_count {
-            let nd = match crate::f2::cube::scope_node_at_val(m, r.l1_first + n, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let nd = sift_pg_base::try_status!(
+                value,
+                crate::f2::cube::scope_node_at_val(m, r.l1_first + n, err)
+            );
             let nrefs = nd.nrefs as usize;
             if !l1_ok {
                 let shape = (*sum).shape;

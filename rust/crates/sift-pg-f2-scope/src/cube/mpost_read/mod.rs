@@ -387,10 +387,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
             prev_pid = p.part_id;
         }
         for i in 0..nb {
-            let b = match mpost_read_block_desc(sr, &h, i, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let b = sift_pg_base::try_status!(value, mpost_read_block_desc(sr, &h, i, err));
             if b.flags != 0
                 || b.nmembers == 0
                 || u32::from(b.nmembers) > SIFT_MPOST_BLOCK

@@ -110,10 +110,10 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         let mut meta_flags = 0u32;
         let mut slot_cut: *const [f64; 2] = ptr::null();
         sift_f2a_meta_overlay_info(m, &mut meta_flags, &mut slot_cut);
-        let ex = match nodes_cube(m, meta_flags, slot_cut, r, shape, qr, e, edr, out, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ex = sift_pg_base::try_status!(
+            value,
+            nodes_cube(m, meta_flags, slot_cut, r, shape, qr, e, edr, out, err)
+        );
         let has = (*out).row_count > 0;
         if !has {
             sift_scube_free(out);

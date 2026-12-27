@@ -29,10 +29,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR,
     SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
-use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_ZONE_FLOAT,
-    SIFT_ZONE_NONE,
-};
+use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_abi::pg::DATEOID;
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
@@ -134,45 +131,6 @@ pub(crate) const fn calendar_trunc(ts: i64, stride: i64) -> Option<i64> {
 #[inline]
 pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
     (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
-}
-#[inline]
-const fn pag_bins_size(c: &CSiftPreaggCubeDesc) -> usize {
-    if c.bin_meas != 0 { 24 } else { 0 }
-}
-#[inline]
-const fn pag_enum_size(c: &CSiftPreaggCubeDesc) -> usize {
-    let a = if (c.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-        48
-    } else {
-        0
-    };
-    let b = if (c.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-        16
-    } else {
-        0
-    };
-    a + b
-}
-#[inline]
-const fn pag_fact_size(c: &CSiftPreaggCubeDesc) -> usize {
-    if (c.flags & SIFT_PCUBE_PER_FACT) != 0 {
-        8 + (c.nmeasures as usize) * 48 + pag_bins_size(c) + pag_enum_size(c)
-    } else {
-        0
-    }
-}
-#[inline]
-const fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> usize {
-    let ndist = (c.ndistinct as usize) * if c.bin_meas != 0 { 6 } else { 1 };
-    144 + (c.nmeasures as usize) * 48
-        + pag_bins_size(c)
-        + pag_fact_size(c)
-        + ndist * 8
-        + (c.nsketches as usize) * 8
-}
-#[inline]
-const fn pag_fact_count_offset(c: &CSiftPreaggCubeDesc) -> usize {
-    144 + (c.nmeasures as usize) * 48 + pag_bins_size(c)
 }
 #[inline]
 const fn cal_dim_rank(kind: u8) -> i32 {

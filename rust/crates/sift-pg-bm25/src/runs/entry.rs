@@ -501,9 +501,7 @@ pub unsafe fn sift_runs_write_tracked(
                 arg,
                 &mut eb,
             );
-            if st1 != SiftStatus::Ok {
-                return st1;
-            }
+            sift_pg_base::try_status!(st1);
             sift_segw_spool(mo.sw.cast(), sift_merge_term_bytes(budget));
             crate::try_status!(sift_rs_r3_runs_merge_readers(
                 rd, nruns, positions, &mut mo, &mut eb

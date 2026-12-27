@@ -440,10 +440,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                 sb: u32::MAX,
                 allvis: [0; SIFT_PAGEMASK_WORDS],
             };
-            let it = match iter_begin_rs(plan, false, err) {
-                Ok(it) => it,
-                Err(st) => return st,
-            };
+            let it = sift_pg_base::try_status!(value, iter_begin_rs(plan, false, err));
             let (mut sb, mut total) = (0u32, 0i64);
             let res = (|| -> Result<(), SiftStatus> {
                 while iter_find_sb_rs(&mut *it, &mut sb, err)? {

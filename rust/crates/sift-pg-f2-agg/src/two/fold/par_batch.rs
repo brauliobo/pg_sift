@@ -6,8 +6,7 @@ use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CMemoryContextCallback, CTwoKeyValue, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_BINS,
     TWO_MAX_AGGS, TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MEM_INIT_BLOCK, TWO_PG_C_COLL,
-    TWO_PG_DEFAULT_COLL, TWO_STAR_MAX_DIMS, pag_cell_size, preagg_span_ref, preagg_span_unref,
-    stored_slot,
+    TWO_PG_DEFAULT_COLL, TWO_STAR_MAX_DIMS, preagg_span_ref, preagg_span_unref, stored_slot,
 };
 use crate::two::core::pg::{
     sift_f2pg_two_agg_par_meta, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
@@ -557,7 +556,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         if !f.gran.span.is_null() {
             preagg_span_ref(f.gran.span);
         } else if f.gran.borrowed && f.gran.ncells > 0 {
-            let cell_bytes = (f.gran.ncells as usize) * pag_cell_size(&*cd);
+            let cell_bytes = (f.gran.ncells as usize) * (*cd).cell_size();
             let copy = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, err);
             return_on_error!(err, false);
             ptr::copy_nonoverlapping(f.gran.cells.cast::<u8>(), copy.cast::<u8>(), cell_bytes);
@@ -573,7 +572,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             let cgran =
                 sift_f2pg_two_mcxt_alloc(ptr::null_mut(), size_of::<CPreaggGran>(), 0, false, err)
                     .cast::<CPreaggGran>();
-            let cell_bytes = ((*f.comp.gran).ncells as usize) * pag_cell_size(&*f.comp.cd);
+            let cell_bytes = ((*f.comp.gran).ncells as usize) * (*f.comp.cd).cell_size();
             let copy = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, err);
             return_on_error!(err, false);
             *cgran = *f.comp.gran;

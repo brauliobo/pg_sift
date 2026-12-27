@@ -120,9 +120,7 @@ unsafe fn finish_empty_or_budget(
             if !raw_ptr.is_null() {
                 host_free_ptr(raw_ptr);
             }
-            if !cells_out.is_null() {
-                *cells_out = ptr::null_mut();
-            }
+            sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
             *ncells_out = 0;
             if !spec.is_null() {
                 let be = (*spec).budget_exceeded;
@@ -136,9 +134,7 @@ unsafe fn finish_empty_or_budget(
             if !raw_ptr.is_null() {
                 host_free_ptr(raw_ptr);
             }
-            if !cells_out.is_null() {
-                *cells_out = ptr::null_mut();
-            }
+            sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
             *ncells_out = 0;
             if pruned_all && !pruned_all_out.is_null() {
                 *pruned_all_out = true;
@@ -188,8 +184,8 @@ pub(crate) unsafe fn sift_preagg_soa_gran_lead_keys(
         let Some(bytes) = parse_wire_slice(wire, wlen) else {
             return false;
         };
-        let r_cd = (*cd).to_rust();
-        let Ok((nblocks, lead_keys)) = soa_gran_lead_keys(&r_cd, bytes) else {
+        let r_cd = &*cd;
+        let Ok((nblocks, lead_keys)) = soa_gran_lead_keys(r_cd, bytes) else {
             return false;
         };
         *nblocks_out = nblocks_out.wrapping_add(nblocks);
@@ -220,9 +216,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             ptr::write_bytes(soa_out, 0, 1);
         }
         if wlen == 0 {
-            if !cells_out.is_null() {
-                *cells_out = ptr::null_mut();
-            }
+            sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
             *ncells_out = 0;
             return true;
         }
@@ -233,7 +227,6 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             return false;
         };
         let c_cd = &*cd;
-        let r_cd = c_cd.to_rust();
         let bytes = slice::from_raw_parts(wire.cast::<u8>(), len);
         #[cfg(feature = "testing")]
         let slice_kind = bytes[0];
@@ -252,7 +245,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
         if !want_soa {
             let mut raw_ptr: *mut u8 = ptr::null_mut();
             let Ok(res) =
-                soa_gran_unpack_projected_into(&r_cd, bytes, r_spec.as_ref(), |total_bytes| {
+                soa_gran_unpack_projected_into(c_cd, bytes, r_spec.as_ref(), |total_bytes| {
                     let p = host_alloc_bytes(total_bytes, false);
                     if p.is_null() {
                         return None;
@@ -297,7 +290,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
         SOA_SCRATCH.with(|cell| {
             let mut soa = cell.borrow_mut();
             let Ok(res) =
-                soa_gran_unpack_projected_into_soa(&r_cd, bytes, r_spec.as_ref(), &mut soa)
+                soa_gran_unpack_projected_into_soa(c_cd, bytes, r_spec.as_ref(), &mut soa)
             else {
                 return false;
             };
@@ -352,9 +345,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                     out_g.meas[m] = dst;
                 }
             }
-            if !cells_out.is_null() {
-                *cells_out = ptr::null_mut();
-            }
+            sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
             *ncells_out = res.ncells as u32;
             #[cfg(feature = "testing")]
             record_soa_decode_phase(c_cd, slice_kind, res.ncells);
@@ -380,11 +371,11 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_into(
         let Some(bytes) = parse_wire_slice(wire, wlen) else {
             return false;
         };
-        let r_cd = (*cd).to_rust();
+        let r_cd = &*cd;
         #[cfg(feature = "testing")]
         let slice_kind = bytes[0];
         let mut written_bytes = 0usize;
-        let Ok(res) = soa_gran_unpack_projected_into(&r_cd, bytes, None, |total_bytes| {
+        let Ok(res) = soa_gran_unpack_projected_into(r_cd, bytes, None, |total_bytes| {
             if !part_buf_reserve(&mut *cells_buf, total_bytes as u64) {
                 return None;
             }

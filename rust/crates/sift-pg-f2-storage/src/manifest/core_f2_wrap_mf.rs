@@ -569,10 +569,7 @@ pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
             }
         }
         if vr.has_col_delta && (vr.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let a = match run_cd_op(mcxt.cast(), true) {
-                Ok(a) => a,
-                Err(st) => return st,
-            };
+            let a = sift_pg_base::try_status!(value, run_cd_op(mcxt.cast(), true));
             let dir_blks = a.p3.cast::<u32>();
             let why = a.p4.cast::<c_char>();
             if !why.is_null() {

@@ -102,10 +102,7 @@ unsafe fn scan_months(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let nb_est = match monthmap_nmonths_inner(m, r, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let nb_est = sift_pg_base::try_status!(value, monthmap_nmonths_inner(m, r, err));
         let mut bk = vec![SiftScopeMonthBucketC::default(); nb_est.max(1) as usize];
         let nb = match monthmap_buckets_inner(m, r, bk.as_mut_ptr(), nb_est, err) {
             Ok(v) => v as usize,
@@ -128,10 +125,7 @@ unsafe fn scan_months(
             &mut got_refs,
             err
         ));
-        let ng_cap = match monthmap_ngranules_inner(m, r, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ng_cap = sift_pg_base::try_status!(value, monthmap_ngranules_inner(m, r, err));
         let mut ords = vec![0u32; ng_cap.max(1) as usize];
         let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS as usize];
         for bucket in &bk[..nb] {
@@ -315,10 +309,10 @@ unsafe fn ring_walk(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let g = match ring_granules(m, r, ring, e, i64::MIN, i64::MAX, bound, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let g = sift_pg_base::try_status!(
+            value,
+            ring_granules(m, r, ring, e, i64::MIN, i64::MAX, bound, err)
+        );
         let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
         for rg in g {
             if set.n == set.e.len() && rg.zmax < set.e[0].time {
@@ -541,15 +535,9 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
         let rr = &*r;
         let mut ties: Vec<SiftScopeNewestC> = Vec::with_capacity(64);
         if ring == 0 {
-            let ngranules = match monthmap_ngranules_inner(m, rr, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let ngranules = sift_pg_base::try_status!(value, monthmap_ngranules_inner(m, rr, err));
             if ngranules > 0 {
-                let refs = match read_key_refs(m, rr, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let refs = sift_pg_base::try_status!(value, read_key_refs(m, rr, err));
                 let mut ords = vec![0u32; ngranules as usize];
                 let mut rows = vec![SiftScopeNewestC::default(); SIFT_TSTRIDE_ROWS as usize];
                 let ng = match monthmap_granules_inner(
@@ -583,10 +571,10 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
                 }
             }
         } else {
-            let g = match ring_granules(m, rr, ring, e, value, value, None, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let g = sift_pg_base::try_status!(
+                value,
+                ring_granules(m, rr, ring, e, value, value, None, err)
+            );
             let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
             for rg in g {
                 let mut nr = 0u32;

@@ -14,6 +14,7 @@ use super::{
 };
 
 /// 152-byte cube descriptor (`SiftPreaggCubeDesc`) with v2 88-byte unpack/pack support.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct PreaggCubeDesc {
     pub ndims: u8,
@@ -265,13 +266,27 @@ impl PreaggCubeDesc {
     }
 
     #[inline]
-    pub const fn cell_size(&self) -> usize {
+    pub const fn fact_offset(&self) -> usize {
         PreaggGroupHdr::WIRE_SIZE
             + (self.nmeasures as usize) * PreaggMeasure::WIRE_SIZE
             + self.bins_size()
-            + self.fact_size()
-            + self.cell_ndist() * PreaggDistRef::WIRE_SIZE
+    }
+
+    #[inline]
+    pub const fn refs_offset(&self) -> usize {
+        self.fact_offset() + self.fact_size()
+    }
+
+    #[inline]
+    pub const fn dist_offset(&self, slot: usize) -> usize {
+        self.refs_offset()
             + (self.nsketches as usize) * PreaggSketchRef::WIRE_SIZE
+            + slot * PreaggDistRef::WIRE_SIZE
+    }
+
+    #[inline]
+    pub const fn cell_size(&self) -> usize {
+        self.dist_offset(self.cell_ndist())
     }
 
     #[inline]

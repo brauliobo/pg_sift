@@ -79,10 +79,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
         if !jon {
             return SiftStatus::Ok;
         }
-        let ops = match cm_col_ops(index, err) {
-            Ok(o) => o,
-            Err(st) => return st,
-        };
+        let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
         let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
         let major = format_flags.major as u16;
         let (rk_p, _) = cm_opt_str_raw(index, 21);
@@ -134,10 +131,7 @@ pub unsafe fn sift_r3_conn_rel_is_f1_index_try(
         let is_f1 = if sift_cpg_rel_kind(rel) as u8 != b'i' {
             false
         } else {
-            let ops = match cm_col_ops(rel, err) {
-                Ok(o) => o,
-                Err(st) => return st,
-            };
+            let ops = sift_pg_base::try_status!(value, cm_col_ops(rel, err));
             let format_flags = access::sift_cm_format_flags(ops.cast_mut());
             format_flags.major as u16 != COL_FORMAT2_MAJOR
         };
@@ -259,10 +253,8 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (oids, n) = match crate::common::rel_index_oids(parent.cast(), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (oids, n) =
+            sift_pg_base::try_status!(value, crate::common::rel_index_oids(parent.cast(), err));
         let arr = if n > 0 {
             match crate::common::palloc_array::<CServingCandInfo>(n, true, err) {
                 Ok(p) => p.cast::<c_void>(),
@@ -498,10 +490,7 @@ pub unsafe fn sift_r3_conn_format_major_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let ops = match cm_col_ops(index, err) {
-            Ok(o) => o,
-            Err(st) => return st,
-        };
+        let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
         let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
         *out_major = format_flags.major as u16;
         SiftStatus::Ok

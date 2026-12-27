@@ -55,10 +55,8 @@ unsafe fn wire_day_merge(
         }
         let bytes = slice::from_raw_parts(c.p.cast::<u8>(), clen as usize);
         let mut cube = core::mem::MaybeUninit::<SiftScopeCubeAccC>::zeroed();
-        let ok = match sday_read_cube(&*dst, bytes, cube.as_mut_ptr(), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ok =
+            sift_pg_base::try_status!(value, sday_read_cube(&*dst, bytes, cube.as_mut_ptr(), err));
         if !ok {
             c.bad = true;
             return SiftStatus::Ok;

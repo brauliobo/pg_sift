@@ -276,10 +276,7 @@ unsafe fn take_row(
                     }
                     if !fn_spec.range_frame {
                         let mut v = CSiftWinVal::default();
-                        let ok = match snapshot(w, f, &mut v, err) {
-                            Ok(b) => b,
-                            Err(st) => return st,
-                        };
+                        let ok = sift_pg_base::try_status!(value, snapshot(w, f, &mut v, err));
                         set_res(w, row, f, v, !ok);
                     }
                 }

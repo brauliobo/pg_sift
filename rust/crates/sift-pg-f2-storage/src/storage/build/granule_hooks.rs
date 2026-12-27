@@ -390,10 +390,8 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
 ) -> SiftStatus {
     unsafe {
         let mut v: CGranuleView = zeroed();
-        let (nrows, xmin, cmin) = match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
-            Ok(x) => x,
-            Err(st) => return st,
-        };
+        let (nrows, xmin, cmin) =
+            sift_pg_base::try_status!(value, open_l0_granule_batch(rel.cast(), b, &mut v, err));
         if tid != 0 {
             let mut tids = [0u64; SIFT_GRANULE_ROWS];
             let st = crate::guard::run_ffi(err, || {
@@ -466,10 +464,8 @@ pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
 ) -> SiftStatus {
     unsafe {
         let mut v: CGranuleView = zeroed();
-        let (nrows, _, _) = match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
-            Ok(x) => x,
-            Err(st) => return st,
-        };
+        let (nrows, _, _) =
+            sift_pg_base::try_status!(value, open_l0_granule_batch(rel.cast(), b, &mut v, err));
         crate::guard::run_ffi(err, || {
             crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, nrows as c_int, tids)
         })

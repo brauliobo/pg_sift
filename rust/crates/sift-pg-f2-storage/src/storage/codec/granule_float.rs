@@ -3,7 +3,7 @@ use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_int;
 use core::{ptr, slice};
-use sift_codec::{AlpChunk, AlpRd, est_alp, f8_from_key};
+use sift_codec::{AlpChunk, AlpRd, f8_from_key};
 /// C-ABI mirror of `SiftAlpRd` in `src/col/granule/filter.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -43,13 +43,7 @@ pub unsafe fn sift_alp_npatch(vals: *const f64, keys: *const i64, nn: c_int) -> 
     }
     count
 }
-pub unsafe fn sift_f8_est_alp(samp: *const f64, sn: u32, nn: u32, is_f4: bool) -> u64 {
-    if sn == 0 || samp.is_null() {
-        return u64::MAX;
-    }
-    let s = unsafe { slice::from_raw_parts(samp, sn as usize) };
-    est_alp(s, nn, is_f4)
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_alp_put_bytes(
     blob: *const u8,
     blob_len: usize,

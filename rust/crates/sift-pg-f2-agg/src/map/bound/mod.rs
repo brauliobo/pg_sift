@@ -17,9 +17,7 @@ use crate::map::dim::{map_dim_gran_ok_rs, map_dim_verify_shift_rs};
 use crate::map::emit::part::{
     sift_pg_map_gran_live_dirty, sift_pg_map_mcxt_reset, sift_r3_pg_mcxt_switch,
 };
-use crate::map::fold::{
-    SPILL_MEMORY_CLASS, map_build_cell_plan_rs, pag_cell_size, sift_agg_map_dist_gran_ok,
-};
+use crate::map::fold::{SPILL_MEMORY_CLASS, map_build_cell_plan_rs, sift_agg_map_dist_gran_ok};
 use crate::map::kmap::map_dim_kmap_gran_injective_rs;
 use crate::map_helpers::map_stored_slot;
 use crate::preagg::dist::verify::{
@@ -62,7 +60,7 @@ unsafe fn set_miss(
 #[inline]
 fn sum_gran_elements(cd: &CSiftPreaggCubeDesc, gran: &CLiveGran) -> u64 {
     unsafe {
-        let csize = pag_cell_size(cd);
+        let csize = cd.cell_size();
         let mut n = 0u64;
         for c in 0..gran.ncells {
             let grp = gran

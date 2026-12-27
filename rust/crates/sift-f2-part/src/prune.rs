@@ -110,34 +110,6 @@ impl SiftZone {
     }
 }
 
-/// Encodes per-column zone slices (`[col][granule]`) into `SEC_ZONES` bytes.
-pub fn encode_zones(cols: &[&[SiftZone]]) -> Vec<u8> {
-    let total: usize = cols.iter().map(|c| c.len() * SiftZone::WIRE_SIZE).sum();
-    let mut out = vec![0u8; total];
-    let mut off = 0usize;
-    for col in cols {
-        for z in *col {
-            z.encode(&mut out[off..off + SiftZone::WIRE_SIZE]);
-            off += SiftZone::WIRE_SIZE;
-        }
-    }
-    out
-}
-
-/// Decodes one column's `ngranules` `SiftZone` entries from bytes.
-pub fn decode_zones(bytes: &[u8], ngranules: u32) -> Result<Vec<SiftZone>, SiftError> {
-    let need = (ngranules as usize) * SiftZone::WIRE_SIZE;
-    if bytes.len() < need {
-        return Err(corrupt("SEC_ZONES slice truncated"));
-    }
-    let mut out = Vec::with_capacity(ngranules as usize);
-    for g in 0..(ngranules as usize) {
-        let off = g * SiftZone::WIRE_SIZE;
-        out.push(SiftZone::decode(&bytes[off..off + SiftZone::WIRE_SIZE])?);
-    }
-    Ok(out)
-}
-
 /// Three-valued granule pruning verdict (`ZoneVerdict`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum ZoneVerdict {

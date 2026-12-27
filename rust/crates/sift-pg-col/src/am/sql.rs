@@ -315,10 +315,7 @@ unsafe fn sql_conn_state(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (idx, major) = match sql_open_inspect_major(fcinfo, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (idx, major) = sift_pg_base::try_status!(value, sql_open_inspect_major(fcinfo, err));
         let hoid = cm_rel_info(idx.cast()).heap_oid;
         let mut heap = ptr::null_mut();
         let st = sift_cpg_table_open(hoid, ACCESS_SHARE_LOCK, &mut heap, err);
@@ -368,10 +365,7 @@ unsafe fn sql_conn_fill(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (idx, major) = match sql_open_inspect_major(fcinfo, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (idx, major) = sift_pg_base::try_status!(value, sql_open_inspect_major(fcinfo, err));
         let st = if major == 0 {
             *out = 0;
             conn_fill_none_try(idx.cast(), fcinfo, err)
@@ -404,10 +398,8 @@ unsafe fn sql_conn_list(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let idx = match sql_open_inspect(sift_cpg_arg_oid(fcinfo, 0), err) {
-            Ok(r) => r,
-            Err(st) => return st,
-        };
+        let idx =
+            sift_pg_base::try_status!(value, sql_open_inspect(sift_cpg_arg_oid(fcinfo, 0), err));
         let mut rsi = ptr::null_mut();
         let st = sift_cpg_srf_init(fcinfo, &mut rsi, err);
         if st != SiftStatus::Ok {
@@ -570,17 +562,9 @@ unsafe fn sql_proj_index_sql(
         }
         let mut idx_name = ptr::null_mut();
         let st = sift_cpg_arg_cstr(fcinfo, 0, &mut idx_name, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let opt_s = match crate::common::arg_cstr_opt(fcinfo, 3, err) {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
-        let flt_s = match crate::common::arg_cstr_opt(fcinfo, 4, err) {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
+        sift_pg_base::try_status!(st);
+        let opt_s = sift_pg_base::try_status!(value, crate::common::arg_cstr_opt(fcinfo, 3, err));
+        let flt_s = sift_pg_base::try_status!(value, crate::common::arg_cstr_opt(fcinfo, 4, err));
         let mut out_sql = ptr::null_mut();
         crate::try_status!(sift_rs_col_projection_index_sql(
             idx_name,

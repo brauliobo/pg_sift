@@ -14,8 +14,7 @@ use crate::scan::zones::sift_f2_scan_set_dyn_preds;
 use crate::sink::image::CSiftStrCell;
 use crate::source::pred::CColView;
 use crate::two::core::abi_ops::{
-    pag_bins, pag_cell_size, pag_fact_bins, pag_fact_enum, pag_fact_enum_nn, pag_fact_meas,
-    pag_fact_off, pag_measure,
+    pag_bins, pag_fact_bins, pag_fact_enum, pag_fact_enum_nn, pag_fact_meas, pag_measure,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -624,7 +623,7 @@ pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: *const CSiftF2GranOffer) -> c_i
     unsafe { (*part).hdr.ncols as c_int }
 }
 pub unsafe fn sift_r3_pg_live_elem_pag_cell_size(cd: *const CSiftPreaggCubeDesc) -> u32 {
-    unsafe { pag_cell_size(&*cd) as u32 }
+    unsafe { (*cd).cell_size() as u32 }
 }
 pub unsafe fn sift_r3_pg_live_elem_walk_group(
     p: *const c_void,
@@ -846,7 +845,7 @@ pub unsafe fn sift_r3_pg_live_elem_finish_facts(
 ) {
     unsafe {
         let cdr = &*cd;
-        let fc_ptr = grp.byte_add(pag_fact_off(cdr)).cast::<u64>();
+        let fc_ptr = grp.byte_add(cdr.fact_offset()).cast::<u64>();
         *fc_ptr += 1;
         let nm = usize::from(cdr.nmeasures);
         for m in 0..nm {

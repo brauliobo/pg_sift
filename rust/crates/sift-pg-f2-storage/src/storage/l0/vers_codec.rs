@@ -66,9 +66,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
     out_len: *mut u64,
 ) -> bool {
     unsafe {
-        if !out_buf.is_null() {
-            *out_buf = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(out_buf, ptr::null_mut());
         sift_pg_base::guard::write_opt(out_len, 0);
         if rows.is_null()
             || nrows == 0

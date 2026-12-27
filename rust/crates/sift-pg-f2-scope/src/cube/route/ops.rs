@@ -15,10 +15,7 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
 ) -> SiftStatus {
     unsafe {
         let v = &*(arg);
-        let k = match get_u32(v.s, pos * 4, 0, err) {
-            Ok(val) => val,
-            Err(st) => return st,
-        };
+        let k = sift_pg_base::try_status!(value, get_u32(v.s, pos * 4, 0, err));
         if k >= v.h.nhome_keys {
             return set_err(
                 err,
@@ -92,20 +89,14 @@ pub(crate) unsafe fn ent_route_lookup_inner(
     unsafe {
         *out = 0;
         let mut v = SiftRouteViewC::default();
-        let ok = match ent_route_view_open_inner(section, &mut v, err) {
-            Ok(b) => b,
-            Err(st) => return st,
-        };
+        let ok = sift_pg_base::try_status!(value, ent_route_view_open_inner(section, &mut v, err));
         if !ok || v.h.nentities == 0 {
             return SiftStatus::Ok;
         }
         let (mut lo, mut hi) = (0u32, v.h.nfences);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let fv = match get_i64(v.s, v.fences, mid, err) {
-                Ok(x) => x,
-                Err(st) => return st,
-            };
+            let fv = sift_pg_base::try_status!(value, get_i64(v.s, v.fences, mid, err));
             if fv <= entity_id {
                 lo = mid + 1;
             } else {
@@ -120,10 +111,7 @@ pub(crate) unsafe fn ent_route_lookup_inner(
         hi = v.h.nentities.min(lo + SIFT_ENT_ROUTE_FENCE);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let id = match get_i64(v.s, v.ids, mid, err) {
-                Ok(x) => x,
-                Err(st) => return st,
-            };
+            let id = sift_pg_base::try_status!(value, get_i64(v.s, v.ids, mid, err));
             match id.cmp(&entity_id) {
                 Ordering::Equal => {
                     return ent_route_view_homes_inner(&v, mid, homes, max, out, err);

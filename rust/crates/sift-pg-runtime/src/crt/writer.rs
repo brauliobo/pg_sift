@@ -255,10 +255,8 @@ fn sw_start_page(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
             let min = run_min(sw);
             let want = run_want(sw, min);
             let mut got = 0u32;
-            let start = match wt_take(sw.wt.cast(), want, min, &mut got, err) {
-                Ok(b) => b,
-                Err(st) => return st,
-            };
+            let start =
+                sift_pg_base::try_status!(value, wt_take(sw.wt.cast(), want, min, &mut got, err));
             sw.run_next = start;
             sw.run_end = start + got;
             sw.blocks += u64::from(got);

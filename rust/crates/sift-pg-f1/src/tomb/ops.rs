@@ -394,10 +394,10 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        let (b, page) = match crate::store::host::read_buf_mode(rel, seg.header_blk, 0, 0, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (b, page) = sift_pg_base::try_status!(
+            value,
+            crate::store::host::read_buf_mode(rel, seg.header_blk, 0, 0, err)
+        );
         let mut ba = pg_leaf!(InspectRuntime; n0: 2);
         ba.read();
         let st = check_page_rs(rel, b, SIFT_PT_WBUFHEADER, seg.generation, err);
@@ -433,10 +433,10 @@ pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
 ) -> SiftStatus {
     unsafe {
         let seg = *e;
-        let (b, p) = match read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (b, p) = sift_pg_base::try_status!(
+            value,
+            read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation, err)
+        );
         let used = buf_page_info(b).used as usize;
         {
             let th = &*tomb_hdr_ptr(p);

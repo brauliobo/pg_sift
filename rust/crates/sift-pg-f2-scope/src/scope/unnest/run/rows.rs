@@ -449,10 +449,7 @@ pub(crate) unsafe fn star_parent_left(
                 continue;
             }
             (*u.stats).dim_probes += u64::from(u.bs.n_active);
-            let dst = match ensure_parent_match(u, d, err) {
-                Ok(ptr) => ptr,
-                Err(st) => return st,
-            };
+            let dst = sift_pg_base::try_status!(value, ensure_parent_match(u, d, err));
             let dim_p = (*u.pipe).dim[d];
             sift_rs_star_probe(dim_p, &pr, dst);
             u.parent_match_mask |= 1u32 << d;

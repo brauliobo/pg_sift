@@ -433,7 +433,8 @@ pub(super) unsafe fn read_dist(
             let r = pag_dist(cd, grp, ai.idx);
             let mode = (*r).mode & SIFT_PDIST_MODE_MASK;
             if mode == SIFT_PDIST_OVERFLOW
-                || (mode != SIFT_PDIST_EMPTY && pag_dist_integer(mode) == by_dict)
+                || (mode != SIFT_PDIST_EMPTY
+                    && sift_f2_preagg::merge_exec::is_int_dist_mode(mode) == by_dict)
             {
                 return None;
             }

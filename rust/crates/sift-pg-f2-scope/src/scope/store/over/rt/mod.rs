@@ -85,9 +85,7 @@ pub(crate) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
                     eb,
                 );
                 let _ = sift_pg_mcxt_switch(old);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                sift_pg_base::try_status!(rs);
                 let phdr = &(*part).hdr;
                 if raw.is_null() || len != u64::from(phdr.ngranules) * 24 {
                     return sift_pg_w5a_seg_corrupt(

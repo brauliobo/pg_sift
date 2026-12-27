@@ -150,7 +150,7 @@ impl JoinHost for MockHost {
         _io_u8: &mut [u8],
     ) -> Result<[u64; 4], Self::Error> {
         let mut out = [0u64; 4];
-        match AggJoinOp::from_raw(op) {
+        match op {
             CMN_EXT_EC_INFO => {
                 if b == 0 {
                     out[0] = self.ec_non_child;

@@ -131,10 +131,7 @@ pub trait AuxExternalHooks {
     ) -> Option<u32>;
 }
 
-#[inline]
-pub(super) fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub(super) use sift_abi::bytes::range_within;
 
 pub(super) use sift_abi::align::align8_u64 as align8;
 

@@ -63,10 +63,10 @@ unsafe fn copy_excl_from_meta(
             return SiftStatus::Ok;
         }
         let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
-        let at_key = match first_of_key(excl, ft.keys_off, ft.nkeys, ek_sz, old_ord, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let at_key = sift_pg_base::try_status!(
+            value,
+            first_of_key(excl, ft.keys_off, ft.nkeys, ek_sz, old_ord, err)
+        );
         if at_key == ft.nkeys {
             return SiftStatus::Ok;
         }
@@ -192,10 +192,8 @@ pub(super) unsafe fn emit_year_table_cells(
 ) -> SiftStatus {
     unsafe {
         for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
-            let (at, clen) = match stream_cube_at(out, base, &ye.cube, opt, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (at, clen) =
+                sift_pg_base::try_status!(value, stream_cube_at(out, base, &ye.cube, opt, err));
             let cell = SiftScopeYearCellC {
                 key_ord,
                 year: ye.year,
@@ -322,10 +320,8 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         ek.month_dir_off = *nm;
         ek.nmonths = ex.months.n as u16;
         for me in sift_pg_base::guard::opt_slice(ex.months.e, ex.months.n.max(0) as usize) {
-            let (at, clen) = match stream_cube_at(out, base, &me.cube, opt, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (at, clen) =
+                sift_pg_base::try_status!(value, stream_cube_at(out, base, &me.cube, opt, err));
             let cell = SiftScopeExclMonthCellC {
                 month_id: me.month_id,
                 cube_len: clen,

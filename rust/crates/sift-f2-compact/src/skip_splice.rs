@@ -35,10 +35,7 @@ const SKIP_DESC_BYTES: usize = 16;
 
 use sift_abi::bytes::{u16_at as u16_le, u32_at as u32_le};
 
-#[inline]
-fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+use sift_abi::bytes::range_within;
 
 #[derive(Copy, Clone, Debug)]
 struct SkipDesc {

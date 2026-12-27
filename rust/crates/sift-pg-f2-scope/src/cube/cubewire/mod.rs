@@ -406,19 +406,19 @@ pub(crate) unsafe fn scube_write_ex_vec(
             if ext_dsets && dmask != 0 {
                 let mut f = Vec::new();
                 put_dset_frame_vec(&mut f, a, dmask);
-                let ord = match opt_stream_append_inner(&mut opt_ref.dset, &f, err) {
-                    Ok(o) => o,
-                    Err(st) => return st,
-                };
+                let ord = sift_pg_base::try_status!(
+                    value,
+                    opt_stream_append_inner(&mut opt_ref.dset, &f, err)
+                );
                 put_var(out, u64::from(ord));
             }
             if ext_groups && gmask != 0 {
                 let mut f = Vec::new();
                 put_group_frame_vec(&mut f, a, gmask, wire_bin_meas, ext_mode);
-                let ord = match opt_stream_append_inner(&mut opt_ref.group, &f, err) {
-                    Ok(o) => o,
-                    Err(st) => return st,
-                };
+                let ord = sift_pg_base::try_status!(
+                    value,
+                    opt_stream_append_inner(&mut opt_ref.group, &f, err)
+                );
                 put_var(out, u64::from(ord));
             }
         } else if a.shape.ndsets > 0 {

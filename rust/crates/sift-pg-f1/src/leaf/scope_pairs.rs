@@ -439,10 +439,10 @@ pub(crate) unsafe fn scope_members_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let pairs = match sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let pairs = sift_pg_base::try_status!(
+            value,
+            sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys, err)
+        );
         match sc_pair_vals_palloc(&pairs, false, &mut *(n), err) {
             Ok(p) => {
                 *out = p;
@@ -466,10 +466,10 @@ pub(crate) unsafe fn scope_key_pairs_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let pairs = match sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let pairs = sift_pg_base::try_status!(
+            value,
+            sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys, err)
+        );
         let (cnt, mut raw) = (pairs.len(), ptr::null_mut());
         if cnt > 0 {
             crate::try_status!(sift_cpg_palloc(

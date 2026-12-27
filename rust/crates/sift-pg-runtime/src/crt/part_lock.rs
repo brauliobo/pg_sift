@@ -99,10 +99,8 @@ pub(crate) unsafe fn sift_rs_r3_part_lock_pair(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (base, lo, hi) = match resolve_stripe_pair(locator, part_a, part_b, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (base, lo, hi) =
+            sift_pg_base::try_status!(value, resolve_stripe_pair(locator, part_a, part_b, err));
         st_try!(sift_r3_host_lwlock_acquire(
             stripe_ptr(base, lo),
             lw_exclusive,
@@ -125,10 +123,8 @@ pub(crate) unsafe fn sift_rs_r3_part_unlock_pair(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (base, lo, hi) = match resolve_stripe_pair(locator, part_a, part_b, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (base, lo, hi) =
+            sift_pg_base::try_status!(value, resolve_stripe_pair(locator, part_a, part_b, err));
         sift_r3_host_lwlock_release(stripe_ptr(base, lo));
         if lo != hi {
             sift_r3_host_lwlock_release(stripe_ptr(base, hi));

@@ -302,9 +302,7 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInf
             });
             sift_cpg_table_close(heap, 0);
             sift_cpg_index_close(index.cast(), 0);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             let d = [
                 usize::from(vals[0]),
                 usize::from(vals[1]),

@@ -398,9 +398,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                         eoff.as_mut_ptr(),
                         eb,
                     );
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    sift_pg_base::try_status!(rs);
                     let ne = eoff[nr as usize];
                     if ne > 0 && desc.nflag_codes > 0 {
                         let mut fstr = [ptr::null::<u8>(); 3];

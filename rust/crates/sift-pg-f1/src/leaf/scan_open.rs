@@ -661,9 +661,7 @@ pub(crate) unsafe fn open_pg_try(
                 src_ptr.cast()
             )));
             let s = sift_rs_vis_begin(&raw mut src.vis, heap, snapshot, ptr::null_mut(), 0, err);
-            if s != SiftStatus::Ok {
-                return s;
-            }
+            sift_pg_base::try_status!(s);
             jitter();
             pg::vis(src_ptr.cast());
             if !leader_end {

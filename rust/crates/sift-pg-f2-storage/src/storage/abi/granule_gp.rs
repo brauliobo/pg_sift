@@ -162,10 +162,7 @@ pub const SIFT_KP_ARRAY16: u16 = 1;
 pub const SIFT_KP_NEG_ARRAY16: u16 = 2;
 pub const SIFT_KP_BITMAP: u16 = 3;
 pub const SIFT_ALP_RD_DICT: usize = 8;
-pub const SIFT_ALP_RD_MIN_LEFT: i32 = 8;
-pub const SIFT_ALP_RD_MAX_LEFT: i32 = 16;
 pub const SIFT_ALPRD_HAS_EXC: u8 = 1;
-pub const SIFT_ALPRD_MAX_TZ: u32 = 48;
 pub use crate::f2::consts::{SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_WORDS};
 pub use crate::f2::storage::abi::consts::{
     SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
@@ -353,7 +350,7 @@ pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
     unsafe { sift_cfstr_memo_active_raw().cast::<CStrMemo>().cast_mut() }
 }
 pub use crate::codec_policy::sift_cc_policy_default;
-pub use crate::f2::storage::codec::granule_float::{sift_alp_npatch, sift_f8_est_alp};
+pub use crate::f2::storage::codec::granule_float::sift_alp_npatch;
 pub use crate::host::sift_colz_decompress;
 #[inline]
 pub unsafe fn sift_f2_undecided(def: *const CR3ColDef, p: *const CColPred) -> bool {

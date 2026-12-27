@@ -38,9 +38,7 @@ pub(crate) unsafe fn rescan_one_body(
         if crate::crt::host::pg_syms::sift_am_oid_is_derived(
             crate::crt::host::leaf::q_sql::sql_rel_am(rel) as u32,
         ) {
-            if !is_derived.is_null() {
-                *is_derived = true;
-            }
+            sift_pg_base::guard::write_opt(is_derived, true);
             let mut restart = false;
             let st = pg::sift_crt_pg_derived_wants_restart(rel.cast(), &mut restart, err);
             if st == SiftStatus::Ok && restart {
@@ -182,10 +180,8 @@ pub(crate) unsafe fn explain_index_stats(
 ) -> SiftStatus {
     unsafe {
         let st_ptr = a_p0;
-        let idx = match open_index_lock(a_u0 as u32, ACCESS_SHARE_LOCK, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let idx =
+            sift_pg_base::try_status!(value, open_index_lock(a_u0 as u32, ACCESS_SHARE_LOCK, err));
         let am = crate::crt::host::leaf::q_sql::sql_rel_am(idx) as u32;
         let cat = &*sift_catalog();
         let sa_p0: *mut c_void = idx;
@@ -231,10 +227,10 @@ pub(crate) unsafe fn verify_seg_ext(
     unsafe {
         let seg = &*a_p1.cast::<crate::crt::verify::CSegEntry>();
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let used = match verify_read_checked_page(a_p0.cast(), seg, 3, &mut page_buf, err) {
-            Ok(u) => u,
-            Err(st) => return st,
-        };
+        let used = sift_pg_base::try_status!(
+            value,
+            verify_read_checked_page(a_p0.cast(), seg, 3, &mut page_buf, err)
+        );
         let n = page_buf.as_ptr().add(128).cast::<u32>().read_unaligned();
         let lf = page_buf.as_ptr().add(44).cast::<u32>().read_unaligned();
         let ln = page_buf.as_ptr().add(48).cast::<u32>().read_unaligned();
@@ -277,10 +273,10 @@ pub(crate) unsafe fn verify_wbuf_lanes(
     unsafe {
         let seg = &*a_p1.cast::<crate::crt::verify::CSegEntry>();
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let used = match verify_read_checked_page(a_p0.cast(), seg, 6, &mut page_buf, err) {
-            Ok(u) => u,
-            Err(st) => return st,
-        };
+        let used = sift_pg_base::try_status!(
+            value,
+            verify_read_checked_page(a_p0.cast(), seg, 6, &mut page_buf, err)
+        );
         if used < 104 {
             return set_pg_err(
                 err,

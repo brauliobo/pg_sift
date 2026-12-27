@@ -89,8 +89,8 @@ fn copy_cells_impl(
     unsafe {
         let hdr: SiftPreaggSecHdr = ptr::read_unaligned(sec.as_ptr().cast());
         let cd = &cubes[k];
-        let size = cd.cell_size() as usize;
-        let nd = cd.cell_ndist() as usize;
+        let size = cd.cell_size();
+        let nd = cd.cell_ndist();
         let before = cells.len + dist.len;
         let (cbase, mut ncells) = (cells.len, 0u32);
         if !sift_preagg_sec_gran_cells(
@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
                 let cd = &sp.cube[k];
                 let at = bld.cells[k].len;
                 let dat = bld.dist.len;
-                let csize = u64::from(cd.cell_size());
+                let csize = cd.cell_size() as u64;
                 let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
                 let exempt = ((bld.plan.exempt >> k) & 1) != 0;
                 bld.first[k].add(to as usize).write(bld.ncells[k]);
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
         let bld = &mut *b;
         let k = cube as usize;
         let cd = &bld.plan.cube[k];
-        let csize = u64::from(cd.cell_size());
+        let csize = cd.cell_size() as u64;
         let bytes = u64::from(ncells) * csize;
         let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
         let exempt = ((bld.plan.exempt >> k) & 1) != 0;
@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                             };
                             let elements = (cd[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
                             let exempt = sift_preagg_cube_declared(decl.cast(), &cd[k]);
-                            let csize = u64::from(cd[k].cell_size());
+                            let csize = cd[k].cell_size() as u64;
                             let at = cells[k].len;
                             let dat = dist.len;
                             first[k].add((goff + g) as usize).write((at / csize) as u32);
@@ -472,7 +472,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                 }
             }
             for k in 0..usize::from(h0.ncubes) {
-                let csize = u64::from(cube[k].cell_size());
+                let csize = cube[k].cell_size() as u64;
                 first[k]
                     .add(ng as usize)
                     .write((cells[k].len / csize) as u32);

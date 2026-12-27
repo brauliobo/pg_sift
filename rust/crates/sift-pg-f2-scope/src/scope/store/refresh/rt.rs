@@ -363,9 +363,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
         sift_pg_horizon_vac_end(rel);
         let _ = sift_pg_mcxt_switch(old.cast());
         let _ = sift_host_pg_mcxt_delete(cx.cast(), err);
-        if status != SiftStatus::Ok {
-            return status;
-        }
+        sift_pg_base::try_status!(status);
         if due != SIFT_SCOPE_FRESH {
             return sift_pg_maint_request_scope(rel, due == SIFT_SCOPE_URGENT, ok_out, err);
         }

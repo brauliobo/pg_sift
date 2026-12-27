@@ -389,9 +389,7 @@ unsafe fn try_value_visit_one(
             ptr::copy_nonoverlapping(k, (&raw mut plen).cast::<u8>(), size_of::<u32>());
             let mut state = ptr::null_mut();
             let st = dist_group_state(set, k.add(size_of::<u32>()), plen, &mut state);
-            if !st.is_ok() {
-                return st;
-            }
+            st?;
             (
                 state.add(*(*g).off.add(agg_idx) as usize).cast::<CAggAcc>(),
                 k.add(size_of::<u32>() + plen as usize),

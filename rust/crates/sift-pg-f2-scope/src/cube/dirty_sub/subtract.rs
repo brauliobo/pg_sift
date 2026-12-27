@@ -163,10 +163,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             *exact_out = false;
             &mut *p
         };
-        let ord = match crate::f2::cube::resolve_root_ord(old, pr.old, pr.old_ord, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ord = sift_pg_base::try_status!(
+            value,
+            crate::f2::cube::resolve_root_ord(old, pr.old, pr.old_ord, err)
+        );
         if ord == u32::MAX {
             return SiftStatus::Ok;
         }

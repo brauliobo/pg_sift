@@ -432,10 +432,10 @@ pub(crate) unsafe fn lane_grow_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (nb, hb, _) = match alloc_lane_page_and_hdr(index, generation, hdr_blk, false, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (nb, hb, _) = sift_pg_base::try_status!(
+            value,
+            alloc_lane_page_and_hdr(index, generation, hdr_blk, false, err)
+        );
         let st = check_page_rs(index, cur, SIFT_PT_WBUFDATA, generation, err);
         let st = if st.is_ok() {
             check_page_rs(index, hb, SIFT_PT_WBUFHEADER, generation, err)

@@ -256,10 +256,8 @@ pub unsafe fn sift_rs_f2a_scope_sections_equal(
             *eq_out = ar.len == br.len;
             return SiftStatus::Ok;
         }
-        let (oa, pa) = match crate::f2::cube::bytes_view(a, 0, ar.len, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (oa, pa) =
+            sift_pg_base::try_status!(value, crate::f2::cube::bytes_view(a, 0, ar.len, err));
         let (mut ob, mut pb) = (ptr::null_mut(), ptr::null());
         let st = sift_f2a_bytes_view(b, 0, br.len, &mut ob, &mut pb, err);
         if !st.is_ok() {

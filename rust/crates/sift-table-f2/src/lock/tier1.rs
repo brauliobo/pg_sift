@@ -1,6 +1,6 @@
 use core::mem::{offset_of, size_of};
 use sift_f2_l0::INVALID_FULL_XID;
-use sift_shm::{RelFileLocator, fmix64, fold64};
+use sift_shm::RelFileLocator;
 
 pub const SIFT_ROWLOCK_PARTITIONS: usize = 256;
 pub const SIFT_ROWLOCK_INLINE_MAX: usize = 8;
@@ -232,13 +232,6 @@ pub const fn rowlock_tag(k: &RowLockKey) -> u8 {
     (mixed >> 56) as u8
 }
 
-/// 256-stripe hash partition index (`sift_rowlock_stripe_of`).
-#[inline]
-pub const fn rowlock_stripe_of(k: &RowLockKey) -> usize {
-    let h = fmix64(fold64(k.locator.hash64(), k.tid));
-    (h as usize) % SIFT_ROWLOCK_PARTITIONS
-}
-
 /// System-column peek result (`SiftRowLockPeek`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct RowLockPeek {
@@ -257,11 +250,6 @@ pub enum SpecProbe {
     None,
     Active { xmin: u32, token: u32 },
     Ended,
-}
-
-#[inline]
-pub const fn spec_range_key(tid: u64) -> u64 {
-    tid | (u16::MAX as u64)
 }
 
 pub fn spec_stage(e: &mut RowLockEntry, inserter_fxid: u64, token: u32) {

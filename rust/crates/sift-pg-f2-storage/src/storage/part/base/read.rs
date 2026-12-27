@@ -29,10 +29,7 @@ use sift_host::SiftError;
 fn is_inline(part: *const sift_pg_col::host::types::CSiftPart) -> bool {
     (part_flags(part) & SIFT_PART_FLAG_INLINE_STREAM) != 0
 }
-#[inline]
-fn range_within(off: u64, len: u64, limit: u64) -> bool {
-    off <= limit && len <= limit - off
-}
+use sift_abi::bytes::range_within;
 fn check_range(
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,

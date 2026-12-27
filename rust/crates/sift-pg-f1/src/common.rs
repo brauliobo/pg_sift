@@ -339,15 +339,9 @@ pub unsafe fn alloc_zero_in_typed<T>(
     }
 }
 
-#[inline]
-pub const fn align8(x: usize) -> usize {
-    (x + 7) & !7
-}
+pub use sift_abi::align::align8;
 
-#[inline]
-pub const fn align8_u64(x: u64) -> u64 {
-    (x + 7) & !7
-}
+pub use sift_abi::align::align8_u64;
 
 #[cfg(feature = "host-pg")]
 #[inline]

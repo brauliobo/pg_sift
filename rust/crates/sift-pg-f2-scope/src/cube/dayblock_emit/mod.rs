@@ -199,10 +199,7 @@ unsafe fn copy_dayblock_run(
 ) -> SiftStatus {
     unsafe {
         let e_sz = size_of::<SiftScopeDayBlockEntryC>() as u64;
-        let start = match first_of_key(s, off, cnt, e_sz, old_ord, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let start = sift_pg_base::try_status!(value, first_of_key(s, off, cnt, e_sz, old_ord, err));
         for i in start..cnt {
             let mut e: SiftScopeDayBlockEntryC =
                 match crate::f2::cube::read_pod(s, off + u64::from(i) * e_sz, err) {
@@ -249,17 +246,15 @@ unsafe fn copy_year_from_meta(
         }
         let y_sz = size_of::<SiftScopeYearCellC>() as u64;
         let (mut cnt, mut pool, mut off) = (0u32, 0u64, 0u64);
-        let ok = match read_sec_footer(l2_year, y_sz, &mut cnt, &mut pool, &mut off, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ok = sift_pg_base::try_status!(
+            value,
+            read_sec_footer(l2_year, y_sz, &mut cnt, &mut pool, &mut off, err)
+        );
         if !ok || cnt == 0 {
             return SiftStatus::Ok;
         }
-        let start = match first_of_key(l2_year, off, cnt, y_sz, old_ord, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let start =
+            sift_pg_base::try_status!(value, first_of_key(l2_year, off, cnt, y_sz, old_ord, err));
         for i in start..cnt {
             let cell: SiftScopeYearCellC =
                 match crate::f2::cube::read_pod(l2_year, off + u64::from(i) * y_sz, err) {

@@ -92,14 +92,6 @@ pub enum TtlVerdict {
     NoBounds,
 }
 
-/// Temperature tier of a part under a `TierPolicy`.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum TierClass {
-    Hot,
-    Warm,
-    Cold,
-}
-
 /// Pure-Rust summary of a part descriptor (`SiftPartDesc`) for policy planning.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PartMeta {
@@ -154,29 +146,6 @@ pub fn part_eligible_for_tier(part: &PartMeta, cutoff: i64) -> bool {
         && part.has_local_header
         && part.has_time
         && part.time_max < cutoff
-}
-
-/// Classifies a part into `Hot`, `Warm`, or `Cold` under `policy` at `now_us`.
-pub fn classify_tier(
-    part: &PartMeta,
-    policy: &TierPolicy,
-    now_us: i64,
-    time_unit: i64,
-) -> TierClass {
-    if !part.has_time {
-        return TierClass::Hot;
-    }
-    let cold_cutoff = compute_cutoff(now_us, policy.move_after_us, time_unit);
-    if part.time_max < cold_cutoff && part.byte_len >= policy.min_part_bytes {
-        return TierClass::Cold;
-    }
-    let warm_us = policy.warm_after_us.unwrap_or(policy.move_after_us / 2);
-    let warm_cutoff = compute_cutoff(now_us, warm_us, time_unit);
-    if part.time_max < warm_cutoff {
-        TierClass::Warm
-    } else {
-        TierClass::Hot
-    }
 }
 
 /// Classifies one part against a TTL cutoff (`sift_ttl_classify` in `ttl.c`).

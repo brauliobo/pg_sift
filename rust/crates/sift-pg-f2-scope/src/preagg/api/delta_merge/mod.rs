@@ -365,7 +365,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
 ) -> bool {
     unsafe {
         let cdr = &*cd;
-        let size = u64::from(cdr.cell_size());
+        let size = cdr.cell_size() as u64;
         let elements = (cdr.flags & SIFT_PCUBE_ELEMENTS) != 0;
         if nrows != 0 && cdr.nsketches != 0 && (*reads).sketches {
             return false;
@@ -492,7 +492,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         {
             return false;
         }
-        let size = u64::from(cdr.cell_size());
+        let size = cdr.cell_size() as u64;
         let mut rv = MaybeUninit::<SiftDeltaRowValsC>::zeroed().assume_init();
         let ncells = (*gran).ncells;
         let work = host_alloc_bytes((u64::from(ncells.max(1)) * size) as usize, false);

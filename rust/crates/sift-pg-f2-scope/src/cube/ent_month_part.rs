@@ -193,10 +193,7 @@ unsafe fn em_part_row(
             if !r.dim[di].is_null() {
                 dims |= 1u8 << d;
                 let raw_v = *r.dim[di].add(ri);
-                let dk = match dim_key_checked(map, d, raw_v, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let dk = sift_pg_base::try_status!(value, dim_key_checked(map, d, raw_v, err));
                 values[n] = dk;
                 n += 1;
             }

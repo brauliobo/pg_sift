@@ -108,7 +108,7 @@ fn same_refs(a: &[u8], b: &[u8], nrefs: usize, dist: &[u8]) -> bool {
 }
 fn same_cell(cd: &SiftPreaggCubeDesc, projected: &[u8], cell: &[u8], dist: &[u8]) -> bool {
     let refs_off = cd.refs_offset();
-    let nrefs = usize::from(cd.nsketches) + (cd.cell_ndist() as usize);
+    let nrefs = usize::from(cd.nsketches) + cd.cell_ndist();
     let _ = core::mem::size_of::<SiftPreaggDistRef>();
     projected[..refs_off] == cell[..refs_off]
         && same_refs(&projected[refs_off..], &cell[refs_off..], nrefs, dist)
@@ -121,7 +121,7 @@ pub unsafe fn sift_preagg_rollup_elidable(
         let (Some(f), Some(c)) = (full.as_ref(), cd.as_ref()) else {
             return false;
         };
-        rollup_elidable(&f.to_rust(), &c.to_rust())
+        rollup_elidable(f, c)
     }
 }
 fn part_buf_bytes(b: &SiftPartBuf) -> &[u8] {
@@ -154,7 +154,7 @@ pub unsafe fn sift_preagg_rollup_elide(
             return false;
         }
         let ng_u = ng as usize;
-        let csize = c.cell_size() as usize;
+        let csize = c.cell_size();
         let ndims = usize::from(c.ndims);
         let (ff, cf, of) = (
             slice::from_raw_parts(ffirst, ng_u + 1),
@@ -248,7 +248,7 @@ pub unsafe fn sift_preagg_rollup_fill(
         let Some(c) = cd.as_ref() else {
             return u32::MAX;
         };
-        let csize = c.cell_size() as usize;
+        let csize = c.cell_size();
         let (ndims, nf, ns) = (usize::from(c.ndims), nfull as usize, nstored as usize);
         let full_s = if nf == 0 || full.is_null() {
             &[][..]
@@ -375,7 +375,7 @@ fn sec_gran_unpack(
         let pf0 = read_u32_le(sec, o0);
         let pf1 = read_u32_le(sec, o0 + 4);
         let is_byte_dir = layout == WIRE_COMPACT || layout == WIRE_SOA;
-        let csize = cd.cell_size() as usize;
+        let csize = cd.cell_size();
         let hdr_v2_size = 48usize;
         let hdr_size = core::mem::size_of::<SiftPreaggGroupHdr>();
         let wsize = if layout == WIRE_LEGACY_V2 {
@@ -443,13 +443,12 @@ fn sec_gran_unpack(
         if cnt == 0 || (cnt as usize) > wire_len {
             return false;
         }
-        let r_cd = cd.to_rust();
         let mut unpacked = Vec::with_capacity((cnt as usize) * csize);
         for _ in 0..cnt {
-            let Some(cell) = unpack_cell(&r_cd, &mut sp) else {
+            let Some(cell) = unpack_cell(cd, &mut sp) else {
                 return false;
             };
-            encode_aos_cell(&r_cd, &cell, &mut unpacked);
+            encode_aos_cell(cd, &cell, &mut unpacked);
         }
         if !sp.is_empty() || !part_buf_append(cells, &unpacked) {
             return false;
@@ -478,7 +477,7 @@ pub unsafe fn sift_preagg_sec_gran_cells(
             &mut *cells,
         );
         let cd = &cubes_s[k as usize];
-        let csize = cd.cell_size() as usize;
+        let csize = cd.cell_size();
         let base = cells_buf.len;
         if !sec_gran_unpack(sec_s, layout, cd, g, cells_buf, ncells_ref) {
             return false;

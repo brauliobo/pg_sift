@@ -279,7 +279,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
         }
         let (cdr, gr, pbr, ebr) = (&*cd, &*grp, &*pbind, &*eb);
         if is_per_fact {
-            let fc = *grp.byte_add(pag_fact_count_offset(cdr)).cast::<u64>();
+            let fc = *grp.byte_add(cdr.fact_offset()).cast::<u64>();
             if fc == 0 {
                 return false;
             }
@@ -441,7 +441,7 @@ pub unsafe fn sift_agg_preagg_elem_verify_cells(
             return false;
         }
         let (cdr, granr, ebr) = (&*cd, &*gran, &*eb);
-        let csize = pag_cell_size(cdr);
+        let csize = cdr.cell_size();
         let base = granr.cells.cast::<u8>();
         let mut last_ok_cal_key: Option<i64> = None;
         for c in 0..granr.ncells as usize {

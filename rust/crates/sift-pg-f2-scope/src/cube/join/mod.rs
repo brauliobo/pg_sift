@@ -200,10 +200,8 @@ unsafe fn rewrite_node_refs_buf(
 ) -> SiftStatus {
     unsafe {
         let old_len = nr.node.ref_len;
-        let mut blk = match encode_refs_si(refs, u32::from(nr.node.nrefs), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let mut blk =
+            sift_pg_base::try_status!(value, encode_refs_si(refs, u32::from(nr.node.nrefs), err));
         let tail_len = (src_len - old_len) as usize;
         if tail_len > 0 {
             let tail =
@@ -270,10 +268,8 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
             crate::try_status!(sift_f2a_join_call_ref_fn(fn_ptr, arg, *rf, &mut out_r, err));
             *rf = out_r;
         }
-        let mut blk = match encode_refs_si(&refs, u32::from(nrr.node.nrefs), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let mut blk =
+            sift_pg_base::try_status!(value, encode_refs_si(&refs, u32::from(nrr.node.nrefs), err));
         let tail_len = (nrr.block_len - old_len) as usize;
         if tail_len > 0 {
             let st = if !nrr.block.is_null() {

@@ -37,9 +37,7 @@ pub fn v2_index_plan(nranges: u32) -> (u16, u64, u32) {
     (level, idx_bytes, cur)
 }
 
-pub(crate) fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub(crate) use sift_abi::bytes::range_within;
 
 fn validate_ranges(ranges: &[RemoteRange], stream_len: u64, as_corrupt: bool) -> TierResult<()> {
     let mut end = 0u64;

@@ -397,10 +397,8 @@ pub(super) unsafe fn finish_topk_section(
 ) -> SiftStatus {
     unsafe {
         let out = s.out;
-        let start = match super::finish::begin_sec(s, SEC_SCOPE_TOPK, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let start =
+            sift_pg_base::try_status!(value, super::finish::begin_sec(s, SEC_SCOPE_TOPK, err));
         let flags: u32;
         if s.raw_topk {
             crate::try_status!(stream_and_close_pool(

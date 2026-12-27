@@ -413,10 +413,8 @@ pub(crate) unsafe fn par_slot_publish_try(
         let slot = par_slot_ptr(sh, &lay, (*par).slot);
         if n > 0 {
             let bytes = (n as usize) * size_of::<CSiftParHit>();
-            let (dp, addr) = match dsa_alloc_try((*par).area.cast(), bytes, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (dp, addr) =
+                sift_pg_base::try_status!(value, dsa_alloc_try((*par).area.cast(), bytes, err));
             ptr::copy_nonoverlapping(hits.cast::<u8>(), addr.cast::<u8>(), bytes);
             (*slot).hits = dp;
         }
@@ -478,10 +476,8 @@ pub(crate) unsafe fn par_stream_alloc_slot_try(
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
-        let (dp, addr) = match dsa_alloc_try((*par).area.cast(), bytes, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (dp, addr) =
+            sift_pg_base::try_status!(value, dsa_alloc_try((*par).area.cast(), bytes, err));
         (*par_slot_ptr(sh, &lay, (*par).slot)).hits = dp;
         *addr_out = addr.cast();
     }

@@ -113,9 +113,7 @@ pub(crate) fn sketch_ref_ptr(
     grp: *mut u8,
     j: usize,
 ) -> *mut SiftPreaggSketchRef {
-    let nd = cd.cell_ndist() as usize;
-    let sk_off = (cd.cell_size() as usize)
-        - (nd + usize::from(cd.nsketches)) * size_of::<SiftPreaggSketchRef>();
+    let sk_off = cd.refs_offset();
     unsafe { grp.add(sk_off).cast::<SiftPreaggSketchRef>().add(j) }
 }
 #[inline]
@@ -124,9 +122,7 @@ pub(crate) fn dist_ref_ptr(
     grp: *mut u8,
     slot: usize,
 ) -> *mut SiftPreaggDistRef {
-    let nd = cd.cell_ndist() as usize;
-    let d_off = (cd.cell_size() as usize) - nd * size_of::<SiftPreaggDistRef>();
-    unsafe { grp.add(d_off).cast::<SiftPreaggDistRef>().add(slot) }
+    unsafe { grp.add(cd.dist_offset(slot)).cast() }
 }
 fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
     unsafe {
@@ -243,7 +239,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 let elements = (bld.plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
                 let exempt = ((bld.plan.exempt >> k) & 1) != 0;
                 let min_bytes = if nrows > 0 {
-                    u64::from(bld.plan.cube[k].cell_size())
+                    bld.plan.cube[k].cell_size() as u64
                 } else {
                     0
                 };
@@ -304,8 +300,8 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 bld.first[k].add(g as usize).write(bld.ncells[k]);
                 if ok {
                     let cd = &bld.plan.cube[k];
-                    let csize = cd.cell_size() as usize;
-                    let nd = cd.cell_ndist() as usize;
+                    let csize = cd.cell_size();
+                    let nd = cd.cell_ndist();
                     for i in 0..(ncells as usize) {
                         let grp_ptr = cells.data.add(i * csize);
                         let grp = &*grp_ptr.cast::<SiftPreaggGroupHdr>();
@@ -392,8 +388,8 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                 break;
             }
             let cd = bld.plan.cube[k];
-            let csize = cd.cell_size() as usize;
-            let nd_slots = cd.cell_ndist() as usize;
+            let csize = cd.cell_size();
+            let nd_slots = cd.cell_ndist();
             let mut staged = SiftPartBuf {
                 data: ptr::null_mut(),
                 len: 0,

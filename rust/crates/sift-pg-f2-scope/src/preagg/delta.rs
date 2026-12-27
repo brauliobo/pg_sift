@@ -188,7 +188,6 @@ pub unsafe fn sift_rs_preagg_v2_subtract_cols(
     ncols: c_int,
 ) -> Result<(), sift_host::SiftError> {
     let (c_cd, rd, w_sl) = unsafe { (&*cd, &*reads, opt_slice_mut(want, ncols.max(0) as usize)) };
-    let r_cd = c_cd.to_rust();
     let sr = SubtractReads {
         meas: rd.meas,
         minmax: rd.minmax,
@@ -197,7 +196,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_cols(
         per_fact: rd.per_fact,
         sketches: rd.sketches,
     };
-    mark_subtract_cols(&r_cd, &sr, w_sl);
+    mark_subtract_cols(c_cd, &sr, w_sl);
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
@@ -226,8 +225,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     unsafe {
         let (c_cd, rv_ref, rd_ref, ok_p) = (&*cd, &*rv_c, &*reads, &mut *out_ok);
         *ok_p = false;
-        let r_cd = c_cd.to_rust();
-        let csize = r_cd.cell_size();
+        let csize = c_cd.cell_size();
         let nc = ncells as usize;
         let (cells_sl, row_sl, eo_opt, edim_a, emeas_a, edist_a) = {
             let mut ea = [false; SIFT_PREAGG_MAX_DIMS];
@@ -247,7 +245,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
                 da,
             )
         };
-        let mut cells = decode_aos_cells(&r_cd, cells_sl, nc)?;
+        let mut cells = decode_aos_cells(c_cd, cells_sl, nc)?;
         let rv = build_row_vals(
             rv_ref,
             usize::from(nrows),
@@ -267,7 +265,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
         };
         let mut host_err: Option<(SiftStatus, SiftErrBuf)> = None;
         let out_dist = subtract_granule_cells(
-            &r_cd,
+            c_cd,
             &mut cells,
             &rv,
             row_sl,
@@ -314,7 +312,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
                 return Ok(());
             }
         }
-        if encode_aos_cells(&r_cd, &cells, cells_sl) {
+        if encode_aos_cells(c_cd, &cells, cells_sl) {
             *ok_p = true;
         }
         Ok(())
@@ -334,23 +332,22 @@ pub unsafe fn sift_rs_preagg_v2_repatch_exec(
     unsafe {
         let (c_cd, rv_ref, ok_p) = (&*cd, &*rv_c, &mut *out_ok);
         *ok_p = false;
-        let r_cd = c_cd.to_rust();
-        let csize = r_cd.cell_size();
+        let csize = c_cd.cell_size();
         let (nc, nr) = (ncells as usize, usize::from(nrows));
         let (cells_sl, val_sl, null_sl) = (
             opt_slice_mut(cells_raw, nc * csize),
             opt_slice(values, nr),
             opt_slice(isnull, nr),
         );
-        let mut cells = decode_aos_cells(&r_cd, cells_sl, nc)?;
+        let mut cells = decode_aos_cells(c_cd, cells_sl, nc)?;
         let z_dim = [false; SIFT_PREAGG_MAX_DIMS];
         let z_meas = [false; SIFT_PREAGG_MAX_MEAS];
         let z_dist = [false; SIFT_PREAGG_MAX_DIST];
         let rv = build_row_vals(rv_ref, nr, 0, &z_dim, &z_meas, z_dist, false);
-        if !repatch_granule_cells(&r_cd, &mut cells, &rv, m.max(0) as usize, val_sl, null_sl) {
+        if !repatch_granule_cells(c_cd, &mut cells, &rv, m.max(0) as usize, val_sl, null_sl) {
             return Ok(());
         }
-        if encode_aos_cells(&r_cd, &cells, cells_sl) {
+        if encode_aos_cells(c_cd, &cells, cells_sl) {
             *ok_p = true;
         }
         Ok(())

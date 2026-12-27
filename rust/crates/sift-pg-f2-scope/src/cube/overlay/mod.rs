@@ -177,10 +177,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
             let mem = *changed.add(i as usize);
             let mut own = false;
             crate::try_status!(sift_f2a_ent_owns(e, mem, key, &mut own, err));
-            let was = match old_member(m, r, e, key, mem, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let was = sift_pg_base::try_status!(value, old_member(m, r, e, key, mem, err));
             *or.changed.add(or.nchanged as usize) = mem;
             or.nchanged += 1;
             if own {

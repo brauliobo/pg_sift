@@ -444,10 +444,7 @@ pub unsafe extern "C" fn sift_sw_begin(
             sift_r3_host_wt_index(wt).cast(),
             ptr::null_mut(),
             |out, eb| {
-                let sw_ptr = match sw_alloc_zero(eb) {
-                    Ok(p) => p,
-                    Err(st) => return st,
-                };
+                let sw_ptr = sift_pg_base::try_status!(value, sw_alloc_zero(eb));
                 let sw = &mut *sw_ptr;
                 sw.wt = wt.cast();
                 sw.gen_id = gen_id;
@@ -480,10 +477,7 @@ pub unsafe extern "C" fn sift_sw_begin(
 pub unsafe fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            let sw_ptr = match sw_alloc_zero(eb) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
+            let sw_ptr = sift_pg_base::try_status!(value, sw_alloc_zero(eb));
             (*sw_ptr).spool = spool;
             *out = sw_ptr;
             SiftStatus::Ok
@@ -493,10 +487,7 @@ pub unsafe fn sift_sw_begin_spool(spool: *mut c_void) -> *mut CStreamWriter {
 pub unsafe fn sift_sw_begin_emit(emit: CWriteBytesFn, arg: *mut c_void) -> *mut CStreamWriter {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            let sw_ptr = match sw_alloc_zero(eb) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
+            let sw_ptr = sift_pg_base::try_status!(value, sw_alloc_zero(eb));
             (*sw_ptr).emit = emit;
             (*sw_ptr).emit_arg = arg;
             *out = sw_ptr;

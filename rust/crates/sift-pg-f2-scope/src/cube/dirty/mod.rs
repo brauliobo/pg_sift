@@ -188,10 +188,7 @@ unsafe fn note_pair_changes(
 ) -> SiftStatus {
     unsafe {
         let oldr = &*old;
-        let keys = match load_member_keys_vec(old, member, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let keys = sift_pg_base::try_status!(value, load_member_keys_vec(old, member, err));
         let keys: &[i64] = &keys;
         let mut it = crate::f2::cube::empty_owners();
         crate::try_status!(spm_owners_res(pm, member, &mut it, err));

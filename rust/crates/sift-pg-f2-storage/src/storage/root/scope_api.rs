@@ -130,9 +130,7 @@ pub unsafe extern "C" fn sift_skip_join(
                     &mut sptr,
                     &mut eb,
                 );
-                if s != SiftStatus::Ok {
-                    return s;
-                }
+                sift_pg_base::try_status!(s);
                 secs[i] = sptr.cast();
                 lens[i] = slen;
                 ngs[i] = (*p).hdr.ngranules;

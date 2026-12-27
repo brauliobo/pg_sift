@@ -322,10 +322,7 @@ pub unsafe fn sift_rs_r3_seg_attr_excludes(
             Ok(d) => &mut *d,
             Err(st) => return st,
         };
-        let i = match sb_search_rs(s, dm, sb, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let i = sift_pg_base::try_status!(value, sb_search_rs(s, dm, sb, err));
         if i == i64::from(dm.nsb) {
             *out = false;
             return SiftStatus::Ok;
@@ -344,16 +341,11 @@ pub unsafe fn sift_rs_r3_seg_attr_excludes(
                 continue;
             }
             let h = if dm.azones {
-                let p = match attr_dir_ref(s, dm, i, t.col as usize, err) {
-                    Ok(p) => p,
-                    Err(st) => return st,
-                };
+                let p =
+                    sift_pg_base::try_status!(value, attr_dir_ref(s, dm, i, t.col as usize, err));
                 ptr::read_unaligned(p.add(size_of::<CSiftAttrRef>()).cast::<CSiftAttrColHdr>())
             } else {
-                let a = match attr_ref(s, dm, i, t.col as usize, err) {
-                    Ok(a) => a,
-                    Err(st) => return st,
-                };
+                let a = sift_pg_base::try_status!(value, attr_ref(s, dm, i, t.col as usize, err));
                 let mut hdr = CSiftAttrColHdr::default();
                 if let Err(st) = seg_read_rs(
                     s,
@@ -399,10 +391,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_block_attr(
             Ok(d) => &mut *d,
             Err(st) => return st,
         };
-        let h = match attr_load(s, dm, col as usize, err) {
-            Ok(h) => h,
-            Err(st) => return st,
-        };
+        let h = sift_pg_base::try_status!(value, attr_load(s, dm, col as usize, err));
         let ab = &mut *out;
         ab.base = h.base;
         ab.unk = h.unk;

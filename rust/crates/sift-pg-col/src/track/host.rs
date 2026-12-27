@@ -99,10 +99,7 @@ pub unsafe fn sift_r3_th_tracks_addresses(
 ) -> SiftStatus {
     unsafe {
         *out = false;
-        let ops = match cm_col_ops(index, err) {
-            Ok(o) => o,
-            Err(st) => return st,
-        };
+        let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
         let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
         *out = format_flags.tracks_addresses;
         SiftStatus::Ok
@@ -114,10 +111,7 @@ pub unsafe fn sift_r3_th_track_ctid(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let ops = match cm_col_ops(index, err) {
-            Ok(o) => o,
-            Err(st) => return st,
-        };
+        let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
         let format_flags = access::sift_cm_format_flags(ops as *mut c_void);
         let (rk_p, _) = crate::am::relation_access::cm_opt_str_raw(index, 21);
         let rk = if rk_p.is_null() {

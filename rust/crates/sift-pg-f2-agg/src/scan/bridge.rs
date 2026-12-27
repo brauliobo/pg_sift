@@ -185,9 +185,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
     dv_done_out: *mut bool,
 ) -> c_int {
     unsafe {
-        if !tids_out.is_null() {
-            *tids_out = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(tids_out, ptr::null_mut());
         sift_pg_base::guard::write_opt(any_dead_out, false);
         sift_pg_base::guard::write_opt(dv_done_out, false);
         let Some(bv) = CF2ScanBridgeView::load(s) else {

@@ -36,12 +36,7 @@ pub const fn cpoint_tid_code(key: u64) -> u64 {
     ((key >> 16) << 9) | (key & 0xFFFF)
 }
 
-#[inline]
-pub fn pad8(buf: &mut Vec<u8>) {
-    while !buf.len().is_multiple_of(8) {
-        buf.push(0);
-    }
-}
+pub use sift_abi::align::pad8;
 
 fn seek_pct() -> i64 {
     #[cfg(feature = "testing")]

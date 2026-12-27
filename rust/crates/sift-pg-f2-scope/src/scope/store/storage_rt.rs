@@ -180,10 +180,7 @@ unsafe fn release_made_inner(
         } else {
             &mut []
         };
-        let made = match refs_extents(rel, sl, None, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let made = sift_pg_base::try_status!(value, refs_extents(rel, sl, None, err));
         for r in sl.iter_mut() {
             r.flags = 0;
         }

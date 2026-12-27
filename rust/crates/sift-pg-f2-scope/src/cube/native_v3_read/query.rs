@@ -296,10 +296,7 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
         if info.is_v3 {
             *blob_sec = info.part_cubes;
             let mut rhdr = ScopeKeyPartRouteHdrC::default();
-            let ok = match v3_route_read_hdr_inner(m, &mut rhdr, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let ok = sift_pg_base::try_status!(value, v3_route_read_hdr_inner(m, &mut rhdr, err));
             if ok {
                 *dir_off = rhdr.entries_off;
                 return v3_route_key_range_inner(m, &rhdr, ord, &mut *lo, &mut *hi, err);
@@ -307,10 +304,10 @@ pub unsafe fn sift_rs_f2a_v3_contrib_span(
         } else {
             *blob_sec = info.part_contrib;
             let mut hdr = SiftScopePartContribHdrC::default();
-            let ok = match pcontrib_read_hdr_inner(info.part_contrib, &mut hdr, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let ok = sift_pg_base::try_status!(
+                value,
+                pcontrib_read_hdr_inner(info.part_contrib, &mut hdr, err)
+            );
             if ok {
                 *dir_off = hdr.dir_off;
                 return pcontrib_key_range_inner(

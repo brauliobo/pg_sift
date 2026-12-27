@@ -40,24 +40,6 @@ pub fn argext_wire_encode(h: ArgextWireHdr) -> [u8; ARGEXT_WIRE_HDR_BYTES] {
     out
 }
 
-/// Decodes native-endian `SiftArgWire` bytes into `ArgextWireHdr`.
-#[must_use]
-pub fn argext_wire_decode(bytes: &[u8]) -> Option<ArgextWireHdr> {
-    if bytes.len() < ARGEXT_WIRE_HDR_BYTES {
-        return None;
-    }
-    let cmp_type = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    let val_type = u32::from_ne_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    let collation = u32::from_ne_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
-    Some(ArgextWireHdr {
-        cmp_type,
-        val_type,
-        collation,
-        has: bytes[12] != 0,
-        val_null: bytes[13] != 0,
-    })
-}
-
 /// Classifies an `Aggref` function name in schema `sift` into `SIFT_ARG_MAX`,
 /// `SIFT_ARG_MIN`, or `-1`.
 #[must_use]

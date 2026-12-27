@@ -338,9 +338,7 @@ pub(crate) unsafe fn rcache_lookup_try(
 ) -> Result<bool, SiftError> {
     unsafe {
         *found_ref_out = false;
-        if !ext_out.is_null() {
-            *ext_out = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(ext_out, ptr::null_mut());
         sift_pg_base::guard::write_opt(next_out, 0);
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);

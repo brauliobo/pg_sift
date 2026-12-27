@@ -10,9 +10,7 @@ use crate::consts::{SIFT_DERIVED_LEAF_BASE, SIFT_DICT_KIND_STR};
 use crate::consts::{SIFT_PAG_NBINS, SIFT_PDIST_EMPTY};
 use crate::preagg::core::{sift_agg_dict_gen, sift_agg_preagg_row_dim};
 use crate::preagg::dist::bind::{sift_agg_preagg_cell_month, sift_agg_preagg_month_pred_verdict};
-use crate::preagg::elem_month::{
-    CSiftPreaggCubeDesc, SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_MONTH,
-};
+use crate::preagg::elem_month::{SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_MONTH};
 use crate::sink::slice::make_strview;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -26,10 +24,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_SUFFIX, SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLS_VAR, SIFT_COLT_DATE, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
-use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_IMAGE32,
-    SIFT_PDIM_NULLFLAG, SIFT_ZONE_NONE,
-};
+use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG, SIFT_ZONE_NONE};
 use sift_pg_agg_exec::distinct_key::sift_distinct_f64_bits;
 use sift_pg_agg_plan::plan::abi::unnest::SAGG_E_MEMBERS;
 use sift_pg_agg_plan::plan::consts::SAGG_E_EACH;
@@ -37,16 +32,11 @@ use sift_pg_agg_plan::plan::star::probe::{sift_star_gather_bits, sift_star_gathe
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
 use sift_pg_base::abi::SAGG_E_RECORDSET;
 use sift_pg_base::abi::consts::SAGG_E_ELEMS_TEXT;
-use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_ENUM_SLOTS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 const SIFT_PDIST_DICT_BM: u8 = 1;
 use crate::consts::SIFT_PPRED_UNRESOLVED;
-use crate::consts::{
-    SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED,
-    SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
-    SIFT_PDIST_U32_LIST,
-};
+use crate::consts::{SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PDIST_U32_LIST};
 const SIFT_PPRED_IMPLIED: u8 = 1;
 const SIFT_PPRED_CELL: u8 = 2;
 const SIFT_PPRED_ZONE: u8 = 3;
@@ -118,65 +108,7 @@ const fn preagg_trunc_aligned(kind: u8, raw: i64) -> bool {
         None => false,
     }
 }
-#[inline]
-const fn pag_bins_size(c: &CSiftPreaggCubeDesc) -> u32 {
-    if c.bin_meas != 0 { 24 } else { 0 }
-}
-#[inline]
-const fn pag_enum_size(c: &CSiftPreaggCubeDesc) -> u32 {
-    let a = if (c.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-        48
-    } else {
-        0
-    };
-    let b = if (c.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-        SIFT_PAG_ENUM_SLOTS * 4
-    } else {
-        0
-    };
-    a + b
-}
-#[inline]
-const fn pag_fact_size(c: &CSiftPreaggCubeDesc) -> u32 {
-    if (c.flags & SIFT_PCUBE_PER_FACT) != 0 {
-        8 + (c.nmeasures as u32) * 48 + pag_bins_size(c) + pag_enum_size(c)
-    } else {
-        0
-    }
-}
-#[inline]
-const fn pag_cell_ndist(c: &CSiftPreaggCubeDesc) -> u32 {
-    (c.ndistinct as u32)
-        * if c.bin_meas != 0 {
-            (SIFT_PAG_NBINS as u32) + 1
-        } else {
-            1
-        }
-}
-#[inline]
-const fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> u32 {
-    144 + (c.nmeasures as u32) * 48
-        + pag_bins_size(c)
-        + pag_fact_size(c)
-        + pag_cell_ndist(c) * 8
-        + (c.nsketches as u32) * 8
-}
-#[inline]
-const fn pag_dist_offset(c: &CSiftPreaggCubeDesc, idx: u32) -> u32 {
-    pag_cell_size(c) - pag_cell_ndist(c) * 8 + idx * 8
-}
-#[inline]
-const fn pag_dist_integer(mode: u8) -> bool {
-    matches!(
-        mode,
-        SIFT_PDIST_I64_LIST
-            | SIFT_PDIST_I64_DELTA
-            | SIFT_PDIST_I64_FIXED
-            | SIFT_PDIST_INLINE_I64
-            | SIFT_PDIST_I64_DELTA_C
-            | SIFT_PDIST_I64_COUNTED
-    )
-}
+
 use crate::preagg::dist::zone_has_int_range;
 #[inline]
 pub(crate) fn def_has_kinds(d: &SiftColDef) -> bool {

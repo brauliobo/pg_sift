@@ -353,10 +353,8 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         let mut pos = 0u32;
         while pos < emr.l0_nentries {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
-            let take = match l0_read_checked_batch(emr, pos, &mut batch, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let take =
+                sift_pg_base::try_status!(value, l0_read_checked_batch(emr, pos, &mut batch, err));
             for i in 0..take {
                 let entry = l0_expand_entry(emr, &mut batch, take, i);
                 if entry.cube_len == 0 {
@@ -402,10 +400,10 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             while pos < emr.l0_nentries {
                 let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
                 let mut hi = [0u32; L0_EMIT_BATCH];
-                let take = match l0_read_checked_batch(emr, pos, &mut batch, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let take = sift_pg_base::try_status!(
+                    value,
+                    l0_read_checked_batch(emr, pos, &mut batch, err)
+                );
                 for i in 0..take {
                     let entry = l0_expand_entry(emr, &mut batch, take, i);
                     let off = if entry.cube_len > 0 {

@@ -53,10 +53,8 @@ pub unsafe extern "C" fn sift_attr_is_fk(heap: *mut HostRel, attno: i16) -> bool
 pub unsafe extern "C" fn sift_attr_is_unique(heap: *mut HostRel, attno: i16) -> bool {
     unsafe {
         pg_rs_call_out(heap, false, |out, eb| {
-            let (oids, n) = match crate::common::rel_index_oids(heap, eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (oids, n) =
+                sift_pg_base::try_status!(value, crate::common::rel_index_oids(heap, eb));
             let mut found = false;
             for i in 0..n {
                 let mut flags = access::CmIndexFlags::default();
@@ -156,10 +154,7 @@ pub unsafe fn sift_col_alter_check(index: *mut HostRel, before: usize) {
         pg_rs_call(index, |eb| {
             let mut nblks = 0u32;
             crate::try_status!(sift_cpg_rel_nblocks(index, &mut nblks, eb));
-            let ops = match cm_col_ops(index, eb) {
-                Ok(o) => o,
-                Err(s) => return s,
-            };
+            let ops = sift_pg_base::try_status!(value, cm_col_ops(index, eb));
             if nblks == 0 {
                 return access::sift_cm_reconcile(ops as *mut c_void, index.cast(), eb);
             }
@@ -171,10 +166,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
     unsafe { sift_col_row_key_check(index) };
     unsafe {
         pg_rs_call(index, |eb| {
-            let ops = match cm_col_ops(index, eb) {
-                Ok(o) => o,
-                Err(s) => return s,
-            };
+            let ops = sift_pg_base::try_status!(value, cm_col_ops(index, eb));
             crate::try_status!(sift_rs_scope_journal_alter(index, eb));
             crate::try_status!(access::sift_cm_reconcile(
                 ops as *mut c_void,
@@ -198,9 +190,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
                 st = access::sift_cm_alter_base(index.cast(), heap.cast(), eb);
             }
             sift_cpg_table_close(heap, NO_LOCK);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             let info = cm_rel_info(index);
             let mut rel = info.cache;
             if rel.is_null() {
@@ -249,10 +239,7 @@ pub unsafe extern "C" fn sift_col_check(ck: *mut c_void, indexoid: u32, heapalli
 pub unsafe extern "C" fn sift_col_track_reconcile(index: *mut HostRel) {
     unsafe {
         pg_rs_call(index, |eb| {
-            let ops = match cm_col_ops(index, eb) {
-                Ok(o) => o,
-                Err(s) => return s,
-            };
+            let ops = sift_pg_base::try_status!(value, cm_col_ops(index, eb));
             access::sift_cm_reconcile(ops as *mut c_void, index.cast(), eb)
         });
     }

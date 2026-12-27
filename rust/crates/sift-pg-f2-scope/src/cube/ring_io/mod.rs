@@ -218,10 +218,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         let mut block = Vec::new();
         if n <= 1 {
             crate::try_status!(write_block_vec(&mut block, 0, rec_sl, nrings, wide, err));
-            let lz4 = match pack_block_vec(&mut block, true, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let lz4 = sift_pg_base::try_status!(value, pack_block_vec(&mut block, true, err));
             let st = crate::f2::cube::write_bytes_st(out, &block, err);
             if st.is_ok() {
                 *flags_out = if lz4 { SIFT_SEC_LZ4 } else { 0 };

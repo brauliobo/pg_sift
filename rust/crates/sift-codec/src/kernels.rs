@@ -815,29 +815,6 @@ pub(crate) fn range_i64(src: &[i64], lo: i64, hi: i64, bits: &mut [u64]) {
     }
 }
 
-/// 8-plane float64 byte-stream-split encoder (`sift_cc_bss_encode_f8_scalar`).
-pub(crate) fn bss_encode_f8(vals: &[f64], planes: &mut [u8]) {
-    let n = vals.len();
-    debug_assert!(planes.len() >= n * 8);
-    for (i, &v) in vals.iter().enumerate() {
-        for (p, b) in v.to_le_bytes().into_iter().enumerate() {
-            planes[p * n + i] = b;
-        }
-    }
-}
-
-/// 8-plane float64 byte-stream-split decoder (`sift_cc_bss_decode_f8_scalar`).
-pub(crate) fn bss_decode_f8(planes: &[u8], nvals: usize, k0: usize, out: &mut [f64]) {
-    debug_assert!(k0 + out.len() <= nvals && planes.len() >= nvals * 8);
-    let len = out.len();
-    let p = |b: usize| &planes[b * nvals + k0..b * nvals + k0 + len];
-    let (p0, p1, p2, p3) = (p(0), p(1), p(2), p(3));
-    let (p4, p5, p6, p7) = (p(4), p(5), p(6), p(7));
-    for i in 0..len {
-        out[i] = f64::from_le_bytes([p0[i], p1[i], p2[i], p3[i], p4[i], p5[i], p6[i], p7[i]]);
-    }
-}
-
 /// Reads `w` LSB-first bits (`1 <= w <= 56`) starting at bit offset `at` from `p`.
 #[inline]
 pub(crate) fn read_lsb_bits(p: &[u8], at: u64, w: u8) -> u64 {
@@ -854,18 +831,6 @@ pub(crate) fn read_lsb_bits(p: &[u8], at: u64, w: u8) -> u64 {
     };
     let mask = if w >= 64 { u64::MAX } else { (1u64 << w) - 1 };
     (acc >> (at & 7)) & mask
-}
-
-/// Writes `w` LSB-first bits (`1 <= w <= 56`) of `v` starting at bit offset `at` into zeroed `dst`.
-#[inline]
-pub(crate) fn write_lsb_bits(dst: &mut [u8], at: u64, v: u64, w: u8) {
-    let bit_off = (at & 7) as u32;
-    let x = v << bit_off;
-    let byte = (at >> 3) as usize;
-    let nbytes = ((w as u32) + bit_off).div_ceil(8) as usize;
-    for j in 0..nbytes {
-        dst[byte + j] |= (x >> (8 * j)) as u8;
-    }
 }
 
 /// Batched ALP-RD decode without exceptions (`sift_cc_alprd_decode_f8_scalar`).

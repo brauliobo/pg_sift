@@ -239,10 +239,10 @@ pub unsafe fn f1c_take_free_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (buf, _p) = match crate::store::host::read_buf_mode(index, blk, 1, PG_BUF_EXCL, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (buf, _p) = sift_pg_base::try_status!(
+            value,
+            crate::store::host::read_buf_mode(index, blk, 1, PG_BUF_EXCL, err)
+        );
         let st = crate::store::host::xlog_edit_one(index, buf, 0, err, |wp| {
             let fl = wp.add(SIFT_PAGE_DATA_OFFSET);
             let mut cnt = ptr::read_unaligned(fl.add(4).cast::<u32>()) as usize;

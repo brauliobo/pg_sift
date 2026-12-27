@@ -101,11 +101,7 @@ pub(super) fn pag_dist_off(c: &CSiftPreaggCubeDesc, d: usize) -> usize {
     pag_cell_size(c) - (pag_cell_ndist(c) - d) * size_of::<SiftPreaggDistRef>()
 }
 use crate::f2::storage::l0::batch_codec::put_varint;
-pub(super) fn pad8(buf: &mut Vec<u8>) {
-    while buf.len() % 8 != 0 {
-        buf.push(0);
-    }
-}
+pub(super) use sift_abi::align::pad8;
 fn read_cube_descs(sec: &[u8], cubes_off: u64, ncubes: usize) -> Vec<CSiftPreaggCubeDesc> {
     let mut cds = Vec::with_capacity(ncubes);
     for k in 0..ncubes {

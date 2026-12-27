@@ -22,10 +22,7 @@ pub unsafe fn sift_rs_f2a_v3_part_at(
     unsafe {
         let info = query_v3_info(m);
         crate::try_status!(sift_f2a_scope_index_check(i, info.nparts, err));
-        let run = match read_gen_run(&info, i, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let run = sift_pg_base::try_status!(value, read_gen_run(&info, i, err));
         *out = SiftScopePartMapEntryC {
             part_gen: run.part_gen,
             base_granule_idx: run.local_base as u32,
@@ -46,10 +43,7 @@ pub unsafe fn sift_rs_f2a_v3_part_phys_first_at(
             *out = 0;
             return SiftStatus::Ok;
         }
-        let run = match read_gen_run(&info, i, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let run = sift_pg_base::try_status!(value, read_gen_run(&info, i, err));
         *out = run.physical_first;
         SiftStatus::Ok
     }
@@ -253,10 +247,10 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
         }
         let info = query_v3_info(m);
         let mut run = ScopeGenerationRunV3C::default();
-        let hit = match v3_find_run_in_part(info.part_dir, &sp, local_granule, &mut run, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let hit = sift_pg_base::try_status!(
+            value,
+            v3_find_run_in_part(info.part_dir, &sp, local_granule, &mut run, err)
+        );
         store_run_hit(
             hit.then_some(&run),
             local_granule,
@@ -320,10 +314,7 @@ pub unsafe fn sift_rs_f2a_v3_gidx_part(
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(11);
-        let hit = match v3_find_gidx_part_run(m, gidx, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let hit = sift_pg_base::try_status!(value, v3_find_gidx_part_run(m, gidx, err));
         store_run_hit(
             hit.as_ref().map(|(_, r)| r),
             gidx,
@@ -389,10 +380,7 @@ pub(crate) unsafe fn v3_route_key_range_inner(
         while span > 0 {
             let half = span >> 1;
             let mid = lo + half;
-            let e = match read_entry(mid) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let e = sift_pg_base::try_status!(value, read_entry(mid));
             if e.key_ord < key_ord {
                 lo = mid + 1;
                 span -= half + 1;
@@ -402,10 +390,7 @@ pub(crate) unsafe fn v3_route_key_range_inner(
         }
         *lo_out = lo;
         while lo < hdr.nentries {
-            let e = match read_entry(lo) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let e = sift_pg_base::try_status!(value, read_entry(lo));
             if e.key_ord != key_ord {
                 break;
             }
@@ -441,10 +426,7 @@ pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
         if info.is_v3 {
             let cubes_len = sift_f2a_section_len(info.part_cubes);
             let mut hdr = ScopeKeyPartRouteHdrC::default();
-            let ok = match v3_route_read_hdr_inner(m, &mut hdr, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let ok = sift_pg_base::try_status!(value, v3_route_read_hdr_inner(m, &mut hdr, err));
             if !ok {
                 *out = cubes_len;
                 return SiftStatus::Ok;
@@ -465,10 +447,10 @@ pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
             };
         }
         let mut hdr = SiftScopePartContribHdrC::default();
-        let ok = match pcontrib_read_hdr_inner(info.part_contrib, &mut hdr, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ok = sift_pg_base::try_status!(
+            value,
+            pcontrib_read_hdr_inner(info.part_contrib, &mut hdr, err)
+        );
         if !ok || hdr.magic != SIFT_PART_CONTRIB_MAGIC {
             *out = 0;
             return SiftStatus::Ok;

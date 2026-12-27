@@ -216,14 +216,8 @@ unsafe fn member_merge(
             end: (mid + width).min(m.total),
             page: [0u64; BLCKSZ / 8],
         };
-        let mut a = match member_head(m.file, &mut left, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let mut b = match member_head(m.file, &mut right, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let mut a = sift_pg_base::try_status!(value, member_head(m.file, &mut left, err));
+        let mut b = sift_pg_base::try_status!(value, member_head(m.file, &mut right, err));
         sift_f2a_phase_visit_member(3);
         let mut out_buf = [0u64; 512];
         let mut out_n = 0usize;

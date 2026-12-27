@@ -679,9 +679,7 @@ unsafe fn lineage_prune_in_cx(
         if nk < u32::from(log.hdr.nevents) {
             let (mut opt, mut re, mut nrel) = (ptr::null_mut(), ptr::null_mut(), 0i32);
             let rs = sift_pg_part_open(rel, oref.header_blk, oref.meta_gen, 0, &mut opt, err);
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            sift_pg_base::try_status!(rs);
             crate::try_status!(sift_pg_part_blocks(opt, &mut nrel, &mut re, err));
             let mut nref = CSiftManifestScopeRef {
                 scope_ord: SIFT_SCOPE_LINEAGE_ORD,
@@ -704,9 +702,7 @@ unsafe fn lineage_prune_in_cx(
                     err,
                 );
                 sift_host_free(buf);
-                if rs != SiftStatus::Ok {
-                    return rs;
-                }
+                sift_pg_base::try_status!(rs);
                 nref.flags = SIFT_SCOPEREF_LINEAGE;
             }
             return sift_rs_f2b_commit_lineage_cas(rel, &mut nref, oref, re.cast(), nrel, err);

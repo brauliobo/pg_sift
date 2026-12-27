@@ -4,8 +4,7 @@ use super::{
     SIFT_DV_MASK_WORDS, SIFT_PAG_NBINS, SIFT_PDIST_I64_LIST, SIFT_PDIST_PATCHED,
     SIFT_PDIST_U32_LIST, SIFT_PM_IS_NUM64, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64,
     SIFT_PMEAS_NUM64, SIFT_PREAGG_DEAD_MAX, live_dv_masks, live_filter_pred_dead, live_open_view,
-    pag_cell_size, pag_dist_off, patch_kind, sift_col_delta_find_row, sift_col_delta_patch_next,
-    sift_col_delta_patches_all,
+    patch_kind, sift_col_delta_find_row, sift_col_delta_patch_next, sift_col_delta_patches_all,
 };
 use crate::common::host_alloc_in;
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
@@ -292,7 +291,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         );
         return_on_error!(err, false);
         let mut cell_cap = gr.ncells + u32::from(nappend);
-        let csize = pag_cell_size(cdr);
+        let csize = cdr.cell_size();
         let cells = host_alloc_in(
             ptr::null_mut::<HostMemCtx>(),
             (cell_cap as usize) * csize,
@@ -572,7 +571,7 @@ pub(super) unsafe fn append_live_row(
 ) -> bool {
     unsafe {
         sift_pg_pp_note_stat(101);
-        let csize = pag_cell_size(cd);
+        let csize = cd.cell_size();
         let base = gran.cells.add((gran.ncells as usize) * csize);
         gran.ncells += 1;
         ptr::write_bytes(base, 0, csize);
@@ -696,7 +695,7 @@ pub(super) unsafe fn append_live_row(
             } else {
                 d
             };
-            let rref = &mut *base.add(pag_dist_off(cd, slot)).cast::<CLiveDistRef>();
+            let rref = &mut *base.add(cd.dist_offset(slot)).cast::<CLiveDistRef>();
             let mut agg_j = -1i32;
             for (j, ab) in sift_pg_base::guard::opt_slice(pa.pb.agg, naggs)
                 .iter()

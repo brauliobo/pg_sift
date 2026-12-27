@@ -1,5 +1,4 @@
 use super::distinct::SiftDictEnc;
-use super::fold::c_cube_to_rust;
 use super::host_err_from_buf;
 use super::ops::SiftCompactLineageGranC;
 use super::soa_pack::SiftPreaggSketchSpec;
@@ -104,7 +103,7 @@ pub unsafe extern "C" fn sift_rs_preagg_merge_groups_new(
     unsafe {
         let _f = || {
             let state = {
-                let cd_r = c_cube_to_rust(&*cd);
+                let cd_r = *cd;
                 let nsk = usize::from(cd_r.nsketches);
                 let sk_r: Vec<PreaggSketchSpec> = if nsk > 0 && !sketches.is_null() {
                     opt_slice(sketches, nsk)
@@ -243,7 +242,7 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cd_r, dist_base) = (c_cube_to_rust(&*cd), dist_out.len as u32);
+        let (cd_r, dist_base) = (*cd, dist_out.len as u32);
         let total = (ncells as usize) * cd_r.cell_size();
         let raw_slice = if total == 0 || cells_raw.is_null() {
             &[][..]

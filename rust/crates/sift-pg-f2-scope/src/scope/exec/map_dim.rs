@@ -630,10 +630,8 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 Ok(ok.then_some(rv))
             };
         for i in 0..sd.ngroups {
-            let rv_opt = match cell_at(i, &mut rvals, &mut rnulls, &mut inex) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let rv_opt =
+                sift_pg_base::try_status!(value, cell_at(i, &mut rvals, &mut rnulls, &mut inex));
             if inex {
                 *inexact = true;
                 return SiftStatus::Ok;
@@ -641,10 +639,10 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
             let Some(rv) = rv_opt else {
                 continue;
             };
-            let vhash = match map_dim_vals_hash(ext, ngkd, &rvals, &rnulls, err) {
-                Ok(h) => h,
-                Err(st) => return st,
-            };
+            let vhash = sift_pg_base::try_status!(
+                value,
+                map_dim_vals_hash(ext, ngkd, &rvals, &rnulls, err)
+            );
             for (s, &sg) in slot_grp.iter().enumerate().take(nmap) {
                 let attno = i32::from(info.map_slots[s]);
                 if (*rv.gm.add(attno as usize)).nn == 0 {

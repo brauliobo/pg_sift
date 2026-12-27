@@ -12,8 +12,8 @@ use super::cost_memo::{
     catalog_definition,
 };
 use super::host::{
-    has_err, pag_cell_size, pg_env, pg_list_len, pg_list_nth, pg_node_view, pg_rel_info,
-    refuse_preagg_cand, sift_agg_preagg_star_ok, sift_pg_pp_call_c, sift_pg_pp_rel_schema,
+    has_err, pg_env, pg_list_len, pg_list_nth, pg_node_view, pg_rel_info, refuse_preagg_cand,
+    sift_agg_preagg_star_ok, sift_pg_pp_call_c, sift_pg_pp_rel_schema,
     sift_preagg_elem_cube_per_cell, sift_preagg_elem_raw_budget, sift_preagg_physical_cost,
     sift_preagg_plan_is_month_only, sift_preagg_stored_read_work, spec_range_days_inner,
     store_open_inner,
@@ -49,7 +49,7 @@ fn scale_cube_stats(
     let mut cell_sizes = [0u32; SIFT_PREAGG_MAX_CUBES];
     let mut ndims = [0u8; SIFT_PREAGG_MAX_CUBES];
     for k in 0..ncubes {
-        cell_sizes[k] = pag_cell_size(&def.plan.cube[k]);
+        cell_sizes[k] = def.plan.cube[k].cell_size() as u32;
         ndims[k] = def.plan.cube[k].ndims;
     }
     let mut scaled = [ScaledCubeStats::default(); SIFT_PREAGG_MAX_CUBES];

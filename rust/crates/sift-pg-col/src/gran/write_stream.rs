@@ -121,10 +121,7 @@ pub unsafe fn sift_r3_gpw_point_dir_build_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut s = match crate::common::init_strinfo(err) {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
+        let mut s = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));
         let st = crate::guard::run_ffi(err, || {
             crate::host::f2_part::sift_rs_point_dir_build(
                 rows,
@@ -152,10 +149,7 @@ pub unsafe fn sift_r3_gpw_row_pack_build_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut s = match crate::common::init_strinfo(err) {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
+        let mut s = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));
         let st = crate::host::table::sift_rs_row_pack_build(
             rows.cast(),
             gdata_len,

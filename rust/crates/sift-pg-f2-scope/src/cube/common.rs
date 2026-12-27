@@ -74,10 +74,7 @@ pub(crate) unsafe fn repalloc_huge(p: *mut c_void, new_bytes: usize) -> *mut u8 
     let mut eb = SiftErrBuf::uninit_header();
     unsafe { sift_host_realloc_huge(p, new_bytes.max(1), eb.as_mut_ptr()).cast::<u8>() }
 }
-#[inline]
-pub(crate) const fn align8_u64(v: u64) -> u64 {
-    (v + 7) & !7
-}
+pub(crate) use sift_abi::align::align8_u64;
 #[inline]
 pub(crate) fn stringinfo_new(cap: usize) -> abi::StringInfoDataC {
     unsafe {

@@ -247,14 +247,14 @@ pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC, err: *mut SiftErrBuf) -
             let st = sift_f2a_scpool_stream_and_close(eor.out, pool, err);
             if st.is_ok() { Ok(off) } else { Err(st) }
         };
-        let fences_off = match stream_and_close(eor.fences_pool.as_mut_ptr().cast::<c_void>()) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let entries_off = match stream_and_close(eor.entries_pool.as_mut_ptr().cast::<c_void>()) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let fences_off = sift_pg_base::try_status!(
+            value,
+            stream_and_close(eor.fences_pool.as_mut_ptr().cast::<c_void>())
+        );
+        let entries_off = sift_pg_base::try_status!(
+            value,
+            stream_and_close(eor.entries_pool.as_mut_ptr().cast::<c_void>())
+        );
         eor.pools_open = false;
         if eor.npart_ids > 0 {
             crate::try_status!(sift_f2a_scope_write(

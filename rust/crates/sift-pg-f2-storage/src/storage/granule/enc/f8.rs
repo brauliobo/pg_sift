@@ -31,54 +31,6 @@ pub(super) fn wrap_alg(opt: &CChunkOpts) -> c_int {
         }
     }
 }
-fn f8_est_alprd(ubits: &[u64], sn: u32, nn: u32, tz: u8) -> u64 {
-    let mut best = u64::MAX;
-    for lb in (SIFT_ALP_RD_MIN_LEFT..=SIFT_ALP_RD_MAX_LEFT).rev() {
-        let mut val = [0u16; SIFT_F8_SAMPLE];
-        let mut cnt = [0u32; SIFT_F8_SAMPLE];
-        let (mut nv, mut hits) = (0usize, 0u32);
-        let rb = 64 - lb - tz as i32;
-        if rb < 1 {
-            continue;
-        }
-        for &u in &ubits[..sn as usize] {
-            let top = (u >> (64 - lb)) as u16;
-            let mut d = 0;
-            while d < nv && val[d] != top {
-                d += 1;
-            }
-            if d == nv {
-                val[nv] = top;
-                cnt[nv] = 0;
-                nv += 1;
-            }
-            cnt[d] += 1;
-        }
-        for k in 1..nv {
-            let mut j = k;
-            while j > 0 && cnt[j - 1] < cnt[j] {
-                cnt.swap(j, j - 1);
-                j -= 1;
-            }
-        }
-        for &c in &cnt[..nv.min(SIFT_ALP_RD_DICT)] {
-            hits += c;
-        }
-        let s_exc = sn - hits;
-        if s_exc > sn / 16 {
-            continue;
-        }
-        let cand = 8
-            + 16
-            + ((nn as u64) * 3).div_ceil(8)
-            + ((nn as u64) * (rb as u64)).div_ceil(8)
-            + ((nn as u64) * (s_exc as u64) / (sn as u64)) * 4;
-        if cand < best {
-            best = cand;
-        }
-    }
-    best
-}
 fn f8_take_sample(vals: *const f64, nn: u32, samp: &mut [f64], win: usize) -> u32 {
     unsafe {
         let cap = SIFT_F8_SAMPLE_WINS * win;
@@ -122,29 +74,17 @@ fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
 }
 fn f8_select_plan(vals: *const f64, nn: u32, opt: &CChunkOpts, is_f4: bool) -> F8Plan {
     unsafe {
-        let mut all_or = 0u64;
-        for i in 0..nn as usize {
-            all_or |= (*vals.add(i)).to_bits();
-        }
-        let tz = if all_or == 0 {
-            0
-        } else {
-            all_or.trailing_zeros().min(SIFT_ALPRD_MAX_TZ) as u8
-        };
+        let tz = sift_codec::alprd_trailing_zeros(core::slice::from_raw_parts(vals, nn as usize));
         let raw_cap = (nn as u64) * 8 * 95 / 100;
         let mut samp = [0.0f64; SIFT_F8_SAMPLE];
-        let mut ubits = [0u64; SIFT_F8_SAMPLE];
         let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_SAMPLE_WIN);
-        for i in 0..sn as usize {
-            ubits[i] = samp[i].to_bits();
-        }
         let walg = if tier_is_cold(opt.tier) {
             wrap_alg(opt)
         } else {
             0
         };
-        let est_alp = sift_f8_est_alp(samp.as_ptr(), sn, nn, is_f4);
-        let est_rd = f8_est_alprd(&ubits, sn, nn, tz);
+        let est_alp = sift_codec::est_alp(&samp[..sn as usize], nn, is_f4);
+        let est_rd = sift_codec::est_alprd(&samp, sn, nn, tz);
         let est_bss = f8_est_bss(vals, nn, walg);
         let (primary, fallback) = choose_f8_picks(est_alp, est_rd, est_bss, raw_cap, walg != 0);
         F8Plan {

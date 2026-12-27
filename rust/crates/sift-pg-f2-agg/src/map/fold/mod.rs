@@ -40,33 +40,6 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIFT_PAG_DIST_PACKED_MAX: u32 = 8192;
 pub(crate) use crate::consts::{SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PSCOPE_NONE};
 pub(crate) const SPILL_MEMORY_CLASS: u32 = 5;
-use crate::map::contract::pag_bins_size;
-use crate::map::dim::pag_enum_size;
-#[inline]
-const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if (cd.flags & (1 << 3)) != 0 {
-        8 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd) + pag_enum_size(cd)
-    } else {
-        0
-    }
-}
-use crate::map::dim::pag_cell_ndist;
-#[inline]
-pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    144 + (cd.nmeasures as usize) * 48
-        + pag_bins_size(cd)
-        + pag_fact_size(cd)
-        + pag_cell_ndist(cd) * 8
-        + (cd.nsketches as usize) * 8
-}
-#[inline]
-pub(crate) const fn pag_dist_off(cd: &CSiftPreaggCubeDesc, slot: usize) -> usize {
-    pag_cell_size(cd) - pag_cell_ndist(cd) * 8 + slot * 8
-}
-#[inline]
-const fn pag_fact_off(cd: &CSiftPreaggCubeDesc) -> usize {
-    144 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd)
-}
 use batch::{
     dist_read_one_rs, dist_values_buf_rs, emit_group_rs, sift_pg_map_dist_batch_read,
     sift_pg_map_float_overflow, sift_pg_map_my_pid,
@@ -393,7 +366,7 @@ unsafe fn fold_cell_enum_group(
     unsafe {
         let cdr = &*cd;
         let base = grp.cast::<u8>();
-        let enum_off = pag_fact_off(cdr) + 8 + (cdr.nmeasures as usize) * 48 + pag_bins_size(cdr);
+        let enum_off = cdr.fact_offset() + 8 + (cdr.nmeasures as usize) * 48 + cdr.bins_size();
         let hashes = &*base.add(enum_off).cast::<[u64; 4]>();
         let cnts = &*base.add(enum_off + 32).cast::<[u32; 4]>();
         let nn = if (*m).pb.enum_nn {

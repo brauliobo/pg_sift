@@ -479,9 +479,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_gran_state(
             *dc = 0;
             *hl = 0;
             *hh = 0;
-            if !co.is_null() {
-                *co = ptr::null_mut();
-            }
+            sift_pg_base::guard::write_opt(co, ptr::null_mut());
             sift_pg_base::guard::write_opt(nc, 0);
             return false;
         }

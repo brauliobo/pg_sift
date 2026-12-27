@@ -266,10 +266,10 @@ pub(crate) unsafe fn f1s_read_checked_page_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (b, p) = match crate::store::host::read_buf_mode(rel, blk, 1, PG_BUF_SHARE, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (b, p) = sift_pg_base::try_status!(
+            value,
+            crate::store::host::read_buf_mode(rel, blk, 1, PG_BUF_SHARE, err)
+        );
         let st = check_page_rs(rel, b, ptype, generation, err);
         if st.is_ok() {
             ptr::copy_nonoverlapping(p, page_out, SIFT_BLCKSZ);

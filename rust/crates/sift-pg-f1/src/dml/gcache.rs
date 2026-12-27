@@ -84,9 +84,7 @@ pub unsafe fn sift_rs_f1_gcache_vg_get(
             if !sbs_out.is_null() {
                 *sbs_out = vg.sbs.as_ptr();
             }
-            if !sums_out.is_null() {
-                *sums_out = ptr::null();
-            }
+            sift_pg_base::guard::write_opt(sums_out, ptr::null());
             true
         })
     }

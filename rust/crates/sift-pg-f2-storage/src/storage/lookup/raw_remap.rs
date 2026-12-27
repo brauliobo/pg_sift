@@ -329,7 +329,7 @@ unsafe fn lookup_raw_remap_inner(
                 break;
             }
             let out_cd = opa.plan.cube[k];
-            let csize = out_cd.cell_size() as usize;
+            let csize = out_cd.cell_size();
             if out_cd.ndistinct > 0 || out_cd.nsketches > 0 {
                 ok = false;
                 break;
@@ -401,7 +401,7 @@ unsafe fn lookup_raw_remap_inner(
                 break;
             };
             let raw_cd = &rpa.cube[rk];
-            let rsize = raw_cd.cell_size() as usize;
+            let rsize = raw_cd.cell_size();
             if cached_cells[rk].is_none() {
                 let mut rbuf = SiftPartBuf {
                     data: ptr::null_mut(),

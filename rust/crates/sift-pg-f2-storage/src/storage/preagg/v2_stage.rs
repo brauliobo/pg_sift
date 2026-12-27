@@ -73,13 +73,13 @@ const _: () = assert!(size_of::<CPreaggBuild>() == 18104);
 use crate::host::sift_preagg_v2_grow;
 #[inline]
 pub fn build_cube_bytes(b: &CPreaggBuild, k: usize) -> u64 {
-    u64::from(b.ncells[k]) * u64::from(b.plan.cube[k].cell_size())
+    u64::from(b.ncells[k]) * b.plan.cube[k].cell_size() as u64
 }
 #[inline]
 fn tail_cells(b: &CPreaggBuild, k: usize, i: u32) -> *mut u8 {
     unsafe {
         let base_cell = *b.first[k].add(b.sealed as usize);
-        let off = u64::from(i - base_cell) * u64::from(b.plan.cube[k].cell_size());
+        let off = u64::from(i - base_cell) * b.plan.cube[k].cell_size() as u64;
         b.cells[k].data.add(off as usize)
     }
 }
@@ -182,7 +182,7 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
         let res = (|| -> Result<(), SiftError> {
             let nc = b.plan.ncubes.max(0) as usize;
             for k in 0..nc {
-                let csize = u64::from(b.plan.cube[k].cell_size());
+                let csize = b.plan.cube[k].cell_size() as u64;
                 if b.staged_at[k].is_null() {
                     let n = (b.ng as usize) + 1;
                     b.staged_at[k] = pg_alloc_in(b.cx, n * size_of::<u64>(), true)?.cast::<u64>();
@@ -219,7 +219,7 @@ pub(crate) fn build_granule_cells_impl(
             *b.first[k].add(g as usize),
             *b.first[k].add((g + 1) as usize),
         );
-        let bytes = u64::from(f1 - f0) * u64::from(b.plan.cube[k].cell_size());
+        let bytes = u64::from(f1 - f0) * b.plan.cube[k].cell_size() as u64;
         if g >= b.sealed {
             return Ok(tail_cells(b, k, f0));
         }
@@ -242,7 +242,7 @@ fn sort_aos_cells(cells: &mut [u8], n: usize, csize: usize) {
 fn rank_granule(b: &CPreaggBuild, k: usize, cells: &mut [u8], n: usize) {
     unsafe {
         let cd = &b.plan.cube[k];
-        let csize = cd.cell_size() as usize;
+        let csize = cd.cell_size();
         for c in 0..n {
             let gh = &mut *cells
                 .as_mut_ptr()
@@ -264,7 +264,7 @@ fn rank_granule(b: &CPreaggBuild, k: usize, cells: &mut [u8], n: usize) {
 }
 #[cfg(feature = "testing")]
 fn reverse_granule(cd: &SiftPreaggCubeDesc, cells: &mut [u8], n: usize) {
-    let csize = cd.cell_size() as usize;
+    let csize = cd.cell_size();
     let nd = usize::from(cd.ndims);
     for c in 0..n {
         let gh = unsafe {
@@ -301,19 +301,15 @@ fn compact_gran_pack(
     if n == 0 {
         return Ok(());
     }
-    let r_cd = cd.to_rust();
-    let csize = cd.cell_size() as usize;
+    let csize = cd.cell_size();
     let mut parsed = Vec::with_capacity(n);
     for i in 0..n {
-        let cell = PreaggCell::decode_aos(
-            &r_cd,
-            WireLayout::Compact,
-            &cells[i * csize..(i + 1) * csize],
-        )?;
+        let cell =
+            PreaggCell::decode_aos(cd, WireLayout::Compact, &cells[i * csize..(i + 1) * csize])?;
         parsed.push(cell);
     }
     let mut wire = Vec::new();
-    pack_granule(&r_cd, &parsed, &mut wire);
+    pack_granule(cd, &parsed, &mut wire);
     if !unsafe { part_buf_append(out, &wire) } {
         return Err(SiftError::Oom {
             msg: "out of memory".to_owned(),
@@ -445,7 +441,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 let wd = pg_alloc_cur(((ng as usize) + 1) * size_of::<u32>(), false)?.cast::<u32>();
                 wdir[k] = wd;
                 wd.write(0);
-                let csize = cube[k].cell_size() as usize;
+                let csize = cube[k].cell_size();
                 for g in 0..ng {
                     let n = *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize);
                     if n > 0 {

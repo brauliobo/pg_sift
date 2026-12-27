@@ -666,9 +666,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                     };
 
                     let rs = sift_pg_list_append_ptr(&mut sc.measure_options, mo.cast(), err);
-                    if rs != SiftStatus::Ok {
-                        return rs;
-                    }
+                    sift_pg_base::try_status!(rs);
                 } else {
                     add_cfg_meas(st, sc, lf, if hb { cut.as_ptr() } else { ptr::null() });
                 }

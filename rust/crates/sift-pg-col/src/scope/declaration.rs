@@ -414,10 +414,8 @@ pub unsafe fn scope_relation_rs(
                 );
             }
         }
-        let (rel, member, scope_key) = match open_table_and_cols(heap, spec, 0, eb) {
-            Ok(v) => v,
-            Err(s) => return s,
-        };
+        let (rel, member, scope_key) =
+            sift_pg_base::try_status!(value, open_table_and_cols(heap, spec, 0, eb));
         *rel_out = rel;
         *member_out = member;
         *key_out = scope_key;

@@ -254,9 +254,7 @@ fn alloc_bulk_extent_inner(
             } else {
                 CSiftExtent::default()
             };
-            if !run_out.is_null() {
-                *run_out = ptr::null_mut();
-            }
+            sift_pg_base::guard::write_opt(run_out, ptr::null_mut());
             return Ok(true);
         }
         sift_f2r_pg_ext_prepare_try(rel)?;

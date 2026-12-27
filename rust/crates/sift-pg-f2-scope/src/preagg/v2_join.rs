@@ -52,9 +52,7 @@ pub unsafe fn sift_preagg_copy_sketches(
             return true;
         }
         let hdr: SiftPreaggSecHdr = super::read_pod(sec.cast::<u8>());
-        let sk_off = (c.cell_size() as usize)
-            - (c.cell_ndist() as usize + usize::from(c.nsketches))
-                * size_of::<SiftPreaggSketchRef>();
+        let sk_off = c.refs_offset();
         let (sk_ptr, out) = (
             group.byte_add(sk_off).cast::<SiftPreaggSketchRef>(),
             &mut *data,

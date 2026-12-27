@@ -299,18 +299,13 @@ pub unsafe fn sift_rs_r3_seg_delete_key(
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
             let off = (key & 0xFFFF) as i32 - 1;
             let mut dc = core::mem::zeroed::<CSiftDocChunk>();
-            let ok = match seg_docs_rs(s, sift_block_sb(blk), &mut dc, err) {
-                Ok(b) => b,
-                Err(st) => return st,
-            };
+            let ok =
+                sift_pg_base::try_status!(value, seg_docs_rs(s, sift_block_sb(blk), &mut dc, err));
             if !ok || ((dc.pagemask[page / 64] >> (page % 64)) & 1) == 0 {
                 *out = false;
                 return SiftStatus::Ok;
             }
-            let rows_ptr = match live2_rows_rs(s, dc.sb, err) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
+            let rows_ptr = sift_pg_base::try_status!(value, live2_rows_rs(s, dc.sb, err));
             let row = if rows_ptr.is_null() {
                 ptr::null()
             } else {

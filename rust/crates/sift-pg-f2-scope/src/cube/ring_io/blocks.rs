@@ -88,10 +88,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
                 err,
             );
         }
-        let ptr_raw = match unpack_block(b, lo, stored, raw, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let ptr_raw = sift_pg_base::try_status!(value, unpack_block(b, lo, stored, raw, err));
         if len > 0 {
             ptr::copy_nonoverlapping(
                 ptr_raw.add((off - a.raw_off) as usize),
@@ -147,10 +144,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         if topk.read == read_fn {
             let b = &mut *(topk.arg.cast::<TopKBlocks>());
             b.meta = m;
-            let ok = match topk_ensure_loaded(b, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let ok = sift_pg_base::try_status!(value, topk_ensure_loaded(b, err));
             if !ok {
                 *ok_out = false;
                 return SiftStatus::Ok;
@@ -249,10 +243,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
         }
         let b = &mut *(topk.arg.cast::<TopKBlocks>());
         if !b.loaded {
-            let ok = match topk_ensure_loaded(b, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let ok = sift_pg_base::try_status!(value, topk_ensure_loaded(b, err));
             if !ok {
                 *ok_out = false;
                 return SiftStatus::Ok;
@@ -388,10 +379,10 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
                     err,
                 ));
             } else {
-                let p = match unpack_block(b, n - 1, last_stored as u32, last_raw as u32, err) {
-                    Ok(ptr_b) => ptr_b,
-                    Err(st) => return st,
-                };
+                let p = sift_pg_base::try_status!(
+                    value,
+                    unpack_block(b, n - 1, last_stored as u32, last_raw as u32, err)
+                );
                 ptr::copy_nonoverlapping(p, raw.as_mut_ptr(), last_raw as usize);
             }
         }

@@ -47,16 +47,10 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
         };
         let p0 = it.pos;
         it.pos += 1;
-        let k = match read_key_at(p0) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let k = sift_pg_base::try_status!(value, read_key_at(p0));
         let mut mult = 1u64;
         while it.pos < it.end {
-            let next_k = match read_key_at(it.pos) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let next_k = sift_pg_base::try_status!(value, read_key_at(it.pos));
             if next_k != k {
                 break;
             }
@@ -87,10 +81,7 @@ pub unsafe fn sift_rs_f2a_ent_route_iter_open(
         sift_f2a_phase_visit_pck2(13);
         *out = ptr::null_mut();
         let mut v = SiftRouteViewC::default();
-        let ok = match ent_route_view_open_inner(s, &mut v, err) {
-            Ok(b) => b,
-            Err(st) => return st,
-        };
+        let ok = sift_pg_base::try_status!(value, ent_route_view_open_inner(s, &mut v, err));
         if !ok {
             return SiftStatus::Ok;
         }

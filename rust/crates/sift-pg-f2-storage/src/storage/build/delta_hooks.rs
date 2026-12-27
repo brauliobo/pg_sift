@@ -322,9 +322,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             sd.dv_blk = INVALID_BLOCK_NUMBER;
             let mut part = ptr::null_mut();
             let st = open_maint_part(rel, d, part_id as u32, &mut part, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             if split && cut.epoch_kind != 0 {
                 match w4b_mixed_time_nulls(rel, d, part, spec, cut, err) {
                     Ok(true) => return SiftStatus::Ok,
@@ -356,9 +354,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         }
         let mut p0_sig = 0u32;
         let st = sift_rs_f2_part_key_sig(rel, src[0].cast(), &mut p0_sig, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         if p0_sig != sift_f2_spec_key_sig(spec_p)
             || (spec.preagg && sift_f2d_part_section(src[0].cast(), SEC_PREAGG).is_null())
             || !sift_dv_join_sparse(nrows.as_ptr(), ndead.as_ptr(), n, sift_dead_rewrite_pct)
@@ -372,9 +368,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             &mut res.new_gen,
             err,
         );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let mut kll = ptr::null_mut();
         if !spec.kll.is_null()
             && !sift_f2d_part_section(src[0].cast(), SEC_KLL).is_null()
@@ -384,9 +378,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             let st = crate::guard::run_ffi(err, || {
                 crate::host::sift_rs_f2_kll_begin(cur_cx, spec.kll.cast(), res.new_gen, &mut kll)
             });
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             for i in 0..n_us {
                 let mut ok = false;
                 let st = crate::guard::run_ffi(err, || {
@@ -422,23 +414,17 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                 out_p.cast(),
             )
         });
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let out_desc = &mut *out_p.cast::<CSiftPartDesc>();
         let mut dvin: Vec<CDvJoinIn> = Vec::with_capacity(n_us);
         for i in 0..n_us {
             let d = &*at[i];
             res.rows_in += d.nrows;
             let st = sift_f2d_compact_release_part_try(src[i].cast(), rel_ext, nrel, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             let mut dir = ptr::null_mut();
             let st = sift_f2d_part_granule_dir_try(rel, src[i].cast(), &mut dir, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             let ng = (*src[i].cast::<CSiftPart>()).hdr.ngranules;
             let grows: Vec<u16> = (0..ng as usize).map(|g| (*dir.add(g)).nrows).collect();
             let mut dv = ptr::null_mut();
@@ -451,9 +437,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                     &mut dv,
                     err,
                 );
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
             }
             dvin.push(CDvJoinIn {
                 dv: dv,
@@ -468,9 +452,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             &mut dv_gen,
             err,
         );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let mut stripped = 0u64;
         let dv = sift_dv_concat_shifted(
             dvin.as_ptr(),

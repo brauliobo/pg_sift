@@ -267,10 +267,7 @@ pub(super) unsafe fn stamp_key_of(
 ) -> SiftStatus {
     unsafe {
         let idx = arg_index;
-        let s_ptr = match scope_spec(idx, arg_ordinal, eb) {
-            Ok(spec) => spec,
-            Err(st) => return st,
-        };
+        let s_ptr = sift_pg_base::try_status!(value, scope_spec(idx, arg_ordinal, eb));
         let sv = read_spec(s_ptr, 0);
         let hoid = cm_rel_info(idx).heap_oid;
         let roid =
@@ -304,10 +301,7 @@ pub(super) unsafe fn init_scope_leaf(
     unsafe {
         let idx = arg_index;
         let defs = arg_defs.cast::<SiftColDef>();
-        let s_ptr = match scope_spec(idx, arg_ordinal, eb) {
-            Ok(spec) => spec,
-            Err(st) => return st,
-        };
+        let s_ptr = sift_pg_base::try_status!(value, scope_spec(idx, arg_ordinal, eb));
         let sv = read_spec(s_ptr, 0);
         let hoid = cm_rel_info(idx).heap_oid;
         let hat = sift_cpg_get_attnum(hoid, sv.fk);
@@ -367,10 +361,7 @@ pub(super) unsafe fn scope_kept_data(
 ) -> SiftStatus {
     unsafe {
         let idx = arg_index;
-        let s_ptr = match scope_spec(idx, arg_ordinal, eb) {
-            Ok(spec) => spec,
-            Err(st) => return st,
-        };
+        let s_ptr = sift_pg_base::try_status!(value, scope_spec(idx, arg_ordinal, eb));
         let sv = read_spec(s_ptr, 0);
         *out_has_cols = sv.has_cols;
         if sv.has_cols {

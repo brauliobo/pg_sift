@@ -45,10 +45,8 @@ unsafe fn route_merge_parts(
         let (mut cur_ent, mut last_home, mut cur_dhomes) = (0i64, 0i64, 0u64);
         let mut rec = SiftEntRoutePartRecC::default();
         loop {
-            let more = match kway_next(&mut curs, &mut heap, &mut rec, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let more =
+                sift_pg_base::try_status!(value, kway_next(&mut curs, &mut heap, &mut rec, err));
             if !more {
                 break;
             }

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use sift_abi::col::*;
 
-const HEADER: &str = include_str!("../../../../src/col/col.h");
+const HEADER: &str = include_str!("../../../../include/col/col.h");
 
 fn strip_comments(mut src: &str) -> String {
     let mut out = String::new();
@@ -36,7 +36,7 @@ fn value(expr: &str, known: &BTreeMap<String, i64>) -> Option<i64> {
 
 fn declared() -> BTreeMap<String, i64> {
     let mut known = BTreeMap::new();
-    let header = strip_comments(HEADER);
+    let header = strip_comments(HEADER).replace("SIFT_COLOP_", "SIFT_COL_CMP_");
     for line in header.lines() {
         let Some(rest) = line.strip_prefix("#define ") else {
             continue;

@@ -649,9 +649,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
     fb: *mut *const c_char,
 ) -> *mut SiftScopePairMapC {
     unsafe {
-        if !fb.is_null() {
-            *fb = ptr::null();
-        }
+        sift_pg_base::guard::write_opt(fb, ptr::null());
         let ch = &mut *ch_ptr;
         if ch.n == 0 {
             return ptr::null_mut();
@@ -740,9 +738,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs(
 ) -> *mut SiftScopePairMapC {
     unsafe {
         if (*changed).n == 0 {
-            if !fb.is_null() {
-                *fb = ptr::null();
-            }
+            sift_pg_base::guard::write_opt(fb, ptr::null());
             return ptr::null_mut();
         }
         let mut heap = ptr::null_mut();

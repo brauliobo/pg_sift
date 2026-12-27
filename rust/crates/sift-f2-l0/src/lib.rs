@@ -37,7 +37,6 @@ pub use l0_wire::{
 };
 pub use pend_del::{
     PendDelRec, SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_FOLD_PAGES,
-    pd_read_chain,
 };
 pub use rowbuf::cmp_f8;
 pub use wire::{

@@ -332,10 +332,8 @@ pub unsafe fn sift_rs_group_dist_fused_group(
     unsafe {
         let fg = &*(*g).fused_plan.add(f as usize);
         if fg.multi_vec {
-            let (aggs, narms) = match fused_prepare_multi(g, set, fg, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (aggs, narms) =
+                sift_pg_base::try_status!(value, fused_prepare_multi(g, set, fg, err));
             let mut t = FusedTile::new();
             for k in 0..(n as usize) {
                 let r = (*g).sel[k];
@@ -379,10 +377,8 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
     unsafe {
         let fg = &*(*g).fused_plan.add(f as usize);
         if fg.multi_vec {
-            let (aggs, narms) = match fused_prepare_multi(g, set, fg, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (aggs, narms) =
+                sift_pg_base::try_status!(value, fused_prepare_multi(g, set, fg, err));
             let bs_ref = &*bs;
             let mut t = FusedTile::new();
             crate::try_status!(crate::group::dist_ops::for_each_mask_bit(

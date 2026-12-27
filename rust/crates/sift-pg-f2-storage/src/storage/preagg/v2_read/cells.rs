@@ -70,7 +70,7 @@ pub(super) fn borrow_cell_span(
     }
 }
 fn unpack_v2_cells(cd: &SiftPreaggCubeDesc, src: &[u8], dst: &mut [u8], ncells: u32) {
-    let csize = cd.cell_size() as usize;
+    let csize = cd.cell_size();
     let wsize = layout_wire_cell_size(cd, SIFT_PAG_WIRE_LEGACY_V2) as usize;
     for i in 0..(ncells as usize) {
         let s = &src[i * wsize..(i + 1) * wsize];
@@ -132,7 +132,6 @@ fn unpack_byte_cells(
     borrow: bool,
     out: &mut CPreaggGran,
 ) -> Result<bool, SiftError> {
-    let r_cd = cd.to_rust();
     let mut dst: Result<*mut u8, SiftError> = Ok(ptr::null_mut());
     let span = &mut out.span;
     let alloc = |bytes| match cell_dest(r, read_cx, borrow, bytes, span) {
@@ -148,7 +147,7 @@ fn unpack_byte_cells(
     let ncells = if layout == SIFT_PAG_WIRE_SOA {
         unpack_soa_slice(cd, raw, spec, &mut out.pruned_all, alloc)
     } else {
-        compact_gran_unpack_into(&r_cd, raw, alloc).ok()
+        compact_gran_unpack_into(cd, raw, alloc).ok()
     };
     let dst = dst?;
     let Some(ncells) = ncells else {
@@ -172,7 +171,7 @@ fn unpack_soa_slice<'a>(
     unsafe {
         let budget = spec.map_or(ptr::null_mut(), |s| s.budget_exceeded);
         let rs = spec.map(|s| read_spec_to_rust(s));
-        let res = soa_gran_unpack_projected_into(&c_cd.to_rust(), raw, rs.as_ref(), alloc).ok()?;
+        let res = soa_gran_unpack_projected_into(c_cd, raw, rs.as_ref(), alloc).ok()?;
         if !budget.is_null() {
             budget.write(res.budget_exceeded);
         }

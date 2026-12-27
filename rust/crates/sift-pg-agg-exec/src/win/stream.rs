@@ -330,10 +330,7 @@ pub unsafe fn finish_peer(w: &mut CSiftWindowExec, err: *mut SiftErrBuf) -> Sift
         {
             if is_range_func(fn_spec) {
                 let mut val = CSiftWinVal::default();
-                let ok = match snapshot(w, f, &mut val, err) {
-                    Ok(b) => b,
-                    Err(st) => return st,
-                };
+                let ok = sift_pg_base::try_status!(value, snapshot(w, f, &mut val, err));
                 let is_null = !ok;
                 *w.range_val.add(f) = val;
                 *w.range_nulls.add(f) = is_null;

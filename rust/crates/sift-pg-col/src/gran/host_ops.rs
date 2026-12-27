@@ -216,10 +216,7 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
             }
             off.push(bytes.len() as u32);
         }
-        let mut blob = match crate::common::init_strinfo(eb) {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
+        let mut blob = sift_pg_base::try_status!(value, crate::common::init_strinfo(eb));
         let st = granules::sift_cm_gpw_put_str_dict_chunk(
             (&raw mut blob).cast(),
             off.as_ptr().cast_mut().cast(),

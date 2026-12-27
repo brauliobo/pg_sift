@@ -292,10 +292,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         }
         let reads = sift_r3_host_sr_shared_blks_read();
         let first_n = SIFT_PAGE_PAYLOAD - in_off;
-        let p0 = match sr_bytes(sr, lpage, in_off, first_n, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let p0 = sift_pg_base::try_status!(value, sr_bytes(sr, lpage, in_off, first_n, err));
         lpage += 1;
         let mut dst = scratch.cast::<u8>();
         core::ptr::copy_nonoverlapping(p0, dst, first_n);
@@ -314,10 +311,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         }
         while len > 0 {
             let n = len.min(SIFT_PAGE_PAYLOAD);
-            let p = match sr_bytes(sr, lpage, 0, n, err) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
+            let p = sift_pg_base::try_status!(value, sr_bytes(sr, lpage, 0, n, err));
             lpage += 1;
             core::ptr::copy_nonoverlapping(p, dst, n);
             dst = dst.add(n);

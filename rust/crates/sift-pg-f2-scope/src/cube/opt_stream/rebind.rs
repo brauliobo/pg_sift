@@ -274,10 +274,10 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
 ) -> SiftStatus {
     unsafe {
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
-        let hdr_ok = match scube_read_header_inner(sec, off, len, &mut h, &mut hlen, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let hdr_ok = sift_pg_base::try_status!(
+            value,
+            scube_read_header_inner(sec, off, len, &mut h, &mut hlen, err)
+        );
         if !hdr_ok {
             return set_err(
                 err,
@@ -285,10 +285,10 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                 "scope opt rebind: truncated or invalid cube",
             );
         }
-        let (owned, bytes) = match crate::f2::cube::bytes_view(sec, off, u64::from(len), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (owned, bytes) = sift_pg_base::try_status!(
+            value,
+            crate::f2::cube::bytes_view(sec, off, u64::from(len), err)
+        );
         let mut status = SiftStatus::Ok;
         let all_need = crate::f2::cube::delta::need_all_mask();
         if (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0 {

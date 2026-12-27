@@ -245,9 +245,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ow = sift_pg_scope_am_owner(st_ptr);
-        if !fb.is_null() {
-            *fb = ptr::null();
-        }
+        sift_pg_base::guard::write_opt(fb, ptr::null());
         *ok_out = false;
         let cfg = &mut *cfg_ptr.cast::<CScopeCfgFull>();
         let mut mem_p = ptr::null_mut();

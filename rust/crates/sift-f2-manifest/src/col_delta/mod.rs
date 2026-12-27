@@ -554,9 +554,3 @@ pub fn decode_varint_u32(src: &[u8]) -> Option<(usize, u64)> {
     }
     Some((n, v))
 }
-
-/// Rounds `n` up to an 8-byte alignment boundary.
-#[inline]
-pub const fn align8_usize(n: usize) -> usize {
-    (n + 7) & !7
-}

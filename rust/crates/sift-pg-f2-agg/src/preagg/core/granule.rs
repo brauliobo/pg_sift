@@ -4,8 +4,8 @@ use super::abi::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_PAG_WIRE_SOA, SIFT_PREAGG_GRANULE,
 };
 use super::host::{
-    cube_stat_at, has_err, offer_leaf_of, pag_cell_size, part_cube_bytes, pg_alloc_cur, pg_env,
-    pg_mcxt_switch, pg_snapshot_is_mvcc, run_pg_ret, sift_host_check_interrupts, sift_pg_pp_call_c,
+    cube_stat_at, has_err, offer_leaf_of, part_cube_bytes, pg_alloc_cur, pg_env, pg_mcxt_switch,
+    pg_snapshot_is_mvcc, run_pg_ret, sift_host_check_interrupts, sift_pg_pp_call_c,
     sift_preagg_physical_cost,
 };
 use super::pred::{
@@ -204,7 +204,7 @@ pub(crate) unsafe fn preagg_matches_inner(
                         uncovered_rows: res_rows,
                         boundary_rows: if cube_hybrid { gran_rows } else { 0.0 },
                         fallback_work: 0.0,
-                        cell_size: cs.map_or_else(|| pag_cell_size(cd), |s| s.cell_size),
+                        cell_size: cs.map_or_else(|| cd.cell_size() as u32, |s| s.cell_size),
                         ndims: cd.ndims,
                     };
                     sift_preagg_physical_cost(&ci)

@@ -74,9 +74,7 @@ unsafe fn input_add(
             }
             let _ = sift_pg_mcxt_switch(old);
             let _ = sift_host_pg_mcxt_reset(scan.cx, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
             if part.d.ngranules == 0 {
                 return SiftStatus::Ok;
             }
@@ -243,10 +241,7 @@ unsafe extern "C" fn write_parts_cb(arg: *mut c_void, out: *mut c_void) {
         pg_rs_call(s.rel, |eb| {
             let n = (*s.input).nparts;
             for i in 0..n {
-                let p = match input_at(s, i, eb) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let p = sift_pg_base::try_status!(value, input_at(s, i, eb));
                 let e = CScopePartMapEntry {
                     part_gen: p.d.part_gen,
                     base_granule_idx: p.base,
@@ -270,10 +265,7 @@ unsafe extern "C" fn write_owners_cb(arg: *mut c_void, out: *mut c_void) {
         pg_rs_call(s.rel, |eb| {
             let n = (*s.input).nparts;
             for i in 0..n {
-                let p = match input_at(s, i, eb) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let p = sift_pg_base::try_status!(value, input_at(s, i, eb));
                 crate::try_status!(sift_f2b_hook_scope_write(
                     out.cast(),
                     (&raw const p.part_id).cast(),
@@ -426,13 +418,8 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
         }
         crate::try_status!(sift_host_check_interrupts(err));
         let st = release_cursor_part(s, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let pt = match input_at(s, i, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        sift_pg_base::try_status!(st);
+        let pt = sift_pg_base::try_status!(value, input_at(s, i, err));
         let old = sift_pg_mcxt_switch(s.cx);
         s.index = i;
         let (mut part, mut sl_ptr) = (ptr::null_mut(), ptr::null_mut());
@@ -484,10 +471,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_find_run(
         let (mut lo, mut hi) = (0u32, (*s.input).nparts);
         while lo + 1 < hi {
             let mid = lo + (hi - lo) / 2;
-            let part = match input_at(s, mid, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let part = sift_pg_base::try_status!(value, input_at(s, mid, err));
             if part.base <= g {
                 lo = mid;
             } else {
@@ -643,9 +627,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
         i += 1;
     }
     unsafe { sift_pg_scan_sibling_preagg_close(sp) };
-    if status != SiftStatus::Ok {
-        return status;
-    }
+    sift_pg_base::try_status!(status);
     #[cfg(feature = "testing")]
     unsafe {
         sift_pg_scan_pair_fold(scan.pm, false);

@@ -447,9 +447,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
             let mut settled = vec![false; dg.ndead.max(1) as usize];
             let rs =
                 unsafe { sift_pg_xid_horizon_settled_batch(hz, dg_ptr, settled.as_mut_ptr(), err) };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            sift_pg_base::try_status!(rs);
             #[cfg_attr(not(feature = "testing"), allow(unused_mut))]
             let mut inj = false;
             #[cfg(feature = "testing")]

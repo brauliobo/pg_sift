@@ -63,10 +63,7 @@ pub unsafe fn sift_rs_r3_plan_tail_settled(
             *out = true;
             return SiftStatus::Ok;
         }
-        let sum = match seg_ub_sums(plan, err) {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
+        let sum = sift_pg_base::try_status!(value, seg_ub_sums(plan, err));
         let mut settled = true;
         'outer: for i in 0..(plan.nleaves as usize) {
             if !(*plan.leaves.add(i)).deferred {
@@ -97,10 +94,7 @@ pub unsafe fn sift_rs_r3_plan_widen(
         if plan.ndeferred == 0 {
             return SiftStatus::Ok;
         }
-        let sum = match seg_ub_sums(plan, err) {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
+        let sum = sift_pg_base::try_status!(value, seg_ub_sums(plan, err));
         for i in 0..(plan.nleaves as usize) {
             if !(*plan.leaves.add(i)).deferred {
                 continue;

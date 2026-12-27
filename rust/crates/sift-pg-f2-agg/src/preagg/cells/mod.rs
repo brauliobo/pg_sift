@@ -23,29 +23,18 @@ use core::mem::size_of;
 use core::ptr;
 pub(crate) use fold::*;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_SUM};
-use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_IMAGE32,
-    SIFT_PDIM_NULLFLAG,
-};
+use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
 use sift_abi::pg::UUIDOID;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_vec::VEC_WORDS;
 const ASRC_ROWS: u32 = 0;
-use crate::consts::SIFT_PAG_NBINS;
 use crate::consts::SIFT_PDIM_DATE_MONTH;
 use crate::consts::{ASRC_COND_STREAM, ASRC_DIM, ASRC_DIM_DIST, ASRC_DIST, ASRC_HLL, ASRC_MEAS};
-use crate::consts::{
-    SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C,
-    SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_MODE_MASK,
-    SIFT_PDIST_OVERFLOW,
-};
-use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
-const SIFT_PAG_BINS_SIZE: usize = 24;
-const SIFT_PAG_ELEM_ENUM_SIZE: usize = 48;
-const SIFT_PAG_ENUM_NN_SIZE: usize = 16;
+use crate::consts::{SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW};
 use crate::consts::{SIFT_PSCOPE_NONE, SIFT_STAR_MAX_DIMS};
 use sift_pg_base::abi::consts::AGGGEN_INIT;
 use sift_pg_base::abi::consts::{SAGG_J_RANGE_SMALL, SIFT_STAR_MAX_KEYS};
+use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_DIST_BM_BITS;
 /// C-ABI mirror of `SiftPreaggMeasure` (`src/col/f2/preagg/v2.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -224,70 +213,22 @@ fn pm_nan_avg(pm: &CSiftPreaggMeasure) -> f64 {
     f8_quiet(if mf.is_nan() { mf } else { fallback })
 }
 #[inline]
-fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if cd.bin_meas != 0 {
-        SIFT_PAG_BINS_SIZE
-    } else {
-        0
-    }
-}
-#[inline]
-fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    let a = if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-        SIFT_PAG_ELEM_ENUM_SIZE
-    } else {
-        0
-    };
-    let b = if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-        SIFT_PAG_ENUM_NN_SIZE
-    } else {
-        0
-    };
-    a + b
-}
-#[inline]
-fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if (cd.flags & SIFT_PCUBE_PER_FACT) != 0 {
-        size_of::<u64>()
-            + (cd.nmeasures as usize) * size_of::<CSiftPreaggMeasure>()
-            + pag_bins_size(cd)
-            + pag_enum_size(cd)
-    } else {
-        0
-    }
-}
-#[inline]
-fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
-    (cd.ndistinct as usize)
-        * if cd.bin_meas != 0 {
-            SIFT_PAG_NBINS + 1
-        } else {
-            1
-        }
-}
-#[inline]
-fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    size_of::<CSiftPreaggGroupHdr>()
-        + (cd.nmeasures as usize) * size_of::<CSiftPreaggMeasure>()
-        + pag_bins_size(cd)
-        + pag_fact_size(cd)
-        + pag_cell_ndist(cd) * size_of::<CSiftPreaggDistRef>()
-        + (cd.nsketches as usize) * size_of::<CSiftPreaggSketchRef>()
-}
-#[inline]
-unsafe fn pag_group(
+pub(crate) unsafe fn pag_group(
     cd: &CSiftPreaggCubeDesc,
     cells: *const c_void,
     i: u32,
 ) -> *const CSiftPreaggGroupHdr {
     unsafe {
         cells
-            .byte_add((i as usize) * pag_cell_size(cd))
+            .byte_add((i as usize) * cd.cell_size())
             .cast::<CSiftPreaggGroupHdr>()
     }
 }
 #[inline]
-unsafe fn pag_measure(grp: *const CSiftPreaggGroupHdr, m: c_int) -> *const CSiftPreaggMeasure {
+pub(crate) unsafe fn pag_measure(
+    grp: *const CSiftPreaggGroupHdr,
+    m: c_int,
+) -> *const CSiftPreaggMeasure {
     unsafe {
         grp.byte_add(size_of::<CSiftPreaggGroupHdr>())
             .cast::<CSiftPreaggMeasure>()
@@ -300,13 +241,7 @@ unsafe fn pag_dist(
     grp: *const CSiftPreaggGroupHdr,
     d: c_int,
 ) -> *const CSiftPreaggDistRef {
-    let nd = pag_cell_ndist(cd);
-    unsafe {
-        grp.byte_add(pag_cell_size(cd))
-            .cast::<CSiftPreaggDistRef>()
-            .sub(nd)
-            .add(d as usize)
-    }
+    unsafe { grp.byte_add(cd.dist_offset(d as usize)).cast() }
 }
 #[inline]
 unsafe fn pag_sketch(
@@ -315,24 +250,12 @@ unsafe fn pag_sketch(
     s: c_int,
 ) -> *const CSiftPreaggSketchRef {
     unsafe {
-        pag_dist(cd, grp, 0)
+        grp.byte_add(cd.refs_offset())
             .cast::<CSiftPreaggSketchRef>()
-            .sub(cd.nsketches as usize)
             .add(s as usize)
     }
 }
-#[inline]
-fn pag_dist_integer(mode: u8) -> bool {
-    matches!(
-        mode,
-        SIFT_PDIST_I64_LIST
-            | SIFT_PDIST_I64_DELTA
-            | SIFT_PDIST_I64_FIXED
-            | SIFT_PDIST_INLINE_I64
-            | SIFT_PDIST_I64_DELTA_C
-            | SIFT_PDIST_I64_COUNTED
-    )
-}
+
 #[inline]
 fn preagg_dict_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32

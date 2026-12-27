@@ -466,9 +466,7 @@ pub(crate) unsafe fn try_drain_gflat_slot(
     unsafe {
         let mut by_gid = ptr::null_mut();
         let st = crate::group::dist_ops::group_dist_slots_by_gid(&(*set).ht, &mut by_gid);
-        if !st.is_ok() {
-            return st;
-        }
+        st?;
         let gf_p = (*set).dstate.gflat.add(slot as usize);
         let mut ctx = DrainCtx {
             g,

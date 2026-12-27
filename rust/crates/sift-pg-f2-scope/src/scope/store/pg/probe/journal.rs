@@ -460,9 +460,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         let _ = keymap_hold_opt(mm, false, err);
         sift_pg_w4_index_close_nolock(ix.cast());
         sift_pg_w4_table_close_nolock(prel.cast());
-        if ret_st != SiftStatus::Ok {
-            return ret_st;
-        }
+        sift_pg_base::try_status!(ret_st);
         nw.sort_unstable_by_key(|x| (x.member, x.key));
         nw.dedup_by_key(|x| (x.member, x.key));
         let dummy_mk = SiftScopeMemberKeyC { member: 0, key: 0 };

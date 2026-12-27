@@ -5,7 +5,7 @@ use super::{
     SLUG_BASELINE_UNAVAIL, SLUG_EXTREMUM_INVAL, SLUG_MEM_LIMIT, SLUG_ROW_LIMIT,
     SLUG_UNSUBTRACTABLE, SLUG_UNSUPPORTED_CUBE, SLUG_UNSUPPORTED_DIM, SLUG_UNSUPPORTED_PATCH,
     SLUG_UNSUPPORTED_PRED, live_cell_from, live_changed_rows, live_dv_masks, live_open_view,
-    live_row_changed, pag_cell_ndist, pag_cell_size, store_attr_leaves,
+    live_row_changed, store_attr_leaves,
 };
 use crate::abi_readers::part_hdr_dims;
 use crate::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_realloc_ptr};
@@ -298,7 +298,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let masks = 4 * size_of::<[u64; SIFT_DV_MASK_WORDS]>()
             + 2 * size_of::<[u16; SIFT_PREAGG_DEAD_MAX]>();
         let limit = pg_env().work_mem_bytes;
-        let csize = pag_cell_size(cd);
+        let csize = cd.cell_size();
         let mut patch_bytes = 0usize;
         let mut map = or.patch.cast::<CLiveGranMap>();
         while !map.is_null() {
@@ -316,7 +316,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             csize,
             wcap_ok,
             gr.dist.cap as usize,
-            pag_cell_ndist(cd),
+            cd.cell_ndist(),
             n,
             cd.ndims as usize,
             cd.nmeasures as usize,

@@ -165,7 +165,7 @@ unsafe fn extract_part_key_bounds(
             return false;
         }
         let cd = &(*pa).cube[0];
-        let csz = cd.cell_size() as usize;
+        let csz = cd.cell_size();
         let first = &*gran.cells.cast::<crate::shared::SiftPreaggGroupHdr>();
         let last = &*gran
             .cells

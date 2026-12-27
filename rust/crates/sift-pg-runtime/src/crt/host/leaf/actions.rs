@@ -285,10 +285,8 @@ pub(crate) unsafe fn jsonb_build_obj(
                 st_try!(jb_escape(&mut out, kval as usize as *mut c_void, err));
             } else {
                 let mut finfo = [0u64; 8];
-                let (kcat, kout_oid) = match json_categorize(ktype, &mut finfo, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let (kcat, kout_oid) =
+                    sift_pg_base::try_status!(value, json_categorize(ktype, &mut finfo, err));
                 match kcat {
                     1 => {
                         append_str(&mut out, if kval != 0 { b"\"true\"" } else { b"\"false\"" });
@@ -358,10 +356,10 @@ pub(crate) unsafe fn jsonb_build_obj(
                         hit
                     } else {
                         let mut vfinfo = [0u64; 8];
-                        let res = match json_categorize(vtype, &mut vfinfo, err) {
-                            Ok(v) => v,
-                            Err(st) => return st,
-                        };
+                        let res = sift_pg_base::try_status!(
+                            value,
+                            json_categorize(vtype, &mut vfinfo, err)
+                        );
                         if vtype < BUILTIN_OID_MAX {
                             JCAT_CACHE.with(|c| {
                                 let mut tab = c.borrow_mut();
@@ -655,10 +653,10 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
                 err
             ));
             let verified = ma_ret as u32;
-            let may = match crate::crt::host::sql_inspect::may_inspect_rel_inner(verified, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let may = sift_pg_base::try_status!(
+                value,
+                crate::crt::host::sql_inspect::may_inspect_rel_inner(verified, err)
+            );
             if !may {
                 let ac_u1: u64 = (1u64 << 1) | (1u64 << 14); // ACL_SELECT | ACL_MAINTAIN
                 st_try!(inspect_acl_mask(u64::from(idx_oid), ac_u1, err));
@@ -699,10 +697,7 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
         if pg::sift_crt_pg_arg_null(fc, 2) != 0 {
             crate::bm25::analyze::sift_analyzer_config_set_stemmer(&mut cfg, stemmer.as_ptr());
         } else {
-            let sbuf = match read_fc_text_arg(fc, 2, err) {
-                Ok(b) => b,
-                Err(st) => return st,
-            };
+            let sbuf = sift_pg_base::try_status!(value, read_fc_text_arg(fc, 2, err));
             crate::bm25::analyze::sift_analyzer_config_set_stemmer(&mut cfg, sbuf.data);
             if !sbuf.data.is_null() {
                 pfree(sbuf.data.cast());
@@ -719,10 +714,7 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> S
             err
         ));
         let an = cr_ret as usize as *mut c_void;
-        let buf = match read_fc_text_arg(fc, 0, err) {
-            Ok(b) => b,
-            Err(st) => return st,
-        };
+        let buf = sift_pg_base::try_status!(value, read_fc_text_arg(fc, 0, err));
         let mut toks: *mut crate::bm25::SiftToken = ptr::null_mut();
         let mut aa_ret: u64 = 0;
         let st_an = pg::sift_crt_pg_tokens(
@@ -842,10 +834,10 @@ pub(crate) unsafe fn shm_lease_grow_try(
 }
 pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let rel = match crate::crt::host::open_relation(a_u0 as u32, ACCESS_SHARE_LOCK, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let rel = sift_pg_base::try_status!(
+            value,
+            crate::crt::host::open_relation(a_u0 as u32, ACCESS_SHARE_LOCK, err)
+        );
         crate::crt::host::shm::sift_struct_epoch_leave(rel.cast());
         relation_close(rel.cast(), ACCESS_SHARE_LOCK);
         SiftStatus::Ok

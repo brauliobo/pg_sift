@@ -355,10 +355,10 @@ pub(crate) unsafe fn insp_space_tbl_rs(
 ) -> SiftStatus {
     let rel = unsafe { (*r).rel };
     let st_rel = unsafe { sift_tbl_rel(rel) };
-    let dir_p = match crate::store::host::tbl_refresh_dir_op(rel, st_rel, true, err) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let dir_p = sift_pg_base::try_status!(
+        value,
+        crate::store::host::tbl_refresh_dir_op(rel, st_rel, true, err)
+    );
     let mut nblks = 0u32;
     crate::try_status!(rel_nblocks(rel, &mut nblks, err));
     let mut fs = CFreeStats::default();
@@ -378,10 +378,10 @@ pub(crate) unsafe fn insp_space_tbl_rs(
         if e.kind != SiftSegKind::Immutable as u8 {
             continue;
         }
-        let seg = match crate::store::host::cseg_open_op(rel, ptr::from_ref(e).cast(), mcxt, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let seg = sift_pg_base::try_status!(
+            value,
+            crate::store::host::cseg_open_op(rel, ptr::from_ref(e).cast(), mcxt, err)
+        );
         s.rows += e.ndocs as i64;
         s.dead_rows += (e.ndocs - unsafe { sift_cseg_live_rows(seg) }) as i64;
         s.bytes += e.bytes as i64;
@@ -453,10 +453,10 @@ pub(crate) unsafe fn insp_parts_tbl_rs(
 ) -> SiftStatus {
     let row = unsafe { &mut *row_p };
     let st_rel = unsafe { sift_tbl_rel(rel) };
-    let dir_p = match crate::store::host::tbl_refresh_dir_op(rel, st_rel, false, err) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let dir_p = sift_pg_base::try_status!(
+        value,
+        crate::store::host::tbl_refresh_dir_op(rel, st_rel, false, err)
+    );
     let dir = unsafe { &*(dir_p.cast::<CSiftDirSnapshot>()) };
     let mcxt = current_mcxt();
     for e in unsafe { dir.segs_slice() } {

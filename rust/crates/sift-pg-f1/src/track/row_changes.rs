@@ -158,9 +158,7 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) ->
                 }
             }
             sift_cpg_rel_close(heap.cast(), 0);
-            if out_st != SiftStatus::Ok {
-                return out_st;
-            }
+            sift_pg_base::try_status!(out_st);
         }
         SiftStatus::Ok
     }

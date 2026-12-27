@@ -424,9 +424,7 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
     meta_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !inline_entries.is_null() {
-            *inline_entries = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(inline_entries, ptr::null_mut());
         sift_pg_base::guard::write_opt(n, 0);
         sift_pg_base::guard::write_opt(tail_len_out, 0);
         if !sift_f2d_struct_read_active() {

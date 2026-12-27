@@ -197,14 +197,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
             }
             if len > 0 && off < s.off + s.len {
                 let n = len.min(s.off + s.len - off);
-                let part = match cow_span_part(r, s, err) {
-                    Ok(p) => p,
-                    Err(st) => return st,
-                };
-                let sec = match cow_payload_sec(r.rel, part, s, err) {
-                    Ok(sc) => sc,
-                    Err(st) => return st,
-                };
+                let part = sift_pg_base::try_status!(value, cow_span_part(r, s, err));
+                let sec = sift_pg_base::try_status!(value, cow_payload_sec(r.rel, part, s, err));
                 crate::try_status!(sift_pg_part_read_sec_bytes(
                     r.rel,
                     part,
@@ -258,14 +252,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
         *same_out = true;
         let (old, s) = (&mut *old_ptr, &*s_ptr);
         let rel = old.rel;
-        let part = match cow_span_part(old, s, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
-        let sec = match cow_payload_sec(rel, part, s, err) {
-            Ok(sc) => sc,
-            Err(st) => return st,
-        };
+        let part = sift_pg_base::try_status!(value, cow_span_part(old, s, err));
+        let sec = sift_pg_base::try_status!(value, cow_payload_sec(rel, part, s, err));
         let mut a = [0u8; BLCKSZ];
         let mut b = [0u8; BLCKSZ];
         let mut off = 0u64;

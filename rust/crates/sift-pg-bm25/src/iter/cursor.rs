@@ -240,10 +240,10 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
 ) -> SiftStatus {
     unsafe {
         let plan = &mut *p;
-        let root = match seg_cursor_rs(plan, s as usize, plan.root, cs, ic, cx, err) {
-            Ok(c) => c,
-            Err(st) => return st,
-        };
+        let root = sift_pg_base::try_status!(
+            value,
+            seg_cursor_rs(plan, s as usize, plan.root, cs, ic, cx, err)
+        );
         if root.is_null() || plan.score_root.is_null() {
             *out = root;
             return SiftStatus::Ok;

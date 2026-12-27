@@ -509,10 +509,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
         if !p.map_strings.is_null() {
             return SiftStatus::Ok;
         }
-        let ptr_md = match alloc_map_dispatch(p_ptr, err) {
-            Ok(m) => m,
-            Err(st) => return st,
-        };
+        let ptr_md = sift_pg_base::try_status!(value, alloc_map_dispatch(p_ptr, err));
         p.map_strings = ptr_md;
         let mm = &*(*p.sc).map_meas.cast::<MapMeasuresPrefix>();
         *n = i32::from(mm.n);

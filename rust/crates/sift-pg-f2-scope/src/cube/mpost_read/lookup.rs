@@ -372,10 +372,10 @@ pub(super) unsafe fn mw_copy_part_verbatim(
         dst.block_first = if is_coarse { 0 } else { w.nblocks };
         if !is_coarse && sp.block_count > 0 {
             for b in 0..sp.block_count {
-                let sb = match mpost_read_block_desc(src, sh, u64::from(sp.block_first + b), err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let sb = sift_pg_base::try_status!(
+                    value,
+                    mpost_read_block_desc(src, sh, u64::from(sp.block_first + b), err)
+                );
                 if let Err(st) = mpost_with_block_view(src, sh, &sb, err, |raw| {
                     let st = mw_push_block_inner(
                         w,

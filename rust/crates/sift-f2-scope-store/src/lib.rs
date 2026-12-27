@@ -163,6 +163,4 @@ pub(crate) fn corrupt(msg: impl Into<String>) -> sift_host::SiftError {
     sift_host::SiftError::corrupt_index(msg)
 }
 
-pub(crate) fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub(crate) use sift_abi::bytes::range_within;

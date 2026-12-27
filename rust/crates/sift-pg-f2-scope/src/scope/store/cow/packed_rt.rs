@@ -573,9 +573,7 @@ unsafe fn store_extent(
             }
             let _ = sift_pg_mcxt_switch(pv);
             let _ = sift_host_pg_mcxt_delete(cx, err);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
         }
         *off = SIFT_SCOPE_EXTENT_BIT | (u64::from(sl) << 32);
         SiftStatus::Ok

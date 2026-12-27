@@ -648,10 +648,8 @@ pub unsafe fn sift_rs_agg_or_zone_test(
         if preds.is_null() {
             return status_from_err(err);
         }
-        let (_store_io, td, hdrless, _natts) = match pg_rel_meta_query(host, store, false, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (_store_io, td, hdrless, _natts) =
+            sift_pg_base::try_status!(value, pg_rel_meta_query(host, store, false, err));
         let mut ck = make_col_keys(
             sch,
             first,

@@ -37,10 +37,7 @@ pub type SiftRdepForEachCb = unsafe extern "C" fn(
 pub type SiftRdepForEachKeyCb =
     unsafe extern "C" fn(arg: *mut c_void, domain: u8, binding_id: u64, key_hash: u64);
 use crate::f2::storage::l0::rdep::cmp_rdep_tuple;
-#[inline]
-pub const fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub use sift_abi::bytes::range_within;
 #[inline]
 fn entry_at(bytes: &[u8], entries_off: usize, idx: usize) -> RdepEntry {
     let off = entries_off + idx * RdepEntry::WIRE_SIZE;

@@ -283,10 +283,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
         *atts_out = ptr::null_mut();
         *oids_out = ptr::null_mut();
         *n_out = 0;
-        let (raw_oids, nmax) = match collect_index_oids(heap, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (raw_oids, nmax) = sift_pg_base::try_status!(value, collect_index_oids(heap, err));
         let mut atts: *mut i16 = ptr::null_mut();
         let mut coids: *mut u32 = ptr::null_mut();
         if nmax > 0 {
@@ -341,10 +338,10 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
     unsafe {
         *att_out = 0;
         let heap_oid = sift_pg_col::pg_prim::sift_cpg_rel_oid(heap);
-        let (edges, ne) = match collect_depend_edges(journal_oid, true, heap_oid, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (edges, ne) = sift_pg_base::try_status!(
+            value,
+            collect_depend_edges(journal_oid, true, heap_oid, err)
+        );
         let (mut found, mut conflict) = (0i16, false);
         for i in 0..ne {
             let e = *edges.add(i);
@@ -473,10 +470,8 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
     unsafe {
         *n_out = 0;
         *ovf_out = false;
-        let (edges, ne) = match collect_depend_edges(index_oid, true, 0, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (edges, ne) =
+            sift_pg_base::try_status!(value, collect_depend_edges(index_oid, true, 0, err));
         let mut n: c_int = 0;
         for i in 0..ne {
             let e = *edges.add(i);

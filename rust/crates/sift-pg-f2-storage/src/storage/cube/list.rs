@@ -352,9 +352,7 @@ pub(crate) unsafe fn sift_rs_slc_read_key(
     ncells_out: *mut u32,
 ) -> bool {
     unsafe {
-        if !cells_out.is_null() {
-            *cells_out = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
         sift_pg_base::guard::write_opt(ncells_out, 0);
         if bytes.is_null() || len == 0 || cells_out.is_null() || ncells_out.is_null() {
             return false;

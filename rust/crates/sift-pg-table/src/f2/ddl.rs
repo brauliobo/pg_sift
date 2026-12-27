@@ -12,10 +12,7 @@ const SIFT_PART_COL_IDENTITY_SIZE: usize = 8;
 use crate::leaf::ddl::{
     ddl_before_try, ddl_build_col_map_try as sift_r3_ddl_build_col_map_try, ddl_define_leaves_try,
 };
-#[inline]
-const fn align8(n: usize) -> usize {
-    (n + 7) & !7
-}
+use sift_abi::align::align8;
 pub unsafe fn sift_rs_tbl_f2_schema_identities(
     schema: *const c_char,
     len: u64,

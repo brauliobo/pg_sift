@@ -1,18 +1,15 @@
 //! Granule floating-point codecs: ALP (with non-canonical NaN patches),
-//! ALP-RD (3-bit left dictionary + right bits + exceptions), and 8-plane
-//! `FLOAT_BSS`, mirroring `src/col/granule/{enc_alp,dec_alp,enc,dec_alprd}.c`.
+//! ALP-RD (3-bit left dictionary + right bits + exceptions).
 //!
 //! All floating-point operations use strict IEEE-754 arithmetic (zero `mul_add`).
 
 use sift_abi::align::align8;
 use sift_host::{Host, SiftError};
 
-use crate::chunk::{CcChunk, CcKind, encode_chunk};
-use crate::kernels::{
-    alprd_decode_f8, bss_decode_f8, bss_encode_f8, read_lsb_bits, write_lsb_bits,
-};
-use crate::policy::CcPolicy;
-use crate::{P10_F4, corrupt, f8_from_key, f8_key, pad8, put_u32_le, read_u16_le, read_u32_le};
+use crate::chunk::CcChunk;
+use crate::kernels::{alprd_decode_f8, read_lsb_bits};
+
+use crate::{P10_F4, corrupt, f8_from_key, read_u16_le, read_u32_le};
 
 /// ALP-RD constants (`src/col/granule/filter.h`).
 pub(crate) const ALP_RD_DICT: usize = 8;
@@ -45,11 +42,6 @@ const F8_EST_P10I: [i64; 16] = [
     1_000_000_000_000_000,
 ];
 const ALP_FAST_MAX: f64 = 2.0e15;
-
-#[inline]
-fn alp_patched(v: f64, key: i64) -> bool {
-    v.is_nan() && v.to_bits() != f8_from_key(key).to_bits()
-}
 
 /// Estimates encoded byte size of `ALP` on a float sample (`sift_f8_est_alp`).
 /// Returns `u64::MAX` when fewer than 90% of sampled values encode cleanly.
@@ -123,52 +115,6 @@ pub fn est_alp(samp: &[f64], nn: u32, is_f4: bool) -> u64 {
     };
     24 + (u64::from(nn) * bw).div_ceil(8)
         + (u64::from(nn) * u64::from(sn - best) / u64::from(sn)) * 12
-}
-
-/// Encodes `vals` into a granule `SIFT_CENC_ALP` chunk body (`put_alp` + `sift_alp_put`).
-///
-/// Layout:
-/// `[u32 blob_len, u32 npatch, CcChunk(F4|F8) blob padded to 8B,
-///   (if npatch > 0) u32 patch_pos[npatch] padded to 8B, f64 patch_bits[npatch]]`.
-pub fn encode_alp_chunk<H: Host>(
-    out: &mut Vec<u8>,
-    vals: &[f64],
-    is_f4: bool,
-    pol: &CcPolicy,
-    host: &H,
-) -> Result<u32, SiftError> {
-    let mut keys = Vec::with_capacity(vals.len());
-    let mut npatch = 0u32;
-    for &v in vals {
-        let k = f8_key(v);
-        if alp_patched(v, k) {
-            npatch += 1;
-        }
-        keys.push(k);
-    }
-    let mut blob = Vec::new();
-    let kind = if is_f4 { CcKind::F4 } else { CcKind::F8 };
-    encode_chunk(&mut blob, kind, &keys, None, pol, host)?;
-
-    put_u32_le(out, blob.len() as u32);
-    put_u32_le(out, npatch);
-    out.extend_from_slice(&blob);
-    pad8(out);
-
-    if npatch > 0 {
-        for (i, (&v, &k)) in vals.iter().zip(keys.iter()).enumerate() {
-            if alp_patched(v, k) {
-                put_u32_le(out, i as u32);
-            }
-        }
-        pad8(out);
-        for (&v, &k) in vals.iter().zip(keys.iter()) {
-            if alp_patched(v, k) {
-                out.extend_from_slice(&v.to_bits().to_le_bytes());
-            }
-        }
-    }
-    Ok(npatch)
 }
 
 /// Validated reader for a granule `SIFT_CENC_ALP` chunk (`dec_alp.c`).
@@ -318,44 +264,57 @@ impl<'a> AlpChunk<'a> {
 /* ===================== Granule ALP-RD (CENC_ALP_RD = 25) ===================== */
 
 /// Estimates byte size of ALP-RD on a sample (`f8_est_alprd`).
-pub fn est_alprd(vals: &[f64], nn: u32, tz: u8) -> u64 {
-    let sn = vals.len();
+pub fn est_alprd<const N: usize>(sample: &[f64; N], sn: u32, nn: u32, tz: u8) -> u64 {
     if sn == 0 {
         return u64::MAX;
     }
-    let ubits: Vec<u64> = vals.iter().map(|&v| v.to_bits()).collect();
     let mut best = u64::MAX;
-
     for lb in (ALP_RD_MIN_LEFT..=ALP_RD_MAX_LEFT).rev() {
-        let rb = 64i32 - i32::from(lb) - i32::from(tz);
+        let mut val = [0u16; N];
+        let mut cnt = [0u32; N];
+        let (mut nv, mut hits) = (0usize, 0u32);
+        let rb = 64 - i32::from(lb) - i32::from(tz);
         if rb < 1 {
             continue;
         }
-        let mut val_cnt: Vec<(u16, u32)> = Vec::new();
-        for &u in &ubits {
-            let top = (u >> (64 - u32::from(lb))) as u16;
-            if let Some(entry) = val_cnt.iter_mut().find(|(k, _)| *k == top) {
-                entry.1 += 1;
-            } else {
-                val_cnt.push((top, 1));
+        for &v in &sample[..sn as usize] {
+            let top = (v.to_bits() >> (64 - lb)) as u16;
+            let mut d = 0;
+            while d < nv && val[d] != top {
+                d += 1;
+            }
+            if d == nv {
+                val[nv] = top;
+                cnt[nv] = 0;
+                nv += 1;
+            }
+            cnt[d] += 1;
+        }
+        for k in 1..nv {
+            let mut j = k;
+            while j > 0 && cnt[j - 1] < cnt[j] {
+                cnt.swap(j, j - 1);
+                j -= 1;
             }
         }
-        val_cnt.sort_unstable_by_key(|b| std::cmp::Reverse(b.1));
-        let hits: u32 = val_cnt.iter().take(ALP_RD_DICT).map(|&(_, c)| c).sum();
-        let s_exc = (sn as u32) - hits;
-        if s_exc > (sn as u32) / 16 {
+        for &c in &cnt[..nv.min(ALP_RD_DICT)] {
+            hits += c;
+        }
+        let s_exc = sn - hits;
+        if s_exc > sn / 16 {
             continue;
         }
         let cand = 8
             + 16
-            + (u64::from(nn) * 3).div_ceil(8)
-            + (u64::from(nn) * (rb as u64)).div_ceil(8)
-            + (u64::from(nn) * u64::from(s_exc) / (sn as u64)) * 4;
-        best = best.min(cand);
+            + ((nn as u64) * 3).div_ceil(8)
+            + ((nn as u64) * (rb as u64)).div_ceil(8)
+            + ((nn as u64) * (s_exc as u64) / (sn as u64)) * 4;
+        if cand < best {
+            best = cand;
+        }
     }
     best
 }
-
 #[derive(Copy, Clone, Default)]
 struct RdTop {
     n: usize,
@@ -476,90 +435,6 @@ pub fn alprd_select_best(vals: &[f64], tz: u8) -> Option<AlpRdSelection> {
         n_dict: best.n,
         dict,
     })
-}
-
-/// Encodes `vals` into a granule `SIFT_CENC_ALP_RD` body (`put_alp_rd`).
-///
-/// Returns `Ok(true)` if encoded (fits `raw_cap` and `<= nn / 16` exceptions),
-/// or `Ok(false)` (leaving `out` untouched) when ALP-RD does not beat `raw_cap`.
-/// Pass `raw_cap = u64::MAX` to encode whenever the `<= nn / 16` exception
-/// threshold is met.
-pub fn encode_alprd(out: &mut Vec<u8>, vals: &[f64], raw_cap: u64) -> Result<bool, SiftError> {
-    let nn = vals.len();
-    if nn == 0 {
-        return Ok(false);
-    }
-    if nn > usize::from(u16::MAX) + 1 {
-        return Err(SiftError::limit(
-            format!("ALP-RD chunk has {nn} rows, max is 65536"),
-            "Split values into granule-sized chunks.",
-        ));
-    }
-    let tz = alprd_trailing_zeros(vals);
-    let Some(sel) = alprd_select_best(vals, tz) else {
-        return Ok(false);
-    };
-    if sel.body_len >= raw_cap {
-        return Ok(false);
-    }
-
-    let lb = sel.lb;
-    let rb = 64 - lb - tz;
-    let clen = align8((nn * 3).div_ceil(8));
-    let rlen = align8((nn * usize::from(rb)).div_ceil(8));
-    let mut codes = vec![0u8; clen];
-    let mut rights = vec![0u8; rlen];
-    let dict = sel.dict;
-    let n_dict = sel.n_dict;
-
-    let mut exc_pos: Vec<u16> = Vec::new();
-    let mut exc_left: Vec<u16> = Vec::new();
-    let rmask = if rb >= 64 { u64::MAX } else { (1u64 << rb) - 1 };
-
-    for (i, &v) in vals.iter().enumerate() {
-        let u = v.to_bits();
-        let left = (u >> (64 - u32::from(lb))) as u16;
-        let code = match dict[..n_dict].iter().position(|&d| d == left) {
-            Some(pos) => pos as u64,
-            None => {
-                exc_pos.push(i as u16);
-                exc_left.push(left);
-                0
-            }
-        };
-        write_lsb_bits(&mut codes, (i as u64) * 3, code, 3);
-        write_lsb_bits(
-            &mut rights,
-            (i as u64) * u64::from(rb),
-            (u >> tz) & rmask,
-            rb,
-        );
-    }
-
-    let n_exc = exc_pos.len() as u32;
-    let mut hdr = [0u8; 8];
-    hdr[0] = lb;
-    hdr[1] = n_dict as u8;
-    hdr[2] = tz;
-    hdr[3] = if n_exc > 0 { ALPRD_HAS_EXC } else { 0 };
-    hdr[4..8].copy_from_slice(&n_exc.to_le_bytes());
-
-    out.extend_from_slice(&hdr);
-    for &d in &dict {
-        out.extend_from_slice(&d.to_le_bytes());
-    }
-    out.extend_from_slice(&codes);
-    out.extend_from_slice(&rights);
-    if n_exc > 0 {
-        for &p in &exc_pos {
-            out.extend_from_slice(&p.to_le_bytes());
-        }
-        for &l in &exc_left {
-            out.extend_from_slice(&l.to_le_bytes());
-        }
-        pad8(out);
-    }
-    Ok(true)
 }
 
 /// Validated ALP-RD reader (`SiftAlpRd` in `dec_alprd.c`).
@@ -802,73 +677,4 @@ impl<'a> AlpRd<'a> {
         }
         Ok(())
     }
-}
-
-/* ===================== Granule FLOAT_BSS (CENC_FLOAT_BSS = 20) ===================== */
-
-/// Encodes `vals` into 8 contiguous byte planes (`put_f8_bss`).
-pub fn encode_float_bss(vals: &[f64], out: &mut Vec<u8>) {
-    let start = out.len();
-    out.resize(start + vals.len() * 8, 0);
-    bss_encode_f8(vals, &mut out[start..]);
-}
-
-/// Decodes range `[k0, k0 + out.len())` from 8-plane `FLOAT_BSS`.
-pub fn decode_float_bss_range(
-    planes: &[u8],
-    nvals: usize,
-    k0: usize,
-    out: &mut [f64],
-) -> Result<(), SiftError> {
-    let need = nvals
-        .checked_mul(8)
-        .ok_or_else(|| corrupt("FLOAT_BSS length overflow"))?;
-    if planes.len() < need {
-        return Err(corrupt("FLOAT_BSS planes truncated"));
-    }
-    let end = k0
-        .checked_add(out.len())
-        .ok_or_else(|| corrupt("FLOAT_BSS range overflow"))?;
-    if end > nvals {
-        return Err(corrupt("FLOAT_BSS range out of bounds"));
-    }
-    if !out.is_empty() {
-        bss_decode_f8(planes, nvals, k0, out);
-    }
-    Ok(())
-}
-
-/// Decodes selected rows `idx` from 8-plane `FLOAT_BSS`.
-pub fn decode_float_bss_sel(
-    planes: &[u8],
-    nvals: usize,
-    idx: &[u32],
-    out: &mut [f64],
-) -> Result<(), SiftError> {
-    let need = nvals
-        .checked_mul(8)
-        .ok_or_else(|| corrupt("FLOAT_BSS length overflow"))?;
-    if planes.len() < need {
-        return Err(corrupt("FLOAT_BSS planes truncated"));
-    }
-    if out.len() < idx.len() {
-        return Err(corrupt("FLOAT_BSS select output buffer too small"));
-    }
-    for (k, &row) in idx.iter().enumerate() {
-        let r = row as usize;
-        if r >= nvals {
-            return Err(corrupt("FLOAT_BSS row out of bounds"));
-        }
-        out[k] = f64::from_le_bytes([
-            planes[r],
-            planes[nvals + r],
-            planes[2 * nvals + r],
-            planes[3 * nvals + r],
-            planes[4 * nvals + r],
-            planes[5 * nvals + r],
-            planes[6 * nvals + r],
-            planes[7 * nvals + r],
-        ]);
-    }
-    Ok(())
 }

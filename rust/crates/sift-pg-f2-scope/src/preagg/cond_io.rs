@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
             if nc == 0 || gcells.is_null() {
                 continue;
             }
-            let csize = cd.cell_size() as usize;
+            let csize = cd.cell_size();
             let ndims = usize::from(cd.ndims);
             let ht_cap = (nc * 2).next_power_of_two().max(16);
             let ht_mask = ht_cap - 1;

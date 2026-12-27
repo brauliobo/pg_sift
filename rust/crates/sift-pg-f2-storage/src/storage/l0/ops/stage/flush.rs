@@ -466,9 +466,7 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
         let rc = unsafe { crate::guard::run_ffi(err, || sift_r3_stage_renew_part(st, victim)) };
         sift_pg_base::try_status!(rc);
         let rc = unsafe { sift_r3_sf_on_stage_written_try(rel, err) };
-        if rc != SiftStatus::Ok {
-            return rc;
-        }
+        sift_pg_base::try_status!(rc);
     } else {
         sift_pg_base::try_status!(unsafe { sift_r3_sf_flush_rows_try(rel, st, false, err) });
     }

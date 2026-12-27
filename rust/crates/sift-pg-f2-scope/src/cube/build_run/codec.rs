@@ -332,20 +332,14 @@ unsafe fn rd_u32_val(r: &mut RawRd, err: *mut SiftErrBuf) -> Result<u32, SiftSta
 }
 unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let n = match rd_u32_val(r, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let n = sift_pg_base::try_status!(value, rd_u32_val(r, err));
         for _ in 0..n {
-            let (mo_u, nord) = match rd_u32_val(r, err).and_then(|m| Ok((m, rd_u32_val(r, err)?))) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (mo_u, nord) = sift_pg_base::try_status!(
+                value,
+                rd_u32_val(r, err).and_then(|m| Ok((m, rd_u32_val(r, err)?)))
+            );
             for _ in 0..nord {
-                let o = match rd_u32_val(r, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let o = sift_pg_base::try_status!(value, rd_u32_val(r, err));
                 crate::try_status!(sift_rs_f2a_mmap_add(
                     &mut (*k).mmap,
                     mo_u as i32,

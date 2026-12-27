@@ -461,10 +461,10 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         crate::try_status!(status);
         p.seg = seg_p.cast();
         for s in 0..(p.nsegs as usize) {
-            let seg = match state_segment(&mut *st, *p.segno.add(s) as usize, err) {
-                Ok(seg) => seg,
-                Err(status) => return status,
-            };
+            let seg = sift_pg_base::try_status!(
+                value,
+                state_segment(&mut *st, *p.segno.add(s) as usize, err)
+            );
             *p.seg.add(s) = seg;
         }
         if !shared.is_null() {
@@ -606,10 +606,10 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                 .enumerate()
             {
                 if l.scoring && (*l.node).boost > 0.0 {
-                    let node = match en_make(p, EN_LEAF, 0, ptr::null_mut(), err) {
-                        Ok(nd) => nd,
-                        Err(status) => return status,
-                    };
+                    let node = sift_pg_base::try_status!(
+                        value,
+                        en_make(p, EN_LEAF, 0, ptr::null_mut(), err)
+                    );
                     (*node).leaf = i as c_int;
                     *pos.add(n) = node;
                     n += 1;

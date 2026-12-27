@@ -249,10 +249,7 @@ pub(crate) unsafe fn route_member_inner(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let ref_w = match get_u32(v.s, v.refs, at, err) {
-            Ok(w) => w,
-            Err(st) => return st,
-        };
+        let ref_w = sift_pg_base::try_status!(value, get_u32(v.s, v.refs, at, err));
         let (mut first, mut count) = (v.refs / 4 + u64::from(at), 1u32);
         if (ref_w & SIFT_ENT_ROUTE_MULTI) != 0 {
             let mut off = ref_w & !SIFT_ENT_ROUTE_MULTI;
@@ -277,10 +274,7 @@ pub(crate) unsafe fn route_member_inner(
             }
             first = v.over / 4 + u64::from(off);
         }
-        let id = match get_i64(v.s, v.ids, at, err) {
-            Ok(val) => val,
-            Err(st) => return st,
-        };
+        let id = sift_pg_base::try_status!(value, get_i64(v.s, v.ids, at, err));
         *out = SiftScopeMemberSpanC {
             id,
             first,

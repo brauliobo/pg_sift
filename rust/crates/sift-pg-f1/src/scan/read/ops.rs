@@ -477,10 +477,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
             let _ = pfree_try(op, err);
             return st2;
         }
-        let keys = match unit_keys_impl(cu, err) {
-            Ok(k) => k,
-            Err(s) => return s,
-        };
+        let keys = sift_pg_base::try_status!(value, unit_keys_impl(cu, err));
         let mut k = 0usize;
         for w in 0..nw {
             let mut x = *(*sel).bits.add(w as usize);

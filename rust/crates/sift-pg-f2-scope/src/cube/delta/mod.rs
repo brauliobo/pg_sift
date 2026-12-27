@@ -299,10 +299,8 @@ unsafe fn granule_gross(
             return SiftStatus::Ok;
         }
         if month == SIFT_SCOPE_NO_MONTH && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
-            let slice_opt = match read_slice_cube_opt(m, gref.slice_id, q, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let slice_opt =
+                sift_pg_base::try_status!(value, read_slice_cube_opt(m, gref.slice_id, q, err));
             if let Some(mut c) = slice_opt {
                 let csh = c.shape;
                 if shape.ndims == 0
@@ -468,10 +466,8 @@ unsafe fn granule_contribution(
             }
         }
         if ndead == 0 && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
-            let slice_opt = match read_slice_cube_opt(m, gref.slice_id, q, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let slice_opt =
+                sift_pg_base::try_status!(value, read_slice_cube_opt(m, gref.slice_id, q, err));
             if let Some(mut c) = slice_opt {
                 if month == SIFT_SCOPE_NO_MONTH {
                     let st = fold_gran_cube(acc, &c, ptr::null(), err);

@@ -263,3 +263,30 @@ fn compact_in_place_decode_rejects_damaged_wire_and_short_buffers() {
         Ok(0)
     ));
 }
+
+#[test]
+fn cube_layout_matches_pg_cell_offsets() {
+    assert_eq!(size_of::<PreaggCubeDesc>(), 152);
+    assert_eq!(std::mem::offset_of!(PreaggCubeDesc, cells_off), 8);
+    assert_eq!(std::mem::offset_of!(PreaggCubeDesc, bin_cut), 136);
+    for flags in 0..=u8::MAX {
+        for bin_meas in [0, 1] {
+            let cd = PreaggCubeDesc {
+                flags,
+                bin_meas,
+                ..make_full_featured_cube()
+            };
+            let bins = if bin_meas == 0 { 0 } else { 24 };
+            let enums = 48 * usize::from(flags & 16 != 0) + 16 * usize::from(flags & 32 != 0);
+            let fact = usize::from(flags & 8 != 0) * (8 + 4 * 48 + bins + enums);
+            let refs = 144 + 4 * 48 + bins + fact;
+            let ndist = if bin_meas == 0 { 2 } else { 12 };
+            assert_eq!(cd.refs_offset(), refs);
+            assert_eq!(cd.cell_ndist(), ndist);
+            for slot in 0..ndist {
+                assert_eq!(cd.dist_offset(slot), refs + 16 + slot * 8);
+            }
+            assert_eq!(cd.cell_size(), refs + 16 + ndist * 8);
+        }
+    }
+}

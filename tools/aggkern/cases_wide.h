@@ -26,10 +26,13 @@ ref_f8(double a, double b)
 	return a < b ? -1 : a > b;
 }
 
-static double
-ref_canon_nan(double d)
+static void
+ref_extrema(double *lo, double *hi, double value)
 {
-	return __builtin_isnan(d) ? __builtin_nan("") : d;
+	if (ref_f8(value, *lo) <= 0 || (*lo > *hi && __builtin_isnan(value)))
+		*lo = value;
+	if (ref_f8(value, *hi) >= 0)
+		*hi = value;
 }
 
 #define BUILD_REF(ref, n, EXPR) \
@@ -392,12 +395,12 @@ case_minmax(int n)
 				hi64 = !any || v64[i] > hi64 ? v64[i] : hi64;
 				lo128 = !any || x < lo128 ? x : lo128;
 				hi128 = !any || x > hi128 ? x : hi128;
-				lof = !any || ref_f8(vf[i], lof) < 0 ? vf[i] : lof;
-				hif = !any || ref_f8(vf[i], hif) > 0 ? vf[i] : hif;
+				if (any)
+					ref_extrema(&lof, &hif, vf[i]);
+				else
+					lof = hif = vf[i];
 				any = true;
 			}
-			lof = ref_canon_nan(lof);
-			hif = ref_canon_nan(hif);
 			if (any)
 			{
 				r128l = ak_i128_of((ak_u128) lo128);
@@ -489,8 +492,7 @@ case_gid_f64(int n)
 				{
 					const int	r = sel ? sel[i] : i;
 
-					rmn[gid[r]] = ref_canon_nan(ref_f8(vf[r], rmn[gid[r]]) < 0 ? vf[r] : rmn[gid[r]]);
-					rmx[gid[r]] = ref_canon_nan(ref_f8(vf[r], rmx[gid[r]]) > 0 ? vf[r] : rmx[gid[r]]);
+					ref_extrema(&rmn[gid[r]], &rmx[gid[r]], vf[r]);
 				}
 				tabs[t]->minmax_gid_f64(mn, mx, gid, vf, sel, nrows);
 				CHECK(!memcmp(mn, rmn, G * 8) && !memcmp(mx, rmx, G * 8), "%s minmax_gid_f64 differs, n = %d\n", names[t], n);

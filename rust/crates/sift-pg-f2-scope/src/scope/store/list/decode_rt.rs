@@ -86,14 +86,12 @@ unsafe fn decode_one_list(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let pphys = match phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), err) {
-            Ok(x) => x,
-            Err(st) => return st,
-        };
-        let vphys = match phys_direct(p_ptr, s_ptr, i32::from(m.val_leaf), err) {
-            Ok(x) => x,
-            Err(st) => return st,
-        };
+        let pphys = sift_pg_base::try_status!(
+            value,
+            phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), err)
+        );
+        let vphys =
+            sift_pg_base::try_status!(value, phys_direct(p_ptr, s_ptr, i32::from(m.val_leaf), err));
         let p = &*p_ptr;
         let store = &*p.store.cast::<CF2Store>();
         let vstore = (*(*store.schema).cols.add(usize::from(m.val_leaf))).store;
@@ -157,13 +155,8 @@ unsafe fn decode_one_list(
         let mut len_null = vec![false; nr.max(1) as usize];
         let mut eoff = vec![0u32; (nr as usize) + 1];
         let rs = sift_pg_granule_ints(v, pphys, len.as_mut_ptr(), len_null.as_mut_ptr(), err);
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
-        let ptags = match read_chunk_tags(v, pphys, nr, err) {
-            Ok(x) => x,
-            Err(st) => return st,
-        };
+        sift_pg_base::try_status!(rs);
+        let ptags = sift_pg_base::try_status!(value, read_chunk_tags(v, pphys, nr, err));
         crate::try_status!(sift_rs_f2b_list_elem_offsets(
             len.as_ptr(),
             len_null.as_ptr(),
@@ -218,10 +211,10 @@ unsafe fn decode_one_list(
             cnull_vecs.resize_with(nel_u, || vec![false; n as usize]);
             cell_vecs.resize_with(nel_u, || vec![core::mem::zeroed(); n as usize]);
             for k in 0..nel_u {
-                let ephys = match phys_direct(p_ptr, s_ptr, i32::from(uniq_leaves[k]), err) {
-                    Ok(x) => x,
-                    Err(st) => return st,
-                };
+                let ephys = sift_pg_base::try_status!(
+                    value,
+                    phys_direct(p_ptr, s_ptr, i32::from(uniq_leaves[k]), err)
+                );
                 el_ffi[k].phys = ephys;
                 el_ffi[k].target_code = [-2; SIFT_SCOPE_LIST_ENUM_MAX];
                 if ephys < 0 {
@@ -347,10 +340,7 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
     let mut res = true;
     unsafe {
         pg_rs_call((*p_ptr).rel, |eb| {
-            let phys = match phys_direct(p_ptr, s_ptr, leaf, eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let phys = sift_pg_base::try_status!(value, phys_direct(p_ptr, s_ptr, leaf, eb));
             if phys < 0 {
                 res = false;
                 return SiftStatus::Ok;
@@ -411,10 +401,10 @@ pub(crate) unsafe fn sift_f2s_list_part_exact(
             if !res {
                 return SiftStatus::Ok;
             }
-            let pphys = match phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let pphys = sift_pg_base::try_status!(
+                value,
+                phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), eb)
+            );
             let mut pe = false;
             if pphys >= 0 {
                 crate::try_status!(sift_pg_slot_leaf_exact(

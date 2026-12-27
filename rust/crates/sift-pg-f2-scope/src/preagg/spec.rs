@@ -1,6 +1,5 @@
 use super::corr::SiftTransformCorrectionC;
 use super::distinct::SiftDictEnc;
-use super::fold::c_cube_to_rust;
 use super::ops::SiftCompactLineageGranC;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
@@ -13,27 +12,7 @@ use sift_f2_preagg::spec_parse::{
     compute_rem_want, find_missing_corr_dict_strings, parse_grouping_sets,
     synopsis_may_carry_forward,
 };
-use sift_f2_preagg::wire::{PreaggCubeDesc, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
-fn rust_cube_to_c(r: &PreaggCubeDesc) -> SiftPreaggCubeDesc {
-    SiftPreaggCubeDesc {
-        ndims: r.ndims,
-        nmeasures: r.nmeasures,
-        ndistinct: r.ndistinct,
-        nsketches: r.nsketches,
-        flags: r.flags,
-        bin_meas: r.bin_meas,
-        enum_leaf: r.enum_leaf,
-        max_groups_per_gran: r.max_groups_per_gran,
-        bin_cut: r.bin_cut,
-        dim_leaf: r.dim_leaf,
-        dim_kind: r.dim_kind,
-        meas_leaf: r.meas_leaf,
-        meas_kind: r.meas_kind,
-        dist_leaf: r.dist_leaf,
-        gran_dir_off: r.gran_dir_off,
-        cells_off: r.cells_off,
-    }
-}
+use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
 fn alloc_c_str(s: &str) -> *const c_char {
     unsafe {
         let p = host_alloc_bytes(s.len() + 1, false);
@@ -84,16 +63,14 @@ pub unsafe fn sift_rs_preagg_per_fact_rollups(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cur_n = (*ncubes).max(1) as usize;
-        let full = c_cube_to_rust(&*cubes);
+        let full = *cubes;
         let edims: Vec<u16> = opt_slice(elem_dims, nelem.max(0) as usize)
             .iter()
             .map(|&x| x as u16)
             .collect();
         let added = build_per_fact_rollups(&full, &edims, cur_n);
         let dst = opt_slice_mut(cubes, SIFT_PREAGG_MAX_CUBES);
-        for (i, c) in added.iter().enumerate() {
-            dst[cur_n + i] = rust_cube_to_c(c);
-        }
+        dst[cur_n..cur_n + added.len()].copy_from_slice(&added);
         *ncubes = (cur_n + added.len()) as c_int;
     }
     Ok(())
@@ -135,14 +112,12 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
             } else {
                 Vec::new()
             };
-            (c_cube_to_rust(&*tmpl), sv, dv)
+            (*tmpl, sv, dv)
         };
         match build_grouping_set_cubes(&tmpl_r, nbase_dims.max(0) as usize, &sets_v, &dist_v) {
             Ok(cubes) => {
                 let dst = opt_slice_mut(out_cubes, cubes.len());
-                for (d, c) in dst.iter_mut().zip(cubes.iter()) {
-                    *d = rust_cube_to_c(c);
-                }
+                dst.copy_from_slice(&cubes);
                 *why_out = ptr::null();
             }
             Err(why) => {

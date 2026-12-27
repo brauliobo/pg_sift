@@ -299,10 +299,8 @@ unsafe fn decode_merge_block_cube(
     merge_fn: impl FnOnce(&SiftScopeCubeAccC) -> SiftStatus,
 ) -> SiftStatus {
     unsafe {
-        let mut c = match view_read_cube_from_block(block, off, len, msg, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let mut c =
+            sift_pg_base::try_status!(value, view_read_cube_from_block(block, off, len, msg, err));
         let st = merge_fn(&c);
         sift_scube_free(&mut c);
         st
@@ -410,10 +408,8 @@ unsafe fn decode_end_block(
                 *c_excl = e;
             }
             let mut ea = SiftScopeCubeAccC::default();
-            let (owned, bytes) = match view_block(block, nd.excl_off, nd.excl_len, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (owned, bytes) =
+                sift_pg_base::try_status!(value, view_block(block, nd.excl_off, nd.excl_len, err));
             let (mut ok, ce) = (false, *c_excl);
             let st = sift_rs_f2a_l1_excl_fold(
                 bytes,

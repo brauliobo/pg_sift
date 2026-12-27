@@ -85,10 +85,7 @@ unsafe fn rollup_remember_done(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sh = match rollup_shared_ptr(eb) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
         {
             b3_spin(sh.cast(), true);
             let pos = (*sh).donepos as usize;
@@ -165,10 +162,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
             5 => {
                 let mut done = false;
                 pg_rs_call(ptr::null_mut(), |eb| {
-                    let sh = match rollup_shared_ptr(eb) {
-                        Ok(p) => p,
-                        Err(st) => return st,
-                    };
+                    let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
                     let idx_oid = sift_cpg_rel_oid(p0.cast());
                     b3_spin(sh.cast(), true);
                     done = sift_rs_col_rollup_is_done(
@@ -328,9 +322,7 @@ crate::col::maintenance_request!(ReadSnapshot { flag0: bool, number0: i64, numbe
     let index = cr.arg0.cast::<HostRel>();
     if cr.refresh {
         let st = unsafe { sift_cpg_maint_lock(index, true, ptr::null_mut(), eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
     }
     let rc = crate::pg_value!(unsafe {
         pg::raw::private_relation(
@@ -385,9 +377,7 @@ crate::col::maintenance_request!(RefreshSegment { number0: i64, arg0: *mut c_voi
     };
     #[cfg(feature = "testing")]
     crate::maint::sift_test_col_refresh_sleep_armed.store(0, core::sync::atomic::Ordering::Relaxed);
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let CpgDirRead {
         snap: after,
         segs: asegs,
@@ -473,10 +463,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sh = match rollup_shared_ptr(eb) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
         let db = pg::worker_env().0 as u32;
         let (mut waiting, mut busy) = (0, 0);
         let (req, refr, skip, drop) = {
@@ -519,10 +506,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sh = match rollup_shared_ptr(eb) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
         let db = pg::worker_env().0 as u32;
         let (mut lim, mut rsi) = (ROLLUP_QUEUE, ptr::null_mut());
         crate::try_status!(sift_cpg_srf_init(fcinfo, &mut rsi, eb));

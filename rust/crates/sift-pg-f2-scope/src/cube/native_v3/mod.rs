@@ -481,10 +481,10 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             return SiftStatus::Ok;
         }
         if !lazy {
-            let (owned, bytes) = match crate::f2::cube::bytes_view(info.part_dir, 0, pd_len, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (owned, bytes) = sift_pg_base::try_status!(
+                value,
+                crate::f2::cube::bytes_view(info.part_dir, 0, pd_len, err)
+            );
             let crc = sift_v3_part_dir_crc(bytes, pd_len);
             if !owned.is_null() {
                 pfree(owned);
@@ -498,10 +498,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
         let cubes_len = sift_f2a_section_len(info.part_cubes);
         if route_len > 0 {
             let mut rhdr = ScopeKeyPartRouteHdrC::default();
-            let rok = match v3_route_read_hdr_inner(m, &mut rhdr, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let rok = sift_pg_base::try_status!(value, v3_route_read_hdr_inner(m, &mut rhdr, err));
             if !rok || rhdr.payload_bytes != cubes_len {
                 *ok_out = false;
                 return SiftStatus::Ok;

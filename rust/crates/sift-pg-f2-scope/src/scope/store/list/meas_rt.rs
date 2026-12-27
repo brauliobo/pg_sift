@@ -334,14 +334,8 @@ unsafe extern "C" fn list_scan_part_cb(
         let p = &*p_ptr;
         let (s, mut part) = (p.s, ptr::null_mut());
         crate::try_status!(sift_pg_over_slot_part(p_ptr, s, &mut part, err));
-        let pphys = match phys_direct(p_ptr, s, i32::from(parent), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let vphys = match phys_direct(p_ptr, s, i32::from(val), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let pphys = sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(parent), err));
+        let vphys = sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(val), err));
         let mut pv_exact = pphys >= 0 && vphys >= 0;
         if pv_exact {
             let (mut pe, mut ve) = (false, false);
@@ -366,10 +360,10 @@ unsafe extern "C" fn list_scan_part_cb(
             if *cand_bad.add(ci as usize) {
                 continue;
             }
-            let ephys = match phys_direct(p_ptr, s, i32::from(*cand_leaves.add(ci as usize)), err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let ephys = sift_pg_base::try_status!(
+                value,
+                phys_direct(p_ptr, s, i32::from(*cand_leaves.add(ci as usize)), err)
+            );
             if pphys < 0 || ephys < 0 {
                 *cand_bad.add(ci as usize) = true;
                 continue;
@@ -501,14 +495,14 @@ pub(crate) unsafe fn sift_f2s_lists_want(
 ) {
     unsafe {
         for_each_matching_list(p_ptr, list_mask, |m, eb| {
-            let pphys = match phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            let vphys = match phys_direct(p_ptr, s_ptr, i32::from(m.val_leaf), eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let pphys = sift_pg_base::try_status!(
+                value,
+                phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), eb)
+            );
+            let vphys = sift_pg_base::try_status!(
+                value,
+                phys_direct(p_ptr, s_ptr, i32::from(m.val_leaf), eb)
+            );
             if pphys < 0 || vphys < 0 {
                 return SiftStatus::Ok;
             }
@@ -516,10 +510,10 @@ pub(crate) unsafe fn sift_f2s_lists_want(
             *want.add(vphys as usize) = true;
             for e in 0..usize::from(m.nenums).min(m.enums.len()) {
                 if list_mask.test(u32::from(m.enums[e].slot)) {
-                    let ephys = match phys_direct(p_ptr, s_ptr, i32::from(m.enums[e].leaf), eb) {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
+                    let ephys = sift_pg_base::try_status!(
+                        value,
+                        phys_direct(p_ptr, s_ptr, i32::from(m.enums[e].leaf), eb)
+                    );
                     if ephys >= 0 {
                         *want.add(ephys as usize) = true;
                     }

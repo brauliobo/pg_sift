@@ -394,10 +394,7 @@ unsafe extern "C" fn h_open_conn(
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         let mut wptr = ptr::null();
-        let conn = match gpu_conn_open(allow_local, &mut wptr, err) {
-            Ok(c) => c,
-            Err(st) => return st,
-        };
+        let conn = sift_pg_base::try_status!(value, gpu_conn_open(allow_local, &mut wptr, err));
         *why = wptr;
         h.conn = conn;
         if !conn.is_null() {

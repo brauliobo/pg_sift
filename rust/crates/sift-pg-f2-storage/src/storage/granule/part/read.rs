@@ -34,10 +34,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 pub(super) const GRANULE_BATCH_BYTES: usize = 64 << 20;
-#[inline]
-pub(super) fn range_within(off: u64, len: u64, bound: u64) -> bool {
-    off <= bound && len <= bound - off
-}
+pub(super) use sift_abi::bytes::range_within;
 pub(super) fn alloc_in(
     cx: *mut HostMemCtx,
     bytes: usize,

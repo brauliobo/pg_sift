@@ -80,10 +80,7 @@ pub(crate) unsafe fn cow_spans_mut<'a>(dir: *mut CScopeCowDir) -> &'a mut [CScop
         slice::from_raw_parts_mut(dir.add(1).cast::<CScopeCowSpan>(), n)
     }
 }
-#[inline]
-pub(crate) fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub(crate) use sift_abi::bytes::range_within;
 #[inline]
 fn span_index(spans: &[CScopeCowSpan], off: u64) -> usize {
     sift_f2b_phase_visit_cow_span_index();

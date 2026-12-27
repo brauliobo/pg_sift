@@ -225,10 +225,8 @@ pub(super) unsafe fn sift_f2s3_trk_seal_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (whole, w, deaf, _) = match hear_whole_info(heap, index, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (whole, w, deaf, _) =
+            sift_pg_base::try_status!(value, hear_whole_info(heap, index, err));
         if whole && !deaf {
             return trk_set_heard(index, true, w.id, 0, true, err);
         }

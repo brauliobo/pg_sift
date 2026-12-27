@@ -482,10 +482,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                     }
                     let mut vers: *mut [u32; 2] = ptr::null_mut();
                     pg_rs_call(p.rel, |eb| {
-                        let gcx = match reset_parts_gcx(p_ptr, eb) {
-                            Ok(c) => c,
-                            Err(st) => return st,
-                        };
+                        let gcx = sift_pg_base::try_status!(value, reset_parts_gcx(p_ptr, eb));
                         let old = sift_pg_mcxt_switch(gcx);
                         let rs = sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers, eb);
                         let _ = sift_pg_mcxt_switch(old);

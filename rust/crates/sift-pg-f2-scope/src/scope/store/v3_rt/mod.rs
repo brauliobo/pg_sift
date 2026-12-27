@@ -221,18 +221,12 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
     unsafe {
         ptr::write_bytes(pl_ptr, 0, 1);
         let (old, mr) = (&*old_ptr, &*mr_ptr);
-        let ok = match v3_can_skip(old, mr, ask, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ok = sift_pg_base::try_status!(value, v3_can_skip(old, mr, ask, err));
         *ok_out = ok;
         if !ok {
             return SiftStatus::Ok;
         }
-        let sc = match v3_scan(old, mr, ptr::null(), 0, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let sc = sift_pg_base::try_status!(value, v3_scan(old, mr, ptr::null(), 0, err));
         let (d, pl) = (&mut *d_ptr, &mut *pl_ptr);
         d.kept_rows += sc.sr;
         d.nkept += sc.snp as u32;
@@ -299,15 +293,9 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
         let idx = &mut *idx_ptr;
         ptr::write_bytes(idx, 0, 1);
         let (old, mr) = (&*old_ptr, &*mr_ptr);
-        let can = match v3_can_skip(old, mr, al, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let can = sift_pg_base::try_status!(value, v3_can_skip(old, mr, al, err));
         let (md, nr, ld, lz, lr) = if can {
-            let sc = match v3_scan(old, mr, fp, nfp, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let sc = sift_pg_base::try_status!(value, v3_scan(old, mr, fp, nfp, err));
             idx.runs = sc.runs;
             idx.nruns = sc.nruns;
             (sc.md, sc.nruns, sc.dp, sc.sp, sc.sr)
@@ -415,10 +403,10 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             let (mut lo, mut hi) = (0u64, sp.generation_runs_count);
             while lo < hi {
                 let mid = lo + (hi - lo) / 2;
-                let rn = match read_v3_run_at(m, sp.generation_runs_off, mid, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let rn = sift_pg_base::try_status!(
+                    value,
+                    read_v3_run_at(m, sp.generation_runs_off, mid, err)
+                );
                 if rn.local_base + u64::from(rn.granule_count) <= u64::from(gidx) {
                     lo = mid + 1;
                 } else {
@@ -426,10 +414,10 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 }
             }
             if lo < sp.generation_runs_count {
-                let rn = match read_v3_run_at(m, sp.generation_runs_off, lo, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let rn = sift_pg_base::try_status!(
+                    value,
+                    read_v3_run_at(m, sp.generation_runs_off, lo, err)
+                );
                 if u64::from(gidx) >= rn.local_base
                     && u64::from(gidx) < rn.local_base + u64::from(rn.granule_count)
                 {
@@ -520,9 +508,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             sift_host_free(pdm.val_arr);
         }
         sift_pg_base::guard::free_opt(pts);
-        if rs != SiftStatus::Ok {
-            return rs;
-        }
+        sift_pg_base::try_status!(rs);
         sift_pg_over_slot_of(p_ptr, gidx, out, g, err)
     }
 }

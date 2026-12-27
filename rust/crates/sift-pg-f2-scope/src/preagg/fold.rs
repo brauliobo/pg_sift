@@ -13,28 +13,7 @@ use sift_f2_preagg::fold::{
     is_fact_rollup,
 };
 use sift_f2_preagg::image::{PreaggImageSet, dict_find_sorted, strip_pg_varlena};
-use sift_f2_preagg::wire::{PreaggCubeDesc, PreaggSketchSpec};
-#[inline]
-pub(super) fn c_cube_to_rust(c: &SiftPreaggCubeDesc) -> PreaggCubeDesc {
-    PreaggCubeDesc {
-        ndims: c.ndims,
-        nmeasures: c.nmeasures,
-        ndistinct: c.ndistinct,
-        nsketches: c.nsketches,
-        flags: c.flags,
-        bin_meas: c.bin_meas,
-        enum_leaf: c.enum_leaf,
-        max_groups_per_gran: c.max_groups_per_gran,
-        bin_cut: c.bin_cut,
-        dim_leaf: c.dim_leaf,
-        dim_kind: c.dim_kind,
-        meas_leaf: c.meas_leaf,
-        meas_kind: c.meas_kind,
-        dist_leaf: c.dist_leaf,
-        gran_dir_off: c.gran_dir_off,
-        cells_off: c.cells_off,
-    }
-}
+use sift_f2_preagg::wire::PreaggSketchSpec;
 #[inline]
 fn c_sketch_to_rust(s: SiftPreaggSketchSpec) -> PreaggSketchSpec {
     PreaggSketchSpec {
@@ -188,7 +167,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
             let (cd_ref, plan_ref, bud_ref) = (&*cd, &*plan, &*budget);
             let nc = ncols.max(0) as usize;
             let nr = nrows.max(0) as usize;
-            let cd_r = c_cube_to_rust(cd_ref);
+            let cd_r = *cd_ref;
             let nsk = usize::from(cd_r.nsketches);
             let sk_r: Vec<PreaggSketchSpec> = if nsk > 0 && !sketches.is_null() {
                 opt_slice(sketches, nsk)
@@ -200,10 +179,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
                 Vec::new()
             };
             let plan_ncubes = plan_ref.ncubes.max(0) as usize;
-            let plan_cubes: Vec<PreaggCubeDesc> = plan_ref.cube[..plan_ncubes]
-                .iter()
-                .map(c_cube_to_rust)
-                .collect();
+            let plan_cubes = &plan_ref.cube[..plan_ncubes];
             let base_ptr = plan_ref.cube.as_ptr();
             let keep_rollup = if cd >= base_ptr && cd < base_ptr.add(plan_ncubes) {
                 let k = cd.offset_from(base_ptr) as u64;
@@ -218,7 +194,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
             let opts = FoldCubeOpts {
                 packed_distinct: plan_packed_distinct(plan_ref),
                 extrema_counts: plan_extrema_counts(plan_ref),
-                fact_rollup: is_fact_rollup(&plan_cubes, &cd_r),
+                fact_rollup: is_fact_rollup(plan_cubes, &cd_r),
                 keep_rollup,
                 nan_next: nn,
             };
@@ -291,7 +267,7 @@ pub unsafe fn sift_rs_preagg_stream_new(
         let state = {
             let p = &*plan;
             let ncubes = p.ncubes.max(0) as usize;
-            let cubes: Vec<PreaggCubeDesc> = p.cube[..ncubes].iter().map(c_cube_to_rust).collect();
+            let cubes = &p.cube[..ncubes];
             let sketches: Vec<Vec<PreaggSketchSpec>> = (0..ncubes)
                 .map(|k| {
                     let nsk = usize::from(cubes[k].nsketches);
@@ -307,7 +283,7 @@ pub unsafe fn sift_rs_preagg_stream_new(
                 nn.copy_from_slice(opt_slice(nan_next, 4));
             }
             StreamFoldState::new(
-                &cubes,
+                cubes,
                 &sketches,
                 p.ncols.max(0) as usize,
                 plan_packed_distinct(p),

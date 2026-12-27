@@ -28,10 +28,7 @@ pub use blob::{
     CC_STRS_MAGIC, decode_bits, decode_strs, encode_bits, encode_strs, strs_total_bytes,
 };
 pub use chunk::{CcChunk, CcInfo, CcKind, CcTag, encode_chunk};
-pub use float::{
-    AlpChunk, AlpRd, alprd_trailing_zeros, decode_float_bss_range, decode_float_bss_sel,
-    encode_alp_chunk, encode_alprd, encode_float_bss, est_alp, est_alprd,
-};
+pub use float::{AlpChunk, AlpRd, alprd_trailing_zeros, est_alp, est_alprd};
 pub use fsst::{
     FSST_BUCKETS, FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable,
 };
@@ -138,13 +135,7 @@ pub(crate) fn term_hash(data: &[u8]) -> u32 {
     (term_hash64(data) >> 32) as u32
 }
 
-#[inline]
-pub(crate) fn pad8(out: &mut Vec<u8>) {
-    let rem = out.len() & 7;
-    if rem != 0 {
-        out.resize(out.len() + (8 - rem), 0);
-    }
-}
+pub(crate) use sift_abi::align::pad8;
 
 #[inline]
 pub(crate) fn put_u32_le(out: &mut Vec<u8>, x: u32) {

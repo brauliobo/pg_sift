@@ -369,9 +369,7 @@ unsafe fn relocate_tail_exec(
         let st = unsafe {
             sift_pg_part_move_tail_guarded(ix.cast(), c.p, cut, pt, pn, guard, &mut c.mv, err)
         };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         c.nh = c.mv.header_blk;
         mvg.push(c.gen_id);
         mvb.push(c.nh);

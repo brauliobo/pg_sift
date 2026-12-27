@@ -401,10 +401,7 @@ pub(crate) fn maxalign_u64(n: u64) -> u64 {
     (n + 7) & !7
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub use sift_abi::bytes::range_within;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn corrupt_err(msg: impl Into<String>) -> SiftError {

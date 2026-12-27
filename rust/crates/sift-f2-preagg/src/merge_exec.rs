@@ -23,7 +23,7 @@ const SIFT_HLL_MAX_WIRE: u32 = 8 + 16384 * 6 / 8; // SIFT_HLL_HDR + SIFT_HLL_M *
 const SIFT_KLL_MAX_WIRE: u32 = 65536;
 
 #[inline]
-fn is_int_dist_mode(mode: u8) -> bool {
+pub const fn is_int_dist_mode(mode: u8) -> bool {
     matches!(
         mode,
         SIFT_PDIST_I64_LIST

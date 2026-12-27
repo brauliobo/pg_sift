@@ -146,27 +146,6 @@ fn cube_dict_domains(cd: &SiftPreaggCubeDesc, base_domains: u16) -> u16 {
     }
     dom
 }
-#[inline]
-fn rust_cd_to_c(cd: &PreaggCubeDesc) -> SiftPreaggCubeDesc {
-    SiftPreaggCubeDesc {
-        ndims: cd.ndims,
-        nmeasures: cd.nmeasures,
-        ndistinct: cd.ndistinct,
-        flags: cd.flags,
-        gran_dir_off: cd.gran_dir_off,
-        cells_off: cd.cells_off,
-        dim_leaf: cd.dim_leaf,
-        dim_kind: cd.dim_kind,
-        meas_kind: cd.meas_kind,
-        meas_leaf: cd.meas_leaf,
-        dist_leaf: cd.dist_leaf,
-        max_groups_per_gran: cd.max_groups_per_gran,
-        bin_meas: cd.bin_meas,
-        nsketches: cd.nsketches,
-        enum_leaf: cd.enum_leaf,
-        bin_cut: cd.bin_cut,
-    }
-}
 unsafe fn parse_pag_sec_hdr<'a>(
     pag_sec: *const c_void,
     pag_len: u64,
@@ -431,7 +410,6 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
         };
         let cubes_out: &mut [SiftPreaggCubeMeta] = super::write_pod_and_tail(buf, &mhdr, nc);
         for (k, rcd) in r_cds.iter().enumerate() {
-            let ccd = rust_cd_to_c(rcd);
             let (cell_count, cells_bytes) =
                 sift_f2_preagg::wire::cube::cube_dir_totals(rcd, layout, raw, ng as u32);
             let dist_share = if (rcd.ndistinct > 0 || rcd.nsketches > 0) && total_dist_cubes > 0 {
@@ -448,9 +426,9 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             } else {
                 0
             };
-            let cal_transforms = sift_preagg_cube_cal_transforms(&ccd);
-            let state_caps = sift_preagg_cube_state_caps(&ccd, hdr.flags, ncond_preds);
-            let dims_hash = sift_preagg_cube_dims_hash(&ccd);
+            let cal_transforms = sift_preagg_cube_cal_transforms(rcd);
+            let state_caps = sift_preagg_cube_state_caps(rcd, hdr.flags, ncond_preds);
+            let dims_hash = sift_preagg_cube_dims_hash(rcd);
             cubes_out[k] = SiftPreaggCubeMeta {
                 cube_idx: k as u8,
                 ndims: rcd.ndims,
@@ -459,7 +437,7 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
                 nsketches: rcd.nsketches,
                 cube_flags: rcd.flags,
                 cal_transforms,
-                dict_domains: cube_dict_domains(&ccd, dict_domains),
+                dict_domains: cube_dict_domains(rcd, dict_domains),
                 ncond_streams: ncond_preds,
                 state_caps,
                 dims_hash,
@@ -566,7 +544,7 @@ pub unsafe fn sift_preagg_family_meta_synth(
             };
             let stream_bytes = next_off.saturating_sub(u64::from(cd.gran_dir_off));
             let cells_bytes = next_off.saturating_sub(cd.cells_off);
-            let wsize = cd.to_rust().wire_cell_size(layout) as u64;
+            let wsize = cd.wire_cell_size(layout) as u64;
             let cells = cells_bytes.checked_div(wsize).unwrap_or(0);
             let cal_transforms = sift_preagg_cube_cal_transforms(cd);
             let state_caps = sift_preagg_cube_state_caps(cd, p.hdr.flags, 0);

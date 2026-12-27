@@ -229,10 +229,7 @@ fn emit_reading(
                 && r.phase_seq != 0
                 && (r.job != SIFT_JOB_NONE || lbl_str == "scan" || r.goal.known)
             {
-                let dn = match datum_num(s.done, err) {
-                    Ok(d) => d,
-                    Err(st) => return st,
-                };
+                let dn = sift_pg_base::try_status!(value, datum_num(s.done, err));
                 f.put(36, dn);
                 if ordinal <= 0 {
                     st_try!(f.qty(37, r.goal, err));
@@ -276,10 +273,7 @@ fn emit_reading(
             if let Some(res) = d {
                 st_try!(f.lbl(20, res.site, err));
                 st_try!(f.lbl(27, phases[res.phase as usize].source, err));
-                let lim = match datum_lim_ids(res, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let lim = sift_pg_base::try_status!(value, datum_lim_ids(res, err));
                 f.put(28, lim);
                 st_try!(f.qty(29, m.bound, err));
                 st_try!(f.lbl(30, res.action, err));
@@ -658,10 +652,7 @@ pub(crate) unsafe fn sift_crt_resource_usage(
                 st_try!(f.lbl(39, st_s.as_ptr(), err));
                 st_try!(f.lbl(40, ms_s.as_ptr(), err));
                 if epoch != 0 {
-                    let d = match datum_num(loss, err) {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
+                    let d = sift_pg_base::try_status!(value, datum_num(loss, err));
                     f.put(34, d);
                 }
                 super::crt_put_srf_row(out.rsi, &f.v, &f.nulls, err)

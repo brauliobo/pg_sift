@@ -605,7 +605,7 @@ spec_checks(void)
 		CHECK(o[0] == 0xD, "%s: NULL rows form a run of their own\n", names[t]);
 		k->stream_run_ne_i64(o, run, NULL, 4);
 		CHECK(o[0] == 0x5, "%s: runs of equal values\n", names[t]);
-		CHECK(k->minmax_f64(&mn, &mx, z, NULL, 4) && !memcmp(&mn, &z[0], 8) && mx != mx, "%s: minmax_f64 keeps -0.0 and orders NaN last\n", names[t]);
+		CHECK(k->minmax_f64(&mn, &mx, z, NULL, 4) && !memcmp(&mn, &z[1], 8) && !memcmp(&mx, &z[2], 8), "%s: minmax_f64 keeps the later zero and orders NaN last\n", names[t]);
 		k->mulw_i64(d, big, big, 2);
 		CHECK(d[0] == 1 && d[1] == 9, "%s: INT64_MAX * INT64_MAX wraps to 1\n", names[t]);
 		k->lin_i64(d, big, -2, big, 3, 2);
@@ -667,15 +667,4 @@ main(int argc, char **argv)
 	printf("random: %ld checks, %ld failures\n", nchecks, nfail);
 	puts(nfail ? "FAIL" : "OK");
 	return nfail != 0;
-}
-
-/* sift_simd_level_name of core/cpu.c, for the names above */
-const char *
-sift_simd_level_name(SiftSimdLevel level)
-{
-#if defined(SIFT_HAVE_NEON)
-	return level == SIFT_SIMD_NEON ? "neon" : "scalar";
-#else
-	return level == SIFT_SIMD_AVX512 ? "avx512" : level == SIFT_SIMD_AVX2 ? "avx2" : "scalar";
-#endif
 }

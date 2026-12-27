@@ -140,7 +140,7 @@ fn splice_one_gran_cells(
             return Err(corrupt_err("the cells of a granule"));
         }
         let cd = &*cubes.add(k);
-        let csize = cd.cell_size() as usize;
+        let csize = cd.cell_size();
         let (cbase, mut ncells) = (cells.len as usize, 0u32);
         let ok = sift_preagg_sec_gran_cells(
             sec,
@@ -171,7 +171,7 @@ fn splice_one_gran_cells(
             ndims: usize::from(cd.ndims).min(16),
             dim_kind: &cd.dim_kind,
             dim_leaf: &cd.dim_leaf,
-            ndist_refs: cd.cell_ndist() as usize,
+            ndist_refs: cd.cell_ndist(),
             bin_meas: cd.bin_meas,
             dist_leaf: &cd.dist_leaf,
         };
@@ -350,7 +350,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
                 let ncols = dplan.ncols.max(0) as usize;
                 let res = (|| -> Result<(*mut c_void, u64), SiftError> {
                     for k in 0..nc {
-                        let csize = u64::from(cubes[k].cell_size());
+                        let csize = cubes[k].cell_size() as u64;
                         let elements = (cubes[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
                         let explicit_cube = ((plan.exempt >> k) & 1) != 0;
                         for (g, og) in cgrs.iter().enumerate() {
@@ -579,7 +579,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
             let mut fit_ok = true;
             let pa_res = (|| -> Result<Option<(*mut c_void, u64)>, SiftError> {
                 'outer: for k in 0..nc {
-                    let csize = u64::from(cubes[k].cell_size());
+                    let csize = cubes[k].cell_size() as u64;
                     for (g, og) in cgrs.iter().enumerate() {
                         first_vecs[k][g] = (cells[k].len / csize) as u32;
                         let sidx = if og.is_pass {

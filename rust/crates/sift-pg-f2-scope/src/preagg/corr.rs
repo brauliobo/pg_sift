@@ -365,19 +365,18 @@ pub(crate) unsafe fn sift_rs_preagg_combine_cell(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (c_cd, ok_p) = (&*cd, &mut *out_ok);
-        let r_cd = c_cd.to_rust();
-        let csize = r_cd.cell_size();
+        let csize = c_cd.cell_size();
         let (dst_sl, src_sl) = (opt_slice_mut(dst, csize), opt_slice(src, csize));
-        let mut dst_cell = PreaggCell::decode_aos(&r_cd, WireLayout::LegacyRc8, dst_sl)?;
-        let src_cell = PreaggCell::decode_aos(&r_cd, WireLayout::LegacyRc8, src_sl)?;
+        let mut dst_cell = PreaggCell::decode_aos(c_cd, WireLayout::LegacyRc8, dst_sl)?;
+        let src_cell = PreaggCell::decode_aos(c_cd, WireLayout::LegacyRc8, src_sl)?;
         let ok = if subtract {
-            subtract_cell(&r_cd, &mut dst_cell, &src_cell)
+            subtract_cell(c_cd, &mut dst_cell, &src_cell)
         } else {
-            merge_cell(&r_cd, &mut dst_cell, &src_cell)
+            merge_cell(c_cd, &mut dst_cell, &src_cell)
         };
         if ok {
             let mut enc = Vec::with_capacity(csize);
-            dst_cell.encode_aos_into(&r_cd, WireLayout::LegacyRc8, &mut enc);
+            dst_cell.encode_aos_into(c_cd, WireLayout::LegacyRc8, &mut enc);
             if enc.len() != csize {
                 *ok_p = false;
                 return Ok(());

@@ -354,9 +354,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                 };
                 crate::fst::sift_rs_fst_builder_drop((*fb).rs);
                 pg_pfree(fb);
-                if st6 != SiftStatus::Ok {
-                    return st6;
-                }
+                sift_pg_base::try_status!(st6);
             } else {
                 crate::try_status!(crate::dispatch::io::seg_sw_write(
                     (*w).sw,

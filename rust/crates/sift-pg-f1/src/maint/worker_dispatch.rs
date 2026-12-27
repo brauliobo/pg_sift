@@ -133,9 +133,7 @@ pub(super) unsafe fn prepare_promotion(
         let st = crate::guard::run_ffi(eb, || {
             sift_rs_cwbuf_stream_open(index, s.cast(), schema, &mut ps.xw, &mut ps.st)
         });
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         ps.nb = sift_cwbuf_stream_batches(ps.st);
         ps.ba = sift_cbatch_create(cx, schema);
         if ps.nb > 0 {
@@ -652,9 +650,7 @@ crate::col::maintenance_request!(SqlExtents { number0: i64, arg0: *mut c_void, a
             eb,
         )
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let mut rs = ExtRowsC {
         row: buf.cast(),
         n: 0,

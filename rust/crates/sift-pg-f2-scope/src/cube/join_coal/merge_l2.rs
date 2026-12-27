@@ -305,10 +305,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                 }
             }
             if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
-                let ord = match crate::f2::cube::resolve_root_ord(m, sr.root, sr.root_ord, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let ord = sift_pg_base::try_status!(
+                    value,
+                    crate::f2::cube::resolve_root_ord(m, sr.root, sr.root_ord, err)
+                );
                 if ord == u32::MAX {
                     return set_err(
                         err,

@@ -223,9 +223,7 @@ unsafe extern "C" fn synth_rows(
         r.dim[0] = g.dim0.as_ptr();
         r.meas[0] = g.meas0.as_ptr();
         *out = r;
-        if !map_out.is_null() {
-            *map_out = ptr::null();
-        }
+        sift_pg_base::guard::write_opt(map_out, ptr::null());
     }
 }
 fn build_and_verify(

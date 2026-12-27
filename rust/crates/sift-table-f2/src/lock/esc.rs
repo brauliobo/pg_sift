@@ -1,7 +1,7 @@
 use core::mem::size_of;
 
 use sift_f2_l0::INVALID_XID;
-use sift_shm::{RelFileLocator, fmix64, fold64};
+use sift_shm::RelFileLocator;
 
 use crate::lock::tier1::LockTupleMode;
 
@@ -144,9 +144,4 @@ pub const fn esc_coarse_modes(mode: LockTupleMode) -> EscModes {
 
 pub const fn esc_modes_conflict(a: EscModes, b: EscModes) -> bool {
     a.row.conflicts(b.row) || a.key.conflicts(b.key)
-}
-
-#[inline]
-pub const fn esc_stripe_of(loc: RelFileLocator, part_id: u64) -> usize {
-    (fmix64(fold64(loc.hash64(), part_id)) as usize) % SIFT_ESC_STRIPES
 }

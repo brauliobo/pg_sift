@@ -458,10 +458,7 @@ pub unsafe fn col_shred_create_try(
             *out = ptr::null_mut();
             return SiftStatus::Ok;
         }
-        let dup = match cm_pstrdup(paths, eb) {
-            Ok(p) => p,
-            Err(s) => return s,
-        };
+        let dup = sift_pg_base::try_status!(value, cm_pstrdup(paths, eb));
         let mut a = ptr::null_mut();
         crate::try_status!(col_shred_create_for_try(mcxt, desc, natts, dup, &mut a, eb));
         sift_rs_col_shred_add_present(a, present);

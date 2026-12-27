@@ -436,10 +436,10 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
         sift_f2a_meta_excl_info(m, &mut excl_sec, &mut flags);
         let mut ft = SiftScopeExclFooterC::default();
         let mut ek = SiftScopeExclKeyC::default();
-        let found = match excl_find_key(excl_sec, key_ord, &mut ft, &mut ek, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let found = sift_pg_base::try_status!(
+            value,
+            excl_find_key(excl_sec, key_ord, &mut ft, &mut ek, err)
+        );
         if !found || ek.nmonths == 0 {
             return SiftStatus::Ok;
         }

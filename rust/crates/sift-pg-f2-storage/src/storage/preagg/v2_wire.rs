@@ -210,7 +210,7 @@ pub(crate) fn layout_wire_cell_size(cd: &SiftPreaggCubeDesc, layout: u32) -> u32
     } else {
         144u32
     };
-    hdr + (cd.cell_size() - 144)
+    hdr + (cd.cell_size() as u32 - 144)
 }
 pub(crate) fn preagg_read_raw(
     rel: *mut HostRel,
@@ -262,7 +262,7 @@ pub(crate) fn wire_layout_from_hdr(hdr: &SiftPreaggSecHdr, first_gran_dir_off: u
     SIFT_PAG_WIRE_INVALID
 }
 pub(crate) fn v5_layout_from_span(cd: &SiftPreaggCubeDesc, last_dir: u32, span: u64) -> u32 {
-    let wsize = u64::from(cd.cell_size());
+    let wsize = cd.cell_size() as u64;
     if last_dir == 0 {
         return SIFT_PAG_WIRE_INVALID;
     }

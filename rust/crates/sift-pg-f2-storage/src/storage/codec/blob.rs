@@ -95,13 +95,7 @@ pub struct CSiftCcScan {
 const fn rup8(x: usize) -> usize {
     (x + 7) & !7
 }
-#[inline]
-pub fn pad8(out: &mut Vec<u8>) {
-    let rem = out.len() & 7;
-    if rem != 0 {
-        out.resize(out.len() + (8 - rem), 0);
-    }
-}
+pub use sift_abi::align::pad8;
 #[inline]
 fn read_u32_le(b: &[u8], off: usize) -> Result<u32, SiftError> {
     if off + 4 > b.len() {

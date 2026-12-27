@@ -232,10 +232,7 @@ pub(crate) unsafe fn par_setup(
             Err(st) => return st,
         };
         if snap_sz > 0 {
-            let sp = match alloc_ins(SIFT_PAR_KEY_SNAPSHOT, snap_sz) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
+            let sp = sift_pg_base::try_status!(value, alloc_ins(SIFT_PAR_KEY_SNAPSHOT, snap_sz));
             st_try!(pg::sift_crt_pg_serialize_snapshot(
                 snapshot, sp, &mut 0, err
             ));
@@ -374,10 +371,7 @@ pub(crate) unsafe fn par_wrk_begin(
                 Ok(la_ret as usize as *mut c_void)
             }
         };
-        let snap_raw = match lk(SIFT_PAR_KEY_SNAPSHOT, true) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let snap_raw = sift_pg_base::try_status!(value, lk(SIFT_PAR_KEY_SNAPSHOT, true));
         w.shared = match lk(SIFT_PAR_KEY_SHARED, false) {
             Ok(p) => p,
             Err(st) => return st,

@@ -273,9 +273,7 @@ pub(super) unsafe fn cost_gather_rust(
             for ci in 0..n_clauses {
                 let mut cc = leaf::RootPointClause::default();
                 let st = leaf::f2r_point_clause(path, ci, &mut cc, err);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
                 let (icol, et, det, nv) = (cc.col, cc.expr_type, cc.deterministic, cc.values);
                 let expr = cc.expr;
                 let ok_ty = ord_key_type(et)
@@ -286,10 +284,10 @@ pub(super) unsafe fn cost_gather_rust(
                 }
                 if fewest == 0 || (nv as c_int) < fewest {
                     let one = [expr];
-                    let enough = match enough_groups(root, path, &one, rel_tuples, err) {
-                        Ok(enough) => enough,
-                        Err(st) => return st,
-                    };
+                    let enough = sift_pg_base::try_status!(
+                        value,
+                        enough_groups(root, path, &one, rel_tuples, err)
+                    );
                     if enough {
                         fewest = nv as c_int;
                     }
@@ -302,10 +300,10 @@ pub(super) unsafe fn cost_gather_rust(
                 && exprs.len() <= point_max_comp
                 && prod <= f64::from(point_max_vals)
             {
-                let enough = match enough_groups(root, path, &exprs, rel_tuples, err) {
-                    Ok(enough) => enough,
-                    Err(st) => return st,
-                };
+                let enough = sift_pg_base::try_status!(
+                    value,
+                    enough_groups(root, path, &exprs, rel_tuples, err)
+                );
                 if enough {
                     fewest = prod as c_int;
                 }

@@ -315,29 +315,6 @@ const _: () = {
     assert!(offset_of!(CLivePreagg, pb) == 656);
     assert!(offset_of!(CLivePreagg, stored) == 11240);
 };
-use crate::map::contract::pag_bins_size;
-use crate::map::dim::pag_enum_size;
-#[inline]
-const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if (cd.flags & (1 << 3)) != 0 {
-        8 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd) + pag_enum_size(cd)
-    } else {
-        0
-    }
-}
-use crate::map::dim::pag_cell_ndist;
-#[inline]
-pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    144 + (cd.nmeasures as usize) * 48
-        + pag_bins_size(cd)
-        + pag_fact_size(cd)
-        + pag_cell_ndist(cd) * 8
-        + (cd.nsketches as usize) * 8
-}
-#[inline]
-pub(crate) const fn pag_dist_off(cd: &CSiftPreaggCubeDesc, slot: usize) -> usize {
-    pag_cell_size(cd) - pag_cell_ndist(cd) * 8 + slot * 8
-}
 #[inline]
 pub(crate) const fn patch_kind(flags: u8) -> u8 {
     (flags & SIFT_CDCOL_KIND_MASK) >> 1

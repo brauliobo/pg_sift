@@ -63,10 +63,7 @@ unsafe fn sec_key_bound(
         unsafe { crate::f2::cube::read_pod(sec, recs_off + u64::from(idx) * rsz, err) }
     };
     if lo < nrec {
-        let ko = match read_ko(lo) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ko = sift_pg_base::try_status!(value, read_ko(lo));
         if (!upper && ko >= key_ord) || (upper && ko > key_ord) {
             *pos_out = lo;
             return SiftStatus::Ok;
@@ -74,10 +71,7 @@ unsafe fn sec_key_bound(
         if upper && ko == key_ord {
             let mut p = lo + 1;
             while p < nrec && p - lo < 8 {
-                let ko = match read_ko(p) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let ko = sift_pg_base::try_status!(value, read_ko(p));
                 if ko > key_ord {
                     *pos_out = p;
                     return SiftStatus::Ok;
@@ -89,10 +83,7 @@ unsafe fn sec_key_bound(
     }
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        let ko = match read_ko(mid) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ko = sift_pg_base::try_status!(value, read_ko(mid));
         if ko < key_ord || (upper && ko == key_ord) {
             lo = mid + 1;
         } else {

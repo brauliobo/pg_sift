@@ -201,9 +201,7 @@ crate::col::maintenance_request!(EndWalk { arg0: *mut c_void, value0: u64, fold:
     let (st, _) = unsafe { pg::raw::tomb_walk_end((&raw const ws.walk).cast_mut().cast(), eb) };
     let mut eb2 = SiftErrBuf::default();
     let _ = unsafe { dv_settle_end_rs(ws.st, &mut eb2) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     if cr.fold && cr.value0 > 0 {
         return unsafe {
             pg::raw::directory_change(
@@ -223,9 +221,7 @@ crate::col::maintenance_request!(EndWalk { arg0: *mut c_void, value0: u64, fold:
 crate::col::maintenance_request!(DvRekeyBegin { flag0: bool, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void } |cr, eb| {
     let index = cr.arg0;
     let st = unsafe { sift_cpg_lock_page(index.cast(), SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK, eb) };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     let lc = crate::pg_value!(unsafe { pg::raw::col_log_header(false, index, eb) });
     let log = lc;
     let has_dv = if log.is_null() {
@@ -337,9 +333,7 @@ crate::col::maintenance_request!(ReapBegin { flag0: bool, number0: i64, arg0: *m
         });
         let mut nblocks = 0u32;
         let st = unsafe { sift_cpg_rel_nblocks(heap.cast(), &mut nblocks, eb) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let CpgDirRead {
             snap, segs, nsegs, ..
         } = match unsafe { cpg_dir_read(index.cast(), eb) } {

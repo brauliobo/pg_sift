@@ -643,7 +643,7 @@ unsafe fn kll_fold_part(
             return false;
         }
         let cd = &(*pp).cube[0];
-        let csz = cd.cell_size() as usize;
+        let csz = cd.cell_size();
         let sk_base = cd.refs_offset();
         for g in g0..g1 {
             let mut gran = CPreaggGran::default();

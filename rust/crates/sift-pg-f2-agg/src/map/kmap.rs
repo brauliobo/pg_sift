@@ -43,25 +43,6 @@ unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, c: *const CSiftAggCol)
 unsafe fn sift_granule_dict_code(v: i64, d: *const CSiftGranuleDict) -> u32 {
     unsafe { sift_pg_col::gran::tramps_b::sift_granule_dict_code(v, d.cast()) }
 }
-use crate::map::contract::pag_bins_size;
-use crate::map::dim::pag_enum_size;
-#[inline]
-const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if (cd.flags & (1 << 3)) != 0 {
-        8 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd) + pag_enum_size(cd)
-    } else {
-        0
-    }
-}
-use crate::map::dim::pag_cell_ndist;
-#[inline]
-const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    144 + (cd.nmeasures as usize) * 48
-        + pag_bins_size(cd)
-        + pag_fact_size(cd)
-        + pag_cell_ndist(cd) * 8
-        + (cd.nsketches as usize) * 8
-}
 #[inline]
 fn star_pay_null(d: &CSiftStarDim, pay: usize, i: usize) -> bool {
     unsafe {
@@ -547,7 +528,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
             let mut inj = KmapInjectiveSet::with_capacity(gr.ncells as usize);
             let mut cell_idx = [0u32; VEC_LEN];
             let (mut n, mut ok) = (0u32, true);
-            let stride = pag_cell_size(cdr);
+            let stride = cdr.cell_size();
             mr.has_period_row = false;
             if mr.range_dim >= 0 && !mr.match_rows.is_null() && nmatch > 0 {
                 mr.period_row = *mr.match_rows;

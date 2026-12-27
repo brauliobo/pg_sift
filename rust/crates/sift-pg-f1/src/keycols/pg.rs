@@ -161,18 +161,13 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let info = match pg::checked(pg::raw::keycols_info(index, err)) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let info = sift_pg_base::try_status!(value, pg::checked(pg::raw::keycols_info(index, err)));
         let mut bytes = 0.0f64;
         for i in 0..info.indnatts {
             let (_, q) = index_attribute(index, i64::from(i));
             let (hatt, attlen, attbyval) = (q.1 as i16, q.2 as i16, q.3);
-            let (d, _corr, width, ok) = match kc_col_stats_or_none(heap, hatt, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (d, _corr, width, ok) =
+                sift_pg_base::try_status!(value, kc_col_stats_or_none(heap, hatt, err));
             if !ok {
                 bytes += if attlen > 0 { f64::from(attlen) } else { 32.0 };
             } else {
@@ -411,10 +406,7 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let info = match pg::checked(pg::raw::keycols_info(index, err)) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let info = sift_pg_base::try_status!(value, pg::checked(pg::raw::keycols_info(index, err)));
         let mut orders = Vec::<i16>::new();
         let sr = &*info.schema;
         for d in sift_pg_base::guard::opt_slice(sr.cols, sr.ncols.max(0) as usize) {
@@ -496,10 +488,7 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let info = match pg::checked(pg::raw::keycols_info(index, err)) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let info = sift_pg_base::try_status!(value, pg::checked(pg::raw::keycols_info(index, err)));
         let (sr, mut bytes) = (&*info.schema, 0.4f64);
         for i in 0..info.indnatts {
             let (typid, q) = index_attribute(index, i64::from(i));
@@ -516,20 +505,16 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
                 bytes += f64::from(paths);
                 continue;
             }
-            let (d, corr, width, ok) = match kc_col_stats_or_none(heap, hatt, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (d, corr, width, ok) =
+                sift_pg_base::try_status!(value, kc_col_stats_or_none(heap, hatt, err));
             if !ok {
                 bytes += if attlen > 0 { f64::from(attlen) } else { 16.0 };
             } else if attbyval && attlen > 0 && typid != FLOAT4OID && typid != FLOAT8OID {
                 if corr >= 0.9 {
                     bytes += 1.5;
                 } else {
-                    let (_, bits) = match int_range_bits(heap, hatt, err) {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
+                    let (_, bits) =
+                        sift_pg_base::try_status!(value, int_range_bits(heap, hatt, err));
                     bytes += (bits / 8.0).min(f64::from(attlen));
                 }
             } else {

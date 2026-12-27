@@ -17,12 +17,11 @@ use sift_f2_preagg::soa::pack::{
     SIFT_PAG_SOA_MIN_CELLS, SIFT_SOA_SLICE_SEEK_BLOCKS, soa_gran_pack,
 };
 use sift_f2_preagg::wire::{
-    PreaggCell, PreaggCubeDesc, SIFT_PAG_HAS_DIM_NULLS, SIFT_PAG_HAS_DIM_NULLS_ANY,
-    SIFT_PAG_HAS_DIM_NULLS_ZERO, SIFT_PAG_HAS_PACKED_DIST, SIFT_PAG_NULLS_HAS_ZERO,
-    SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS,
-    SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES,
-    SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION,
-    SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, WireLayout,
+    PreaggCell, SIFT_PAG_HAS_DIM_NULLS, SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PAG_HAS_DIM_NULLS_ZERO,
+    SIFT_PAG_HAS_PACKED_DIST, SIFT_PAG_NULLS_HAS_ZERO, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAGIC,
+    SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES, SIFT_PREAGG_PACKED_VERSION,
+    SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION,
+    SIFT_PREAGG_VERSION, WireLayout,
 };
 const F2C_PV_NULLS_ASSEMBLE: c_int = 50;
 const F2C_PV_NULLS_CUBE: c_int = 51;
@@ -33,31 +32,9 @@ pub use crate::f2::preagg::common::SiftPreaggSketchSpec;
 const _: () = assert!(size_of::<SiftPreaggSketchSpec>() == 8);
 pub use sift_pg_f2_storage::host::SiftPreaggSecHdr;
 const _: () = assert!(size_of::<SiftPreaggSecHdr>() == 32);
-#[inline]
-const fn zero_cube_desc() -> SiftPreaggCubeDesc {
-    SiftPreaggCubeDesc {
-        ndims: 0,
-        nmeasures: 0,
-        ndistinct: 0,
-        flags: 0,
-        gran_dir_off: 0,
-        cells_off: 0,
-        dim_leaf: [0; SIFT_PREAGG_MAX_DIMS],
-        dim_kind: [0; SIFT_PREAGG_MAX_DIMS],
-        meas_kind: [0; SIFT_PREAGG_MAX_MEAS],
-        meas_leaf: [0; SIFT_PREAGG_MAX_MEAS],
-        dist_leaf: [0; SIFT_PREAGG_MAX_DIST],
-        max_groups_per_gran: 0,
-        bin_meas: 0,
-        nsketches: 0,
-        enum_leaf: 0,
-        bin_cut: [0.0; 2],
-    }
-}
 use crate::host::{maxalign as align8, pad8 as pad8_vec};
 unsafe fn decode_c_aos_cells(
     c_cd: &SiftPreaggCubeDesc,
-    r_cd: &PreaggCubeDesc,
     cells: *const u8,
     ncells: usize,
 ) -> Option<Vec<PreaggCell>> {
@@ -67,13 +44,13 @@ unsafe fn decode_c_aos_cells(
     if cells.is_null() {
         return None;
     }
-    let csize = c_cd.cell_size() as usize;
+    let csize = c_cd.cell_size();
     let total = ncells.checked_mul(csize)?;
     let bytes = unsafe { slice::from_raw_parts(cells, total) };
     let mut out = Vec::with_capacity(ncells);
     for i in 0..ncells {
         let cell = PreaggCell::decode_aos(
-            r_cd,
+            c_cd,
             WireLayout::Compact,
             &bytes[i * csize..(i + 1) * csize],
         )
@@ -112,14 +89,13 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
         return;
     }
     let c_cd = unsafe { &*cd };
-    let r_cd = c_cd.to_rust();
     let Some(rust_cells) =
-        (unsafe { decode_c_aos_cells(c_cd, &r_cd, cells.cast::<u8>(), ncells as usize) })
+        (unsafe { decode_c_aos_cells(c_cd, cells.cast::<u8>(), ncells as usize) })
     else {
         return;
     };
     let mut buf = Vec::new();
-    soa_gran_pack(&r_cd, &rust_cells, format_24_ext_write_allowed(), &mut buf);
+    soa_gran_pack(c_cd, &rust_cells, format_24_ext_write_allowed(), &mut buf);
     if !buf.is_empty() {
         if buf[0] != 0 {
             if c_cd.nmeasures > 0 {
@@ -151,7 +127,7 @@ pub(crate) unsafe fn sift_preagg_soa_cube_pack(
         return;
     }
     let c_cd = unsafe { &*cd };
-    let csize = c_cd.cell_size() as usize;
+    let csize = c_cd.cell_size();
     let ng_u = ng as usize;
     let (first_s, wdir_s, cells_ref, packed_ref) = unsafe {
         (
@@ -198,7 +174,7 @@ unsafe fn cube_nulls_into(
     out: &mut [SiftPreaggGranNulls],
 ) {
     f2c_phase_visit(F2C_PV_NULLS_CUBE);
-    let csize = cd.cell_size() as usize;
+    let csize = cd.cell_size();
     if cells_ptr.is_null() || csize < 16 {
         return;
     }
@@ -239,8 +215,7 @@ fn compact_cube_pack(
     packed: &mut SiftPartBuf,
 ) {
     unsafe {
-        let r_cd = c_cd.to_rust();
-        let csize = c_cd.cell_size() as usize;
+        let csize = c_cd.cell_size();
         let mut tmp = Vec::new();
         for g in 0..ng {
             wdir[g] = packed.len as u32;
@@ -248,9 +223,9 @@ fn compact_cube_pack(
             let n = first[g + 1].saturating_sub(first[g]) as usize;
             if n > 0 && !cells.data.is_null() {
                 let ptr = cells.data.add(start * csize);
-                if let Some(rcells) = decode_c_aos_cells(c_cd, &r_cd, ptr, n) {
+                if let Some(rcells) = decode_c_aos_cells(c_cd, ptr, n) {
                     tmp.clear();
-                    pack_granule(&r_cd, &rcells, &mut tmp);
+                    pack_granule(c_cd, &rcells, &mut tmp);
                     if !tmp.is_empty() {
                         let _ = part_buf_append(packed, &tmp);
                     }
@@ -294,7 +269,7 @@ pub unsafe fn sift_preagg_v2_assemble_packed(
         cubes_off: size_of::<SiftPreaggSecHdr>() as u64,
         dist_off: 0,
     };
-    let mut cd = [zero_cube_desc(); SIFT_PREAGG_MAX_CUBES];
+    let mut cd = [SiftPreaggCubeDesc::default(); SIFT_PREAGG_MAX_CUBES];
     let cube_s = unsafe { crate::guard::opt_slice(cube, nc) };
     let packed_s = unsafe { crate::guard::opt_slice_mut(packed, nc) };
     let wdir_s = unsafe { crate::guard::opt_slice(wdir, nc) };
@@ -436,7 +411,7 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
         cap: 0,
     }; SIFT_PREAGG_MAX_CUBES];
     let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
-    let mut cd = [zero_cube_desc(); SIFT_PREAGG_MAX_CUBES];
+    let mut cd = [SiftPreaggCubeDesc::default(); SIFT_PREAGG_MAX_CUBES];
     let cube_s = if nc == 0 {
         &[]
     } else {

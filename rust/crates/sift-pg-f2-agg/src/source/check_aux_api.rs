@@ -176,7 +176,7 @@ unsafe extern "C" fn hook_unpack_gran(
 ) -> bool {
     unsafe {
         let (cd, bytes) = (
-            ptr::read_unaligned(cd_raw.cast::<SiftPreaggCubeDesc>()).to_rust(),
+            ptr::read_unaligned(cd_raw.cast::<SiftPreaggCubeDesc>()),
             opt_slice(raw, raw_len as usize),
         );
         let mut unpacked: Vec<u8> = Vec::new();

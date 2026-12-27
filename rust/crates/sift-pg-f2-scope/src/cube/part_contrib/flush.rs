@@ -302,24 +302,16 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
         let (mut out_n, mut i) = (0u32, 0u32);
         while i < n {
             let mut multi = false;
-            let end = match pcw_key_span(&sorted, n, i, &mut multi, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let end =
+                sift_pg_base::try_status!(value, pcw_key_span(&sorted, n, i, &mut multi, err));
             if drop_single_part && !multi {
                 i = end;
             }
             while i < end {
-                let mut e = match pcw_sorted_at(&sorted, i, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let mut e = sift_pg_base::try_status!(value, pcw_sorted_at(&sorted, i, err));
                 let mut next = i + 1;
                 while next < end {
-                    let en = match pcw_sorted_at(&sorted, next, err) {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
+                    let en = sift_pg_base::try_status!(value, pcw_sorted_at(&sorted, next, err));
                     if en.part_id != e.part_id {
                         break;
                     }

@@ -676,9 +676,7 @@ pub unsafe extern "C" fn sift_maint_rescan_db() {
             if !oids_ptr.is_null() {
                 sift_par_host_pfree(oids_ptr.cast());
             }
-            if res_st != SiftStatus::Ok {
-                return res_st;
-            }
+            sift_pg_base::try_status!(res_st);
             pg::sift_crt_pg_end_scan_tx(eb)
         });
     }

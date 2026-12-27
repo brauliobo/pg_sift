@@ -125,10 +125,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
             return SiftStatus::Ok;
         }
         let mut ft = SiftScopeOptStreamFooterC::default();
-        let ok = match opt_read_footer(sec, expect_magic, &mut ft, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ok = sift_pg_base::try_status!(value, opt_read_footer(sec, expect_magic, &mut ft, err));
         if !ok {
             *ok_out = false;
             return SiftStatus::Ok;

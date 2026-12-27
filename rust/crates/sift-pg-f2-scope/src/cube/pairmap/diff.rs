@@ -271,10 +271,7 @@ pub unsafe fn sift_rs_f2a_spm_diff(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let pairs = match diff_ffi_pairmaps(a, b, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let pairs = sift_pg_base::try_status!(value, diff_ffi_pairmaps(a, b, err));
         let groups = group_pairs_by_key(&pairs);
         {
             let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();

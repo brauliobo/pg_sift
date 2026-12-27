@@ -638,20 +638,6 @@ pub(crate) unsafe fn pg_snapshot_is_mvcc(snap: *const sift_abi::HostSnap) -> boo
     unsafe { *snap.cast::<u32>() == PG_SNAPSHOT_MVCC }
 }
 #[inline]
-pub(crate) const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> u32 {
-    let bins = if cd.bin_meas != 0 { 24 } else { 0 };
-    let enum_sz = (if (cd.flags & (1 << 4)) != 0 { 48 } else { 0 })
-        + (if (cd.flags & (1 << 5)) != 0 { 16 } else { 0 });
-    let fact = if (cd.flags & (1 << 3)) != 0 {
-        8 + (cd.nmeasures as usize) * 48 + bins + enum_sz
-    } else {
-        0
-    };
-    let ndist = (cd.ndistinct as usize) * if cd.bin_meas != 0 { 6 } else { 1 };
-    (144 + (cd.nmeasures as usize) * 48 + bins + fact + ndist * 8 + (cd.nsketches as usize) * 8)
-        as u32
-}
-#[inline]
 pub(crate) unsafe fn cube_stat_at(
     stats: *const CSiftPreaggCubeStats,
     k: usize,

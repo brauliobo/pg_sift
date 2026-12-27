@@ -1,8 +1,8 @@
 use super::abi::{
     CInterval, CSiftTwoBinPred, CTwoCompIndex, CTwoLookupKey, CTwoPartBind, CTwoPreaggCtx,
     TWO_MAX_AGGS, TWO_MUNIT_DAY, TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID,
-    TWO_STAR_MAX_DIMS, TWO_ZONE_KEY_ALL_PRESENT, TWO_ZONE_KEY_EXACT, cell_day, pag_cell_size,
-    pag_group, pag_measure, stored_slot, zone_has_int_range,
+    TWO_STAR_MAX_DIMS, TWO_ZONE_KEY_ALL_PRESENT, TWO_ZONE_KEY_EXACT, cell_day, pag_group,
+    pag_measure, stored_slot, zone_has_int_range,
 };
 use super::comp::*;
 use super::pg::{sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_set_covers_i64};
@@ -124,7 +124,7 @@ pub(crate) unsafe fn two_preagg_build_comp_index(
         if slots.is_null() || err_failed(err) {
             return;
         }
-        let cell_sz = pag_cell_size(ccd);
+        let cell_sz = ccd.cell_size();
         let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let sl = core::slice::from_raw_parts_mut(slots, size as usize);
         let cells = cg.cells.cast::<u8>();
@@ -619,7 +619,7 @@ pub(crate) unsafe fn two_preagg_comp_count(
             return 0;
         }
         let ccd = &*ix.cd;
-        let cell_sz = pag_cell_size(ccd);
+        let cell_sz = ccd.cell_size();
         let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let sl = opt_slice(ix.slots, (ix.mask as usize) + 1);
         let cells = (*ix.gran).cells.cast::<u8>();

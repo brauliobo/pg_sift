@@ -649,9 +649,7 @@ pub(crate) unsafe fn dt_fused_emit_mask_to_dist(
             if (*set).nk == 0 {
                 sift_dkey_reset(k);
                 let st = crate::distinct::key::integer(&mut *k, val as i64);
-                if !st.is_ok() {
-                    return st;
-                }
+                st?;
                 crate::leaf::dist::try_call_dist_put(g, set, dslot, (*k).buf, (*k).len)
             } else {
                 crate::leaf::dist_rows::group_dist_add_pair(g, set, dslot, k, s, val as i64)

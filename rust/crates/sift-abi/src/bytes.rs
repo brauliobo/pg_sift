@@ -3,6 +3,11 @@
 //! `*_at` / `put_*_at` (and their `read_*_le` / `write_*_le` aliases) panic when the field
 //! ends past the slice; `try_*_at` returns `None` on out-of-bounds offsets.
 
+#[inline]
+pub const fn range_within(off: u64, len: u64, total: u64) -> bool {
+    off <= total && len <= total - off
+}
+
 macro_rules! le_access {
     ($($ty:ty: $get:ident, $try_get:ident, $put:ident;)*) => {
         $(

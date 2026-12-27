@@ -418,16 +418,13 @@ unsafe fn object_pairs_in_rdr(
             ov_pm
         } else {
             let mut ex = false;
-            let pm_live = match read_pairs(p, &mut pr, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let pm_live = sift_pg_base::try_status!(value, read_pairs(p, &mut pr, err));
             p.pair_changed = p.changed;
             p.npair_changed = p.nchanged;
-            let opm = match obj_from_meta(p, pm_live, pr, p.changed, p.nchanged, &mut ex, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let opm = sift_pg_base::try_status!(
+                value,
+                obj_from_meta(p, pm_live, pr, p.changed, p.nchanged, &mut ex, err)
+            );
             p.pm_object = opm.cast();
             p.pair_unknown = if ex { ptr::null() } else { p.changed };
             p.npair_unknown = if ex { 0 } else { p.nchanged };

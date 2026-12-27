@@ -42,8 +42,8 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
             {
                 continue;
             }
-            let csz = cd.cell_size() as usize;
-            let fact_off = cd.refs_offset() - cd.fact_size() as usize;
+            let csz = cd.cell_size();
+            let fact_off = cd.fact_offset();
             let meas_base = fact_off + size_of::<u64>();
             let fact_bins_off =
                 meas_base + usize::from(cd.nmeasures) * size_of::<SiftPreaggMeasure>();

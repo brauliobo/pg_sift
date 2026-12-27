@@ -1,31 +1,7 @@
 use core::slice;
 use sift_f2_preagg::soa::prune::{DimBound, PreaggReadSpec, SoaBlockMeta};
-use sift_f2_preagg::wire::{
-    PreaggCubeDesc, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
-    SIFT_PREAGG_MAX_MEAS,
-};
-/// C-ABI mirror of `SiftPreaggCubeDesc` in `src/col/f2/preagg/v2.h` (152 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPreaggCubeDesc {
-    pub ndims: u8,
-    pub nmeasures: u8,
-    pub ndistinct: u8,
-    pub flags: u8,
-    pub gran_dir_off: u32,
-    pub cells_off: u64,
-    pub dim_leaf: [u16; SIFT_PREAGG_MAX_DIMS],
-    pub dim_kind: [u8; SIFT_PREAGG_MAX_DIMS],
-    pub meas_kind: [u8; SIFT_PREAGG_MAX_MEAS],
-    pub meas_leaf: [u16; SIFT_PREAGG_MAX_MEAS],
-    pub dist_leaf: [u16; SIFT_PREAGG_MAX_DIST],
-    pub max_groups_per_gran: u32,
-    pub bin_meas: u8,
-    pub nsketches: u8,
-    pub enum_leaf: u16,
-    pub bin_cut: [f64; 2],
-}
+pub use sift_f2_preagg::wire::PreaggCubeDesc as SiftPreaggCubeDesc;
+use sift_f2_preagg::wire::{PreaggMeasure, SIFT_PREAGG_MAX_DIMS};
 const _: () = assert!(core::mem::size_of::<SiftPreaggCubeDesc>() == 152);
 /// C-ABI mirror of `SiftPreaggGroupHdr` in `src/col/f2/preagg/v2.h` (144 bytes).
 #[repr(C)]
@@ -113,76 +89,6 @@ pub struct SiftPreaggSoaBlockMeta {
     pub max_key: [i64; SIFT_PREAGG_MAX_DIMS],
 }
 const _: () = assert!(core::mem::size_of::<SiftPreaggSoaBlockMeta>() == 296);
-impl SiftPreaggCubeDesc {
-    #[inline]
-    pub fn to_rust(&self) -> PreaggCubeDesc {
-        PreaggCubeDesc {
-            ndims: self.ndims,
-            nmeasures: self.nmeasures,
-            ndistinct: self.ndistinct,
-            flags: self.flags,
-            gran_dir_off: self.gran_dir_off,
-            cells_off: self.cells_off,
-            dim_leaf: self.dim_leaf,
-            dim_kind: self.dim_kind,
-            meas_kind: self.meas_kind,
-            meas_leaf: self.meas_leaf,
-            dist_leaf: self.dist_leaf,
-            max_groups_per_gran: self.max_groups_per_gran,
-            bin_meas: self.bin_meas,
-            nsketches: self.nsketches,
-            enum_leaf: self.enum_leaf,
-            bin_cut: self.bin_cut,
-        }
-    }
-    #[inline]
-    pub const fn bins_size(&self) -> u32 {
-        if self.bin_meas != 0 { 24 } else { 0 }
-    }
-    #[inline]
-    pub const fn enum_size(&self) -> u32 {
-        let e = if (self.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-            48u32
-        } else {
-            0
-        };
-        let nn = if (self.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-            (SIFT_PAG_ENUM_SLOTS as u32) * 4
-        } else {
-            0
-        };
-        e + nn
-    }
-    #[inline]
-    pub const fn fact_size(&self) -> u32 {
-        if (self.flags & SIFT_PCUBE_PER_FACT) != 0 {
-            8 + (self.nmeasures as u32) * 48 + self.bins_size() + self.enum_size()
-        } else {
-            0
-        }
-    }
-    #[inline]
-    pub const fn cell_ndist(&self) -> u32 {
-        (self.ndistinct as u32)
-            * if self.bin_meas != 0 {
-                (SIFT_PAG_NBINS as u32) + 1
-            } else {
-                1
-            }
-    }
-    #[inline]
-    pub const fn cell_size(&self) -> u32 {
-        144 + (self.nmeasures as u32) * 48
-            + self.bins_size()
-            + self.fact_size()
-            + self.cell_ndist() * 8
-            + (self.nsketches as u32) * 8
-    }
-    #[inline]
-    pub const fn refs_offset(&self) -> usize {
-        (self.cell_size() - (self.cell_ndist() + self.nsketches as u32) * 8) as usize
-    }
-}
 impl From<SiftPreaggMeasure> for PreaggMeasure {
     #[inline]
     fn from(m: SiftPreaggMeasure) -> Self {

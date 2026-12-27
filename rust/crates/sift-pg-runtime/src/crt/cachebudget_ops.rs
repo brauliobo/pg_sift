@@ -66,10 +66,7 @@ pub unsafe fn sift_rs_r3_cache_create_context(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let root = match root_context(err) {
-            Ok(r) => r,
-            Err(st) => return st,
-        };
+        let root = sift_pg_base::try_status!(value, root_context(err));
         let root_slot = CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             let slot = &raw mut s.inline_containers[0];

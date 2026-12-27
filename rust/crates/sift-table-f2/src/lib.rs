@@ -25,8 +25,8 @@ pub use lock::{
     SIFT_ROWLOCK_PART_TO_REL_AT, SIFT_ROWLOCK_PARTITIONS, SIFT_ROWLOCK_PREPARE_HELD,
     SIFT_ROWLOCK_PROTECT_ON_ESC, SIFT_ROWLOCK_REL_ROW_CAP, SIFT_ROWLOCK_RETRY_ROWS,
     SIFT_ROWLOCK_SPECULATIVE, SIFT_ROWLOCK_STAGED_INSERT, SIFT_ROWLOCK_UPDATE_CHAIN, SpecProbe,
-    esc_coarse_modes, esc_intent_modes, esc_modes_conflict, rowlock_stripe_of, rowlock_tag,
-    spec_aborted, spec_end, spec_flushed, spec_probe, spec_range_key, spec_stage, spec_succeeded,
+    esc_coarse_modes, esc_intent_modes, esc_modes_conflict, rowlock_tag, spec_aborted, spec_end,
+    spec_flushed, spec_probe, spec_stage, spec_succeeded,
 };
 pub use row::{
     SIFT_MOVED_PARTITIONS_TID, SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_INLINE_MAX,

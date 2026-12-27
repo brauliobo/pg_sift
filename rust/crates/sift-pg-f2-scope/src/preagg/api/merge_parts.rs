@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                             if !emitted {
                                 break 'done;
                             }
-                            let nc = cells[ku].len / u64::from(cube[ku].cell_size());
+                            let nc = cells[ku].len / cube[ku].cell_size() as u64;
                             if !sift_preagg_v2_cells_fit(
                                 k + 1,
                                 cube.as_ptr(),

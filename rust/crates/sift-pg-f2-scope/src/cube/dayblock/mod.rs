@@ -282,10 +282,8 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
             if !day_time_in_range(ts) {
                 return SiftStatus::Ok;
             }
-            let de = match sday_slot(t, sift_scope_day_of(ts), shape, err) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
+            let de =
+                sift_pg_base::try_status!(value, sday_slot(t, sift_scope_day_of(ts), shape, err));
             sday_add_leaf_row(&*t, &mut *de, rr, row, bin_cut);
             SiftStatus::Ok
         })
@@ -419,10 +417,7 @@ pub unsafe fn sift_rs_f2a_sday_merge(
             } else {
                 shape
             };
-            let de = match sday_slot(dst, se.day_id, pick_sh, err) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
+            let de = sift_pg_base::try_status!(value, sday_slot(dst, se.day_id, pick_sh, err));
             let sl = if snm > 0 {
                 sr.meas.add((se.slot as usize) * snm)
             } else {

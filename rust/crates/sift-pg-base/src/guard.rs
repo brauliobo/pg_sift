@@ -548,10 +548,17 @@ macro_rules! ffi_guard {
 
 /// Evaluates `$expr` to a [`SiftStatus`] and returns early when it is not `Ok`.
 ///
+/// - `try_status!(value, expr)` unwraps a result or returns its error status.
 /// - `try_status!(expr)` returns the non-`Ok` status directly.
 /// - `try_status!(expr => ret)` returns `$ret` on any non-`Ok` status.
 #[macro_export]
 macro_rules! try_status {
+    (value, $expr:expr $(,)?) => {
+        match $expr {
+            Ok(value) => value,
+            Err(status) => return status,
+        }
+    };
     ($expr:expr) => {{
         let _st: $crate::guard::SiftStatus = $expr;
         if _st != $crate::guard::SiftStatus::Ok {

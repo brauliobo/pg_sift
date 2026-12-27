@@ -6,7 +6,7 @@ use crate::guard::run_ffi;
 use crate::map::abi::{
     CMapBind, CMapDimBind, CMapDimCtx, CMapPreagg, CMapReqBind, CMapStoredPartCache, MAP_REQ_CAP,
 };
-use crate::map::contract::pag_bins_size;
+use crate::map::cover::combine::zone_has_int_range;
 use crate::map::fold::sift_agg_map_cell_passes;
 use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::dist::bind::{sift_agg_preagg_cal_value, sift_agg_preagg_find_cal_dim};
@@ -42,33 +42,6 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_vec::VEC_LEN;
-#[inline]
-pub(crate) const fn pag_enum_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    let a = if (cd.flags & (1 << 4)) != 0 { 48 } else { 0 };
-    let b = if (cd.flags & (1 << 5)) != 0 { 16 } else { 0 };
-    a + b
-}
-#[inline]
-const fn pag_fact_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if (cd.flags & (1 << 3)) != 0 {
-        8 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd) + pag_enum_size(cd)
-    } else {
-        0
-    }
-}
-#[inline]
-pub(crate) const fn pag_cell_ndist(cd: &CSiftPreaggCubeDesc) -> usize {
-    (cd.ndistinct as usize) * if cd.bin_meas != 0 { 6 } else { 1 }
-}
-#[inline]
-const fn pag_cell_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    144 + (cd.nmeasures as usize) * 48
-        + pag_bins_size(cd)
-        + pag_fact_size(cd)
-        + pag_cell_ndist(cd) * 8
-        + (cd.nsketches as usize) * 8
-}
-use crate::map::cover::combine::zone_has_int_range;
 fn ldim_lookup_impl(d: &CSiftStarDim, key: i64) -> u32 {
     unsafe {
         if d.nrows == 0 {
@@ -583,7 +556,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
         if !mr.dim_ctx.month_shifted {
             return true;
         }
-        let csize = pag_cell_size(&*cd);
+        let csize = (*cd).cell_size();
         let check_shift = |mp: &CMapPreagg, d0: i32, prow: u32| -> bool {
             let mut iv = [0u8; 16];
             if mp.dim_ctx.month_iv_pay >= 0 {

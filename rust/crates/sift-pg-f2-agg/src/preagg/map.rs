@@ -12,29 +12,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
-use sift_abi::format::{
-    SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT,
-};
-#[inline]
-const fn pag_cell_size(c: &CSiftPreaggCubeDesc) -> usize {
-    let bins = if c.bin_meas != 0 { 24 } else { 0 };
-    let enum_sz = if (c.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
-        48
-    } else {
-        0
-    } + if (c.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-        16
-    } else {
-        0
-    };
-    let fact = if (c.flags & SIFT_PCUBE_PER_FACT) != 0 {
-        8 + (c.nmeasures as usize) * 48 + bins + enum_sz
-    } else {
-        0
-    };
-    let ndist = (c.ndistinct as usize) * if c.bin_meas != 0 { 6 } else { 1 };
-    144 + (c.nmeasures as usize) * 48 + bins + fact + ndist * 8 + (c.nsketches as usize) * 8
-}
+use sift_abi::format::SIFT_PCUBE_LIST;
 fn map_key_matches(o: &CSiftF2GranOffer, leaf: c_int, parent: c_int) -> bool {
     unsafe {
         if o.schema.is_null() {
@@ -115,7 +93,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         if cells.is_null() || acc.is_null() {
             return false;
         }
-        let csize = pag_cell_size(cdr);
+        let csize = cdr.cell_size();
         let base = gr.cells.cast::<u8>();
         let mut ncells = 0usize;
         for i in 0..gr.ncells as usize {

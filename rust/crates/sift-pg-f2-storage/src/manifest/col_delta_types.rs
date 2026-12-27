@@ -3,8 +3,8 @@ pub use crate::f2::manifest::col_delta::{sift_col_delta_decode_col, sift_col_del
 use core::mem::size_of;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_f2_manifest::col_delta::{
-    SiftColDeltaEntryHdr, align8_usize, decode_varint_u32, decode_varint_u64, put_varint_u64,
-    unzigzag_u64, varint_len_u64, zigzag_i64,
+    SiftColDeltaEntryHdr, decode_varint_u32, decode_varint_u64, put_varint_u64, unzigzag_u64,
+    varint_len_u64, zigzag_i64,
 };
 pub(crate) const SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR: usize = 13;
 pub(crate) const SIFT_COL_DELTA_MAX_PAYLOAD: usize = 3840;
@@ -86,10 +86,7 @@ pub(crate) unsafe fn get_varint32_n(p: *const u8, end: *const u8) -> Option<(*co
         Some((p.add(n), val))
     }
 }
-#[inline]
-pub const fn align8(n: usize) -> usize {
-    align8_usize(n)
-}
+pub use sift_abi::align::align8;
 #[inline]
 pub(crate) const fn batch_cflags(cflags: u8) -> u8 {
     if col_kind(cflags) == SIFT_CELL_STR {

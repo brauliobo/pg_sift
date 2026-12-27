@@ -190,9 +190,7 @@ pub(crate) unsafe fn seg_page_rs(
             if !present.is_null() {
                 ptr::write_bytes(present, 0, SIFT_OFFMASK_WORDS);
             }
-            if !dl.is_null() {
-                *dl = ptr::null();
-            }
+            sift_pg_base::guard::write_opt(dl, ptr::null());
             return Ok(false);
         }
         if !present.is_null() {

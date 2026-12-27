@@ -364,9 +364,7 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
         unsafe { *mo_io = mo_val as i32 };
         c += 1;
         let (st, pay_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        sift_pg_base::try_status!(st);
         let mut g3 = F2AggLeafArgs::default();
         g3.u[0] = pay_val;
         let mut dt = leaf::primitives::PgDetoastDatumPacked::new(3, g3.u[0]);

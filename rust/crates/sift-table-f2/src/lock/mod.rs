@@ -19,6 +19,5 @@ pub use tier1::{
     SIFT_ROWLOCK_PARTITIONS, SIFT_ROWLOCK_PREPARE_HELD, SIFT_ROWLOCK_PROTECT_ON_ESC,
     SIFT_ROWLOCK_SPECULATIVE, SIFT_ROWLOCK_STAGED_INSERT, SIFT_ROWLOCK_UPDATE_CHAIN, SpecProbe,
     rowlock_dirty_probe_entry, rowlock_peek_entry, rowlock_range_bounds, rowlock_stage_range,
-    rowlock_stripe_of, rowlock_tag, spec_aborted, spec_end, spec_flushed, spec_probe,
-    spec_range_key, spec_stage, spec_succeeded,
+    rowlock_tag, spec_aborted, spec_end, spec_flushed, spec_probe, spec_stage, spec_succeeded,
 };

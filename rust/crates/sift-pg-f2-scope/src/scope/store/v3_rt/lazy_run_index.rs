@@ -314,9 +314,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
         if zp > 0 {
             let rs =
                 sift_f2b_hook_v3_attach_lazy_run(p_ptr, old_ptr, mr_ptr.cast(), md, lr, scap, err);
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            sift_pg_base::try_status!(rs);
             md = ptr::null_mut();
         }
         #[cfg(feature = "testing")]

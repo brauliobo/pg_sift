@@ -155,24 +155,7 @@ pub(crate) unsafe fn preagg_cube_desc_unpack(
         }
         let bytes = core::slice::from_raw_parts(src.cast::<u8>(), 88);
         if let Ok(cd) = PreaggCubeDesc::decode(WireLayout::LegacyV2, bytes) {
-            *dst = SiftPreaggCubeDesc {
-                ndims: cd.ndims,
-                nmeasures: cd.nmeasures,
-                ndistinct: cd.ndistinct,
-                flags: cd.flags,
-                gran_dir_off: cd.gran_dir_off,
-                cells_off: cd.cells_off,
-                dim_leaf: cd.dim_leaf,
-                dim_kind: cd.dim_kind,
-                meas_kind: cd.meas_kind,
-                meas_leaf: cd.meas_leaf,
-                dist_leaf: cd.dist_leaf,
-                max_groups_per_gran: cd.max_groups_per_gran,
-                bin_meas: cd.bin_meas,
-                nsketches: cd.nsketches,
-                enum_leaf: cd.enum_leaf,
-                bin_cut: cd.bin_cut,
-            };
+            *dst = cd;
         }
     }
 }
@@ -189,7 +172,7 @@ pub(crate) unsafe fn preagg_part_cube_stats(pp: *const CPreaggPart, k: c_int) ->
             p.sec_len
         };
         let bytes = end.saturating_sub(start);
-        let mem_cell = cd.cell_size();
+        let mem_cell = cd.cell_size() as u32;
         let est_cells =
             if p.wire_layout == SIFT_PAG_WIRE_COMPACT || p.wire_layout == SIFT_PAG_WIRE_SOA {
                 let wire_est = (f64::from(mem_cell) * 0.5).max(16.0);

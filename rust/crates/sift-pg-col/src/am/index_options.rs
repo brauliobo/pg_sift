@@ -234,9 +234,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
             let mut spec = ptr::null_mut();
             let st = unsafe { sift_rs_shred_spec_parse(cleaned, true, &mut spec, err) };
             unsafe { sift_cpg_pfree(cleaned.cast()) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            sift_pg_base::try_status!(st);
         }
         16 => e = unsafe { sift_epoch_parse(v, ptr::null_mut(), ptr::null_mut()) },
         17 => {

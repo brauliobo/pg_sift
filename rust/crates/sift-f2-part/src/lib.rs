@@ -67,7 +67,7 @@ pub use point_dir::{
 pub use prune::{
     SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT,
     SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_KEY_EXACT, SIFT_ZONE_NONE, SIFT_ZONE_PROMO,
-    SIFT_ZONE_PROMO_EXC, SiftVariantExcSummary, SiftZone, ZoneVerdict, decode_zones, encode_zones,
+    SIFT_ZONE_PROMO_EXC, SiftVariantExcSummary, SiftZone, ZoneVerdict,
 };
 pub use rdep::{
     RdepBuilder, RdepDirHdr, RdepEntry, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY,
@@ -173,10 +173,7 @@ pub(crate) const fn rup8_u64(n: u64) -> u64 {
     (n + 7) & !7
 }
 
-#[inline]
-pub(crate) fn range_within(off: u64, len: u64, total: u64) -> bool {
-    off <= total && len <= total - off
-}
+pub(crate) use sift_abi::bytes::range_within;
 
 #[inline]
 pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {

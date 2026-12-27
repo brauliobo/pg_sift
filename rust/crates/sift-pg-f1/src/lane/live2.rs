@@ -438,10 +438,7 @@ pub unsafe fn sift_live2_set_dead(
                 p = q + 1;
             }
             if is_final && !header_done {
-                let e = match LiveEdit::begin(&l, 0, 0, false, eb) {
-                    Ok(e) => e,
-                    Err(st) => return st,
-                };
+                let e = sift_pg_base::try_status!(value, LiveEdit::begin(&l, 0, 0, false, eb));
                 let hh = &mut *(e.at(0).cast::<SiftLive2HeaderDataC>());
                 hh.tbl_ndead = hh.ndead;
                 return e.end(true, eb);
@@ -586,10 +583,10 @@ pub unsafe fn sift_live2_set_bounds(
                 size_of::<SiftLive2BoundsHdrC>(),
             );
             if ((p_end - p_hdr0 + 1) as usize) <= MAX_GENERIC_XLOG_PAGES {
-                let e = match LiveEdit::begin(&l, off, span_end - 1, false, eb) {
-                    Ok(e) => e,
-                    Err(st) => return st,
-                };
+                let e = sift_pg_base::try_status!(
+                    value,
+                    LiveEdit::begin(&l, off, span_end - 1, false, eb)
+                );
                 live2_copy_into_edit(&e, off, next_bytes);
                 if ent_bytes > 0 {
                     live2_copy_into_edit(&e, ent_lo, ent_slice);

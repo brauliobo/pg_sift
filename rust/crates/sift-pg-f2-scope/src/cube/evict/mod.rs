@@ -570,10 +570,10 @@ unsafe fn read_spill_subblock(
         if len == 0 {
             return SiftStatus::Ok;
         }
-        let (owned, bytes) = match crate::f2::cube::bytes_view(sec, off, u64::from(len), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (owned, bytes) = sift_pg_base::try_status!(
+            value,
+            crate::f2::cube::bytes_view(sec, off, u64::from(len), err)
+        );
         let mut ok = false;
         let st = decode(bytes, &mut ok);
         pfree(owned);

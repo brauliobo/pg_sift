@@ -6,9 +6,9 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 use std::ffi::CString;
 
-use sift_pg_runtime::runtime::maint_pick::{CAdmission, CDeferDbs};
-use sift_pg_runtime::runtime::maint_policy::CStandbyHorizon;
-use sift_pg_runtime::runtime::maint_sched::{
+use sift_pg_runtime::runtime::maint::pick::{CAdmission, CDeferDbs};
+use sift_pg_runtime::runtime::maint::policy::CStandbyHorizon;
+use sift_pg_runtime::runtime::maint::sched::{
     CMaintCleanStamp, CMaintDbDir, CMaintDbState, CMaintLive, CMaintPartKey, CMaintRelHold,
     CMaintSlot, CMaintTailSlot, CMaintWorkerSlot, CTailCursor,
 };

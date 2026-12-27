@@ -25,6 +25,21 @@ fn random(n: u64) -> impl Iterator<Item = u64> {
 }
 
 #[test]
+fn byte_ranges_match_wide_arithmetic() {
+    let edges = [0, 1, u64::MAX - 1, u64::MAX];
+    for off in edges {
+        for len in edges {
+            for total in edges {
+                assert_eq!(
+                    sift_abi::bytes::range_within(off, len, total),
+                    u128::from(off) + u128::from(len) <= u128::from(total)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn hashes_match_c() {
     assert_eq!(fmix64(1), 0xb456_bcfc_34c2_cb2c);
     assert_eq!(fmix64(u64::MAX), 0x64b5_720b_4b82_5f21);

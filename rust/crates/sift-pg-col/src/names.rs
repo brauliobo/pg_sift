@@ -564,9 +564,7 @@ pub unsafe fn names_sql_dispatch(
                 };
                 let mut relid = 0u32;
                 let st = sift_cpg_rel_must_exist(sift_cpg_arg_oid(fcinfo, 0), &mut relid, eb);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
                 let mut col = ptr::null_mut();
                 crate::try_status!(sift_cpg_arg_cstr(fcinfo, 1, &mut col, eb));
                 if !(1..=100_000).contains(&sample) {
@@ -639,9 +637,7 @@ pub unsafe fn names_sql_dispatch(
                     eb,
                 );
                 sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
-                if st != SiftStatus::Ok {
-                    return st;
-                }
+                sift_pg_base::try_status!(st);
                 if res.is_null() {
                     *isnull = true;
                     return SiftStatus::Ok;

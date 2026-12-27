@@ -349,15 +349,13 @@ pub unsafe fn sift_rs_f2a_opt_writers_seed(
             ..
         } = meta_opt_info(old);
         let wr = &mut *w;
-        let ok1 = match writer_seed_one(&mut wr.dset, dset_sec, opt_dir, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ok1 =
+            sift_pg_base::try_status!(value, writer_seed_one(&mut wr.dset, dset_sec, opt_dir, err));
         if ok1 {
-            let ok2 = match writer_seed_one(&mut wr.group, group_sec, opt_dir, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let ok2 = sift_pg_base::try_status!(
+                value,
+                writer_seed_one(&mut wr.group, group_sec, opt_dir, err)
+            );
             if ok2 {
                 wr.base_src = old;
             }

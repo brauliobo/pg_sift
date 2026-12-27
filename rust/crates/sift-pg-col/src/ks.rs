@@ -398,10 +398,7 @@ pub unsafe fn sift_ks_write_run_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut out = match crate::common::init_strinfo(err) {
-            Ok(s) => s,
-            Err(st) => return st,
-        };
+        let mut out = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));
         let mut wt = ptr::null_mut();
         let st = crate::pg_prim::sift_cpg_wt_begin(rel, if bulk { 0 } else { 1 }, &mut wt, err);
         if st != SiftStatus::Ok {

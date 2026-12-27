@@ -733,10 +733,8 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
 
             return SiftStatus::Ok;
         }
-        let (found, code) = match mem_code_st(mem, str_ptr, str_len, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (found, code) =
+            sift_pg_base::try_status!(value, mem_code_st(mem, str_ptr, str_len, err));
 
         *member_out = code;
         *ok_out = found;

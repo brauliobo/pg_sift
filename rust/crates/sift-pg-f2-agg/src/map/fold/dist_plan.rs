@@ -3,9 +3,9 @@ use super::{
     SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PAG_NBINS, SIFT_PDIST_EMPTY,
     SIFT_PDIST_MODE_MASK, SPILL_MEMORY_CLASS, SVEC_I32, SVEC_I64, SVEC_STRVIEW, batch_reset_impl,
     dist_read_one_rs, dist_values_buf_rs, emit_cells_impl, fold_cell_one_impl, map_cell_weight,
-    pag_cell_size, pag_dist_off, sift_agg_map_dim_kdim_first, sift_agg_map_dim_kdim_next,
-    sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next, sift_agg_scope_spec_scalable,
-    sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read,
+    sift_agg_map_dim_kdim_first, sift_agg_map_dim_kdim_next, sift_agg_map_dim_ldim_first,
+    sift_agg_map_dim_ldim_next, sift_agg_scope_spec_scalable, sift_pg_map_chunk_cx,
+    sift_pg_map_dist_batch_read,
 };
 use crate::common::{err_failed, host_alloc_in, host_realloc_ptr};
 use crate::map::abi::{CMapCellPlan, CMapPreagg, budget_try_reserve, zone_const};
@@ -75,7 +75,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
         let scalable =
             !has_weights || sift_agg_scope_spec_scalable((*mr.spec).scope_weights.cast());
         let (mut mcap, mut mlen) = (0u32, 0u32);
-        let csize = pag_cell_size(&*cd);
+        let csize = (*cd).cell_size();
         let ps = &(*mr.u).ps;
         let dims = if !o.is_null() && (*o).rows_pass {
             &[]
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
         } else {
             1
         };
-        let csize = pag_cell_size(cdr);
+        let csize = cdr.cell_size();
         let mut vtypes = vec![0u32; naggs];
         let nn_meas_by_agg = opt_slice(mr.pb.dist_nn_meas, naggs);
         for (k, &is_str) in opt_slice(mr.pb.dist_str, naggs).iter().enumerate() {
@@ -395,7 +395,7 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                         refs.resize(nc, ptr::null::<CLiveDistRef>());
                         bufs.resize(nc, ptr::null::<u8>());
                         let slot = d as usize * nb + b;
-                        let offset = pag_dist_off(cdr, slot);
+                        let offset = cdr.dist_offset(slot);
                         for (ci, rslot) in refs.iter_mut().enumerate() {
                             let grp = (*gran).cells.add((*pl.cells.add(ci) as usize) * csize);
                             *rslot = grp.add(offset).cast::<CLiveDistRef>();
@@ -565,7 +565,7 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                         };
                         let rref = grp
                             .cast::<u8>()
-                            .add(pag_dist_off(cdr, slot))
+                            .add(cdr.dist_offset(slot))
                             .cast::<CLiveDistRef>();
                         if ((*rref).mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY {
                             continue;
@@ -644,7 +644,7 @@ pub(crate) unsafe fn map_fold_cells_rs(
         if pl.ncells == 0 {
             return;
         }
-        let csize = pag_cell_size(&*cd);
+        let csize = (*cd).cell_size();
         let mut n = 0u32;
         batch_reset_impl(m);
         for ci in 0..(pl.ncells as usize) {

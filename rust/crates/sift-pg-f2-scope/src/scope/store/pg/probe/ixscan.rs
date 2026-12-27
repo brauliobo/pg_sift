@@ -218,10 +218,8 @@ impl ProberState {
                     return SiftStatus::Ok;
                 }
             }
-            let arg_d = match ixscan_key_datum(self.b.typid, self.mb, key, err) {
-                Ok(d) => d,
-                Err(st) => return st,
-            };
+            let arg_d =
+                sift_pg_base::try_status!(value, ixscan_key_datum(self.b.typid, self.mb, key, err));
             let _ = crate::scope::store::pg::storage::sift_f2s_pg_probe_key(
                 self.sk.as_mut_ptr().cast(),
                 arg_d,
@@ -497,10 +495,10 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut pr = match ProberState::init(rel, ix, a_att, b_att, ma, mb, snap, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let mut pr = sift_pg_base::try_status!(
+            value,
+            ProberState::init(rel, ix, a_att, b_att, ma, mb, snap, err)
+        );
         let mut st = SiftStatus::Ok;
         if batch && nkeys > 1 {
             let mut vals = [0usize; 512];

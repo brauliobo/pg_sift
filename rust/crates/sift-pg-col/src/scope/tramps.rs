@@ -297,10 +297,7 @@ pub unsafe fn scope_users_vec(
 pub unsafe extern "C" fn sift_scope_users(index: u32) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            let users = match scope_users_vec(index, eb) {
-                Ok(v) => v,
-                Err(s) => return s,
-            };
+            let users = sift_pg_base::try_status!(value, scope_users_vec(index, eb));
             crate::track::host::sift_r3_th_oid_list_make(
                 users.as_ptr(),
                 users.len() as c_int,

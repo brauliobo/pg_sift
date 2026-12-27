@@ -508,9 +508,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                     }
                 }
                 let _ = sift_pg_mcxt_switch(old);
-                if err_st != SiftStatus::Ok {
-                    return err_st;
-                }
+                sift_pg_base::try_status!(err_st);
                 if !ok {
                     continue;
                 }

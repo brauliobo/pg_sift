@@ -52,9 +52,7 @@ pub unsafe fn sift_rs_tbl_f2_option_default(
     setting_out: *mut *const c_char,
 ) -> *mut c_char {
     unsafe {
-        if !setting_out.is_null() {
-            *setting_out = ptr::null();
-        }
+        sift_pg_base::guard::write_opt(setting_out, ptr::null());
         let s = core::str::from_utf8(cstr_bytes(name)).unwrap_or("");
         let def = f2_option_default(s, dead_rewrite_pct, async_maint);
         if !setting_out.is_null() {

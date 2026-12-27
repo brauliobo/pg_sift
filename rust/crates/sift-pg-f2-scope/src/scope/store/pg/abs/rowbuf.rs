@@ -283,10 +283,10 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
         let mut pg: crate::shared::CPreaggGran = core::mem::zeroed();
         crate::try_status!(sift_pg_w4_preagg_gran_read(rel, pp, cube, g, &mut pg, err));
         if pg.ncells == 1 {
-            let (_, grp, rc, _) = match read_group(cube, pp.cast_mut().cast(), pg.cells, 0, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (_, grp, rc, _) = sift_pg_base::try_status!(
+                value,
+                read_group(cube, pp.cast_mut().cast(), pg.cells, 0, err)
+            );
             let mut ok = true;
             for m in 0..nmeas.max(0) as usize {
                 let mut ma_u1: u64 = 0;

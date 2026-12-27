@@ -72,10 +72,8 @@ pub(super) unsafe fn pair_btree_cands(
     unsafe {
         let rel = arg_rel;
         let sv = read_spec(arg_spec, arg_hop);
-        let (oids, n) = match crate::common::rel_index_oids(rel.cast(), eb) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (oids, n) =
+            sift_pg_base::try_status!(value, crate::common::rel_index_oids(rel.cast(), eb));
         let arr = if n > 0 {
             match crate::common::palloc_array::<PairBtreeCand>(n, false, eb) {
                 Ok(p) => p.cast::<c_void>(),
@@ -98,10 +96,7 @@ pub(super) unsafe fn pair_btree_cands(
         };
         let cands = arr.cast::<PairBtreeCand>();
         for (i, &ioid) in sift_pg_base::guard::opt_slice(oids, n).iter().enumerate() {
-            let idx = match open_or_free(ioid) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let idx = sift_pg_base::try_status!(value, open_or_free(ioid));
             let mut is_unique = false;
             let pair = ffi::sift_sc_pair(
                 idx.cast(),

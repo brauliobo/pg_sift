@@ -53,10 +53,10 @@ pub(crate) fn tomb_jdir_append_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     visit_phase(5);
-    let (mut hb, mut hp) = match read_tomb_head(rel, header_blk, PG_BUF_EXCL, generation, err) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let (mut hb, mut hp) = sift_pg_base::try_status!(
+        value,
+        read_tomb_head(rel, header_blk, PG_BUF_EXCL, generation, err)
+    );
     let used = buf_page_info(hb).used as usize;
     let lineage = unsafe { (*tomb_hdr_ptr(hp)).keys.lineage };
     if used < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE || lineage == 0 {
@@ -86,10 +86,7 @@ pub(crate) fn tomb_jdir_append_rs(
         unsafe { UnlockReleaseBuffer(db) };
     }
     unsafe { UnlockReleaseBuffer(hb) };
-    let v2 = match prepare_pjdir_v2(rel, err) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let v2 = sift_pg_base::try_status!(value, prepare_pjdir_v2(rel, err));
     let mut ndb = INVALID_BUFFER;
     crate::try_status!(unsafe {
         sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut ndb, err)
@@ -632,10 +629,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             )
         };
         while tb != INVALID_BLOCK_NUMBER {
-            let (b, p) = match read_wbuf_page(tb, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let (b, p) = sift_pg_base::try_status!(value, read_wbuf_page(tb, err));
             let tp = *tomb_page_ptr(p);
             if tp.nent as usize > SIFT_TOMB_CAP || from > tp.nent {
                 UnlockReleaseBuffer(b);
@@ -690,10 +684,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;
             let mut dv = 0u32;
             while db2 != INVALID_BLOCK_NUMBER {
-                let (b, p) = match read_wbuf_page(db2, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                let (b, p) = sift_pg_base::try_status!(value, read_wbuf_page(db2, err));
                 dv += 1;
                 crate::try_status!(crate::store::host::check_page_loop_bound(
                     rel,

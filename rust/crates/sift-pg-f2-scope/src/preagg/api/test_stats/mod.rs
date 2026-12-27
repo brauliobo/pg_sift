@@ -53,7 +53,7 @@ use crate::host::{sift_dv_granule, sift_horizon_read_unguard, sift_part_section}
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::shared::{
     CPreaggGran, CPreaggPart, CSiftManifestRead, CSiftPartitionEntry, SiftPartDesc,
-    SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggMeasure,
+    SiftPreaggGroupHdr, SiftPreaggMeasure,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -311,24 +311,6 @@ unsafe fn accum_soa_section(
             let Ok(cd) = PreaggCubeDesc::decode(layout, &raw[off..off + cd_size as usize]) else {
                 continue;
             };
-            let c_cd = SiftPreaggCubeDesc {
-                ndims: cd.ndims,
-                nmeasures: cd.nmeasures,
-                ndistinct: cd.ndistinct,
-                flags: cd.flags,
-                gran_dir_off: cd.gran_dir_off,
-                cells_off: cd.cells_off,
-                dim_leaf: cd.dim_leaf,
-                dim_kind: cd.dim_kind,
-                meas_kind: cd.meas_kind,
-                meas_leaf: cd.meas_leaf,
-                dist_leaf: cd.dist_leaf,
-                max_groups_per_gran: cd.max_groups_per_gran,
-                bin_meas: cd.bin_meas,
-                nsketches: cd.nsketches,
-                enum_leaf: cd.enum_leaf,
-                bin_cut: cd.bin_cut,
-            };
             for g in 0..hdr.ngranules {
                 let p0 = cd.gran_dir_off as usize + (g as usize) * size_of::<u32>();
                 let g0 = u32::from_le_bytes([raw[p0], raw[p0 + 1], raw[p0 + 2], raw[p0 + 3]]);
@@ -345,7 +327,7 @@ unsafe fn accum_soa_section(
                         let mut sb = 0u64;
                         let mut rb = 0u64;
                         sift_preagg_soa_gran_inspect(
-                            &c_cd,
+                            &cd,
                             raw.as_ptr().add(cell_off).cast(),
                             span_len as u64,
                             &mut nb,
@@ -558,7 +540,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         for i in 0..((*dg).ndead as usize) {
             *dead.add(usize::from(*(*dg).rows.add(i))) = true;
         }
-        let csz = cd.cell_size() as usize;
+        let csz = cd.cell_size();
         let mut cells: c_int = 0;
         let mut live: c_int = 0;
         for c in 0..(gran.ncells as usize) {

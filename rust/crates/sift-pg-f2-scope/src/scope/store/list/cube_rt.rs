@@ -259,9 +259,7 @@ unsafe fn slc_scan_grp(
                     err,
                 )
             };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            sift_pg_base::try_status!(rs);
             match tags_exact_or_invalidate(v, vp[j], ne as u32, lcb, gi, err) {
                 Ok(true) => {}
                 Ok(false) => return SiftStatus::Ok,

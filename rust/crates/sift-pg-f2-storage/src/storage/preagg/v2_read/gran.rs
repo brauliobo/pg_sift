@@ -38,7 +38,7 @@ pub(super) fn gran_read_stored(
         let cd = &pp.cube[cube as usize];
         let r = &mut *pp.read.add(cube as usize);
         let wsize = u64::from(layout_wire_cell_size(cd, layout));
-        let csize = cd.cell_size() as usize;
+        let csize = cd.cell_size();
         if g >= pp.hdr.ngranules {
             return Err(corrupt("a granule number"));
         }
@@ -239,7 +239,7 @@ pub(super) fn gran_read_filled(
     unsafe {
         f2c_phase_visit(F2C_PV_READ_FILLED);
         let cd = &pp.cube[cube as usize];
-        let csize = cd.cell_size() as usize;
+        let csize = cd.cell_size();
         let mut stored = *out;
         gran_read_stored(rel, pp, cube, g, false, ptr::null(), &mut stored)?;
         *out = stored;

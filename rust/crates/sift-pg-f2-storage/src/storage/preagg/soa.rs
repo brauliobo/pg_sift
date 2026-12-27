@@ -41,7 +41,7 @@ pub unsafe fn sift_preagg_cube_dims_subset(
         let (Some(sub_r), Some(sup_r)) = (sub.as_ref(), sup.as_ref()) else {
             return false;
         };
-        cube_dims_subset(&sub_r.to_rust(), &sup_r.to_rust())
+        cube_dims_subset(sub_r, sup_r)
     }
 }
 pub(crate) unsafe fn sift_preagg_soa_try_skip(
@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_preagg_soa_try_skip(
             return false;
         };
         let r_spec = read_spec_to_rust(spec_ref);
-        let Ok(verdict) = soa_try_skip(&cd_ref.to_rust(), hdr_slice, wlen, &r_spec) else {
+        let Ok(verdict) = soa_try_skip(cd_ref, hdr_slice, wlen, &r_spec) else {
             return false;
         };
         *need_bytes_out = verdict.need_bytes;

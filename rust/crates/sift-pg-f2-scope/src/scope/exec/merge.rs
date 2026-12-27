@@ -630,10 +630,8 @@ fn emit_in_memory(
         while at < n {
             let first = &rows[order[at]];
             at += 1;
-            let mut cube = match build_row_cube(m.shape, nmeas, first, err) {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
+            let mut cube =
+                sift_pg_base::try_status!(value, build_row_cube(m.shape, nmeas, first, err));
             let mut nkeys = first.nkeys;
             while at < n {
                 let row = &rows[order[at]];

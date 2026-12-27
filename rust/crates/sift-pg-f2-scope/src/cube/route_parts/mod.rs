@@ -189,10 +189,7 @@ impl RoutePartCur {
                     if !self.is_ret.is_empty() && self.is_ret[tr.part_idx as usize] {
                         continue;
                     }
-                    let eid = match self.entity_id(tr.entity_idx, err) {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
+                    let eid = sift_pg_base::try_status!(value, self.entity_id(tr.entity_idx, err));
                     self.cur = SiftEntRoutePartRecC {
                         entity_id: eid,
                         home: self.keys[tr.home_idx as usize],
@@ -204,10 +201,8 @@ impl RoutePartCur {
             } else {
                 while self.home_pos < self.home_cnt || self.ent_pos < self.v.h.nentities {
                     if self.home_pos < self.home_cnt {
-                        let eid = match self.entity_id(self.ent_pos - 1, err) {
-                            Ok(v) => v,
-                            Err(st) => return st,
-                        };
+                        let eid =
+                            sift_pg_base::try_status!(value, self.entity_id(self.ent_pos - 1, err));
                         let hp = self.home_pos as usize;
                         self.home_pos += 1;
                         self.cur = SiftEntRoutePartRecC {
@@ -264,10 +259,8 @@ impl RoutePartCur {
             if sec.is_null() || (*sec).len == 0 {
                 return SiftStatus::Ok;
             }
-            let ok = match ent_route_view_open_inner(sec, &mut self.v, err) {
-                Ok(b) => b,
-                Err(st) => return st,
-            };
+            let ok =
+                sift_pg_base::try_status!(value, ent_route_view_open_inner(sec, &mut self.v, err));
             if !ok {
                 return SiftStatus::Ok;
             }

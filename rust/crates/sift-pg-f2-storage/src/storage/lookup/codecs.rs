@@ -629,7 +629,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
         let nc = (*pa).plan.ncubes as usize;
         for k in 0..nc {
             let cd = &(*pa).plan.cube[k];
-            let csize = cd.cell_size() as usize;
+            let csize = cd.cell_size();
             let buf = opt_slice_mut((*pa).cells[k].data, (*pa).cells[k].len as usize);
             let first = *(*pa).first[k].add(slot as usize);
             let last = *(*pa).first[k].add((slot as usize) + 1);

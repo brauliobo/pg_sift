@@ -95,15 +95,9 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
     err: *mut SiftTierErrC,
 ) -> i32 {
     unsafe {
-        if !image.is_null() {
-            *image = ptr::null_mut();
-        }
-        if !inline_ranges.is_null() {
-            *inline_ranges = ptr::null_mut();
-        }
-        if !root_entries.is_null() {
-            *root_entries = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(image, ptr::null_mut());
+        sift_pg_base::guard::write_opt(inline_ranges, ptr::null_mut());
+        sift_pg_base::guard::write_opt(root_entries, ptr::null_mut());
         if buf.is_null() || ref_p.is_null() || hdr.is_null() || image.is_null() || rmeta.is_null() {
             return write_tier_err(err, SIFT_TIER_E_ARG, "null v2 root argument");
         }
@@ -164,9 +158,7 @@ pub unsafe fn sift_tier_obj_parse_v2_idx_block(
 ) -> i32 {
     unsafe {
         sift_pg_base::guard::write_opt(nentries, 0);
-        if !items_out.is_null() {
-            *items_out = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(items_out, ptr::null_mut());
         if buf.is_null() || nentries.is_null() || items_out.is_null() {
             return write_tier_err(err, SIFT_TIER_E_ARG, "null v2 idx block argument");
         }

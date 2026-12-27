@@ -107,9 +107,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
             err,
         )
     };
-    if st != SiftStatus::Ok {
-        return st;
-    }
+    sift_pg_base::try_status!(st);
     unsafe { pg_mcxt_switch(scratch) };
     let mut l2: SiftDerivedLedger = unsafe { zeroed() };
     let mut sample: SiftDerivedRecord = unsafe { zeroed() };

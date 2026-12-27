@@ -274,9 +274,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
     journal_lagged: *mut bool,
 ) -> bool {
     unsafe {
-        if !fb.is_null() {
-            *fb = ptr::null();
-        }
+        sift_pg_base::guard::write_opt(fb, ptr::null());
         let wm_ahead = watermark_ahead_for(rel, ord, m);
         let d_ptr = delta_of(rel, ord, m, snap);
         let hit = if !d_ptr.is_null() {

@@ -208,10 +208,7 @@ pub(crate) fn live_byte_rs(
     out: &mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let blk = match live_ensure_buf(l, b, buf, true, err) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
+    let blk = sift_pg_base::try_status!(value, live_ensure_buf(l, b, buf, true, err));
     live_read_byte_at(l, b, blk, *buf, out, err)
 }
 pub(crate) fn live_byte_kept_rs(
@@ -222,10 +219,7 @@ pub(crate) fn live_byte_kept_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let blk = match live_ensure_buf(l, b, pin, false, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let blk = sift_pg_base::try_status!(value, live_ensure_buf(l, b, pin, false, err));
         let mut cond = false;
         crate::try_status!(crate::store::host::lock_buf_op(
             *pin,
@@ -407,10 +401,7 @@ pub(crate) fn live_clear_rs(
     unsafe {
         let fused = payload_page(dirty) == 0;
         if !fused {
-            let e = match LiveEdit::begin(l, dirty, dirty, false, err) {
-                Ok(e) => e,
-                Err(st) => return st,
-            };
+            let e = sift_pg_base::try_status!(value, LiveEdit::begin(l, dirty, dirty, false, err));
             let at = e.at(dirty);
             let already = (*at & mask) != 0;
             *at |= mask;
@@ -418,10 +409,7 @@ pub(crate) fn live_clear_rs(
         }
         let lo = (bit0 + bits[0]) / 8;
         let hi = (bit0 + bits[bits.len() - 1]) / 8;
-        let e = match LiveEdit::begin(l, lo, hi, true, err) {
-            Ok(e) => e,
-            Err(st) => return st,
-        };
+        let e = sift_pg_base::try_status!(value, LiveEdit::begin(l, lo, hi, true, err));
         {
             if fused {
                 *e.at(dirty) |= mask;
@@ -595,10 +583,7 @@ pub(crate) fn live2_write_run_rs(
 ) -> SiftStatus {
     let b0 = lo.max(payload_bytes(first));
     let end = hi.min(payload_bytes(last + 1));
-    let e = match LiveEdit::begin(l, b0, end - 1, tail, err) {
-        Ok(e) => e,
-        Err(st) => return st,
-    };
+    let e = sift_pg_base::try_status!(value, LiveEdit::begin(l, b0, end - 1, tail, err));
     let s0 = (b0 - lo) as usize;
     let s1 = (end - lo) as usize;
     live2_copy_into_edit(&e, b0, &src[s0..s1]);

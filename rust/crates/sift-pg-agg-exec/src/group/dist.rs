@@ -187,9 +187,7 @@ pub(crate) unsafe fn group_dist_emit_mask(
         } else {
             let mut st_ptr = ptr::null_mut();
             let st = crate::leaf::dist::dist_group_state(set, prefix, plen, &mut st_ptr);
-            if !st.is_ok() {
-                return st;
-            }
+            st?;
             st_ptr
         };
         let (off, fg_ref) = ((*g).off, &*fg);

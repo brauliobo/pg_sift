@@ -79,16 +79,6 @@ fn slab_bit_index(slab: &SiftFsmSlab, blk: BlockNo) -> Result<usize, SiftError> 
 }
 
 #[inline]
-pub fn slab_is_free(slab: &SiftFsmSlab, blk: BlockNo) -> bool {
-    let raw = blk.as_u32();
-    if raw < slab.start || raw - slab.start >= slab.nblocks {
-        return false;
-    }
-    let bit = (raw - slab.start) as usize;
-    (slab.free[bit / 64] & (1u64 << (bit % 64))) != 0
-}
-
-#[inline]
 pub(crate) fn slab_has_free(slab: &SiftFsmSlab) -> bool {
     slab.free.iter().any(|&w| w != 0)
 }

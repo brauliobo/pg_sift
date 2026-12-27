@@ -32,9 +32,7 @@ pub unsafe fn sift_f2_pg_blk_read_try(
 ) -> SiftStatus {
     unsafe {
         *out_buf = INVALID_BUFFER;
-        if !out_page.is_null() {
-            *out_page = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(out_page, ptr::null_mut());
         match crate::manifest::rt::io_meta::blk_read_inner(rel, blk, lockmode) {
             Ok(b) => {
                 *out_buf = b;
@@ -57,9 +55,7 @@ pub(crate) unsafe fn sift_f2_pg_blk_new_try(
 ) -> SiftStatus {
     unsafe {
         *out_buf = INVALID_BUFFER;
-        if !out_page.is_null() {
-            *out_page = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(out_page, ptr::null_mut());
         match crate::manifest::rt::io_meta::blk_new_inner(rel, blk) {
             Ok(b) => {
                 *out_buf = b;
@@ -83,9 +79,7 @@ pub unsafe fn sift_f2_pg_col_meta_lock_try(
     let mut a = pg_leaf!(Cf2MetaPage; p0: rel, i0: i64::from(lockmode));
     unsafe {
         *out_buf = INVALID_BUFFER;
-        if !out_page.is_null() {
-            *out_page = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(out_page, ptr::null_mut());
         let st = a.call(err);
         if st == SiftStatus::Ok {
             *out_buf = a.i1 as i32;
@@ -141,9 +135,7 @@ pub unsafe fn sift_f2_pg_xlog_register_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2WalRegister; p0: x, i1: i64::from(flags), i0: i64::from(buf));
     unsafe {
-        if !out_page.is_null() {
-            *out_page = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(out_page, ptr::null_mut());
         a.try_call()?;
         if !out_page.is_null() {
             *out_page = a.p1.cast();

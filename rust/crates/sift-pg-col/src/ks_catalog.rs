@@ -380,10 +380,7 @@ pub unsafe fn sift_ks_find_try(
         *out_oid = 0;
         let mut col = ptr::null_mut();
         crate::try_status!(sift_cpg_get_attname(heapoid, attno, &mut col, err));
-        let stores = match ks_heap_stores(heapoid, err) {
-            Ok(v) => v,
-            Err(s) => return s,
-        };
+        let stores = sift_pg_base::try_status!(value, ks_heap_stores(heapoid, err));
         for store in stores {
             match ks_store_of_col(store, col, err) {
                 Ok(true) => {

@@ -120,10 +120,7 @@ pub(crate) unsafe fn sql_api_open(
             ptr::null(),
             err
         ));
-        let verified = match inspectable_relation(relid, err) {
-            Ok(oid) => oid,
-            Err(st) => return st,
-        };
+        let verified = sift_pg_base::try_status!(value, inspectable_relation(relid, err));
         let heap = IndexGetRelation(verified, true);
         if heap != 0 {
             st_try!(pg::sift_crt_pg_lock_oid(
@@ -133,10 +130,8 @@ pub(crate) unsafe fn sql_api_open(
                 err
             ));
         }
-        let rel = match crate::crt::host::open_relation(verified, lock, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let rel =
+            sift_pg_base::try_status!(value, crate::crt::host::open_relation(verified, lock, err));
         st_try!(crate::crt::host::sql_inspect::check_inspect_inner(
             verified, err
         ));
@@ -199,10 +194,7 @@ pub(crate) unsafe fn sql_maint_f2_probe(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let relid = match inspectable_relation(a_u0 as u32, err) {
-            Ok(oid) => oid,
-            Err(st) => return st,
-        };
+        let relid = sift_pg_base::try_status!(value, inspectable_relation(a_u0 as u32, err));
         let mut oa_ret: u64 = 0;
         st_try!(pg::sift_crt_pg_try_relation(
             u64::from(relid),

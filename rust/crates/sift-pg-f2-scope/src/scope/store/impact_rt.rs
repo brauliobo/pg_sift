@@ -358,12 +358,8 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
             }
         }
         let st_close = sift_rs_f2a_scope_meta_close(&mut meta, err);
-        if status != SiftStatus::Ok {
-            return status;
-        }
-        if st_close != SiftStatus::Ok {
-            return st_close;
-        }
+        sift_pg_base::try_status!(status);
+        sift_pg_base::try_status!(st_close);
         (*out).valid = true;
         *ok_out = true;
         SiftStatus::Ok

@@ -225,11 +225,7 @@ unsafe fn pag_group(
     cells: *const c_void,
     c: u32,
 ) -> *const SiftPreaggGroupHdr {
-    unsafe {
-        cells
-            .byte_add((c as usize) * cd.cell_size() as usize)
-            .cast()
-    }
+    unsafe { cells.byte_add((c as usize) * cd.cell_size()).cast() }
 }
 #[inline]
 unsafe fn pag_measure(gh: *const SiftPreaggGroupHdr, m: usize) -> *const SiftPreaggMeasure {
@@ -829,7 +825,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             }
             let mut gran = CPreaggGran::default();
             sift_preagg_gran_read(rel, pp, k, g, &mut gran);
-            let csz = (*pp).cube[k as usize].cell_size() as usize;
+            let csz = (*pp).cube[k as usize].cell_size();
             let cells_copy = host_alloc_bytes((gran.ncells.max(1) as usize) * csz, false);
             if gran.ncells > 0 {
                 ptr::copy_nonoverlapping(

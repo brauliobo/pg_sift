@@ -348,9 +348,7 @@ pub unsafe fn sift_rs_fold_idx_gran_state_from_gm(
         *delta_cut = 0;
         *hash_lo = 0;
         *hash_hi = 0;
-        if !cols_out.is_null() {
-            *cols_out = ptr::null_mut();
-        }
+        sift_pg_base::guard::write_opt(cols_out, ptr::null_mut());
         sift_pg_base::guard::write_opt(ncols_out, 0);
         let Some(gm_ref) = gm.as_ref() else {
             return false;

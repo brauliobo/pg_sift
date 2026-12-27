@@ -486,9 +486,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
             let mut deb = SiftErrBuf::default();
             let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
         }
-        if run_st != SiftStatus::Ok {
-            return run_st;
-        }
+        sift_pg_base::try_status!(run_st);
         let st = access::sift_cm_invalidate(index.cast(), err);
         if st == SiftStatus::Ok {
             *out_rekeyed = rekeyed;

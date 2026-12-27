@@ -215,7 +215,7 @@ pub unsafe fn sift_agg_preagg_dist_cells_ok(
         } else {
             1
         };
-        let csize = pag_cell_size(cdr) as usize;
+        let csize = cdr.cell_size();
         let base = gr.cells.cast::<u8>();
         let mut ud_s = [0i32; SIFT_PREAGG_MAX_DIST];
         let mut us_s = [false; SIFT_PREAGG_MAX_DIST];
@@ -265,7 +265,7 @@ pub unsafe fn sift_agg_preagg_dist_cells_ok(
                 } else {
                     ud_s[j] as u32
                 };
-                slot_off[nslots] = pag_dist_offset(cdr, dist_idx) as usize;
+                slot_off[nslots] = cdr.dist_offset(dist_idx as usize);
                 slot_str[nslots] = us_s[j];
                 nslots += 1;
             }
@@ -292,7 +292,7 @@ pub unsafe fn sift_agg_preagg_dist_cells_ok(
                 let mode_ok = if slot_str[s] {
                     mode == SIFT_PDIST_U32_LIST || mode == SIFT_PDIST_DICT_BM
                 } else {
-                    pag_dist_integer(mode)
+                    sift_f2_preagg::merge_exec::is_int_dist_mode(mode)
                 };
                 if mode == SIFT_PDIST_OVERFLOW || !mode_ok {
                     return false;

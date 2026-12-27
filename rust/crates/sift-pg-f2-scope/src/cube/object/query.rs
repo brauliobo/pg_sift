@@ -301,10 +301,7 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
         let (mut lo, mut hi) = (0u32, cnt);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let e = match read_entry(mid) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let e = sift_pg_base::try_status!(value, read_entry(mid));
             if e.key_ord < key_ord || (e.key_ord == key_ord && e.month_id < lo_mo) {
                 lo = mid + 1;
             } else {
@@ -312,19 +309,13 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
             }
         }
         if lo > 0 {
-            let prev = match read_entry(lo - 1) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let prev = sift_pg_base::try_status!(value, read_entry(lo - 1));
             if prev.key_ord == key_ord && (prev.flags & SIFT_DAYBLOCK_KEY_PACK) != 0 {
                 lo -= 1;
             }
         }
         for i in lo..cnt {
-            let e = match read_entry(i) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let e = sift_pg_base::try_status!(value, read_entry(i));
             if e.key_ord != key_ord || e.month_id > hi_mo {
                 break;
             }

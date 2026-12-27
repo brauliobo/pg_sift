@@ -408,10 +408,7 @@ pub(super) unsafe fn em_write_run(
 ) -> SiftStatus {
     unsafe {
         let ar = &mut *a;
-        let mut w = match EmRunWriter::begin(ar.frame_blk, err) {
-            Ok(w) => w,
-            Err(st) => return st,
-        };
+        let mut w = sift_pg_base::try_status!(value, EmRunWriter::begin(ar.frame_blk, err));
         let status = if first == ar.nruns {
             em_fill_slots(ar, &mut w, err)
         } else {

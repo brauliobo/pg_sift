@@ -59,14 +59,6 @@ pub struct CMapPartDict {
     pub off: *const u32,
     pub bytes: *const u8,
 }
-#[inline]
-pub(crate) const fn pag_bins_size(cd: &CSiftPreaggCubeDesc) -> usize {
-    if cd.bin_meas != 0 { 24 } else { 0 }
-}
-#[inline]
-const fn pag_fact_off(cd: &CSiftPreaggCubeDesc) -> usize {
-    144 + (cd.nmeasures as usize) * 48 + pag_bins_size(cd)
-}
 unsafe fn load_enum_dict<'a>(
     o: *const CSiftF2GranOffer,
     enum_leaf: c_int,
@@ -529,7 +521,7 @@ pub(crate) unsafe fn sift_agg_map_enum_hash_count(
     unsafe {
         let cdr = &*cd;
         let base = grp.cast::<u8>();
-        let enum_off = pag_fact_off(cdr) + 8 + (cdr.nmeasures as usize) * 48 + pag_bins_size(cdr);
+        let enum_off = cdr.fact_offset() + 8 + (cdr.nmeasures as usize) * 48 + cdr.bins_size();
         let hashes = &*base.add(enum_off).cast::<[u64; 4]>();
         let cnts = &*base.add(enum_off + 32).cast::<[u32; 4]>();
         let nn = if enum_nn {

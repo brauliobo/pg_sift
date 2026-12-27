@@ -485,9 +485,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                 }
                 _ => copy_stream_bytes(sw, &whole, se.off, se.len, err),
             };
-            if rs != SiftStatus::Ok {
-                return rs;
-            }
+            sift_pg_base::try_status!(rs);
             odir[onsec].len = (*sw.cast::<CScopeWrite>()).len - s;
             onsec += 1;
         }
@@ -616,9 +614,7 @@ unsafe fn rewrite_l1_section(
         if !blk.data.is_null() {
             sift_host_free(blk.data);
         }
-        if status != SiftStatus::Ok {
-            return status;
-        }
+        sift_pg_base::try_status!(status);
         let pl = (*sw.cast::<CScopeWrite>()).len - sec_start;
         crate::try_status!(sift_f2b_hook_scope_write_pad(sw, err));
         if !ds.is_empty() {
@@ -709,9 +705,7 @@ unsafe fn rewrite_topk_section(
         if !rb.data.is_null() {
             sift_host_free(rb.data);
         }
-        if status != SiftStatus::Ok {
-            return status;
-        }
+        sift_pg_base::try_status!(status);
         let mut sec_flags = 0u32;
         crate::try_status!(sift_rs_f2a_scope_topk_write(
             sw,

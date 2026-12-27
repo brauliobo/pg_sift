@@ -518,10 +518,7 @@ pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
 ) -> SiftStatus {
     unsafe {
         let mr = &*m;
-        let ord = match l2_find_ordinal(mr, scope_key, out, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let ord = sift_pg_base::try_status!(value, l2_find_ordinal(mr, scope_key, out, err));
         sift_pg_base::guard::write_opt(ord_out, ord);
         if ord == u32::MAX {
             *res_out = ptr::null();

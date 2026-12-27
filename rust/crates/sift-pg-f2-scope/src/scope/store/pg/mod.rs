@@ -214,10 +214,7 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
         if src.is_empty() {
             return SiftStatus::Ok;
         }
-        let out = match pg_alloc_copy(src, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let out = sift_pg_base::try_status!(value, pg_alloc_copy(src, err));
         *ptr_out = out;
         *n_out = src.len() as u32;
         SiftStatus::Ok

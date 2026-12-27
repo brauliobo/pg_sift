@@ -155,10 +155,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
         all.sort_unstable();
         all.dedup();
         let n = all.len();
-        let (cubes, has) = match fetch_member_cubes(e, &all, span_month(qr.month), err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let (cubes, has) = sift_pg_base::try_status!(
+            value,
+            fetch_member_cubes(e, &all, span_month(qr.month), err)
+        );
         let mut rc = SIFT_PATCH_OK;
         let mut status = SiftStatus::Ok;
         for &rm in rem_s {

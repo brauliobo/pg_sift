@@ -104,10 +104,10 @@ pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_re
             return;
         }
         pg_rs_call(rel, |eb| {
-            let dir_p = match crate::store::host::tbl_refresh_dir_op(rel, st_rel, false, eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let dir_p = sift_pg_base::try_status!(
+                value,
+                crate::store::host::tbl_refresh_dir_op(rel, st_rel, false, eb)
+            );
             let snap = sift_dir_copy(dir_p.cast());
             let mut ma = pg_leaf!(StoreColumn; n0: 10, p0: current_mcxt(), p1: c"sift_table net pass".as_ptr().cast_mut());
             let st = ma.call(eb);
