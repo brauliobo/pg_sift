@@ -94,7 +94,6 @@ pub(super) use crate::f2::scope::common::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_RE
 
 pub(super) use crate::f2::consts::{SEC_SCOPE_ROOT, SIFT_SEC_FLAG_NO_CRC};
 pub(super) const CLUSTER_SAMPLE_GRANULES: u32 = 16;
-pub(super) const SIFT_PAYLOAD_BLOCK: u64 = 8160;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 
 pub(crate) type ScopeBuilderFn = unsafe extern "C" fn(
@@ -685,7 +684,7 @@ pub(crate) unsafe fn sift_f2s_granule_done(
     let rows = u32::from(unsafe { (*sift_f2s_slot_gdesc(p_ptr, slot_ptr.cast(), g)).nrows });
     let report = unsafe { (*p.sc.cast::<CScopeCfgFull>()).report_progress };
     let blocks = if report {
-        let pages = (u64::from(slot.d.nbytes) + SIFT_PAYLOAD_BLOCK - 1) / SIFT_PAYLOAD_BLOCK;
+        let pages = u64::from(slot.d.nbytes).div_ceil(super::SIFT_PAGE_PAYLOAD as u64);
         sift_rs_f2b_apportion_pages(pages, g, slot.ng)
     } else {
         0

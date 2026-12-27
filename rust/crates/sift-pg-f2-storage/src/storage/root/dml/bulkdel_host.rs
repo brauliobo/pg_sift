@@ -162,9 +162,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             let mut replaced = false;
             let mut def = false;
             sift_f2s3_write_set_cic_scope_rs(true, ptr::null_mut());
-            let vr = host_try(|eb| {
-                f2e_bulk_validate(irel.cast(), origin, own_trig, track_on, &mut replaced, eb)
-            });
+            let vr = host_try(|eb| f2e_bulk_validate(irel.cast(), &mut replaced, eb));
             sift_f2s3_write_set_cic_scope_rs(false, &mut def);
             vr?;
             guard.scope_replaced = replaced;
@@ -191,6 +189,9 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                         witness,
                         origin != 0,
                     );
+                }
+                if origin != 0 && own_trig != 0 {
+                    sift_pg_col::track::swap::sift_rs_col_hear_defer_swap(origin, irel.cast())?;
                 }
                 let jrnl_on =
                     crate::f2::storage::root::journal::identity::peek_bound_att(irel.cast())? != 0;
@@ -253,9 +254,6 @@ unsafe extern "C" {
     fn f2e_bulk_release(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     fn f2e_bulk_validate(
         rel: *mut sift_abi::HostRel,
-        origin: u32,
-        trigger: u32,
-        track: bool,
         replaced: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;

@@ -162,6 +162,41 @@ pub(crate) fn sift_maint_objects(nbytes: u64) {
     crate::host::sift_maint_objects(nbytes)
 }
 
+#[cfg(feature = "testing")]
+pub(crate) fn reset_directory_loads() {
+    unsafe extern "C" {
+        fn sift_pdl_reset_loads() -> u64;
+    }
+    unsafe { sift_pdl_reset_loads() };
+}
+
+#[cfg(feature = "testing")]
+pub(crate) fn report_participant(
+    label: &str,
+    granules: u64,
+    mem: &sift_pg_base::abi::engine::CMemTracker,
+) {
+    unsafe extern "C" {
+        static sift_test_granule_dir_loads: u64;
+    }
+    let loads = unsafe { sift_test_granule_dir_loads };
+    debug1_str(&format!(
+        "{label} build: participant granules = {granules}, directory loads = {loads}, peak bytes = {}, budget = {}",
+        mem.peak_bytes, mem.budget
+    ));
+}
+
+#[cfg(feature = "testing")]
+pub(crate) fn span(msg: &str) {
+    debug2_str(&format!("scope span {msg}"));
+}
+
+#[cfg(feature = "testing")]
+pub(crate) fn debug2_str(msg: &str) {
+    let text = format!("{msg}\0");
+    unsafe { sift_pg_table::common::sift_tbl_f2_pg_log(13, text.as_ptr().cast()) };
+}
+
 pub fn debug1_str(msg: &str) {
     if cfg!(feature = "testing")
         && let Ok(c) = CString::new(msg)

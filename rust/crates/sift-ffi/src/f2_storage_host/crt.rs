@@ -76,6 +76,7 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_maint_set_slice_kb: crate::sys::crt::memtrack::sift_maint_set_slice_kb,
     sift_mem_budget_bytes: crate::sys::crt::memtrack::sift_mem_budget_bytes,
     sift_mem_delete_release: crate::sys::crt::memtrack::sift_mem_delete_release,
+    sift_mem_reset_release: crate::sys::crt::memtrack::sift_mem_reset_release,
     sift_mem_end: crate::sys::crt::memtrack::sift_mem_end,
     sift_mem_init_sub: crate::sys::crt::memtrack::sift_mem_init_sub,
     sift_mem_maint_kb: crate::sys::crt::memtrack::sift_mem_maint_kb,

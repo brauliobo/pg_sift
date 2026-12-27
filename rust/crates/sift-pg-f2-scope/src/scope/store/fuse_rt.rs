@@ -25,7 +25,7 @@ use super::pairs_probe::{
     sift_rs_f2b_fuse_parts_gen_map, sift_rs_f2b_fuse_srcs_close, sift_rs_f2b_fuse_srcs_open,
 };
 use super::pg_leaf::{
-    enter_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_debug1, sift_pg_invariant_fail,
+    debug1_str, enter_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail,
     sift_pg_mcxt_switch,
 };
 use super::spill_handoff::{
@@ -587,9 +587,10 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                         }
                     }
                     if status == SiftStatus::Ok && fs.merge_active {
-                        unsafe {
-                            sift_pg_debug1(c"sift scope fused parallel merge planned".as_ptr())
-                        };
+                        debug1_str(&format!(
+                            "sift scope fused parallel merge: scope {}, participants={}, sources={}",
+                            fs.ord, h.nparticipants, srcs.nsrc
+                        ));
                     }
                 }
                 if status != SiftStatus::Ok {

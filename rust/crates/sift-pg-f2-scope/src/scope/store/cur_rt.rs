@@ -38,7 +38,7 @@ use super::mem_replace::sift_f2s_mem_map;
 use super::ops_api::{sift_f2s_mem_open, sift_f2s_mem_translate, sift_f2s_mem_translate_stored};
 use super::pack_open::CSiftManifestScopeRef;
 #[cfg(feature = "testing")]
-use super::pg_leaf::sift_pg_debug1;
+use super::pg_leaf::debug1_str;
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use super::scan_storage::CSiftScopeStorage;
 use super::scope_open_rt::{
@@ -695,9 +695,10 @@ pub(super) unsafe fn set_fb(
         unsafe { *fb = reason.as_ptr() };
     }
     #[cfg(feature = "testing")]
-    unsafe {
-        sift_pg_debug1(reason.as_ptr())
-    };
+    debug1_str(&format!(
+        "scope pair edit fallback: reason={}",
+        reason.to_string_lossy()
+    ));
     ptr::null_mut()
 }
 

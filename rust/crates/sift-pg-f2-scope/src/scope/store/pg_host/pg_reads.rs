@@ -20,6 +20,7 @@ unsafe extern "C" {
     pub(super) fn sift_f2s_pg_w6b_top_xact_mcxt(out_p0: *mut *mut sift_abi::HostMemCtx);
     pub(super) fn sift_f2s_pg_interrupt_holdoff() -> u64;
     pub(super) fn sift_f2s_pg_current_memory_context() -> *mut sift_abi::HostMemCtx;
+    #[cfg(feature = "testing")]
     pub(super) fn sift_f2s_pg_note_dir_load();
     pub(super) fn sift_f2s_pg_test_dsm_fail(p0: *mut c_void) -> u64;
     pub(super) fn sift_f2s_pg_f2s_note_window(p0: *mut c_void) -> u64;

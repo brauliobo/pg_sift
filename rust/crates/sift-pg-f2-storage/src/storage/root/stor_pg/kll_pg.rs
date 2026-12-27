@@ -35,7 +35,7 @@ use crate::host::sift_rs_col_sketch_validate;
 use crate::host::{CR3KllTarget, sift_rs_approx_quantile};
 use crate::host::{CSiftF2KllSec, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok};
 use crate::host::{CXidCache, sift_xid_cache_init};
-use crate::host::{sift_mem_end, sift_rs_r3_mem_init};
+use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use crate::kll::{SiftKll, SiftKllSpecCol as CSiftKllSpecCol, sift_kll_dirty_ok};
 use crate::kll_wire::{sift_kll_spec_col_is, sift_kll_spec_parse};
 use sift_pg_base::abi::engine::CMemTracker;
@@ -549,6 +549,7 @@ unsafe fn kll_parts_sketch(
             rows_total += e.total_rows + chain;
             dirty_total += e.total_dead + chain;
             unsafe {
+                sift_mem_used((&raw mut mem).cast());
                 sift_r3_mcxt_switch(read_cx);
                 reset_mcxt(partition_cx);
             }
@@ -661,9 +662,13 @@ unsafe fn kll_parts_sketch(
                     dirty_total += d.nrows;
                 }
                 too_dirty = !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM);
-                unsafe { reset_mcxt(part_cx) };
+                unsafe {
+                    sift_mem_used((&raw mut mem).cast());
+                    reset_mcxt(part_cx);
+                }
             }
             unsafe {
+                sift_mem_used((&raw mut mem).cast());
                 sift_r3_mcxt_switch(read_cx);
                 reset_mcxt(partition_cx);
             }

@@ -30,18 +30,35 @@ struct BuildSnapshotRs {
     snapshot: *mut sift_abi::HostSnap,
 }
 
+unsafe fn scan_count(heap: *const c_void) -> u64 {
+    let stats: *const c_void = unsafe { rd_at(heap, pg_layout().relation_stats) };
+    if stats.is_null() {
+        0
+    } else {
+        unsafe { rd_at(stats, pg_layout().stat_scans) }
+    }
+}
+
+#[cfg(feature = "testing")]
+pub(crate) unsafe fn report_validation(
+    heap: *mut sift_abi::HostRel,
+    build: *const c_void,
+    workers: u64,
+) {
+    let b = unsafe { &*build.cast::<BuildSnapshotRs>() };
+    let blocks = workers + unsafe { crate::host::sift_f2_validation_heap_blocks(heap) } - b.blocks;
+    let scans = unsafe { scan_count(heap.cast()) } - b.scans;
+    let msg = format!("sift validation counters: blocks={blocks} leader_scans={scans}\0");
+    unsafe { crate::common::sift_tbl_f2_pg_log(14, msg.as_ptr().cast()) };
+}
+
 pub fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
     unsafe {
         match op {
             26 => {
                 let b = &mut *p1.cast_mut().cast::<BuildSnapshotRs>();
                 b.blocks = i0 as u64;
-                let ps: *const c_void = rd_at(p0, pg_layout().relation_stats);
-                b.scans = if !ps.is_null() {
-                    rd_at::<u64>(ps, pg_layout().stat_scans)
-                } else {
-                    0
-                };
+                b.scans = scan_count(p0);
                 Some(0)
             }
             _ => None,

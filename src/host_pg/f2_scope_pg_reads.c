@@ -510,7 +510,9 @@ PG_LEAF(SiftStatus sift_f2s_pg_register_snapshot_w6b_par_setup(int64 i0, void *p
 															   uint64 *out_u3, SiftErrBuf *error),
 		SiftParLeader *ldr = (SiftParLeader *) p0;
 		ldr->snapshot = RegisterSnapshot((Snapshot) p1);
-		(*out_u3) = sift_par_setup(ldr, "sift_f2_scope_par_worker", (int) i0, (Size) u1, (Size) u2, ldr->snapshot);)
+		(*out_u3) = sift_par_setup(ldr, "sift_f2_scope_par_worker", (int) i0, (Size) u1, (Size) u2, ldr->snapshot);
+		if (*out_u3)
+			elog(DEBUG1, "scope launch layout=%zu lengths=%zu dsm=%zu", (Size) u1, (Size) u2, dsm_segment_map_length(ldr->pcxt->seg));)
 PG_LEAF(SiftStatus sift_f2s_pg_par_launch(int64 i0, void *p0, void *p1, void *p2, void *p3, int64 *out_i1,
 										  uint64 *out_u1, SiftErrBuf *error),
 		SiftParLeader *ldr = (SiftParLeader *) p0;

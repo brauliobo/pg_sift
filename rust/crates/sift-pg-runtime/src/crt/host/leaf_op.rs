@@ -208,10 +208,6 @@ pub(super) unsafe fn explain_index_stats(
     }
 }
 
-pub(super) unsafe fn prog_gate_maint(a_u0: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_test_wait(a_u0 as i64, err) }
-}
-
 pub(super) unsafe fn verify_hwm(
     a_p0: *mut c_void,
     out_ret: &mut u64,

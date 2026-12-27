@@ -408,14 +408,12 @@ pub(crate) unsafe fn sift_r3_host_prog_copy_row(
 pub(crate) unsafe fn sift_r3_host_prog_gate_check_maint(phase_seq: u64) {
     // SAFETY: checks testing progress gate for maintenance worker.
     let gate = unsafe { super::leaf_q::prog_test_gate() as i32 };
-    let is_bgw = unsafe { super::leaf_q::prog_test_gate() != 0 };
+    let is_bgw = unsafe { !pg::sift_crt_pg_worker_type().is_null() };
     if gate > 0 && gate == phase_seq as i32 && is_bgw {
         sift_rs_r3_progress_set_waiting(true);
         // SAFETY: waits on test gate 12.
         unsafe {
-            pg_rs_call(ptr::null_mut(), |eb| {
-                super::leaf_op::prog_gate_maint(phase_seq, eb)
-            });
+            pg_rs_call(ptr::null_mut(), |eb| pg::sift_crt_pg_test_wait(12, eb));
         }
         sift_rs_r3_progress_set_waiting(false);
     }
@@ -590,7 +588,9 @@ static PG_CACHE_READY: core::sync::atomic::AtomicBool = core::sync::atomic::Atom
 
 #[inline]
 pub(crate) fn pg_cache_ready() -> bool {
-    PG_CACHE_READY.load(core::sync::atomic::Ordering::Acquire)
+    use sift_pg_base::pg::externs::sift_in_vacuum;
+    // SAFETY: readiness establishes a live PostgreSQL backend.
+    PG_CACHE_READY.load(core::sync::atomic::Ordering::Acquire) && !unsafe { sift_in_vacuum() }
 }
 
 pub unsafe fn sift_cache_budget_define_gucs() {

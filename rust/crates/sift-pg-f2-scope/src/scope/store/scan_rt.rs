@@ -19,7 +19,7 @@ use super::delta_rt::sift_host_pg_mcxt_reset;
 use super::impact_slice::{InputSliceAccC, sift_rs_f2b_input_slice_accum};
 use super::pack_open::sift_rs_f2b_scope_file_seek;
 #[cfg(feature = "testing")]
-use super::pg_leaf::sift_pg_debug1;
+use super::pg_leaf::debug1_str;
 #[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_mcxt_allocated;
 use super::pg_leaf::{
@@ -339,9 +339,10 @@ pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
     }
     crate::try_status!(unsafe { sift_pg_fileset_export_close(&mut sc.file, err) });
     #[cfg(feature = "testing")]
-    unsafe {
-        sift_pg_debug1(c"scope summary manifest snapshot complete".as_ptr());
-    }
+    debug1_str(&format!(
+        "scope summary manifest parts={} max={}",
+        sc.descriptors, sc.max_parts
+    ));
     unsafe { *out_ptr = inp.cast() };
     SiftStatus::Ok
 }
@@ -565,6 +566,14 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
         }
         let lim = end.min(s.base + s.ng);
         s.end = lim - s.base;
+        #[cfg(feature = "testing")]
+        super::pg_leaf::span(&format!(
+            "claim {} {} {} {}",
+            unsafe { sift_pg_base::pg::externs::MyProcPid },
+            s.part_gen,
+            g - s.base,
+            s.end
+        ));
         p.batch_mem = mem;
         p.build = b;
         p.sibling_preagg = sp;
@@ -665,7 +674,16 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
     crate::try_status!(unsafe { sift_f2b_hook_cursor_close_run(scan_ptr.cast(), err) });
     #[cfg(feature = "testing")]
     if unsafe { (*scan.cfg.cast::<super::structs::CScopeCfg>()).report_progress } {
-        unsafe { sift_pg_debug1(c"scope summary fold complete".as_ptr()) };
+        let pid = unsafe { sift_pg_base::pg::externs::MyProcPid };
+        debug1_str(&format!(
+            "scope summary fold pid={pid} first={first} end={end} spans={} windows={} max={} peak={} dir={} zones={}",
+            scan.opened,
+            scan.windows,
+            scan.max_window,
+            scan.peak,
+            scan.directory_bytes,
+            scan.zone_bytes
+        ));
     }
     SiftStatus::Ok
 }

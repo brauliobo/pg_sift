@@ -394,6 +394,8 @@ pub(crate) unsafe extern "C" fn syscache_cb(_arg: usize, cacheid: c_int, hashval
 
 pub(crate) unsafe extern "C" fn worker_exit_cb(_code: c_int, _arg: usize) {
     worker_par::sift_crt_worker_release_self();
+    #[cfg(feature = "testing")]
+    crate::crt::worker::release_held_slots();
 }
 
 pub(crate) unsafe extern "C" fn par_members_exit_cb(_code: c_int, _arg: usize) {

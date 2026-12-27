@@ -313,7 +313,7 @@ fn add_granule_rows(
                 }
             }
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_rb_ctx_reset(col_cx.cast()) };
+            unsafe { crate::host::sift_mem_reset_release(col_cx.cast()) };
         }
 
         let ng = rb.ngroups as usize;
@@ -388,7 +388,7 @@ fn add_granule_rows(
                     &d,
                 )?;
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_rb_ctx_reset(col_cx.cast()) };
+                unsafe { crate::host::sift_mem_reset_release(col_cx.cast()) };
             }
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *rb.nelem.add(g) += total };
@@ -425,7 +425,7 @@ fn add_granule_rows(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         let _ = sift_r3_mcxt_switch(old);
-        sift_r3_rb_ctx_delete(tmp.cast());
+        crate::host::sift_mem_delete_release(tmp.cast());
     }
     res
 }

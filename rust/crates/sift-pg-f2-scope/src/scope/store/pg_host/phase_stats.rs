@@ -169,6 +169,7 @@ pub(crate) unsafe fn sift_pg_w5a_note_window(scan: *mut c_void) {
     let _ = unsafe { super::pg_reads::sift_f2s_pg_f2s_note_window(scan) };
 }
 
+#[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_pg_w5a_inc_gdir_loads() {
     unsafe { super::pg_reads::sift_f2s_pg_note_dir_load() }
 }

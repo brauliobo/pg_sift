@@ -163,6 +163,24 @@ pub(super) fn run_schedule(
                         (*out).pending,
                     ));
                 }
+                use crate::f2::scope::store::pg_leaf::debug1_str;
+                let schedule = &*s;
+                let build = &*schedule.build;
+                let dsm = if ldr.is_null() { 0 } else { bytes + arena_sz };
+                debug1_str(&format!(
+                    "sift preagg source: windows={} lists={} descriptors={} scratch={}",
+                    schedule.pages, schedule.reads, schedule.window, schedule.peak
+                ));
+                debug1_str(&format!(
+                    "sift preagg schedule: planned={workers} launched={} parts={} visits={} claims={} reads={} records={} dsm={dsm} sorted={}",
+                    participants - 1,
+                    schedule.vst.nparts,
+                    schedule.vst.visits,
+                    schedule.claimed,
+                    build.granules_read,
+                    build.ledger.n,
+                    i32::from(!(*out).sort.is_null())
+                ));
                 crate::host::sift_f2_build_set_derived_workers((*s).participants - 1);
                 crate::host::sift_f2_build_set_derived_parts((*s).vst.nparts, (*out).written);
             }

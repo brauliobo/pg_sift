@@ -414,15 +414,8 @@ pub(crate) unsafe extern "C" fn sift_rs_r3_worker_register(
     SiftStatus::Ok
 }
 
-/// Replaces `sift_worker_test_hold` from `src/core/worker.c`.
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
-    let need_hook = WORKER.with(|c| !core::mem::replace(&mut c.borrow_mut().held_hooked, true));
-    if need_hook {
-        // SAFETY: registers exit hook to release held test slots.
-        unsafe { sift_r3_host_worker_register_held_exit() };
-    }
+pub(crate) fn release_held_slots() {
     let to_release: Vec<(i32, u64)> = WORKER.with(|c| {
         let mut st = c.borrow_mut();
         let mut v = Vec::new();
@@ -435,6 +428,18 @@ pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
     for (slot, claim) in to_release {
         slot_give_back(slot, claim);
     }
+}
+
+/// Replaces `sift_worker_test_hold` from `src/core/worker.c`.
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
+    let need_hook = WORKER.with(|c| !core::mem::replace(&mut c.borrow_mut().held_hooked, true));
+    if need_hook {
+        // SAFETY: registers exit hook to release held test slots.
+        unsafe { sift_r3_host_worker_register_held_exit() };
+    }
+    release_held_slots();
     let target = (n.max(0) as usize).min(SIFT_MAINT_MAX_WORKERS);
     let mut count = 0usize;
     while count < target {

@@ -267,6 +267,10 @@ pub fn val_run_scan_leaf(
             return Err(SiftError::from_err_buf(st, &eb));
         }
     }
+    #[cfg(feature = "testing")]
+    unsafe {
+        crate::f2::tuple_ops::report_validation(heap, handle, wb)
+    };
     crate::f2::tuple_ops::delete_build(handle)?;
     Ok(())
 }

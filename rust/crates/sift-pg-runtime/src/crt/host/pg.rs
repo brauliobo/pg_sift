@@ -307,7 +307,7 @@ pg_queries! {
     sift_crt_pg_notices();
     sift_crt_pg_mvcc(p0: *const c_void);
     sift_crt_pg_log_server(p0: *const c_void);
-    sift_crt_pg_log(p0: *const c_void, p1: *const c_void);
+    sift_crt_pg_log(msg: *const c_void, detail: *const c_void, hint: *const c_void);
     sift_crt_pg_parallel_worker();
     sift_crt_pg_phase_count();
     sift_crt_pg_resource_count();

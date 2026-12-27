@@ -88,6 +88,10 @@ void
 sift_f2s3_loc_visit_build(void)
 {
 	sift_phase_visit(sift_resource_id(col_tid_locate, tid_index_build_visits, count));
+#ifdef SIFT_TESTING
+	if (sift_test_phase_gate)
+		elog(DEBUG1, "sift locate index build");
+#endif
 }
 
 bool

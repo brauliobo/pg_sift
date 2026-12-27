@@ -683,8 +683,7 @@ f2e_bulk_witness(Relation rel, Relation heap, bool *hearing, bool *valid, Oid *t
 }
 
 SiftStatus
-f2e_bulk_validate(Relation rel, Oid origin, Oid trigger, bool track, bool *replaced,
-				  SiftErrBuf *err)
+f2e_bulk_validate(Relation rel, bool *replaced, SiftErrBuf *err)
 {
 	SiftStatus status;
 	SIFT_HOST_TRY(err, status)
@@ -704,8 +703,6 @@ f2e_bulk_validate(Relation rel, Oid origin, Oid trigger, bool track, bool *repla
 			table_close(heap, NoLock);
 		}
 		wr_log_older_snaps("validation");
-		if (track && OidIsValid(origin) && OidIsValid(trigger))
-			sift_col_hear_defer_swap(origin, rel);
 	}
 	SIFT_HOST_CATCH();
 	return status;

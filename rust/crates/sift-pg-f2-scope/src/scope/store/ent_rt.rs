@@ -360,11 +360,15 @@ pub(crate) unsafe fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R)
 }
 
 unsafe fn decode_member_col(
+    _part: u64,
+    _g: u32,
     sc: &CScopeCfgFull,
     v: *const CGranuleView,
     sel: RowSel,
     nulls: &mut *const u8,
 ) -> *const i64 {
+    #[cfg(feature = "testing")]
+    super::pg_leaf::debug2_str(&format!("scope member decode: part={_part} g={_g}"));
     if !sc.mem.is_null() {
         unsafe {
             sift_f2s_mem_ints(
@@ -536,7 +540,8 @@ pub(crate) unsafe fn decode_sel(
     if dp.member_first {
         if r.member.is_null() {
             unsafe { sift_f2s_view_project_member(&mut gv, ph.member_leaf) };
-            r.member = unsafe { decode_member_col(&ph, &gv.v, sel, &mut r.member_null) };
+            r.member =
+                unsafe { decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null) };
         }
         if !unsafe { sift_f2s_members_any_owned(p_ptr, r.member, r.member_null, sel.n, r_ptr) } {
             unsafe {
@@ -548,7 +553,7 @@ pub(crate) unsafe fn decode_sel(
     }
     unsafe { sift_f2s_view_project_all(&mut gv) };
     if (need & SIFT_F2S_NEED_MEMBER) != 0 && r.member.is_null() {
-        r.member = unsafe { decode_member_col(&ph, &gv.v, sel, &mut r.member_null) };
+        r.member = unsafe { decode_member_col(s.part_id, g, &ph, &gv.v, sel, &mut r.member_null) };
     }
     #[cfg(feature = "testing")]
     if dp.batch

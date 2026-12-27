@@ -308,6 +308,20 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
                 hdrs,
                 eb
             ));
+            #[cfg(feature = "testing")]
+            {
+                let pid = sift_pg_base::pg::externs::MyProcPid;
+                let generation = s.part_gen;
+                super::pg_leaf::span(&format!("batch {pid} {generation} {g} {n} {}", n * hdrlen));
+                for (i, r) in ranges.iter().take(n as usize).enumerate() {
+                    super::pg_leaf::span(&format!(
+                        "read {pid} {generation} {} -1 {} {}",
+                        g as usize + i,
+                        r.off,
+                        r.len
+                    ));
+                }
+            }
             *parts_field::<i32>(p_ptr, OFF_PARTS_BATCH_SLOT) = s_ptr.offset_from(p.s) as i32;
             *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G0) = g;
             *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G1) = g + n;
@@ -354,6 +368,25 @@ pub(crate) unsafe fn sift_f2s_build_view(
             }
             sift_pg_w4_granule_open_part(p.rel, s.part, rec, gd.data_len, &gd, &mut gv, eb)
         });
+    }
+    #[cfg(feature = "testing")]
+    unsafe {
+        let pid = sift_pg_base::pg::externs::MyProcPid;
+        let generation = s.part_gen;
+        let base = (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off + gd.data_off;
+        let count = usize::from(*gv.hdr.byte_add(6).cast::<u16>());
+        let chunks = sift_pg_base::guard::opt_slice(gv.hdr.add(1).cast::<CChunkRef>(), count);
+        super::pg_leaf::span(&format!(
+            "record {pid} {generation} {g} {base} {} {count}",
+            gd.data_len
+        ));
+        for (i, c) in chunks.iter().enumerate().skip(1) {
+            super::pg_leaf::span(&format!(
+                "chunk {pid} {generation} {g} {i} {} {}",
+                base + u64::from(c.off),
+                c.len
+            ));
+        }
     }
     gv
 }
@@ -428,6 +461,15 @@ pub(crate) unsafe fn sift_f2s_project(
                     eb
                 ));
                 for r in planned {
+                    #[cfg(feature = "testing")]
+                    super::pg_leaf::span(&format!(
+                        "read {} {} {g} {} {} {}",
+                        { sift_pg_base::pg::externs::MyProcPid },
+                        s.part_gen,
+                        r.chunk_idx,
+                        r.off,
+                        r.len
+                    ));
                     out[r.chunk_idx as usize] = buf.add(r.dst_off);
                 }
             }

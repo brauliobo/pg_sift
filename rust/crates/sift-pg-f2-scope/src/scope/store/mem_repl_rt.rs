@@ -17,7 +17,7 @@ use super::cfg_rt::col_meta;
 use super::cfg_structs::{CColDef, CF2Store, CRowBuf, CScopeCfgFull};
 use super::mem_replace::CSiftF2Mem;
 #[cfg(feature = "testing")]
-use super::pg_leaf::sift_pg_debug1;
+use super::pg_leaf::debug2_str;
 use super::structs::{CScopeHandle, CScopeParts};
 
 #[inline]
@@ -89,9 +89,9 @@ pub(crate) use super::pg_host::sift_pg_keymap_bytes as sift_f2b_hook_keymap_byte
 
 pub(crate) unsafe fn sift_f2b_hook_mem_log_cache(_n: u32, _lookups: u32, _hits: u32) {
     #[cfg(feature = "testing")]
-    unsafe {
-        sift_pg_debug1(c"scope mem str cache".as_ptr());
-    }
+    debug2_str(&format!(
+        "scope mem str cache: n={_n} lookups={_lookups} hits={_hits}"
+    ));
 }
 
 #[allow(clippy::too_many_arguments)]

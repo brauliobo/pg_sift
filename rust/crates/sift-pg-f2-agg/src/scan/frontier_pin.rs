@@ -7,10 +7,7 @@ use sift_f2_agg::scan::{FrontierGran, sort_frontier_grans};
 
 use crate::common::{err_failed, err_status};
 use crate::leaf::pg_leaf::{rd_off, sift_f2as_pg_frontier_scan_span, sift_f2as_pg_pin_aux, wr_off};
-use crate::scan::frontier::{
-    CSiftF2Bound, OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES, frontier_note_pruned,
-    zone_ordered_range,
-};
+use crate::scan::frontier::{frontier_bound, frontier_note_pruned, zone_ordered_range};
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema as SiftColSchema, CSiftF2PartPin};
 use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -42,8 +39,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     'body: {
-        let b_ptr = unsafe { rd_off::<*const CSiftF2Bound>(s, OFF_S_BOUND) };
-        let bleaf = unsafe { bound_leaf(s.cast()) };
+        let (b_ptr, bleaf) = unsafe { crate::scan::frontier::frontier_bound(s.cast()) };
         let bound_zones = unsafe {
             sift_f2as_pg_pin_aux(rel, pin.cast::<CSiftF2PartPin>(), 3, bleaf as u32, err)
         }

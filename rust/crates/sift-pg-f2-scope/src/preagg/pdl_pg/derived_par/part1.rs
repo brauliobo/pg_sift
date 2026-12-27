@@ -276,13 +276,16 @@ pub(super) fn participant_begin(p: *mut CParticipant) -> Result<(), SiftError> {
         unsafe { (*(*p).window).budget } as u64,
     )?;
     #[cfg(feature = "testing")]
-    {
-        sift_pdl_reset_loads();
-    }
+    crate::f2::scope::store::pg_leaf::reset_directory_loads();
     Ok(())
 }
 
 pub(super) fn participant_end(p: *mut CParticipant) -> Result<(), SiftError> {
+    #[cfg(feature = "testing")]
+    unsafe {
+        let mem = &*(&raw const (*p).mem).cast::<sift_pg_base::abi::engine::CMemTracker>();
+        crate::f2::scope::store::pg_leaf::report_participant("sift preagg", (*p).granules, mem);
+    }
     sift_pdl_pg_mem_end(unsafe { (&raw mut (*p).mem).cast() })?;
     mcxt_delete(unsafe { (*p).cx })
 }

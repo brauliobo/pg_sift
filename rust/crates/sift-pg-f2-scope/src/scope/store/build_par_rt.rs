@@ -356,6 +356,10 @@ pub(super) unsafe fn handoff_open(
     }
 }
 
+unsafe extern "C" fn release_build_memory(arg: *mut c_void) {
+    unsafe { sift_pg_w6b_mem_end(arg.cast()) };
+}
+
 pub(super) unsafe fn participate(
     storage: &CScopeStorageFull,
     heap: *mut sift_abi::HostRel,
@@ -396,7 +400,10 @@ pub(super) unsafe fn participate(
     }
     .cast::<CMemTracker>();
     unsafe {
-        sift_pg_w6b_mem_init_sub(mem, c"scope_par_build".as_ptr(), cx, (*sh).spec.mem_budget)
+        sift_pg_w6b_mem_init_sub(mem, c"scope_par_build".as_ptr(), cx, (*sh).spec.mem_budget);
+        pg_rs_call(storage.base.cast(), |eb| {
+            crate::host::sift_host_mcxt_register_cb(cx, release_build_memory, mem.cast(), eb)
+        });
     };
     let mut store = ptr::null_mut();
     unsafe {
@@ -519,6 +526,12 @@ pub(super) unsafe fn participate(
             let prev = unsafe { sift_pg_mcxt_switch(scan.cx) };
             unsafe {
                 let s = (*p).s;
+                #[cfg(feature = "testing")]
+                super::pg_leaf::span(&format!(
+                    "discover {} {}",
+                    { sift_pg_base::pg::externs::MyProcPid },
+                    (*s).part_gen
+                ));
                 sift_f2s_maps_count(p, s.cast(), Some(map_sink), out.cast());
                 let _ = sift_pg_mcxt_switch(prev);
                 let _ = sift_pg_w6b_mem_used(mem);
@@ -563,6 +576,8 @@ pub(super) unsafe fn participate(
                 )
             };
         }
+        #[cfg(feature = "testing")]
+        super::pg_leaf::reset_directory_loads();
         let b = unsafe { sift_scope_build_begin(&spec, &mut pm) };
         unsafe {
             sift_f2s_dims_seed(b, (&raw const dim_plan).cast());
@@ -607,22 +622,36 @@ pub(super) unsafe fn participate(
             let _ = sift_pg_w6b_mem_used(mem);
             #[cfg(feature = "testing")]
             {
-                unsafe extern "C" {
-                    static sift_test_granule_dir_loads: u64;
-                }
                 let pid = sift_pg_base::pg::externs::MyProcPid;
-                let granules = qend - qfirst;
-                super::pg_leaf::debug1_str(&format!(
-                    "id={who} pid={pid} sift scope build: participant granules = {granules}, \
-                     directory loads = {}, peak bytes = {}, budget = {}",
-                    sift_test_granule_dir_loads,
-                    (*mem).peak_bytes,
-                    (*mem).budget,
-                ));
+                super::pg_leaf::report_participant(
+                    &format!("id={who} pid={pid} sift scope"),
+                    u64::from(qend - qfirst),
+                    &*mem,
+                );
             }
         }
     }
     let finished = unsafe { sift_handoff_finish(out.cast()) };
+    #[cfg(feature = "testing")]
+    unsafe {
+        let pid = sift_pg_base::pg::externs::MyProcPid;
+        let phase = if (*sh).mode == MODE_MAPS {
+            "maps"
+        } else {
+            "fold"
+        };
+        super::pg_leaf::span(&format!(
+            "usage {pid} {phase} {} {}",
+            (*mem).peak_bytes,
+            (*mem).budget
+        ));
+        if (*sh).mode == MODE_BUILD {
+            super::pg_leaf::debug1_str(&format!(
+                "scope handoff id={who} spill={}",
+                finished.disk_len
+            ));
+        }
+    }
     unsafe {
         ptr::copy_nonoverlapping(
             (&raw const finished).cast::<u8>(),
@@ -633,7 +662,6 @@ pub(super) unsafe fn participate(
             (*wc).out = ptr::null_mut();
             (*wc).cx = ptr::null_mut();
         }
-        sift_pg_w6b_mem_end(mem);
         close_probe(&pm);
         let _ = sift_pg_mcxt_switch(old);
         pg_rs_call(storage.summaries.cast(), |e| {

@@ -643,6 +643,13 @@ CRT_ACTION(SiftStatus sift_crt_pg_toc_lookup(shm_toc *p0, uint64 u0, uint64 u1, 
 CRT_BEGIN(SiftStatus sift_crt_pg_parallel_attach(ParallelContext *pcxt, const char *what, Relation index, SiftErrBuf *err))
 	if (what && index)
 		elog(DEBUG1, "building %s index \"%s\" with %d parallel workers", what, RelationGetRelationName(index), pcxt->nworkers_launched);
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail && strstr(sift_test_dsm_fail, "parallel_attach"))
+	{
+		QueryCancelPending = true;
+		InterruptPending = true;
+	}
+#endif
 	WaitForParallelWorkersToAttach(pcxt);
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_parallel_destroy(ParallelContext *p0, SiftErrBuf *err), DestroyParallelContext(p0);)

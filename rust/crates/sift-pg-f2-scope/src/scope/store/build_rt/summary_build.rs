@@ -88,6 +88,19 @@ pub(super) unsafe fn build_summary_parts(
         };
     spec.envelope = envelope.cast();
     unsafe { infer_shapes(scan, &spec) };
+    #[cfg(feature = "testing")]
+    if cfg.report_progress {
+        super::super::pg_leaf::debug1_str(&format!(
+            "scope summary shapes parts={} windows={} max={} peak={} dir={} zones={} dimensions={}",
+            scan.opened,
+            scan.windows,
+            scan.max_window,
+            scan.peak,
+            scan.directory_bytes,
+            scan.zone_bytes,
+            scan.dim_zones
+        ));
+    }
     let shapes = CF2sShapes {
         arg: core::ptr::from_mut(scan).cast(),
         direct: Some(parts_direct),
@@ -113,6 +126,23 @@ pub(super) unsafe fn build_summary_parts(
     unsafe { sift_f2s_cursor_close(core::ptr::from_mut(scan).cast()) };
     spec.nrows = unsafe { (*scan.input).rows };
     spec.source = (&raw const scan.source).cast();
+    #[cfg(feature = "testing")]
+    if cfg.report_progress {
+        use super::super::pg_leaf::{debug1_str, sift_pg_mcxt_allocated};
+        use sift_pg_agg_abi::externs::GetMemoryChunkSpace;
+        unsafe {
+            let pid = sift_pg_base::pg::externs::MyProcPid;
+            let input = GetMemoryChunkSpace(scan.input.cast());
+            let leader = input + sift_pg_mcxt_allocated(sift_host_current_mcxt()) as usize;
+            let retained = input
+                + GetMemoryChunkSpace(scan.stats.cast())
+                + sift_pg_mcxt_allocated(scan.cx) as usize;
+            debug1_str(&format!("scope summary samples={}", scan.samples));
+            debug1_str(&format!(
+                "scope inference pid={pid} leader={leader} retained={retained}"
+            ));
+        }
+    }
     unsafe {
         sift_pg_w6b_progress_build_phase(c"scan".as_ptr(), spec.nrows);
         if cfg.report_progress {

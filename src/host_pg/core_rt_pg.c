@@ -384,6 +384,9 @@ typedef struct
 	void *target, *arg;
 	bool result;
 } CrtSubtransaction;
+static void rescan_warn(ErrorData *e, Oid oid) {
+    sift_subxact_warn_free(e, "sift maintenance rescan skipped %s after read failure", sift_rel_label(oid));
+}
 static void rescan_relation(void *arg) {
     SiftErrBuf err = {0};
     SiftStatus status = sift_crt_rescan_relation(*(Oid *) arg, &err);
@@ -625,14 +628,14 @@ CRT_ACTION(SiftStatus sift_crt_pg_request_worker(Relation p0, uint64 u0, SiftErr
 CRT_BEGIN(SiftStatus sift_crt_pg_rescan_one(Oid oid, SiftErrBuf *err))
 	ErrorData *e = sift_run_in_subxact(rescan_relation, &oid, NULL, NULL, 0);
 	if (e)
-		FreeErrorData(e);
+		rescan_warn(e, oid);
 CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_restart_derived(Relation index, bool *restart, SiftErrBuf *err))
 	CrtSubtransaction st = {index, NULL, false};
 	ErrorData *e = sift_run_in_subxact(check_restart, &st, NULL, NULL, 0);
-	*restart = !e && st.result;
+	*restart = e != NULL || st.result;
 	if (e)
-		FreeErrorData(e);
+		rescan_warn(e, RelationGetRelid(index));
 CRT_END
 CRT_BEGIN(SiftStatus sift_crt_pg_run_step(SiftCheckStep step, void *arg, MemoryContext cx, ErrorData **error, int *code, SiftErrBuf *err))
 	*error = sift_run_in_subxact(step, arg, NULL, cx, 0);
@@ -887,8 +890,8 @@ CRT_READ(uint64 sift_crt_pg_log_server(const char *p0))
 	ereport(LOG_SERVER_ONLY, (errhidestmt(true), errhidecontext(true), errmsg_internal("%s", p0)));
 	return 0;
 }
-CRT_READ(uint64 sift_crt_pg_log(const char *p0, const char *p1))
-	ereport(LOG, (errmsg("%s", p0), p1 != NULL ? errhint("%s", p1) : 0));
+CRT_READ(uint64 sift_crt_pg_log(const char *msg, const char *detail, const char *hint))
+	ereport(LOG, (errmsg("%s", msg), detail ? errdetail("%s", detail) : 0, hint ? errhint("%s", hint) : 0));
 	return 0;
 }
 CRT_QUERY(const char *sift_crt_pg_worker_type(void), return MyBgworkerEntry ? MyBgworkerEntry->bgw_type : NULL;)

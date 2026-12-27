@@ -48,10 +48,7 @@ pub(crate) struct CFreePageView {
     pub(crate) ext: *const CSiftFreeExtent,
 }
 
-unsafe extern "C" {
-
-    pub(crate) fn sift_in_vacuum() -> bool;
-}
+pub(crate) use sift_pg_base::pg::externs::sift_in_vacuum;
 
 #[inline]
 pub(crate) fn is_space_exclusive() -> bool {

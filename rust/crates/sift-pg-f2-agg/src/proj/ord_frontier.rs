@@ -34,8 +34,7 @@ pub unsafe fn sift_f2as_pg_frontier_walk_begin(
         return 0;
     }
     let f = unsafe { &*fr.p[1].cast::<CSiftF2Rel>() };
-    let bound: *const c_void = unsafe { rd_off(s, crate::consts::OFF_S_BOUND) };
-    let bleaf = unsafe { crate::scan::frontier_pin::bound_leaf(s) };
+    let (bound, bleaf) = unsafe { crate::scan::frontier::frontier_bound(s) };
     let has_lo: bool = unsafe { rd_off(s, 176 + 1768) };
     let has_hi: bool = unsafe { rd_off(s, 176 + 1769) };
     let lo = if has_lo {

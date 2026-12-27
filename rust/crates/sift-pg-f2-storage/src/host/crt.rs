@@ -112,6 +112,7 @@ c_unsafe fn sift_par_worker_end(w: *mut c_void);
 rs_safe fn sift_maint_set_slice_kb(kb: i32) -> i32;
 c_safe fn sift_mem_budget_bytes(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 c_unsafe fn sift_mem_delete_release(cx: *mut sift_abi::HostMemCtx);
+c_unsafe fn sift_mem_reset_release(cx: *mut sift_abi::HostMemCtx);
 c_unsafe fn sift_mem_end(t: *mut sift_pg_base::abi::engine::CMemTracker);
 c_unsafe fn sift_mem_init_sub(
     t: *mut sift_pg_base::abi::engine::CMemTracker,

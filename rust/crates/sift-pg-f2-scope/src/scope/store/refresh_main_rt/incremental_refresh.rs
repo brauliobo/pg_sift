@@ -329,6 +329,11 @@ pub(super) unsafe fn refresh_incremental(
         }
     }
     if pairs.is_null() && changed.n > 0 && !pair_fallback.is_null() {
+        #[cfg(feature = "testing")]
+        super::super::pg_leaf::debug1_str(&format!(
+            "scope pair refresh fallback: reason={}",
+            unsafe { CStr::from_ptr(pair_fallback) }.to_string_lossy()
+        ));
         unsafe { note_fallback_reason(fallback_reason_out, pair_fallback) };
     }
     if summary.is_null() && diff.kept_rows == 0 && diff.nadded > 0 {

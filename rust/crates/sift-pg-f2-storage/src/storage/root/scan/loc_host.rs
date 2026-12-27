@@ -323,6 +323,11 @@ pub(super) unsafe fn loc_point_rs(
                 f2e_loc_plan(rel, pins, false, output, eb)
             })?;
             let mut v: *const CSiftPlanSnapshot = plan_out.cast();
+            let (index, _owned) = if range.is_null() {
+                super::locate::acquire_tid_index(rel, &*v, pins.cast())?
+            } else {
+                (ptr::null_mut(), None)
+            };
             let mut cv = (*v).manifest_version;
             let mut found = false;
 
@@ -335,7 +340,7 @@ pub(super) unsafe fn loc_point_rs(
                     rel,
                     store,
                     v,
-                    pins,
+                    index,
                     tid,
                     ptr::null(),
                     visitor,
@@ -466,7 +471,7 @@ pub(super) unsafe fn loc_point_rs(
                             rel,
                             store,
                             v,
-                            pins,
+                            index,
                             tid,
                             gcache_get_fn,
                             visitor,

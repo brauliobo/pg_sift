@@ -792,6 +792,15 @@ pub(super) unsafe fn rebuild_full(
         cfg.run = (&raw const par_run).cast();
     }
     let built_ref = unsafe { sift_f2s_build_one(heap, rel, store, &cfg, mr, snap) };
+    #[cfg(feature = "testing")]
+    unsafe {
+        let name = CStr::from_ptr(super::pg_host::sift_pg_rel_name(rel));
+        super::pg_leaf::debug1_str(&format!(
+            "sift test: rebuilt scope {} in index \"{}\"",
+            cfg.ord,
+            name.to_string_lossy()
+        ));
+    }
     with_refreshes(|r| r.full += 1);
     unsafe {
         sift_pg_w6b_scope_note(c"full".as_ptr(), false);

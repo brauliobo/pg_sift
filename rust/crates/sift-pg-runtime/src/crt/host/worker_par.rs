@@ -96,15 +96,17 @@ pub(crate) unsafe fn sift_r3_host_worker_log_refused(
     if is_log {
         unsafe {
             let name = super::super::cstr_or_empty(job_name);
+            let subject = super::super::cstr_or_empty(subject);
             let target = if for_index {
-                format!(" for {}", super::super::cstr_or_empty(subject))
+                format!("index \"{subject}\"")
             } else {
-                String::new()
+                subject.to_owned()
             };
-            let msg = format!(
-                "sift: skipped {name} worker{target} ({running} of {max_w} maintenance workers busy; max_worker_processes={max_p})\0"
+            let msg = format!("sift: no background worker for {name} of {target}\0");
+            let detail = format!(
+                "sift.max_maint_workers is {max_w} and {running} are running; max_worker_processes is {max_p}.\0"
             );
-            pg::sift_crt_pg_log(msg.as_ptr().cast(), hint.cast());
+            pg::sift_crt_pg_log(msg.as_ptr().cast(), detail.as_ptr().cast(), hint.cast());
         }
     }
 }
@@ -468,7 +470,7 @@ pub(crate) unsafe fn sift_r3_host_ops_log_min_duration() -> i32 {
 #[inline]
 pub(crate) unsafe fn sift_r3_host_ops_emit_log(msg: *const c_char, hint: *const c_char) {
     unsafe {
-        pg::sift_crt_pg_log(msg.cast(), hint.cast());
+        pg::sift_crt_pg_log(msg.cast(), core::ptr::null(), hint.cast());
     }
 }
 

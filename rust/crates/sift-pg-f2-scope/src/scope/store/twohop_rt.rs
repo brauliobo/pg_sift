@@ -26,7 +26,7 @@ use super::cfg_structs::{CScopeCfgFull, CScopeKeyDecl};
 use super::cow_api::{sift_scope_spool_new, sift_scope_spool_next, sift_scope_spool_sort};
 use super::mem_replace::sift_f2s_mem_map;
 #[cfg(feature = "testing")]
-use super::pg_leaf::sift_pg_debug1;
+use super::pg_leaf::debug1_str;
 use super::slot_abi::sift_pg_w5a_mcxt_alloc_huge;
 use super::spool::{
     ScopeSpool, sift_rs_f2b_spool_join_via, sift_rs_f2b_spool_remap_codes, sift_scope_spool_free,
@@ -528,6 +528,16 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
         });
     }
     let pairs = unsafe { sift_scope_spool_new(mem.as_mut_ptr().cast(), SIFT_RUN_READ_INDEXED) };
+    let report = |_map: *mut SiftScopePairMapC, _visits: u64| {
+        #[cfg(feature = "testing")]
+        debug1_str(&format!(
+            "scope pair edit probe: changed={} visits={_visits} pairs={} multiset={} coded={}",
+            p.npair_changed,
+            unsafe { (*_map).npairs },
+            u8::from(multiset),
+            u8::from(!mm.is_null())
+        ));
+    };
     let mut visits = 0u64;
     let mut ix = ptr::null_mut();
     unsafe {
@@ -641,11 +651,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                 multiset,
             )
         };
-        #[cfg(feature = "testing")]
-        unsafe {
-            sift_pg_debug1(c"scope pair edit probe complete".as_ptr());
-        }
-        let _ = visits;
+        report(map, visits);
         return map;
     }
     let (mut joined, mut via, mut jix) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
@@ -710,7 +716,6 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
         } else {
             let vj = unsafe { sift_pg_w5b_hop_journal(via.cast(), 2, g2, m2, b2) };
             if vj != INVALID_OID {
-                let mut v = 0u64;
                 unsafe {
                     pg_rs_call(owner.cast(), |eb| {
                         sift_pg_w5b_journal_probe(
@@ -737,6 +742,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                 gok = true;
             }
         }
+        visits += v;
     }
     let map = if gok {
         let mut v = 0u64;
@@ -800,14 +806,14 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
         }
         unsafe {
             sift_scope_spool_free(groups);
-            #[cfg(feature = "testing")]
-            sift_pg_debug1(c"scope pair edit probe complete".as_ptr());
-            spool_map(
+            let map = spool_map(
                 c"scope pair edit map",
                 pairs,
                 mem.as_mut_ptr().cast(),
                 multiset,
-            )
+            );
+            report(map, visits + v);
+            map
         }
     } else {
         unsafe {

@@ -48,6 +48,7 @@ unsafe extern "C" {
     pub fn ResourceOwnerDelete(owner: *mut c_void);
     pub fn BufFileClose(file: *mut c_void);
     pub fn BufferGetBlockNumber(buf: i32) -> u32;
+    pub fn sift_in_vacuum() -> bool;
     pub fn sift_pg_lock_buffer(buffer: c_int, mode: c_int);
     pub fn ReleaseBuffer(buffer: c_int);
     pub fn UnlockReleaseBuffer(buffer: c_int);

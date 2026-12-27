@@ -519,7 +519,7 @@ pub(super) unsafe fn wt_set_bulk_pages(p0: *const sift_abi::HostWriteTarget, i0:
 pub(super) unsafe fn wt_set_expect(p0: *const sift_abi::HostWriteTarget, i0: i64) -> u64 {
     unsafe {
         let wt = &mut *p0.cast_mut().cast::<super::pg_syms::CSiftWriteTarget>();
-        wt.expect = (i0 as u64).div_ceil(8160);
+        wt.expect = i0 as u64 / sift_abi::pg::BLCKSZ as u64;
         0
     }
 }

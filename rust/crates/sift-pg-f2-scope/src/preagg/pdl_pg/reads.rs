@@ -145,8 +145,6 @@ read!(sift_pdl_note_batches(p0: usize) -> u64);
 #[cfg(feature = "testing")]
 read!(sift_pdl_arguments(p0: *const c_void, p1: *const c_void) -> u64);
 #[cfg(feature = "testing")]
-read!(sift_pdl_reset_loads() -> u64);
-#[cfg(feature = "testing")]
 read!(sift_pdl_date_month(p0: usize) -> i32);
 #[cfg(feature = "testing")]
 read!(sift_pdl_first_key(p0: *const c_void) -> i32);

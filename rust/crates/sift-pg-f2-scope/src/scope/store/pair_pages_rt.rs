@@ -783,6 +783,15 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    #[cfg(feature = "testing")]
+    let io = || {
+        use sift_pg_f2_storage::storage::root::tail::prims::{CTailIoSnap, sift_f2s3_tail_io_snap};
+        let mut snap = CTailIoSnap::default();
+        unsafe { sift_f2s3_tail_io_snap(&mut snap) };
+        snap
+    };
+    #[cfg(feature = "testing")]
+    let before = io();
     let (mut leads, mut _rt) = (false, 0.0f64);
     crate::try_status!(unsafe {
         sift_pg_build_pairs_leads(heap, ix, sc.cast(), &mut leads, &mut _rt, err)
@@ -794,13 +803,17 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     unsafe {
         (*pm).from_btree = leads;
         #[cfg(feature = "testing")]
+        let after = io();
+        #[cfg(feature = "testing")]
         super::pg_leaf::debug1_str(&format!(
-            "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads}",
+            "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
             { sift_pg_base::pg::externs::MyProcPid },
             u8::from(!(*pm).probe.is_null()),
             (*pm).nmembers,
             (*pm).nkeys,
-            (*pm).npairs
+            (*pm).npairs,
+            after.temp_read - before.temp_read,
+            after.temp_written - before.temp_written
         ));
         *out = pm.cast();
     }

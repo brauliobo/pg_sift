@@ -35,10 +35,9 @@ use super::slot_abi::{
     OFF_PARTS_XCX, OFF_PARTS_XSCRATCH, ensure_parts_cx, parts_field, sift_pg_w5a_build_col_map,
     sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info,
     sift_pg_w5a_corrupt, sift_pg_w5a_dv_granule, sift_pg_w5a_dv_read_stream,
-    sift_pg_w5a_dv_visible_rows, sift_pg_w5a_inc_gdir_loads, sift_pg_w5a_note_window,
-    sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_open_desc,
-    sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_section, sift_pg_w5a_seg_corrupt,
-    sift_pg_w5a_xid_cache_init, slot_part_open,
+    sift_pg_w5a_dv_visible_rows, sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check,
+    sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_open_desc, sift_pg_w5a_part_read_nonnull_rows,
+    sift_pg_w5a_part_section, sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
 };
 use super::slot_rt::{
     sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put, sift_f2s_slot_leaf_exact,
@@ -474,8 +473,15 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                     buf.cast(),
                     eb,
                 ));
-                if g == 0 {
-                    sift_pg_w5a_inc_gdir_loads();
+                #[cfg(feature = "testing")]
+                {
+                    let scan = &mut *s.scan.cast::<super::store_structs::CScopeCursor>();
+                    if scan.windows == 0 || g == 0 {
+                        super::pg_host::sift_pg_w5a_inc_gdir_loads();
+                    }
+                    scan.windows += 1;
+                    scan.directory_bytes += bytes as u64;
+                    scan.max_window = scan.max_window.max(s.count);
                 }
                 SiftStatus::Ok
             });
@@ -562,6 +568,10 @@ unsafe fn slot_col_zones(
                     .cast::<CSiftZone>();
                 if zp.is_null() {
                     return SiftStatus::ErrOom;
+                }
+                #[cfg(feature = "testing")]
+                if let Some(scan) = s.scan.cast::<super::store_structs::CScopeCursor>().as_mut() {
+                    scan.zone_bytes += len as u64;
                 }
                 *s.zones.add(phys as usize) = zp;
                 let off = (phys as u64) * (bytes as u64) + u64::from(s.first) * (zsz as u64);

@@ -43,7 +43,21 @@ use crate::consts::{
     OFF_GRANS_PRUNED_ZONE, OFF_PP_EXC, OFF_PP_NEXC, OFF_PP_NPATCH, OFF_PP_PATCH, OFF_S_GRANS,
     OFF_S_NPRED, OFF_S_PREDS, OFF_S_ROUTER,
 };
-pub(crate) use crate::consts::{OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES};
+use crate::consts::{OFF_S_BOUND, OFF_S_BOUND_SINK_LEAF, OFF_S_SINK_LEAVES};
+
+pub(crate) unsafe fn frontier_bound(s: *mut c_void) -> (*const CSiftF2Bound, c_int) {
+    unsafe {
+        let bound = rd_off(s, OFF_S_BOUND);
+        let leaves = rd_off::<*const c_int>(s, OFF_S_SINK_LEAVES);
+        let slot = rd_off::<c_int>(s, OFF_S_BOUND_SINK_LEAF);
+        let leaf = if leaves.is_null() {
+            -1
+        } else {
+            *leaves.add(slot as usize)
+        };
+        (bound, leaf)
+    }
+}
 const OFF_S_KEYPLAN: usize = 2576;
 
 const OFF_PP_STRIDE_LEAF: usize = 60;
