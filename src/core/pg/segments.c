@@ -1,6 +1,6 @@
 #include "postgres.h"
 #include "storage/dsm_registry.h"
-#include "core/pg/segments.h"
+#include "core/shm/ffi.h"
 
 void *
 sift_pg_named_segment(const char *name, Size size, SiftDsmInit init, bool *found)

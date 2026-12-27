@@ -207,4 +207,20 @@ extern bool sift_agg_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, L
 /* A copy of e whose Vars of relid and elem_relid are the Vars of SIFT_AGG_PGX_RELID numbered by their place in vars (as sift_agg_pgexpr_vars found them) */
 extern Expr *sift_agg_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const List *vars);
 
+#include "nodes/primnodes.h"
+#include "utils/memutils.h"
+
+#include "agg/vexpr/vexpr.h"
+#include "col/like/simd.h"
+
+#pragma GCC visibility push(hidden)
+
+extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
+extern void vx_ext_cast_to_datum(MemoryContext bcx, SiftVec *d, const SiftVec *a, SiftVecType from, int scale_from, const uint64 *chk, uint16 n);
+extern void vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out);
+extern void vx_ext_cmp_numeric(const SiftVec *a, const SiftVec *b, SiftCmpOp cmp, const uint64 *act, uint16 n, uint64 *true_out);
+extern void vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, uint8 *scratch, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f);
+
+#pragma GCC visibility pop
+
 #endif	/* SIFT_AGG_EXPR_PG_H */

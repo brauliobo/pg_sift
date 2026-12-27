@@ -47,7 +47,6 @@
 #include "utils/varlena.h"
 
 #include "col/ffi.h"
-#include "col/f2/derived/derived.h"
 #include "col/f2/derived/ffi.h"
 #include "col/f2/f2.h"
 #include "col/f2/meta.h"
@@ -72,8 +71,7 @@
 #include "core/sift.h"
 #include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
-#include "table/utility/ffi.h"
-
+#include "table/ffi.h"
 
 static SiftCatMemo pdl_derived_deps_ring = SIFT_CATMEMO_SYSCACHES(RELOID, INDEXRELID);
 static MemoryContextCallback pdl_demand_cleanup;

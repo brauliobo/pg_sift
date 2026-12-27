@@ -9,7 +9,7 @@
 #include "col/f2/compact/transform_log.h"
 #include "col/f2/cube/stream.h"
 #include "col/f2/ffi.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/journal.h"
 #include "col/f2/lookup/deps.h"
 #include "col/f2/scope/ffi.h"

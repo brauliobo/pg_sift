@@ -1,7 +1,7 @@
 #include "postgres.h"
 
 #include "test/common/check.h"
-#include "agg/kern/avx512.h"
+#include "agg/kern/int.h"
 
 #define AKC_ALLOC(n) MemoryContextAllocAligned(CurrentMemoryContext, n, SIFT_VEC_ALIGN, 0)
 #define AKC_FREE(p) pfree(p)

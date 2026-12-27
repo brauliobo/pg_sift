@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "agg/pg/strictness.h"
+#include "agg/ffi.h"
 #include "optimizer/clauses.h"
 
 bool

@@ -18,13 +18,12 @@
 
 #include "agg/join/shape.h"
 #include "agg/expr/pg.h"
-#include "agg/first/ffi.h"
+#include "agg/ffi.h"
 #include "agg/par/ffi.h"
 #include "agg/plan/cte/int.h"
 #include "agg/plan/ffi.h"
-#include "agg/refuse/int.h"
+#include "agg/planning.h"
 #include "agg/scope/ffi.h"
-#include "agg/ffi.h"
 #include "bm25/ffi.h"
 #include "col/scope/ffi.h"
 #include "core/scan_types.h"
@@ -698,7 +697,6 @@ ap_d_s1_plan(SiftApArgs *a)
 }
 
 /* op 306: Irreducible PlanBridge PG/Refuse/Memo/CTE/DateShift leaves */
-
 
 static struct
 {

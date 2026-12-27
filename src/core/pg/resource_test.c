@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "core/pg/resource_test.h"
+#include "core/pg.h"
 #include "utils/inval.h"
 
 #ifdef SIFT_TESTING

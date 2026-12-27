@@ -10,7 +10,7 @@
 #include "col/f2/agg/ffi.h"
 #include "col/f2/build/stage_int.h"
 #include "col/f2/del/pend.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/ffi.h"
 #include "col/f2/preagg/v2.h"

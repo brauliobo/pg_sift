@@ -19,7 +19,6 @@
 #include "col/f2/sink/ext.h"
 #include "col/f2/part/ffi.h"
 #include "col/f2/del/pend.h"
-#include "col/f2/prefetch/prefetch.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
 #include "core/tidbridge.h"

@@ -17,5 +17,5 @@ SIFT_ROUTE_SPILL	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/cube/met
 SIFT_SHRINK_BELOW_THRESHOLD	post-Rust-cutover C ABI / in-flight symbol (src/core/ffi.h)
 SIFT_SKIP_SCAN	post-Rust-cutover C ABI / in-flight symbol (src/core/quarantine/ffi.h)
 SIFT_STORE_PRUNE_BLOOM	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/store/scan.h)
-SIFT_UNNEST_QUALS_EMPTY	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/agg/unnest/int.h)
+SIFT_UNNEST_QUALS_EMPTY	post-Rust-cutover C ABI / in-flight symbol (src/col/f2/agg/two_preagg_int.h)
 sift_col_misc_pg_test_empty_tu	post-Rust-cutover C ABI / in-flight symbol (src/host_pg/col_misc_pg_test.c)

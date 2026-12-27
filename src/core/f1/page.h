@@ -22,7 +22,7 @@
  * Metapage (block 0). The failure note and the analyzer configuration at its end need no format minor: a build that does not know it keeps the page as it is (pd_lower
  * stops short of it, so the note reads as zeros), one that knows it extends pd_lower when it first writes the note.
  */
-/* The stamps of the metapage (col/scope/ffi.h, the floor of a scope index): 4 scopes of at most 3 journals; the layout is that of SiftConnStamp (col/api/meta.h) */
+/* The stamps of the metapage (col/scope/ffi.h, the floor of a scope index): 4 scopes of at most 3 journals; the layout is that of SiftConnStamp (col/col.h) */
 #define SIFT_META_STAMPS		12
 #define SIFT_META_SCOPES		4
 

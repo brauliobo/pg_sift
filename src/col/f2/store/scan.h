@@ -19,7 +19,6 @@
 #include "col/f2/pred/ffi.h"
 #include "col/f2/key/plan.h"
 #include "col/f2/del/pend.h"
-#include "col/f2/prefetch/prefetch.h"
 #include "col/f2/tier/ffi.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"

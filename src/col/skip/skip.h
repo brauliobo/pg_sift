@@ -10,7 +10,7 @@
  * and, within a bound on the bytes of the whole index (sift_aux_skip_budget, col/f2/portable.h: a two-hundredth of the data that compresses, no index for a part of fewer than SIFT_AUX_SKIP_MIN_ROWS rows; no filter for a granule of fewer than SIFT_SKIP_FILTER_MIN_ROWS rows, which a scan reads whole
  * as fast, nor for one whose filter has SIFT_SKIP_SATURATED_PCT of its bits set, which rules nothing out), for the columns that have more distinct values than that:
  *
- *   BLOOM_SB       a split-block Bloom filter (core/sbbf.h) of the integers, strings and uuids, for equality and IN
+ *   BLOOM_SB       a split-block Bloom filter (agg/kern/kern.h) of the integers, strings and uuids, for equality and IN
  *   TRIGRAM_SB     the same of the three byte windows of the strings with their ASCII letters folded to lower case, for LIKE and ILIKE
  *
  * The section is laid out by column, so that a scan reads the entries of the columns it filters: the header, a descriptor for each (column, kind), then for each descriptor the offsets of the

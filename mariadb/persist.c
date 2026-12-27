@@ -15,7 +15,7 @@
 #include "core/cmp.h"
 #include "core/cpu.h"
 #include "bm25/kernels/kernels.h"
-#include "bm25/prefix.h"
+#include "bm25/segment/segment.h"
 
 /* ------------------------------------------------ persistence */
 

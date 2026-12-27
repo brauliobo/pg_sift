@@ -5,7 +5,7 @@
 /* check-memory: allow-allocs leaf allocations follow PG query/DDL/cache context lifetime */
 #include "postgres.h"
 #include "core/steps.h"
-#include "core/pg/memory.h"
+#include "core/pg.h"
 #include "core/bounds.h"
 
 #include <ctype.h>
@@ -90,7 +90,6 @@
 #include "core/sift.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/col_delta/ffi.h"
-
 
 typedef struct PdlWalkCtx {
 	int32		kind;

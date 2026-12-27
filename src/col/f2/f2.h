@@ -22,7 +22,48 @@
 #include "col/f2/meta.h"
 #include "core/maint/sched.h"
 #include "core/scan_types.h"
-#include "col/f2/kll/kll.h"
+#include "core/host.h"
+
+#include "col/f2/part/format.h"
+#include "col/granule/granule.h"
+#include "col/kll.h"
+#include "core/f2/manifest/manifest.h"
+
+struct SiftColRel;
+
+#define SIFT_F2_KLL_MAX_COLS	SIFT_KLL_COLUMNS_PER_PART
+
+typedef struct SiftF2KllCols
+{
+	int			n;
+	uint16		col[SIFT_F2_KLL_MAX_COLS];	/* the leaf, ascending */
+	uint16		k[SIFT_F2_KLL_MAX_COLS];
+	Oid			typid[SIFT_F2_KLL_MAX_COLS];
+} SiftF2KllCols;
+
+typedef struct SiftF2KllBuild
+{
+	MemoryContext cxt;
+	int			n;
+	const uint16 *col;
+	const Oid  *typid;
+	SiftKll    *sk;
+} SiftF2KllBuild;
+
+/* The validator of the sketches option of sift_col (the hll groups are checked by the HLL one) */
+extern void sift_f2_kll_validate(const char *value);
+
+/* The columns of the kll groups of the option, as leaves of the index; ERROR for a name the index lacks or a type with no order to sketch */
+extern void sift_f2_kll_columns(Relation index, const struct SiftColRel *r, const char *sketches, SiftF2KllCols *out);
+
+/* One sketch for each column, seeded from the generation of the part so a rebuild gives the same bytes */
+extern SiftF2KllBuild *sift_f2_kll_begin(MemoryContext cxt, const SiftF2KllCols *cols, uint64 part_gen);
+
+/* The values of a column of the rows a part is written from (SiftRows.cols[c]): an integer cell divided by 10^scale (a numeric is one), a float cell as it is; NULL cells and NaN are no values */
+extern void sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrows);
+
+/* Adds SEC_KLL to the sections of the part written (optional: flags 0, so a reader of format major 2 that does not know it skips it) */
+extern void sift_f2_kll_add_section(SiftF2KllBuild *b, SiftSecInput *secs, int *nsec);
 #include "col/f2/l0/ffi.h"
 #include "col/f2/rowbuf/rowbuf.h"
 

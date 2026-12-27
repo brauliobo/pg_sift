@@ -1,6 +1,5 @@
 #include "host_pg/ffi_pg.h"
-#include "core/pg/memory.h"
-#include "core/pg/extension.h"
+#include "core/pg.h"
 #include "executor/instrument.h"
 #include "optimizer/pathnode.h"
 #include "storage/lock.h"
@@ -30,7 +29,7 @@
 #include "agg/ffi.h"
 #include "agg/fuse/ffi.h"
 #include "agg/planning.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/vacuum/ffi.h"
 #include "core/ffi.h"
 #include "core/runtime.h"
@@ -38,14 +37,12 @@
 #include "core/f1/store/int.h"
 #include "core/f2/ffi.h"
 #include "core/maint/maint.h"
-#include "core/pg.h"
 #include "core/quarantine/ffi.h"
 #include "core/sql/inspect_ops.h"
 #include "core/steps.h"
 #include "core/store/ops.h"
 #include "core/test_phase.h"
 #ifdef SIFT_TESTING
-#include "core/ffi.h"
 #endif
 #define CACHE_BLOCK_MAX (64 * 1024)
 #define PROGRESS_SLOTS 256

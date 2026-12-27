@@ -16,8 +16,8 @@
 #include "col/f2/agg/unnest/ffi.h"
 #include "col/f2/ffi.h"
 #include "col/f2/l0/href_fetch.h"
-#include "col/f2/pred/prior.h"
-#include "col/f2/scan/bridge_core.h"
+#include "col/col.h"
+#include "col/f2/portable.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/ffi.h"
@@ -28,6 +28,58 @@
 #include "core/f2/ffi.h"
 #include "core/page_io.h"
 #include "host_pg/ffi_pg.h"
+
+typedef struct SiftPredPrior
+{
+	SiftPredShape shape;
+	double		pass;
+} SiftPredPrior;
+
+static inline SiftPredPrior
+sift_pred_prior(SiftColOp op)
+{
+	switch (op)
+	{
+		case SIFT_COLOP_EQ:
+		case SIFT_COLOP_IN:
+			return (SiftPredPrior) {SIFT_PS_EQ, op == SIFT_COLOP_EQ ? 0.1 : 0.2};
+		case SIFT_COLOP_LT:
+		case SIFT_COLOP_LE:
+		case SIFT_COLOP_GT:
+		case SIFT_COLOP_GE:
+		case SIFT_COLOP_PREFIX:
+			return (SiftPredPrior) {SIFT_PS_RANGE, op == SIFT_COLOP_PREFIX ? 0.2 : 0.5};
+		case SIFT_COLOP_ISNULL:
+			return (SiftPredPrior) {SIFT_PS_ISNULL, 0};
+		case SIFT_COLOP_NOTNULL:
+			return (SiftPredPrior) {SIFT_PS_NOTNULL, 0};
+		case SIFT_COLOP_CONTAINS:
+		case SIFT_COLOP_ICONTAINS:
+		case SIFT_COLOP_SUFFIX:
+			return (SiftPredPrior) {SIFT_PS_SUBSTRING, 0.2};
+		case SIFT_COLOP_NE:
+		case SIFT_COLOP_NOTIN:
+			return (SiftPredPrior) {SIFT_PS_OTHER, 0.9};
+		default:
+			return (SiftPredPrior) {SIFT_PS_OTHER, 0.5};
+	}
+}
+
+static inline void
+sift_colop_prior(SiftColOp op, double unit, double null_pass, double *pass, double *cost)
+{
+	SiftPredPrior p = sift_pred_prior(op);
+	bool		null_test = p.shape == SIFT_PS_ISNULL || p.shape == SIFT_PS_NOTNULL;
+
+	*pass = null_test ? (p.shape == SIFT_PS_ISNULL ? null_pass : 1.0 - null_pass) : p.pass;
+	*cost = null_test ? 0.1 : p.shape == SIFT_PS_SUBSTRING ? 15.0 : unit;
+}
+
+static inline bool
+sift_f2_bridge_needs_tix(bool pending_deletes, const SiftTidBridge *br, bool tid_range)
+{
+	return pending_deletes || br != NULL || tid_range;
+}
 
 extern void sift_rs_store_invalidate(uint32 hv);
 extern uint64 sift_rs_store_oldest(void *ctx);
@@ -769,7 +821,6 @@ sift_cd_pg_scan_info(F2Scan *s, SiftCdScanInfo *out)
 extern void sift_cd_pg_scan_set_cd(F2Scan *s, SiftCdiScan *cd);
 void sift_cd_pg_scan_set_cd(F2Scan *s, SiftCdiScan *cd) { s->cd = cd; }
 
-
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_col_delta_remap_builds);
 Datum sift_test_col_delta_remap_builds(PG_FUNCTION_ARGS)
@@ -842,7 +893,6 @@ void sift_scan_pg_info(F2Scan *s, SiftScanPgInfo *out)
 		.rowwin_fwd = s->rowwin.fwd,
 		.flags = f};
 }
-
 
 void sift_scan_pg_misc_cb(int op, SiftScanOp *a)
 {

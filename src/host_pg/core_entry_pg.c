@@ -4,8 +4,8 @@
  * for core handler, restrict, flip7, visibility, quarantine/qset, and DSM registry.
  */
 #include "postgres.h"
-#include "core/pg/memory.h"
-#include "core/pg/segments.h"
+#include "core/pg.h"
+#include "core/shm/ffi.h"
 #include "optimizer/pathnode.h"
 #include "storage/lock.h"
 #ifdef __GLIBC__
@@ -60,7 +60,6 @@
 #include "core/maint/ffi.h"
 #include "core/maint/sched.h"
 #include "core/quarantine/ffi.h"
-#include "core/shm/ffi.h"
 #include "core/sql/inspect_ops.h"
 #include "core/visibility/visibility.h"
 #include "host_pg/ffi_pg.h"
@@ -133,7 +132,6 @@ char	   *sift_test_dsm_fail = NULL, sift_dsm_test_build[SIFT_DSM_CODE_ID_BYTES];
 SiftDsmDeferred sift_dsm_deferred[SIFT_DSM_DEFERRED_MAX];
 static int	test_masks = 0;
 #endif
-
 
 StaticAssertDecl(sizeof(QuarEntry) == 264 && offsetof(QuarEntry, reason) == 44 && offsetof(QuarEntry, refused_scans) == 256, "QuarEntry ABI");
 StaticAssertDecl(BLCKSZ - MAXALIGN(SizeOfPageHeaderData) == 8168 && SIFT_OFFMASK_WORDS == 8 && offsetof(SiftVis, heap_pages) + sizeof(int64) == sizeof(SiftVis), "SiftVis ABI");

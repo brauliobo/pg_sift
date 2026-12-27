@@ -6,9 +6,9 @@
 #include "access/table.h"
 #include "funcapi.h"
 #include "col/f2/cube/stream.h"
-#include "col/f2/cube/ent_month_int.h"
+#include "col/f2/cube/int.h"
 #include "col/f2/cube/list_cube.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/ffi.h"
 #include "col/f2/scope/int.h"
@@ -16,6 +16,15 @@
 #include "core/f2/ffi.h"
 #include "core/ffi.h"
 #include "core/sql/inspect_ops.h"
+
+static inline void
+sift_em_test_note_slot_cache_hit(void)
+{
+#ifdef SIFT_TESTING
+	sift_f2_scope_proj_em_stats.em_slot_cache_hits++;
+#endif
+}
+
 typedef struct F2aProbeVtable
 {
 	uint32		(*lower_bound) (void *arg, int64 member);

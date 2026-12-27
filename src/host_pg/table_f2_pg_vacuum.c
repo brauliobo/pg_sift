@@ -37,7 +37,7 @@
 #include "utils/timestamp.h"
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/ffi.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/store/store.h"

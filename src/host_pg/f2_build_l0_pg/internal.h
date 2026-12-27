@@ -30,20 +30,101 @@
 #include "utils/relfilenumbermap.h"
 #include "col/ffi.h"
 #include "col/f2/agg/ffi.h"
-#include "col/f2/build/int.h"
 #include "col/f2/build/stage_int.h"
+#include "col/f2/del/pend.h"
+#include "col/f2/f2.h"
+#include "col/f2/lookup/ffi.h"
+#include "col/f2/uniq/ffi.h"
+#include "core/f2/ffi.h"
+
+struct SiftF2Build
+{
+	Relation	heap;
+	Relation	index;
+	SiftF2Rel  *f;
+	SiftDerivedListBuildView derived;
+	SiftRowBuf *rb;
+	SiftCell   *cells;
+	SiftCell  **elem;
+	MemoryContext cx;
+	MemoryContext runcx;		/* what writing one run allocates: the part, its sections and the commit; reset after each run */
+	MemoryContext rowcxt;
+	SiftPendDelRec *ended;		/* the rows of the run the heap has deleted but a snapshot may still see: deleted in the part once it is committed */
+	int			nended;
+	int			capended;
+	SiftPartDesc written[SIFT_PARTLIST_CAP];	/* the parts of the runs not yet in the manifest: one commit takes a page of them */
+	int			nwritten;
+	uint64		budget;
+	uint64		rows;
+	SiftF2RowTicker tick;
+	int			nparticipants;
+	SiftF2UniqueBuild *unique;	/* the rows of a unique index by key, to find two of one key (NULL: the index is not unique) */
+	SiftF2BuildHand *hand;		/* a participant of a parallel build: where the parts it ends with wait for the commit of the leader (NULL: it commits them) */
+	SiftF2BuildGens *gens;		/* the generations the leader reserved for the runs of the participants */
+	LWLock	   *commit_lock;	/* serializes intermediate commits across a parallel build's lock group */
+	bool	   *range_gen_taken;	/* a staged parallel build: the ranges whose first part took its reserved generation */
+	int			ranges;
+	int			range;
+	const SiftF2BuildRange *splits;
+	double		est_comp_bytes;
+	SiftF2BuildRangeOut *range_out;
+	bool		ranged_committed;
+	SiftF2Stage *stage;
+	bool		presorted;
+	bool		keys_cover_order;
+	bool		tiny;			/* a part of the build is small enough for sift_compact_pack_tails */
+	struct SiftF2ScopeFuse *fuse;	/* the summaries written with the parts (NULL: built after them) */
+	uint32		scopes_fused;	/* the scopes the leader published, a bit each by ordinal */
+	int			parts_written;
+#ifdef SIFT_TESTING
+	SiftF2StageStats stage_stats;
+#endif
+};
+
+static inline bool
+sift_f2_build_needs_unique_sort(const SiftF2Build *bs)
+{
+	return bs->index->rd_index->indisunique && !sift_f2_unique_order_matches(bs->index, bs->f);
+}
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/ffi.h"
-#include "col/f2/l0/hot/int.h"
+#include "core/shm/budget.h"
+#include "core/host.h"
+
+#include "access/transam.h"
+#include "storage/ipc.h"
+#include "storage/lmgr.h"
+#include "storage/procarray.h"
+
+#include "core/shm/ffi.h"
+#include "col/f2/compact/compact.h"
+#include "col/f2/l0/href_fetch.h"
+#include "col/f2/store/store.h"
+#include "col/f2/l0/shard_dir.h"
+#include "core/scan_types.h"
+#include "core/f2/manifest/manifest.h"
+#include "core/maint/maint.h"
+#include "core/maint/sched.h"
+#include "col/f2/vacuum/ffi.h"
+#include "core/f2/fsm/fsm.h"
+#include "core/page_io.h"
+#include "core/pg.h"
+
+#define TABLE_NAME		"sift_l0_gc"
+#define TRANCHE_NAME	"sift_l0_claim"
+
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0Table
+{
+	SiftL0GroupCommit gc;
+	SiftL0HotTable hot;
+} SiftL0Table;
 #include "col/f2/l0/ffi.h"
 #include "col/f2/scope/ffi.h"
 #include "col/f2/tier/ffi.h"
 #include "core/ffi.h"
-#include "core/scan_types.h"
 #include "core/quarantine/ffi.h"
-#include "core/shm/ffi.h"
 #include "host_pg/ffi_pg.h"
-#include "table/utility/ffi.h"
+#include "table/ffi.h"
 
 #define BL_C(T, x) ((const T *) (x))
 #define BL_M(T, x) ((T *) (x))

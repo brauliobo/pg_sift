@@ -2,7 +2,7 @@
 #define SIFT_COL_F2_PREAGG_STORAGE_H
 
 #include "col/f2/preagg/v2.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/meta.h"
 #include "col/f2/preagg/ffi.h"
 #include "core/f2/meta.h"

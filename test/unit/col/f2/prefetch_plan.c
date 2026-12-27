@@ -3,7 +3,7 @@
  */
 #include "postgres.h"
 
-#include "col/f2/prefetch/prefetch.h"
+#include "col/f2/portable.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

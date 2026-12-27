@@ -1,5 +1,5 @@
 /*
- * test/unit/col/f2/preagg/derived_repack.c - col/f2/derived/derived.h:
+ * test/unit/col/f2/preagg/derived_repack.c - col/f2/derived/ffi.h:
  * sift_derived_part_needs_repack() triggers once a source part accumulates
  * more than SIFT_DERIVED_MAX_PAYLOAD_LEVELS distinct non-zero payload IDs.
  */
@@ -15,7 +15,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 
 int
 sift_derived_lower(const SiftDerivedLedger *ledger, uint64 gen)

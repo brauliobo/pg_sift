@@ -70,21 +70,21 @@
 	  "leaves of the layout of one scan", "normal plan", "-", 1) \
 	X(merge_disk_peak, "-", "col/f1/maint/int.h", 2, "times the live index", \
 	  "disk the index needs while a merge or a rewrite runs: the output is written before the inputs are freed (measured 2.02, 1.86 and 2.07 times the live index), and the next VACUUM gives the end of the file back", "the step fails with PostgreSQL's disk-full error before it replaces a segment", "-", 0) \
-	X(col_leaves, "SIFT_COL_MAX_COLS", "col/api/format.h", SIFT_COL_MAX_COLS, "leaves", \
+	X(col_leaves, "SIFT_COL_MAX_COLS", "col/col.h", SIFT_COL_MAX_COLS, "leaves", \
 	  "leaf slots of a sift_col index of format major 1 and columns of a sift_table of format major 1 (127 are usable)", "CREATE INDEX, CREATE TABLE or ALTER TABLE rejected", "-", 1) \
-	X(f2_leaves, "SIFT_F2_MAX_COLS", "col/api/format.h", SIFT_F2_MAX_COLS, "leaves", \
+	X(f2_leaves, "SIFT_F2_MAX_COLS", "col/col.h", SIFT_F2_MAX_COLS, "leaves", \
 	  "leaf slots (columns and shredded jsonb paths) of a sift_col index of format major 2", "CREATE INDEX rejected", "-", 1) \
-	X(tbl_f2_columns, "SIFT_TBL_F2_MAX_COLS", "col/api/format.h", SIFT_TBL_F2_MAX_COLS, "columns", \
+	X(tbl_f2_columns, "SIFT_TBL_F2_MAX_COLS", "col/col.h", SIFT_TBL_F2_MAX_COLS, "columns", \
 	  "columns of a sift_table of format major 2 (the 1,600 of PostgreSQL)", "CREATE TABLE or ALTER TABLE rejected", "-", 1) \
-	X(string_bytes, "SIFT_COL_MAX_VALUE", "col/api/format.h", SIFT_COL_MAX_VALUE, "bytes", \
+	X(string_bytes, "SIFT_COL_MAX_VALUE", "col/col.h", SIFT_COL_MAX_VALUE, "bytes", \
 	  "one string value of a column leaf", "ERROR 54000 at build or merge", "-", 1) \
-	X(unit_bytes, "SIFT_COL_UNIT_MAX_BYTES", "col/api/format.h", SIFT_COL_UNIT_MAX_BYTES, "bytes", \
+	X(unit_bytes, "SIFT_COL_UNIT_MAX_BYTES", "col/col.h", SIFT_COL_UNIT_MAX_BYTES, "bytes", \
 	  "string bytes of one leaf in one column unit", "the values after it are stored as overflow and read from the heap (NOTICE)", "-", 1) \
-	X(unit_rows, "SIFT_COL_UNIT_MAX_ROWS", "col/api/format.h", SIFT_COL_UNIT_MAX_ROWS, "rows", \
+	X(unit_rows, "SIFT_COL_UNIT_MAX_ROWS", "col/col.h", SIFT_COL_UNIT_MAX_ROWS, "rows", \
 	  "rows of one column unit (256 heap pages)", "a new unit starts", "-", 1) \
-	X(dict_entry, "SIFT_COL_DICT_MAX_ENTRY", "col/api/format.h", SIFT_COL_DICT_MAX_ENTRY, "bytes", \
+	X(dict_entry, "SIFT_COL_DICT_MAX_ENTRY", "col/col.h", SIFT_COL_DICT_MAX_ENTRY, "bytes", \
 	  "longest string that is a dictionary entry", "the unit stores its strings inline", "-", 1) \
-	X(dict_bytes, "SIFT_COL_DICT_MAX_BYTES", "col/api/format.h", SIFT_COL_DICT_MAX_BYTES, "bytes", \
+	X(dict_bytes, "SIFT_COL_DICT_MAX_BYTES", "col/col.h", SIFT_COL_DICT_MAX_BYTES, "bytes", \
 	  "one segment dictionary", "the unit stores its strings inline", "-", 1) \
 	X(owner_run, "OWNER_RUN", "rust/crates/sift-f2-manifest/src/owners_ops.rs", 256, "edits", \
 	  "packed slot changes per sorted run", "merge runs from temporary files", "-", 1) \
@@ -109,7 +109,7 @@
 	X(lst_share_div, "LST_SHARE_DIV", "rust/crates/sift-pg-f1/src/seg_write/finish.rs", 33, "1/n of a segment", \
 	  "the share of its segment a leaf statistics block may take: a segment whose block would take more than 1/n of its bytes (3% at 33; units of a few rows and many leaves) keeps none", \
 	  "no statistics block: the plan reads the zone arrays of the segment", "-", 1) \
-	X(int_digits, "SIFT_COL_MAX_SCALE", "col/api/leaf.h", SIFT_COL_MAX_SCALE, "digits", \
+	X(int_digits, "SIFT_COL_MAX_SCALE", "col/col.h", SIFT_COL_MAX_SCALE, "digits", \
 	  "precision of a numeric the integer leaf class holds exactly", "the wide leaf class holds it", "-", 1) \
 	X(wide_digits, "SIFT_COL_MAX_WIDE_SCALE", "core/wide_datum.h", SIFT_COL_MAX_WIDE_SCALE, "digits", \
 	  "precision of a numeric in a wide leaf", "ERROR 54000 at build or merge", "-", 1) \
@@ -263,7 +263,7 @@
 	X(proj_cols, "SIFT_PROJ_MAX_COLS", "col/f2/proj/proj.h", SIFT_PROJ_MAX_COLS, "columns", \
 	  "key and INCLUDE columns of one sift_proj projection", \
 	  "CREATE INDEX ... USING sift_proj refuses the definition (too many columns)", "-", 1) \
-	X(kll_cols, "SIFT_F2_KLL_MAX_COLS", "col/f2/kll/kll.h", SIFT_F2_KLL_MAX_COLS, "columns", \
+	X(kll_cols, "SIFT_F2_KLL_MAX_COLS", "col/f2/f2.h", SIFT_F2_KLL_MAX_COLS, "columns", \
 	  "columns a part keeps a quantile sketch of; the sketches option names at most twice this many columns", \
 	  "ERROR 54000 naming the option", "-", 1) \
 	X(point_cols, "SIFT_POINT_MAX_COLS", "col/f2/ffi.h", SIFT_POINT_MAX_COLS, "columns", \
@@ -386,7 +386,7 @@
 	  "measures of the cube of a sift_col index of format major 2", "option rejected at CREATE or ALTER INDEX", "cube option", 1) \
 	X(preagg_rleaves, "SIFT_PREAGG_MAX_RLEAVES", "col/f2/preagg/v2.h", 16, "leaves", \
 	  "leaves of the elements of lists a rollup of the option preagg of format major 2 names, dimensions or measures", "option rejected at CREATE or ALTER INDEX", "rollup option", 1) \
-	X(first_cols, "SIFT_AGG_FIRST_MAX_COLS", "agg/first/ffi.h", SIFT_AGG_FIRST_MAX_COLS, "columns", \
+	X(first_cols, "SIFT_AGG_FIRST_MAX_COLS", "agg/ffi.h", SIFT_AGG_FIRST_MAX_COLS, "columns", \
 	  "ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them)", \
 	  "the normal plan sorts the rows and keeps the first of each group", "-", 1) \
 	X(float_sum_rows, "SIFT_AGG_FSUM_MAX_ROWS", "agg/accumulator.h", 137438953472, "rows", \
@@ -469,7 +469,7 @@
 	  "arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select", "normal plan", "-", 1) \
 	X(lateral_union_distinct, "SIFT_LATERAL_UNION_MAX_DISTINCT", "agg/plan/ffi.h", SIFT_LATERAL_UNION_MAX_DISTINCT, "comparisons", \
 	  "DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL]", "normal plan", "-", 1) \
-	X(scope_max, "SIFT_SCOPE_MAX", "col/api/meta.h", SIFT_SCOPE_MAX, "scopes", \
+	X(scope_max, "SIFT_SCOPE_MAX", "col/col.h", SIFT_SCOPE_MAX, "scopes", \
 	  "scopes declared on one sift_col index", "CREATE INDEX or ALTER INDEX rejected", "scope option", 1) \
 	X(key_order_cols, "SIFT_KEY_ORDER_MAX", "core/range.h", SIFT_KEY_ORDER_MAX, "columns", \
 	  "columns of the key_order option of a sift_col index or projection", "CREATE INDEX, ALTER INDEX or projection rejected", "key_order option", 1) \
@@ -493,7 +493,7 @@
 	  "staged sorted runs opened together in one merge step during Format Major 2 build", "the merge reduces them in passes", "-", 1) \
 	X(tid_index_max, "TID_INDEX_MAX", "rust/crates/sift-pg-f2-storage/src/storage/root/scan/locate.rs", 64, "partitions", \
 	  "per-partition TID location indexes cached per backend", "least recently used index is evicted (the rows are the same)", "-", 1) \
-	X(pf_budget_pages, "SIFT_PF_BUDGET_PAGES", "col/f2/prefetch/prefetch.h", SIFT_PF_BUDGET_PAGES, "pages", \
+	X(pf_budget_pages, "SIFT_PF_BUDGET_PAGES", "col/f2/portable.h", SIFT_PF_BUDGET_PAGES, "pages", \
 	  "pages scheduled ahead by one Format Major 2 scan prefetch plan", "prefetch stops adding runs; remaining pages read on demand", "-", 1) \
 	X(del_lockfree_retries, "SIFT_DEL_LOCKFREE_RETRIES", "rust/crates/sift-pg-f2-storage/src/storage/l0/del_ops/bulk_orch/mod.rs", 4, "retries", \
 	  "lock-free delete attempts before falling back to the locked path", "falls back to locked delete with identical semantics", "-", 1) \
@@ -517,7 +517,7 @@
 	  "column index drops sorted together before cleaning up their tables", "larger transactions merge sorted pages in temporary files", "-", 1) \
 	X(check_key_units, "-", "host_pg/f2_journal_tail_pg.c", 32768, "units", \
 	  "parts and L0 lists in one batch of the key check", "remaining units are checked in later batches", "maintenance_work_mem", 1) \
-	X(derived_payload_levels, "SIFT_DERIVED_MAX_PAYLOAD_LEVELS", "col/f2/derived/derived.h", 64, "payloads", \
+	X(derived_payload_levels, "SIFT_DERIVED_MAX_PAYLOAD_LEVELS", "col/f2/derived/ffi.h", 64, "payloads", \
 	  "distinct payload ids tracked before forcing a repack", "forces a repack", "-", 0)
 
 typedef enum SiftLimitId

@@ -10,7 +10,7 @@
  */
 /* check-memory: allow-allocs leaf allocations mirror PG runtime contexts */
 #include "postgres.h"
-#include "core/pg/memory.h"
+#include "core/pg.h"
 #include "utils/typcache.h"
 #include "core/spool.h"
 #include "core/steps.h"

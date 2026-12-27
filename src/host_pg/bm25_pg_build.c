@@ -38,7 +38,7 @@
 #include "core/limits.h"
 #include "core/maint/maint.h"
 #include "core/quarantine/ffi.h"
-#include "core/spill_gate.h"
+#include "core/test_phase.h"
 #include "core/store/ops.h"
 
 int sift_docdir_min_sb = 128;

@@ -9,7 +9,7 @@
  * The levels are ranks within the architecture: scalar, then the vector levels in increasing order of what they ask of the CPU. x86-64 has two
  * (AVX2, AVX-512); AArch64 has one, NEON (Advanced SIMD), which every AArch64 CPU has and which needs no target attribute, so it takes the number of
  * the first level. sift_simd_level_name() names a level for the architecture the library is built for. sift.simd accepts the names of both
- * architectures, so that one configuration file serves a mixed fleet, and a name of the other architecture caps nothing. SVE is not a level: the loops of core/fmv.h that it speeds up pick it from the flags. Apple
+ * architectures, so that one configuration file serves a mixed fleet, and a name of the other architecture caps nothing. SVE is not a level: the multi-versioned loops that it speeds up pick it from the flags. Apple
  * silicon has none.
  */
 #ifndef SIFT_CPU_H

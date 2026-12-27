@@ -5,9 +5,39 @@
 #define SIFT_BM25_PG_A_SCAN_H
 
 #include "host_pg/bm25_pg_a.h"
-#include "bm25/cscan/int.h"
-#include "bm25/eval/int.h"
 #include "utils/sortsupport.h"
+
+#include "bm25/eval/int.h"
+#include "bm25/ffi.h"
+
+typedef enum SiftBm25ColKind
+{
+	COL_VAR,					/* heap column attno (0: whole row, < 0: system column) */
+	COL_SCORE,
+	COL_MAX_SCORE,
+	COL_COUNT
+} SiftBm25ColKind;
+
+typedef struct SiftCol
+{
+	SiftBm25ColKind kind;
+	int			attno;
+	int			gidx;			/* SIFT_MODE_COUNT: index into gcol[] for COL_VAR */
+} SiftCol;
+
+/* Heap pages of an unordered scan read ahead, and the gap from the previous page that is worth a read of its own */
+#define PREFETCH_PAGES	16
+/*
+ * A match of a keyed scan that is among the rows of the best leading keys: its index entry, its keys (those
+ * of the boundary row for the rows tied with it) and the score the ranker gives it
+ */
+typedef struct KeyRow
+{
+	ItemPointerData tid;
+	float4		score;
+	Datum	   *key;
+	bool	   *isnull;
+} KeyRow;
 #include "utils/tuplestore.h"
 
 typedef struct Bm25aWrapState

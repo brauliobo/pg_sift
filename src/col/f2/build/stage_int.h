@@ -21,7 +21,6 @@
 #include "col/f2/agg/ffi.h"
 #include "col/f2/portable.h"
 #include "col/f2/ffi.h"
-#include "col/f2/kll/kll.h"
 #include "col/f2/uniq/ffi.h"
 #include "core/f2/ffi.h"
 

@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "core/pg/memory.h"
+#include "core/pg.h"
 
 void *
 sift_pg_resize_huge(MemoryContext context, void *ptr, Size size)

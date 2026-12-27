@@ -1,5 +1,5 @@
 #include "host_pg/bm25_pg_a.h"
-#include "core/pg/relcache.h"
+#include "core/pg.h"
 #include "access/nbtree.h"
 #include "access/xact.h"
 #include "catalog/pg_aggregate.h"
@@ -34,7 +34,7 @@
 #include "core/maint/ffi.h"
 #include "core/maint/int.h"
 #include "core/shm/ffi.h"
-#include "core/spill_gate.h"
+#include "core/test_phase.h"
 #include "core/sql/inspect_ops.h"
 extern bytea *bm25_make_bytea(const void *p, Size n);
 #define BM25_TRY(name, args) \

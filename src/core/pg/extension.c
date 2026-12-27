@@ -2,7 +2,7 @@
 #include "core/host.h"
 #include "storage/lmgr.h"
 #include "core/maint/pacer.h"
-#include "core/pg/extension.h"
+#include "core/pg.h"
 
 Buffer
 sift_pg_extend_to(Relation rel, BufferAccessStrategy strategy, BlockNumber block)

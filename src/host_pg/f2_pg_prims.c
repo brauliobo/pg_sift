@@ -16,7 +16,7 @@
 #include "utils/rel.h"
 
 #include "col/f2/compact/transform_log.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/meta.h"
 #include "col/f2/vacuum/ffi.h"
 #include "core/bounds.h"

@@ -6,7 +6,7 @@
 #include "col/f2/scope/ffi.h"
 #include "utils/rel.h"
 #include "col/f2/cube/meta.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "core/f2/manifest/manifest.h"
 #include "col/f2/cube/record.h"
 #include "col/f2/meta.h"

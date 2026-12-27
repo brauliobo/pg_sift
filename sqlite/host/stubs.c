@@ -6,7 +6,7 @@
 #include "core/host.h"
 
 #include "bm25/analyze/analyze.h"
-#include "bm25/hitspill.h"
+#include "bm25/eval/int.h"
 #include "bm25/wbuf.h"
 #include "bm25/segment/segment.h"
 
@@ -23,7 +23,7 @@ sift_host_codec_context(void)
 	return TopMemoryContext;
 }
 
-/* ---------- the sort of the hits of an unbounded ranked search (bm25/hitspill.h): the hosts have none, so such a search fails past its memory ---------- */
+/* ---------- the sort of the hits of an unbounded ranked search (bm25/eval/int.h): the hosts have none, so such a search fails past its memory ---------- */
 
 SiftHitSpill *
 sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered)
@@ -108,7 +108,6 @@ sift_wt_bm25_f21(const SiftWriteTarget *wt)
  */
 #include <stdlib.h>
 
-#include "bm25/analyze/analyze.h"
 #include "core/cachebudget.h"
 
 #define CACHE_BUCKETS		8192

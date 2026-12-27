@@ -18,7 +18,9 @@
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/f2.h"
 #include "col/f2/part/ffi.h"
-#include "col/f2/uniq/filter.h"
+#include "core/runtime.h"
+#include "core/steps.h"
+#include "utils/hsearch.h"
 #include "col/f2/uniq/ffi.h"
 #include "col/f2/vacuum/ffi.h"
 #include "core/scan_types.h"
@@ -28,6 +30,37 @@
 #include "core/shm/ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/col_delta/ffi.h"
+
+typedef struct FilterKey
+{
+	uint64		part_id;
+	RelFileLocator locator;
+} FilterKey;
+
+typedef struct FilterEntry
+{
+	FilterKey	key;
+	void	   *filter;
+	SiftCacheLruNode node;
+} FilterEntry;
+
+static inline void
+sift_uniq_filter_forget(SiftCacheLru *cache, const RelFileLocator *locator)
+{
+	dlist_mutable_iter iter;
+
+	if (cache->htab == NULL)
+		return;
+	SIFT_LINEAR_WALK(walk, hash_get_num_entries(cache->htab));
+	dlist_foreach_modify(iter, &cache->lru)
+	{
+		FilterEntry *e = dlist_container(FilterEntry, node.lru, iter.cur);
+		SIFT_WALK_STEP(walk);
+
+		if (RelFileLocatorEquals(e->key.locator, *locator))
+			sift_cache_lru_remove(cache, e);
+	}
+}
 
 extern bool sift_vm_rmgr_active(void);
 extern void sift_r3_uniq_shm_on_exit(void);

@@ -1,16 +1,14 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "host_pg/col_f1_rs.h"
-#include "col/f1/test/damage.h"
+#include "col/f1/ffi.h"
 #ifndef SIFT_TESTING
 typedef int sift_col_misc_pg_test_empty_tu;
 #else
 #include "access/visibilitymap.h"
 #include "agg/engine.h"
 #include "col/f1/maint/int.h"
-#include "col/f1/order/bound.h"
 #undef corrupt
 #include "col/f1/seg/int.h"
-#include "col/f1/ffi.h"
 #include "core/f1/store/test_int.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"

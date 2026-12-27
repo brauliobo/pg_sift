@@ -18,7 +18,7 @@
 /* a selection vector is written in groups of 8 indexes: its buffer has this many entries past SIFT_VEC_LEN */
 #define SIFT_SEL_SLACK		8
 
-/* The physical element type of a decoded chunk (the logical type of a leaf is col/api/leaf.h SiftColType) */
+/* The physical element type of a decoded chunk (the logical type of a leaf is col/col.h SiftColType) */
 typedef enum SiftVecType
 {
 	SVEC_BOOL,					/* uint8[n], 0 or 1 */

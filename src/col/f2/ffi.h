@@ -35,7 +35,6 @@
 #include "col/f2/portable.h"
 #include "col/f2/key/plan.h"
 #include "agg/filter_adapt.h"
-#include "col/f2/prefetch/prefetch.h"
 #include "table/f2/col_delta/ffi.h"
 #include "utils/palloc.h"
 #include "lib/stringinfo.h"

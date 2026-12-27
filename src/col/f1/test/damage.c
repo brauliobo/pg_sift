@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "col/f1/test/damage.h"
+#include "col/f1/ffi.h"
 
 #ifdef SIFT_TESTING
 void

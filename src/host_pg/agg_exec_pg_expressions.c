@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "agg/pg/strictness.h"
+#include "agg/ffi.h"
 #include "host_pg/agg_exec_pg_ile.h"
 static bool
 ile_list_child(Node *n, List **out)

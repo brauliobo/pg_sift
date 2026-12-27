@@ -26,14 +26,25 @@
 #include "utils/tuplesort.h"
 #include "agg/engine.h"
 #include "col/am/ffi.h"
-#include "col/f1/amscan/ord_merge_int.h"
 #include "col/f1/ffi.h"
 #include "col/f1/conn/conn.h"
 #include "core/bounds.h"
-#include "core/build_progress.h"
+#include "postgres.h"
+#include "utils/backend_progress.h"
+#include "utils/rel.h"
 #include "core/cachebudget.h"
 #include "core/ffi.h"
 #include "core/test_phase.h"
+
+static inline bool
+sift_build_heap_total(Relation heap)
+{
+	if (heap->rd_rel->reltuples <= 0)
+		return false;
+	pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, (int64) heap->rd_rel->reltuples);
+	return true;
+}
+
 bool		sift_enable_col_scan = true;
 #ifdef SIFT_TESTING
 int64		sift_col_key_sorts;

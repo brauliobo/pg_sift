@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "core/pg/memory.h"
+#include "core/pg.h"
 #include "core/bounds.h"
 #include <ctype.h>
 #include <math.h>

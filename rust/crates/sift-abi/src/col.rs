@@ -1,4 +1,4 @@
-//! Column schema and predicate codes (`src/col/api/leaf.h`, `src/col/api/source.h`).
+//! Column schema and predicate codes (`src/col/col.h`).
 
 pub const DICT_PARSE_THRESHOLD: u32 = 32;
 pub const SIFT_COL_MAX_WIDE_SCALE: u8 = 38;

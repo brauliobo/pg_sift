@@ -4,7 +4,7 @@
 #include <math.h>
 #include <stdlib.h>
 
-#include "agg/osa/ffi.h"
+#include "agg/gen/gen.h"
 #include "test/common/check.h"
 
 static void

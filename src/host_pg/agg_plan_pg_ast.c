@@ -17,7 +17,6 @@
 #include "agg/ffi.h"
 #include "agg/exec/int.h"
 #include "agg/expr/pg.h"
-#include "agg/first/ffi.h"
 #include "agg/gen/gen.h"
 #include "agg/hybrid/hybrid.h"
 #include "bm25/ffi.h"
@@ -26,13 +25,12 @@
 #include "agg/par/ffi.h"
 #include "agg/plan/cte/int.h"
 #include "agg/plan/ffi.h"
-#include "agg/refuse/int.h"
+#include "agg/planning.h"
 #include "agg/scope/ffi.h"
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
 #include "agg/win/ffi.h"
 #include "col/scope/ffi.h"
-#include "agg/planning.h"
 #include "host_pg/agg_plan_pg.h"
 
 typedef struct ApFieldDesc
@@ -41,8 +39,6 @@ typedef struct ApFieldDesc
 	uint8_t		sz;
 	uint8_t		sgn;
 } ApFieldDesc;
-
-
 
 #define FD(S, f)	{(uint32_t) offsetof(S, f), (uint8_t) sizeof(((S *) 0)->f), 0}
 #define FDS(S, f)	{(uint32_t) offsetof(S, f), (uint8_t) sizeof(((S *) 0)->f), 1}

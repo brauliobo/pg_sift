@@ -12,12 +12,11 @@
 #include "utils/varlena.h"
 #include "col/am/ffi.h"
 #include "col/f1/ffi.h"
-#include "col/f1/order/bound.h"
 #include "col/f1/seg/int.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"
 #include "core/maint/maint.h"
-#include "core/spill_gate.h"
+#include "core/test_phase.h"
 #ifdef SIFT_TESTING
 int64		sift_test_cut_sort_rows = 0, sift_test_cut_sort_disk_kb = 0, sift_test_cut_sort_cut = 0, sift_test_cut_probes = 0;
 bool		sift_test_col_loose_inputs = false, sift_test_col_merge_eager = false;

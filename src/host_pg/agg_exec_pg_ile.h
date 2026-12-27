@@ -45,7 +45,6 @@
 #include "agg/ffi.h"
 #include "agg/cost/ffi.h"
 #include "agg/expr/pg.h"
-#include "agg/first/ffi.h"
 #include "agg/hybrid/hybrid.h"
 #include "agg/join/ffi.h"
 #include "agg/par/ffi.h"

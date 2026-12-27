@@ -44,7 +44,6 @@
 #include "table/ffi.h"
 #ifdef SIFT_TESTING
 #include "agg/filter/ffi.h"
-#include "agg/first/ffi.h"
 #include "agg/par/ffi.h"
 #include "agg/plan/ffi.h"
 #include "agg/vexpr/vexpr.h"
@@ -53,7 +52,7 @@
 #include "col/f2/build/stage_int.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/ffi.h"
-#include "col/f2/prefetch/prefetch.h"
+#include "col/f2/portable.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/tier/ffi.h"
 #include "col/ffi.h"

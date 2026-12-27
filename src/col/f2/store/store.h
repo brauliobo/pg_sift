@@ -16,7 +16,7 @@
 #include "core/store/ops.h"
 #include "catalog/pg_type.h"
 #include "col/codec/codec.h"
-#include "col/f2/kll/kll.h"
+#include "col/f2/f2.h"
 #include "col/scope/ffi.h"
 
 /* A varlena value longer than this is kept outside the granules by a host that has such a store (a table); its cell is a null cell with the tag below and the raw value as its payload */

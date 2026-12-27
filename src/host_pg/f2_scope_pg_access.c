@@ -5,7 +5,7 @@
  */
 #include "postgres.h"
 #include "table/f2/ffi.h"
-#include "core/pg/memory.h"
+#include "core/pg.h"
 #include "access/parallel.h"
 #include "access/relation.h"
 #include "access/table.h"
@@ -37,7 +37,7 @@
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/f2b_hooks_int.h"
 #include "col/f2/scope/int.h"
-#include "col/f2/store/jsonb_path.h"
+#include "col/granule/granule.h"
 #include "col/f2/store/store.h"
 #include "col/f2/journal.h"
 #include "col/f2/vacuum/ffi.h"
@@ -50,7 +50,6 @@
 #include "core/maint/pacer.h"
 #include "core/par/ffi.h"
 #include "core/scan_types.h"
-#include "core/pg.h"
 #include "core/quarantine/ffi.h"
 #include "core/shm/ffi.h"
 #include "core/shm/port.h"
@@ -58,6 +57,11 @@
 #include "host_pg/ffi_pg.h"
 #include "table/ffi.h"
 
+static inline bool
+sift_f2_path_tag_exact(uint8 tag)
+{
+	return tag == 0 || tag == SIFT_COLTAG_JNULL || tag == SIFT_COLTAG_ROOTKEY;
+}
 
 #define SIFT_BRIDGE_DSM_NAME	"sift_scope_bridge_7"
 #define SIFT_BRIDGE_NSTRIPES	8

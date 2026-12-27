@@ -35,7 +35,7 @@
 #include "core/limits.h"
 #include "core/maint/maint.h"
 #include "core/quarantine/ffi.h"
-#include "core/spill_gate.h"
+#include "core/test_phase.h"
 #include "core/store/ops.h"
 
 static bool bm25a_same_key(Relation idx, const Datum *a, const bool *an, const Datum *b, const bool *bn) {

@@ -614,4 +614,7 @@ extern void sift_sip_adapt_granule_end(SiftSipProbeState *ps);
 /* The rate at which a key that is not in the filter passes it, measured from the bits set in the blocks: 0 for an exact filter, 1 without blocks */
 extern double sift_sip_fpr(const SiftSipFilter *sip);
 
+extern bool sift_refuse_notice;
+extern bool sift_refuse_count;
+
 #endif	/* SIFT_AGG_PLANNING_H */

@@ -1,4 +1,4 @@
-col/api/leaf.h	loop	sift_col_str_prefix
+col/col.h	loop	sift_col_str_prefix
 col/codec/gen.h	loop	ccg_alt ccg_arith ccg_const ccg_decimal ccg_edge32 ccg_extreme ccg_float4 ccg_full64 ccg_jitter ccg_micros ccg_micros_sorted ccg_negative ccg_outlier ccg_ramp ccg_random_f8 ccg_sorted ccg_step40 ccg_wide
 col/codec/gen.h	loop*2	ccg_lowcard ccg_runs
 col/f1/enc/enc.h	loop	sift_ckeyed_get sift_cunit_keyed_walk_offs
@@ -10,7 +10,7 @@ col/f2/cube/ffi.h	loop	sift_scope_list_meas_slots
 col/f2/cube/stream.h	allocate loop*3	sift_pck2_walk_touched
 col/f2/del/pend.h	allocate	sift_pdel_lookup
 col/f2/del/pend.h	loop*2	sift_pdel_idx_has
-col/f2/derived/derived.h	loop*3	sift_derived_part_repack_payloads
+col/f2/derived/ffi.h	loop*3	sift_derived_part_repack_payloads
 col/f2/part/ffi.h	allocate loop*2	sift_part_gen_idx_init
 col/f2/part/ffi.h	loop*2	sift_part_gen_idx_find
 col/f2/part/format.h	allocate*2	sift_part_buf_reserve

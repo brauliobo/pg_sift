@@ -6,7 +6,7 @@
 #include "agg/ffi.h"
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/ffi.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/journal.h"
 #include "col/f2/lookup/deps.h"
 #include "col/f2/vacuum/ffi.h"

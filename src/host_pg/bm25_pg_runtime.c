@@ -3,26 +3,32 @@
  * MemoryContext/drop handles, R3_TRY guard, and header/macro host ops).
  * Shared with SQLite/MariaDB via sqlite/host/bm25_host.c.
  */
-#include "bm25/bridge/host_try.h"
-#include "core/spill_gate.h"
+#include "core/host.h"
+
+#include "core/limits.h"
+#include "core/sift_rs_ffi.h"
+
+#include "bm25/analyze/analyze.h"
+#include "bm25/query/query.h"
+
+#include "bm25/bitmap/bitmap.h"
+#include "core/sift.h"
+#include "core/test_phase.h"
 #include <math.h>
 #include <stdio.h>
 #ifdef PG_VERSION_NUM
 #include "utils/wait_event.h"
 #endif
-#include "bm25/analyze/analyze.h"
 #include "bm25/dict/dict.h"
 #include "bm25/eval/int.h"
 #include "bm25/merge/merge.h"
 #include "bm25/parallel.h"
-#include "bm25/prefix.h"
+#include "bm25/segment/segment.h"
 #include "bm25/runs.h"
-#include "bm25/segment/int.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/damage.h"
 #include "core/f1/store/store.h"
-#include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/spool.h"
 #include "core/tidbridge.h"
@@ -32,6 +38,84 @@
 #if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
 #include "host_pg/ffi_pg.h"
 #endif
+
+#define ULL(x)			((unsigned long long) (x))
+#define WBUF_LEN		(SIFT_MAX_TERM_BYTES + 1)
+
+extern void *sift_rs_analyzer_ts(const SiftAnalyzer *a);
+
+extern void bm25_raise(SiftStatus st, const SiftErrBuf *err) __attribute__((noreturn));
+
+extern void rs_register_drop(MemoryContext mcxt, void *ptr, void (*drop_fn) (void *));
+
+static inline void
+analyzer_ts_begin(SiftAnalyzer *a)
+{
+#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+	void	   *ts = sift_rs_analyzer_ts(a);
+
+	if (ts != NULL)
+		sift_ts_begin((SiftTsStem *) ts);
+#else
+	(void) a;
+#endif
+}
+
+extern void r3_clear_saved_err(void);
+extern SiftStatus r3_capture_err(SiftErrBuf *err);
+extern void r3_raise_err(SiftStatus st, const SiftErrBuf *err) __attribute__((noreturn));
+
+extern SiftStatus r3_host_check_interrupts(SiftErrBuf *err);
+
+#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
+
+#define R3_TRY_BEGIN() \
+	do { \
+		MemoryContext r3_saved_cx_ = CurrentMemoryContext; \
+		PG_TRY(); \
+		{
+
+#define R3_TRY_END(errbuf, st_var) \
+		} \
+		PG_CATCH(); \
+		{ \
+			MemoryContextSwitchTo(r3_saved_cx_); \
+			(st_var) = r3_capture_err((errbuf)); \
+		} \
+		PG_END_TRY(); \
+	} while (0)
+
+#else
+
+typedef struct R3PgFfiFrame
+{
+	void	   *slots[4];
+} R3PgFfiFrame;
+
+#define R3_TRY_BEGIN() \
+	do { \
+		SIFT_PG_TRY_QUIET(); \
+		{
+
+#define R3_TRY_END(errbuf, st_var) \
+		} \
+		SIFT_PG_CATCH_QUIET(); \
+		{ \
+			(st_var) = r3_capture_err((errbuf)); \
+		} \
+		SIFT_PG_END_TRY_QUIET(); \
+	} while (0)
+
+#endif
+
+#define BM25_TRY_RET(err, ...) \
+	do { \
+		SiftStatus _bm25_st = SIFT_STATUS_OK; \
+		R3_TRY_BEGIN(); \
+		__VA_ARGS__; \
+		R3_TRY_END((err), _bm25_st); \
+		return _bm25_st; \
+	} while (0)
 
 #define RANK_BATCH_MAX_LEAVES	4
 #define RANK_BATCH_MAX_UNITS	65536

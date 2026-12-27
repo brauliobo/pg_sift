@@ -638,6 +638,64 @@ extern void sift_tstride_write(StringInfo out, uint32 ngranules, const uint32 *n
 extern bool sift_tstride_read(const char *p, uint64 len, uint32 gidx, SiftTimeStride *out, uint32 *n);
 
 /* 7. Deletes, pair edits and refresh */
-#include "col/f2/cube/meta_refresh.h"
-#include "col/f2/cube/merge.h"
+typedef struct SiftScopeQueryNeeds
+{
+	bool		minmax;			/* the query reads a MIN or MAX */
+	int32		month;			/* SIFT_SCOPE_NO_MONTH: all time */
+	bool		distinct;		/* the query reads a COUNT(DISTINCT) of a declared set */
+	bool		dim_bins;		/* the query reads histogram bin counts over a dim or rollup */
+	bool		has_need;		/* when true, only measures/dims/maps in need are read */
+	SiftScopeNeedMask need;
+	bool		unfiltered_excl; /* true when reading Live+Excluded merged on SIFT_SMETA_DUAL_EXCL */
+} SiftScopeQueryNeeds;
+
+typedef struct SiftScopeDeltaStats
+{
+	uint64		dead_total;
+	uint32		granule_scans;	/* granules of a level-1 node that was rebuilt from its granules, a scan of their live rows when they have dead rows */
+	uint32		node_descents;
+	uint32		subtracted;		/* granules whose few dead rows were taken out */
+	uint32		surgical;		/* granules replaced alone: their cube out, their live rows in */
+	bool		aborted;
+	bool		clean;			/* no part has a deletion vector: the cube of the key was returned as it is */
+} SiftScopeDeltaStats;
+
+typedef struct SiftScopeNewPart
+{
+	uint64 part_gen;
+	uint32 ngranules;
+	uint64 part_id;
+	uint32 phys_first;
+} SiftScopeNewPart;
+/* Maps a source's local granule range [local_base, local_base + ngranules) to manifest global_base (sorted by local_base) */
+typedef struct SiftPartGidxMap
+{
+	uint32		local_base;
+	uint32		ngranules;
+	uint32		global_base;
+} SiftPartGidxMap;
+
+/* An object of the granules of a parallel build, or of a participant's parts written with their summary: built over the pair map and the spec of the merge, its granules mapped by part_gidx_map (or shifted by gidx_shift when NULL) */
+typedef struct SiftScopeMergeSrc
+{
+	const SiftScopeMeta *meta;
+	uint32		gidx_shift;
+	const SiftPartGidxMap *part_gidx_map;
+	uint32		npart_gidx_map;
+} SiftScopeMergeSrc;
+
+typedef struct SiftScopeMergeJob
+{
+	const SiftScopeBuildSpec *spec;	/* the spec of every source; its output takes the object */
+	const SiftScopePairMap *pm;
+	const SiftScopePartMapEntry *parts;	/* the part map of the object */
+	const uint64 *part_ids;				/* optional base partition id per part (parallel to parts) */
+	uint32		nparts;
+	const SiftScopeMergeSrc *src;	/* of disjoint granules */
+	uint32		nsrc;
+	uint64	   *peak_bytes;		/* optional: high-water mark of CurrentMemoryContext tree during merge */
+	void		(*range_done) (void);
+	void		(*await_ranges) (const struct SiftScopeMergeJob *job, void *arg);
+	void	   *range_arg;
+} SiftScopeMergeJob;
 #endif							/* SIFT_COL_SCOPE_META_H */

@@ -1,16 +1,27 @@
 #ifndef SIFT_EVAL_INT_H
 #define SIFT_EVAL_INT_H
 
-#include "bm25/attr.h"
+#include "bm25/segment/segment.h"
 #include "core/filter.h"
 #include "core/tidbridge.h"
 #include "bm25/parallel.h"
 #include "bm25/query/query.h"
 #include "core/visibility/visibility.h"
 #include "bm25/kernels/kernels.h"
-#include "bm25/hitspill.h"
+#include "core/host.h"
+
+typedef struct SiftHitSpill SiftHitSpill;
+
+/* Ordered inputs spool directly. Unordered inputs use tuplesort. NULL where the host has neither. */
+extern SiftHitSpill *sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered);
+extern void sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score);
+/* After the last put and before the first next */
+extern void sift_hitspill_finish(SiftHitSpill *s);
+/* The next hit, best first; false at the end */
+extern bool sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score);
+extern bool sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score);
+extern void sift_hitspill_end(SiftHitSpill *s);
 #include "bm25/wbuf.h"
-#include "bm25/segment/segment.h"
 #include "core/cmp.h"
 
 typedef struct SiftDirSnapshot SiftDirSnapshot;
@@ -50,7 +61,7 @@ typedef struct SiftPlan SiftPlan;
  * ANDs all queries (several @@> quals on one index) and resolves terms per
  * segment. The queries must outlive the plan. Wildcard, prefix, regex and
  * fuzzy leaves expand to the union of the segments' dictionary terms; above
- * sift.max_expansions a leaf is wide (one term, see bm25/prefix.h).
+ * sift.max_expansions a leaf is wide (one term, see bm25/segment/segment.h).
  */
 extern SiftPlan *sift_plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags);
 

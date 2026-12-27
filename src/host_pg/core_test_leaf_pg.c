@@ -57,7 +57,7 @@
 #include "agg/par/ffi.h"
 #include "bm25/ffi.h"
 #include "bm25/eval/int.h"
-#include "bm25/prefix.h"
+#include "bm25/segment/segment.h"
 #include "col/ffi.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/cube/int.h"
@@ -102,8 +102,6 @@ extern bool sift_rs_core_test_bool_cb(uint32 id, void *p0, void *p1, int64 i0, u
 extern bool sift_rs_core_test_guc_check(char **newval, void **extra);
 extern void sift_rs_core_test_guc_assign(uint32 which, int newval, const void *extra);
 extern int64 sift_rs_parse_rss_anon_kb(const uint8 *buf, size_t len);
-
-
 
 static void ct_dsm_noop(SIFT_DSM_INIT_ARGS) {}
 static void ct_dsm_layout(SIFT_DSM_INIT_ARGS) { sift_rs_core_test_cb(0, ptr, NULL, 0, 0); }
@@ -625,7 +623,5 @@ SIFT_PG_LEAF(sift_test_pg_parallel, (uint32 arg_n0, void **arg_p0, int64 *arg_i0
 			sift_shm_register_before_exit(ct_exit_lease, Int32GetDatum((int32) (*arg_i0)));
 	}
 } SIFT_PG_END
-
-
 
 #endif /* SIFT_TESTING */

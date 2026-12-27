@@ -8,7 +8,7 @@
 #include "postgres.h"
 #include "col/f2/ffi.h"
 #include "host_pg/ffi_pg.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/preagg/storage.h"
 #include "access/transam.h"
 #include "catalog/pg_am_d.h"

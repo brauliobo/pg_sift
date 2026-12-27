@@ -1,6 +1,6 @@
 /*
  * agg/star/star.h - the small relations a scan of Sift Aggregate joins to its fact rows before it groups them: each (a dimension) is read whole into a table of columns and a hash index (or, one
- * unique integer key that spans few more values than it has rows, its payload by key: agg/star/dense.h), then the
+ * unique integer key that spans few more values than it has rows, its payload by key), then the
  * 2048-row batches of the fact table probe it. An inner, a left, a semi and an anti join on one to four equalities of integer, date, timestamp or text columns, and the join of a range of the
  * fact (recorded_on BETWEEN lo AND hi) with the rows of a table of periods, which one fact row may match more than once.
  *
@@ -125,7 +125,7 @@ typedef struct SiftStarDim
 	uint64	   *matched;		/* a dimension of RIGHT or FULL join (sift_star_preserves_dim): bit i = row i (0-based) was matched by a fact row; allocated by sift_star_dim_finish */
 	int64	   *exact;			/* the distinct values of an integer first key of an inner or semi join, sorted: while they fit the budget (sift_star_keep_exact) */
 	uint32		nexact;
-	bool		dense;			/* the dense form (agg/star/dense.h): the payload of the row of key k in slot k - dbase, no key column and no index */
+	bool		dense;			/* the dense form: the payload of the row of key k in slot k - dbase, no key column and no index */
 	int64		dbase;
 	uint32		dcap;			/* the slots; a row is 1 + its slot */
 	uint64	   *dhas;			/* bit s: slot s holds a row */

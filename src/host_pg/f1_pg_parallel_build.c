@@ -43,7 +43,6 @@
 #include "col/f1/build/choices_gen.h"
 #include "col/f1/conn/conn.h"
 #include "col/f1/store_ops.h"
-#include "col/f1_engine/store_ops_unnest.h"
 #include "col/ffi.h"
 #include "core/ffi.h"
 #include "core/filter.h"

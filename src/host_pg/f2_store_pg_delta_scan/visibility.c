@@ -12,8 +12,6 @@
 #include "col/f2/agg/unnest/ffi.h"
 #include "col/f2/ffi.h"
 #include "col/f2/l0/href_fetch.h"
-#include "col/f2/pred/prior.h"
-#include "col/f2/scan/bridge_core.h"
 #include "col/f2/scan/int.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/ffi.h"

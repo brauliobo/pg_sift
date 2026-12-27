@@ -6,24 +6,17 @@
 # sources
 # headers (the data tables and kernels included by the sources above come with them)
 bm25/analyze/analyze.h
-bm25/analyze/memo.h
-bm25/attr.h
 bm25/bitmap/bitmap.h
 bm25/bitmap/kern.h
-bm25/bridge/host_try.h
-bm25/bridge/int.h
 bm25/dict/dict.h
 bm25/eval/int.h
 bm25/eval/match.h
-bm25/hitspill.h
 bm25/kernels/kernels.h
 bm25/merge/merge.h
 bm25/parallel.h
 bm25/posting/posting.h
-bm25/prefix.h
 bm25/query/query.h
 bm25/runs.h
-bm25/segment/int.h
 bm25/segment/segment.h
 bm25/wbuf.h
 core/alloc_simd.h
@@ -45,7 +38,6 @@ core/f1/live/live.h
 core/f1/page.h
 core/f1/store/store.h
 core/filter.h
-core/fmv.h
 core/format_ux.h
 core/granule_rows.h
 core/hash.h
@@ -60,7 +52,6 @@ core/ring.h
 core/sift.h
 core/sift_rs_ffi.h
 core/span.h
-core/spill_gate.h
 core/spool.h
 core/steps.h
 core/store/meas_mask.h

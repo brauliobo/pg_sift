@@ -8,12 +8,11 @@
 #include "utils/varlena.h"
 #include "col/am/ffi.h"
 #include "col/f1/ffi.h"
-#include "col/f1/order/bound.h"
 #include "col/f1/seg/int.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"
 #include "core/maint/maint.h"
-#include "core/spill_gate.h"
+#include "core/test_phase.h"
 
 SiftStatus
 sift_pg_f1_segment_error(void *ptr, int64 fmt, SiftErrBuf *err)

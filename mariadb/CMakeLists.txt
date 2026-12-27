@@ -66,7 +66,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(
   target_compile_options(sift_engine PRIVATE -march=armv8-a -mtune=generic)
 endif()
 
-# function multi-versioning of the hot loops (src/core/fmv.h): OFF compiles the baseline body only
+# function multi-versioning of the hot loops: OFF compiles the baseline body only
 option(SIFT_FMV "Compile the hot loops as multi-versioned functions" ON)
 if(NOT SIFT_FMV)
   target_compile_definitions(sift_engine PRIVATE SIFT_FMV_DISABLE=1)

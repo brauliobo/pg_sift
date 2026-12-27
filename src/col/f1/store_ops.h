@@ -7,6 +7,7 @@
 #include "nodes/pg_list.h"
 #include "utils/jsonb.h"
 #include "agg/planning.h"
+#include "agg/ext.h"
 #include "agg/vexpr/vexpr.h"
 #include "col/f1/ffi.h"
 #include "core/filter.h"
@@ -99,6 +100,9 @@ typedef struct SiftF1UnitSink
 
 #define SIFT_F1_MAX_ELEM_COLS	16	/* the columns of the elements of a shredded array a source reads (SIFT_AGG_XELEM_COLS of the engine) */
 #define SIFT_F1_MAX_ELEM_ARRAYS	4	/* the shredded arrays of a row a source reads (SIFT_AGG_XSTREAMS of the engine) */
+
+StaticAssertDecl(SIFT_F1_MAX_ELEM_COLS == SIFT_AGG_XELEM_COLS, "the element columns of a source are those of the unnest");
+StaticAssertDecl(SIFT_F1_MAX_ELEM_ARRAYS == SIFT_AGG_XSTREAMS, "the arrays of a source are the streams of the unnest");
 
 /* The shredded array of a scan (an SCL_ARRAY leaf of the lengths with the child leaves of the columns of its elements) that the source reads of each unit besides the columns of its input; the child types are those of the vectors it gives */
 typedef struct SiftF1ElemSpec

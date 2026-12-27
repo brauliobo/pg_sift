@@ -7,7 +7,38 @@
 #include "core/ffi.h"
 #include "core/host.h"
 #include "agg/ht/ffi.h"
-#include "agg/argext/argext.h"
+
+#include "agg/vec.h"
+
+typedef enum SiftArgDir
+{
+	SIFT_ARG_MAX,
+	SIFT_ARG_MIN
+} SiftArgDir;
+
+/*
+ * The state of one group in the 32-byte accumulator of agg/group/group.c (n, v0, v1, pad): n counts the rows whose cmp is not NULL (0: no result), key is the order key of the best cmp, val its val, val_null
+ * says the val is NULL.
+ */
+static inline bool
+sift_argacc_better(SiftArgDir dir, uint64 cmp_key, uint64 best_key)
+{
+	return dir == SIFT_ARG_MAX ? cmp_key > best_key : cmp_key < best_key;
+}
+
+static inline void
+sift_argacc_merge(int64 *dn, uint64 *dkey, int64 *dval, int64 *dnull, SiftArgDir dir, int64 sn, uint64 skey, int64 sval, int64 snull)
+{
+	if (sn == 0)
+		return;
+	if (*dn == 0 || sift_argacc_better(dir, skey, *dkey))
+	{
+		*dkey = skey;
+		*dval = sval;
+		*dnull = snull;
+	}
+	*dn += sn;
+}
 #include "postgres.h"
 #include "nodes/execnodes.h"
 #include "agg/engine.h"

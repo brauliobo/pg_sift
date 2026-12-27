@@ -285,4 +285,29 @@ sift_scope_internal_rebuild(SiftScopeBuildStats *stats, const char *reason)
 }
 #endif
 
+typedef struct EmKey
+{
+	int64		entity_id;
+	uint64		part_id;
+	int32		month_id;
+	uint8		is_excl;
+} EmKey;
+
+typedef struct EmSlotHdr
+{
+	EmKey		k;
+	uint64		row_count;
+	int64		time_min, time_max;
+	uint32		time_nn, time_min_cnt, time_max_cnt;
+	SiftMeasMask skip_mask;
+	SiftMeasMask bin_mask;
+	uint32		day_mask;
+	uint32		dim_slot : 30;
+	uint32		has_time : 1;
+	uint32		day_unknown : 1;
+	uint32		pad_dm;
+} EmSlotHdr;
+
+StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");
+
 #endif							/* SIFT_COL_SCOPE_INT_H */

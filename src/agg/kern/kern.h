@@ -24,7 +24,58 @@
 
 #include "agg/vec.h"
 #include "core/cpu.h"
-#include "core/sbbf.h"
+#include "core/host.h"
+
+#define SIFT_SBBF_BLOCK_BYTES	32
+
+typedef struct __attribute__((aligned(32))) SiftSbbfBlock
+{
+	uint32		w[8];
+} SiftSbbfBlock;
+
+_Static_assert(sizeof(SiftSbbfBlock) == SIFT_SBBF_BLOCK_BYTES, "a split block is 256 bits");
+
+/* Odd multiplicative salts of the eight words (the ones of Parquet's split-block filter) */
+static const uint32 SIFT_SBBF_SALT[8] __attribute__((aligned(32))) = {
+	0x47b6137bU, 0x44974d91U, 0x8824ad5bU, 0xa2b7289dU,
+	0x705495c7U, 0x2df1424bU, 0x9efc4947U, 0x5c6bfb31U
+};
+
+typedef struct SiftSbbfOps
+{
+	/* sets the eight bits of the hash in its block */
+	void		(*insert) (void *blocks, uint32 nblocks, uint64 hash);
+	/* the bits of mask whose hash (hashes[i] for bit i, 64 readable entries) is found in the filter: a subset of mask */
+	uint64		(*probe_word) (const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 mask);
+} SiftSbbfOps;
+
+extern const SiftSbbfOps sift_sbbf_ops_scalar;
+extern const SiftSbbfOps *sift_sbbf_ops_for(SiftSimdLevel level);
+
+/* The scalar insert and probe of one hash, the specification of every level */
+extern void sift_sbbf_insert_scalar(void *blocks, uint32 nblocks, uint64 hash);
+extern bool sift_sbbf_probe_scalar(const void *blocks, uint32 nblocks, uint64 hash);
+
+/* The insert with an atomic OR of each word, for the builders of one filter that run at the same time */
+extern void sift_sbbf_insert_atomic(void *blocks, uint32 nblocks, uint64 hash);
+/* The insert at the active level of sift.simd */
+extern void sift_sbbf_insert(void *blocks, uint32 nblocks, uint64 hash);
+/* Whether a hash may be in the filter, at the active level */
+extern bool sift_sbbf_probe(const void *blocks, uint32 nblocks, uint64 hash);
+
+/*
+ * hashes[0..n) tested against the filter: bit i of io_mask (ceil(n / 64) words, the bits >= n zero) stays set when it was and the hash of row i is
+ * in the filter, the others clear; a clear bit is not read. Returns the number of bits left. At the active level, or at the given one.
+ */
+extern uint16 sift_sbbf_probe_batch_at(const SiftSbbfOps *ops, const void *blocks, uint32 nblocks, const uint64 *hashes, uint64 *io_mask, uint16 n);
+
+/* Some / every one of the hashes[0..n) is in the filter, at the active level */
+extern bool sift_sbbf_probe_any(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n);
+extern bool sift_sbbf_probe_all(const void *blocks, uint32 nblocks, const uint64 *hashes, uint32 n);
+
+extern uint32 sift_sbbf_blocks_for(uint64 n_keys, uint32 bits_per_key);
+/* The expected false positive rate of a filter of nblocks blocks after n_keys distinct keys, in [0, 1] */
+extern double sift_sbbf_fpr(uint64 n_keys, uint32 nblocks);
 
 typedef enum SiftCmpOp
 {
@@ -131,7 +182,7 @@ typedef struct SiftAggKernels
 								  uint32 null1, uint32 dom1, const uint16 *sel, uint16 n);
 
 	/*
-	 * ---- the split-block Bloom filter (core/sbbf.h), the one of the runtime join filter and the skipping indexes ----
+	 * ---- the split-block Bloom filter (agg/kern/kern.h), the one of the runtime join filter and the skipping indexes ----
 	 * some / every one of the nhashes hashes is in the filter (none: false / true)
 	 */
 	bool		(*sbbf_probe_any) (const SiftSbbfBlock *blocks, uint32 nblocks, const uint64 *hashes, uint32 nhashes);

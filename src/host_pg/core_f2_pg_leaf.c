@@ -14,7 +14,7 @@
 #include "catalog/storage_xlog.h"
 #include "storage/bulk_write.h"
 #include "col/f2/col_delta/idx.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/ffi.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/scope/ffi.h"

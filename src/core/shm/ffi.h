@@ -408,4 +408,6 @@ typedef struct SiftMetaLeaseTable
 	SiftMetaLeaseSlot extra[FLEXIBLE_ARRAY_MEMBER];
 } SiftMetaLeaseTable;
 
+extern void *sift_pg_named_segment(const char *name, Size size, SiftDsmInit init, bool *found);
+
 #endif	/* SIFT_CORE_SHM_FFI_H */

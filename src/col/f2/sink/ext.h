@@ -119,7 +119,7 @@ typedef struct SiftF2PartZone
 
 typedef bool (*SiftF2ZoneSink) (void *arg, const SiftPartDesc *d, const SiftF2PartZone *zone);
 
-/* Zone tests beyond the predicates of the keys (an OR of ranges, col/api/source.h), which must outlive the scan: a granule one of them rules out is not read; call it before the scan runs */
+/* Zone tests beyond the predicates of the keys (an OR of ranges, col/col.h), which must outlive the scan: a granule one of them rules out is not read; call it before the scan runs */
 
 /* The granules a scan read, and those the zones and the skipping indexes ruled out before it read them (EXPLAIN of the aggregate scan) */
 typedef struct SiftF2GranCounts
@@ -213,7 +213,7 @@ typedef struct SiftF2PullSpec
 	int			npred;
 	const SiftColPred *pred;
 	int			nzones;
-	const SiftColPrune *zones;	/* multi-range / disjunctive zone tests (col/api/source.h), ANDed with pred */
+	const SiftColPrune *zones;	/* multi-range / disjunctive zone tests (col/col.h), ANDed with pred */
 	int			nelem_pred;
 	const SiftColPred *elem_pred;
 	/* A sink offered each granule of a part the predicates leave, before a byte of it is read (f2_sink.h): when it answers the granule from what the part stores it returns true and the pull skips it */

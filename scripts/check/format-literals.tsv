@@ -1,4 +1,4 @@
-# FILE, the literal, why: places that name a column format by number. Checked by scripts/check/format-literals.sh against src/col/api/format.h (pin below).
+# FILE, the literal, why: places that name a column format by number. Checked by scripts/check/format-literals.sh against src/col/col.h (pin below).
 # pin	396ffb508bfebbf31c172114d753278f5261bdb26c2e850f45d09af93a88e4df
 test/sql/col/gorder/ends.sql	40	the ends block is column format 40 by definition (has_ends)
 test/sql/col/key_cut/basic.sql	17	the first minor of key_cut, under the setting that writes no later one

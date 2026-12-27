@@ -24,7 +24,7 @@
 #include "agg/join/shape.h"
 #include "agg/plan/cte/int.h"
 #include "agg/plan/ffi.h"
-#include "agg/refuse/int.h"
+#include "agg/planning.h"
 #include "agg/qual/ffi.h"
 #include "agg/star/ffi.h"
 #include "host_pg/agg_plan_pg.h"
@@ -62,7 +62,6 @@ extern const CustomScanMethods sift_agg_join_plan_methods;
 extern const CustomScanMethods sift_agg_asof_plan_methods;
 extern const CustomScanMethods sift_agg_batch_agg_plan_methods;
 extern const CustomScanMethods sift_agg_push_plan_methods;
-
 
 /* ---- 1. PG Hooks, CustomPath/CustomScan Method Tables & SQL Entrypoints ---- */
 
@@ -272,10 +271,6 @@ AP_PG_CALL(sift_ap_explain_integer, (void *state, void *key, int64 value, SiftEr
 	ExplainPropertyInteger(key,NULL,value,state))
 AP_PG_CALL(sift_ap_explain_list, (void *state, void *key, void *value, SiftErrBuf *err),
 	ExplainPropertyList(key,value,state))
-
-
-
-
 
 /* ---- 4. Irreducible pl_cte C-ABI Helpers (all other 70 wrappers exported from Rust) ---- */
 

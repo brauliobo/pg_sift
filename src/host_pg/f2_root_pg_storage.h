@@ -13,7 +13,7 @@
 #include "pgstat.h"
 #include "postmaster/autovacuum.h"
 #include "utils/xid8.h"
-#include "col/f2/derived/derived.h"
+#include "col/f2/derived/ffi.h"
 #include "col/f2/ffi.h"
 #include "col/f2/journal.h"
 #include "col/f2/scan/int.h"
@@ -34,6 +34,6 @@
 #include "host_pg/ffi_pg.h"
 #include "table/f2/col_delta/ffi.h"
 #include "table/f2/ffi.h"
-#include "table/utility/ffi.h"
+#include "table/ffi.h"
 
 #endif

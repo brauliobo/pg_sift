@@ -86,7 +86,7 @@ SIFT_SCOPE_DUE_PAIR_EDITS	threshold in changed members for requesting a scope re
 SIFT_SCOPE_DUE_MAX_ROWS	absolute cap on the added rows that can wait for a scope refresh (col/f2/scope/refresh_policy.h)
 CMP_MAX_WORDS	words (32) of a compact group slot in a serial Sift Aggregate scan (agg/group/cmp.h, agg/group/compact.c): a set that needs more uses the normal group table
 SIFT_CDDIR_MAX_ENTRIES	the entries of one page of the directory of a column delta chain (table/f2/col_delta/dir.h): a StaticAssert holds it to the page; a chain with more pages has the next directory page, no count is refused
-SIFT_MAX_BM25_FIELDS	the capacity (16) of the field length arrays of a segment (bm25/segment/int.h), at least the fields an index may have (SIFT_MAX_FIELDS, 14, a limit of the registry): a layout bound, no count is refused
+SIFT_MAX_BM25_FIELDS	the capacity (16) of the field length arrays of a segment (bm25/segment/segment.h), at least the fields an index may have (SIFT_MAX_FIELDS, 14, a limit of the registry): a layout bound, no count is refused
 SIFT_UNIQ_SHM_SLOTS	the entries of the shared registry of the staged keys of unique sift_col indexes (col/f2/uniq/shm.h): a stripe with no entry free borrows a spare one (SIFT_UNIQ_SHM_SPARE), and with none left sends the stage of the transaction to the partition and the entries go; no count is refused
 SIFT_KJ_SLOTS	the record pages a block of the connect journal names (col/f2/journal.h): a layout bound of the page, no count is refused
 SIFT_MAINT_RECENT	recent build and maintenance completion timestamps in shared memory, subject to replacement by a later event

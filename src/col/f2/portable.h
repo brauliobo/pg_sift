@@ -286,4 +286,37 @@ typedef struct SiftTailPart
 extern bool sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, BlockNumber hw, bool require_end, uint64 free_blocks, BlockNumber min_gap,
 							   BlockNumber from, BlockNumber *cut);
 
+#define SIFT_PF_BUDGET_PAGES	8192	/* 64 MB of the stream */
+
+typedef struct SiftPfRun
+{
+	uint64		first;			/* of the part's byte stream, as a page of SIFT_PAGE_PAYLOAD bytes */
+	uint32		npages;
+} SiftPfRun;
+
+typedef struct SiftPfPlan
+{
+	SiftPfRun  *runs;
+	uint32		nruns;
+	uint64		total_pages;
+	uint32		cursor_run;		/* batches continue from here */
+	uint32		cursor_page;
+} SiftPfPlan;
+
+#define SIFT_PF_WINDOW_GRANULES	8		/* the granules a scan asks of the storage ahead of itself when it has no key range to read whole spans of: a window, so that a selective scan reads little more than it uses */
+
+/* Where granule g's record lies in the section that holds the granules: false for a granule that has none */
+typedef bool (*SiftPfRange) (void *ctx, uint32 g, uint64 *off, uint32 *len);
+
+/*
+ * The plan for the spans [spans[i][0], spans[i][1]) of granules, whose records are bytes of the stream from section_off on (the offsets range gives are from it). NULL when a multi-granule
+ * window takes fewer than SIFT_PF_MIN_PAGES pages, or a 1-granule window takes fewer than SIFT_PF_SINGLE_MIN_PAGES pages: a stream for them would cost more than it saves.
+ */
+extern SiftPfPlan *sift_pf_plan(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_payload, const uint32 spans[][2], int nspans);
+
+/* The next pages of the plan, at most max of them, in ascending order: how many (0 at the end) */
+extern uint32 sift_pf_batch(SiftPfPlan *plan, uint32 max, uint64 *pages);
+
+extern void sift_pf_free(SiftPfPlan *plan);
+
 #endif	/* SIFT_COL_F2_PORTABLE_H */

@@ -1,16 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! `sift_abi::col` against `col/api/leaf.h` and `col/api/source.h`. These headers are pieces of
-//! `col/col.h` that do not compile alone, so `rust-abi.py` cannot probe their values.
+//! Column schema and predicate codes against the C interface.
 
 use std::collections::BTreeMap;
 
 use sift_abi::col::*;
 
-const HEADERS: [&str; 2] = [
-    include_str!("../../../../src/col/api/leaf.h"),
-    include_str!("../../../../src/col/api/source.h"),
-];
+const HEADER: &str = include_str!("../../../../src/col/col.h");
 
 fn strip_comments(mut src: &str) -> String {
     let mut out = String::new();
@@ -40,29 +36,28 @@ fn value(expr: &str, known: &BTreeMap<String, i64>) -> Option<i64> {
 
 fn declared() -> BTreeMap<String, i64> {
     let mut known = BTreeMap::new();
-    for header in HEADERS.map(strip_comments) {
-        for line in header.lines() {
-            let Some(rest) = line.strip_prefix("#define ") else {
-                continue;
-            };
-            let Some((name, expr)) = rest.split_once(char::is_whitespace) else {
-                continue;
-            };
-            if let Some(v) = value(expr, &known) {
-                known.insert(name.to_owned(), v);
-            }
+    let header = strip_comments(HEADER);
+    for line in header.lines() {
+        let Some(rest) = line.strip_prefix("#define ") else {
+            continue;
+        };
+        let Some((name, expr)) = rest.split_once(char::is_whitespace) else {
+            continue;
+        };
+        if let Some(v) = value(expr, &known) {
+            known.insert(name.to_owned(), v);
         }
-        for body in header.split("typedef enum").skip(1) {
-            let body = &body[body.find('{').unwrap() + 1..body.find('}').unwrap()];
-            let mut next = 0;
-            for item in body.split(',').map(str::trim).filter(|i| !i.is_empty()) {
-                let (name, v) = match item.split_once('=') {
-                    Some((n, e)) => (n.trim(), value(e, &known).expect("enum value")),
-                    None => (item, next),
-                };
-                known.insert(name.to_owned(), v);
-                next = v + 1;
-            }
+    }
+    for body in header.split("typedef enum").skip(1) {
+        let body = &body[body.find('{').unwrap() + 1..body.find('}').unwrap()];
+        let mut next = 0;
+        for item in body.split(',').map(str::trim).filter(|i| !i.is_empty()) {
+            let (name, v) = match item.split_once('=') {
+                Some((n, e)) => (n.trim(), value(e, &known).expect("enum value")),
+                None => (item, next),
+            };
+            known.insert(name.to_owned(), v);
+            next = v + 1;
         }
     }
     known
@@ -113,17 +108,13 @@ fn column_codes_match_c_headers() {
         SIFT_COLD_NET,
         SIFT_COLD_FOUND,
         SIFT_COLD_SCOPE,
-        SIFT_COLD_CODED,
         SIFT_COLD_DERIVED,
         SIFT_COLTAG_UNKNOWN,
         SIFT_COLTAG_STRING,
         SIFT_COLTAG_NUMBER,
-        SIFT_COLTAG_BOOLEAN,
         SIFT_COLTAG_OBJECT,
-        SIFT_COLTAG_ARRAY,
         SIFT_COLTAG_NONE,
         SIFT_COLTAG_JNULL,
-        SIFT_COLTAG_UNSURE,
         SIFT_COLTAG_ROOTKEY,
         SIFT_COLTAG_OVF_MAX,
         SIFT_COLTAG_MAX,
@@ -155,4 +146,12 @@ fn column_codes_match_c_headers() {
     for (name, rust) in codes {
         assert_eq!(known.get(name), Some(&rust), "{name}");
     }
+}
+
+#[test]
+fn rust_only_column_codes_keep_their_wire_values() {
+    assert_eq!(SIFT_COLD_CODED, 0x0080);
+    assert_eq!(SIFT_COLTAG_BOOLEAN, 3);
+    assert_eq!(SIFT_COLTAG_ARRAY, 5);
+    assert_eq!(SIFT_COLTAG_UNSURE, 8);
 }

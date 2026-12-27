@@ -1,6 +1,6 @@
 #include "postgres.h"
 #include "utils/rel.h"
-#include "core/pg/relcache.h"
+#include "core/pg.h"
 
 void *
 sift_pg_relation_cache(Relation rel)

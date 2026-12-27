@@ -656,4 +656,50 @@ typedef struct ParLoad
 	ColView    *cv;
 } ParLoad;
 
+#define SIFT_KEYTAB_NONE	UINT32_MAX
+#define SIFT_KEY_HEAD		3
+
+typedef struct SiftKeyShape
+{
+	uint8		kw;				/* the words of a key */
+	bool		str;			/* and a text */
+	uint8		npay;			/* the words of an entry that belong to the caller */
+} SiftKeyShape;
+
+typedef struct SiftTabKey
+{
+	uint64		h;				/* sift_key_hash of the rest */
+	const uint64 *w;
+	const uint8 *p;
+	uint32		len;
+} SiftTabKey;
+
+typedef struct SiftKeyTab
+{
+	SiftArena  *a;
+	SiftKeyShape sh;
+	bool		borrow;
+	uint32		ew;
+	uint32		payoff;			/* the words of an entry before those of the caller */
+	uint32		count;
+	uint32		ecap;
+	uint32		scap;
+	uint64	   *ent;
+	uint64	   *slot;
+	uint32		direct_n;
+	uint64		direct_lo;
+} SiftKeyTab;
+
+/* The hash of a key: the words and the bytes, in an order that makes {1, "a"} and {"a", 1} two keys of two shapes, not one */
+extern uint64 sift_key_hash(const SiftKeyShape *sh, const uint64 *w, const uint8 *p, uint32 len);
+
+/* false when the arena has no room for the first entries */
+extern bool sift_keytab_init(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, bool borrow);
+
+/* The keys of one word, lo .. lo + n - 1 (as words: a negative lo wraps); false when the arena has no room for the entries */
+extern bool sift_keytab_init_direct(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, int64 lo, uint32 n);
+
+/* The number of the key (k->h is its hash), a new one when it is new; SIFT_KEYTAB_NONE when the arena has no room (a direct table: the key is out of its range): the table is then as it was */
+extern uint32 sift_keytab_intern_hashed(SiftKeyTab *t, const SiftTabKey *k);
+
 #endif	/* SIFT_AGG_PAR_FFI_H */

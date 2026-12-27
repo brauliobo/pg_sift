@@ -1,5 +1,5 @@
 #include "postgres.h"
-#include "agg/pg/rescan.h"
+#include "agg/ffi.h"
 #include "executor/executor.h"
 
 void

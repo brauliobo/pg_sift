@@ -27,7 +27,7 @@
 #include "core/cpu.h"
 #include "core/sift_rs_ffi.h"
 #include "bm25/kernels/kernels.h"
-#include "bm25/prefix.h"
+#include "bm25/segment/segment.h"
 
 __thread char sift_err_msg[1024];
 

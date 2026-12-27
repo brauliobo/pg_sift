@@ -21,7 +21,7 @@
 #include "bm25/merge/merge.h"
 #include "col/am/ffi.h"
 #include "col/f1/maint/int.h"
-#include "col/f1/order/bound.h"
+#include "col/f1/ffi.h"
 #include "col/ffi.h"
 #include "core/bounds.h"
 #include "core/scan_types.h"

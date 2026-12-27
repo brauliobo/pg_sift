@@ -8,7 +8,7 @@
 #include "core/popcount.h"
 
 extern const SiftAggKernels sift_aggkern_avx512;
-/* the AVX-512 table with the grouped slots by VPCONFLICTD (agg/kern/avx512.h): not the table of the level, for tests and for a core whose scatter is fast */
+/* the AVX-512 table with the grouped slots by VPCONFLICTD (agg/kern/int.h): not the table of the level, for tests and for a core whose scatter is fast */
 extern const SiftAggKernels sift_aggkern_avx512_conflict;
 extern const SiftAggKernels sift_aggkern_neon;
 /* the NEON table with the vector kernels of the slots that the table of the level leaves scalar (agg/kern/neon.h): for tests and for a core where they win */
@@ -34,7 +34,7 @@ extern const SiftAggKernels sift_aggkern_neon_vector;
 #define AK_DECLARE(s)	extern __typeof__(*((SiftAggKernels *) 0)->s) ak_##s##_scalar;
 AK_SLOTS(AK_DECLARE)
 
-/* The slots that the AVX2 and AVX-512 levels share with the scalar one: one body compiled for each ISA (agg/kern/kern.c, core/fmv.h) */
+/* The slots that the AVX2 and AVX-512 levels share with the scalar one: one body compiled for each ISA (agg/kern/kern.c, test/unit/core/simd_dispatch.c) */
 #define AK_FMV_SLOTS(X) X(lin_i64) X(mulw_i64)
 #define AK_DECLARE_FMV(s)	extern __typeof__(*((SiftAggKernels *) 0)->s) ak_##s;
 AK_FMV_SLOTS(AK_DECLARE_FMV)
@@ -79,5 +79,26 @@ ak_f64_tree(const double a[8], double init)
 {
 	return ak_canon_nan(init + (((a[0] + a[1]) + (a[2] + a[3])) + ((a[4] + a[5]) + (a[6] + a[7]))));
 }
+
+#if defined(__x86_64__)
+
+#include <immintrin.h>
+
+/* The slots of the level that its other files define (declared for them and for the table) */
+#define AK_OTHER_AVX512(X) \
+	X(cmp_i32) X(cmp_i64) X(cmp_f64) X(cmp_i128) X(cmp2_i32) X(cmp2_i64) X(cmp2_f64) X(lut_u32) X(in_set_i64) X(cmp_strview_eq) \
+	X(stream_run_ne_i64) X(minmax_i32) X(minmax_i64) X(minmax_i128) X(minmax_f64)
+/*
+ * The grouped slots by VPCONFLICTD, gather and scatter (agg/kern/avx512_fold.c). They are exact, and not the slots of the table of the level: on the
+ * AMD cores measured (Zen 5) a gather and a scatter of eight cells cost more than eight loop iterations, 1.5 to 3 times, so the table of the level has
+ * the loop of agg/kern/gid.h and these are the table sift_aggkern_avx512_conflict, for a core whose scatter is fast.
+ */
+#define AK_CONFLICT_AVX512(X) \
+	X(count_gid) X(sum_gid_i32) X(sum_gid_i64) X(sum_gid_i64_to_i128) X(sum_gid_i128) X(sum_gid_f64_fast) X(minmax_gid_i64) X(minmax_gid_f64)
+#define AK_DECL5(s)	AK_DECLARE_AT(s, avx512)
+AK_OTHER_AVX512(AK_DECL5)
+AK_CONFLICT_AVX512(AK_DECL5)
+
+#endif							/* __x86_64__ */
 
 #endif							/* SIFT_AGGKERN_INT_H */

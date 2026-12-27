@@ -30,7 +30,6 @@
 
 #include "agg/planning.h"
 #include "col/f2/compact/compact.h"
-#include "col/f2/derived/derived.h"
 #include "col/f2/derived/ffi.h"
 #include "col/f2/f2.h"
 #include "col/f2/lookup/ffi.h"
@@ -53,7 +52,6 @@
 #ifdef SIFT_TESTING
 #include "col/f2/journal.h"
 #endif
-
 
 typedef struct PdlRefreshIoSnap {
 	BufferUsage io;
@@ -95,7 +93,6 @@ static uint64 pdl_pages_read = 0, pdl_records_read = 0, pdl_deps_scans = 0, pdl_
 extern Datum sift_rs_pdl_sql(FunctionCallInfo fcinfo, int32 which);
 extern void sift_rs_pdl_test_list_visit_desc(Relation rel, uint64 part_id, const SiftPartDesc *desc, void *arg);
 #endif
-
 
 #ifdef SIFT_TESTING
 #define PDL_SQL_TRAMP(fn, id) \

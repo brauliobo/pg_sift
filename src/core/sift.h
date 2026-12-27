@@ -10,7 +10,7 @@
 #include "core/host.h"
 
 #define SIFT_MAINT_ERRMSG_LEN	192
-/* The index found its own damage and is out of service until it is rebuilt (core/quarantine/ffi.h); the other flag bits are col/api/format.h and table/table.h */
+/* The index found its own damage and is out of service until it is rebuilt (core/quarantine/ffi.h); the other flag bits are col/col.h and table/table.h */
 #define SIFT_META_QUARANTINED	0x00040000
 extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag (a string document is a missing key, no entry has it) */
 

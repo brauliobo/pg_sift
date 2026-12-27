@@ -13,7 +13,6 @@
 #include "agg/ffi.h"
 #include "agg/exec/int.h"
 #include "agg/expr/pg.h"
-#include "agg/first/ffi.h"
 #include "agg/gen/gen.h"
 #include "agg/hybrid/hybrid.h"
 #include "bm25/ffi.h"
@@ -22,13 +21,12 @@
 #include "agg/par/ffi.h"
 #include "agg/plan/cte/int.h"
 #include "agg/plan/ffi.h"
-#include "agg/refuse/int.h"
+#include "agg/planning.h"
 #include "agg/scope/ffi.h"
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
 #include "agg/win/ffi.h"
 #include "col/scope/ffi.h"
-#include "agg/planning.h"
 #include "host_pg/agg_plan_pg.h"
 
 static const uint16 ap_sizes[] = {sizeof(AggPlan),			sizeof(SiftRefusalNote),
@@ -53,7 +51,6 @@ static const uint16 ap_sizes[] = {sizeof(AggPlan),			sizeof(SiftRefusalNote),
 								  sizeof(LazyMemoEntry),	sizeof(StarCell),
 								  sizeof(SiftColCardStats), sizeof(SiftRsSpecialJoin),
 								  sizeof(SiftScopeLayout)};
-
 
 typedef struct ApTreeBuf
 {
@@ -405,7 +402,6 @@ sift_ap_scan_order(const CustomScan *p)
 
 uint64 sift_ap_struct_size(uint64 id) { return id < lengthof(ap_sizes) ? ap_sizes[id] : 0; }
 
-
 static int
 ap_path_cost_cmp(const ListCell *a, const ListCell *b)
 {
@@ -564,7 +560,6 @@ AP_PG_CALL(sift_ap_huge_zero, (MemoryContext context, uint64 bytes, void **out, 
 AP_PG_CALL(sift_ap_allocated, (MemoryContext context, uint64 recurse, uint64 *out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = MemoryContextMemAllocated(cx,recurse!=0))
 AP_PG_CALL(sift_ap_small_context, (MemoryContext context, const char *label, void **out, SiftErrBuf *err), MemoryContext cx = context ? context : CurrentMemoryContext; *out = AllocSetContextCreateInternal(cx,label,ALLOCSET_SMALL_SIZES))
 void *sift_ap_chunk_context(void *p) { return GetMemoryChunkContext(p); }
-
 
 AP_PG_CALL(sift_ap_ast_equal, (Node *n, void *other, uint64 *out, SiftErrBuf *err), *out = (uint64) equal(n, other))
 uint64

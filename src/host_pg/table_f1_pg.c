@@ -4,7 +4,7 @@
  * common table AM/opts/row/utility orchestration in Rust (`r3_tbl2_ffi`).
  */
 #include "postgres.h"
-#include "core/pg/relcache.h"
+#include "core/pg.h"
 #include "access/amapi.h"
 #include "access/detoast.h"
 #include "access/genam.h"

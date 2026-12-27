@@ -7,7 +7,7 @@
  */
 #include "postgres.h"
 #include "table/f2/ffi.h"
-#include "core/pg/resource_test.h"
+#include "core/pg.h"
 
 #ifdef SIFT_TESTING
 
@@ -52,7 +52,7 @@
 #include "agg/par/ffi.h"
 #include "bm25/ffi.h"
 #include "bm25/eval/int.h"
-#include "bm25/prefix.h"
+#include "bm25/segment/segment.h"
 #include "col/ffi.h"
 #include "col/f1/ffi.h"
 #include "col/f2/compact/compact.h"
@@ -66,7 +66,6 @@
 #include "core/ffi.h"
 #include "core/damage.h"
 #include "core/scan_types.h"
-#include "core/pg.h"
 #include "core/f1/live/live.h"
 #include "core/f1/store/test_int.h"
 #include "core/f2/fsm/fsm.h"
@@ -157,7 +156,6 @@ sift_core_test_guc_var(uint32 id)
 
 	return id < lengthof(vars) ? vars[id] : NULL;
 }
-
 
 /* ---- Irreducible C callbacks & Linux signal-handler RSS sampler ---- */
 
