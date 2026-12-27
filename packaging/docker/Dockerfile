@@ -10,11 +10,21 @@ FROM postgres:${PG_TAG} AS build
 ARG JOBS=4
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential python3 postgresql-server-dev-${PG_MAJOR} liblz4-dev libzstd-dev libicu-dev \
+ && rust_pkg=$(apt-cache pkgnames rustc- | awk '/^rustc-(1\.9[0-9]|1\.[0-9]{3}|[2-9]\.[0-9]+)$/' | sort -V | tail -n 1) \
+ && if [ -n "$rust_pkg" ]; then \
+      apt-get install -y --no-install-recommends "$rust_pkg" "cargo-${rust_pkg#rustc-}"; \
+      ln -sf /usr/lib/rust-${rust_pkg#rustc-}/bin/* /usr/local/bin/; \
+    elif apt-cache show rustc-web cargo-web >/dev/null 2>&1; then \
+      apt-get install -y --no-install-recommends rustc-web cargo-web; \
+    else \
+      apt-get install -y --no-install-recommends rustc cargo; \
+    fi \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 RUN make -j${JOBS} USE_PGXS=1 SIFT_LTO=1 \
  && make USE_PGXS=1 SIFT_LTO=1 DESTDIR=/out install \
+ && strip --strip-unneeded /out/usr/lib/postgresql/*/lib/pg_sift.so \
  && mkdir -p /ext/lib /ext/share \
  && cp /out/usr/lib/postgresql/*/lib/pg_sift.so /ext/lib/ \
  && cp -r /out/usr/share/postgresql/*/extension /ext/share/

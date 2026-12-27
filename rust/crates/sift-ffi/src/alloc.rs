@@ -38,7 +38,7 @@ fn flush_tl(delta: isize) {
     }
 }
 
-#[inline(always)]
+#[inline(never)]
 fn record_delta(delta: isize) {
     let _ = TL_DELTA.try_with(|c| {
         let next = c.get().wrapping_add(delta);
@@ -66,6 +66,7 @@ impl SiftSystemAlloc {
 // SAFETY: delegates actual memory allocation/deallocation directly to
 // `std::alloc::System` and only updates atomic accounting.
 unsafe impl GlobalAlloc for SiftSystemAlloc {
+    #[inline(never)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwarding preconditions of `GlobalAlloc::alloc` to `System`.
         let ptr = unsafe { System.alloc(layout) };
@@ -75,6 +76,7 @@ unsafe impl GlobalAlloc for SiftSystemAlloc {
         ptr
     }
 
+    #[inline(never)]
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwarding preconditions of `GlobalAlloc::alloc_zeroed` to `System`.
         let ptr = unsafe { System.alloc_zeroed(layout) };
@@ -84,12 +86,14 @@ unsafe impl GlobalAlloc for SiftSystemAlloc {
         ptr
     }
 
+    #[inline(never)]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         record_delta(-(layout.size() as isize));
         // SAFETY: forwarding preconditions of `GlobalAlloc::dealloc` to `System`.
         unsafe { System.dealloc(ptr, layout) };
     }
 
+    #[inline(never)]
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         // SAFETY: forwarding preconditions of `GlobalAlloc::realloc` to `System`.
         let new_ptr = unsafe { System.realloc(ptr, layout, new_size) };

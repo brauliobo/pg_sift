@@ -44,6 +44,7 @@ CARGO_NET_OFFLINE=1 make USE_PGXS=1 SIFT_LTO=1 PG_CONFIG=%{pgbin}/pg_config %{?_
 
 %install
 make USE_PGXS=1 SIFT_LTO=1 PG_CONFIG=%{pgbin}/pg_config DESTDIR=%{buildroot} install
+strip --strip-unneeded %{buildroot}%{pglib}/pg_sift.so
 
 %post
 cat <<'MSG'

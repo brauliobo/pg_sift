@@ -216,10 +216,12 @@ panic = "unwind"
 overflow-checks = true
 
 # Standard testing/CI profile (SIFT_TESTING=1, default Makefile build without SIFT_LTO)
+# Inherits from dev (not release) so per-package opt-level = "s" overrides stay release-only.
 [profile.sift-opt]
-inherits = "release"
+inherits = "dev"
 opt-level = 2
 debug = "line-tables-only"
+debug-assertions = false
 lto = false
 codegen-units = 16
 incremental = true
@@ -277,6 +279,20 @@ opt-level = "s"
 [profile.release.package.sift-shm]
 opt-level = "s"
 [profile.release.package.sift-pg-col]
+opt-level = "s"
+[profile.release.package.sift-pg-core]
+opt-level = "s"
+[profile.release.package.sift-cost]
+opt-level = "s"
+[profile.release.package.sift-col-am]
+opt-level = "s"
+[profile.release.package.sift-col-api]
+opt-level = "s"
+[profile.release.package.sift-f2-part]
+opt-level = "s"
+[profile.release.package.sift-scope-plan]
+opt-level = "s"
+[profile.release.package.sift-f2-l0]
 opt-level = "s"
 
 # Hardened profile (SIFT_HARDEN=1: overflow checks + line tables)

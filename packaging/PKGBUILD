@@ -22,6 +22,7 @@ build() {
 package() {
   cd pg_sift
   make SIFT_LTO=1 DESTDIR="$pkgdir" install
+  strip --strip-unneeded "$pkgdir$(pg_config --pkglibdir)/pg_sift.so"
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE NOTICE
   install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md docs/*.md
 }

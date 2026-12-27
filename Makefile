@@ -140,7 +140,17 @@ SIFT_LLD ?= auto
 SIFT_FAST_LD_OK := $(and $(filter Linux,$(shell uname -s)),$(filter-out 0,$(SIFT_LLD)),$(or $(if $(SIFT_LTO),,x),$(SIFT_CC_IS_CLANG)))
 SIFT_LD_PROBE := $(if $(and $(SIFT_LTO),$(SIFT_CC_IS_CLANG)),-flto=thin)
 SIFT_FAST_LD := $(if $(SIFT_FAST_LD_OK),$(if $(and $(shell command -v mold 2>/dev/null || command -v ld.mold 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) $(SIFT_LD_PROBE) -fuse-ld=mold -x c - -o /dev/null 2>/dev/null && echo ok)),mold,$(if $(and $(shell command -v ld.lld 2>/dev/null),$(shell echo 'int main(void) { return 0; }' | $(CC) $(SIFT_LD_PROBE) -fuse-ld=lld -x c - -o /dev/null 2>/dev/null && echo ok)),lld)))
-SHLIB_LINK += $(if $(SIFT_FAST_LD),-fuse-ld=$(SIFT_FAST_LD))
+SIFT_LD_SHRINK :=
+ifneq ($(SIFT_FAST_LD),)
+ifneq ($(shell echo 'int f(void) { return 0; }' | $(CC) -shared -fPIC $(SIFT_LD_PROBE) -fuse-ld=$(SIFT_FAST_LD) -Wl,--icf=safe -Wl,--gc-sections -x c - -o /dev/null 2>/dev/null && echo ok),)
+SIFT_LD_SHRINK := -Wl,--icf=safe -Wl,--gc-sections
+endif
+else ifeq ($(shell uname -s),Linux)
+ifneq ($(shell echo 'int f(void) { return 0; }' | $(CC) -shared -fPIC -Wl,--gc-sections -x c - -o /dev/null 2>/dev/null && echo ok),)
+SIFT_LD_SHRINK := -Wl,--gc-sections
+endif
+endif
+SHLIB_LINK += $(if $(SIFT_FAST_LD),-fuse-ld=$(SIFT_FAST_LD)) $(SIFT_LD_SHRINK)
 # LTO flags (CC is known here): GCC uses -flto=$(SIFT_LTO_JOBS) with GNU ld's plugin; Clang defaults to ThinLTO (-flto=thin).
 ifdef SIFT_LTO
 ifeq ($(SIFT_CC_IS_CLANG),)
