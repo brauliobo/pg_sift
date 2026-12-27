@@ -223,7 +223,14 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
             &mut CSiftF2PgIo {
                 a: 6,
                 b: 5,
-                cp0: pat.as_ptr().cast(),
+                cp0: match pat.to_bytes() {
+                    b"col_delta_dir_commit" => {
+                        c"col_delta dir commit failed (col_delta_dir_commit)"
+                    }
+                    _ => pat,
+                }
+                .as_ptr()
+                .cast(),
                 ..Default::default()
             },
         )?;

@@ -56,13 +56,13 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
         let shrink_blocked_by = info.0.cast::<c_char>();
         let busy = info.1 != 0;
         let tb = info.2 as i64;
-        // CurrentMemoryContext
+        const SIFT_SUBXACT_ROLLBACK: u64 = 1;
         let sx = sift_pdl_pg_run_in_subxact(
             (&raw mut ctx).cast(),
             sift_pdl_current_context(),
             core::ptr::null_mut(),
             core::ptr::null_mut(),
-            0,
+            SIFT_SUBXACT_ROLLBACK,
             0,
         )?;
         let e = sx;

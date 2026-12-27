@@ -180,6 +180,10 @@ unsafe fn visit_desc(
     packed_fn: *const c_void,
     packed_arg: *mut c_void,
 ) -> Result<bool, SiftError> {
+    #[cfg(feature = "testing")]
+    if let GranuleVisitor::Point(a) = visitor {
+        a.parts.set(a.parts.get() + 1);
+    }
     let packed = !packed_fn.is_null() && (desc.ext_flags & SIFT_PART_EXT_ROW_PACK) != 0;
     if load_fn.is_null() && !packed {
         return Ok(false);

@@ -17,7 +17,7 @@ use sift_abi::col::SIFT_COLTAG_JNULL;
 
 use super::maps_rt::{
     sift_f2b_hook_map_decode_group_prep, sift_f2b_hook_map_decode_val_col,
-    sift_f2b_hook_map_log_probes, sift_f2b_hook_map_parent_phys, sift_f2b_hook_map_rows_meta,
+    sift_f2b_hook_map_parent_phys, sift_f2b_hook_map_rows_meta,
     sift_f2b_hook_map_slab_check_complete, sift_f2b_hook_map_slab_check_exact,
     sift_f2b_hook_map_slab_eval, sift_f2b_hook_rows_set_meas,
 };
@@ -368,9 +368,11 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 }
             }
         }
-        let nslots = slots.popcount();
-        // SAFETY: optional debug log under `SIFT_TESTING`.
-        unsafe { sift_f2b_hook_map_log_probes(has_codes, nslots, elements, probes) };
+        let path = if has_codes { "codes" } else { "bytes" };
+        super::pg_leaf::debug1_str(&format!(
+            "sift scope map probes {path} {} {elements} {probes}",
+            slots.popcount()
+        ));
     }
     let _ = (SIFT_COLTAG_JNULL, span_has);
     Ok(())

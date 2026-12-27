@@ -136,13 +136,12 @@ fn flush_stage_slot(
 }
 
 fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
-    let mut slot = STAGES.with(|st| {
+    let slot = STAGES.with(|st| {
         let mut st = st.borrow_mut();
         let relid = st.slots[idx].relid;
         if relid == 0 {
             return None;
         }
-        st.slots[idx].relid = 0;
         let mut dummy = WbufStageSlot {
             relid: 0,
             locator: CRelFileLocator {
@@ -155,27 +154,31 @@ fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
             page: Box::new(StagePageBuf([0u8; BLCKSZ])),
         };
         core::mem::swap(&mut st.slots[idx], &mut dummy);
-        dummy.relid = relid;
         Some(dummy)
     });
-    let Some(ref mut s) = slot else {
+    let Some(mut s) = slot else {
         return Ok(());
     };
-    let open = write_buffer_ops::open_relation(u64::from(s.relid))?;
-    if !open.is_null() {
-        let cur_loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(open) };
-        let res = if cur_loc.spc_oid == s.locator.spc_oid
-            && cur_loc.db_oid == s.locator.db_oid
-            && cur_loc.rel_number == s.locator.rel_number
-        {
-            flush_stage_slot(open, s).map(|_| ())
-        } else {
-            Ok(())
-        };
-        let _ = write_buffer_ops::close_relation(open);
-        res?;
+    let result = flush_relation(&mut s);
+    if result.is_err() {
+        STAGES.with(|st| st.borrow_mut().slots[idx] = s);
     }
-    Ok(())
+    result
+}
+
+fn flush_relation(s: &mut WbufStageSlot) -> Result<(), SiftError> {
+    let open = write_buffer_ops::open_relation(u64::from(s.relid))?;
+    if open.is_null() {
+        return Ok(());
+    }
+    let cur_loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(open) };
+    let result = if cur_loc == s.locator {
+        flush_stage_slot(open, s).map(|_| ())
+    } else {
+        Ok(())
+    };
+    let close = write_buffer_ops::close_relation(open);
+    result.and(close)
 }
 
 pub(crate) fn flush_all_stages() -> Result<(), SiftError> {

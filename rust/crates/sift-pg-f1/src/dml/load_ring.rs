@@ -57,6 +57,18 @@ pub(crate) fn maxalign(n: usize) -> usize {
     (n + 7) & !7
 }
 
+pub(crate) fn load_budget() -> usize {
+    #[cfg(feature = "testing")]
+    {
+        let kb = crate::dml::maint_load::sift_test_load_segment_kb
+            .load(core::sync::atomic::Ordering::Relaxed);
+        if kb > 0 {
+            return kb as usize * 1024;
+        }
+    }
+    sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2)
+}
+
 #[inline]
 pub(crate) fn load_parallel_bytes_rs() -> usize {
     #[cfg(feature = "testing")]
@@ -279,7 +291,7 @@ pub(crate) fn load_write_group_rs(
         let schema: *const c_void = unsafe { rd_at(l, 0) };
         let pol = layout_policy_rs(rel, l.cast())?;
         let batch = unsafe { sift_cbatch_create(cx.cast(), schema.cast()) };
-        let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
+        let budget = load_budget();
         let mut sw = CSealWriter {
             rel,
             l: l,

@@ -13,7 +13,7 @@ use crate::c_host::sift_host_free;
 use crate::f2::manifest::fsm_rt_release::release_inner;
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
-use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::manifest::mf_rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, CRelFileLocator};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
@@ -480,7 +480,7 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
     edit.nadd = 1;
     edit.key_sig = key_sig;
     edit.committed = committed_out;
-    let res = commit_many_inner(rel, &edit, 1).map(|_| ());
+    let res = manifest_commit_inner(rel, &edit).map(|_| ());
     unsafe { unit_to_status(res, err) }
 }
 

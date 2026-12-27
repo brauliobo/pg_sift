@@ -251,7 +251,7 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 			io->b0 = !table_tuple_satisfies_snapshot(rel, sl, SnapshotSelf);
 			if (io->b0) {
 				io->c = DatumGetTransactionId(slot_getsysattr(sl, MaxTransactionIdAttributeNumber, &isn));
-				io->u0 = DatumGetCommandId(slot_getsysattr(sl, MaxTransactionIdAttributeNumber, &isn));
+				io->u0 = DatumGetCommandId(slot_getsysattr(sl, MaxCommandIdAttributeNumber, &isn));
 			}
 		} else if (op == 17) {
 			struct IndexInfo *ii = (struct IndexInfo *) io->p1;

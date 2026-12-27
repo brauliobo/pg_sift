@@ -240,6 +240,12 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         (*sh).merge_active = false;
         sift_pg_w6b_par_barrier_init((*sh).phase.as_mut_ptr().cast());
         let pair_ref = sift_f2s_pair_share(par.pm, sh.byte_add((*sh).pairs_off).cast());
+        #[cfg(feature = "testing")]
+        super::super::pg_leaf::debug1_str(&format!(
+            "scope pair shared: descriptor={} payload={} layout={size}",
+            size_of_val(&pair_ref),
+            sift_f2s_pair_bytes(par.pm.cast())
+        ));
         ptr::copy_nonoverlapping(
             (&raw const pair_ref).cast::<u8>(),
             (*sh).pairs.as_mut_ptr(),

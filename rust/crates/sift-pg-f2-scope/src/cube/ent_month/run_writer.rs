@@ -260,7 +260,7 @@ unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
             ar.ht_cap = 0;
         }
         ar.sparse = true;
-        if !ar.abort_flag.is_null() {
+        if !unwind && !ar.abort_flag.is_null() {
             (*ar.abort_flag.cast::<AtomicU32>()).store(1, AtomicOrd::Relaxed);
         }
         sift_f2a_em_test_note_sparse_drop();

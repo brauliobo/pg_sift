@@ -421,9 +421,13 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
             );
         }
         if !bs.is_worker {
-            host_try(|eb| unsafe {
-                build_progress_merge_rs(0, total_work.max(bs.runs.len() as u64), false, eb)
-            })?;
+            unsafe {
+                super::build_progress::begin_merge(
+                    bs.runs.len() as u64,
+                    total_work,
+                    bs.phase != PHASE_MERGE,
+                )?;
+            }
         }
     }
     progress_phase(bs, PHASE_MERGE)?;

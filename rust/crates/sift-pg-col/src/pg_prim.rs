@@ -322,6 +322,7 @@ unsafe extern "C" {
         out: *mut usize,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
+    pub fn sift_cpg_get_atttype(relid: u32, att: i16) -> u32;
     pub fn sift_cpg_get_attnum(relid: u32, name: *const c_char) -> i16;
     pub fn sift_cpg_slot_create(
         heap: *mut HostRel,

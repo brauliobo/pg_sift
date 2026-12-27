@@ -11,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
-use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::manifest::mf_rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast};
@@ -48,7 +48,7 @@ unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Res
     edit.nadd = i32::from(hf.has_part);
     edit.key_sig = hf.key_sig;
     edit.committed = &mut hf.committed;
-    commit_many_inner(rel, &edit, 1).map(|_| ())
+    manifest_commit_inner(rel, &edit).map(|_| ())
 }
 
 unsafe fn hot_flush_read_write_part(

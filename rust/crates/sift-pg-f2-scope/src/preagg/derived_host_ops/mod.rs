@@ -66,8 +66,7 @@ use super::derived_abi::{
     SiftConnStamp, SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedLinkHeader,
     SiftDerivedRecord, SiftDerivedSourcePart,
 };
-#[cfg(feature = "testing")]
-use super::derived_ledger_api::CDerivedOutput;
+
 use super::derived_maint_api::check::CCheckMetaTotals;
 use super::derived_maint_api::tail::{CPartTailInfo, CTailCoarse};
 use super::derived_ops::SiftExtentC;
@@ -710,14 +709,9 @@ pub(crate) unsafe fn sift_host_derived_set_build_parts_test(n: c_int, build: *co
     #[cfg(feature = "testing")]
     // SAFETY: reads output written count.
     unsafe {
-        let bp = build.cast::<SiftDerivedBuildPrefix>();
-        let out = (*bp).ledger.output.cast::<CDerivedOutput>();
-        let written = if !out.is_null() {
-            (*out).written
-        } else {
-            (*bp).ledger.n
-        };
-        sift_f2_build_set_derived_parts(n, written);
+        let guard = derived_build_guard_ptr(build.cast_mut().cast())
+            .cast::<crate::host::CSiftUncommittedGuard>();
+        sift_f2_build_set_derived_parts(n, (*guard).nparts);
     }
     #[cfg(not(feature = "testing"))]
     let _ = (n, build);

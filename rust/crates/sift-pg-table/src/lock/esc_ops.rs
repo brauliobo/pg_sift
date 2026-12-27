@@ -181,6 +181,7 @@ fn take_intent(
                 c_int::from(l_snap.fast_slot),
                 mode,
                 epoch,
+                crate::pg_leaf::lock::fi_get_top_xid()?,
             )
         };
         if slot >= 0 {

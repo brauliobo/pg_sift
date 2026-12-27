@@ -564,7 +564,7 @@ pub(super) unsafe fn shm_dhash_attach(p0: *const c_void, p1: *const c_void, i0: 
 
 pub(super) unsafe fn shm_comb_qview(p0: *const c_void, p1: *const c_void) -> u64 {
     unsafe {
-        let mut o = [ptr::null_mut::<c_void>(); 5];
+        let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p0, o.as_mut_ptr().cast());
         let out = &mut *p1
             .cast_mut()
@@ -581,7 +581,7 @@ pub(super) unsafe fn shm_comb_qview(p0: *const c_void, p1: *const c_void) -> u64
 pub(super) unsafe fn shm_comb_qinit(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         ptr::write_bytes(p0.cast_mut().cast::<u8>(), 0, 128);
-        let mut o = [ptr::null_mut::<c_void>(); 5];
+        let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p0, o.as_mut_ptr().cast());
         LWLockInitialize(o[0], i0 as c_int);
         *o[1].cast::<u32>() = u32::MAX;
@@ -589,10 +589,51 @@ pub(super) unsafe fn shm_comb_qinit(p0: *const c_void, i0: i64) -> u64 {
     }
 }
 
-pub(super) unsafe fn shm_comb_gather(p1: *const c_void) -> u64 {
+pub(super) unsafe fn shm_comb_gather(
+    _arena: *const crate::shm::shm_combiner::CCombArena,
+    p1: *const c_void,
+) -> u64 {
     unsafe {
-        let mut o = [ptr::null_mut::<c_void>(); 5];
+        #[cfg(feature = "testing")]
+        sift_pg_base::pg::externs::sift_test_phase_wait(65);
+        let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p1, o.as_mut_ptr().cast());
+        #[cfg(feature = "testing")]
+        {
+            let spec = crate::crt::vis_dsm_ops::dsm_host_test_fail_spec();
+            if !spec.is_null() {
+                let flags = core::ffi::CStr::from_ptr(spec).to_bytes();
+                for flag in flags.split(|b| *b == b',') {
+                    let want = match flag {
+                        b"l0_shard_gather" => 1,
+                        b"l0_shard_gather_2" => 2,
+                        _ => continue,
+                    };
+                    let active = &*o[5].cast::<AtomicU32>();
+                    let head = &*o[1].cast::<AtomicU32>();
+                    let arena = &*_arena;
+                    let mut spins = 0;
+                    active.store(1, Ordering::SeqCst);
+                    let start = super::sift_r3_host_now_us();
+                    while super::sift_r3_host_now_us() - start < 5_000_000 {
+                        let first = head.load(Ordering::Acquire);
+                        if first != u32::MAX
+                            && (want == 1
+                                || (*arena
+                                    .slots
+                                    .add(first as usize * arena.stride)
+                                    .cast::<crate::shm::shm_combiner::CCombHdr>())
+                                .next
+                                    != u32::MAX)
+                        {
+                            break;
+                        }
+                        super::sift_shm_host_backoff_no_cfi(&mut spins);
+                    }
+                    active.store(0, Ordering::Release);
+                }
+            }
+        }
         let wh = (&*o[1].cast::<AtomicU32>()).load(Ordering::Relaxed);
         let cs = (&*o[2].cast::<AtomicU32>()).load(Ordering::Relaxed);
         let he = &*o[3].cast::<AtomicU32>();

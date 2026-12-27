@@ -73,7 +73,7 @@ unsafe extern "C" {
     fn sift_pg_plan_read_heap_vet_rows(p0: *const c_void, p1: *const c_void) -> u64;
     fn sift_pg_plan_read_agg_key_bin(p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
     fn sift_pg_plan_read_agg_spec_part_oid(p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
-    fn sift_pg_plan_read_agg_spec_part_oid_7_1000(p0: *const c_void, i0: i64) -> u64;
+    pub(super) fn sift_pg_plan_read_spec_part_info(spec: *const c_void, k: i32) -> u64;
     fn sift_pg_plan_read_foreach_ptr(p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
 }
 #[inline]
@@ -165,13 +165,7 @@ pub(super) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i
                 9 => sift_pg_plan_read_heap_vet_rows(p0, p1),
                 _ => sift_pg_plan_read_agg_key_bin(p0, p1, i0),
             },
-            7 => {
-                if i0 >= 1000 {
-                    sift_pg_plan_read_agg_spec_part_oid_7_1000(p0, i0)
-                } else {
-                    sift_pg_plan_read_agg_spec_part_oid(p0, p1, i0)
-                }
-            }
+            7 => sift_pg_plan_read_agg_spec_part_oid(p0, p1, i0),
             8 => sift_pg_plan_read_foreach_ptr(p0, p1, i0),
             _ => 0,
         }

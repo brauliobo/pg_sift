@@ -310,6 +310,9 @@ SiftStatus sift_cpg_int8_array_datum(const int64 *vals, int n, Datum *out, SiftE
 			pfree(d);
 	);
 }
+Oid sift_cpg_get_atttype(Oid relid, AttrNumber att) {
+	return get_atttype(relid, att);
+}
 AttrNumber sift_cpg_get_attnum(Oid relid, const char *name) {
 	return get_attnum(relid, name);
 }

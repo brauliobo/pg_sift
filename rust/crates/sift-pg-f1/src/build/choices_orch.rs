@@ -375,7 +375,10 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
         }
     }
     if !found {
-        return Err(SiftError::InvalidParam {
+        return Err(SiftError::HostSqlState {
+            sqlstate: crate::abi::consts::ERRCODE_INVALID_PARAMETER_VALUE,
+            detail: String::new(),
+            hint: "SELECT id FROM sift.help() lists messages and choices. SELECT slug FROM sift.refusal_slugs() lists refusals.".into(),
             msg: format!("no message, choice or refusal \"{want}\""),
         });
     }

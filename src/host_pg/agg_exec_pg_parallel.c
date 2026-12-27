@@ -212,7 +212,7 @@ sift_pwt_buffer_fetch(Relation heap, TupleTableSlot *slot, uint64 address, Snaps
 	BlockNumber block;
 	OffsetNumber off;
 	Page page;
-	HeapTupleData tuple;
+	HeapTuple tuple = &((BufferHeapTupleTableSlot *) slot)->base.tupdata;
 	bool visible = false;
 
 	sift_f2_tid_set(&tid, address);
@@ -230,15 +230,15 @@ sift_pwt_buffer_fetch(Relation heap, TupleTableSlot *slot, uint64 address, Snaps
 	{
 		ItemId item = PageGetItemId(page, off);
 
-		tuple.t_self = tid;
-		tuple.t_tableOid = RelationGetRelid(heap);
-		tuple.t_data = (HeapTupleHeader) PageGetItem(page, item);
-		tuple.t_len = ItemIdGetLength(item);
-		visible = HeapTupleSatisfiesVisibility(&tuple, snap, *buffer);
+		tuple->t_self = tid;
+		tuple->t_tableOid = RelationGetRelid(heap);
+		tuple->t_data = (HeapTupleHeader) PageGetItem(page, item);
+		tuple->t_len = ItemIdGetLength(item);
+		visible = HeapTupleSatisfiesVisibility(tuple, snap, *buffer);
 	}
 	LockBuffer(*buffer, BUFFER_LOCK_UNLOCK);
 	if (visible)
-		ExecStoreBufferHeapTuple(&tuple, slot, *buffer);
+		ExecStoreBufferHeapTuple(tuple, slot, *buffer);
 	return visible;
 }
 

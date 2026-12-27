@@ -14,7 +14,7 @@ use crate::f2::manifest::fsm_rt_release::{sift_fsm_cache_discard_rel, sift_fsm_r
 use crate::f2::manifest::fsm_rt_sweep::sift_fsm_mark_clean_init;
 use crate::f2::manifest::mf_rt_aux::{new_gen_inner, sift_manifest_anchor_forget};
 use crate::f2::manifest::mf_rt_edit::split_empty_inner;
-use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::manifest::mf_rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_fast, bl_op, bl_op_res};
@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_bld_manifest_commit_try(
     edit: *const CManifestEdit,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let res = commit_many_inner(index, edit.cast(), 1).map(|_| ());
+    let res = manifest_commit_inner(index, unsafe { &*edit.cast() }).map(|_| ());
     unsafe { unit_to_status(res, err) }
 }
 

@@ -165,7 +165,7 @@ pub(crate) fn sift_maint_objects(nbytes: u64) {
     crate::host::sift_maint_objects(nbytes)
 }
 
-pub(crate) fn debug1_str(msg: &str) {
+pub fn debug1_str(msg: &str) {
     if cfg!(feature = "testing")
         && let Ok(c) = CString::new(msg)
     {

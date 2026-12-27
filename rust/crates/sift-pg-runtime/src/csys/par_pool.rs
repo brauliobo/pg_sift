@@ -363,6 +363,8 @@ fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
     if n == target || guard.workers[n].retiring {
         return n as i32;
     }
+    #[cfg(feature = "testing")]
+    let before = guard.live;
     let mut saved_mask = [0u8; 256];
     // SAFETY: host helper masks non-fault signals on this thread so spawned helpers inherit mask.
     let masked = unsafe { sift_par_host_sigmask_push(saved_mask.as_mut_ptr(), saved_mask.len()) };
@@ -394,6 +396,13 @@ fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
         }
         // SAFETY: restores the backend thread's original signal mask.
         unsafe { sift_par_host_sigmask_pop(saved_mask.as_ptr()) };
+    }
+    #[cfg(feature = "testing")]
+    if guard.live > before {
+        sift_pg_f2_scope::scope::store::pg_leaf::debug1_str(&format!(
+            "sift test: spawned {} pthread helpers",
+            guard.live - before
+        ));
     }
     n as i32
 }

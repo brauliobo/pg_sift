@@ -34,8 +34,6 @@ use super::delta_rt::sift_pg_over_slot_part;
 use super::map_cells::{CMapDispatch, CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_rt::map_phys_of;
 use super::over_core::{CSiftMeasMask, span_has};
-#[cfg(feature = "testing")]
-use super::pg_leaf::sift_pg_debug1;
 use super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_invariant_fail, sift_pg_mcxt_switch};
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::{CScopeParts, CScopeSlot};
@@ -290,18 +288,6 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_val_col(
         unsafe { sift_pg_granule_f8(v.cast(), vc, vals.cast(), nl, err) }
     } else {
         unsafe { sift_pg_granule_ints(v.cast(), vc, vals, nl, err) }
-    }
-}
-
-pub(crate) unsafe fn sift_f2b_hook_map_log_probes(
-    _is_codes: bool,
-    _nslots: u32,
-    _elements: u32,
-    _probes: u64,
-) {
-    #[cfg(feature = "testing")]
-    unsafe {
-        sift_pg_debug1(c"sift scope map probes".as_ptr());
     }
 }
 

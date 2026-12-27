@@ -454,7 +454,7 @@ pub(super) unsafe fn build_snap(
         let mut cx = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         let cst = unsafe {
-            sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshot".as_ptr(), &mut cx, &mut eb)
+            sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshots".as_ptr(), &mut cx, &mut eb)
         };
         unsafe { sift_f2s3_chk_mcxt_switch(old) };
         if cst != SiftStatus::Ok {

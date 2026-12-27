@@ -38,9 +38,10 @@ pub use sift_pg_f2_storage::{
         },
         fsm_rehome_coalesce::sift_fsm_meta_move_set,
         fsm_release_guard::{
-            sift_fsm_release_part_quiet, sift_rs_uncommitted_guard_track_part,
-            sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm,
-            sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
+            CSiftUncommittedGuard, sift_fsm_release_part_quiet,
+            sift_rs_uncommitted_guard_track_part, sift_uncommitted_guard_abort_quiet,
+            sift_uncommitted_guard_disarm, sift_uncommitted_guard_finish,
+            sift_uncommitted_guard_init,
         },
         fsm_rt_core::{page_set_used, sift_fsm_alloc_below},
         fsm_rt_reclaim::sift_fsm_reclaim_maintenance,

@@ -547,7 +547,14 @@ pub(crate) unsafe fn run_worker_body_rs(
             }
             if (pc as i64) > 0 {
                 ws.res = 1;
-                unsafe { pg::raw::worker_ok(idx, 0, began, eb) };
+                unsafe {
+                    pg::raw::worker_ok(
+                        idx,
+                        crate::bm25::pg_b::maint::SIFT_JOB_PROMOTE.into(),
+                        began,
+                        eb,
+                    )
+                };
             } else {
                 let (st, mc) = unsafe { pg::raw::mops_merge_step(idx, eb) };
                 if st != SiftStatus::Ok {
@@ -557,7 +564,9 @@ pub(crate) unsafe fn run_worker_body_rs(
                 if mc != 0 {
                     ws.res = 1;
 
-                    unsafe { pg::raw::worker_ok(idx, 1, began, eb) };
+                    unsafe {
+                        pg::raw::worker_ok(idx, sift_abi::engine::JOB_MERGE.into(), began, eb)
+                    };
                 } else {
                     let st_lk = unsafe { sift_cpg_maint_lock(idx.cast(), false, eb) };
                     if st_lk != SiftStatus::Ok {

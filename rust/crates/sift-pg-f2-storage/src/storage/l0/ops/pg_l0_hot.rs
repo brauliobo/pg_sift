@@ -16,7 +16,7 @@ use crate::f2::manifest::fsm_rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
 use crate::f2::manifest::mf_rt_aux::part_tail_commit_heads_inner;
 use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
-use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::manifest::mf_rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_dsm_fail, bl_fast, bl_op_res};
@@ -300,7 +300,7 @@ pub(super) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
             edit.new_l0_pages = totals.pages;
             edit.new_l0_rows = totals.rows;
             edit.committed = &mut hf.seal_committed;
-            commit_many_inner(hf.rel, &edit, 1)?;
+            manifest_commit_inner(hf.rel, &edit)?;
         }
         Ok(())
     })();
@@ -326,7 +326,7 @@ pub(super) unsafe extern "C" fn rs_flush_publish(ctx: *mut c_void, anchor: u32, 
     edit.nadd = i32::from(hf.has_part);
     edit.key_sig = hf.key_sig;
     edit.committed = &mut hf.committed;
-    let res = commit_many_inner(hf.rel, &edit, 1);
+    let res = manifest_commit_inner(hf.rel, &edit);
     if let Err(e) = res {
         unsafe {
             crate::f2::storage::common::pg_rs_call(hf.rel, |eb| {

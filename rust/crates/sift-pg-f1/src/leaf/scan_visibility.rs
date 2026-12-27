@@ -253,7 +253,7 @@ pub(crate) unsafe fn cseg_unit_sb(seg: *const c_void, u: u32) -> u32 {
 
 #[inline]
 pub(crate) unsafe fn cseg_unit_of_block(seg: *mut c_void, blk: u32) -> u32 {
-    unsafe { sift_cseg_unit_of_sb(seg.cast(), blk >> 8) }
+    unsafe { sift_cseg_unit_of_sb(seg.cast(), crate::wbuf::block_sb(blk)) }
 }
 
 #[inline]
@@ -617,7 +617,7 @@ pub(crate) unsafe fn cseg_gorder_strkeys_try(
 unsafe extern "C" fn exact_tid_cb(arg: *mut c_void, tid: u64) {
     let ctx = unsafe { &mut *arg.cast::<ExactCtxC>() };
     let blk = (tid >> 16) as u32;
-    let sb = blk >> 8;
+    let sb = crate::wbuf::block_sb(blk);
     let u = unsafe { sift_cseg_unit_of_sb(ctx.seg, sb) };
     let nsb = unsafe { (*ctx.seg).nsb };
     if u < nsb && unsafe { *ctx.exact.add(u as usize) } {

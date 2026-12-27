@@ -330,7 +330,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_acl_mask(uint64 u0, uint64 u1, uint64 *out_ret
 CRT_ACTION(SiftStatus sift_crt_pg_not_owner(uint64 u0, SiftErrBuf *err), aclcheck_error(ACLCHECK_NOT_OWNER, get_relkind_objtype(get_rel_relkind((Oid) u0)), get_rel_name((Oid) u0));)
 CRT_ACTION(SiftStatus sift_crt_pg_access_denied(uint64 u0, SiftErrBuf *err), aclcheck_error(ACLCHECK_NO_PRIV, get_relkind_objtype(get_rel_relkind((Oid) u0)), get_rel_name((Oid) u0));)
 CRT_ACTION(SiftStatus sift_crt_pg_open_relation(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) (relation_open((Oid) u0, (LOCKMODE) i1));)
-CRT_ACTION(SiftStatus sift_crt_pg_try_relation(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) (try_relation_open((Oid) u0, (LOCKMODE) i1));)
 CRT_ACTION(SiftStatus sift_crt_pg_open_table(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) (table_open((Oid) u0, (LOCKMODE) i1));)
 CRT_ACTION(SiftStatus sift_crt_pg_try_index(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) (try_index_open((Oid) u0, (LOCKMODE) i1));)
 CRT_ACTION(SiftStatus sift_crt_pg_lock_oid(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (LockRelationOid((Oid) u0, (LOCKMODE) i1), (uint64) 1);)
@@ -642,8 +641,11 @@ CRT_BEGIN(SiftStatus sift_crt_pg_toc_insert(ParallelContext *p0, uint64 u0, uint
 	*out_ret = (uint64) (uintptr_t) p;
 CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_toc_lookup(shm_toc *p0, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) shm_toc_lookup(p0, u0, u1 != 0);)
-CRT_ACTION(SiftStatus sift_crt_pg_parallel_launch(ParallelContext *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (LaunchParallelWorkers(p0), (uint64) p0->nworkers_launched);)
-CRT_ACTION(SiftStatus sift_crt_pg_parallel_attach(ParallelContext *p0, SiftErrBuf *err), WaitForParallelWorkersToAttach(p0);)
+CRT_BEGIN(SiftStatus sift_crt_pg_parallel_attach(ParallelContext *pcxt, const char *what, Relation index, SiftErrBuf *err))
+	if (what && index)
+		elog(DEBUG1, "building %s index \"%s\" with %d parallel workers", what, RelationGetRelationName(index), pcxt->nworkers_launched);
+	WaitForParallelWorkersToAttach(pcxt);
+CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_parallel_destroy(ParallelContext *p0, SiftErrBuf *err), DestroyParallelContext(p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_pop_snapshot(uint64 *out_ret, SiftErrBuf *err), *out_ret = ((PopActiveSnapshot(), (uint64) 0));)
 CRT_ACTION(SiftStatus sift_crt_pg_drop_snapshot(Snapshot p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = ((IsMVCCSnapshot(p0) ? (UnregisterSnapshot(p0), (uint64) 0) : 0));)
@@ -711,7 +713,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_backlog(void *p0, uint64 *out_ret, SiftErrBuf *
 	const SiftApiRel *r = p0;
 	*out_ret = (r->inspect != NULL && r->inspect->l0_backlog_due != NULL && r->inspect->l0_backlog_due(r->rel));
 CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_start_tx(SiftErrBuf *err), StartTransactionCommand(), PushActiveSnapshot(GetTransactionSnapshot());)
 CRT_ACTION(SiftStatus sift_crt_pg_scan_begin(Relation p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) table_beginscan_catalog(p0, 0, NULL);)
 CRT_BEGIN(SiftStatus sift_crt_pg_scan_next(TableScanDesc p0, void *p1, uint64 *out_ret, SiftErrBuf *err))
 	HeapTuple t = heap_getnext(p0, ForwardScanDirection);
@@ -850,7 +851,10 @@ CRT_READ(uint64 sift_crt_pg_dhash_fields(SiftShmDHashCtrl *p0, const void *p1))
 }
 CRT_READ(uint64 sift_crt_pg_queue_fields(SiftCombQueue *p0, const void *p1))
 	SiftCombQueue *q = p0;
-	void *o[5] = {&q->lock, &q->wait_head, &q->contend_streak, &q->hot_epoch, &q->appliers};
+	void *o[6] = {&q->lock, &q->wait_head, &q->contend_streak, &q->hot_epoch, &q->appliers};
+#ifdef SIFT_TESTING
+	o[5] = &q->test_gathering;
+#endif
 	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
 }
 CRT_READ(uint64 sift_crt_pg_lease_fields(SiftMetaLeaseSlot *p0, const void *p1))

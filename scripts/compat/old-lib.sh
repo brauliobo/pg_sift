@@ -53,8 +53,7 @@ set -uo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 # shellcheck source=scripts/compat/old-cache.sh
 source "$REPO/scripts/compat/old-cache.sh"
-# the column format a feature introduced, from the constant of the tree (src/col/api/format.h): no minor is written in this script, so that a feature that raises one cannot leave it behind
-colfmt() { sed -n "s/^#define SIFT_COL_FORMAT_$1[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p" "$REPO/src/col/api/format.h"; }
+colfmt() { sed -nE "s/^pub const SIFT_COL_FORMAT_$1: u8 = ([0-9]+);$/\1/p" "$REPO/rust/crates/sift-col-api/src/format.rs"; }
 PG="$REPO/scripts/pgtest.sh"
 PG_CONFIG=${PG_CONFIG:-pg_config}
 # the tree under test builds Format 1, the only format the older libraries read

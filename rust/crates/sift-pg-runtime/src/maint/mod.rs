@@ -71,7 +71,7 @@ pub struct CMaintOptions {
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CBackendActivity {
     pub btype: c_int,
-    pub state: c_int,
+    pub running: bool,
     pub db: u32,
     pub pid: c_int,
     pub activity_at: i64,

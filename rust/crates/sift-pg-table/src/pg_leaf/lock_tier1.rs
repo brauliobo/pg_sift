@@ -26,13 +26,13 @@ pub fn fi_layout_size() -> usize {
 pub unsafe fn fi_layout_buckets(s: *const c_void) -> u32 {
     unsafe { (*s.cast::<CSiftRowLockShmLayout>()).esc_buckets }
 }
-pub fn fi_get_top_xid() -> u32 {
+pub fn fi_get_top_xid() -> Result<u32, sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         a: 1,
         ..Default::default()
     };
-    let _ = lock_op(8, &mut io);
-    io.u0 as u32
+    lock_op(8, &mut io)?;
+    Ok(io.u0 as u32)
 }
 pub unsafe fn fi_view(s_raw: *mut c_void, out_p: *mut CFastLayoutView) {
     let s = unsafe { &mut *s_raw.cast::<CSiftRowLockShmLayout>() };

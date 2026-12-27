@@ -74,6 +74,7 @@ c_unsafe fn sift_fast_intent_set(
     slot: i32,
     mode: i32,
     epoch: u32,
+    xid: u32,
 ) -> i32;
 c_unsafe fn sift_horizon(index: *mut sift_abi::HostRel) -> sift_pg_core::sys::common::CFullTransactionId;
 c_unsafe fn sift_horizon_read_guard(index: *mut sift_abi::HostRel) -> bool;

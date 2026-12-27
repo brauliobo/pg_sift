@@ -170,6 +170,7 @@ pg_actions! {
     sift_crt_pg_open_table(u0: u64, i1: i64, out_ret: *mut u64);
     sift_crt_pg_try_index(u0: u64, i1: i64, out_ret: *mut u64);
     sift_crt_pg_lock_oid(u0: u64, i1: i64, out_ret: *mut u64);
+    sift_crt_pg_unlock_oid(oid: u64, lock: i64);
     sift_crt_pg_try_lock_oid(u0: u64, i1: i64, out_ret: *mut u64);
     sift_crt_pg_prevent_write(p0: *mut c_void);
     sift_crt_pg_superuser(u0: u64, out_ret: *mut u64);
@@ -230,7 +231,7 @@ pg_actions! {
     sift_crt_pg_toc_insert(p0: *mut c_void, u0: u64, u1: u64, out_ret: *mut u64);
     sift_crt_pg_toc_lookup(p0: *mut c_void, u0: u64, u1: u64, out_ret: *mut u64);
     sift_crt_pg_parallel_launch(p0: *mut c_void, out_ret: *mut u64);
-    sift_crt_pg_parallel_attach(p0: *mut c_void);
+    sift_crt_pg_parallel_attach(p0: *mut c_void, what: *const core::ffi::c_char, index: *mut c_void);
     sift_crt_pg_parallel_destroy(p0: *mut c_void);
     sift_crt_pg_pop_snapshot(out_ret: *mut u64);
     sift_crt_pg_drop_snapshot(p0: *mut c_void, out_ret: *mut u64);
@@ -363,6 +364,7 @@ pg_queries! {
     sift_crt_pg_epoch_stats();
     sift_crt_pg_max_backends();
     sift_crt_pg_dhash_fields(p0: *const c_void, p1: *const c_void);
+    sift_crt_pg_release_view(index: *mut c_void, snap: *mut c_void);
     sift_crt_pg_queue_fields(p0: *const c_void, p1: *const c_void);
     sift_crt_pg_lease_fields(p0: *const c_void, p1: *const c_void);
     sift_crt_pg_shm_layout(p1: *const c_void);

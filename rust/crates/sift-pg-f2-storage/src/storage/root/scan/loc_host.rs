@@ -162,6 +162,10 @@ impl Drop for LocOuterGuard {
 }
 
 pub(super) struct LocCbArg {
+    #[cfg(feature = "testing")]
+    pub parts: core::cell::Cell<u64>,
+    #[cfg(feature = "testing")]
+    granules: core::cell::Cell<u64>,
     pub rel: *mut HostRel,
     pub tid: u64,
     pub loc: *mut CSiftF2Loc,
@@ -188,6 +192,8 @@ pub(super) unsafe fn loc_cb_inner(
     a: &LocCbArg,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
+        #[cfg(feature = "testing")]
+        a.granules.set(a.granules.get() + 1);
         let mut row: c_int = -1;
         if a.live_only {
             let mut r: c_int = -1;
@@ -278,7 +284,19 @@ pub(super) unsafe fn loc_point_rs(
 
             let is_index = is_index;
             let gcache_get_fn = crate::host::sift_f2_gcache_get as *const c_void;
+            #[cfg(feature = "testing")]
+            let sleeps = sift_pg_base::pg::externs::SLEEP_COUNT.get();
+            #[cfg(feature = "testing")]
+            let mut usage = LocateUsage::default();
+            #[cfg(feature = "testing")]
+            host_try(|eb| f2e_loc_usage(rel, &mut usage, eb))?;
+            #[cfg(feature = "testing")]
+            let mut requests = 1;
             let loc_arg = LocCbArg {
+                #[cfg(feature = "testing")]
+                parts: Default::default(),
+                #[cfg(feature = "testing")]
+                granules: Default::default(),
                 rel,
                 tid,
                 loc,
@@ -336,6 +354,10 @@ pub(super) unsafe fn loc_point_rs(
                 for att in 0..2u32 {
                     found = false;
                     if att != 0 {
+                        #[cfg(feature = "testing")]
+                        {
+                            requests += 1;
+                        }
                         let plan_out =
                             sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                                 f2e_loc_plan(rel, pins, true, output, eb)
@@ -376,6 +398,8 @@ pub(super) unsafe fn loc_point_rs(
                                 ) {
                                     continue;
                                 }
+                                #[cfg(feature = "testing")]
+                                loc_arg.parts.set(loc_arg.parts.get() + 1);
                                 let pin_ptr = sift_pg_base::guard::host_out(
                                     ptr::null_mut(),
                                     |output, eb| {
@@ -515,6 +539,19 @@ pub(super) unsafe fn loc_point_rs(
                     *version = cv;
                 }
             }
+            #[cfg(feature = "testing")]
+            host_try(|eb| {
+                f2e_loc_report(
+                    rel,
+                    &usage,
+                    found,
+                    requests,
+                    loc_arg.parts.get(),
+                    loc_arg.granules.get(),
+                    sift_pg_base::pg::externs::SLEEP_COUNT.get() - sleeps,
+                    eb,
+                )
+            })?;
             drop(sr);
             outer.done = true;
             *found_out = found;
@@ -523,7 +560,38 @@ pub(super) unsafe fn loc_point_rs(
     }
 }
 
+#[cfg(feature = "testing")]
+#[derive(Default)]
+#[repr(C)]
+struct LocateUsage {
+    blocks: i64,
+    hits: i64,
+    reads: i64,
+    dirtied: i64,
+    written: i64,
+    temp_read: i64,
+    temp_written: i64,
+    wal: u64,
+}
+
 unsafe extern "C" {
+    #[cfg(feature = "testing")]
+    fn f2e_loc_usage(
+        rel: *mut HostRel,
+        usage: *mut LocateUsage,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    #[cfg(feature = "testing")]
+    fn f2e_loc_report(
+        rel: *mut HostRel,
+        usage: *const LocateUsage,
+        found: bool,
+        requests: c_int,
+        parts: u64,
+        granules: u64,
+        sleeps: u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     fn f2e_loc_finish(
         rel: *mut sift_abi::HostRel,
         plan: *mut c_void,

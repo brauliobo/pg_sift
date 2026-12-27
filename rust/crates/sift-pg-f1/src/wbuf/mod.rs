@@ -101,14 +101,7 @@ pub const fn key_block(key: u64) -> u32 {
 
 #[inline]
 pub const fn block_sb(blk: u32) -> u32 {
-    #[cfg(feature = "sb-shift-3")]
-    {
-        blk >> 3
-    }
-    #[cfg(not(feature = "sb-shift-3"))]
-    {
-        blk >> 8
-    }
+    blk >> crate::seg::SIFT_SB_SHIFT
 }
 
 #[inline]

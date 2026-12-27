@@ -165,6 +165,56 @@ f2e_loc_appends(Relation rel, uint32 part_id, bool *recovery, uint64 *appends, S
 	return status;
 }
 
+#ifdef SIFT_TESTING
+#include "executor/instrument.h"
+#include "pgstat.h"
+
+typedef struct LocateUsage
+{
+	int64 blocks, hits, reads, dirtied, written, temp_read, temp_written;
+	uint64 wal;
+} LocateUsage;
+
+SiftStatus
+f2e_loc_usage(Relation rel, LocateUsage *out, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		*out = (LocateUsage) {
+			pgstat_should_count_relation(rel) ? rel->pgstat_info->counts.blocks_fetched : -1,
+			pgBufferUsage.shared_blks_hit, pgBufferUsage.shared_blks_read, pgBufferUsage.shared_blks_dirtied,
+			pgBufferUsage.shared_blks_written, pgBufferUsage.temp_blks_read, pgBufferUsage.temp_blks_written,
+			pgWalUsage.wal_bytes
+		};
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+SiftStatus
+f2e_loc_report(Relation rel, const LocateUsage *u, bool found, int requests, uint64 parts, uint64 granules,
+			   uint64 sleeps, SiftErrBuf *err)
+{
+	SiftStatus status;
+	SIFT_HOST_TRY(err, status)
+	{
+		int64 blocks = u->blocks < 0 ? -1 : rel->pgstat_info->counts.blocks_fetched - u->blocks;
+
+		elog(DEBUG1, "sift locate work: attempts=%d retries=%d parts=" UINT64_FORMAT, requests, requests - 1, parts);
+		elog(DEBUG1, "sift locate: found=%d tid_requests=%d granules=" UINT64_FORMAT " blocks=" INT64_FORMAT
+			 " sleeps=" UINT64_FORMAT " hits=" INT64_FORMAT " reads=" INT64_FORMAT " dirtied=" INT64_FORMAT
+			 " written=" INT64_FORMAT " temp_read=" INT64_FORMAT " temp_written=" INT64_FORMAT " wal=" UINT64_FORMAT,
+			 found, requests, granules, blocks, sleeps, pgBufferUsage.shared_blks_hit - u->hits,
+			 pgBufferUsage.shared_blks_read - u->reads, pgBufferUsage.shared_blks_dirtied - u->dirtied,
+			 pgBufferUsage.shared_blks_written - u->written, (pgBufferUsage.temp_blks_read - u->temp_read) * BLCKSZ,
+			 (pgBufferUsage.temp_blks_written - u->temp_written) * BLCKSZ, pgWalUsage.wal_bytes - u->wal);
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+#endif
+
 SiftStatus
 f2e_loc_begin(Relation rel, bool *guarded, bool *is_index, SiftErrBuf *err)
 {
@@ -189,7 +239,12 @@ f2e_loc_plan(Relation rel, MemoryContext pins, bool retry, const SiftPlanSnapsho
 		SIFT_STEP(LOCATE_RETRY);
 		*plan = sift_plan_cache_get(rel, pins);
 		if (retry)
+		{
+#ifdef SIFT_TESTING
+			elog(DEBUG1, "sift locate restart");
+#endif
 			SIFT_F2_GATE(SIFT_F2_GATE_LOCATE_AGAIN);
+		}
 	}
 	SIFT_HOST_CATCH();
 	return status;

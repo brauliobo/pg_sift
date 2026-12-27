@@ -391,7 +391,7 @@ extern uint64 sift_pg_plan_read_agg_part_prune_at_start(const void *p0);
 extern uint64 sift_pg_plan_read_heap_vet_rows(const void *p0, const void *p1);
 extern uint64 sift_pg_plan_read_agg_key_bin(const void *p0, const void *p1, int64 i0);
 extern uint64 sift_pg_plan_read_agg_spec_part_oid(const void *p0, const void *p1, int64 i0);
-extern uint64 sift_pg_plan_read_agg_spec_part_oid_7_1000(const void *p0, int64 i0);
+extern uint64 sift_pg_plan_read_spec_part_info(const void *spec, int k);
 extern uint64 sift_pg_plan_read_foreach_ptr(const void *p0, const void *p1, int64 i0);
 extern SiftStatus sift_pg_maint_is_index(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err);
 extern SiftStatus sift_pg_maint_store_immutable_extents(void *p_0, void *p_1, int64 *i_1, uint64 *u_0, SiftErrBuf *err);

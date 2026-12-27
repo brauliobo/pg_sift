@@ -15,7 +15,7 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use super::super::absorb_rt::sift_pg_manifest_read_parts;
 use super::super::dims_lin_rt::sift_pg_gen_map_find;
 #[cfg(feature = "testing")]
-use super::super::pg_leaf::sift_pg_debug1;
+use super::super::pg_leaf::debug1_str;
 use super::super::pg_leaf::sift_pg_mcxt_switch;
 use super::super::refresh_budget::CSiftF2PartDiff;
 use super::super::refresh_rt::sift_f2b_hook_part_shape_run;
@@ -213,6 +213,8 @@ pub(super) unsafe fn refresh_parts_in_cx(
         }
     }
     Phase::RefreshParts.visit();
+    #[cfg(feature = "testing")]
+    let (mut descriptors, mut visits) = (0, 0);
     let nm_map: *const CGenMap = if iv3 {
         &raw const v3i.head
     } else {
@@ -227,6 +229,10 @@ pub(super) unsafe fn refresh_parts_in_cx(
         let mut np = 0i32;
         crate::try_status!(unsafe { sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np, err) });
         Phase::RefreshManifestPart.visit();
+        #[cfg(feature = "testing")]
+        {
+            descriptors += np;
+        }
         // SAFETY: `pts` covers the input range.
         for pd in unsafe { sift_pg_base::guard::opt_slice(pts, np.max(0) as usize) } {
             let at_wm = (old.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
@@ -253,6 +259,10 @@ pub(super) unsafe fn refresh_parts_in_cx(
                     Phase::AddV3Slots.visit();
                     let mut r = at;
                     while r != u32::MAX {
+                        #[cfg(feature = "testing")]
+                        {
+                            visits += 1;
+                        }
                         let rn = unsafe { *v3i.runs.add(r as usize) };
                         let mut sl_ptr = ptr::null_mut();
                         crate::try_status!(unsafe {
@@ -339,9 +349,10 @@ pub(super) unsafe fn refresh_parts_in_cx(
         md = ptr::null_mut();
     }
     #[cfg(feature = "testing")]
-    unsafe {
-        sift_pg_debug1(c"scope refresh parts complete".as_ptr());
-    }
+    debug1_str(&format!(
+        "scope refresh parts: partitions={} loaded={lp} lazy={zp} descriptors={descriptors} v3_run_visits={visits}",
+        mr.n
+    ));
     unsafe {
         if has_add {
             if !ahead.gen_arr.is_null() {

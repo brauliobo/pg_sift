@@ -15,7 +15,7 @@ use crate::f2::manifest::core_f2_leaf::sift_vm_rmgr_active;
 use crate::f2::manifest::mf_io::CSiftManifestEdit;
 use crate::f2::manifest::mf_rt_aux::part_tail_commit_heads_inner;
 use crate::f2::manifest::mf_rt_tail::part_tail_read_inner;
-use crate::f2::manifest::mf_rt_write::commit_many_inner;
+use crate::f2::manifest::mf_rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::build::bl_pg::{SiftF2BlReq, bl_op, bl_op_res, l0_batch_rows};
 use crate::f2::storage::build::du_pg::unit_to_status;
@@ -84,7 +84,7 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
     edit.committed = committed_out;
     edit.release = release;
     edit.nrelease = nrelease;
-    let res = commit_many_inner(rel, &edit, 1).map(|_| ());
+    let res = manifest_commit_inner(rel, &edit).map(|_| ());
     unsafe { unit_to_status(res, err) }
 }
 

@@ -258,7 +258,7 @@ pub unsafe fn sift_agg_key_bin(spec: *const c_void, key_idx: c_int) -> Option<(i
 
 #[inline]
 pub fn sift_agg_spec_part_info(spec: *const c_void, k: c_int) -> (u32, bool) {
-    let v = leaf_q(7, spec, ptr::null(), 1000 + i64::from(k));
+    let v = unsafe { planner_reads_pg::sift_pg_plan_read_spec_part_info(spec, k) };
     ((v >> 1) as u32, (v & 1) != 0)
 }
 

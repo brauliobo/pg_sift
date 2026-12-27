@@ -285,6 +285,22 @@ pub(crate) unsafe fn build_progress_docs_rs(delta: u64) {
     };
 }
 
+pub(crate) unsafe fn begin_merge(runs: u64, work: u64, reset: bool) -> Result<(), SiftError> {
+    unsafe {
+        guarded_call(|| {
+            sift_progress_build_phase(c"spill_merge".as_ptr(), runs);
+            if work == 0 {
+                sift_progress_build_count(runs, runs);
+            } else {
+                sift_progress_build_count(0, work);
+            }
+            if reset {
+                pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_DONE, 0);
+            }
+        })
+    }
+}
+
 pub(crate) unsafe fn build_progress_merge_rs(
     done: u64,
     total: u64,

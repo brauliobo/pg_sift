@@ -50,7 +50,7 @@ pub(super) use crate::table::pg_leaf::dml::SIFT_TBL_OP_INSERT;
 use crate::table::pg_leaf::dml::SIFT_TBL_OP_UPDATE;
 use crate::table::pg_leaf::dml::{TU_ALL, TU_NONE};
 pub(crate) use sift_pg_col::host::types::SIFT_TOMB_DELETE;
-pub(crate) use sift_table_f1::scan_engine::SIFT_SB_PAGES;
+pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

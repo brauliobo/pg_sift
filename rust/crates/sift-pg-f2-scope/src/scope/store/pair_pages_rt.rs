@@ -499,7 +499,17 @@ pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm_ptr: *const SiftScopePairMap
         p.srd = p.rds;
         p.mp = 0;
     } else {
-        unsafe { sift_pg_debug1(c"scope pair fold complete".as_ptr()) };
+        let bytes = unsafe { super::pg_leaf::sift_pg_mcxt_allocated(sift_pg_mcxt_of(probe.arg)) }
+            + size_of::<SiftScopePairMapC>() as u64;
+        super::pg_leaf::debug1_str(&format!(
+            "scope pair fold: pid={} lookups={} ordinals={} requests={} reads={} max_pages={} bytes={bytes}",
+            unsafe { sift_pg_base::pg::externs::MyProcPid },
+            p.probe.lookups - p.sp,
+            p.nords - p.so,
+            p.reqs - p.srq,
+            p.rds - p.srd,
+            p.mp
+        ));
     }
 }
 
@@ -793,7 +803,14 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     unsafe {
         (*pm).from_btree = leads;
         #[cfg(feature = "testing")]
-        sift_pg_debug1(c"scope pair build complete".as_ptr());
+        super::pg_leaf::debug1_str(&format!(
+            "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads}",
+            { sift_pg_base::pg::externs::MyProcPid },
+            u8::from(!(*pm).probe.is_null()),
+            (*pm).nmembers,
+            (*pm).nkeys,
+            (*pm).npairs
+        ));
         *out = pm.cast();
     }
     SiftStatus::Ok

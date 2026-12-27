@@ -930,6 +930,12 @@ CRT_READ(uint64 sift_crt_pg_relation_info(Relation p0, const void *p1))
 	uint32 u[4] = {RelationGetRelid(r), r->rd_index ? r->rd_index->indrelid : RelationGetRelid(r), r->rd_locator.relNumber, r->rd_rel->relam};
 	return (memcpy((void *) p1, u, sizeof(u)), memcpy((char *) p1 + 16, NameStr(r->rd_rel->relname), NAMEDATALEN), (uint64) 0);
 }
+CRT_READ(uint64 sift_crt_pg_release_view(Relation index, SiftDirSnapshot *snap))
+	sift_dir_free(snap);
+	SIFT_TEST_MUTANT(4, return 0);
+	UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, ShareLock);
+	return 0;
+}
 CRT_READ(uint64 sift_crt_pg_dir_info(const void *p0, const void *p1))
 	const SiftDirSnapshot *s = p0;
 	uint64 o[5] = {(uint64) (uintptr_t) s->segs, ((uint64) (uint32) s->nchain << 32) | (uint32) s->nsegs, (uint64) (uintptr_t) s->chain, ((uint64) s->meta.high_water << 32) | s->version, s->meta.next_gen};

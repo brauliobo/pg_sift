@@ -48,6 +48,7 @@ use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_gran_map, sift_rs_col_delta_part_map_free,
 };
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
+use sift_pg_f2_storage::storage::compact::exec::CSiftDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 
@@ -397,7 +398,7 @@ unsafe fn adjust_part(
                     }
                 }
             }
-            let any_dead = (!o.dead.is_null() && *o.dead.cast::<u16>() > 0)
+            let any_dead = (!o.dead.is_null() && (*o.dead.cast::<CSiftDvGran>()).ndead > 0)
                 || !baseline.is_null()
                 || o.pend_hit;
             let mut direct = false;

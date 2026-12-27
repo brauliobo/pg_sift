@@ -219,7 +219,7 @@ struct VmHostCtx {
     rel: *mut sift_abi::HostRel,
     store: *mut CSiftF2Store,
     entries: Vec<CSiftPartitionEntry>,
-    cur_parts: Vec<CSiftPartDesc>,
+    plan_parts: Vec<Vec<CSiftPartDesc>>,
     cur_metas: Vec<CVmPartMeta>,
     cur_l0: Vec<u64>,
     cur_pd: Vec<u64>,
@@ -244,7 +244,7 @@ pub unsafe fn vm_io_try(
                 rel,
                 store: ptr::null_mut(),
                 entries: Vec::new(),
-                cur_parts: Vec::new(),
+                plan_parts: Vec::new(),
                 cur_metas: Vec::new(),
                 cur_l0: Vec::new(),
                 cur_pd: Vec::new(),
@@ -254,7 +254,7 @@ pub unsafe fn vm_io_try(
         2 => {
             let c = unsafe { &mut *vp.cast::<VmHostCtx>() };
             c.entries.clear();
-            c.cur_parts.clear();
+            c.plan_parts.clear();
             c.cur_metas.clear();
             c.cur_l0.clear();
             c.cur_pd.clear();
@@ -507,8 +507,7 @@ pub unsafe fn vm_io_try(
                         unsafe { crate::host::pg_free(pgs.cast()) };
                     }
                 }
-                c.cur_parts = parts;
-                for d in &mut c.cur_parts {
+                for d in &mut parts {
                     let mut out_len = 0u32;
                     unsafe {
                         sift_r3_dv_refresh_desc(
@@ -518,7 +517,7 @@ pub unsafe fn vm_io_try(
                         )
                     }?;
                 }
-                for d in &c.cur_parts {
+                for d in &parts {
                     c.cur_metas.push(CVmPartMeta {
                         tid_min: d.tid_min,
                         tid_max: d.tid_max,
@@ -532,7 +531,8 @@ pub unsafe fn vm_io_try(
                         part_ptr: (d as *const CSiftPartDesc).cast(),
                     });
                 }
-                if !c.cur_metas.is_empty() {
+                if !parts.is_empty() {
+                    c.plan_parts.push(parts);
                     out.parts = c.cur_metas.as_ptr();
                     out.nparts = c.cur_metas.len() as c_int;
                 }

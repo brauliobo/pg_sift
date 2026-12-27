@@ -275,15 +275,15 @@ pub(crate) unsafe fn sift_r3_host_par_wait_workers_finish(
 
 pub(crate) unsafe fn sift_r3_host_par_launch_core(
     ldr: *mut c_void,
-    _what: *const c_char,
-    _index: *mut c_void,
+    what: *const c_char,
+    index: *mut c_void,
     _nworkers: i32,
     out_attached: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_attached, |result| {
-            super::leaf_op_par::par_launch_core(ldr, result, err)
+            super::leaf_op_par::par_launch_core(ldr, what, index, result, err)
         })
     }
 }
@@ -388,6 +388,7 @@ pub unsafe extern "C" fn sift_par_end(ldr: *mut c_void) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_worker_begin(w: *mut c_void, toc: *mut c_void) {
     unsafe {
+        super::misc_host::sift_parallel_check_build();
         pg_rs_call(ptr::null_mut(), |eb| {
             super::leaf_op_par::par_wrk_begin(w, toc, eb)
         });

@@ -545,6 +545,8 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     {
         return SiftStatus::ErrOom;
     }
+    #[cfg(feature = "testing")]
+    let mut dirty = 0;
     for k in 0..mr.n.max(0) as usize {
         if v3f && !unsafe { *v3p.mr_dirty.add(k) } {
             continue;
@@ -556,6 +558,10 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             sift_pg_manifest_read_parts(rel, e, &mut parts, &mut np, err)
         });
         Phase::DiffPartitionParts.visit();
+        #[cfg(feature = "testing")]
+        {
+            dirty += 1;
+        }
         for j in 0..np.max(0) as usize {
             let pd = unsafe { &*parts.add(j) };
             unsafe { sift_pg_gen_map_put(&mut live, pd.part_gen, 0) };
@@ -677,9 +683,11 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         }
     }
     #[cfg(feature = "testing")]
-    unsafe {
-        sift_pg_debug1(c"scope diff parts complete".as_ptr());
-    }
+    super::pg_leaf::debug1_str(&format!(
+        "scope diff parts: partitions={} dirty={dirty} skipped={} descriptors={nman} runs={nold}",
+        mr.n,
+        mr.n - dirty
+    ));
     if v3f {
         unsafe { sift_f2s_v3_plan_diff_free((&raw mut v3p).cast()) };
     }

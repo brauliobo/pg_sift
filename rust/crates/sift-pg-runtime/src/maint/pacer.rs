@@ -229,7 +229,7 @@ fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c
 }
 
 pub fn sift_pacer_running_backends(db: u32) -> c_int {
-    count_backends_matching(|s| s.btype == 1 && (db == 0 || s.db == db) && s.state == 1)
+    count_backends_matching(|s| s.btype == super::B_BACKEND && (db == 0 || s.db == db) && s.running)
 }
 
 fn slot_activity(s: &PacerDbSlot) -> u64 {
@@ -340,9 +340,9 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
     {
         let since = now - SAMPLE_US;
         let running = count_backends_matching(|s| {
-            s.btype == 1
+            s.btype == super::B_BACKEND
                 && (db == 0 || s.db == db)
-                && (s.state == 1 || (s.activity_at != 0 && s.activity_at >= since))
+                && (s.running || (s.activity_at != 0 && s.activity_at >= since))
         }) as u32;
         let cpus = leaf_q(3, ptr::null(), ptr::null(), 4) as i32;
         let base_delay = leaf_q(2, ptr::null(), ptr::null(), 2) as i64 as i32;

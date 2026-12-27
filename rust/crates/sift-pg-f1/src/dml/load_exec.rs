@@ -84,6 +84,13 @@ struct LoadState {
 impl LoadState {
     #[inline]
     fn unit_bytes(&self) -> usize {
+        #[cfg(feature = "testing")]
+        {
+            let kb = crate::dml::maint_load::sift_test_load_unit_bytes.load(Ordering::Relaxed);
+            if kb > 0 {
+                return kb as usize * 1024;
+            }
+        }
         (self.unit_kb as usize) * 1024
     }
     #[inline]
@@ -652,7 +659,7 @@ pub(crate) fn load_wanted_rs(
             let schema: *const c_void = unsafe { rd_at(l, 0) };
             let pol = layout_policy_rs(rel, l.cast())?;
             let batch = unsafe { sift_cbatch_create(cx.cast(), schema.cast()) };
-            let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
+            let budget = crate::dml::load_ring::load_budget();
             rowcx = mcxt_create_small(cx, c"sift_table load row")?;
             stream = true;
             sw = Some(CSealWriter {

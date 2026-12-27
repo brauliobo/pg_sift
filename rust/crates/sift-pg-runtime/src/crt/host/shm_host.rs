@@ -537,7 +537,7 @@ pub(crate) unsafe fn sift_shm_host_comb_qview(q: *mut c_void, out: *mut CCombQue
 #[inline]
 pub(crate) unsafe fn sift_shm_host_comb_gather(_a: *const CCombArena, q: *mut c_void) {
     unsafe {
-        super::leaf_queries::shm_comb_gather(q);
+        super::leaf_queries::shm_comb_gather(_a, q);
     }
 }
 

@@ -300,6 +300,8 @@ pub(super) unsafe fn par_launch_wrk(
 
 pub(super) unsafe fn par_launch_core(
     a_p0: *mut c_void,
+    what: *const core::ffi::c_char,
+    index: *mut c_void,
     out_ret: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -310,7 +312,7 @@ pub(super) unsafe fn par_launch_core(
         }
         let ldr = &*a_p0.cast::<CSiftParLeader>();
 
-        st_try!(pg::sift_crt_pg_parallel_attach(ldr.pcxt, err));
+        st_try!(pg::sift_crt_pg_parallel_attach(ldr.pcxt, what, index, err));
         *out_ret = 1;
         SiftStatus::Ok
     }

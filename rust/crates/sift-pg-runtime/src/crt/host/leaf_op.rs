@@ -22,6 +22,11 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, err: *mut SiftErrBuf) -> SiftSt
         if rel.is_null() {
             return SiftStatus::Ok;
         }
+        if super::pg_syms::sift_am_oid_is_derived(super::leaf_q_sql::sql_rel_am(rel) as u32) {
+            super::io_meta::sift_meta_restart_maintenance(rel.cast(), true);
+            super::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);
+            return SiftStatus::Ok;
+        }
         let mut peek = crate::crt::meta_peek::CMetaPeek::default();
 
         let st = match super::leaf_op::meta_peek_blk0(rel, (&raw mut peek).cast(), err) {
@@ -395,7 +400,10 @@ pub(super) unsafe fn rescan_begin_scan(
                 .add(crate::table::pg_leaf::dispatch::pg_off::get(
                     crate::table::pg_leaf::dispatch::pg_off::CLASS_RELKIND,
                 ));
-            if (rk == b'i' && (relam == cat.col_am || relam == cat.am))
+            if (rk == b'i'
+                && (relam == cat.col_am
+                    || relam == cat.am
+                    || super::pg_syms::sift_am_oid_is_derived(relam)))
                 || ((rk == b'r' || rk == b'm') && relam == cat.tbl_am)
             {
                 oids.push(oid);

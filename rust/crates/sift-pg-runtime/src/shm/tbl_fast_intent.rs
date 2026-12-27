@@ -544,8 +544,6 @@ pub unsafe fn sift_esc_entries(s: *mut c_void, si: u32) -> *mut CPartEscEntry {
     }
 }
 
-/// Assigns top XID on host side before entering Rust fast-intent acquisition (`sift_fast_intent_set`).
-///
 /// # Safety
 /// `s` and `loc` must be valid.
 pub unsafe extern "C" fn sift_fast_intent_set(
@@ -555,9 +553,8 @@ pub unsafe extern "C" fn sift_fast_intent_set(
     slot: i32,
     mode: i32,
     epoch: u32,
+    xid: u32,
 ) -> i32 {
-    // SAFETY: assigns top XID on C side before entering Rust fast-intent state; zero live `Drop` locals.
-    let xid = sift_fi_host_get_top_xid();
     // SAFETY: `s` and `loc` are valid.
     unsafe { sift_rs_fast_intent_set(s, loc, part_id, slot, mode as u32, epoch, xid) }
 }
@@ -569,7 +566,6 @@ use crate::pg::externs::{
 use crate::table::pg_leaf::lock::{
     fi_coarse_conflicts as sift_fi_host_coarse_conflicts,
     fi_esc_buckets_default as sift_fi_host_esc_buckets_default,
-    fi_get_top_xid as sift_fi_host_get_top_xid,
     fi_intent_conflicts as sift_fi_host_intent_conflicts,
     fi_layout_buckets as sift_fi_host_layout_buckets, fi_layout_size as sift_fi_host_layout_size,
     fi_nprocs as sift_fi_host_nprocs, fi_stripe_of as sift_fi_host_stripe_of,

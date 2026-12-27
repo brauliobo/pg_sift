@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_r3_host_verify_read_view(
 pub(crate) unsafe fn sift_r3_host_verify_release_view(index: *mut HostRel, snap: *mut c_void) {
     // SAFETY: frees snapshot and unlocks maint page.
     unsafe {
-        super::leaf_q::verify_rel_view(index.cast(), snap);
+        pg::sift_crt_pg_release_view(index.cast(), snap);
     }
 }
 

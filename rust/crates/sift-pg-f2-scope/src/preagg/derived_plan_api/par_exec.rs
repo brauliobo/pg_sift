@@ -508,7 +508,7 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
             (*build).previous = ptr::null();
             #[cfg(feature = "testing")]
             if is_worker {
-                sift_test_phase_wait(6); // SIFT_TEST_PHASE_DERIVED_RANGE_DONE
+                sift_test_phase_wait(117); // SIFT_TEST_PHASE_DERIVED_RANGE_DONE
             }
             if (*sh).report_progress && !is_worker {
                 sift_derived_progress_decoded(build, before_rescanned, before_progress);

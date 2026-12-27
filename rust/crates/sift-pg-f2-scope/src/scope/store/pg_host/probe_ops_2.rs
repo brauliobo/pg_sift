@@ -433,6 +433,8 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
             )
         };
     }
+    #[cfg(feature = "testing")]
+    let mut visits = 0u64;
     while ret_st == SiftStatus::Ok {
         let row = match unsafe { ixscan_next_checked(scan.as_mut_ptr().cast(), err) } {
             Ok(Some(r)) => r,
@@ -442,6 +444,10 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
                 break;
             }
         };
+        #[cfg(feature = "testing")]
+        {
+            visits += 1;
+        }
         let (x, na, y, nb) = row;
         if na || nb {
             continue;
@@ -502,6 +508,8 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     let _ = unsafe { super::pg_storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err) };
     unsafe {
         sift_pg_w4_index_close_nolock(ix);
+        #[cfg(feature = "testing")]
+        super::super::pg_leaf::debug1_str(&format!("scope pair source: visits={visits}"));
         *out_io = out;
     }
     ret_st

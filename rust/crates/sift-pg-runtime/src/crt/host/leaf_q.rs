@@ -10,12 +10,12 @@ use super::pg_syms::{
     ACCESS_SHARE_LOCK, BufFileClose, CurrentResourceOwner, GetSessionUserId, GetUserId,
     MemoryContextAllocExtended, MemoryContextDelete, MemoryContextRegisterResetCallback,
     MemoryContextReset, MemoryContextSetParent, MyDatabaseId, MyProcPid, ResourceOwnerDelete,
-    ResourceOwnerRelease, TopMemoryContext, UnlockPage, hash_destroy, read_stream_end,
-    relation_close, sift_catalog, sift_col_is_index, sift_dir_free, sift_directory_inspect_ops,
-    sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages,
-    sift_page_init_data, sift_page_set_used, sift_tbl_is_table, work_mem,
+    ResourceOwnerRelease, TopMemoryContext, hash_destroy, read_stream_end, relation_close,
+    sift_catalog, sift_col_is_index, sift_dir_free, sift_directory_inspect_ops, sift_dsm_try,
+    sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages, sift_page_init_data,
+    sift_page_set_used, sift_tbl_is_table, work_mem,
 };
-use crate::abi::consts::{ROLE_PG_READ_ALL_STATS, SIFT_MAINT_LOCK_BLKNO};
+use crate::abi::consts::ROLE_PG_READ_ALL_STATS;
 use crate::abi::pg_types::CMetaRelInfoOut;
 use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
 use crate::csys::dsmreg_entry::sift_dsm_find;
@@ -45,7 +45,7 @@ unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
 #[cfg(feature = "testing")]
 unsafe fn record_phase_visit(which: usize) {
     use std::sync::OnceLock;
-    const CRT_PHASE_NAMES: [&[u8]; 29] = [
+    const CRT_PHASE_NAMES: [&[u8]; 30] = [
         b"release_grant.visits",
         b"tracking_slot.visits",
         b"release_container_slot.visits",
@@ -75,13 +75,14 @@ unsafe fn record_phase_visit(which: usize) {
         b"progress_explain.visits",
         b"progress_rows.visits",
         b"object_access.visits",
+        b"take_bytes.visits",
     ];
-    static MAP: OnceLock<[usize; 29]> = OnceLock::new();
+    static MAP: OnceLock<[usize; CRT_PHASE_NAMES.len()]> = OnceLock::new();
     if which >= CRT_PHASE_NAMES.len() {
         return;
     }
     let map = MAP.get_or_init(|| {
-        let mut out = [usize::MAX; 29];
+        let mut out = [usize::MAX; CRT_PHASE_NAMES.len()];
 
         unsafe {
             let n = pg::sift_crt_pg_resource_count() as usize;
@@ -321,18 +322,6 @@ pub(super) unsafe fn may_read_stats() -> u64 {
             GetUserId(),
             ROLE_PG_READ_ALL_STATS,
         ))
-    }
-}
-
-pub(super) unsafe fn verify_rel_view(p0: *const c_void, p1: *const c_void) -> u64 {
-    unsafe {
-        sift_dir_free(p1.cast_mut());
-        UnlockPage(
-            p0.cast_mut().cast(),
-            SIFT_MAINT_LOCK_BLKNO,
-            super::pg_syms::SHARE_LOCK,
-        );
-        0
     }
 }
 

@@ -179,7 +179,11 @@ pub(super) unsafe fn inspect_try_open(
             }
         }
         let mode = if busy.is_null() { lock } else { NO_LOCK };
-        open(u64::from(relid), i64::from(mode), out_ret, err)
+        st_try!(open(u64::from(relid), i64::from(mode), out_ret, err));
+        if !busy.is_null() && *out_ret == 0 {
+            return pg::sift_crt_pg_unlock_oid(a_u0, a_i0, err);
+        }
+        SiftStatus::Ok
     }
 }
 

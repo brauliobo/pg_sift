@@ -198,7 +198,7 @@ uint64 sift_pg_maint_read_pgstat_begin_read_activity(const void *p0, const void 
 	int			before, after;
 	do {
 		pgstat_begin_read_activity(s, before);
-		*act = (SiftBackendActivity) {s->st_backendType, s->st_state, s->st_databaseid, s->st_procpid, s->st_activity_start_timestamp};
+		*act = (SiftBackendActivity) {s->st_backendType, s->st_state == STATE_RUNNING, s->st_databaseid, s->st_procpid, s->st_activity_start_timestamp};
 		pgstat_end_read_activity(s, after);
 	} while (!pgstat_read_activity_complete(before, after));
 	return act->pid > 0;

@@ -12,8 +12,8 @@ use std::format;
 
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree,
-    sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
-    sift_r3_proj_quote_ident, sift_r3_raise_err_try,
+    sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_open, sift_r3_proj_quote_ident,
+    sift_r3_raise_err_try,
 };
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
@@ -601,12 +601,7 @@ pub(super) unsafe fn col_is_text(
     if att == 0 {
         return Ok(false);
     }
-    let mut rel = ptr::null_mut();
-    let st = unsafe { sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb) };
-    if st != SiftStatus::Ok {
-        return Err(st);
-    }
-    let aq = unsafe { attribute_info(cm_rel_info(rel).desc, att) };
-    unsafe { sift_cpg_table_close(rel, ACCESS_SHARE_LOCK) };
-    Ok(sift_keymap_type(aq.type_oid))
+    Ok(sift_keymap_type(unsafe {
+        crate::pg_prim::sift_cpg_get_atttype(roid, att)
+    }))
 }

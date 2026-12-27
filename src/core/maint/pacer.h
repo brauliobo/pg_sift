@@ -108,7 +108,7 @@ extern void sift_wt_pace_worker(struct SiftWriteTarget *wt);
 typedef struct SiftBackendActivity
 {
 	BackendType type;
-	BackendState state;
+	bool running;
 	Oid db;
 	int pid;
 	TimestampTz activity_at;

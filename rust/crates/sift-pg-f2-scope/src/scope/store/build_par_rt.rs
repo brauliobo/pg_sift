@@ -591,6 +591,16 @@ pub(super) unsafe fn participate(
             #[cfg(feature = "testing")]
             let _ =
                 sift_pg_w6b_atomic_u64_fetch_add(&mut (*sh).granule_visits, scan.granule_visits);
+            #[cfg(feature = "testing")]
+            {
+                let mut stats: super::stats_test::CScopeBuildStatsIn = core::mem::zeroed();
+                sift_scope_build_end(b, ptr::null_mut(), (&raw mut stats).cast());
+                super::pg_leaf::debug1_str(&format!(
+                    "sift scope participant={who} pre_evict={} runs={} spills={}",
+                    stats.before_evict, stats.runs, stats.l2_spills
+                ));
+            }
+            #[cfg(not(feature = "testing"))]
             sift_scope_build_end(b, ptr::null_mut(), ptr::null_mut());
             if !lc_buf.data.is_null() {
                 sift_host_free(lc_buf.data);

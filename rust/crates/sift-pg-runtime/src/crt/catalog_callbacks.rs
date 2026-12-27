@@ -886,7 +886,7 @@ pub unsafe fn core_callback(
                 0
             }
             6 => {
-                sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_xact_rs(b as i32);
+                sift_pg_agg_plan::plan::quarantine::pg_entry::quarantine_xact_rs();
                 0
             }
             10 => {

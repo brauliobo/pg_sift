@@ -505,6 +505,11 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_v3_exec(
         out.ok = false;
         return Ok(());
     };
+    #[cfg(feature = "testing")]
+    super::pg_leaf::debug1_str(&format!(
+        "scope handoff v3: partitions={} affected={} runs_read={} ok=1",
+        r_in.npartitions, plan.affected_count, plan.runs_read
+    ));
     let dir_buf = host_palloc(plan.v3_part_dir.len() + 1, false)?.cast::<u8>();
     // SAFETY: `dir_buf` holds `plan.v3_part_dir.len() + 1` bytes.
     unsafe {

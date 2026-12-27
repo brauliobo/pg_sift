@@ -175,7 +175,7 @@ pub(crate) fn dir_backpressure_rs(st: *const c_void) -> bool {
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let nsegs: c_int = unsafe { rd_at(dir, dir_off::NSEGS) };
     let max_segs = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 1) as c_int;
-    nsegs * 100 >= (max_segs - 2) * bp
+    nsegs * 100 > max_segs * bp
 }
 
 #[inline]

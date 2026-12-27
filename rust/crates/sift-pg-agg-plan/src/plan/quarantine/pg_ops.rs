@@ -124,7 +124,7 @@ pub unsafe fn quar_host_meta_flagged_try(
 
 pub unsafe fn quar_host_meta_info_try(
     index: *mut HostRel,
-    code_out: *mut c_int,
+    code_out: &mut c_int,
     reason_out: *mut c_char,
     cap: usize,
     has_out: *mut bool,
@@ -214,11 +214,7 @@ unsafe extern "C" fn dispatch_ask_cb(
     }
 }
 
-pub unsafe fn quarantine_xact_rs(event: i32) {
-    // XACT_EVENT_COMMIT=0, XACT_EVENT_ABORT=1, XACT_EVENT_PARALLEL_COMMIT=4, XACT_EVENT_PARALLEL_ABORT=5
-    if !matches!(event, 0 | 1 | 4 | 5) {
-        return;
-    }
+pub unsafe fn quarantine_xact_rs() {
     unsafe {
         sift_quar_publish(sift_quar_table());
         sift_rs_quar_drain_asks(Some(dispatch_ask_cb));

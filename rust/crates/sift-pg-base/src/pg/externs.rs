@@ -77,7 +77,8 @@ unsafe extern "C" {
     pub fn WaitEventExtensionNew(name: *const c_char) -> u32;
     pub fn pgstat_get_wait_event(wait_event_info: u32) -> *const c_char;
     pub fn pgstat_report_activity(state: c_int, cmd_str: *const c_char);
-    pub fn pg_usleep(microsec: c_long);
+    #[link_name = "pg_usleep"]
+    fn pg_usleep_raw(microsec: c_long);
     pub fn UnlockRelation(rel: *mut HostRel, lockmode: c_int);
     pub fn UnlockRelationOid(relid: u32, lockmode: c_int);
     pub fn UnregisterSnapshot(snap: *mut c_void);
@@ -343,4 +344,15 @@ unsafe extern "C" {
     pub static mut pgBufferUsage: CBufferUsageHead;
     pub static mut pgWalUsage: CWalUsageHead;
     pub static mut MyBgworkerEntry: *mut c_void;
+}
+
+#[cfg(feature = "testing")]
+std::thread_local! {
+    pub static SLEEP_COUNT: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
+pub unsafe fn pg_usleep(microsec: c_long) {
+    #[cfg(feature = "testing")]
+    SLEEP_COUNT.set(SLEEP_COUNT.get() + 1);
+    unsafe { pg_usleep_raw(microsec) }
 }

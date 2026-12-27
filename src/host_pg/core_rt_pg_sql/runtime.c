@@ -129,3 +129,36 @@ SiftStatus sift_crt_pg_scan_indexes(Relation p0, void *p1, uint64 u0, int64 i1, 
 		}
 		*out_ret = (systable_endscan(sc), (uint64) n); CRT_FINISH
 }
+
+CRT_BEGIN(SiftStatus sift_crt_pg_try_relation(uint64 oid, int64 lock, uint64 *out_ret, SiftErrBuf *err))
+	Relation rel = try_relation_open((Oid) oid, (LOCKMODE) lock);
+	if (rel && RELATION_IS_OTHER_TEMP(rel))
+	{
+		relation_close(rel, (LOCKMODE) lock);
+		rel = NULL;
+	}
+	*out_ret = (uintptr_t) rel;
+CRT_END
+
+CRT_BEGIN(SiftStatus sift_crt_pg_unlock_oid(uint64 oid, int64 lock, SiftErrBuf *err))
+	UnlockRelationOid((Oid) oid, (LOCKMODE) lock);
+CRT_END
+
+CRT_BEGIN(SiftStatus sift_crt_pg_parallel_launch(ParallelContext *pcxt, uint64 *out_ret, SiftErrBuf *err))
+	LaunchParallelWorkers(pcxt);
+	*out_ret = pcxt->nworkers_launched;
+#ifdef SIFT_TESTING
+	if (pcxt->nworkers_launched > 0)
+		elog(DEBUG1, "sift test: launched %d PG parallel helpers", pcxt->nworkers_launched);
+#endif
+CRT_END
+
+CRT_BEGIN(SiftStatus sift_crt_pg_start_tx(SiftErrBuf *err))
+	SetCurrentStatementStartTimestamp();
+	StartTransactionCommand();
+	PushActiveSnapshot(GetTransactionSnapshot());
+#ifdef SIFT_TESTING
+	if (sift_test_dsm_fail && strstr(sift_test_dsm_fail, "maint_rescan"))
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the rescan of the database fails (maint_rescan)")));
+#endif
+CRT_END

@@ -192,7 +192,12 @@ static void qset_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(3, ptr, 0); }
 static void quar_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(4, ptr, 0); }
 static void release_users(dsm_segment *s pg_attribute_unused(), Datum u) { pg_atomic_fetch_sub_u32((pg_atomic_uint32 *) DatumGetPointer(u), 1); }
 static void flag_forget_cb(void *arg) { sift_rs_core_cb(5, arg, 0); }
-static void quarantine_xact_cb(XactEvent ev, void *arg) { sift_rs_core_cb(6, arg, (uint64) ev); }
+static void
+quarantine_xact_cb(XactEvent ev, void *arg)
+{
+	if (sift_xact_is_end(ev))
+		sift_rs_core_cb(6, arg, 0);
+}
 
 static void
 adjust_indexes(PlannerInfo *root pg_attribute_unused(), Oid relid pg_attribute_unused(), RelOptInfo *rel)

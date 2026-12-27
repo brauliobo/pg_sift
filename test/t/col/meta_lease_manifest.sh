@@ -74,7 +74,7 @@ check "$((WRITERS * INSERTS)) commits of a part take fewer than $LOCK_LIMIT excl
 check "every row is there" test "$(sql ml "SELECT count(*) FROM t")" -eq $((WRITERS * INSERTS * ROWS))
 out=$(sql ml "SELECT * FROM sift.check('t')" 2>&1)
 check "the table checks" test -z "$out"
-sql ml "VACUUM t" >/dev/null
+sql ml "VACUUM t" >/dev/null || bail "vacuum the partitioned table"
 out=$(sql ml "SELECT * FROM sift.check('t')" 2>&1)
 check "the allocator holds no page of metadata that nothing names once the file is cut" test -z "$out"
 

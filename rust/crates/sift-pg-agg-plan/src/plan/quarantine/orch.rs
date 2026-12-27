@@ -481,7 +481,7 @@ pub unsafe fn sift_rs_quar_orch_reason(
             unsafe {
                 sift_quar_host_meta_info_try(
                     index,
-                    ptr::null_mut(),
+                    &mut 0,
                     buf.as_mut_ptr().cast(),
                     buf.len(),
                     output,
