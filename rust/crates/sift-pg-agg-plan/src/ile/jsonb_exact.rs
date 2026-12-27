@@ -1,6 +1,7 @@
 //! Rust implementation of `agg_exec_jsonb.c` (`jsonb_check`, `jsonb_exact`,
 //! `jsonb_exact_safe`, and `IleExactBridge` replacing `sift_jsonb_exact_pg_cb`).
 
+use super::native;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::ile::leaf;
 use crate::plan::host::pg_leaf::bms_free;
@@ -25,8 +26,7 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use super::call_raises::node_raises_itself_impl;
 use super::pg_leaf::{
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR, copy_object, cstr_ref,
-    ile_op_bool, ile_op_f64, ile_op_ptr, ile_op_raw, list_append, list_len, list_nth, node_tag,
-    nodes_equal, ptr_u64, u64_ptr,
+    list_append, list_len, list_nth, node_tag, nodes_equal, ptr_u64, u64_ptr,
 };
 use super::pg_leaf::{TAG_NULLTEST, TAG_QUERY, TAG_RANGETBLREF, TAG_SUBLINK, TAG_SUBPLAN};
 use super::safety::{
@@ -70,10 +70,10 @@ fn indpred_checked_before(
     q: *const c_void,
     quals: *const c_void,
 ) -> Result<bool, SiftError> {
-    if (ile_op_raw(125, &[15, ptr_u64(ir)])?[0] & 64) != 0 {
+    if (native::relation_raw(15, ptr_u64(ir), 0)?[0] & 64) != 0 {
         return Ok(true);
     }
-    let preds = ile_op_ptr(125, &[3, ptr_u64(ir)])?;
+    let preds = native::relation_ptr(3, ptr_u64(ir), 0)?;
     let qlist = u64_ptr::<c_void>(pg_op(7, ptr_u64(quals), 0, 0)?);
     for i in 0..list_len(qlist)? {
         let c = list_nth(qlist, i)?;
@@ -116,7 +116,7 @@ pub fn exact_schema_covers_path_impl(
     path: *const c_void,
     is_srf: bool,
 ) -> Result<bool, SiftError> {
-    let im = ile_op_raw(125, &[15, ptr_u64(ir)])?;
+    let im = native::relation_raw(15, ptr_u64(ir), 0)?;
     let natts = im[2] as usize;
     // SAFETY: `indkey.values` holds `indnatts` entries.
     let iks = unsafe { opt_slice(u64_ptr::<i16>(im[4]), natts) };
@@ -131,16 +131,14 @@ pub fn exact_schema_covers_path_impl(
         return Ok(false);
     }
     if !is_srf {
-        return ile_op_bool(
-            226,
-            &[
-                3,
-                ptr_u64(ops),
-                3,
-                ile_op_raw(411, &[4, ptr_u64(ir)])?[0],
-                ind_att as u64,
-                ptr_u64(path),
-            ],
+        return native::json_bool(
+            3,
+            ptr_u64(ops),
+            3,
+            native::close_raw(4, ptr_u64(ir), 0)?[0],
+            ind_att as u64,
+            ptr_u64(path),
+            0,
         );
     }
     if !path.is_null() && list_len(path)? != 1 {
@@ -149,11 +147,11 @@ pub fn exact_schema_covers_path_impl(
     let want = if path.is_null() {
         None
     } else {
-        cstr_ref(ile_op_ptr(14, &[ptr_u64(list_nth(path, 0)?)])?.cast())
+        cstr_ref(native::string_value_ptr((ptr_u64(list_nth(path, 0)?)) as *mut _)?.cast())
     };
-    let ncols = ile_op_raw(226, &[8, ptr_u64(cs), 0])?[0] as i32;
+    let ncols = native::json_raw(8, ptr_u64(cs), 0, 0, 0, 0, 0)?[0] as i32;
     for l in 0..ncols {
-        let dw = ile_op_raw(226, &[8, ptr_u64(cs), l as u64])?;
+        let dw = native::json_raw(8, ptr_u64(cs), l as u64, 0, 0, 0, 0)?;
         if (dw[1] as i64 as i32) == ind_att && (dw[2] & 0xff) as u8 == SIFT_COLK_GROUP {
             if let Some(cp) = cstr_ref(u64_ptr(dw[3])) {
                 if srf_group_path_matches(cp, want) {
@@ -175,23 +173,23 @@ fn index_exact_and_bounded(
     top: *const c_void,
 ) -> Result<bool, SiftError> {
     let ops = super::util::store_ops_for_oid(ix, false)?;
-    if (ile_op_raw(125, &[15, ptr_u64(ir)])?[0] & 4) == 0
+    if (native::relation_raw(15, ptr_u64(ir), 0)?[0] & 4) == 0
         || ops.is_null()
         || !indpred_checked_before(ir, fact_varno, arm_q, arm_quals)?
     {
         return Ok(false);
     }
-    let sw = ile_op_raw(226, &[3, ptr_u64(ops), 4, u64::from(ix)])?;
+    let sw = native::json_raw(3, ptr_u64(ops), 4, u64::from(ix), 0, 0, 0)?;
     if sw[0] == 0 {
         return Ok(false);
     }
     let cs = sw[1];
-    let ncols = ile_op_raw(226, &[8, cs, 0])?[0] as i32;
+    let ncols = native::json_raw(8, cs, 0, 0, 0, 0, 0)?[0] as i32;
     let mut exact: *mut c_void = ptr::null_mut();
     let mut f8: *mut c_void = ptr::null_mut();
     let mut groups: Vec<i32> = Vec::new();
     for l in 0..ncols {
-        let dw = ile_op_raw(226, &[8, cs, l as u64])?;
+        let dw = native::json_raw(8, cs, l as u64, 0, 0, 0, 0)?;
         let kind = (dw[2] & 0xff) as u8;
         let ty = ((dw[2] >> 8) & 0xff) as u8;
         let has_par = ((dw[2] >> 16) & 1) != 0;
@@ -200,27 +198,24 @@ fn index_exact_and_bounded(
             groups.push(l);
         } else if kind == SIFT_COLK_SCALAR && (has_par || has_dot) {
             if ty == SIFT_COLT_FLOAT8 || ty == SIFT_COLT_FLOAT4 {
-                exact = ile_op_ptr(40, &[ptr_u64(exact), 2, l as u64])?;
-                f8 = ile_op_ptr(40, &[ptr_u64(f8), 2, l as u64])?;
+                exact = native::change_ptr(ptr_u64(exact), 2, l as u64, 0)?;
+                f8 = native::change_ptr(ptr_u64(f8), 2, l as u64, 0)?;
             } else if ty != SIFT_COLT_TEXT && ty != SIFT_COLT_JSONB {
-                exact = ile_op_ptr(40, &[ptr_u64(exact), 2, l as u64])?;
+                exact = native::change_ptr(ptr_u64(exact), 2, l as u64, 0)?;
             }
         }
     }
     let mut ok = (exact.is_null()
-        || ile_op_bool(226, &[3, ptr_u64(ops), 0, ptr_u64(ir), 0, ptr_u64(exact)])?)
+        || native::json_bool(3, ptr_u64(ops), 0, ptr_u64(ir), 0, ptr_u64(exact), 0)?)
         && (f8.is_null()
-            || ile_op_bool(
-                226,
-                &[
-                    3,
-                    ptr_u64(ops),
-                    1,
-                    ptr_u64(ir),
-                    0,
-                    ptr_u64(f8),
-                    (2.0f64.powi(400)).to_bits(),
-                ],
+            || native::json_bool(
+                3,
+                ptr_u64(ops),
+                1,
+                ptr_u64(ir),
+                0,
+                ptr_u64(f8),
+                (2.0f64.powi(400)).to_bits(),
             )?);
     for g in groups {
         if !ok {
@@ -228,7 +223,7 @@ fn index_exact_and_bounded(
         }
         let mut ch: *mut c_void = ptr::null_mut();
         for l in 0..ncols {
-            let dw = ile_op_raw(226, &[8, cs, l as u64])?;
+            let dw = native::json_raw(8, cs, l as u64, 0, 0, 0, 0)?;
             let par = (dw[2] as i64) >> 24;
             let kind = (dw[2] & 0xff) as u8;
             let ty = ((dw[2] >> 8) & 0xff) as u8;
@@ -237,13 +232,10 @@ fn index_exact_and_bounded(
                 && ty != SIFT_COLT_TEXT
                 && ty != SIFT_COLT_JSONB
             {
-                ch = ile_op_ptr(40, &[ptr_u64(ch), 2, l as u64])?;
+                ch = native::change_ptr(ptr_u64(ch), 2, l as u64, 0)?;
             }
         }
-        ok = ile_op_bool(
-            226,
-            &[3, ptr_u64(ops), 2, ptr_u64(ir), 0, g as u64, ptr_u64(ch)],
-        )?;
+        ok = native::json_bool(3, ptr_u64(ops), 2, ptr_u64(ir), 0, g as u64, ptr_u64(ch))?;
         bms_free(ch)?;
     }
     bms_free(exact)?;
@@ -280,23 +272,23 @@ pub fn rel_exact_bounded_impl(
     arm_quals: *const c_void,
     top: *const c_void,
 ) -> Result<bool, SiftError> {
-    let col_am = ile_op_raw(107, &[])?[1] as u32;
-    if relid == 0 || col_am == 0 || ile_op_bool(125, &[8, u64::from(relid)])? {
+    let col_am = native::catalog_raw()?[1] as u32;
+    if relid == 0 || col_am == 0 || native::relation_bool(8, u64::from(relid), 0)? {
         return Ok(false);
     }
-    let heap = ile_op_ptr(411, &[0, u64::from(relid), ACCESS_SHARE_LOCK as u64])?;
-    let rm = ile_op_raw(125, &[14, ptr_u64(heap)])?;
+    let heap = native::close_ptr(0, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
+    let rm = native::relation_raw(14, ptr_u64(heap), 0)?;
     let mut ok = false;
     if rm[1] != RELKIND_PARTITIONED_TABLE && rm[2] == 0 {
-        let ixs = ile_op_ptr(125, &[2, ptr_u64(heap)])?;
+        let ixs = native::relation_ptr(2, ptr_u64(heap), 0)?;
         for i in 0..list_len(ixs)? {
             let ix = crate::plan::host::client::list_oid(ixs, i as i64) as u32;
             if leaf::access_method(u64::from(ix))? as u32 != col_am
-                || ile_op_bool(125, &[10, u64::from(ix)])?
+                || native::relation_bool(10, u64::from(ix), 0)?
             {
                 continue;
             }
-            let ir = ile_op_ptr(411, &[2, u64::from(ix), ACCESS_SHARE_LOCK as u64])?;
+            let ir = native::close_ptr(2, u64::from(ix), ACCESS_SHARE_LOCK as u64)?;
             ok = index_exact_and_bounded(ir, ix, fact_varno, arm_q, arm_quals, relid, top)?;
             leaf::close_index(ir, NO_LOCK as u64)?;
             if ok {
@@ -405,14 +397,14 @@ pub unsafe extern "C" fn sift_agg_cte_body_exact_bounded(
 }
 
 fn open_exact_host(p: *const c_void) -> Result<*mut c_void, SiftError> {
-    let pw = ile_op_raw(226, &[0, ptr_u64(p)])?;
+    let pw = native::json_raw(0, ptr_u64(p), 0, 0, 0, 0, 0)?;
     let is_table = (pw[6] & 1) != 0;
     let ix = u64_ptr::<c_void>(pw[4]);
-    let host = ile_op_ptr(125, &[12, pw[3], (ACCESS_SHARE_LOCK as u64)])?;
+    let host = native::relation_ptr(12, pw[3], ACCESS_SHARE_LOCK as u64)?;
     if !is_table && !ix.is_null() && fields::index(ptr_u64(ix))[1] != 0 {
-        let rw = ile_op_raw(204, &[pw[1]])?;
+        let rw = native::rel_info_raw((pw[1]) as *mut _)?;
         let parse = fields::planner(pw[0])[1];
-        let actual = ile_op_ptr(27, &[rw[6]])?;
+        let actual = native::clauses_ptr((rw[6]) as *mut _)?;
         let quals = u64_ptr::<c_void>(pg_op(7, ptr_u64(actual), 0, 1)?);
         if !indpred_checked_before(host, rw[0] as u32, u64_ptr(parse), quals)? {
             leaf::unlock_relation(host, NO_LOCK as u64)?;
@@ -430,7 +422,7 @@ fn stream_recordset_exact(
     if el.r#fn != SAGG_E_RECORDSET || el.group_leaf < 0 {
         return Ok(false);
     }
-    let pw = ile_op_raw(226, &[0, ptr_u64(p)])?;
+    let pw = native::json_raw(0, ptr_u64(p), 0, 0, 0, 0, 0)?;
     let mut ch: *mut c_void = ptr::null_mut();
     for c in 0..(el.ncols.clamp(0, el.col_leaf.len() as i32) as usize) {
         if !el.col_kind[c]
@@ -438,20 +430,17 @@ fn stream_recordset_exact(
             && el.col_type[c] != TEXTOID
             && el.col_type[c] != JSONBOID
         {
-            ch = ile_op_ptr(40, &[ptr_u64(ch), 2, el.col_leaf[c] as u64])?;
+            ch = native::change_ptr(ptr_u64(ch), 2, el.col_leaf[c] as u64, 0)?;
         }
     }
-    let ok = ile_op_bool(
-        226,
-        &[
-            3,
-            pw[5],
-            2,
-            ptr_u64(host),
-            pw[6] & 1,
-            el.group_leaf as u64,
-            ptr_u64(ch),
-        ],
+    let ok = native::json_bool(
+        3,
+        pw[5],
+        2,
+        ptr_u64(host),
+        pw[6] & 1,
+        el.group_leaf as u64,
+        ptr_u64(ch),
     )?;
     bms_free(ch)?;
     Ok(ok)
@@ -470,8 +459,8 @@ pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> b
         if p.is_null() {
             return Ok(false);
         }
-        let pw = ile_op_raw(226, &[0, ptr_u64(p)])?;
-        let p1 = ile_op_raw(226, &[1, ptr_u64(p)])?;
+        let pw = native::json_raw(0, ptr_u64(p), 0, 0, 0, 0, 0)?;
+        let p1 = native::json_raw(1, ptr_u64(p), 0, 0, 0, 0, 0)?;
         let xp = u64_ptr::<CSiftAggExt>(p1[2]);
         if xp.is_null() || pw[7] == 0 || (pw[6] & 4) == 0 {
             return Ok(false);
@@ -515,8 +504,8 @@ pub unsafe extern "C" fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> 
         if p.is_null() {
             return Ok(false);
         }
-        let pw = ile_op_raw(226, &[0, ptr_u64(p)])?;
-        let p1 = ile_op_raw(226, &[1, ptr_u64(p)])?;
+        let pw = native::json_raw(0, ptr_u64(p), 0, 0, 0, 0, 0)?;
+        let p1 = native::json_raw(1, ptr_u64(p), 0, 0, 0, 0, 0)?;
         let xp = u64_ptr::<CSiftAggExt>(p1[2]);
         if xp.is_null() || p1[3] == 0 || pw[7] == 0 || (pw[6] & 4) == 0 {
             return Ok(false);
@@ -612,12 +601,12 @@ impl JsonbExactHost for IleExactBridge {
                 INT2OID | INT4OID | INT8OID => int_val = pg_op(11, n, 0, 1)? as i64,
                 FLOAT4OID => {
                     let raw = leaf::constant_value(n)?;
-                    f64_val = ile_op_f64(125, &[17, raw])?;
+                    f64_val = native::relation_f64(17, raw, 0)?;
                 }
                 FLOAT8OID => f64_val = f64::from_bits(leaf::constant_value(n)?),
                 TEXTARRAYOID => {
                     let raw = leaf::constant_value(n)?;
-                    let aw = ile_op_raw(307, &[raw])?;
+                    let aw = native::array_raw(raw)?;
                     is_empty_text_array = leaf::array_length(aw[0])? == 0;
                     if aw[1] != 0 {
                         super::pg_leaf::pg_free(u64_ptr(aw[0]))?;
@@ -638,18 +627,18 @@ impl JsonbExactHost for IleExactBridge {
         first_union_arm(sub)
     }
     fn coerce_io_info(&mut self, n: PgPtr) -> Result<(PgPtr, u32), SiftError> {
-        let w = ile_op_raw(18, &[n])?;
+        let w = native::coercion_raw(n as *mut _)?;
         Ok((w[0], w[1] as u32))
     }
     fn fieldselect_info(&mut self, n: PgPtr) -> Result<(PgPtr, i16), SiftError> {
-        let w = ile_op_raw(41, &[n, 6])?;
+        let w = native::state_raw(n, 6, 0, 0, 0)?;
         Ok((w[0], w[1] as i64 as i16))
     }
     fn aggref_fnoid(&mut self, n: PgPtr) -> Result<u32, SiftError> {
         Ok(pg_op(16, n, 0, 0)? as u32)
     }
     fn aggref_raises(&mut self, a: PgPtr, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(aggref_raises_impl(u64_ptr(a))? && !ile_op_bool(125, &[18, a, q])?)
+        Ok(aggref_raises_impl(u64_ptr(a))? && !native::relation_bool(18, a, q)?)
     }
     fn coalesce_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
         pg_op(26, n, 0, 0)
@@ -665,13 +654,13 @@ impl JsonbExactHost for IleExactBridge {
         if (kv >> 32) != 0 || kv as u32 != TEXTOID {
             return Ok(0);
         }
-        let cs = ile_op_ptr(311, &[const_node])?;
-        let s = ile_op_ptr(13, &[ptr_u64(cs)])?;
+        let cs = native::text_ptr(const_node as *mut _)?;
+        let s = native::string_ptr(cs as *mut _)?;
         super::pg_leaf::pg_free(cs)?;
         Ok(ptr_u64(list_append(ptr::null_mut(), s)?))
     }
     fn json_build_object_catalog_oid(&mut self) -> Result<u32, SiftError> {
-        Ok(ile_op_raw(107, &[])?[2] as u32)
+        Ok(native::catalog_raw()?[2] as u32)
     }
     fn node_may_raise(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         node_may_raise_impl(u64_ptr(n))
@@ -726,7 +715,7 @@ fn exact_expr_walk(n: *mut c_void, cx: &mut CExactQueryCx) -> Result<(), SiftErr
     }
     if node_tag(n)? == TAG_QUERY {
         let saved = cx.stack;
-        cx.stack = ile_op_ptr(42, &[ptr_u64(n), ptr_u64(cx.stack)])?;
+        cx.stack = native::cons_ptr(n as *mut _, cx.stack as *mut _)?;
         let fl = (leaf::examine_rtes()? | leaf::skip_aliases()?) as i32;
         for ch in pg_children(ptr_u64(n), 1, fl, false)? {
             if cx.bad {

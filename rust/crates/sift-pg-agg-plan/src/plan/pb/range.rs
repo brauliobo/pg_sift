@@ -5,7 +5,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op2, pb_op3};
 use core::ffi::c_void;
 use core::ptr;
 use core::slice;
@@ -22,8 +21,8 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use super::cost::{card_leaf_rs, cte_root_rs};
 use super::price::{clause_prune_rs, lead_heap_att_rs};
 use super::{
-    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL, SiftPbLeafArgs, list_len,
-    list_nth, node_tag, pg_lappend, pg_list_make1,
+    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL, list_len, list_nth, node_tag,
+    pg_lappend, pg_list_make1,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
@@ -164,25 +163,25 @@ pub fn range_join_dim_range_consts(
         ptr::null_mut()
     };
     if !dim.is_null() {
-        let ra = pb_op3(
-            backend::sift_range::range::op_range,
-            0,
-            root.cast(),
-            dim,
-            rng.cast_mut(),
-        )?;
-        if ra.u[0] != 0 {
-            return Ok(Some(ra.p[0]));
+        let mut ra = backend::sift_range::range::RangeDimension {
+            root: root.cast(),
+            dimension: dim,
+            variable: rng.cast_mut(),
+            ..Default::default()
+        };
+        ra.execute()?;
+        if ra.found != 0 {
+            return Ok(Some(ra.root));
         }
     }
-    let ec = pb_op2(
-        backend::sift_range::range::op_range,
-        1,
-        root.cast(),
-        rng.cast_mut(),
-    )?;
-    if ec.u[0] != 0 {
-        return Ok(Some(ec.p[0]));
+    let mut ec = backend::sift_range::range::RangeVar {
+        root: root.cast(),
+        variable: rng.cast_mut(),
+        ..Default::default()
+    };
+    ec.execute()?;
+    if ec.matches != 0 {
+        return Ok(Some(ec.root));
     }
     Ok(None)
 }
@@ -198,13 +197,12 @@ pub fn range_join_rows_rs(
     let rli = query::rel_lists(rel);
     let joininfo = rli.joins;
     for i in 0..list_len(joininfo) {
-        let _ra = pb_op3(
-            backend::sift_range::range::op_range,
-            2,
-            root.cast(),
-            rel,
-            list_nth(joininfo, i),
-        )?;
+        backend::sift_range::range::tail::RangeClause {
+            root: root.cast(),
+            relation: rel,
+            restriction: list_nth(joininfo, i),
+        }
+        .execute()?;
     }
     Ok(())
 }
@@ -223,17 +221,17 @@ fn sample_intervals_share(
     // SAFETY: `sv.sample` holds `ns` readable entries.
     let samples = unsafe { slice::from_raw_parts(sv.sample, ns) };
     for (g, samp) in samples.iter().enumerate() {
-        let mut za = SiftPbLeafArgs::default();
-        za.u[0] = 3; // sift_card_zone(view, leaf, g)
-        za.p[0] = view.cast_mut().cast();
-        za.u[1] = leaf as u64;
-        za.u[2] = g as u64;
-        backend::sift_range::range::op_range(&mut za)?;
+        let mut za = backend::sift_range::range::tail::RangeStats::default();
+
+        za.relation = view.cast_mut().cast();
+        za.flags = leaf as u64;
+        za.column = g as u64;
+        za.execute()?;
         zs.push(SiftCardZone {
-            min: za.i[0],
-            max: za.i[1],
-            nnull: za.u[0] as u32,
-            flags: za.u[1] as u32,
+            min: za.min,
+            max: za.max,
+            nnull: za.nulls as u32,
+            flags: za.flags as u32,
         });
         nrows.push(samp.nrows);
     }
@@ -265,18 +263,18 @@ fn prune_ranges_share(
     let nr_in = list_len(ranges) as usize;
     let mut raw: Vec<SiftRsInterval> = Vec::with_capacity(nr_in.max(1));
     for i in 0..nr_in {
-        let mut iv = SiftPbLeafArgs::default();
-        iv.u[0] = 4; // interval_from_const(r, ftype) -> (ok, empty, lo, hi)
-        iv.p[0] = list_nth(ranges, i as i32);
-        iv.u[1] = ftype as u64;
-        backend::sift_range::range::op_range(&mut iv)?;
-        if iv.u[0] == 0 {
+        let mut iv = backend::sift_range::range::tail::RangeBound::default();
+
+        iv.constant = list_nth(ranges, i as i32);
+        iv.type_id = ftype as u64;
+        iv.execute()?;
+        if iv.valid == 0 {
             return Ok(1.0);
         }
-        if iv.u[1] == 0 {
+        if iv.type_id == 0 {
             raw.push(SiftRsInterval {
-                lo: iv.i[0],
-                hi: iv.i[1],
+                lo: iv.low,
+                hi: iv.high,
             });
         }
     }
@@ -311,14 +309,14 @@ fn prune_ranges_share(
             }
         }
     }
-    let mut pr = SiftPbLeafArgs::default();
-    pr.u[0] = 6; // build union rinfos from merged intervals -> rinfos list
-    pr.p[0] = root.cast();
-    pr.p[1] = col;
-    pr.p[2] = raw.as_ptr().cast_mut().cast();
-    pr.i[0] = raw.len() as i64;
-    backend::sift_range::range::op_range(&mut pr)?;
-    if pr.p[0].is_null() {
+    let mut pr = backend::sift_range::range::tail::MergeClause::default();
+
+    pr.root = root.cast();
+    pr.clause = col;
+    pr.merge = raw.as_ptr().cast_mut().cast();
+    pr.count = raw.len() as i64;
+    pr.execute()?;
+    if pr.root.is_null() {
         return Ok(1.0);
     }
     let lead = if !ix.is_null() {
@@ -326,7 +324,7 @@ fn prune_ranges_share(
     } else {
         0
     };
-    let share = clause_prune_rs(root, pr.p[0], lead)?;
+    let share = clause_prune_rs(root, pr.root, lead)?;
     Ok(share.max(floor_share).min(1.0))
 }
 
@@ -424,30 +422,30 @@ pub fn range_join_prune_rs(
         }
         if xd.mode == 1 || xd.mode == 3 {
             // SAGG_J_INNER_EQUI / SAGG_J_SEMI_EQUI -> equi_lead_prune_share
-            let mut eq = SiftPbLeafArgs::default();
-            eq.u[0] = 9;
-            eq.p[0] = root.cast();
-            eq.p[1] = rel;
-            eq.p[2] = ix.cast_mut();
-            eq.p[3] = (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim)
+            let mut eq = backend::sift_range::range::tail::RangeIndex::default();
+
+            eq.root = root.cast();
+            eq.relation = rel;
+            eq.metadata = ix.cast_mut();
+            eq.details = (xd as *const sift_pg_agg_abi::agg::CSiftAggXDim)
                 .cast_mut()
                 .cast();
-            eq.p[4] = view.cast_mut().cast();
-            eq.d[0] = granules;
-            backend::sift_range::range::op_range(&mut eq)?;
-            if eq.u[0] == 1 {
+            eq.view = view.cast_mut().cast();
+            eq.cost = granules;
+            eq.execute()?;
+            if eq.valid == 1 {
                 let iv = SiftRsInterval {
-                    lo: eq.i[0],
-                    hi: eq.i[1],
+                    lo: eq.index,
+                    hi: eq.count,
                 };
                 share = share.min(sample_intervals_share(
                     view,
-                    eq.u[1] as u32,
+                    eq.flags as u32,
                     &[iv],
                     granules,
                 )?);
-            } else if eq.u[0] == 2 {
-                share = share.min(eq.d[0]);
+            } else if eq.valid == 2 {
+                share = share.min(eq.cost);
             }
             continue;
         }
@@ -505,23 +503,4 @@ pub fn range_join_prune_rs(
         }
     }
     Ok(share)
-}
-
-pub(super) fn range_join_prune(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    a.d[0] = range_join_prune_rs(a.p[0].cast(), a.p[1], a.p[2], a.p[3], a.p[4].cast(), a.d[0])?;
-    Ok(())
-}
-pub(super) fn range_list_values(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match range_join_list_vals(a.p[0].cast(), a.p[1], a.i[0] as i32, a.u[0] != 0)? {
-        Some(ls) => {
-            // SAFETY: caller provides writable `List **out` in `a.p[2]`.
-            unsafe { *a.p[2].cast::<*mut c_void>() = ls };
-            a.u[0] = 1;
-        }
-        None => {
-            unsafe { *a.p[2].cast::<*mut c_void>() = ptr::null_mut() };
-            a.u[0] = 0;
-        }
-    }
-    Ok(())
 }

@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for `src/agg/group/group.c` and `src/agg/ht/ffi.h`
 //! (replaces `src/host_pg/agg_exec_group_ht.c`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -32,7 +33,7 @@ use super::genkeys::{
     genkeys_slice_res,
 };
 use crate::plan::node::datum::CSiftBatchIter;
-use crate::plan::node::{CoreAArgs, ca_op, pg_alloc_cx, pg_gucs, pg_realloc, rs_out, rs_void};
+use crate::plan::node::{pg_alloc_cx, pg_gucs, pg_realloc, rs_out, rs_void};
 use crate::plan::spill::ht_pg::{
     gspill_free_res, gspill_iter_begin_res, gspill_iter_end_res, gspill_iter_next_res,
 };
@@ -75,26 +76,23 @@ fn held_any(g: *const CSiftAggGroup, raise: bool) -> Result<bool, SiftError> {
     // SAFETY: `g` is a valid `CSiftAggGroup`.
     let gr = unsafe { &*g };
     for s in 0..(gr.nsets.max(0) as usize) {
-        let a = crate::plan::node::ca_call_b(
-            34,
-            8,
-            0,
-            g.cast_mut().cast(),
-            unsafe { gr.set.add(s) }.cast(),
-            raise,
-            false,
-        )?;
-        if a.b[1] {
+        let a = ca::Overflow {
+            arg0: g.cast_mut().cast(),
+            arg1: unsafe { gr.set.add(s) }.cast(),
+            flag0: raise,
+            ..Default::default()
+        }
+        .run()?;
+        if a.flag1 {
             return Ok(true);
         }
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 8;
-    a.p[0] = g.cast_mut().cast();
-    a.b[0] = raise;
-    a.b[2] = true;
-    ca_op(34, &mut a)?;
-    Ok(a.b[1])
+    let mut a = ca::Overflow::default();
+    a.arg0 = g.cast_mut().cast();
+    a.flag0 = raise;
+    a.flag2 = true;
+    a.execute()?;
+    Ok(a.flag1)
 }
 
 /// Direct Rust host dispatcher for `group::driver` (replaces the C host switch).
@@ -103,10 +101,10 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
     let set_ptr = a.set;
     match op {
         1 | 2 => {
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 1;
-            ca.b[0] = op == 2;
-            ca_op(34, &mut ca)
+            let mut ca = ca::GroupUpdate::default();
+            ca.oid0 = 1;
+            ca.flag0 = op == 2;
+            ca.execute()
         }
         6 => {
             // SAFETY: The generic fold selects an initialized aggregate of this group.
@@ -132,15 +130,14 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                 }
                 Ok(())
             } else {
-                let mut ca = CoreAArgs::default();
-                ca.w[0] = 2;
-                ca.p[0] = g_ptr.cast();
-                ca.p[1] = a.ptr_a;
-                ca.p[2] = a.ptr_b;
-                ca.p[3] = a.ptr_c;
-                ca.s[0] = a.i32_a;
-                ca.w[1] = a.u32_a;
-                ca_op(34, &mut ca)
+                let mut ca = ca::Fold::default();
+                ca.arg0 = g_ptr.cast();
+                ca.arg1 = a.ptr_a;
+                ca.arg2 = a.ptr_b;
+                ca.arg3 = a.ptr_c;
+                ca.index0 = a.i32_a;
+                ca.oid1 = a.u32_a;
+                ca.execute()
             }
         }
         7 => {
@@ -150,49 +147,48 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                     .cast::<CSiftAggCall>()
                     .offset_from((*(*g_ptr).spec).agg) as i32
             };
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 3;
-            ca.p[0] = g_ptr.cast();
-            ca.p[1] = a.ptr_b;
-            ca.p[2] = a.ptr_c;
-            ca.s[0] = idx;
-            ca_op(34, &mut ca)
+            let mut ca = ca::GroupUpdate::default();
+            ca.oid0 = 3;
+            ca.arg0 = g_ptr.cast();
+            ca.arg1 = a.ptr_b;
+            ca.arg2 = a.ptr_c;
+            ca.index0 = idx;
+            ca.execute()
         }
         8 => {
-            let ga = crate::plan::node::ca_call_b(
-                31,
-                8,
-                0,
-                unsafe { (*g_ptr).r#gen },
-                ptr::null_mut(),
-                false,
-                true,
-            )?;
-            crate::plan::node::reset_expr(ga.p[2])
+            let ga = ca::GenInfo {
+                oid0: 8,
+                arg0: unsafe { (*g_ptr).r#gen },
+                flag1: true,
+                ..Default::default()
+            }
+            .run()?;
+            crate::plan::node::reset_expr(ga.arg2)
         }
         11 => {
-            let _ = crate::plan::node::ca_call_w1(
-                34,
-                15,
-                1,
-                a.u32_a,
-                g_ptr.cast(),
-                set_ptr.cast(),
-                a.ptr_a,
-            )?;
+            ca::GroupUpdate {
+                oid0: 15,
+                index0: 1,
+                oid1: a.u32_a,
+                arg0: g_ptr.cast(),
+                arg1: set_ptr.cast(),
+                arg2: a.ptr_a,
+                ..Default::default()
+            }
+            .execute()?;
             Ok(())
         }
         12 => {
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 15;
-            ca.s[0] = 0;
-            ca.p[0] = g_ptr.cast();
-            ca.p[1] = set_ptr.cast();
-            ca.p[2] = a.ptr_a;
-            ca.p[3] = a.ptr_b;
-            ca.p[4] = a.ptr_c;
-            ca_op(34, &mut ca)?;
-            a.flag_a = ca.b[0];
+            let mut ca = ca::GroupUpdate::default();
+            ca.oid0 = 15;
+            ca.index0 = 0;
+            ca.arg0 = g_ptr.cast();
+            ca.arg1 = set_ptr.cast();
+            ca.arg2 = a.ptr_a;
+            ca.arg3 = a.ptr_b;
+            ca.arg4 = a.ptr_c;
+            ca.execute()?;
+            a.flag_a = ca.flag0;
             Ok(())
         }
         17 => {
@@ -281,17 +277,17 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             };
             let h = aggk_hash1(aggk_hash_bytes(kslice) ^ u64::from(null));
             a.u64_a = h;
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 16;
-            ca.s[0] = 0;
-            ca.p[0] = g_ptr.cast();
-            ca.p[1] = set_ptr.cast();
-            ca.u[0] = h;
-            ca.p[2] = kdata.cast();
-            ca.w[1] = klen;
-            ca.b[0] = null;
-            ca_op(34, &mut ca)?;
-            a.ptr_b = ca.p[3];
+            let mut ca = ca::GroupUpdate::default();
+            ca.oid0 = 16;
+            ca.index0 = 0;
+            ca.arg0 = g_ptr.cast();
+            ca.arg1 = set_ptr.cast();
+            ca.value0 = h;
+            ca.arg2 = kdata.cast();
+            ca.oid1 = klen;
+            ca.flag0 = null;
+            ca.execute()?;
+            a.ptr_b = ca.arg3;
             Ok(())
         }
         21 => {
@@ -331,60 +327,67 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                 24 => 3,
                 _ => 4,
             };
-            let _ = crate::plan::node::ca_call_w1(
-                34,
-                16,
-                sub,
-                a.u32_a,
-                g_ptr.cast(),
-                set_ptr.cast(),
-                a.ptr_a,
-            )?;
+            ca::GroupUpdate {
+                oid0: 16,
+                index0: sub,
+                oid1: a.u32_a,
+                arg0: g_ptr.cast(),
+                arg1: set_ptr.cast(),
+                arg2: a.ptr_a,
+                ..Default::default()
+            }
+            .execute()?;
             Ok(())
         }
         25 => {
             // SAFETY: `g_ptr` is valid.
             let g = unsafe { &*g_ptr };
             if g.wb.buf.is_null() {
-                let _ = crate::plan::node::ca_call_w1(
-                    34,
-                    16,
-                    5,
-                    a.u32_a.max(64),
-                    g_ptr.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )?;
+                ca::GroupUpdate {
+                    oid0: 16,
+                    index0: 5,
+                    oid1: a.u32_a.max(64),
+                    arg0: g_ptr.cast(),
+                    ..Default::default()
+                }
+                .execute()?;
             }
-            let da = crate::plan::node::ca_call_w1(
-                34,
-                16,
-                6,
-                a.u32_a,
-                g_ptr.cast(),
-                set_ptr.cast(),
-                a.ptr_a,
-            )?;
-            if da.b[0] {
+            let da = ca::GroupUpdate {
+                oid0: 16,
+                index0: 6,
+                oid1: a.u32_a,
+                arg0: g_ptr.cast(),
+                arg1: set_ptr.cast(),
+                arg2: a.ptr_a,
+                ..Default::default()
+            }
+            .run()?;
+            if da.flag0 {
                 a.ptr_b = unsafe { (*g_ptr).hash.as_mut_ptr().cast() };
             } else {
-                let _ = crate::plan::node::ca_call_w1(
-                    34,
-                    16,
-                    7,
-                    a.u32_a,
-                    g_ptr.cast(),
-                    set_ptr.cast(),
-                    a.ptr_a,
-                )?;
+                ca::GroupUpdate {
+                    oid0: 16,
+                    index0: 7,
+                    oid1: a.u32_a,
+                    arg0: g_ptr.cast(),
+                    arg1: set_ptr.cast(),
+                    arg2: a.ptr_a,
+                    ..Default::default()
+                }
+                .execute()?;
                 a.ptr_b = unsafe { (*g_ptr).wb.hash.cast() };
             }
             Ok(())
         }
         28 => {
-            let _ = crate::plan::node::ca_call(18, 3, 0, ptr::null_mut(), ptr::null_mut())?;
+            let _ = ca::Phase::default().run()?;
             if !unsafe { (*g_ptr).r#gen }.is_null() {
-                let _ = crate::plan::node::ca_call(34, 11, 0, g_ptr.cast(), ptr::null_mut())?;
+                ca::GroupUpdate {
+                    oid0: 11,
+                    arg0: g_ptr.cast(),
+                    ..Default::default()
+                }
+                .execute()?;
             }
             Ok(())
         }
@@ -413,16 +416,21 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                 g.cx = cx.cast::<HostMemCtx>();
                 g.desc = a.ptr_c;
                 g.budget = a.u64_a;
-                let mut ba = CoreAArgs::default();
-                ba.w[0] = 15;
-                ba.s[0] = 4;
-                ba.p[0] = (&raw mut g.local_budget).cast();
-                ba.u[0] = a.u64_a;
-                ca_op(34, &mut ba)?;
+                let mut ba = ca::GroupUpdate::default();
+                ba.oid0 = 15;
+                ba.index0 = 4;
+                ba.arg0 = (&raw mut g.local_budget).cast();
+                ba.value0 = a.u64_a;
+                ba.execute()?;
                 g.exec_budget = &raw mut g.local_budget;
                 g.tx.cx = cx.cast::<HostMemCtx>();
                 g.dist_off = SIFT_HT_NO_EXT;
-                let _ = crate::plan::node::ca_call(34, 5, 0, ng.cast(), ptr::null_mut())?;
+                ca::GroupUpdate {
+                    oid0: 5,
+                    arg0: ng.cast(),
+                    ..Default::default()
+                }
+                .execute()?;
                 let naggs = (*spec).naggs.max(1) as usize;
                 g.off = pg_alloc_cx(ptr::null_mut(), naggs * size_of::<u32>(), 4, false)?.cast();
                 g.nsets = (*spec).nsets.max(1);
@@ -438,18 +446,17 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             Ok(())
         }
         30 => {
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 4;
-            ca.p[0] = g_ptr.cast();
-            ca.p[1] = set_ptr.cast();
-            ca_op(34, &mut ca)
+            let mut ca = ca::Shape::default();
+            ca.arg0 = g_ptr.cast();
+            ca.arg1 = set_ptr.cast();
+            ca.execute()
         }
         31 => {
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 7;
-            ca.p[0] = g_ptr.cast();
-            ca.b[0] = a.flag_a;
-            ca_op(34, &mut ca)
+            let mut ca = ca::GroupUpdate::default();
+            ca.oid0 = 7;
+            ca.arg0 = g_ptr.cast();
+            ca.flag0 = a.flag_a;
+            ca.execute()
         }
         32 => {
             a.flag_a = held_any(g_ptr, false)?;
@@ -473,13 +480,12 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                         if ht.is_null() {
                             break;
                         }
-                        let mut ca = CoreAArgs::default();
-                        ca.w[0] = 8;
-                        ca.b[0] = true;
-                        ca.p[0] = g_ptr.cast();
-                        ca.p[1] = unsafe { g.set.add(s) }.cast();
-                        ca.p[2] = ht.cast_mut().cast();
-                        ca_op(34, &mut ca)?;
+                        let mut ca = ca::Overflow::default();
+                        ca.flag0 = true;
+                        ca.arg0 = g_ptr.cast();
+                        ca.arg1 = unsafe { g.set.add(s) }.cast();
+                        ca.arg2 = ht.cast_mut().cast();
+                        ca.execute()?;
                     }
                     gspill_iter_end_res(it);
                 }
@@ -487,36 +493,36 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             Ok(())
         }
         34 => {
-            let mut ca = CoreAArgs::default();
-            ca.w[0] = 9;
-            ca.b[0] = true;
-            ca.p[0] = g_ptr.cast();
-            ca.p[2] = a.ptr_a;
-            ca.p[3] = a.ptr_b;
-            ca_op(34, &mut ca)?;
-            a.flag_b = ca.b[1];
+            let mut ca = ca::GroupUpdate::default();
+            ca.oid0 = 9;
+            ca.flag0 = true;
+            ca.arg0 = g_ptr.cast();
+            ca.arg2 = a.ptr_a;
+            ca.arg3 = a.ptr_b;
+            ca.execute()?;
+            a.flag_b = ca.flag1;
             Ok(())
         }
         35 => {
             if a.u32_a == 0 {
-                let mut ca = CoreAArgs::default();
-                ca.w[0] = 9;
-                ca.p[0] = g_ptr.cast();
-                ca.p[1] = set_ptr.cast();
-                ca.p[2] = a.ptr_a;
-                ca.p[3] = a.ptr_b;
-                ca_op(34, &mut ca)?;
-                a.ptr_c = ca.p[4];
+                let mut ca = ca::GroupUpdate::default();
+                ca.oid0 = 9;
+                ca.arg0 = g_ptr.cast();
+                ca.arg1 = set_ptr.cast();
+                ca.arg2 = a.ptr_a;
+                ca.arg3 = a.ptr_b;
+                ca.execute()?;
+                a.ptr_c = ca.arg4;
             } else if a.u32_a == 2 {
-                let mut ca = CoreAArgs::default();
-                ca.w[0] = 10;
-                ca.p[0] = g_ptr.cast();
-                ca.p[1] = set_ptr.cast();
-                ca.p[2] = a.ptr_a;
-                ca.p[3] = a.ptr_b;
-                ca.p[4] = a.ptr_c;
-                ca.p[5] = a.ptr_d;
-                ca_op(34, &mut ca)?;
+                let mut ca = ca::GroupUpdate::default();
+                ca.oid0 = 10;
+                ca.arg0 = g_ptr.cast();
+                ca.arg1 = set_ptr.cast();
+                ca.arg2 = a.ptr_a;
+                ca.arg3 = a.ptr_b;
+                ca.arg4 = a.ptr_c;
+                ca.arg5 = a.ptr_d;
+                ca.execute()?;
             } else {
                 // SAFETY: `g_ptr`, `set_ptr`, `a.ptr_c` are valid.
                 let (spec, mask) = unsafe { (&*(*g_ptr).spec, (*set_ptr).mask) };
@@ -526,17 +532,17 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                 let vals = a.ptr_a.cast::<usize>();
                 let nulls = a.ptr_b.cast::<bool>();
                 for j in 0..naggs {
-                    let mut ca = CoreAArgs::default();
-                    ca.w[0] = 10;
-                    ca.b[1] = true;
-                    ca.p[0] = g_ptr.cast();
-                    ca.p[2] = unsafe { spec.agg.add(j) }.cast();
-                    ca.p[3] = unsafe { acc.add(j) }.cast();
-                    ca.w[1] = mask;
-                    ca_op(34, &mut ca)?;
+                    let mut ca = ca::GroupUpdate::default();
+                    ca.oid0 = 10;
+                    ca.flag1 = true;
+                    ca.arg0 = g_ptr.cast();
+                    ca.arg2 = unsafe { spec.agg.add(j) }.cast();
+                    ca.arg3 = unsafe { acc.add(j) }.cast();
+                    ca.oid1 = mask;
+                    ca.execute()?;
                     unsafe {
-                        *vals.add(nkeys + j) = ca.u[0] as usize;
-                        *nulls.add(nkeys + j) = ca.b[0];
+                        *vals.add(nkeys + j) = ca.value0 as usize;
+                        *nulls.add(nkeys + j) = ca.flag0;
                     }
                 }
             }
@@ -546,15 +552,13 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
             // SAFETY: `g_ptr` is valid.
             let g = unsafe { &mut *g_ptr };
             if !g.r#gen.is_null() {
-                let _ = crate::plan::node::ca_call_b(
-                    34,
-                    11,
-                    0,
-                    g_ptr.cast(),
-                    ptr::null_mut(),
-                    true,
-                    false,
-                )?;
+                ca::GroupUpdate {
+                    oid0: 11,
+                    arg0: g_ptr.cast(),
+                    flag0: true,
+                    ..Default::default()
+                }
+                .execute()?;
             }
             for s in 0..(g.nsets.max(0) as usize) {
                 let set = unsafe { &mut *g.set.add(s) };
@@ -572,18 +576,18 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                 (SIFT_AMEM_GROUP, (&raw mut g.tracked_group).cast::<c_void>()),
                 (SIFT_AMEM_DIST, (&raw mut g.tracked_dist).cast::<c_void>()),
             ] {
-                let mut ba = CoreAArgs::default();
-                ba.w[0] = 15;
-                ba.s[0] = 5;
-                ba.p[0] = g.exec_budget.cast();
-                ba.p[1] = tracked;
-                ba.w[1] = comp;
-                ca_op(34, &mut ba)?;
+                let mut ba = ca::GroupUpdate::default();
+                ba.oid0 = 15;
+                ba.index0 = 5;
+                ba.arg0 = g.exec_budget.cast();
+                ba.arg1 = tracked;
+                ba.oid1 = comp;
+                ba.execute()?;
             }
             Ok(())
         }
         37 => {
-            a.u64_a = pg_gucs()?.u[2];
+            a.u64_a = pg_gucs()?.value2;
             Ok(())
         }
         38 => {
@@ -598,11 +602,11 @@ pub fn grp_host(op: u32, a: &mut CGrpArgs) -> Result<(), SiftError> {
                 }
             }
             if has_gen {
-                let mut ca = CoreAArgs::default();
-                ca.w[0] = 6;
-                ca.p[0] = g_ptr.cast();
-                ca.p[2] = a.ptr_a;
-                ca_op(34, &mut ca)?;
+                let mut ca = ca::GroupUpdate::default();
+                ca.oid0 = 6;
+                ca.arg0 = g_ptr.cast();
+                ca.arg2 = a.ptr_a;
+                ca.execute()?;
             }
             let g = unsafe { &*g_ptr };
             if !g.gkeys.is_null() {

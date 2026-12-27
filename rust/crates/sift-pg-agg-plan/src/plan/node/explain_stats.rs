@@ -1,5 +1,6 @@
 //! Top-N, heap checks, and Format 2.0 EXPLAIN emission (`src/agg/ffi.h`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -16,9 +17,7 @@ use super::explain::{
     cstr_owned, emit_explain_ops, explain_col_name, explain_list, explain_meta, explain_text,
     explain_uint, spec_part_is_table, spec_part_oid,
 };
-use super::{
-    CoreAArgs, DEFAULT_COLLATION_OID, ca_op, pg_lappend, pg_list_nth, pg_strdup_cx, rs_void,
-};
+use super::{DEFAULT_COLLATION_OID, pg_lappend, pg_list_nth, pg_strdup_cx, rs_void};
 
 /// Emits Top-N Group Bound and Sort Key (`sift_agg_explain_topn_groups`).
 ///
@@ -36,12 +35,11 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
         let k = if spec.topk_count.is_null() || analyze {
             i64::from(spec.topk)
         } else {
-            let mut ba = CoreAArgs::default();
-            ba.w[0] = 2;
-            ba.p[3] = pg_list_nth(spec.topk_count, 0)?;
-            ba.p[4] = pg_list_nth(spec.topk_count, 1)?;
-            ca_op(32, &mut ba)?;
-            ba.i[0]
+            let mut ba = ca::PathTarget::default();
+            ba.arg3 = pg_list_nth(spec.topk_count, 0)?;
+            ba.arg4 = pg_list_nth(spec.topk_count, 1)?;
+            ba.execute()?;
+            ba.number0
         };
         if k < 0 {
             explain_text(es, "Group Bound", "runtime")?;
@@ -71,19 +69,19 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                 && item.collid != DEFAULT_COLLATION_OID
                 && item.collid != col.collid
             {
-                let mut ra = CoreAArgs::default();
-                ra.w[0] = 1;
-                ra.w[3] = item.collid;
-                ca_op(17, &mut ra)?;
-                Some(cstr_owned(ra.p[0].cast::<c_char>()))
+                let mut ra = ca::Column::default();
+                ra.oid0 = 1;
+                ra.oid3 = item.collid;
+                ra.execute()?;
+                Some(cstr_owned(ra.arg0.cast::<c_char>()))
             } else {
                 None
             };
-            let mut oa = CoreAArgs::default();
-            oa.w[0] = 1;
-            oa.w[2] = item.sortop;
-            ca_op(17, &mut oa)?;
-            let label = format_topn_key_label(&qname, coll.as_deref(), oa.b[0], item.nulls_first);
+            let mut oa = ca::Column::default();
+            oa.oid0 = 1;
+            oa.oid2 = item.sortop;
+            oa.execute()?;
+            let label = format_topn_key_label(&qname, coll.as_deref(), oa.flag0, item.nulls_first);
             let p = pg_strdup_cx(ptr::null_mut(), &label)?;
             labels = pg_lappend(labels, p.cast())?;
         }
@@ -118,14 +116,14 @@ fn rel_name_opt(oid: u32) -> Result<Option<String>, SiftError> {
     if oid == 0 {
         return Ok(None);
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 1;
-    a.w[1] = oid;
-    ca_op(17, &mut a)?;
-    if a.p[0].is_null() {
+    let mut a = ca::Column::default();
+    a.oid0 = 1;
+    a.oid1 = oid;
+    a.execute()?;
+    if a.arg0.is_null() {
         Ok(None)
     } else {
-        Ok(Some(cstr_owned(a.p[0].cast::<c_char>())))
+        Ok(Some(cstr_owned(a.arg0.cast::<c_char>())))
     }
 }
 

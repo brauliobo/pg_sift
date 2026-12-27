@@ -9,7 +9,6 @@ pub mod part3;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use super::SiftPbLeafArgs;
 use sift_pg_base::pg::frame::pg_rs_call_out;
 
 unsafe fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
@@ -144,22 +143,15 @@ pub unsafe extern "C" fn sift_agg_arm_priced_spill(
     sp: f64,
     dt: *mut c_void,
 ) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = ar;
-    _args.p[1] = dt;
-    _args.d[0] = rw;
-    _args.d[1] = sc;
-    _args.d[2] = nm;
-    _args.d[3] = sp;
-    unsafe { planner_entry(|| crate::plan::pb::refuse::arm_priced_spill(&mut _args, true)) };
+    unsafe { planner_entry(|| crate::plan::pb::refuse::arm_priced_spill(ar, rw, sc, nm, sp, dt)) }
 }
 
 pub unsafe extern "C" fn sift_agg_arm_priced(ar: *mut c_void, sc: f64, nm: f64) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = ar;
-    _args.d[0] = sc;
-    _args.d[1] = nm;
-    unsafe { planner_entry(|| crate::plan::pb::refuse::arm_priced_spill(&mut _args, false)) };
+    unsafe {
+        planner_entry(|| {
+            crate::plan::pb::refuse::arm_priced_spill(ar, 0.0, sc, nm, 0.0, ptr::null_mut())
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -344,17 +336,11 @@ pub unsafe fn sift_cte_window_subquery_props(
     fc: *mut c_void,
     pj: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = q;
-    _args.p[1] = f;
-    _args.p[2] = st;
-    _args.p[3] = rf;
-    _args.p[4] = fc;
-    _args.p[5] = pj;
-    _args.u[0] = u64::from(wh);
-    _args.i[0] = i64::from(nr);
-    unsafe { planner_entry(|| crate::plan::pb::misc_plan::cte_window_subq_props(&mut _args)) };
-    _args.u[0] != 0
+    unsafe {
+        planner_entry(|| {
+            crate::plan::pb::misc_plan::cte_window_subq_props_rs(q, f, st, wh, rf, nr, fc, pj)
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_note_normal(l: *mut c_void) {

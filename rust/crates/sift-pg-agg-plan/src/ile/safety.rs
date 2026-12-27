@@ -3,6 +3,7 @@
 //! `initplan_ok`, and the `RaiseHost`/`TreeHost` implementation replacing
 //! `sift_agg_safety_*` C callbacks).
 
+use super::native;
 use crate::abi::consts::RTE_RELATION;
 use crate::ile::leaf;
 use core::ffi::{c_int, c_void};
@@ -24,8 +25,7 @@ use crate::ile_pg_entry;
 use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
 use super::pg_leaf::TAG_RANGETBLREF;
 use super::pg_leaf::{
-    TAG_FUNCEXPR, TAG_VAR, expr_type, ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_len,
-    list_nth, node_tag, ptr_u64, u64_ptr,
+    TAG_FUNCEXPR, TAG_VAR, expr_type, list_append, list_len, list_nth, node_tag, ptr_u64, u64_ptr,
 };
 use super::safety_host::IleSafetyHost;
 
@@ -87,7 +87,7 @@ fn cmp_raises(t: u32, sgc: *const c_void) -> Result<bool, SiftError> {
 }
 
 pub fn cast_raises_impl(c: *const c_void) -> Result<bool, SiftError> {
-    let w = ile_op_raw(18, &[ptr_u64(c)])?;
+    let w = native::coercion_raw(c as *mut _)?;
     let res_t = w[1] as u32;
     if res_t == DATEOID && iso_date_cast_bounds_impl(c)?.is_some() {
         return Ok(false);
@@ -309,13 +309,13 @@ pub fn rel_security_ok_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let rel_id = ile_op_raw(204, &[ptr_u64(rel)])?[0];
-    let rte = ile_op_ptr(207, &[ptr_u64(root), rel_id])?;
+    let rel_id = native::rel_info_raw(rel as *mut _)?[0];
+    let rte = native::rte_ptr(root as *mut _, rel_id)?;
     let qsl = fields::planner(ptr_u64(root))[5];
     if root_rte_has_rls_impl(root, rte)? || qsl > 0 {
         return Ok(false);
     }
-    let br = u64_ptr::<c_void>(ile_op_raw(204, &[ptr_u64(rel)])?[6]);
+    let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
     for i in 0..list_len(br)? {
         if fields::restriction(ptr_u64(list_nth(br, i)?))[0] > 0 {
             return Ok(false);
@@ -374,7 +374,7 @@ pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
 pub fn rinfos_may_raise_impl(rinfos: *const c_void) -> Result<bool, SiftError> {
     let mut r = false;
     for i in 0..list_len(rinfos)? {
-        let riw = ile_op_raw(19, &[ptr_u64(list_nth(rinfos, i)?)])?;
+        let riw = native::restriction_raw((ptr_u64(list_nth(rinfos, i)?)) as *mut _)?;
         if (riw[6] & 1) == 0 && node_may_raise_impl(u64_ptr(riw[0]))? {
             r = true;
         }
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
     ile_pg_entry!(true, {
         let mut cl: *mut c_void = ptr::null_mut();
         for i in 0..list_len(rinfos)? {
-            let riw = ile_op_raw(19, &[ptr_u64(list_nth(rinfos, i)?)])?;
+            let riw = native::restriction_raw((ptr_u64(list_nth(rinfos, i)?)) as *mut _)?;
             if (riw[6] & 1) == 0 {
                 cl = list_append(cl, u64_ptr(riw[0]))?;
             }
@@ -422,7 +422,7 @@ pub fn initplan_of_impl(
     for i in 0..list_len(inits)? {
         let sp = list_nth(inits, i)?;
         let set_p = fields::subplan(ptr_u64(sp))[7];
-        if ile_op_bool(38, &[set_p, 9, pid as i64 as u64])? {
+        if native::expression_bool(set_p, 9, pid as i64 as u64)? {
             return Ok(sp);
         }
     }

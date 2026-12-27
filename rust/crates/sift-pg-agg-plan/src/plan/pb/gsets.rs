@@ -6,7 +6,7 @@ use super::backend;
 use super::backend::cte_gsets::gsets as group;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{is_widening_int_cast, pb_op1};
+use crate::plan::pb::leaf_helpers::is_widening_int_cast;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::pg::{
@@ -26,8 +26,8 @@ use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_LIST as TAG_LIST, PB_TAG_NULLIF as TAG_NULLIF,
     PB_TAG_QUERY as TAG_QUERY, PB_TAG_RELABEL as TAG_RELABEL, PB_TAG_SUBPLAN as TAG_SUBPLAN,
-    SiftPbLeafArgs, list_len, list_nth, node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk,
-    pg_list_make2, pg_list_make3, pg_pstrdup,
+    list_len, list_nth, node_tag, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make2,
+    pg_list_make3, pg_pstrdup,
 };
 use crate::plan::consts::{
     TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC,
@@ -115,11 +115,11 @@ fn const_finite_bound(n: *const c_void) -> Result<Option<(ArithBound, f64)>, Sif
             INT2OID | INT4OID | INT8OID => ci.integer as f64,
             FLOAT4OID | FLOAT8OID => ci.float,
             NUMERICOID => {
-                let da = pb_op1(backend::core_ops::tail::datum_op, 4, n.cast_mut())?;
-                if da.u[0] == 0 {
+                let (finite, number) = backend::core_ops::tail::constant_double(n.cast_mut())?;
+                if !finite {
                     return Ok(None);
                 }
-                da.d[0]
+                number
             }
             _ => return Ok(None),
         };
@@ -325,13 +325,7 @@ pub(super) fn strip_bounded_arith_mut(
         let et = pg_leaf::expression_info(n)?.ty;
         let ty = et as u32;
         if (ty == FLOAT8OID || ty == NUMERICOID) && bounded_real_expr(q, n, ty)?.is_some() {
-            let mut b = SiftPbLeafArgs::default();
-            b.u[0] = 2; // makeNullConst(ty, -1, InvalidOid)
-            b.u[1] = ty as u64;
-            b.i[0] = -1;
-            b.u[2] = 0;
-            backend::core_ops::expr_build(&mut b)?;
-            return Ok(b.p[0]);
+            return Ok(crate::plan::host::pg_leaf::null_const(ty as u64, -1, 0)?);
         }
     }
     pg_expr_mut(n, &mut |child| strip_bounded_arith_mut(child, q))
@@ -738,21 +732,30 @@ pub(super) fn source_group_path_rs(
     res
 }
 
-fn compile_aggregate_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
-    // SAFETY: C trampoline passes 9 pointers in `a.p[7]`.
-    let ex = unsafe { core::slice::from_raw_parts(a.p[7].cast::<*mut c_void>(), 9) };
-    let group_exprs = group_exprs_of_rs(ex[0].cast())?;
-    // SAFETY: `ex[8]` is `List **group_exprs`.
-    unsafe { *ex[8].cast::<*mut c_void>() = group_exprs };
+pub(super) fn compile_aggregate_rs(
+    root: *mut c_void,
+    input: *mut c_void,
+    output: *mut c_void,
+    index: *mut c_void,
+    input_rel: *mut c_void,
+    table: *mut c_void,
+    extra: *mut c_void,
+    spec: *mut c_void,
+    target_list: *mut c_void,
+    expressions: *mut c_void,
+) -> Result<bool, SiftError> {
+    let group_exprs = group_exprs_of_rs(root.cast())?;
+    // SAFETY: `expressions` is `List **group_exprs`.
+    unsafe { *expressions.cast::<*mut c_void>() = group_exprs };
     for attempt in 0..2 {
         let group = group::GroupPlan {
-            root: ex[0].cast(),
-            input: ex[1].cast(),
-            output: ex[2].cast(),
-            extra: ex[6],
+            root: root.cast(),
+            input: input.cast(),
+            output: output.cast(),
+            extra: extra,
             expressions: group_exprs,
         };
-        let (plan, flags) = group::compile_head(&group, attempt == 0, ex[3], ex[4], ex[5])?;
+        let (plan, flags) = group::compile_head(&group, attempt == 0, index, input_rel, table)?;
         if (flags & 1) == 0 {
             return Ok(false);
         }
@@ -769,7 +772,7 @@ fn compile_aggregate_rs(a: &mut SiftPbLeafArgs) -> Result<bool, SiftError> {
         {
             continue;
         }
-        group::write_spec(plan, ex[7], a.p[0])?;
+        group::write_spec(plan, spec, target_list)?;
         return Ok(true);
     }
     Ok(false)
@@ -782,12 +785,6 @@ pub(super) fn text_qual_rs(p: *mut c_void, ri: *mut c_void) -> Result<bool, Sift
 
 pub(super) fn compile_text_rs(p: *mut c_void) -> Result<bool, SiftError> {
     group::compile_text(p)
-}
-
-pub(super) fn compile_aggregate(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let ok = compile_aggregate_rs(a)?;
-    a.u[0] = u64::from(ok);
-    Ok(())
 }
 
 pub(super) fn export_score_col(

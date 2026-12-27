@@ -2,6 +2,7 @@
 //! and BM25 text-index bridge (`sift_agg_text_*`, `sift_agg_search_key_first`)
 //! migrated from `src/host_pg/agg_exec_inset_util.c`.
 
+use super::native;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, PARAM_EXTERN, RELKIND_INDEX};
 use crate::ile::leaf;
 use crate::plan::consts::F_DATE_PART_TEXT_TIMESTAMP;
@@ -34,8 +35,8 @@ use sift_pg_bm25::eval_abi::CSiftPageMatch;
 
 use super::pg_leaf::{
     TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
-    copy_object, expr_type, ile_op, ile_op_bool, ile_op_f64, ile_op_ptr, ile_op_raw, list_append,
-    list_len, list_nth, mcxt_switch, node_tag, pg_alloc_in, pg_free, pg_globals, ptr_u64, u64_ptr,
+    copy_object, expr_type, list_append, list_len, list_nth, mcxt_switch, node_tag, pg_alloc_in,
+    pg_free, pg_globals, ptr_u64, u64_ptr,
 };
 use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 
@@ -62,9 +63,11 @@ unsafe extern "C" fn per_step_cmp_cb(
     // SAFETY: `ctx` points to live `PeriodicStep`; `out` and `err` are writable.
     let s = unsafe { &*ctx.cast::<PeriodicStep>() };
     let mut o = [0u64; 8];
-    let inp = [ptr_u64(s.f), s.operand, x as u64, 0, 0, 0, 0, 0, 0, 0];
-    // SAFETY: `planner_leaf` wraps PG call in `SIFT_HOST_TRY`.
-    let st = unsafe { crate::ile::pg_leaf::ile_op_raw_err(316, &inp, &mut o, err) };
+
+    // SAFETY: The leaf wraps the PG call in `SIFT_HOST_TRY`.
+    let st = unsafe {
+        native::sift_ile_compare(s.f as *mut _, s.operand, x as u64, o.as_mut_ptr(), err)
+    };
     if st == SiftStatus::Ok {
         // SAFETY: `out` is writable.
         unsafe { *out = o[0] as i64 as c_int };
@@ -83,20 +86,18 @@ unsafe fn per_win_step(
     // SAFETY: `ctx` points to live `PeriodicStep`.
     let s = unsafe { &*ctx.cast::<PeriodicStep>() };
     let mut o = [0u64; 8];
-    let inp = [
-        u64::from(s.ttype),
-        win as i64 as u64,
-        val as u64,
-        next,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-    ];
-    // SAFETY: `planner_leaf` wraps PG call in `SIFT_HOST_TRY`.
-    let st = unsafe { crate::ile::pg_leaf::ile_op_raw_err(317, &inp, &mut o, err) };
+
+    // SAFETY: The leaf wraps the PG call in `SIFT_HOST_TRY`.
+    let st = unsafe {
+        native::sift_ile_step(
+            u64::from(s.ttype),
+            win as i64 as u64,
+            val as u64,
+            next,
+            o.as_mut_ptr(),
+            err,
+        )
+    };
     if st == SiftStatus::Ok {
         // SAFETY: `out` is writable.
         unsafe { *out = o[0] as i64 };
@@ -168,7 +169,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 if node_tag(k)? != TAG_CONST || (pg_op(11, ptr_u64(k), 0, 0)? >> 32) != 0 {
                     return Ok(false);
                 }
-                let s = ile_op_ptr(311, &[ptr_u64(k)])?.cast::<c_char>();
+                let s = native::text_ptr(k as *mut _)?.cast::<c_char>();
                 let mut y4 = false;
                 // SAFETY: `s` is a valid C string from `TextDatumGetCString`.
                 let w = unsafe { sift_rs_periodic_to_char_window(s, &mut y4) };
@@ -191,7 +192,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 if node_tag(k)? != TAG_CONST || (pg_op(11, ptr_u64(k), 0, 0)? >> 32) != 0 {
                     return Ok(false);
                 }
-                let s = ile_op_ptr(311, &[ptr_u64(k)])?.cast::<c_char>();
+                let s = native::text_ptr(k as *mut _)?.cast::<c_char>();
                 // SAFETY: `s` is a valid C string from `TextDatumGetCString`.
                 let w = unsafe { sift_rs_periodic_field_window(s) };
                 pg_free(s.cast())?;
@@ -221,10 +222,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
 
         let f_copy = copy_object(l)?;
         let fc_args = u64_ptr::<c_void>(pg_op(13, ptr_u64(f_copy), 0, 1)?);
-        let zero_ts = ile_op_ptr(
-            12,
-            &[u64::from(ttype), (-1i32) as i64 as u64, 0, 8, 0, 0, 1],
-        )?;
+        let zero_ts = native::constant_ptr(u64::from(ttype), (-1i32) as i64 as u64, 0, 8, 0, 0, 1)?;
         crate::plan::host::client::list_replace(fc_args, x as i64, zero_ts);
         let res_t = pg_op(13, ptr_u64(f_copy), 0, 3)? as u32;
         let opno = pg_op(12, ptr_u64(clause), 0, 0)? as u32;
@@ -242,14 +240,14 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             let val = if nul {
                 0
             } else {
-                ile_op_raw(300, &[ptr_u64(r)])?[2]
+                native::const_info_raw(r as *mut _)?[2]
             };
             // For non-byval Const (TEXT/NUMERIC), we need raw `constvalue` Datum.
             let raw_val = leaf::constant_value(ptr_u64(r))?;
             let _ = val;
             (raw_val, nul)
         } else if node_tag(r)? == TAG_PARAM {
-            let pw = ile_op_raw(309, &[ptr_u64(r), ptr_u64(params), 0])?;
+            let pw = native::param_raw(r as *mut _, ptr_u64(params), 0)?;
             if pw[0] != 2 && pw[0] != 3 {
                 return Ok(false);
             }
@@ -281,7 +279,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
         if leaf < 0 {
             return Ok(false);
         }
-        let cw = ile_op_raw(408, &[ptr_u64(view), leaf as u64])?;
+        let cw = native::card_raw(view as *mut _, leaf as u64)?;
         if cw[0] == 0 {
             return Ok(false);
         }
@@ -293,8 +291,8 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             return Ok(false);
         }
         if year4 {
-            let t0 = ile_op_raw(318, &[min_i64 as u64])?;
-            let t1 = ile_op_raw(318, &[max_i64 as u64])?;
+            let t0 = native::timestamp_raw(min_i64 as u64)?;
+            let t1 = native::timestamp_raw(max_i64 as u64)?;
             let y0 = t0[1] as i64;
             let y1 = t1[1] as i64;
             if t0[0] == 0 || y0 < 1001 || t1[0] == 0 || y1 > 9998 {
@@ -304,14 +302,11 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
         let mut cuts: Vec<i64> = Vec::new();
         if ttype == TIMESTAMPTZOID {
             cuts.resize(4096, 0);
-            let ncut = ile_op(
-                319,
-                &[
-                    min_i64 as u64,
-                    max_i64 as u64,
-                    ptr_u64(cuts.as_mut_ptr()),
-                    4096,
-                ],
+            let ncut = native::transitions(
+                min_i64 as u64,
+                max_i64 as u64,
+                (ptr_u64(cuts.as_mut_ptr())) as *mut _,
+                4096,
             )? as i64;
             if ncut < 0 {
                 return Ok(false);
@@ -332,7 +327,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 periodic: true,
             };
         }
-        let calls_cx = ile_op_ptr(405, &[1, 0])?;
+        let calls_cx = native::reset_ptr(1, 0, 0)?;
         let old = mcxt_switch(calls_cx)?;
         let mut step = PeriodicStep {
             f: f_copy,
@@ -379,8 +374,8 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
 /* ---- 2. BM25 text bridge ---- */
 
 fn text_index_ok(ix: *const c_void) -> Result<bool, SiftError> {
-    let cat = ile_op_raw(107, &[])?;
-    let w = ile_op_raw(203, &[ptr_u64(ix)])?;
+    let cat = native::catalog_raw()?;
+    let w = native::index_info_raw(ix as *mut _)?;
     let flags = w[5];
     Ok(w[0] == cat[0] && (flags & 1) == 0 && ((flags & 2) == 0 || (flags & 4) != 0))
 }
@@ -411,7 +406,7 @@ pub unsafe extern "C" fn sift_agg_text_match(
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: caller provides writable `branches`.
         unsafe { *branches = ptr::null_mut() };
-        let rw = ile_op_raw(205, &[ptr_u64(rel)])?;
+        let rw = native::rel_paths_raw(rel as *mut _)?;
         let ixs = u64_ptr::<c_void>(rw[0]);
         let nix = list_len(ixs)?;
         let mut has_text_idx = false;
@@ -424,7 +419,7 @@ pub unsafe extern "C" fn sift_agg_text_match(
         if !has_text_idx {
             return Ok(ptr::null_mut());
         }
-        let clause = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(ri)])?[0]);
+        let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
         let is_or =
             node_tag(clause)? == TAG_BOOLEXPR && pg_op(14, ptr_u64(clause), 0, 0)? == OR_EXPR;
         let clauses = if is_or {
@@ -441,9 +436,9 @@ pub unsafe extern "C" fn sift_agg_text_match(
             let mut q: *mut c_void = ptr::null_mut();
             for i in 0..nix {
                 let ix = list_nth(ixs, i)?;
-                let ixw = ile_op_raw(203, &[ptr_u64(ix)])?;
+                let ixw = native::index_info_raw(ix as *mut _)?;
                 if text_index_ok(ix)? && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX) {
-                    let mw = ile_op_raw(210, &[ptr_u64(branch), ptr_u64(ix)])?;
+                    let mw = native::match_raw(branch as *mut _, ix as *mut _)?;
                     if mw[0] != 0 && text_query_given(u64_ptr(mw[1]))? {
                         found = ix;
                         q = u64_ptr(mw[1]);
@@ -464,15 +459,15 @@ pub unsafe extern "C" fn sift_agg_text_match(
 }
 
 fn text_clause_impl(rel: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
-    let cat = ile_op_raw(107, &[])?;
-    let ixs = u64_ptr::<c_void>(ile_op_raw(205, &[ptr_u64(rel)])?[0]);
-    let clause = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(ri)])?[0]);
+    let cat = native::catalog_raw()?;
+    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
+    let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
     for i in 0..list_len(ixs)? {
         let ix = list_nth(ixs, i)?;
-        let ixw = ile_op_raw(203, &[ptr_u64(ix)])?;
+        let ixw = native::index_info_raw(ix as *mut _)?;
         if ixw[0] == cat[0]
             && (ixw[5] & 1) == 0
-            && ile_op_raw(210, &[ptr_u64(clause), ptr_u64(ix)])?[0] != 0
+            && native::match_raw(clause as *mut _, ix as *mut _)?[0] != 0
         {
             return Ok(true);
         }
@@ -493,7 +488,7 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
         if sift_pg_agg_abi::core_misc::sift_agg_force.load(core::sync::atomic::Ordering::Relaxed) {
             return Ok(false);
         }
-        let rw = ile_op_raw(204, &[ptr_u64(rel)])?;
+        let rw = native::rel_info_raw(rel as *mut _)?;
         let relid = rw[0] as u32;
         let tuples = f64::from_bits(rw[4]);
         let br = u64_ptr::<c_void>(rw[6]);
@@ -508,12 +503,12 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
         if own.is_null() || (!g.enable_indexscan && !g.enable_bitmapscan) {
             return Ok(false);
         }
-        let cat = ile_op_raw(107, &[])?;
-        let ixs = u64_ptr::<c_void>(ile_op_raw(205, &[ptr_u64(rel)])?[0]);
+        let cat = native::catalog_raw()?;
+        let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
         let mut by_key = false;
         'outer: for i in 0..list_len(ixs)? {
             let ix = list_nth(ixs, i)?;
-            let ixw = ile_op_raw(203, &[ptr_u64(ix)])?;
+            let ixw = native::index_info_raw(ix as *mut _)?;
             let key0 = ixw[3] as i64 as i16;
             let opf0 = ixw[4] as u32;
             let flags = ixw[5];
@@ -527,7 +522,7 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
             }
             for j in 0..list_len(own)? {
                 let ri = list_nth(own, j)?;
-                let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(ri)])?[0]);
+                let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
                 let mut col: *mut c_void = ptr::null_mut();
                 let mut other: *mut c_void = ptr::null_mut();
                 match node_tag(cl)? {
@@ -538,7 +533,7 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
                         let oargs = u64_ptr::<c_void>(pg_op(12, ptr_u64(cl), 0, 1)?);
                         let opno = pg_op(12, ptr_u64(cl), 0, 0)? as u32;
                         if list_len(oargs)? == 2
-                            && ile_op_bool(102, &[u64::from(opno), u64::from(opf0)])?
+                            && native::family_contains_bool(u64::from(opno), u64::from(opf0))?
                         {
                             let a0 = list_nth(oargs, 0)?;
                             let a1 = list_nth(oargs, 1)?;
@@ -563,8 +558,8 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
                         let ok_other = if other.is_null() {
                             true
                         } else {
-                            let vnos = ile_op_ptr(26, &[ptr_u64(root), ptr_u64(other)])?;
-                            !ile_op_bool(23, &[ptr_u64(vnos), 1, u64::from(relid)])?
+                            let vnos = native::varnos_ptr(root as *mut _, other as *mut _)?;
+                            !native::bitmap_bool(ptr_u64(vnos), 1, u64::from(relid))?
                         };
                         if ok_other {
                             by_key = true;
@@ -577,7 +572,7 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
         if !by_key {
             return Ok(false);
         }
-        let sel = ile_op_f64(208, &[ptr_u64(root), ptr_u64(own), u64::from(relid)])?;
+        let sel = native::selectivity_f64(root as *mut _, own as *mut _, u64::from(relid))?;
         Ok(sift_rs_agg_search_key_first_cmp(tuples, sel, postings))
     })
 }
@@ -639,35 +634,39 @@ unsafe extern "C" fn text_row_cb(
     let rc = unsafe { &*arg.cast::<TextRecheckCtx>() };
     let t = unsafe { &*rc.t };
     let mut o = [0u64; 8];
-    let sw_in = [ptr_u64(t.tmp), 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
     // SAFETY: wraps PG `MemoryContextSwitchTo` under `SIFT_HOST_TRY`.
-    let st0 = unsafe { super::pg_leaf::ile_op_raw_err(400, &sw_in, &mut o, err) };
+    let st0 = unsafe { native::sift_ile_switch(t.tmp as *mut _, o.as_mut_ptr()) };
     if st0 != SiftStatus::Ok {
         return st0;
     }
     let old = o[0];
-    let inp = [
-        1,
-        ptr_u64(t.vis),
-        ptr_u64(t.heap),
-        ptr_u64(t.index),
-        ptr_u64(t.info),
-        ptr_u64(t.slot),
-        ptr_u64(t.estate),
-        u64::from(blk),
-        off as u64,
-        ptr_u64(rc.plan),
-    ];
+
     let mut ro = [0u64; 8];
     // SAFETY: wraps vis fetch + doc extract + recheck under `SIFT_HOST_TRY`.
-    let st = unsafe { super::pg_leaf::ile_op_raw_err(416, &inp, &mut ro, err) };
-    let sw_back = [old, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let st = unsafe {
+        native::sift_ile_visibility(
+            1,
+            ptr_u64(t.vis),
+            ptr_u64(t.heap),
+            ptr_u64(t.index),
+            ptr_u64(t.info),
+            ptr_u64(t.slot),
+            ptr_u64(t.estate),
+            u64::from(blk),
+            off as u64,
+            rc.plan as *mut _,
+            ro.as_mut_ptr(),
+            err,
+        )
+    };
+
     let mut dummy = [0u64; 8];
     // SAFETY: restores old memory context.
-    let _ = unsafe { super::pg_leaf::ile_op_raw_err(400, &sw_back, &mut dummy, err) };
-    let rst = [2, ptr_u64(t.tmp), 0, 0, 0, 0, 0, 0, 0, 0];
+    let _ = unsafe { native::sift_ile_switch(old as *mut _, dummy.as_mut_ptr()) };
+
     // SAFETY: resets temp context.
-    let _ = unsafe { super::pg_leaf::ile_op_raw_err(405, &rst, &mut dummy, err) };
+    let _ = unsafe { native::sift_ile_reset(2, ptr_u64(t.tmp), 0, dummy.as_mut_ptr(), err) };
     if st == SiftStatus::Ok {
         // SAFETY: `ok_out` is writable.
         unsafe { *ok_out = ro[0] != 0 };
@@ -676,7 +675,7 @@ unsafe extern "C" fn text_row_cb(
 }
 
 fn text_arm_next(t: &mut RsAggText, i: usize) -> Result<(), SiftError> {
-    let has = ile_op_bool(415, &[6, ptr_u64(t.iters[i]), ptr_u64(&mut t.arm_pm[i])])?;
+    let has = native::rank_bool(6, ptr_u64(t.iters[i]), ptr_u64(&mut t.arm_pm[i]), 0, 0)?;
     t.arm_has[i] = has;
     if has && t.arm_pm[i].recheck {
         let mut rc = TextRecheckCtx {
@@ -707,18 +706,17 @@ unsafe extern "C" fn text_rank_verify(
         // SAFETY: `arg` points to `RsAggText`.
         let t = unsafe { &*arg.cast::<RsAggText>() };
         let old = mcxt_switch(t.tmp)?;
-        let res = ile_op_raw(
-            416,
-            &[
-                2,
-                ptr_u64(t.vis),
-                ptr_u64(t.heap),
-                ptr_u64(t.index),
-                ptr_u64(t.slot),
-                ptr_u64(t.estate),
-                ptr_u64(tid),
-                ptr_u64(t.info),
-            ],
+        let res = native::visibility_raw(
+            2,
+            ptr_u64(t.vis),
+            ptr_u64(t.heap),
+            ptr_u64(t.index),
+            ptr_u64(t.slot),
+            ptr_u64(t.estate),
+            ptr_u64(tid),
+            ptr_u64(t.info),
+            0,
+            core::ptr::null_mut(),
         );
         let _ = mcxt_switch(old);
         let w = res?;
@@ -739,9 +737,12 @@ unsafe extern "C" fn text_union_next(arg: *mut c_void, key: *mut u64, score: *mu
         // SAFETY: `score` is writable; `arg` points to `RsAggText`.
         unsafe { *score = 0.0 };
         let t = unsafe { &mut *arg.cast::<RsAggText>() };
-        while !ile_op_bool(
-            415,
-            &[10, ptr_u64(&mut t.page), ptr_u64(&mut t.word), ptr_u64(key)],
+        while !native::rank_bool(
+            10,
+            ptr_u64(&mut t.page),
+            ptr_u64(&mut t.word),
+            ptr_u64(key),
+            0,
         )? {
             let n = t.plans.len();
             let mut matched = vec![0i32; n.max(1)];
@@ -776,7 +777,7 @@ unsafe extern "C" fn text_scored_next(arg: *mut c_void, key: *mut u64, score: *m
         if t.rank.is_null() {
             return Ok(false);
         }
-        let ok = ile_op_bool(415, &[11, ptr_u64(t.rank), ptr_u64(key), ptr_u64(score)])?;
+        let ok = native::rank_bool(11, ptr_u64(t.rank), ptr_u64(key), ptr_u64(score), 0)?;
         if !t.tmp.is_null() {
             leaf::reset_context(t.tmp)?;
         }
@@ -790,22 +791,24 @@ fn text_heap_begin(
     snap: *mut c_void,
     plan: *const c_void,
 ) -> Result<(), SiftError> {
-    let w = ile_op_raw(
-        416,
-        &[
-            0,
-            ptr_u64(heap),
-            ptr_u64(t.index),
-            ptr_u64(snap),
-            ptr_u64(plan),
-        ],
+    let w = native::visibility_raw(
+        0,
+        ptr_u64(heap),
+        ptr_u64(t.index),
+        ptr_u64(snap),
+        ptr_u64(plan),
+        0,
+        0,
+        0,
+        0,
+        core::ptr::null_mut(),
     )?;
     t.vis = u64_ptr(w[0]);
     t.heap = heap;
     t.info = u64_ptr(w[1]);
     t.estate = u64_ptr(w[2]);
     t.slot = u64_ptr(w[3]);
-    t.tmp = ile_op_ptr(405, &[0, ptr_u64(t.cx), 3])?;
+    t.tmp = native::reset_ptr(0, ptr_u64(t.cx), 3)?;
     Ok(())
 }
 
@@ -816,19 +819,17 @@ pub unsafe extern "C" fn sift_agg_text_open(
     parent: *mut c_void,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        let cx = ile_op_ptr(405, &[0, ptr_u64(parent), 2])?;
+        let cx = native::reset_ptr(0, ptr_u64(parent), 2)?;
         let old = mcxt_switch(cx)?;
         let res = (|| -> Result<*mut c_void, SiftError> {
             // SAFETY: caller passes valid `spec`.
             let sp = unsafe { &*spec };
-            let index = ile_op_ptr(
-                411,
-                &[2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64],
-            )?;
+            let index =
+                native::close_ptr(2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64)?;
             leaf::count_scan(index)?;
-            let ist = ile_op_ptr(415, &[0, ptr_u64(index), ptr_u64(cx)])?;
+            let ist = native::rank_ptr(0, ptr_u64(index), ptr_u64(cx), 0, 0)?;
             let narms = list_len(sp.text_queries)?.max(0) as usize;
-            let scored = ile_op_bool(415, &[1, ptr_u64(spec)])?;
+            let scored = native::rank_bool(1, ptr_u64(spec), 0, 0, 0)?;
             let t = Box::new(RsAggText {
                 own: ptr::null_mut(),
                 cx,
@@ -851,14 +852,11 @@ pub unsafe extern "C" fn sift_agg_text_open(
                 slot: ptr::null_mut(),
             });
             let raw = Box::into_raw(t);
-            let own = ile_op_ptr(
-                404,
-                &[
-                    ptr_u64(cx),
-                    ptr_u64(raw),
-                    drop_agg_text_mem as *const () as usize as u64,
-                    0,
-                ],
+            let own = native::owned_ptr(
+                ptr_u64(cx),
+                raw as *mut _,
+                drop_agg_text_mem as *const () as usize as u64,
+                0,
             )?;
             // SAFETY: `raw` is exclusively owned here and registered with `cx`.
             let tr = unsafe { &mut *raw };
@@ -870,38 +868,36 @@ pub unsafe extern "C" fn sift_agg_text_open(
                     });
                 }
                 let arm0 = list_nth(sp.text_queries, 0)?;
-                let plan = ile_op_ptr(415, &[2, ptr_u64(ist), ptr_u64(arm0), SIFT_BIND_SCORE])?;
+                let plan = native::rank_ptr(2, ptr_u64(ist), ptr_u64(arm0), SIFT_BIND_SCORE, 0)?;
                 tr.plans[0] = plan;
                 if !plan.is_null() {
-                    if ile_op_bool(415, &[3, ptr_u64(plan)])? {
+                    if native::rank_bool(3, ptr_u64(plan), 0, 0, 0)? {
                         text_heap_begin(tr, heap, snap, plan)?;
                     }
-                    tr.rank = ile_op_ptr(
-                        415,
-                        &[
-                            4,
-                            ptr_u64(plan),
-                            text_rank_verify as *const () as usize as u64,
-                            ptr_u64(raw),
-                        ],
+                    tr.rank = native::rank_ptr(
+                        4,
+                        ptr_u64(plan),
+                        text_rank_verify as *const () as usize as u64,
+                        ptr_u64(raw),
+                        0,
                     )?;
                 }
             } else {
                 for i in 0..narms {
                     let armi = list_nth(sp.text_queries, i as i32)?;
-                    let plan = ile_op_ptr(415, &[2, ptr_u64(ist), ptr_u64(armi), 0])?;
+                    let plan = native::rank_ptr(2, ptr_u64(ist), ptr_u64(armi), 0, 0)?;
                     tr.plans[i] = plan;
                     if plan.is_null() {
                         continue;
                     }
-                    if tr.slot.is_null() && ile_op_bool(415, &[3, ptr_u64(plan)])? {
+                    if tr.slot.is_null() && native::rank_bool(3, ptr_u64(plan), 0, 0, 0)? {
                         text_heap_begin(tr, heap, snap, plan)?;
                     }
-                    tr.iters[i] = ile_op_ptr(415, &[5, ptr_u64(plan)])?;
+                    tr.iters[i] = native::rank_ptr(5, ptr_u64(plan), 0, 0, 0)?;
                     text_arm_next(tr, i)?;
                 }
             }
-            tr.run = ile_op_ptr(415, &[7, ptr_u64(cx)])?;
+            tr.run = native::rank_ptr(7, ptr_u64(cx), 0, 0, 0)?;
             Ok(raw.cast())
         })();
         let _ = mcxt_switch(old);
@@ -919,19 +915,16 @@ pub unsafe extern "C" fn sift_agg_text_chunk(arg: *mut c_void, bridge: *mut *con
         } else {
             text_union_next as *const () as usize as u64
         };
-        if !ile_op_bool(
-            415,
-            &[
-                8,
-                ptr_u64(t.run),
-                next_fn,
-                ptr_u64(arg),
-                u64::from(t.scored),
-            ],
+        if !native::rank_bool(
+            8,
+            ptr_u64(t.run),
+            next_fn,
+            ptr_u64(arg),
+            u64::from(t.scored),
         )? {
             return Ok(false);
         }
-        let br = ile_op_ptr(415, &[9, ptr_u64(t.run)])?;
+        let br = native::rank_ptr(9, ptr_u64(t.run), 0, 0, 0)?;
         // SAFETY: `bridge` is writable.
         unsafe { *bridge = br.cast_const() };
         Ok(true)
@@ -949,25 +942,35 @@ pub unsafe extern "C" fn sift_agg_text_close(ptr: *mut c_void) {
             leaf::disown(t.own.cast())?;
         }
         if !t.rank.is_null() {
-            ile_op(416, &[3, ptr_u64(t.rank), 0, 0, 0, 0, 0, 0])?;
+            native::visibility(
+                3,
+                ptr_u64(t.rank),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                core::ptr::null_mut(),
+            )?;
         }
         for &it in &t.iters {
             if !it.is_null() {
-                ile_op(416, &[3, 0, ptr_u64(it), 0, 0, 0, 0, 0])?;
+                native::visibility(3, 0, ptr_u64(it), 0, 0, 0, 0, 0, 0, core::ptr::null_mut())?;
             }
         }
-        ile_op(
-            416,
-            &[
-                3,
-                0,
-                0,
-                ptr_u64(t.slot),
-                ptr_u64(t.estate),
-                ptr_u64(t.vis),
-                ptr_u64(t.run),
-                ptr_u64(t.ist),
-            ],
+        native::visibility(
+            3,
+            0,
+            0,
+            ptr_u64(t.slot),
+            ptr_u64(t.estate),
+            ptr_u64(t.vis),
+            ptr_u64(t.run),
+            ptr_u64(t.ist),
+            0,
+            core::ptr::null_mut(),
         )?;
         let index = t.index;
         let cx = t.cx;

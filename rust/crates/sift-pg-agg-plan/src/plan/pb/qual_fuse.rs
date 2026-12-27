@@ -5,7 +5,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2};
+
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::slice;
@@ -19,8 +19,7 @@ use sift_plan_ir::{
 };
 
 use super::{
-    PB_TAG_RELABEL as TAG_RELABEL, SiftPbLeafArgs, list_len, list_nth, node_tag, pg_expr_walk,
-    pg_pstrdup,
+    PB_TAG_RELABEL as TAG_RELABEL, list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup,
 };
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 
@@ -83,9 +82,9 @@ fn unit_of(f: *const c_void, is_field: bool) -> Result<Option<StepUnit>, SiftErr
     if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(None);
     }
-    let da = pb_op1(backend::core_ops::tail::datum_op, 5, k)?;
+    let text = backend::core_ops::tail::constant_text(k)?;
     // SAFETY: `TextDatumGetCString` returns NUL-terminated string.
-    let s = unsafe { CStr::from_ptr(da.p[0].cast::<c_char>()) }
+    let s = unsafe { CStr::from_ptr(text.cast::<c_char>()) }
         .to_str()
         .unwrap_or("");
     Ok(step_unit_lookup(is_field, s).map(|u| StepUnit {
@@ -102,16 +101,11 @@ fn bin_step(f: *const c_void) -> Result<i64, SiftError> {
     if node_tag(s) != TAG_CONST || node_tag(o) != TAG_CONST {
         return Ok(0);
     }
-    let da = pb_op2(backend::core_ops::tail::datum_op, 6, s, o)?;
-    if da.u[0] == 0 {
+    let origin = backend::core_ops::tail::interval_origin(s, o)?;
+    let Some((months, days, time, origin)) = origin else {
         return Ok(0);
-    }
-    Ok(bin_step_gcd(
-        da.i[0] as i32,
-        da.i[1] as i32,
-        da.i[2],
-        da.i[3],
-    ))
+    };
+    Ok(bin_step_gcd(months, days, time, origin))
 }
 
 pub fn utc_zone_rs(e: *const c_void) -> Result<bool, SiftError> {
@@ -122,8 +116,12 @@ pub fn utc_zone_rs(e: *const c_void) -> Result<bool, SiftError> {
     if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(false);
     }
-    let qa = pb_op1(backend::jstar_fuse::fuse::op_qual_fuse, 4, e.cast_mut())?;
-    Ok(qa.u[0] != 0)
+    let mut qa = backend::jstar_fuse::fuse::ZoneText {
+        constant: e.cast_mut(),
+        ..Default::default()
+    };
+    qa.execute()?;
+    Ok(qa.valid != 0)
 }
 
 fn call_step(n: *const c_void) -> Result<(i64, *const c_void, bool, bool), SiftError> {
@@ -353,20 +351,20 @@ pub(super) fn step_runs_rs(
     heads: *mut c_void,
     head_of: *mut u16,
 ) -> Result<(), SiftError> {
-    let mut qa = SiftPbLeafArgs::default();
-    qa.u[0] = 6; // extract step/vec/bs pointers + optional tz offsets array
-    qa.p[0] = st.cast_mut();
-    qa.p[1] = v.cast_mut();
-    qa.p[2] = bs.cast_mut();
-    qa.p[3] = heads;
-    backend::jstar_fuse::fuse::op_qual_fuse(&mut qa)?;
-    let n_raw = qa.u[0] as u16;
-    let us = qa.i[0];
-    let data = qa.p[0].cast::<i64>();
-    let valid = qa.p[1].cast::<u64>();
-    let in_mask = qa.p[2].cast::<u64>();
-    let offsets = qa.p[3].cast::<i64>();
-    let heads_mask = qa.p[4].cast::<u64>();
+    let mut qa = backend::jstar_fuse::fuse::PrepareBatch::default();
+
+    qa.state = st.cast_mut();
+    qa.batch = v.cast_mut();
+    qa.slot = bs.cast_mut();
+    qa.values = heads;
+    qa.execute()?;
+    let n_raw = qa.ready as u16;
+    let us = qa.count;
+    let data = qa.state.cast::<i64>();
+    let valid = qa.batch.cast::<u64>();
+    let in_mask = qa.slot.cast::<u64>();
+    let offsets = qa.values.cast::<i64>();
+    let heads_mask = qa.context.cast::<u64>();
     let nwords = ((n_raw as usize) + 63) / 64;
     // SAFETY: `backend::jstar_fuse::fuse::op_qual_fuse` op 6 guarantees all pointers match `n_raw` / `nwords`.
     let data_s = unsafe { slice::from_raw_parts(data, n_raw as usize) };
@@ -384,12 +382,12 @@ pub(super) fn step_runs_rs(
     let hm = unsafe { slice::from_raw_parts_mut(heads_mask, nwords) };
     let ho = unsafe { slice::from_raw_parts_mut(head_of, n_raw as usize) };
     let n_active = step_runs_group(n_raw, us, data_s, valid_opt, in_m, off_opt, hm, ho);
-    let mut fin = SiftPbLeafArgs::default();
-    fin.u[0] = 7; // write heads->n_active and heads->all_active
-    fin.p[0] = heads;
-    fin.u[1] = n_active as u64;
-    fin.u[2] = n_raw as u64;
-    backend::jstar_fuse::fuse::op_qual_fuse(&mut fin)
+    let mut fin = backend::jstar_fuse::fuse::FinishBatch::default();
+
+    fin.state = heads;
+    fin.rows = n_active as u64;
+    fin.flags = n_raw as u64;
+    fin.execute()
 }
 
 pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
@@ -440,22 +438,10 @@ pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32
     Ok(crate::plan::consts::SAGG_JX_VALUE_ID)
 }
 
-pub(super) fn calendar_step(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let (step, col, local) = calendar_step_rs(a.p[0], a.u[0] as u32)?;
-    a.i[0] = step;
-    if step > 0 {
-        // SAFETY: caller provides valid `col` and `local` pointers.
-        unsafe {
-            *a.p[1].cast::<*const c_void>() = col;
-            *a.p[2].cast::<bool>() = local;
-        }
-    }
-    Ok(())
-}
-
 pub(super) fn export_resolve_tz(nm: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let qa = pb_op1(backend::jstar_fuse::fuse::op_qual_fuse, 3, nm)?;
-    Ok(qa.p[0])
+    let mut qa = backend::jstar_fuse::fuse::TimeZone { name: nm };
+    qa.execute()?;
+    Ok(qa.name)
 }
 
 pub(super) fn export_step_open(
@@ -470,13 +456,13 @@ pub(super) fn export_step_open(
         // SAFETY: caller provides valid `col` pointer.
         unsafe { *c.cast::<*const c_void>() = col };
     }
-    let mut qa = SiftPbLeafArgs::default();
-    qa.u[0] = 5; // set out->us = us, out->zone = us > 0 && local ? zone_open(cx, session_tz) : NULL
-    qa.p[0] = cx; // cx
-    qa.p[1] = o; // out
-    qa.i[0] = us;
-    qa.u[1] = u64::from(local);
-    backend::jstar_fuse::fuse::op_qual_fuse(&mut qa)?;
+    let mut qa = backend::jstar_fuse::fuse::CalendarStep::default();
+
+    qa.zone = cx; // cx
+    qa.step = o; // out
+    qa.micros = us;
+    qa.flags = u64::from(local);
+    qa.execute()?;
     Ok(u64::from(us > 0))
 }
 
@@ -487,21 +473,22 @@ pub(super) fn export_json_exc_raise(
     jc: bool,
     ln: u32,
 ) -> Result<(), SiftError> {
-    pb_op_run(
-        backend::jstar_fuse::fuse::op_qual_fuse,
-        SiftPbLeafArgs::default()
-            .with_u(&[9, u64::from(ty), u64::from(jc), u64::from(ln)])
-            .ptrs((pl, cx)),
-    )
+    backend::jstar_fuse::fuse::JsonCast {
+        type_id: u64::from(ty),
+        column: u64::from(jc),
+        flags: u64::from(ln),
+        source: pl,
+        output: cx,
+    }
+    .execute()
     .map(|_| ())
 }
 
 pub(super) fn export_json_float_int_raise(ty: u32, f: f64) -> Result<(), SiftError> {
-    pb_op_run(
-        backend::jstar_fuse::fuse::op_qual_fuse,
-        SiftPbLeafArgs::default()
-            .with_u(&[10, u64::from(ty)])
-            .with_d(&[f]),
-    )
+    backend::jstar_fuse::fuse::NumericCast {
+        type_id: u64::from(ty),
+        value: f,
+    }
+    .execute()
     .map(|_| ())
 }

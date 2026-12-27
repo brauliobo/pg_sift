@@ -20,8 +20,8 @@ use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats
 use super::cost_share::stat_int_span_rs;
 use super::qual_fuse::calendar_values_rs;
 use super::{
-    SiftPbLeafArgs, bms_is_member, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
-    pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
+    bms_is_member, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend,
+    pg_list_free, pg_list_make1,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
@@ -137,13 +137,11 @@ fn strip_other_vars(
         if vi.varno as u32 == relid {
             return pg_copy_object(node);
         }
-        let mut b = SiftPbLeafArgs::default();
-        b.u[0] = 2; // makeNullConst(vartype, vartypmod, varcollid)
-        b.u[1] = vi.typid;
-        b.i[0] = vi.typmod;
-        b.u[2] = vi.collation;
-        backend::core_ops::expr_build(&mut b)?;
-        return Ok(b.p[0]);
+        return Ok(crate::plan::host::pg_leaf::null_const(
+            vi.typid,
+            vi.typmod,
+            vi.collation,
+        )?);
     }
     pg_expr_mut(node, &mut |child| strip_other_vars(child, relid, ok))
 }

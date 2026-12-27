@@ -4,7 +4,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2};
+
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -23,9 +23,9 @@ use super::refuse::{
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
     PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN,
-    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, SiftPbLeafArgs, TAG_BITMAP_INDEX_SCAN,
-    TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_len, list_nth, list_nth_oid, node_tag,
-    pg_copy_object, pg_lappend, pg_mcxt_switch,
+    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP,
+    cstr_opt, list_len, list_nth, list_nth_oid, node_tag, pg_copy_object, pg_lappend,
+    pg_mcxt_switch,
 };
 
 use crate::plan::consts::{
@@ -56,12 +56,8 @@ pub fn plan_has_rs(
             return Ok(true);
         }
     } else {
-        let ec = pb_op1(
-            backend::core_ops::path_properties::refuse_pg,
-            6,
-            p.cast_mut(),
-        )?;
-        let kids = ec.p[0];
+        let kids = backend::core_ops::path_properties::extra_children(p.cast_mut())?;
+
         for i in 0..list_len(kids) {
             if plan_has_rs(list_nth(kids, i), subplans, test)? {
                 return Ok(true);
@@ -109,12 +105,11 @@ fn why_arms_rs(ps: *const c_void) -> Result<bool, SiftError> {
 
         for a in &mut top {
             if a.name == "scope" {
-                let ca = pb_op1(
-                    backend::core_ops::path_properties::refuse_pg,
-                    if a.scan.is_infinite() { 7 } else { 8 },
+                let planned = backend::core_ops::path_properties::scope_planned(
                     ps.cast_mut(),
+                    a.scan.is_infinite(),
                 )?;
-                a.used = ca.u[0] != 0;
+                a.used = planned;
             } else if a.candidate_oid != 0 || a.name.starts_with("sift_") {
                 if !derived_done {
                     let (oids, ams) = stmt_collect_derived_rs(ps)?;
@@ -183,13 +178,7 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
             continue;
         }
         let relid = rti.relid;
-        let mut oa = SiftPbLeafArgs::default();
-        oa.u[0] = 0; // table_open(relid, AccessShareLock)
-        oa.u[1] = relid;
-        backend::core_ops::tail::rel_open_close(&mut oa)?;
-        let rel = oa.p[0];
-        let rel_am = oa.u[0] as u32;
-        let idx_list = oa.p[1];
+        let (rel, rel_am, idx_list) = backend::core_ops::tail::relation_indexes(relid)?;
         let mut found = rel_am == tbl_am;
         let mut close_err = Ok(());
         for j in 0..list_len(idx_list) {
@@ -206,7 +195,7 @@ fn tables_have_source(ps: *const c_void, amoid: u32) -> Result<bool, SiftError> 
                 }
             }
         }
-        let _ca = pb_op1(backend::core_ops::tail::rel_open_close, 1, rel)?;
+        crate::plan::host::pg_leaf::table_close(rel, 1)?;
         close_err?;
         if found {
             return Ok(true);
@@ -296,15 +285,13 @@ fn why_index_arm(
         );
     }
     // Re-plan with enable_seqscan = off inside GUC nest level
-    let mut pa = SiftPbLeafArgs::default();
-    pa.u[0] = 0; // replan with enable_seqscan=off
-    pa.p[0] = raw;
-    pa.p[1] = sql.cast_mut().cast();
-    pa.p[2] = ptypes.cast_mut();
-    pa.p[3] = params;
-    pa.i[0] = nparams as i64;
-    backend::core_ops::tail::plan_run(&mut pa)?;
-    let again = pa.p[0];
+    let again = backend::core_ops::tail::replan(
+        raw,
+        sql.cast_mut().cast(),
+        ptypes.cast_mut(),
+        params,
+        nparams,
+    )?;
     if !again.is_null() {
         let apsi = query::tail::pstmt_info(again);
         if plan_has_rs(apsi.plan, apsi.subplans, &|n| reads_index(n, amoid))? {
@@ -341,12 +328,8 @@ fn why_select(
     nparams: i32,
     params: *mut c_void,
 ) -> Result<(), SiftError> {
-    let pa = pb_op1(
-        backend::core_ops::path_properties::refuse_pg,
-        9,
-        ps.cast_mut(),
-    )?;
-    let placed_why = pa.p[0].cast::<c_char>();
+    let placed = backend::core_ops::path_properties::scope_placed(ps.cast_mut())?;
+    let placed_why = placed.cast::<c_char>();
     if !placed_why.is_null() {
         // SAFETY: `sift_agg_scope_placed` returns a NUL-terminated string.
         let why_s = unsafe { cstr_opt(placed_why) }.unwrap_or("").to_string();
@@ -360,18 +343,15 @@ fn why_select(
     }
     let had_arms = why_arms_rs(ps)?;
     let why_store = REFUSE.with(|r| r.borrow().why_store);
-    let tc = pb_op1(backend::core_ops::path_properties::refuse_pg, 10, why_store)?;
-    if !had_arms && tc.u[0] == 0 {
+    let count = backend::core_ops::path_properties::tuple_count(why_store)?;
+    if !had_arms && count == 0 {
         why_index_arm(raw, sql, ps, ptypes, nparams, params)?;
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
-        let sa = pb_op1(
-            backend::core_ops::path_properties::refuse_pg,
-            11,
-            ps.cast_mut(),
-        )?;
-        let unread_p = sa.p[0].cast::<c_char>();
+        let (unread_ptr, planned) =
+            backend::core_ops::path_properties::scope_unread(ps.cast_mut())?;
+        let unread_p = unread_ptr.cast::<c_char>();
         if !unread_p.is_null() {
             // SAFETY: NUL-terminated string from `sift_agg_scope_unread`.
             let unread = unsafe { cstr_opt(unread_p) };
@@ -385,7 +365,7 @@ fn why_select(
                 None,
                 None,
             )?;
-        } else if sa.u[0] != 0 {
+        } else if planned {
             report_arm("scope", AGG_REFUSE_NONE, None, true, 0.0, -1.0, None, None)?;
         }
     }
@@ -393,13 +373,9 @@ fn why_select(
 }
 
 pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let pa = pb_op1(backend::core_ops::tail::plan_run, 1, fcinfo.cast())?;
-    let raw = pa.p[0];
-    let sql = pa.p[1].cast::<c_char>();
-    let stmt = pa.p[2];
-    let store = pa.p[3];
-    let desc = pa.p[4];
-    let cur_cx = pa.p[5];
+    let [raw, sql, stmt, store, desc, cur_cx] =
+        backend::core_ops::tail::explain_input(fcinfo.cast())?;
+    let sql = sql.cast::<c_char>();
 
     let saved_explain = {
         let gf = query::guc_flags();
@@ -416,15 +392,9 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
 
     let run_res = (|| -> Result<(), SiftError> {
         if node_tag(stmt) == TAG_EXECUTESTMT {
-            let ex = pb_op2(backend::core_ops::tail::plan_run, 2, stmt, sql.cast())?;
-            let eraw = ex.p[0];
-            let qstr = ex.p[1].cast::<c_char>();
-            let stmt_list = ex.p[2];
-            let ptypes = ex.p[3];
-            let params = ex.p[4];
-            let cplan = ex.p[5];
-            let estate = ex.p[6];
-            let nparams = ex.i[0] as i32;
+            let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
+                backend::core_ops::tail::prepared_plan(stmt, sql.cast())?;
+            let qstr = qstr.cast::<c_char>();
             let mut inner_res = Ok(());
             for i in 0..list_len(stmt_list) {
                 let ps = list_nth(stmt_list, i);
@@ -436,16 +406,12 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
                     }
                 }
             }
-            let mut rel = SiftPbLeafArgs::default();
-            rel.u[0] = 3; // ReleaseCachedPlan + FreeExecutorState
-            rel.p[0] = cplan;
-            rel.p[1] = estate;
-            let _ = backend::core_ops::tail::plan_run(&mut rel);
+            let _ = backend::core_ops::tail::release_plan(cplan, estate);
             inner_res
         } else {
             let again_raw = pg_copy_object(raw)?;
-            let pl = pb_op2(backend::core_ops::tail::plan_run, 4, raw, sql.cast())?;
-            let stmts = pl.p[0];
+            let stmts = backend::core_ops::tail::plan_queries(raw, sql.cast())?;
+
             for i in 0..list_len(stmts) {
                 let ps = list_nth(stmts, i);
                 let psi = query::tail::pstmt_info(ps);
@@ -467,13 +433,8 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
 }
 
 pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
-    let init = pb_op1(
-        backend::core_ops::path_properties::refuse_pg,
-        12,
-        fcinfo.cast(),
-    )?;
-    let store = init.p[0];
-    let desc = init.p[1];
+    let (store, desc) = backend::core_ops::path_properties::begin_explain(fcinfo.cast())?;
+
     let mut i: c_int = 1;
     loop {
         let mut slug: *const c_char = ptr::null();
@@ -492,17 +453,13 @@ pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftE
         } {
             break;
         }
-        let _ = pb_op_run(
-            backend::core_ops::path_properties::refuse_pg,
-            SiftPbLeafArgs::default()
-                .with_u(&[13, u64::from(limit)])
-                .ptrs((
-                    store,
-                    desc,
-                    slug.cast_mut(),
-                    text.cast_mut(),
-                    action.cast_mut(),
-                )),
+        backend::core_ops::path_properties::explain_row(
+            store,
+            desc,
+            slug.cast_mut().cast(),
+            text.cast_mut().cast(),
+            action.cast_mut().cast(),
+            limit,
         )?;
         i += 1;
     }
@@ -529,9 +486,9 @@ pub fn explain_take_rs() -> Result<*mut c_void, SiftError> {
     let res = (|| -> Result<*mut c_void, SiftError> {
         for i in 0..list_len(notes) {
             let note = list_nth(notes, i);
-            let ni = pb_op1(backend::core_ops::path_properties::refuse_pg, 14, note)?;
-            let slug_p = ni.p[0].cast::<c_char>();
-            let coid = ni.u[0] as u32;
+            let (slug_ptr, coid) = backend::core_ops::path_properties::note_candidate(note)?;
+            let slug_p = slug_ptr.cast::<c_char>();
+
             // SAFETY: `slug_p` is null or NUL-terminated.
             let is_cost = unsafe { cstr_opt(slug_p) } == Some("cost");
             if !(is_cost && coid != 0 && oids.contains(&coid)) {
@@ -666,25 +623,25 @@ fn emit_arm(
         } else {
             ptr::null_mut()
         };
-        let mut pa = SiftPbLeafArgs::default();
-        pa.u[0] = 1; // put why_store row
-        pa.p[0] = why_store;
-        pa.p[1] = why_desc;
-        pa.p[2] = name.as_ptr().cast_mut().cast();
-        pa.p[3] = slug_p.cast_mut().cast();
-        pa.p[4] = reason
-            .as_ref()
-            .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-        pa.p[5] = action_p.cast_mut().cast();
-        pa.p[6] = cname.cast();
-        pa.u[1] = u64::from(used);
-        pa.u[2] = name.len() as u64;
-        pa.u[3] = reason.as_ref().map_or(0, |s| s.len() as u64);
-        pa.i[0] = cost_col;
-        pa.i[1] = index_col;
-        pa.d[0] = scan;
-        pa.d[1] = normal;
-        backend::core_ops::path_properties::refuse_pg(&mut pa)?;
+        backend::core_ops::path_properties::WhyRow {
+            store: why_store,
+            desc: why_desc,
+            name: name.as_ptr().cast_mut().cast(),
+            slug: slug_p.cast_mut().cast(),
+            reason: reason
+                .as_ref()
+                .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+            action: action_p.cast_mut().cast(),
+            candidate: cname.cast(),
+            used: u64::from(used),
+            name_len: name.len() as u64,
+            reason_len: reason.as_ref().map_or(0, |s| s.len() as u64),
+            cost_col,
+            index_col,
+            scan,
+            normal,
+        }
+        .execute()?;
     } else if !used
         && slug.is_some()
         && let Some(ref rsn) = reason
@@ -695,40 +652,40 @@ fn emit_arm(
         name_c.push(0);
         // SAFETY: `name_c` is NUL-terminated.
         let cand_lbl = unsafe { sift_rs_refuse_candidate_label(name_c.as_ptr().cast()) };
-        let mut ea = SiftPbLeafArgs::default();
-        ea.u[0] = 2; // append SiftRefusalNote in explain_cx
-        ea.p[0] = explain_cx;
-        ea.p[1] = REFUSE.with(|r| r.borrow().explained);
-        ea.p[2] = name.as_ptr().cast_mut().cast();
-        ea.p[3] = slug_p.cast_mut().cast();
-        ea.p[4] = rsn.as_ptr().cast_mut().cast();
-        ea.p[5] = cand_lbl.cast_mut().cast();
-        ea.u[1] = name.len() as u64;
-        ea.u[2] = rsn.len() as u64;
-        ea.u[3] = arm.map_or(0, |a| a.candidate_oid as u64);
-        ea.u[4] = arm.map_or(0, |a| a.candidate_am as u64);
-        ea.i[0] = arm.map_or(-1, |a| a.cube_ordinal as i64);
-        ea.d[0] = scan;
-        ea.d[1] = normal;
-        ea.d[2] = arm.map_or(-1.0, |a| a.coverage);
-        ea.d[3] = arm.map_or(-1.0, |a| a.linked_ratio);
-        backend::core_ops::path_properties::refuse_pg(&mut ea)?;
-        let new_list = ea.p[0];
+        let new_list = backend::core_ops::path_properties::RefusalNote {
+            context: explain_cx,
+            list: REFUSE.with(|r| r.borrow().explained),
+            name: name.as_ptr().cast_mut().cast(),
+            slug: slug_p.cast_mut().cast(),
+            reason: rsn.as_ptr().cast_mut().cast(),
+            candidate: cand_lbl.cast_mut().cast(),
+            name_len: name.len() as u64,
+            reason_len: rsn.len() as u64,
+            oid: arm.map_or(0, |a| a.candidate_oid as u64),
+            am: arm.map_or(0, |a| a.candidate_am as u64),
+            ordinal: arm.map_or(-1, |a| a.cube_ordinal as i64),
+            scan,
+            normal,
+            coverage: arm.map_or(-1.0, |a| a.coverage),
+            linked_ratio: arm.map_or(-1.0, |a| a.linked_ratio),
+        }
+        .execute()?;
+
         REFUSE.with(|r| r.borrow_mut().explained = new_list);
     } else if !used
         && slug.is_some()
         && let Some(ref rsn) = reason
         && notice
     {
-        let mut na = SiftPbLeafArgs::default();
-        na.u[0] = 3; // ereport(NOTICE, ...)
-        na.p[0] = slug_p.cast_mut().cast();
-        na.p[1] = rsn.as_ptr().cast_mut().cast();
-        na.p[2] = name.as_ptr().cast_mut().cast();
-        na.p[3] = action.map_or(c"".as_ptr(), |_| action_p).cast_mut().cast();
-        na.u[1] = rsn.len() as u64;
-        na.u[2] = name.len() as u64;
-        backend::core_ops::path_properties::refuse_pg(&mut na)?;
+        backend::core_ops::path_properties::RefusalNotice {
+            slug: slug_p.cast_mut().cast(),
+            reason: rsn.as_ptr().cast_mut().cast(),
+            name: name.as_ptr().cast_mut().cast(),
+            action: action.map_or(c"".as_ptr(), |_| action_p).cast_mut().cast(),
+            reason_len: rsn.len() as u64,
+            name_len: name.len() as u64,
+        }
+        .execute()?;
     }
     Ok(())
 }
@@ -749,10 +706,7 @@ pub fn report_arm(
         return Ok(());
     }
     if !used && why != AGG_REFUSE_NONE {
-        let mut sa = SiftPbLeafArgs::default();
-        sa.u[0] = 4; // sift_stats_refusal(why, -1)
-        sa.i[0] = why as i64;
-        backend::core_ops::path_properties::refuse_pg(&mut sa)?;
+        backend::core_ops::path_properties::record_refusal(why)?;
     }
     emit_arm(name, why, detail, used, scan, normal, arm, winner)
 }

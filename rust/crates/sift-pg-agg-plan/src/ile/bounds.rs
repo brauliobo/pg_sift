@@ -2,6 +2,7 @@
 //! and `agg/exists_raise.c`), backed by `sift_col_am::bounds_eval` and
 //! `sift_agg_vexpr::exists_raise_ops`.
 
+use super::native;
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
@@ -27,8 +28,7 @@ use crate::ile_pg_entry;
 
 use super::pg_leaf::{
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_OPEXPR, TAG_SQL_VALUE_FUNC, TAG_VAR,
-    cstr_ref, expr_type, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_len,
-    list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
+    cstr_ref, expr_type, list_append, list_len, list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
 };
 
 const F_DATERANGE_DATE_DATE: u32 = 3941;
@@ -44,7 +44,7 @@ pub fn append_and_quals_impl(mut q: *mut c_void, n: *mut c_void) -> Result<*mut 
         }
         return Ok(q);
     }
-    if ile_op_bool(38, &[ptr_u64(n), 14])? {
+    if native::expression_bool(ptr_u64(n), 14, 0)? {
         let args = u64_ptr::<c_void>(pg_op(14, ptr_u64(n), 0, 1)?);
         for i in 0..list_len(args)? {
             q = append_and_quals_impl(q, list_nth(args, i)?)?;
@@ -74,7 +74,7 @@ pub fn const_iso_date_impl(n: *const c_void) -> Result<Option<(bool, i32)>, Sift
     if ctype != TEXTOID {
         return Ok(None);
     }
-    let tw = ile_op_raw(322, &[ptr_u64(n), 7])?;
+    let tw = native::literal_raw(n as *mut _, 7, 0)?;
     let mut out = 0i32;
     // SAFETY: `tw[0]` has `tw[1]` readable bytes from `DatumGetTextPP`.
     let ok = unsafe { sift_rs_parse_iso_date(u64_ptr(tw[0]), tw[1] as c_int, &mut out) };
@@ -113,7 +113,7 @@ fn same_date_var(n: u64, v: u64) -> Result<bool, SiftError> {
     }
     let an = leaf::nulling_rels(n)?;
     let vn = leaf::nulling_rels(v)?;
-    ile_op_bool(38, &[an, 7, vn])
+    native::expression_bool(an, 7, vn)
 }
 
 /// Extracts the `vatt`-th column `Const` from a `VALUES` row, returning `(consttype, isnull, node)`.
@@ -142,7 +142,7 @@ fn date_operand_bounds(
             if (kv >> 32) != 0 || (kv as u32) != DATEOID {
                 return Ok(None);
             }
-            let dw = ile_op_raw(322, &[other, 0])?;
+            let dw = native::literal_raw(other as *mut _, 0, 0)?;
             let d = dw[0] as i64 as i32;
             let nb = dw[1] != 0;
             let ne = dw[2] != 0;
@@ -181,7 +181,7 @@ fn date_operand_bounds(
                 if isnull {
                     continue;
                 }
-                let dw = ile_op_raw(322, &[ptr_u64(c), 0])?;
+                let dw = native::literal_raw(c as *mut _, 0, 0)?;
                 let d = dw[0] as i64 as i32;
                 if dw[1] != 0 || dw[2] != 0 {
                     has_nb |= dw[1] != 0;
@@ -241,7 +241,7 @@ fn cte_values_rows(v: u64, rtable: u64, queries: u64) -> Result<Option<(u64, i32
                     let inner = list_nth(u64_ptr(qw[1]), 0)?;
                     let irw = fields::rte(ptr_u64(inner));
                     let tlist = pg_op(21, ptr_u64(q), 0, 1)?;
-                    let te = ile_op_ptr(38, &[tlist, 15, i64::from(vatt) as u64])?;
+                    let te = native::expression_ptr(tlist, 15, i64::from(vatt) as u64)?;
                     if (irw[0] != u64::from(RTE_SUBQUERY) && irw[0] != RTE_VALUES) || te.is_null() {
                         return Ok(None);
                     }
@@ -274,7 +274,7 @@ fn range_date_bounds(e: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {
         return Ok(None);
     }
     if node_tag(u64_ptr(e))? == TAG_CONST && (pg_op(11, e, 0, 0)? >> 32) == 0 {
-        let w = ile_op_raw(322, &[e, 6, u64::from(DATEOID)])?;
+        let w = native::literal_raw(e as *mut _, 6, u64::from(DATEOID))?;
         if w[0] != 0 {
             let fl = w[1];
             if (fl & 1) != 0 {
@@ -309,8 +309,8 @@ fn range_date_bounds(e: u64) -> Result<Option<(i32, i32, bool)>, SiftError> {
                 let kl = pg_op(11, ptr_u64(cl), 0, 0)?;
                 let kh = pg_op(11, ptr_u64(ch), 0, 0)?;
                 if (kl >> 32) == 0 && (kh >> 32) == 0 {
-                    let dl = ile_op_raw(322, &[ptr_u64(cl), 0])?;
-                    let dh = ile_op_raw(322, &[ptr_u64(ch), 0])?;
+                    let dl = native::literal_raw(cl as *mut _, 0, 0)?;
+                    let dh = native::literal_raw(ch as *mut _, 0, 0)?;
                     if dl[1] == 0 && dl[2] == 0 && dh[1] == 0 && dh[2] == 0 {
                         return Ok(Some((dl[0] as i64 as i32, dh[0] as i64 as i32, true)));
                     }
@@ -330,7 +330,7 @@ pub struct IleBoundsHost {
 
 impl IleBoundsHost {
     pub fn new() -> Result<Self, SiftError> {
-        let w = ile_op_raw(321, &[])?;
+        let w = native::time_limits_raw()?;
         Ok(Self {
             min_d: w[0] as i64 as i32,
             max_date_d: w[1] as i64 as i32,
@@ -411,7 +411,7 @@ impl BoundsHost for IleBoundsHost {
         Ok((p as u32, (p >> 32) != 0, pg_op(27, sa, 0, 1)?))
     }
     fn int_op_parse_fid(&self, fid: u32) -> Result<(i64, i32), SiftError> {
-        let nm = ile_op_ptr(110, &[u64::from(fid)])?.cast::<c_char>();
+        let nm = native::funcname_ptr(u64::from(fid))?.cast::<c_char>();
         if nm.is_null() {
             return Ok((0, 0));
         }
@@ -556,7 +556,7 @@ impl BoundsHost for IleBoundsHost {
         }
         let opno = pg_op(27, sa, 0, 0)? as u32;
         let raw_d = leaf::constant_value(ptr_u64(k))?;
-        let aw = ile_op_raw(307, &[raw_d])?;
+        let aw = native::array_raw(raw_d)?;
         let arr = u64_ptr::<c_void>(aw[0]);
         let arr_t = expr_type(k)?;
         let et = pg_op(25, u64::from(arr_t), 0, 11)? as u32;
@@ -568,7 +568,7 @@ impl BoundsHost for IleBoundsHost {
         }
         let fid = pg_op(12, sa, 0, 3).unwrap_or(0) as u32;
         let _ = fid;
-        let op_fid = ile_op_raw(122, &[u64::from(opno)])?[0] as u32;
+        let op_fid = native::opcode_raw(u64::from(opno))?[0] as u32;
         if op_fid == 0 || op_fid >= FIRST_NORMAL_OID {
             if aw[1] != 0 {
                 pg_free(arr)?;
@@ -582,7 +582,7 @@ impl BoundsHost for IleBoundsHost {
             }
             return Ok(None);
         }
-        let dw = ile_op_raw(306, &[ptr_u64(arr)])?;
+        let dw = native::array_items_raw(arr as *mut _)?;
         let el = u64_ptr::<u64>(dw[0]);
         let nl = u64_ptr::<bool>(dw[1]);
         let cnt = dw[2] as usize;
@@ -614,7 +614,7 @@ impl BoundsHost for IleBoundsHost {
         if n == 0 || node_tag(u64_ptr(n))? != TAG_COERCE_VIA_IO {
             return Ok(None);
         }
-        let w = ile_op_raw(18, &[n])?;
+        let w = native::coercion_raw(n as *mut _)?;
         Ok((w[1] as u32 == DATEOID).then_some(w[0]))
     }
     fn const_date_info(&self, c: u64) -> Result<Option<(bool, bool, bool, i32)>, SiftError> {
@@ -625,7 +625,7 @@ impl BoundsHost for IleBoundsHost {
         if (kv as u32) != DATEOID {
             return Ok(None);
         }
-        let dw = ile_op_raw(322, &[c, 0])?;
+        let dw = native::literal_raw(c as *mut _, 0, 0)?;
         Ok(Some((false, dw[1] != 0, dw[2] != 0, dw[0] as i64 as i32)))
     }
     fn const_ts_info(&self, c: u64) -> Result<Option<(bool, bool, i64)>, SiftError> {
@@ -636,7 +636,7 @@ impl BoundsHost for IleBoundsHost {
         if !matches!(kv as u32, TIMESTAMPOID | TIMESTAMPTZOID) {
             return Ok(None);
         }
-        let tw = ile_op_raw(322, &[c, 1])?;
+        let tw = native::literal_raw(c as *mut _, 1, 0)?;
         Ok(Some((false, tw[1] != 0, tw[0] as i64)))
     }
     fn const_interval_days(&self, c: u64) -> Result<Option<(i64, i64)>, SiftError> {
@@ -647,7 +647,7 @@ impl BoundsHost for IleBoundsHost {
         if (kv >> 32) != 0 {
             return Ok(Some((0, 0)));
         }
-        let iw = ile_op_raw(322, &[c, 2])?;
+        let iw = native::literal_raw(c as *mut _, 2, 0)?;
         if iw[0] != 0 {
             return Ok(None);
         }
@@ -672,14 +672,14 @@ impl BoundsHost for IleBoundsHost {
         if (kv >> 32) != 0 || (kv as u32) != TEXTOID {
             return Ok(-1);
         }
-        let s = ile_op_ptr(311, &[c])?.cast::<c_char>();
+        let s = native::text_ptr(c as *mut _)?.cast::<c_char>();
         // SAFETY: `s` is a valid C string from `TextDatumGetCString`.
         let r = unsafe { sift_rs_trunc_unit_back_days(s) };
         pg_free(s.cast())?;
         Ok(r)
     }
     fn extract_date_field(&self, c: u64) -> Result<Option<(i64, i64, bool)>, SiftError> {
-        let s = ile_op_ptr(311, &[c])?.cast::<c_char>();
+        let s = native::text_ptr(c as *mut _)?.cast::<c_char>();
         let (mut lo, mut hi, mut noi) = (0i64, 0i64, false);
         // SAFETY: `s` is a valid C string; out pointers are valid.
         let ok = unsafe { sift_rs_extract_date_field(s, &mut lo, &mut hi, &mut noi) };
@@ -689,9 +689,9 @@ impl BoundsHost for IleBoundsHost {
     fn current_date_if_svf(&self, n: u64) -> Result<Option<i32>, SiftError> {
         if node_tag(u64_ptr(n))? == TAG_SQL_VALUE_FUNC
             && fields::current_date(n)[0] != 0
-            && ile_op_bool(38, &[0, 6])?
+            && native::expression_bool(0, 6, 0)?
         {
-            let w = ile_op_raw(322, &[0, 3])?;
+            let w = native::literal_raw(core::ptr::null_mut(), 3, 0)?;
             if w[0] != 0 {
                 return Ok(Some(w[1] as i64 as i32));
             }
@@ -716,14 +716,14 @@ impl BoundsHost for IleBoundsHost {
         if !right && !same_date_var(a0, v)? {
             return Ok(None);
         }
-        let opf = ile_op_raw(112, &[u64::from(typid)])?[0];
+        let opf = native::type_cache_raw(u64::from(typid))?[0];
         let mut strat = if opf != 0 {
             pg_op(25, u64::from(opno), opf, 14)? as i32
         } else {
             0
         };
         if right && strat != 0 {
-            strat = ile_op(323, &[strat as u64])? as i32;
+            strat = native::commute(strat as u64)? as i32;
         }
         if (BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat) {
             Ok(Some((strat, if right { a0 } else { a1 })))
@@ -761,7 +761,7 @@ impl BoundsHost for IleBoundsHost {
         if node_tag(u64_ptr(e))? != TAG_CONST || (pg_op(11, e, 0, 0)? >> 32) != 0 {
             return Ok(false);
         }
-        let w = ile_op_raw(322, &[e, 6, u64::from(et)])?;
+        let w = native::literal_raw(e as *mut _, 6, u64::from(et))?;
         if w[0] == 0 {
             return Ok(false);
         }

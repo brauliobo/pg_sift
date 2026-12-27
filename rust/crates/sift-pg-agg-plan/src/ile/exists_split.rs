@@ -1,6 +1,7 @@
 //! Rust implementation of `agg_exec_exists_plan.c`, implementing
 //! `sift_ht::exists_driver::ExistsPlanHost` directly in Rust.
 
+use super::native;
 use crate::ile::leaf;
 use core::ffi::c_void;
 use core::ptr;
@@ -15,9 +16,8 @@ use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 
 use super::pg_leaf::{
-    MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_PARAM, ile_op_bool, ile_op_ptr, ile_op_raw,
-    list_append, list_len, list_nth, node_tag, nodes_equal, pg_alloc_in, ptr_u64, tree_mutate,
-    u64_ptr,
+    MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_PARAM, list_append, list_len, list_nth, node_tag,
+    nodes_equal, pg_alloc_in, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::pg_leaf::{TAG_AGGREF, TAG_BOOL_TEST, TAG_CASE_EXPR, TAG_COALESCE, TAG_SUBPLAN};
 use super::safety::{agg_node_quiet, node_may_raise_impl};
@@ -37,11 +37,19 @@ pub fn exists_test_subplan_impl(
 ) -> Result<*const c_void, SiftError> {
     // SAFETY: `sh` is valid.
     let fact = unsafe { (*sh).fact };
-    let mut q = ile_op_ptr(222, &[1, ptr_u64(root), ptr_u64(fact), ptr_u64(ri)])?;
-    let outer_relids = ile_op_raw(19, &[ptr_u64(ri)])?[4];
-    if !q.is_null() && ile_op_bool(38, &[outer_relids, 8])? {
-        if node_tag(q)? == TAG_BOOL_TEST && ile_op_raw(45, &[14, ptr_u64(q)])?[0] == IS_TRUE {
-            q = u64_ptr(ile_op_raw(45, &[14, ptr_u64(q)])?[1]);
+    let mut q = native::checked_ptr(
+        1,
+        ptr_u64(root),
+        fact as *mut _,
+        ptr_u64(ri),
+        core::ptr::null_mut(),
+    )?;
+    let outer_relids = native::restriction_raw(ri as *mut _)?[4];
+    if !q.is_null() && native::expression_bool(outer_relids, 8, 0)? {
+        if node_tag(q)? == TAG_BOOL_TEST
+            && native::make_raw(14, ptr_u64(q), 0, 0, 0, 0, 0, 0, 0)?[0] == IS_TRUE
+        {
+            q = u64_ptr(native::make_raw(14, ptr_u64(q), 0, 0, 0, 0, 0, 0, 0)?[1]);
         }
         if node_tag(q)? == TAG_BOOLEXPR && pg_op(14, ptr_u64(q), 0, 0)? == NOT_EXPR {
             q = list_nth(u64_ptr(pg_op(14, ptr_u64(q), 0, 1)?), 0)?;
@@ -169,21 +177,23 @@ pub unsafe extern "C" fn sift_agg_exists_in_stmt(
     extra: *const c_void,
 ) -> bool {
     ile_pg_entry!(false, {
-        let br = u64_ptr::<c_void>(ile_op_raw(204, &[ptr_u64(rel)])?[6]);
+        let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
         for i in 0..list_len(br)? {
-            let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(list_nth(br, i)?)])?[0]);
+            let cl = u64_ptr::<c_void>(
+                native::restriction_raw((ptr_u64(list_nth(br, i)?)) as *mut _)?[0],
+            );
             if !exists_subplan_impl(cl)?.is_null() {
                 return Ok(true);
             }
         }
         if !out.is_null() {
-            let exprs = u64_ptr::<c_void>(ile_op_raw(205, &[ptr_u64(out)])?[1]);
+            let exprs = u64_ptr::<c_void>(native::rel_paths_raw(out as *mut _)?[1]);
             if exists_subplan_walk(exprs)? {
                 return Ok(true);
             }
         }
         if !extra.is_null() {
-            let hq = ile_op_ptr(49, &[ptr_u64(extra)])?;
+            let hq = native::having_ptr(extra as *mut _)?;
             if exists_subplan_walk(hq)? {
                 return Ok(true);
             }
@@ -201,15 +211,17 @@ fn collect_clause_filter_dims(
     let conjs = u64_ptr::<c_void>(pg_op(7, ptr_u64(clause), 0, 0)?);
     for i in 0..list_len(conjs)? {
         let mut c = list_nth(conjs, i)?;
-        if ile_op_bool(44, &[15, ptr_u64(c)])? {
+        if native::operand_bool(15, ptr_u64(c), 0, 0, core::ptr::null_mut())? {
             let args = u64_ptr::<c_void>(pg_op(14, ptr_u64(c), 0, 1)?);
             for j in 0..list_len(args)? {
                 collect_clause_filter_dims(root, sh, mode, list_nth(args, j)?)?;
             }
             continue;
         }
-        if node_tag(c)? == TAG_BOOL_TEST && ile_op_raw(45, &[14, ptr_u64(c)])?[0] == IS_TRUE {
-            c = u64_ptr(ile_op_raw(45, &[14, ptr_u64(c)])?[1]);
+        if node_tag(c)? == TAG_BOOL_TEST
+            && native::make_raw(14, ptr_u64(c), 0, 0, 0, 0, 0, 0, 0)?[0] == IS_TRUE
+        {
+            c = u64_ptr(native::make_raw(14, ptr_u64(c), 0, 0, 0, 0, 0, 0, 0)?[1]);
         }
         if node_tag(c)? == TAG_BOOLEXPR && pg_op(14, ptr_u64(c), 0, 0)? == NOT_EXPR {
             c = list_nth(u64_ptr(pg_op(14, ptr_u64(c), 0, 1)?), 0)?;
@@ -272,10 +284,10 @@ pub unsafe extern "C" fn sift_agg_exists_collect_filter_dims(
         if unsafe { (*sh).semi } || out.is_null() {
             return Ok(());
         }
-        let exprs = u64_ptr::<c_void>(ile_op_raw(205, &[ptr_u64(out)])?[1]);
+        let exprs = u64_ptr::<c_void>(native::rel_paths_raw(out as *mut _)?[1]);
         filter_dim_walk(root, sh, exprs)?;
         if !extra.is_null() {
-            let hq = ile_op_ptr(49, &[ptr_u64(extra)])?;
+            let hq = native::having_ptr(extra as *mut _)?;
             if !hq.is_null() {
                 filter_dim_walk(root, sh, hq)?;
             }
@@ -327,8 +339,8 @@ fn split_walk(
             }
             let mut dummy_ok = true;
             let e = subst_subplan(n, sp, &[], 0, &mut dummy_ok)?;
-            let evnos = ile_op_ptr(26, &[ptr_u64(root), ptr_u64(e)])?;
-            if consts && !ile_op_bool(38, &[ptr_u64(evnos), 7, fact_relids])? {
+            let evnos = native::varnos_ptr(root as *mut _, e as *mut _)?;
+            if consts && !native::expression_bool(ptr_u64(evnos), 7, fact_relids)? {
                 // SAFETY: calls our own `agg_node_quiet`.
                 *ok &= (inner.is_null() || nodes_equal(*inner, n)?) && unsafe { agg_node_quiet(e) };
                 *inner = n;
@@ -341,8 +353,8 @@ fn split_walk(
             }
             let mut dummy_ok = true;
             let e = subst_subplan(n, sp, &[], 0, &mut dummy_ok)?;
-            let evnos = ile_op_ptr(26, &[ptr_u64(root), ptr_u64(e)])?;
-            *ok &= ile_op_bool(38, &[ptr_u64(evnos), 7, fact_relids])?;
+            let evnos = native::varnos_ptr(root as *mut _, e as *mut _)?;
+            *ok &= native::expression_bool(ptr_u64(evnos), 7, fact_relids)?;
         }
         _ => {}
     }
@@ -358,14 +370,14 @@ pub unsafe extern "C" fn sift_agg_exists_split(
     ri: *const c_void,
 ) -> bool {
     ile_pg_entry!(false, {
-        let riw = ile_op_raw(19, &[ptr_u64(ri)])?;
+        let riw = native::restriction_raw(ri as *mut _)?;
         let sp = u64_ptr::<c_void>(riw[0]);
         let spw = fields::subplan(ptr_u64(sp));
         // SAFETY: `sh` is valid.
         let s = unsafe { &mut *sh };
         if (riw[6] & 4) == 0
             || (riw[6] & 8) != 0
-            || !ile_op_bool(38, &[riw[4], 8])?
+            || !native::expression_bool(riw[4], 8, 0)?
             || s.semi
             || spw[3] != 0
             || spw[4] != 0
@@ -385,7 +397,7 @@ pub unsafe extern "C" fn sift_agg_exists_split(
         let srw = fields::planner(ptr_u64(sub));
         let arr = u64_ptr::<*mut c_void>(srw[6]);
         let arr_sz = srw[7] as usize;
-        let fact_relids = ile_op_raw(225, &[0, ptr_u64(s.fact)])?[7];
+        let fact_relids = native::join_path_raw(0, ptr_u64(s.fact), 0, 0, 0, 0, 0, 0, 0)?[7];
         let mut inner: *const c_void = ptr::null();
         let mut ok = true;
         for r in 1..arr_sz {
@@ -394,9 +406,11 @@ pub unsafe extern "C" fn sift_agg_exists_split(
             if rel.is_null() {
                 continue;
             }
-            let br = u64_ptr::<c_void>(ile_op_raw(204, &[ptr_u64(rel)])?[6]);
+            let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
             for j in 0..list_len(br)? {
-                let q = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(list_nth(br, j)?)])?[0]);
+                let q = u64_ptr::<c_void>(
+                    native::restriction_raw((ptr_u64(list_nth(br, j)?)) as *mut _)?[0],
+                );
                 split_walk(root, fact_relids, sp, q, &mut inner, &mut ok)?;
             }
         }
@@ -426,7 +440,14 @@ fn split_else_impl(sx: *const CSiftAggExistsSplit) -> Result<*const c_void, Sift
         return Ok(def.cast_const());
     }
     let tc = pg_op(17, ptr_u64(cx), 0, 3)?;
-    Ok(ile_op_ptr(44, &[16, tc & 0xffff_ffff, -1i32 as i64 as u64, tc >> 32])?.cast_const())
+    Ok(native::operand_ptr(
+        16,
+        tc & 0xffff_ffff,
+        -1i32 as i64 as u64,
+        tc >> 32,
+        core::ptr::null_mut(),
+    )?
+    .cast_const())
 }
 
 pub unsafe extern "C" fn sift_agg_exists_split_else(
@@ -445,10 +466,10 @@ pub unsafe extern "C" fn sift_agg_exists_split_values(
         let mut out: *mut c_void = ptr::null_mut();
         for i in 0..list_len(whens)? {
             let res = pg_op(17, ptr_u64(list_nth(whens, i)?), 0, 5)?;
-            out = ile_op_ptr(44, &[8, ptr_u64(out), res])?;
+            out = native::operand_ptr(8, ptr_u64(out), res, 0, core::ptr::null_mut())?;
         }
         let el = split_else_impl(sx)?;
-        ile_op_ptr(44, &[8, ptr_u64(out), ptr_u64(el)])
+        native::operand_ptr(8, ptr_u64(out), ptr_u64(el), 0, core::ptr::null_mut())
     })
 }
 
@@ -458,7 +479,13 @@ fn no_subplans(n: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     tree_mutate(n, false, 0, |cur| {
         if node_tag(cur)? == TAG_SUBPLAN {
-            return Ok(MutAction::Replace(ile_op_ptr(44, &[17, 0, 0])?));
+            return Ok(MutAction::Replace(native::operand_ptr(
+                17,
+                0,
+                0,
+                0,
+                core::ptr::null_mut(),
+            )?));
         }
         Ok(MutAction::Recurse)
     })
@@ -468,7 +495,9 @@ fn raises_beside_exists(n: *mut c_void) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
-    if node_tag(n)? == TAG_AGGREF || !ile_op_bool(44, &[3, ptr_u64(n)])? {
+    if node_tag(n)? == TAG_AGGREF
+        || !native::operand_bool(3, ptr_u64(n), 0, 0, core::ptr::null_mut())?
+    {
         return node_may_raise_impl(no_subplans(n)?);
     }
     for ch in pg_children(ptr_u64(n), 0, 0, false)? {
@@ -557,7 +586,13 @@ pub unsafe extern "C" fn sift_agg_exists_join(
         // SAFETY: `sh` is valid.
         let mut trial = unsafe { *sh };
         trial.resid = super::pg_leaf::list_copy(trial.resid)?;
-        let gq = ile_op_ptr(222, &[1, ptr_u64(root), ptr_u64(trial.fact), ptr_u64(ri)])?;
+        let gq = native::checked_ptr(
+            1,
+            ptr_u64(root),
+            trial.fact as *mut _,
+            ptr_u64(ri),
+            core::ptr::null_mut(),
+        )?;
         let sp = exists_subplan_impl(gq)?;
         let mut host = IleExHost {
             root,
@@ -572,8 +607,8 @@ pub unsafe extern "C" fn sift_agg_exists_join(
             ok: true,
         };
         let ok = ex_run_extend(&mut host, false)?;
-        let outer_relids = ile_op_raw(19, &[ptr_u64(ri)])?[4];
-        let outer_empty = ile_op_bool(38, &[outer_relids, 8])?;
+        let outer_relids = native::restriction_raw(ri as *mut _)?[4];
+        let outer_empty = native::expression_bool(outer_relids, 8, 0)?;
         if !ok || (!outer_empty && trial.nd != trial.nmain) {
             return Ok(false);
         }
@@ -602,16 +637,22 @@ pub unsafe extern "C" fn sift_agg_exists_join_clause(
         let d = (ci >= 0
             && s.dim[ci as usize].mode as i32 == sift_ht::exists_plan::EX_J_RIGHT_EQUI)
             .then(|| &s.dim[ci as usize]);
-        let gq = ile_op_ptr(222, &[1, ptr_u64(root), ptr_u64(s.fact), ptr_u64(ri)])?;
+        let gq = native::checked_ptr(
+            1,
+            ptr_u64(root),
+            s.fact as *mut _,
+            ptr_u64(ri),
+            core::ptr::null_mut(),
+        )?;
         let has_sp = !exists_subplan_impl(gq)?.is_null();
-        let riw = ile_op_raw(19, &[ptr_u64(ri)])?;
-        let ri2 = ile_op_raw(45, &[13, ptr_u64(ri)])?;
+        let riw = native::restriction_raw(ri as *mut _)?;
+        let ri2 = native::make_raw(13, ptr_u64(ri), 0, 0, 0, 0, 0, 0, 0)?;
         let pushed = (riw[6] & 4) != 0;
         let is_clone = (riw[6] & 8) != 0;
-        let outer_empty = ile_op_bool(38, &[riw[4], 8])?;
+        let outer_empty = native::expression_bool(riw[4], 8, 0)?;
         let closing = if let Some(dim) = d {
-            ile_op_bool(40, &[riw[4], 3, ptr_u64(dim.rels)])?
-                && ile_op_bool(38, &[ri2[1], 7, ptr_u64(dim.under)])?
+            native::change_bool(riw[4], 3, ptr_u64(dim.rels), 0)?
+                && native::expression_bool(ri2[1], 7, ptr_u64(dim.under))?
         } else {
             false
         };

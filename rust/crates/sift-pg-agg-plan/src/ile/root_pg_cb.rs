@@ -1,3 +1,4 @@
+use super::native;
 use crate::ile::leaf;
 use crate::ile::pg_leaf::remap_var;
 use crate::plan::host::client;
@@ -16,8 +17,8 @@ use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 
 use super::pg_leaf::TAG_QUERY;
 use super::pg_leaf::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, copy_object, ile_op, ile_op_bool, ile_op_f64, ile_op_ptr,
-    ile_op_raw, list_len, list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, copy_object, list_len, list_nth, node_tag, pg_free,
+    ptr_u64, u64_ptr,
 };
 use super::safety::{node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
 
@@ -92,7 +93,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             if n != 0 && node_tag(u64_ptr(n))? == TAG_CONST {
                 let kv = pg_op(11, n, 0, 0)?;
                 if (kv >> 32) == 0 && (kv as u32) == TEXTOID {
-                    let s = ile_op_ptr(311, &[n])?.cast::<c_char>();
+                    let s = native::text_ptr(n as *mut _)?.cast::<c_char>();
                     // SAFETY: `s` and `b` are valid C strings.
                     out[0] = u64::from(unsafe { cstr_or_empty(s) == cstr_or_empty(u64_ptr(b)) });
                     pg_free(s.cast())?;
@@ -104,13 +105,13 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             if n != 0 && node_tag(u64_ptr(n))? == TAG_CONST {
                 let kv = pg_op(11, n, 0, 0)?;
                 if (kv >> 32) == 0 && (kv as u32) == JSONBOID {
-                    let jw = ile_op_raw(305, &[n])?;
+                    let jw = native::json_vars_raw(n as *mut _)?;
                     out[0] = u64::from(jw[0] != 0 && jw[1] == 0);
                 }
             }
         }
         37 => {
-            let sv = ile_op_ptr(14, &[a])?.cast::<c_char>();
+            let sv = native::string_value_ptr(a as *mut _)?.cast::<c_char>();
             // SAFETY: valid C strings.
             out[0] = u64::from(unsafe { cstr_or_empty(sv) == cstr_or_empty(u64_ptr(b)) });
         }
@@ -122,7 +123,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             );
         }
         40 => {
-            let w = ile_op_raw(227, &[0, a])?;
+            let w = native::upper_raw(0, a, 0, 0, 0, 0, 0, 0)?;
             out[0] = w[0];
             out[1] = w[1];
         }
@@ -176,7 +177,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             };
         }
         49 => {
-            let te = ile_op_ptr(38, &[a, 15, b])?;
+            let te = native::expression_ptr(a, 15, b)?;
             if !te.is_null() {
                 out[0] = pg_op(18, ptr_u64(te), 0, 1)? & 1;
                 out[1] = pg_op(18, ptr_u64(te), 0, 0)?;
@@ -191,7 +192,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         63 => out[0] = leaf::collect_queries(a)?,
         70 => {
             let rw = fields::planner(a);
-            let r2 = ile_op_raw(45, &[11, a])?;
+            let r2 = native::make_raw(11, a, 0, 0, 0, 0, 0, 0, 0)?;
             let parse = rw[1];
             out[0] = rw[7];
             out[1] = if parse != 0 {
@@ -214,8 +215,8 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             out[0] = ptr_u64(unsafe { *arr.add(b as usize) });
         }
         72 => {
-            let r1 = ile_op_raw(204, &[a])?;
-            let r2 = ile_op_raw(225, &[0, a])?;
+            let r1 = native::rel_info_raw(a as *mut _)?;
+            let r2 = native::join_path_raw(0, a, 0, 0, 0, 0, 0, 0, 0)?;
             let r3 = fields::relation(a);
             out[0] = r1[0];
             out[1] = r2[7];
@@ -242,14 +243,16 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         75 => {
             // SAFETY: `a` points to `CSiftAggJoinShape`.
             let sh = unsafe { &*u64_ptr::<CSiftAggJoinShape>(a) };
-            if !sh.elem.is_null() && ile_op_raw(204, &[ptr_u64(sh.elem)])?[0] == b {
+            if !sh.elem.is_null() && native::rel_info_raw(sh.elem as *mut _)?[0] == b {
                 out[0] = ptr_u64(sh.elem);
             } else {
                 for i in 0..list_len(sh.test_dims)? {
                     // SAFETY: list element is `CSiftAggExistsTestDim`.
                     let td =
                         unsafe { &*list_nth(sh.test_dims, i)?.cast::<CSiftAggExistsTestDim>() };
-                    if !td.elem_rel.is_null() && ile_op_raw(204, &[ptr_u64(td.elem_rel)])?[0] == b {
+                    if !td.elem_rel.is_null()
+                        && native::rel_info_raw(td.elem_rel as *mut _)?[0] == b
+                    {
                         out[0] = ptr_u64(td.elem_rel);
                         break;
                     }
@@ -279,7 +282,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
         },
         78 => out[0] = bitmap(u64_ptr(a)).next(b as i32) as u64,
         79 => {
-            let w = ile_op_raw(45, &[9, a])?;
+            let w = native::make_raw(9, a, 0, 0, 0, 0, 0, 0, 0)?;
             out[0] = w[0];
             out[1] = w[1];
             out[2] = w[2];
@@ -287,7 +290,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             out[4] = w[4];
         }
         80 => {
-            let w = ile_op_raw(45, &[13, a])?;
+            let w = native::make_raw(13, a, 0, 0, 0, 0, 0, 0, 0)?;
             out[0] = w[0];
             out[1] = w[1];
             out[2] = w[2];
@@ -305,12 +308,12 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 3 => pg_op(8, a, 0, 0)? != 0,
                 4 => pg_op(8, a, 0, 2)? != 0,
                 5 => super::safety::has_any_param_impl(u64_ptr(a))?,
-                6 => ile_op_bool(44, &[1, a])?,
-                7 => ile_op_bool(44, &[2, a])?,
+                6 => native::operand_bool(1, a, 0, 0, core::ptr::null_mut())?,
+                7 => native::operand_bool(2, a, 0, 0, core::ptr::null_mut())?,
                 _ => false,
             });
         }
-        84 => out[0] = u64::from(ile_op_ptr(116, &[0, a])?.is_null() == false),
+        84 => out[0] = u64::from(native::children_ptr(a)?.is_null() == false),
         85 => {
             let qfl = fields::query(a)[7];
             out[0] = u64::from((qfl & 2) != 0 || (qfl & 8) != 0);
@@ -354,15 +357,21 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             )?;
         }
         90 => {
-            let fw = ile_op_raw(204, &[b])?;
-            let sel = ile_op_f64(208, &[a, fw[6], 0])?;
-            let rows = ile_op_f64(213, &[0, (f64::from_bits(fw[4]) * sel).to_bits()])?;
+            let fw = native::rel_info_raw(b as *mut _)?;
+            let sel = native::selectivity_f64(a as *mut _, (fw[6]) as *mut _, 0)?;
+            let rows = native::page_cost_f64(
+                0,
+                (f64::from_bits(fw[4]) * sel).to_bits(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+            )?;
             out[0] = rows.to_bits();
         }
         91 => {
             let v = copy_object(u64_ptr(b))?;
             remap_var(v, None, None, Some(0));
-            out[0] = ile_op(211, &[a, ptr_u64(v)])?;
+            out[0] = native::distinct(a as *mut _, v as *mut _, false, true)?;
         }
         _ => {}
     }

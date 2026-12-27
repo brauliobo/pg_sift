@@ -1,5 +1,6 @@
 //! Rust implementation of IN-set construction (`sift_agg_inset_*`, `sift_agg_array_*`).
 
+use super::native;
 use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -17,7 +18,7 @@ use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 
 use super::pg_leaf::{
     TAG_CONST, TAG_PARAM, TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type,
-    ile_op_ptr, ile_op_raw, list_len, list_nth, node_tag, pg_alloc_in, pg_free, ptr_u64, u64_ptr,
+    list_len, list_nth, node_tag, pg_alloc_in, pg_free, ptr_u64, u64_ptr,
 };
 
 /* ---- 1. Inset & array helpers ---- */
@@ -42,7 +43,7 @@ pub unsafe extern "C" fn sift_agg_array_elems(
     n: *mut c_int,
 ) {
     ile_pg_entry!((), {
-        let w = ile_op_raw(306, &[ptr_u64(a)])?;
+        let w = native::array_items_raw(a as *mut _)?;
         // SAFETY: caller provides writable out pointers.
         unsafe {
             *elems = u64_ptr(w[0]);
@@ -66,7 +67,7 @@ fn array_datum_of(
             Ok((if nul { 2 } else { 3 }, raw))
         }
         TAG_PARAM => {
-            let w = ile_op_raw(309, &[ptr_u64(e), ptr_u64(params), ptr_u64(estate)])?;
+            let w = native::param_raw(e as *mut _, ptr_u64(params), ptr_u64(estate))?;
             Ok((w[0] as i32, w[1]))
         }
         _ => Ok((0, 0)),
@@ -97,10 +98,10 @@ pub fn array_ints_impl(
         }
         return Ok(res == 2 || (res == 1 && allow_unbound));
     }
-    let aw = ile_op_raw(307, &[d])?;
+    let aw = native::array_raw(d)?;
     let a_ptr = u64_ptr::<c_void>(aw[0]);
     let detoasted_copy = aw[1] != 0;
-    let dw = ile_op_raw(306, &[ptr_u64(a_ptr)])?;
+    let dw = native::array_items_raw(a_ptr as *mut _)?;
     let el = u64_ptr::<u64>(dw[0]);
     let nl = u64_ptr::<bool>(dw[1]);
     let cnt = dw[2] as i32;
@@ -166,7 +167,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
 ) -> bool {
     ile_pg_entry!(false, {
         let sa = if node_tag(clause)? == TAG_RESTRICTINFO {
-            u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(clause)])?[0]).cast_const()
+            u64_ptr::<c_void>(native::restriction_raw(clause as *mut _)?[0]).cast_const()
         } else {
             clause
         };
@@ -180,7 +181,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
         if !use_or || list_len(args)? != 2 {
             return Ok(false);
         }
-        let opname = ile_op_ptr(100, &[u64::from(opno)])?.cast::<c_char>();
+        let opname = native::opname_ptr(u64::from(opno))?.cast::<c_char>();
         if cstr_ref(opname) != Some("=") {
             return Ok(false);
         }
@@ -241,11 +242,11 @@ pub unsafe extern "C" fn sift_agg_text_cost(
         for i in 0..super::pg_leaf::list_len(arms)? {
             queries = super::pg_leaf::list_concat(queries, super::pg_leaf::list_nth(arms, i)?)?;
         }
-        let rw = ile_op_raw(204, &[ptr_u64(rel)])?;
+        let rw = native::rel_info_raw(rel as *mut _)?;
         let tuples = f64::from_bits(rw[4]);
         let g = super::pg_leaf::pg_globals()?;
-        let sel = super::pg_leaf::ile_op_f64(208, &[ptr_u64(root), ptr_u64(quals), rw[0]])?;
-        let dc = super::pg_leaf::ile_op_f64(209, &[ptr_u64(text), ptr_u64(queries)])?;
+        let sel = native::selectivity_f64(root as *mut _, quals as *mut _, rw[0])?;
+        let dc = native::dict_cost_f64(text as *mut _, queries as *mut _)?;
         // SAFETY: `touch` is nullable or valid writable `f64`.
         Ok(unsafe {
             crate::hooks::sift_rs_agg_text_cost_calc(

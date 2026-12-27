@@ -3,6 +3,7 @@
 //! `initplan_ok`, and the `RaiseHost`/`TreeHost` implementation replacing
 //! `sift_agg_safety_*` C callbacks).
 
+use super::native;
 use crate::abi::consts::RTE_RELATION;
 use crate::ile::leaf;
 use core::ffi::{c_int, c_void};
@@ -23,8 +24,8 @@ use super::call_raises::{
 };
 use super::pg_leaf::{
     MutAction, TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_LIST, TAG_OPEXPR, TAG_PARAM,
-    TAG_PLACEHOLDER_VAR, TAG_RESTRICTINFO, TAG_VAR, children_of, copy_object, ile_op_bool,
-    ile_op_raw, list_len, list_nth, node_tag, ptr_u64, tree_mutate, u64_ptr,
+    TAG_PLACEHOLDER_VAR, TAG_RESTRICTINFO, TAG_VAR, children_of, copy_object, list_len, list_nth,
+    node_tag, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::pg_leaf::{TAG_AGGREF, TAG_SUBLINK, TAG_SUBPLAN, TAG_WINFUNC};
 use super::safety_host::IleSafetyHost;
@@ -61,23 +62,23 @@ pub unsafe extern "C" fn agg_type_equal_image(typid: u32, coll: u32) -> bool {
 }
 
 pub(crate) fn type_equal_image_impl(typid: u32, coll: u32) -> Result<bool, SiftError> {
-    let w = ile_op_raw(112, &[u64::from(typid)])?;
+    let w = native::type_cache_raw(u64::from(typid))?;
     if w[0] == 0 {
         return Ok(false);
     }
     let proc = leaf::family_proc(w[0], w[1], w[1], BTEQUALIMAGE_PROC)?;
-    Ok(proc != 0 && ile_op_bool(120, &[0, proc, u64::from(coll), w[1]])?)
+    Ok(proc != 0 && native::predicate_bool(proc, u64::from(coll), w[1])?)
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_op_strategy(opno: u32, typid: u32) -> c_int {
     ile_pg_entry!(0, {
-        let opf = ile_op_raw(112, &[u64::from(typid)])?[0];
+        let opf = native::type_cache_raw(u64::from(typid))?[0];
         let neg = pg_op(25, u64::from(opno), 0, 13)?;
         if opf == 0 {
             return Ok(0);
         }
-        if ile_op_bool(102, &[u64::from(opno), opf])? {
+        if native::family_contains_bool(u64::from(opno), opf)? {
             return Ok(pg_op(25, u64::from(opno), opf, 14)? as c_int);
         }
         if neg != 0 && pg_op(25, neg, opf, 14)? as i32 == BTEQUAL_STRATEGY_NUMBER {
@@ -163,7 +164,7 @@ pub unsafe extern "C" fn agg_node_has_param(n: *const c_void) -> bool {
 
 pub unsafe extern "C" fn agg_node_nonstrict(n: *mut c_void) -> bool {
     ile_pg_entry!(true, {
-        Ok(ile_op_bool(38, &[ptr_u64(n), 3])? || contains_seek(n, Seek::HiddenNonStrict)?)
+        Ok(native::expression_bool(ptr_u64(n), 3, 0)? || contains_seek(n, Seek::HiddenNonStrict)?)
     })
 }
 
@@ -171,7 +172,8 @@ pub unsafe extern "C" fn agg_node_nonstrict(n: *mut c_void) -> bool {
 pub unsafe extern "C" fn agg_node_null_on_null(n: *mut c_void) -> bool {
     ile_pg_entry!(false, {
         Ok(contains_seek(n, Seek::LocalVar)?
-            && !(ile_op_bool(38, &[ptr_u64(n), 3])? || contains_seek(n, Seek::HiddenNonStrict)?))
+            && !(native::expression_bool(ptr_u64(n), 3, 0)?
+                || contains_seek(n, Seek::HiddenNonStrict)?))
     })
 }
 
@@ -355,7 +357,7 @@ pub fn indexed_expr_impl(
         return Ok(false);
     }
     if nulled_walk(n)?
-        && (ile_op_bool(38, &[ptr_u64(n), 3])? || contains_seek(n, Seek::HiddenNonStrict)?)
+        && (native::expression_bool(ptr_u64(n), 3, 0)? || contains_seek(n, Seek::HiddenNonStrict)?)
     {
         return Ok(false);
     }
@@ -377,7 +379,7 @@ pub fn indexed_expr_impl(
         }
         Ok(MutAction::Recurse)
     })?;
-    ile_op_bool(116, &[1, rw[1], (rw[2] >> 2) & 1, ptr_u64(e)])
+    native::indexes_bool(rw[1], (rw[2] >> 2) & 1, e as *mut _)
 }
 
 #[inline]

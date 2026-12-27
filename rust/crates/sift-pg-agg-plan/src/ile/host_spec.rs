@@ -1,6 +1,7 @@
 //! Rust implementation of `SiftAggSpec` / `SiftAggExt` packing, unpacking,
 //! partition attribute remapping, and dimension column resolution.
 
+use super::native;
 use crate::ile::leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -27,8 +28,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 
 use super::pg_leaf::{
-    MutAction, copy_object, ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_copy,
-    pg_alloc_in, ptr_u64, tree_mutate, u64_ptr,
+    MutAction, copy_object, list_append, list_copy, pg_alloc_in, ptr_u64, tree_mutate, u64_ptr,
 };
 use crate::abi::consts::{SAGG_SRC_ATTR, SIFT_AGG_BQ_RELID, SIFT_AGG_SCALE_DATUM};
 
@@ -45,7 +45,7 @@ pub(crate) fn ext_new_impl() -> Result<*mut CSiftAggExt, SiftError> {
 }
 
 fn ints_to_list(buf: &[i32]) -> Result<*mut c_void, SiftError> {
-    ile_op_ptr(9, &[ptr_u64(buf.as_ptr()), buf.len() as u64])
+    native::int_list_ptr((ptr_u64(buf.as_ptr())) as *mut _, buf.len() as u64)
 }
 
 fn list_nth(list: *const c_void, index: i32) -> *mut c_void {
@@ -255,17 +255,14 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut c_void, Sift
     let aggs_s = unsafe { opt_slice(sp.agg, sp.naggs.max(0) as usize) };
     for a in aggs_s {
         if a.kind == SAGG_STRING_AGG {
-            let c = ile_op_ptr(
-                12,
-                &[
-                    u64::from(TEXTOID),
-                    (-1i32) as i64 as u64,
-                    0,
-                    (-1i32) as i64 as u64,
-                    ptr_u64(a.sep),
-                    u64::from(a.sep.is_null()),
-                    0,
-                ],
+            let c = native::constant_ptr(
+                u64::from(TEXTOID),
+                (-1i32) as i64 as u64,
+                0,
+                (-1i32) as i64 as u64,
+                ptr_u64(a.sep),
+                u64::from(a.sep.is_null()),
+                0,
             )?;
             delims = list_append(delims, c)?;
         }
@@ -293,21 +290,21 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut c_void, Sift
         )
     };
     let ints_raw = ints_to_list(&buf)?;
-    let ints = ile_op_ptr(409, &[0, ptr_u64(ints_raw), ptr_u64(s)])?;
+    let ints = native::unpack_ptr(0, ptr_u64(ints_raw), ptr_u64(s), 0)?;
     let ext_l = ext_pack(sp.ext)?;
     let sb_l = if !sp.serial_because.is_null() {
-        let str_node = ile_op_ptr(13, &[ptr_u64(sp.serial_because)])?;
+        let str_node = native::string_ptr(sp.serial_because as *mut _)?;
         list_append(ptr::null_mut(), str_node)?
     } else {
         ptr::null_mut()
     };
-    let prune_l = ile_op_ptr(409, &[2, ptr_u64(s)])?;
-    let marker_l = ile_op_ptr(409, &[4, ptr_u64(sp.marker)])?;
-    let route_l = ile_op_ptr(409, &[6, ptr_u64(sp.route)])?;
+    let prune_l = native::unpack_ptr(2, ptr_u64(s), 0, 0)?;
+    let marker_l = native::unpack_ptr(4, ptr_u64(sp.marker), 0, 0)?;
+    let route_l = native::unpack_ptr(6, ptr_u64(sp.route), 0, 0)?;
     let ab =
         (sp.nparts.max(0) as usize) * (sp.part_ncols.max(0) as usize) * core::mem::size_of::<i16>();
     let map_const = if ab > 0 {
-        ile_op_ptr(313, &[ptr_u64(sp.part_attno), ab as u64])?
+        native::map_ptr(sp.part_attno as *mut _, ab as u64)?
     } else {
         ptr::null_mut()
     };
@@ -429,7 +426,7 @@ pub(crate) fn spec_unpack_impl(
         if a.kind == SAGG_STRING_AGG {
             let sep_c = list_nth(delims, sep_at);
             sep_at += 1;
-            a.sep = ile_op_ptr(310, &[ptr_u64(sep_c)])?.cast_const();
+            a.sep = native::const_string_ptr(sep_c as *mut _)?.cast_const();
         }
     }
     s.part_ncols = tail[0];
@@ -437,7 +434,7 @@ pub(crate) fn spec_unpack_impl(
         (s.nparts.max(0) as usize) * (s.part_ncols.max(0) as usize) * core::mem::size_of::<i16>();
     let map_c = list_nth(l, 20);
     if !map_c.is_null() {
-        let mw = ile_op_raw(312, &[ptr_u64(map_c)])?;
+        let mw = native::bytes_raw(ptr_u64(map_c))?;
         if mw[1] as usize != ab {
             return Err(SiftError::Invariant {
                 msg: "invalid Sift partition attribute map length".to_owned(),
@@ -569,7 +566,7 @@ pub(crate) fn spec_unpack_impl(
         if sub.is_null() {
             Ok(ptr::null_mut())
         } else {
-            ile_op_ptr(409, &[sub_op, ptr_u64(sub)])
+            native::unpack_ptr(sub_op, ptr_u64(sub), 0, 0)
         }
     };
     s.skip = list_nth(l, 15);
@@ -679,7 +676,7 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(
         if sp.nparts == 0 || (sp.vqual.is_null() && sp.fact_quals.is_null() && !table) {
             return Ok(spec);
         }
-        let index_var = ile_op_raw(28, &[])?[1] as u32;
+        let index_var = native::constants_raw()?[1] as u32;
         let own_p = pg_alloc_in(ptr::null_mut(), core::mem::size_of::<CSiftAggSpec>(), false)?
             .cast::<CSiftAggSpec>();
         // SAFETY: `own_p` is writable and `sp` is `Copy`.
@@ -738,7 +735,7 @@ pub unsafe extern "C" fn sift_agg_spec_renames(spec: *const CSiftAggSpec) -> boo
 #[inline]
 pub fn xdim_key_col_impl(xd: &CSiftAggXDim, k: usize) -> Result<CSiftAggCol, SiftError> {
     let typid = xd.ftype[k];
-    let native = ile_op_bool(109, &[3, u64::from(typid)])?;
+    let native = native::guc_bool(3, u64::from(typid))?;
     Ok(CSiftAggCol {
         attno: xd.fatt[k],
         typid,

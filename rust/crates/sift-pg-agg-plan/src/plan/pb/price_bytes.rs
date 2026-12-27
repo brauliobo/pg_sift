@@ -30,8 +30,8 @@ use super::cost_share::off_key_prune_rs;
 use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, TAG_RINFO, bms_is_member, bms_next_member, list_len,
-    list_nth, node_tag, pg_copy_object, pg_expr_walk, pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, TAG_RINFO, bms_is_member, bms_next_member, list_len, list_nth,
+    node_tag, pg_copy_object, pg_expr_walk, pg_lappend,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 
@@ -806,13 +806,6 @@ pub(super) fn scan_price_rs(
         );
     }
     Ok((open, total))
-}
-
-pub(super) fn agg_cost(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let (st, tot) = agg_cost_rs(a.p[0].cast(), a.p[1], a.p[2], a.p[3], a.d[0])?;
-    a.d[0] = st;
-    a.d[1] = tot;
-    Ok(())
 }
 
 pub(super) fn export_in_lists_cost(ix: *mut c_void, cl: *mut c_void) -> Result<f64, SiftError> {

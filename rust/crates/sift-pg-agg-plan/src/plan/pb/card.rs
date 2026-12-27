@@ -5,10 +5,9 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{is_widening_int_cast, pb_op1};
+use crate::plan::pb::leaf_helpers::is_widening_int_cast;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
-use core::slice;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
@@ -21,7 +20,7 @@ use sift_host::SiftError;
 use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
 
 use super::cost::{card_leaf_rs, card_leaf_value_rs};
-use super::{PB_TAG_SAOP as TAG_SAOP, list_len, list_nth, node_tag, pg_lappend, pg_pfree};
+use super::{PB_TAG_SAOP as TAG_SAOP, list_len, list_nth, node_tag, pg_lappend};
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR};
 
 use crate::plan::consts::{
@@ -225,8 +224,8 @@ fn real_pred(
     let c = match ci.typid as u32 {
         FLOAT8OID | FLOAT4OID => ci.float,
         NUMERICOID => {
-            let da = pb_op1(backend::core_ops::tail::datum_op, 1, k.cast_mut())?;
-            da.d[0]
+            let (_, number) = backend::core_ops::tail::constant_double(k.cast_mut())?;
+            number
         }
         _ => return Ok(false),
     };
@@ -359,24 +358,13 @@ fn in_pred(
     if node_tag(arr) == TAG_CONST {
         let ci = query::const_info(arr);
         if ci.is_null == 0 {
-            let da = pb_op1(backend::core_ops::tail::datum_op, 2, arr)?;
-            if da.u[0] != 0 {
-                let n = da.u[1] as usize;
-                let buf = da.p[0].cast::<u64>();
-                let res = if let Some(idx) = o.add_pred(SCP_IN, leaf) {
-                    let first = o.vals.len();
-                    if n > 0 && !buf.is_null() {
-                        // SAFETY: `buf` holds `n` readable `u64` values.
-                        o.vals
-                            .extend_from_slice(unsafe { slice::from_raw_parts(buf, n) });
-                    }
-                    o.val_offsets[idx] = [first, n];
-                    true
-                } else {
-                    false
+            if let Some(values) = backend::core_ops::tail::constant_array(arr, None)? {
+                let Some(idx) = o.add_pred(SCP_IN, leaf) else {
+                    return Ok(false);
                 };
-                pg_pfree(buf.cast())?;
-                return Ok(res);
+                o.val_offsets[idx] = [o.vals.len(), values.len()];
+                o.vals.extend(values.into_iter().map(|v| v as u64));
+                return Ok(true);
             }
         }
     }
@@ -437,8 +425,8 @@ pub fn const_array_len_rs(e: *const c_void) -> Result<u32, SiftError> {
     if ci.is_null != 0 {
         return Ok(0);
     }
-    let da = pb_op1(backend::core_ops::tail::datum_op, 3, e.cast_mut())?;
-    Ok(da.u[0] as u32)
+    let count = backend::core_ops::tail::array_count(e.cast_mut())?;
+    Ok(count)
 }
 
 pub fn card_expr_pred(

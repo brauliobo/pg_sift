@@ -1,5 +1,6 @@
 #![allow(unused_imports)]
 use super::*;
+use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
@@ -175,12 +176,14 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             Ok(op_e(operations::star_exec, 2, ap)?.u[0])
         }
         1 => {
+            if i1 == 0 {
+                let [context, slot, copy, scan] = lazy::first_row(u2p(a0), u2p(a1))?;
+                io.out[1..4].copy_from_slice(&[p2u(slot), p2u(copy), p2u(scan)]);
+                return Ok(p2u(context));
+            }
             pack!(ap, p = [u2p(a0), u2p(a1)], i = [13, i1]);
             let r = op_e(operations::star_exec, 3, ap)?;
-            if i1 == 0 {
-                io.out[1..4].copy_from_slice(&[p2u(r.p[1]), p2u(r.p[2]), p2u(r.p[3])]);
-                Ok(p2u(r.p[0]))
-            } else if i1 == 1 {
+            if i1 == 1 {
                 Ok(r.u[0])
             } else {
                 io.out[1] = p2u(r.p[0]);
@@ -444,10 +447,7 @@ pub fn star_run_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 a1,
             )),
             9 => invoke::call!(sift_agg_pipe_finish, void_ptr, a0).map(|_| 0),
-            10 => {
-                pack!(ap, p = [a0, a2, a3].map(u2p), u[1] = [a1, a4, a5], i = [14]);
-                op_e(operations::star_exec, 3, ap).map(|_| 0)
-            }
+            10 => lazy::bind_pipe(u2p(a0), u2p(a2), u2p(a3), a1, a4, a5).map(|_| 0),
             11 => Ok(star_join_parts()),
             12 => {
                 let ap = pg_leaf::hash_limit()?;

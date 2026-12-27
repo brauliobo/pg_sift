@@ -4,7 +4,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::pb_op2;
+
 use core::ffi::c_void;
 use core::ptr;
 
@@ -12,7 +12,7 @@ use sift_host::SiftError;
 
 use crate::plan::bridge::pt_bridge::PtRestHost;
 use crate::plan::cte::window::sift_rs_cte_window_subquery_props;
-use crate::plan::tail::plan_ops::sift_rs_pt_date_shift_place_keys;
+
 use sift_cost::plan_tail::date_shift;
 
 use super::misc::{
@@ -24,10 +24,10 @@ use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
     PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL,
     PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND, PB_TAG_SORT as TAG_SORT,
-    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, SiftPbLeafArgs,
-    TAG_BITMAP_AND, TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT,
-    TAG_PROJECTSET, TAG_RESULT, TAG_WINDOWAGG, list_len, list_nth, list_nth_oid, node_tag,
-    pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
+    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_AND,
+    TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET,
+    TAG_RESULT, TAG_WINDOWAGG, list_len, list_nth, list_nth_oid, node_tag, pg_mcxt_delete,
+    pg_mcxt_reset, pg_mcxt_switch,
 };
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
 
@@ -282,13 +282,8 @@ pub(super) fn make_date_pli_rs(
     base: *mut c_void,
     shift: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let a = pb_op2(
-        backend::core_ops::path_properties::date_shift_ext,
-        0,
-        base,
-        shift,
-    )?;
-    Ok(a.p[0])
+    let shifted = backend::core_ops::path_properties::shift_date(base, shift)?;
+    Ok(shifted)
 }
 
 pub(super) fn union_day_shifts_rs(
@@ -317,56 +312,6 @@ pub(super) fn union_day_shifts_rs(
     Ok(true)
 }
 
-pub fn date_shift_ext_cb(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let op = a.u[0] as u32;
-    let out = a.p[4].cast::<u64>();
-    if op == 4 {
-        let mut da = SiftPbLeafArgs::default();
-        da.u[0] = 4; // read bc, sc, has_var(base), has_var(shift)
-        da.p[0] = a.p[0]; // DateShiftCx*
-        da.p[1] = a.u[1] as usize as *mut c_void; // base
-        da.p[2] = a.u[2] as usize as *mut c_void; // shift
-        backend::core_ops::path_properties::date_shift_ext(&mut da)?;
-        if da.u[0] == 0 {
-            return Ok(());
-        }
-        let spec = da.p[0];
-        let bc = da.p[1];
-        let sc = da.p[2];
-        let has_base = (da.u[1] & 1) != 0;
-        let has_shift = (da.u[1] & 2) != 0;
-        let mut add_base = false;
-        let mut add_shift = false;
-        // SAFETY: pointers from `backend::core_ops::path_properties::date_shift_ext` are valid.
-        let ok = unsafe {
-            sift_rs_pt_date_shift_place_keys(
-                spec.cast(),
-                bc.cast(),
-                has_base,
-                sc.cast(),
-                has_shift,
-                &raw mut add_base,
-                &raw mut add_shift,
-            )
-        };
-        if !ok {
-            return Ok(());
-        }
-        let mut ad = SiftPbLeafArgs::default();
-        ad.u[0] = 5; // invoke add_var for base/shift
-        ad.p[0] = a.p[0];
-        ad.p[1] = a.u[1] as usize as *mut c_void;
-        ad.p[2] = a.u[2] as usize as *mut c_void;
-        ad.u[1] = u64::from(add_base) | (u64::from(add_shift) << 1);
-        backend::core_ops::path_properties::date_shift_ext(&mut ad)?;
-        // SAFETY: `out` points to caller's output buffer.
-        unsafe { *out = 1 };
-        return Ok(());
-    }
-    // Ops 1, 2, 3 delegate straight to PG helpers
-    backend::core_ops::path_properties::date_shift_ext(a)
-}
-
 pub(super) fn place_date_shift_key_rs(
     p: *mut c_void,
     out_e: *mut c_void,
@@ -382,53 +327,61 @@ pub(super) fn place_date_shift_key_rs(
         return Ok(false);
     }
     let context = [p, has_var, add_var];
-    let host = PtRestHost::new(|op, a, b, c, d, u, i| {
-        let mut out = [0; 4];
-        let mut args = SiftPbLeafArgs::default()
-            .ptrs((
-                context.as_ptr().cast_mut(),
-                u.as_ptr().cast_mut(),
-                i.as_ptr().cast_mut(),
-                ptr::null_mut::<core::ffi::c_void>(),
-                out.as_mut_ptr(),
-            ))
-            .with_u(&[u64::from(op), a, b, c])
-            .with_i(&[i64::from(d), u.len() as i64, i.len() as i64]);
-        date_shift_ext_cb(&mut args)?;
-        Ok(out)
+    let host = PtRestHost::new(|op, a, b, c, _, _, ints| {
+        let context = context.as_ptr().cast_mut().cast();
+        match op {
+            1 => backend::core_ops::path_properties::shift_plan(context),
+            2 => Ok([
+                backend::core_ops::path_properties::in_date_range(a, ints, b, c)?,
+                0,
+                0,
+                0,
+            ]),
+            3 => Ok([
+                backend::core_ops::path_properties::append_quals(a, b)?,
+                0,
+                0,
+                0,
+            ]),
+            4 => Ok([
+                u64::from(backend::core_ops::path_properties::place_keys(
+                    context,
+                    a as *mut c_void,
+                    b as *mut c_void,
+                )?),
+                0,
+                0,
+                0,
+            ]),
+            _ => unreachable!(),
+        }
     });
     date_shift::run_place_date_shift_key(&host, out_e as u64, group_exprs as u64)
 }
 
-pub fn pg_win_op_rs(
-    op: u8,
-    a_ptr: *mut c_void,
-    b_ptr: *mut c_void,
-    i1: i32,
-) -> Result<(bool, bool, u32, *mut c_void), SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = op as u64;
-    a.p[0] = a_ptr;
-    a.p[1] = b_ptr;
-    a.i[0] = i1 as i64;
-    backend::core_ops::path_properties::win_pg_op(&mut a)?;
-    Ok(((a.u[0] & 1) != 0, (a.u[0] & 2) != 0, a.u[1] as u32, a.p[0]))
-}
-
-fn cte_window_subq_props_rs(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
+pub(super) fn cte_window_subq_props_rs(
+    query: *mut c_void,
+    from: *mut c_void,
+    state: *mut c_void,
+    whole: bool,
+    refs: *mut c_void,
+    count: i32,
+    filter: *mut c_void,
+    project: *mut c_void,
+) -> Result<bool, SiftError> {
     let mut matched = false;
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     // SAFETY: arguments forwarded from `sift_cte_window_subquery_props`.
     let st = unsafe {
         sift_rs_cte_window_subquery_props(
-            a.p[0],
-            a.p[1],
-            a.p[2],
-            a.u[0] != 0,
-            a.p[3].cast(),
-            a.i[0] as i32,
-            a.p[4],
-            a.p[5].cast(),
+            query,
+            from,
+            state,
+            whole,
+            refs.cast(),
+            count,
+            filter,
+            project.cast(),
             &raw mut matched,
             &raw mut eb,
         )
@@ -436,12 +389,7 @@ fn cte_window_subq_props_rs(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
     if st != sift_abi::SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
-    a.u[0] = u64::from(matched);
-    Ok(())
-}
-
-pub(super) fn cte_window_subq_props(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    cte_window_subq_props_rs(a)
+    Ok(matched)
 }
 
 pub(super) fn export_slice_cuts(e: *mut c_void, h: *mut c_void) -> Result<*mut c_void, SiftError> {

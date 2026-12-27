@@ -1,6 +1,7 @@
 //! Rust handlers for slimmed `agg_plan_pg_executor.c` ops `407` (`ap_e_s1_gen`) and
 //! `408 sub 0..=3` (`BufFile`, `TupleDesc/Exec`, `PlanState/Relation`, `SiftStarLazy/FirstRow/Pipe`).
 
+pub(crate) mod lazy;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 

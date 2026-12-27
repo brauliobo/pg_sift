@@ -389,13 +389,11 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                     u2p(fd_get(u2p(a0), FD_PLANSTATE_STATE)),
                     FD_ESTATE_ES_SNAPSHOT,
                 );
-                let mut sh_p = [0u64; 24];
-                pack!(ap, p = [u2p(a0), sh_p.as_mut_ptr().cast()], i = [0]);
-                let _ = op_e(operations::star_exec, 4, ap)?;
+                let fields = crate::plan::host::exec::hybrid::hybrid_fields(u2p(a0));
                 invoke::call!(
                     sift_vis_begin,
                     void_ptr_ptr_ptr_ptr_u32,
-                    sh_p[8],
+                    fields.vis as u64,
                     a2,
                     snap,
                     a3,
@@ -586,10 +584,8 @@ pub fn hyb_exec_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 op_e(operations::star_exec, 4, ap).map(|_| 0)
             }
             10 => {
-                let mut sh_p = [0u64; 24];
-                pack!(ap, p = [u2p(a0), sh_p.as_mut_ptr().cast()], i = [0]);
-                let _ = op_e(operations::star_exec, 4, ap)?;
-                invoke::call!(sift_vis_end, void_ptr, sh_p[8])?;
+                let fields = crate::plan::host::exec::hybrid::hybrid_fields(u2p(a0));
+                invoke::call!(sift_vis_end, void_ptr, fields.vis as u64)?;
                 Ok(0)
             }
             11 => invoke::call!(sift_hybrid_end, void_ptr, a2).map(|_| 0),

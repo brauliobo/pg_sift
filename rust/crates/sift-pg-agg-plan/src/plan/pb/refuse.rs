@@ -8,7 +8,7 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf_helpers::pb_op1;
+
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -20,7 +20,7 @@ use sift_plan_ir::{
 
 use crate::plan::cost::scope::sift_rs_refusal_arm_why;
 
-use super::{SiftPbLeafArgs, cstr_opt};
+use super::cstr_opt;
 
 use crate::plan::consts::{AGG_REFUSE_COST, AGG_REFUSE_NONE};
 use sift_pg_base::abi::consts::AGG_REFUSE_GROUP_MEMORY;
@@ -219,8 +219,8 @@ pub extern "C" fn sift_agg_refuse_leave_level(prev: c_int) {
 
 fn watched_cx() -> Result<*mut c_void, SiftError> {
     let cur = REFUSE.with(|r| r.borrow().watched_cx);
-    let a = pb_op1(backend::core_ops::path_properties::refuse_pg, 0, cur)?;
-    let cx = a.p[0];
+    let cx = backend::core_ops::path_properties::scope_context(cur)?;
+
     REFUSE.with(|r| r.borrow_mut().watched_cx = cx);
     Ok(cx)
 }
@@ -293,9 +293,7 @@ pub fn arm_cost_note_rs(arm: &str, scan: f64, note: &str) -> Result<(), SiftErro
     if !arms_noted() {
         return Ok(());
     }
-    let mut xa = SiftPbLeafArgs::default();
-    xa.u[0] = 5; // sift_xact_touch
-    backend::core_ops::path_properties::refuse_pg(&mut xa)?;
+    backend::core_ops::path_properties::touch_transaction()?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let idx = find_or_add_arm(&mut st, arm, 0);
@@ -377,9 +375,7 @@ pub fn arm_refused_rs(
     if !arms_noted() {
         return Ok(());
     }
-    let mut xa = SiftPbLeafArgs::default();
-    xa.u[0] = 5;
-    backend::core_ops::path_properties::refuse_pg(&mut xa)?;
+    backend::core_ops::path_properties::touch_transaction()?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let idx = find_or_add_arm(&mut st, arm, 0);
@@ -399,11 +395,7 @@ fn touch_arms() -> Result<bool, SiftError> {
     if !arms_noted() {
         return Ok(false);
     }
-    let _ = pb_op1(
-        backend::core_ops::path_properties::refuse_pg,
-        5,
-        ptr::null_mut(),
-    )?;
+    backend::core_ops::path_properties::touch_transaction()?;
     Ok(true)
 }
 
@@ -465,9 +457,7 @@ pub fn arms_restore_rs(
     if !arms_noted() {
         return Ok(());
     }
-    let mut xa = SiftPbLeafArgs::default();
-    xa.u[0] = 5;
-    backend::core_ops::path_properties::refuse_pg(&mut xa)?;
+    backend::core_ops::path_properties::touch_transaction()?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let trial = core::mem::take(&mut st.arms);
@@ -585,24 +575,21 @@ pub fn agg_refuse_rs(
     report_arm(arm, why, detail, false, scan, normal, None, None)
 }
 
-pub(super) fn arm_priced_spill(a: &mut SiftPbLeafArgs, is_spill: bool) -> Result<(), SiftError> {
+pub(super) fn arm_priced_spill(
+    name: *mut c_void,
+    rows: f64,
+    scan: f64,
+    normal: f64,
+    spill: f64,
+    detail: *mut c_void,
+) -> Result<(), SiftError> {
     if !arms_noted() {
         return Ok(());
     }
-    let mut xa = SiftPbLeafArgs::default();
-    xa.u[0] = 5;
-    backend::core_ops::path_properties::refuse_pg(&mut xa)?;
+    backend::core_ops::path_properties::touch_transaction()?;
     // SAFETY: C caller passes valid arm string.
-    let arm = unsafe { cstr_opt(a.p[0].cast()) }.unwrap_or("");
-
-    let (rows, scan, normal, spill, detail) = if is_spill {
-        // SAFETY: C caller passes null or valid detail string.
-        (a.d[0], a.d[1], a.d[2], a.d[3], unsafe {
-            cstr_opt(a.p[1].cast())
-        })
-    } else {
-        (0.0, a.d[0], a.d[1], 0.0, None)
-    };
+    let arm = unsafe { cstr_opt(name.cast()) }.unwrap_or("");
+    let detail = unsafe { cstr_opt(detail.cast()) };
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         let idx = find_or_add_arm(&mut st, arm, 0);
@@ -809,8 +796,7 @@ pub(super) fn export_arms_restore(
 }
 
 pub(super) fn export_refuse_init() -> Result<(), SiftError> {
-    let mut ia = SiftPbLeafArgs::default();
-    backend::core_ops::path_properties::refuse_init_pg(&mut ia)
+    backend::core_ops::path_properties::refuse_init_pg()
 }
 
 pub(super) fn export_note_preagg_used(oid: u32) -> Result<(), SiftError> {

@@ -20,8 +20,8 @@ use super::cost::{
 
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, SiftPbLeafArgs, bms_is_member, bms_next_member, list_len,
-    list_member_ptr, list_nth, node_tag, pg_copy_object, pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_next_member, list_len, list_member_ptr, list_nth,
+    node_tag, pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR};
 
@@ -192,7 +192,7 @@ fn subquery_limit(root: *mut sift_abi::HostPlannerInfo, rel: *const c_void) -> f
     }
 }
 
-fn join_key_share_rs(
+pub(super) fn join_key_share_rs(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut c_void,
     lead: i16,
@@ -328,44 +328,29 @@ pub fn stat_int_span_rs(
     }
 }
 
-pub(super) fn base_lead_att(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    a.i[0] = if a.u[1] != 0 {
-        let ca = backend::sift_range::index_paths::table_lead(a.u[0])?;
-        ca
+pub(super) fn base_lead_att(relid: u32, table: bool, index: *mut c_void) -> Result<i16, SiftError> {
+    if table {
+        Ok(backend::sift_range::index_paths::table_lead(u64::from(relid))? as i16)
     } else {
-        lead_heap_att_rs(a.p[0])? as i64
-    };
-    Ok(())
-}
-pub(super) fn join_key_share(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let (sh, keys) =
-        join_key_share_rs(a.p[0].cast(), a.p[1], a.i[0] as i16, a.p[2], a.p[3], a.p[4])?;
-    a.d[0] = sh;
-    if !a.p[5].is_null() {
-        // SAFETY: caller provides writable `double *keys`.
-        unsafe { *a.p[5].cast::<f64>() = keys };
+        lead_heap_att_rs(index)
     }
-    Ok(())
 }
-pub(super) fn stat_int_span(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let res = stat_int_span_rs(a.p[0].cast(), a.p[1], a.u[0] != 0)?;
-    // Even when lo > hi, write ndv_out / isdefault_out / lo_out / hi_out
-    if let Some((lo, hi, ndv, isdef)) = res {
-        a.u[0] = 1;
-        a.i[0] = lo;
-        a.i[1] = hi;
-        a.d[0] = ndv;
-        a.u[1] = u64::from(isdef);
-    } else {
-        // Retrieve ndv/isdefault even on empty span
-        let stats = pg_leaf::variable_stats(a.p[0], a.p[1], 0, 0.0)?;
-        a.u[0] = 0;
-        a.i[0] = i64::MAX;
-        a.i[1] = i64::MIN;
-        a.d[0] = stats.distinct_count;
-        a.u[1] = stats.default_estimate;
+pub(super) fn stat_int_span(
+    root: *mut sift_abi::HostPlannerInfo,
+    var: *const c_void,
+    unique: bool,
+) -> Result<(bool, i64, i64, f64, bool), SiftError> {
+    if let Some((lo, hi, ndv, default)) = stat_int_span_rs(root, var, unique)? {
+        return Ok((true, lo, hi, ndv, default));
     }
-    Ok(())
+    let stats = pg_leaf::variable_stats(root.cast(), var.cast_mut(), 0, 0.0)?;
+    Ok((
+        false,
+        i64::MAX,
+        i64::MIN,
+        stats.distinct_count,
+        stats.default_estimate != 0,
+    ))
 }
 
 pub(super) fn export_lookups_guess(

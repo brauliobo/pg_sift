@@ -2,6 +2,7 @@
 //! raise safety, user-compared types, regex/jsonb/calendar safety, hashed-test
 //! and op-support checks, and `agg_inner_quals`).
 
+use super::native;
 use crate::abi::consts::{RELKIND_MATVIEW, RTE_RELATION};
 use crate::ile::leaf;
 use crate::plan::consts::RELKIND_FOREIGN_TABLE;
@@ -32,8 +33,8 @@ use super::bounds::{
 };
 use super::pg_leaf::{TAG_CASE_EXPR, TAG_COERCE_VIA_IO, TAG_JSON_EXPR, TAG_NEXT_VALUE_EXPR};
 use super::pg_leaf::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_VAR, expr_type, ile_op_bool, ile_op_ptr, ile_op_raw, list_len,
-    list_nth, node_tag, pg_free, ptr_u64, u64_ptr,
+    TAG_CONST, TAG_FUNCEXPR, TAG_VAR, expr_type, list_len, list_nth, node_tag, pg_free, ptr_u64,
+    u64_ptr,
 };
 use super::safety::cast_raises_impl;
 
@@ -199,7 +200,7 @@ fn text_const_arg(args: *mut c_void, idx: i32) -> Result<Option<Option<*mut c_vo
     if kv as u32 != TEXTOID {
         return Ok(None);
     }
-    Ok(Some(Some(ile_op_ptr(311, &[ptr_u64(n)])?)))
+    Ok(Some(Some(native::text_ptr(n as *mut _)?)))
 }
 
 fn cal_unit_raises(
@@ -262,7 +263,8 @@ fn cal_unit_raises(
         let Some(zs) = z_opt else {
             return Ok(false);
         };
-        let zok = ile_op_bool(118, &[1, ptr_u64(zs)])?;
+        let zok =
+            native::setting_bool(1, ptr_u64(zs), core::ptr::null_mut(), core::ptr::null_mut())?;
         pg_free(zs)?;
         if !zok {
             return Ok(true);
@@ -274,7 +276,7 @@ fn cal_unit_raises(
         if ts_arg_safe_in_quals_impl(ts_raw, quals, rtable, queries, false)? {
             return Ok(false);
         }
-        let cw = ile_op_raw(321, &[])?;
+        let cw = native::time_limits_raw()?;
         let min_ts = cw[4] as i64;
         let end_ts = cw[5] as i64;
         let mut lo_us = min_ts + 366_002i64 * USECS_PER_DAY;
@@ -310,8 +312,8 @@ fn setting_raises(args: *mut c_void) -> Result<bool, SiftError> {
     if (kv >> 32) != 0 || kv as u32 != TEXTOID {
         return Ok(true);
     }
-    let s = ile_op_ptr(311, &[ptr_u64(nm)])?;
-    let safe = ile_op_bool(118, &[0, ptr_u64(s)])?;
+    let s = native::text_ptr(nm as *mut _)?;
+    let safe = native::setting_bool(0, ptr_u64(s), core::ptr::null_mut(), core::ptr::null_mut())?;
     pg_free(s)?;
     Ok(!safe)
 }
@@ -375,7 +377,7 @@ fn jsonb_array_input_raises(n: *mut c_void) -> Result<bool, SiftError> {
             if fid == F_JSONB_BUILD_OBJECT_ || fid == F_JSONB_BUILD_ARRAY_ {
                 return Ok(false);
             }
-            let variadic = ile_op_bool(38, &[ptr_u64(n), 17])?;
+            let variadic = native::expression_bool(ptr_u64(n), 17, 0)?;
             if !variadic && (fid == F_JSONB_BUILD_OBJECT_ANY || fid == F_JSONB_BUILD_ARRAY_ANY) {
                 let fargs = u64_ptr::<c_void>(pg_op(13, ptr_u64(n), 0, 1)?);
                 for i in 0..list_len(fargs)? {
@@ -444,14 +446,14 @@ fn series_ts_safe(
     if (sk >> 32) != 0 || sk as u32 != INTERVALOID {
         return Ok(false);
     }
-    let iw = ile_op_raw(322, &[ptr_u64(step), 2])?;
+    let iw = native::literal_raw(step as *mut _, 2, 0)?;
     if iw[0] != 0 || (iw[1] == 0 && iw[2] == 0 && iw[3] == 0) {
         return Ok(false);
     }
     let Some((slo, shi)) = interval_day_bounds_impl(step, rtable, queries)? else {
         return Ok(false);
     };
-    let cw = ile_op_raw(321, &[])?;
+    let cw = native::time_limits_raw()?;
     let lo_us = (cw[4] as i64) + 366_002i64 * USECS_PER_DAY;
     let hi_us = ((cw[5] as i64) - 1) - 366_002i64 * USECS_PER_DAY;
     Ok(slo >= -200_000
@@ -567,7 +569,7 @@ pub fn user_range(typid: u32) -> Result<bool, SiftError> {
     }
     let t = leaf::base_type(typid)? as u32;
     Ok(t >= FIRST_NORMAL_OID
-        && (ile_op_bool(111, &[3, u64::from(t)])? || ile_op_bool(111, &[4, u64::from(t)])?))
+        && (native::type_info_bool(3, u64::from(t))? || native::type_info_bool(4, u64::from(t))?))
 }
 
 pub fn user_opr(opr: u32) -> Result<bool, SiftError> {
@@ -579,7 +581,7 @@ pub fn user_opr(opr: u32) -> Result<bool, SiftError> {
 }
 
 pub fn own_comparison(t: u32) -> Result<bool, SiftError> {
-    let w = ile_op_raw(112, &[u64::from(t)])?;
+    let w = native::type_cache_raw(u64::from(t))?;
     Ok((w[2] as u32) >= FIRST_NORMAL_OID
         || (w[3] as u32) >= FIRST_NORMAL_OID
         || (w[4] as u32) >= FIRST_NORMAL_OID
@@ -634,13 +636,13 @@ pub fn user_compared(typid: u32, depth: i32) -> Result<bool, SiftError> {
     if elem != 0 {
         return user_compared(elem, depth + 1);
     }
-    if ile_op_bool(111, &[4, u64::from(t)])? {
+    if native::type_info_bool(4, u64::from(t))? {
         t = leaf::multirange_range(t)? as u32;
     }
     let tt = leaf::type_kind(t)?;
     if tt != TYPTYPE_COMPOSITE {
         return Ok(t >= FIRST_NORMAL_OID
-            && (ile_op_bool(111, &[3, u64::from(t)])? || (depth > 0 && tt != TYPTYPE_ENUM)));
+            && (native::type_info_bool(3, u64::from(t))? || (depth > 0 && tt != TYPTYPE_ENUM)));
     }
     if own_comparison(t)? {
         return Ok(true);
@@ -700,7 +702,7 @@ pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
         return Ok(true);
     }
     if inh {
-        let chs = ile_op_ptr(116, &[0, u64::from(relid)])?;
+        let chs = native::children_ptr(u64::from(relid))?;
         let mut found = false;
         for i in 0..list_len(chs)? {
             let ch = crate::plan::host::client::list_oid(chs, i as i64);
@@ -717,7 +719,7 @@ pub fn rte_raises_itself_impl(rte: *const c_void) -> Result<bool, SiftError> {
     if relkind != u64::from(RELKIND_MATVIEW) {
         return Ok(false);
     }
-    Ok(!ile_op_bool(115, &[0, u64::from(relid)])?)
+    Ok(!native::populated_bool(0, u64::from(relid), 0)?)
 }
 
 #[unsafe(no_mangle)]

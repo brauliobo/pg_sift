@@ -1,5 +1,6 @@
 //! WHERE granule bound extractors and Param binding (`src/agg/vexpr.h`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -17,8 +18,8 @@ use sift_pg_agg_abi::core_periodic::{CSiftAggBound, CSiftAggRange, CSiftAggRange
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::node::explain::cstr_owned;
 use crate::plan::node::{
-    CoreAArgs, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, ca_op, cstring_lossy, pg_alloc_cx, pg_lappend,
-    pg_list_len, pg_list_make2, pg_list_nth, rs_out, rs_void,
+    SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_lappend, pg_list_len,
+    pg_list_make2, pg_list_nth, rs_out, rs_void,
 };
 
 const SIFT_AGG_MAX_BOUNDS: usize = 8;
@@ -33,8 +34,13 @@ fn param_value_res(
     if params.is_null() {
         return Ok(None);
     }
-    let a = crate::plan::node::ca_call(22, 0, 0, params, p.cast_mut())?;
-    Ok(a.b[0].then_some((a.u[0] as usize, a.b[1])))
+    let a = ca::Param {
+        arg0: params,
+        arg1: p.cast_mut(),
+        ..Default::default()
+    }
+    .run()?;
+    Ok(a.flag0.then_some((a.value0 as usize, a.flag1)))
 }
 
 /// Fetches an external parameter value (`sift_agg_param_value`).
@@ -65,15 +71,14 @@ fn bind_param_node_res(n: *mut c_void, params: *mut c_void) -> Result<*mut c_voi
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 2;
-    a.b[1] = true;
-    a.b[2] = true;
-    a.w[1] = 3;
-    a.p[0] = n;
-    a.p[2] = params;
-    ca_op(21, &mut a)?;
-    Ok(a.p[3])
+    let mut a = ca::Rewrite::default();
+    a.flag1 = true;
+    a.flag2 = true;
+    a.oid1 = 3;
+    a.arg0 = n;
+    a.arg2 = params;
+    a.execute()?;
+    Ok(a.arg3)
 }
 
 /// Substitutes external `Param` nodes in `n` with `Const`s (`sift_agg_bind_param_node`).
@@ -162,12 +167,11 @@ fn bound_operand(c: &BoundCtx, e: *const c_void, vartype: u32) -> Result<Option<
     if isnull || !bound_types_compatible(vartype, t) {
         return Ok(None);
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 1;
-    a.w[1] = t;
-    a.u[0] = d as u64;
-    ca_op(22, &mut a)?;
-    Ok(Some(a.i[0]))
+    let mut a = ca::Integer::default();
+    a.oid1 = t;
+    a.value0 = d as u64;
+    a.execute()?;
+    Ok(Some(a.number0))
 }
 
 fn bound_add(
@@ -188,9 +192,14 @@ fn bound_add(
     if varno != c.relid || varlevelsup != 0 || varattno <= 0 || !is_bound_type(vartype) {
         return Ok(());
     }
-    let ia = crate::plan::node::ca_call(22, 2, 0, c.input, var.cast_mut())?;
-    let slot = ia.s[0];
-    if slot < 0 || ia.s[1] != 0 {
+    let ia = ca::AddVar {
+        arg0: c.input,
+        arg1: var.cast_mut(),
+        ..Default::default()
+    }
+    .run()?;
+    let slot = ia.index0;
+    if slot < 0 || ia.index1 != 0 {
         return Ok(());
     }
     let mut tmp = [BoundSlot::default(); SIFT_AGG_MAX_BOUNDS];
@@ -222,21 +231,21 @@ fn bound_add(
 }
 
 fn op_name_and_ns(opno: u32) -> Result<(Option<String>, u32), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 1;
-    a.w[2] = opno;
-    ca_op(17, &mut a)?;
-    let name = if a.p[2].is_null() {
+    let mut a = ca::Column::default();
+    a.oid0 = 1;
+    a.oid2 = opno;
+    a.execute()?;
+    let name = if a.arg2.is_null() {
         None
     } else {
-        Some(cstr_owned(a.p[2].cast::<c_char>()))
+        Some(cstr_owned(a.arg2.cast::<c_char>()))
     };
-    let opcode = a.w[1];
-    let mut b = CoreAArgs::default();
-    b.w[0] = 1;
-    b.w[4] = opcode;
-    ca_op(17, &mut b)?;
-    Ok((name, b.w[2]))
+    let opcode = a.oid1;
+    let mut b = ca::Column::default();
+    b.oid0 = 1;
+    b.oid4 = opcode;
+    b.execute()?;
+    Ok((name, b.oid2))
 }
 
 fn bound_of_op(
@@ -339,17 +348,16 @@ fn scalar_array_ints(
     if !is_bound_type(vt) {
         return Ok(None);
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 3;
-    a.p[0] = pg_list_nth(args, 1)?;
-    a.w[1] = vt;
-    a.p[1] = c.params;
-    a.p[2] = c.input;
-    ca_op(22, &mut a)?;
-    if !a.b[0] {
+    let mut a = ca::Array::default();
+    a.arg0 = pg_list_nth(args, 1)?;
+    a.oid1 = vt;
+    a.arg1 = c.params;
+    a.arg2 = c.input;
+    a.execute()?;
+    if !a.flag0 {
         return Ok(None);
     }
-    Ok(Some((var, a.p[3].cast::<i64>(), a.s[0].max(0) as usize)))
+    Ok(Some((var, a.arg3.cast::<i64>(), a.index0.max(0) as usize)))
 }
 
 fn bounds_of_res(
@@ -633,15 +641,14 @@ pub unsafe extern "C" fn sift_agg_ranges_of(
         if range_set_of(keep, cl, false, relid, params, input, unsafe { &mut *out })? {
             return Ok(true);
         }
-        let mut a = CoreAArgs::default();
-        a.w[0] = 4;
-        a.p[0] = keep;
-        a.p[1] = cl.cast_mut();
-        a.w[1] = relid;
-        a.p[2] = params;
-        a.p[3] = input;
-        a.p[4] = out.cast();
-        ca_op(22, &mut a)?;
-        Ok(a.b[0])
+        let mut a = ca::Ranges::default();
+        a.arg0 = keep;
+        a.arg1 = cl.cast_mut();
+        a.oid1 = relid;
+        a.arg2 = params;
+        a.arg3 = input;
+        a.arg4 = out.cast();
+        a.execute()?;
+        Ok(a.flag0)
     })
 }

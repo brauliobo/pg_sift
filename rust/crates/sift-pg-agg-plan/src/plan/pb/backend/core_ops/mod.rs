@@ -5,7 +5,7 @@ pub mod path_properties;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 
-use crate::plan::host::inlines::{copy_string, pack, read_fields};
+use crate::plan::host::inlines::{copy_string, read_fields};
 use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
 use core::ffi::{c_int, c_void};
@@ -16,7 +16,6 @@ use sift_host::SiftError;
 
 use super::{op_d, p2u, pb_cb, u2p};
 use crate::abi::consts::{PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS};
-use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
 use crate::plan::host::client::{
     SiftApArgs, arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr,
     pull_vars, read, struct_size,
@@ -222,81 +221,80 @@ pub fn sort_group_ref(target: *mut c_void, index: i64) -> u64 {
     }
 }
 
-pub fn expr_build(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    a.p[0] = match a.u[0] {
-        0 => {
-            let gf = pg_leaf::make_or_copy(38, core::ptr::null_mut())?;
-            let cp = pg_leaf::ast_copy(a.p[0])?;
-            let args = pg_leaf::list1(cp)?;
-            let refs = pg_leaf::int_list(a.u[1] as i32 as i64)?;
-            fd_set(gf, FD_GROUPINGFUNC_ARGS, p2u(args));
-            fd_set(gf, FD_GROUPINGFUNC_REFS, p2u(refs));
-            fd_set(gf, FD_GROUPINGFUNC_LOCATION, (-1i64) as u64);
-            gf
-        }
-        1 => {
-            let zero = pg_leaf::make_const(23, -1, 0, 4, 0, 0, 1)?;
-            let h = pg_leaf::make_op(96, 16, 0, a.p[0], zero, 0, 0, 1)?;
-            let cp = pg_leaf::ast_copy(a.p[1])?;
-            u2p(crate::plan::bridge::ast_helpers::case_when_impl(
-                p2u(h),
-                p2u(cp),
-            )?)
-        }
-        2 => pg_leaf::null_const(a.u[1], a.i[0], a.u[2])?,
-        3 => {
-            let v = pg_leaf::ast_copy(a.p[0])?;
-            fd_set(v, FD_VAR_VARNO, 1);
-            fd_set(v, FD_VAR_VARNOSYN, 1);
-            v
-        }
-        4 => {
-            read_fields!(
-                a.p[0],
-                pt = FD_PARAM_PARAMTYPE,
-                pm = FD_PARAM_PARAMTYPMOD,
-                pc = FD_PARAM_PARAMCOLLID
-            );
-            let ti = pg_leaf::type_layout(pt as u32)?;
-            let (len, bv) = (ti.len, ti.byval != 0);
-            let val = if pt == 25 || pt == 1043 || pt == 1042 {
-                let ta = pg_leaf::text_datum(c"".as_ptr().cast_mut().cast())?;
-                ta
-            } else if pt == 2950 {
-                p2u(pg_leaf::alloc_zero(16)?)
-            } else if pt == 1700 {
-                let na = pg_leaf::numeric(0)?;
-                na
-            } else if !bv {
-                return Ok({
-                    a.p[0] = pg_leaf::ast_copy(a.p[0])?;
-                });
-            } else {
-                0
-            };
-            pg_leaf::make_const(pt, pm as i64, pc, len, val, 0, u64::from(bv))?
-        }
-        _ => ptr::null_mut(),
-    };
+pub(crate) fn grouping_func(expr: *mut c_void, reference: u32) -> Result<*mut c_void, SiftError> {
+    Ok({
+        let gf = pg_leaf::make_or_copy(38, core::ptr::null_mut())?;
+        let cp = pg_leaf::ast_copy(expr)?;
+        let args = pg_leaf::list1(cp)?;
+        let refs = pg_leaf::int_list(reference as i32 as i64)?;
+        fd_set(gf, FD_GROUPINGFUNC_ARGS, p2u(args));
+        fd_set(gf, FD_GROUPINGFUNC_REFS, p2u(refs));
+        fd_set(gf, FD_GROUPINGFUNC_LOCATION, (-1i64) as u64);
+        gf
+    })
+}
+pub(crate) fn grouped_key(
+    grouping: *mut c_void,
+    key: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok({
+        let zero = pg_leaf::make_const(23, -1, 0, 4, 0, 0, 1)?;
+        let h = pg_leaf::make_op(96, 16, 0, grouping, zero, 0, 0, 1)?;
+        let cp = pg_leaf::ast_copy(key)?;
+        u2p(crate::plan::bridge::ast_helpers::case_when_impl(
+            p2u(h),
+            p2u(cp),
+        )?)
+    })
+}
+pub(crate) fn copy_base_var(var: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok({
+        let v = pg_leaf::ast_copy(var)?;
+        fd_set(v, FD_VAR_VARNO, 1);
+        fd_set(v, FD_VAR_VARNOSYN, 1);
+        v
+    })
+}
+pub(crate) fn parameter_value(param: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok({
+        read_fields!(
+            param,
+            pt = FD_PARAM_PARAMTYPE,
+            pm = FD_PARAM_PARAMTYPMOD,
+            pc = FD_PARAM_PARAMCOLLID
+        );
+        let ti = pg_leaf::type_layout(pt as u32)?;
+        let (len, bv) = (ti.len, ti.byval != 0);
+        let val = if pt == 25 || pt == 1043 || pt == 1042 {
+            let ta = pg_leaf::text_datum(c"".as_ptr().cast_mut().cast())?;
+            ta
+        } else if pt == 2950 {
+            p2u(pg_leaf::alloc_zero(16)?)
+        } else if pt == 1700 {
+            let na = pg_leaf::numeric(0)?;
+            na
+        } else if !bv {
+            return pg_leaf::ast_copy(param);
+        } else {
+            0
+        };
+        pg_leaf::make_const(pt, pm as i64, pc, len, val, 0, u64::from(bv))?
+    })
+}
+
+pub(crate) fn append_bytes(buf: *mut c_void, bytes: &[u8]) -> Result<(), SiftError> {
+    invoke::call!(
+        appendBinaryStringInfo,
+        void_ptr_ptr_u32,
+        p2u(buf),
+        bytes.as_ptr() as u64,
+        bytes.len() as u64
+    )?;
     Ok(())
 }
-pub fn str(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    if a.u[0] == 0 {
-        a.p[0] = pg_leaf::duplicate_n(a.p[0], a.u[1])?;
-    } else {
-        invoke::call!(
-            appendBinaryStringInfo,
-            void_ptr_ptr_u32,
-            p2u(a.p[0]),
-            p2u(a.p[1]),
-            a.u[1]
-        )?;
-    }
-    Ok(())
-}
-pub fn ereport(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    pack!(ap, p = [a.p[0], a.p[1]]);
-    let _ = op_d(1, 9, ap)?;
+
+pub(crate) fn scope_error(text: *mut c_void, err: *mut c_void) -> Result<(), SiftError> {
+    let ap = SiftApArgs::default().ptrs((text, err));
+    op_d(1, 9, ap)?;
     Ok(())
 }

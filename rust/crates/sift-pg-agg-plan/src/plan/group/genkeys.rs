@@ -1,5 +1,6 @@
 //! `SiftAggGenKeys` generic key interning cutover (`src/agg/ffi.h`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -27,10 +28,10 @@ use crate::plan::node::datum::{
     vec_nan_at,
 };
 use crate::plan::node::{
-    CoreAArgs, INT8OID, OwnedSlot, SAGG_C_TEXT, SIFT_AGG_MAX_KEYS, SIFT_AGG_SCALE_DATUM,
-    SIFT_VEC_ALIGN, SIFT_VEC_LEN, SIFT_VEC_PAD, SIFT_VEC_WORDS, SVD_EXTRACT, SVEC_DATUM,
-    SVEC_DICT32, SVEC_I64, SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type, ca_op, own_in_cx,
-    owned_drop, pg_free, pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
+    INT8OID, OwnedSlot, SAGG_C_TEXT, SIFT_AGG_MAX_KEYS, SIFT_AGG_SCALE_DATUM, SIFT_VEC_ALIGN,
+    SIFT_VEC_LEN, SIFT_VEC_PAD, SIFT_VEC_WORDS, SVD_EXTRACT, SVEC_DATUM, SVEC_DICT32, SVEC_I64,
+    SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type, own_in_cx, owned_drop, pg_free,
+    pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
 };
 use crate::plan::spill::ht_pg::{
     genkey_equal_res, genkey_find_res, genkey_free_res, genkey_intern_res, genkey_new_res,
@@ -329,16 +330,20 @@ pub fn genkeys_new_res(
         gk.typid[i] = b;
         gk.scale[i] = i32::from(col.scale);
         gk.agen[i] = genkey_new_res(cx, b, col.collid)?;
-        let tc = crate::plan::node::ca_call(7, b, 0, ptr::null_mut(), ptr::null_mut())?;
-        gk.typlen[i] = tc.s[0] as i16;
-        gk.typbyval[i] = tc.b[2];
-        let mut ma = CoreAArgs::default();
-        ma.w[0] = 1;
-        ma.p[0] = cx;
-        ma.u[0] = (SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD) as u64;
-        ma.u[1] = SIFT_VEC_ALIGN as u64;
-        ca_op(6, &mut ma)?;
-        gk.codes[i] = ma.p[1].cast::<i64>();
+        let tc = ca::Type {
+            oid0: b,
+            ..Default::default()
+        }
+        .run()?;
+        gk.typlen[i] = tc.index0 as i16;
+        gk.typbyval[i] = tc.flag2;
+        let mut ma = ca::Allocate::default();
+        ma.oid0 = 1;
+        ma.arg0 = cx;
+        ma.value0 = (SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD) as u64;
+        ma.value1 = SIFT_VEC_ALIGN as u64;
+        ma.execute()?;
+        gk.codes[i] = ma.arg1.cast::<i64>();
         gk.key_cols[i].typid = INT8OID;
         gk.key_cols[i].scale = 0;
         gk.key_cols[i].collid = 0;
@@ -768,13 +773,13 @@ pub unsafe extern "C" fn sift_agg_genkeys_put(
         let g = unsafe { &*g_ptr };
         let ki = k as usize;
         let d = unsafe { sift_genkey_datum(g.agen[ki], code as u32) };
-        let mut a = CoreAArgs::default();
-        a.w[0] = 0;
-        a.p[0] = out.cast();
-        a.u[0] = d as u64;
-        a.b[0] = g.typbyval[ki];
-        a.s[0] = i32::from(g.typlen[ki]);
-        ca_op(5, &mut a)
+        let mut a = ca::Serialize::default();
+        a.oid0 = 0;
+        a.arg0 = out.cast();
+        a.value0 = d as u64;
+        a.flag0 = g.typbyval[ki];
+        a.index0 = i32::from(g.typlen[ki]);
+        a.execute()
     });
 }
 
@@ -792,15 +797,14 @@ pub unsafe extern "C" fn sift_agg_genkeys_get(
         let g = unsafe { &mut *g_ptr };
         let old = unsafe { sift_r3_mcxt_switch(g.scratch.cast::<HostMemCtx>()) };
         let res = (|| {
-            let a = crate::plan::node::ca_call(
-                5,
-                1,
-                0,
-                unsafe { *p }.cast_mut().cast(),
-                ptr::null_mut(),
-            )?;
-            let code = genkey_intern_res(g.agen[k as usize], a.u[0] as usize)?;
-            unsafe { *p = a.p[0].cast::<c_char>() };
+            let a = ca::Serialize {
+                oid0: 1,
+                arg0: unsafe { *p }.cast_mut().cast(),
+                ..Default::default()
+            }
+            .run()?;
+            let code = genkey_intern_res(g.agen[k as usize], a.value0 as usize)?;
+            unsafe { *p = a.arg0.cast::<c_char>() };
             Ok(i64::from(code))
         })();
         unsafe {
@@ -827,15 +831,14 @@ pub unsafe extern "C" fn sift_agg_genkeys_equal(
         let old = unsafe { sift_r3_mcxt_switch(g.scratch.cast::<HostMemCtx>()) };
         let res = (|| {
             let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
-                let r = crate::plan::node::ca_call(
-                    5,
-                    1,
-                    0,
-                    unsafe { *pp }.cast_mut().cast(),
-                    ptr::null_mut(),
-                )?;
-                unsafe { *pp = r.p[0].cast::<c_char>() };
-                Ok(r.u[0] as usize)
+                let r = ca::Serialize {
+                    oid0: 1,
+                    arg0: unsafe { *pp }.cast_mut().cast(),
+                    ..Default::default()
+                }
+                .run()?;
+                unsafe { *pp = r.arg0.cast::<c_char>() };
+                Ok(r.value0 as usize)
             };
             let da = read_key(a_ptr)?;
             let db = read_key(b_ptr)?;

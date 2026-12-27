@@ -2,6 +2,7 @@
 //! plain u64::from(RTE_RELATION) dimension builder), backed by `sift_agg_vexpr::lateral_memo_ops`
 //! and `sift_planner::exists_rel_plan`.
 
+use super::native;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, RTE_RELATION};
 use crate::ile::leaf;
 use crate::ile::pg_leaf::{remap_var, reset_subquery};
@@ -27,8 +28,7 @@ use crate::plan::abi::join::CSiftAggJoinShape;
 
 use super::pg_leaf::{
     MutAction, TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_VAR, copy_object, expr_type,
-    ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_len, list_nth, node_tag, pg_globals,
-    ptr_u64, tree_mutate, u64_ptr,
+    list_append, list_len, list_nth, node_tag, pg_globals, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::pg_leaf::{TAG_ALT_SUBPLAN, TAG_SUBPLAN};
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl};
@@ -97,20 +97,17 @@ fn rel_key_side(
     }
     if node_may_raise_impl(side)?
         || pg_op(8, ptr_u64(side), 0, 0)? != 0
-        || !ile_op_bool(227, &[24, ptr_u64(root), ptr_u64(side)])?
+        || !native::upper_bool(24, ptr_u64(root), ptr_u64(side), 0, 0, 0, 0, 0)?
     {
         return Ok(None);
     }
-    let mv = ile_op_ptr(
-        11,
-        &[
-            u64::from(relid),
-            0,
-            pg_op(6, ptr_u64(side), 0, 0)?,
-            pg_op(6, ptr_u64(side), 0, 1)?,
-            pg_op(6, ptr_u64(side), 0, 2)?,
-            0,
-        ],
+    let mv = native::var_ptr(
+        u64::from(relid),
+        0,
+        pg_op(6, ptr_u64(side), 0, 0)?,
+        pg_op(6, ptr_u64(side), 0, 1)?,
+        pg_op(6, ptr_u64(side), 0, 2)?,
+        0,
     )?;
     Ok(Some((mv.cast_const(), side.cast_const())))
 }
@@ -121,7 +118,7 @@ fn clause_has_later_dim(
     relid: u32,
     at: i32,
 ) -> Result<bool, SiftError> {
-    let vars = ile_op_ptr(25, &[ptr_u64(clause)])?;
+    let vars = native::vars_ptr(clause as *mut _)?;
     let n = list_len(vars)?;
     let mut roles = Vec::with_capacity(n.max(0) as usize);
     for i in 0..n {
@@ -151,11 +148,11 @@ fn add_rel_equi_keys(
     let jd_ptr = unsafe { &raw mut (*sh).dim[at as usize] };
     for i in 0..list_len(on_clauses)? {
         let c = list_nth(on_clauses, i)?;
-        let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(c)])?[0]);
+        let cl = u64_ptr::<c_void>(native::restriction_raw(c as *mut _)?[0]);
         let is_op = node_tag(cl)? == TAG_OPEXPR;
         let may_raise = node_may_raise_impl(cl)?;
         let is_vol = pg_op(8, ptr_u64(cl), 0, 0)? != 0;
-        let c_rels = ile_op_ptr(26, &[ptr_u64(root), ptr_u64(cl)])?;
+        let c_rels = native::varnos_ptr(root as *mut _, cl as *mut _)?;
         let singleton = bitmap(c_rels).membership() == BMS_SINGLETON
             && leaf::singleton_member(ptr_u64(c_rels))? as u32 == relid;
         bms_free(c_rels)?;
@@ -164,13 +161,16 @@ fn add_rel_equi_keys(
             let na = list_len(args)?;
             let on = pg_op(12, ptr_u64(cl), 0, 0)? as u32;
             let ic = pg_op(12, ptr_u64(cl), 0, 2)? as u32;
-            let cd = ile_op_bool(109, &[2, u64::from(ic)])?;
+            let cd = native::guc_bool(2, u64::from(ic))?;
             let ok = na == 2
                 && on < FIRST_NORMAL_OID
                 && cd
-                && ile_op_bool(
-                    44,
-                    &[22, u64::from(on), u64::from(expr_type(list_nth(args, 0)?)?)],
+                && native::operand_bool(
+                    22,
+                    u64::from(on),
+                    u64::from(expr_type(list_nth(args, 0)?)?),
+                    0,
+                    core::ptr::null_mut(),
                 )?;
             let (a0, a1) = if ok {
                 (list_nth(args, 0)?, list_nth(args, 1)?)
@@ -185,8 +185,8 @@ fn add_rel_equi_keys(
         let mut kexpr: *const c_void = ptr::null();
         let (mut a_ok, mut b_ok) = (false, false);
         if !singleton && op_ok {
-            let a_rels = ile_op_ptr(26, &[ptr_u64(root), ptr_u64(a)])?;
-            let b_rels = ile_op_ptr(26, &[ptr_u64(root), ptr_u64(b)])?;
+            let a_rels = native::varnos_ptr(root as *mut _, a as *mut _)?;
+            let b_rels = native::varnos_ptr(root as *mut _, b as *mut _)?;
             if let Some((kv, ke)) = rel_key_side(root, a, a_rels, relid)? {
                 kvar = kv;
                 kexpr = ke;
@@ -208,12 +208,12 @@ fn add_rel_equi_keys(
         match act {
             EXISTS_REL_ACT_PUSH_BASE => {
                 let remapped = copy_object(cl)?;
-                let vars = ile_op_ptr(25, &[ptr_u64(remapped)])?;
+                let vars = native::vars_ptr(remapped as *mut _)?;
                 for j in 0..list_len(vars)? {
                     let v = list_nth(vars, j)?;
                     remap_var(v, Some(u64::from(sub_relid)), None, None);
                 }
-                let ri = ile_op_ptr(40, &[ptr_u64(root), 8, ptr_u64(remapped)])?;
+                let ri = native::change_ptr(ptr_u64(root), 8, ptr_u64(remapped), 0)?;
                 *base_clauses = list_append(*base_clauses, ri)?;
             }
             EXISTS_REL_ACT_EQUI_A | EXISTS_REL_ACT_EQUI_B => {
@@ -226,20 +226,18 @@ fn add_rel_equi_keys(
                 let probe = if is_a { b } else { a };
                 let role = leaf::expression_role(sh.cast(), probe)? as i64 as i32;
                 let p_var = node_tag(probe)? == TAG_VAR;
-                let p_ok = p_var || ile_op_bool(227, &[24, ptr_u64(root), ptr_u64(probe)])?;
+                let p_ok =
+                    p_var || native::upper_bool(24, ptr_u64(root), ptr_u64(probe), 0, 0, 0, 0, 0)?;
                 if exists_rel_probe_ok(eff_op, role, at, p_var, p_ok)
-                    && ile_op_bool(
-                        227,
-                        &[
-                            12,
-                            ptr_u64(jd_ptr),
-                            ptr_u64(probe),
-                            ptr_u64(kvar),
-                            ptr_u64(kexpr),
-                            u64::from(eff_op),
-                            u64::from(icoll),
-                            0,
-                        ],
+                    && native::upper_bool(
+                        12,
+                        ptr_u64(jd_ptr),
+                        ptr_u64(probe),
+                        ptr_u64(kvar),
+                        ptr_u64(kexpr),
+                        u64::from(eff_op),
+                        u64::from(icoll),
+                        0,
                     )?
                 {
                     continue;
@@ -283,8 +281,8 @@ pub fn exists_plain_rel_dim_impl(
     is_left: bool,
     ndims: c_int,
 ) -> Result<bool, SiftError> {
-    let r_id = ile_op_raw(204, &[ptr_u64(rel)])?[0] as u32;
-    let rte = ile_op_ptr(207, &[ptr_u64(sub_home), u64::from(r_id)])?;
+    let r_id = native::rel_info_raw(rel as *mut _)?[0] as u32;
+    let rte = native::rte_ptr(sub_home as *mut _, u64::from(r_id))?;
     let rw = fields::rte(ptr_u64(rte));
     if rw[0] != u64::from(RTE_RELATION)
         || (rw[2] & 4) != 0
@@ -306,7 +304,9 @@ pub fn exists_plain_rel_dim_impl(
     }
     let mut qlist: *mut c_void = ptr::null_mut();
     for i in 0..list_len(base_clauses)? {
-        let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(list_nth(base_clauses, i)?)])?[0]);
+        let cl = u64_ptr::<c_void>(
+            native::restriction_raw((ptr_u64(list_nth(base_clauses, i)?)) as *mut _)?[0],
+        );
         let Some(q) = remap_single_var(cl, r_id)? else {
             return Ok(false);
         };
@@ -317,25 +317,31 @@ pub fn exists_plain_rel_dim_impl(
     } else {
         u64_ptr::<c_void>(pg_op(7, ptr_u64(qlist), 0, 1)?)
     };
-    let tbl = ile_op_ptr(411, &[0, rw[1], ACCESS_SHARE_LOCK as u64])?;
-    let tw = ile_op_raw(411, &[4, ptr_u64(tbl)])?;
+    let tbl = native::close_ptr(0, rw[1], ACCESS_SHARE_LOCK as u64)?;
+    let tw = native::close_raw(4, ptr_u64(tbl), 0)?;
     let natts = tw[1] as i32;
     let desc = tw[2];
     let mut tlist: *mut c_void = ptr::null_mut();
     for att in 1..=natts {
-        let aw = ile_op_raw(411, &[5, desc, att as u64])?;
+        let aw = native::close_raw(5, desc, att as u64)?;
         let ex = if aw[1] != 0 {
-            ile_op_ptr(44, &[16, u64::from(INT4OID), -1i32 as i64 as u64, 0])?
+            native::operand_ptr(
+                16,
+                u64::from(INT4OID),
+                -1i32 as i64 as u64,
+                0,
+                core::ptr::null_mut(),
+            )?
         } else {
-            let tm_c = ile_op_raw(105, &[rw[1], att as u64])?;
-            ile_op_ptr(11, &[1, att as u64, tm_c[0], tm_c[1], tm_c[2], 0])?
+            let tm_c = native::atttype_raw(rw[1], att as u64)?;
+            native::var_ptr(1, att as u64, tm_c[0], tm_c[1], tm_c[2], 0)?
         };
         let aname = if aw[1] != 0 {
             0
         } else {
             leaf::attribute_name(desc, att as u64)?
         };
-        let te = ile_op_ptr(41, &[ptr_u64(ex), 8, att as u64, aname, 0])?;
+        let te = native::state_ptr(ptr_u64(ex), 8, att as u64, aname, 0)?;
         tlist = list_append(tlist, te)?;
     }
     leaf::close_table(tbl, NO_LOCK as u64)?;
@@ -353,18 +359,18 @@ pub fn exists_plain_rel_dim_impl(
         fd_set(qrte, FD_RANGETBLENTRY_PERMINFOINDEX, 0);
         ptr::null_mut()
     };
-    let dq = ile_op_ptr(
-        227,
-        &[
-            15,
-            ptr_u64(qrte),
-            ptr_u64(perms),
-            ptr_u64(quals),
-            ptr_u64(tlist),
-        ],
+    let dq = native::upper_ptr(
+        15,
+        ptr_u64(qrte),
+        ptr_u64(perms),
+        ptr_u64(quals),
+        ptr_u64(tlist),
+        0,
+        0,
+        0,
     )?;
     let alias = leaf::alias_name(rte)?;
-    let sub = ile_op_ptr(225, &[9, ptr_u64(root), ptr_u64(dq), alias])?;
+    let sub = native::join_path_ptr(9, ptr_u64(root), ptr_u64(dq), alias, 0, 0, 0, 0, 0)?;
     if sub.is_null() {
         leaf::report(
             0,
@@ -381,7 +387,7 @@ pub fn exists_plain_rel_dim_impl(
         )?;
         return Ok(false);
     }
-    let fw = ile_op_raw(227, &[4, ptr_u64(sub), 1])?;
+    let fw = native::upper_raw(4, ptr_u64(sub), 1, 0, 0, 0, 0, 0)?;
     let subpath = u64_ptr::<c_void>(fw[2]);
     if subpath.is_null() {
         leaf::report(
@@ -391,8 +397,8 @@ pub fn exists_plain_rel_dim_impl(
         )?;
         return Ok(false);
     }
-    let target = ile_op_ptr(227, &[5, 0])?;
-    let rt_exprs = u64_ptr::<c_void>(ile_op_raw(205, &[ptr_u64(rel)])?[1]);
+    let target = native::upper_ptr(5, 0, 0, 0, 0, 0, 0, 0)?;
+    let rt_exprs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[1]);
     for i in 0..list_len(rt_exprs)? {
         let n = list_nth(rt_exprs, i)?;
         if node_tag(n)? != TAG_VAR || ((pg_op(10, ptr_u64(n), 0, 0)? >> 16) & 0xffff) as i16 <= 0 {
@@ -408,7 +414,7 @@ pub fn exists_plain_rel_dim_impl(
         if jd.kexpr[k].is_null() {
             leaf::add_new_column(target, copy_object(jd.key[k])?)?;
         } else {
-            let vars = ile_op_ptr(25, &[ptr_u64(jd.kexpr[k])])?;
+            let vars = native::vars_ptr((ptr_u64(jd.kexpr[k])) as *mut _)?;
             for j in 0..list_len(vars)? {
                 let v = list_nth(vars, j)?;
                 let vv = pg_op(10, ptr_u64(v), 0, 0)?;
@@ -419,8 +425,8 @@ pub fn exists_plain_rel_dim_impl(
         }
     }
     for i in 0..list_len(jd.on)? {
-        let cl = ile_op_raw(19, &[ptr_u64(list_nth(jd.on, i)?)])?[0];
-        let vars = ile_op_ptr(25, &[cl])?;
+        let cl = native::restriction_raw((ptr_u64(list_nth(jd.on, i)?)) as *mut _)?[0];
+        let vars = native::vars_ptr(cl as *mut _)?;
         for j in 0..list_len(vars)? {
             let v = list_nth(vars, j)?;
             let vv = pg_op(10, ptr_u64(v), 0, 0)?;
@@ -429,10 +435,10 @@ pub fn exists_plain_rel_dim_impl(
             }
         }
     }
-    let jil = u64_ptr::<c_void>(ile_op_raw(45, &[11, ptr_u64(sub_home)])?[3]);
+    let jil = u64_ptr::<c_void>(native::make_raw(11, ptr_u64(sub_home), 0, 0, 0, 0, 0, 0, 0)?[3]);
     let mut is_anti = false;
     for i in 0..list_len(jil)? {
-        let sjw = ile_op_raw(45, &[9, ptr_u64(list_nth(jil, i)?)])?;
+        let sjw = native::make_raw(9, ptr_u64(list_nth(jil, i)?), 0, 0, 0, 0, 0, 0, 0)?;
         if sjw[0] == JOIN_ANTI
             && bitmap(u64_ptr(sjw[2])).membership() == BMS_SINGLETON
             && leaf::singleton_member(sjw[2])? as u32 == r_id
@@ -443,16 +449,14 @@ pub fn exists_plain_rel_dim_impl(
     }
     if is_anti {
         let mut anti_var: *mut c_void = ptr::null_mut();
-        let t2 = ile_op_ptr(411, &[0, rw[1], ACCESS_SHARE_LOCK as u64])?;
-        let t2w = ile_op_raw(411, &[4, ptr_u64(t2)])?;
+        let t2 = native::close_ptr(0, rw[1], ACCESS_SHARE_LOCK as u64)?;
+        let t2w = native::close_raw(4, ptr_u64(t2), 0)?;
         for att in 1..=(t2w[1] as i32) {
-            let aw = ile_op_raw(411, &[5, t2w[2], att as u64])?;
+            let aw = native::close_raw(5, t2w[2], att as u64)?;
             if aw[1] == 0 && aw[2] != 0 {
-                let tm_c = ile_op_raw(105, &[rw[1], att as u64])?;
-                anti_var = ile_op_ptr(
-                    11,
-                    &[u64::from(relid), att as u64, tm_c[0], tm_c[1], tm_c[2], 0],
-                )?;
+                let tm_c = native::atttype_raw(rw[1], att as u64)?;
+                anti_var =
+                    native::var_ptr(u64::from(relid), att as u64, tm_c[0], tm_c[1], tm_c[2], 0)?;
                 break;
             }
         }
@@ -470,13 +474,13 @@ pub fn exists_plain_rel_dim_impl(
             return Ok(false);
         }
         leaf::add_new_column(target, copy_object(anti_var)?)?;
-        let nt = ile_op_ptr(45, &[8, 1, ptr_u64(anti_var)])?;
-        let ri = ile_op_ptr(40, &[ptr_u64(root), 8, ptr_u64(nt)])?;
+        let nt = native::make_ptr(8, 1, ptr_u64(anti_var), 0, 0, 0, 0, 0, 0)?;
+        let ri = native::change_ptr(ptr_u64(root), 8, ptr_u64(nt), 0)?;
         // SAFETY: `resid_out` is writable.
         unsafe { *resid_out = list_append(*resid_out, ri)? };
     }
     let dim = super::pg_leaf::make_subquery_dim_rel(root, rel, relid, target, sub)?;
-    let spw = ile_op_raw(225, &[2, ptr_u64(subpath)])?;
+    let spw = native::join_path_raw(2, ptr_u64(subpath), 0, 0, 0, 0, 0, 0, 0)?;
     let g = pg_globals()?;
     let tot = exists_rel_subquery_cost(
         f64::from_bits(spw[4]),
@@ -484,11 +488,11 @@ pub fn exists_plain_rel_dim_impl(
         g.cpu_tuple_cost,
     );
     leaf::subquery_path(dim, subpath, tot)?;
-    let rrte = ile_op_ptr(207, &[ptr_u64(root), u64::from(relid)])?;
+    let rrte = native::rte_ptr(root as *mut _, u64::from(relid))?;
     reset_subquery(rrte);
     jd.rel = dim;
     jd.lateral = false;
-    if !ile_op_bool(227, &[20, ptr_u64(root), ptr_u64(dim), ndims as u64])? {
+    if !native::upper_bool(20, ptr_u64(root), ptr_u64(dim), ndims as u64, 0, 0, 0, 0)? {
         leaf::report(
             0,
             0,

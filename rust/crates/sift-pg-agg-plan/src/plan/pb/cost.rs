@@ -5,7 +5,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::pb_op1;
+
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::slice;
@@ -213,13 +213,13 @@ fn probe_qual_mut(node: *mut c_void, relid: u32) -> Result<*mut c_void, SiftErro
     if tag == TAG_VAR {
         let vi = query::var_info(node);
         if vi.varno as u32 == relid && vi.levelsup == 0 {
-            let b = pb_op1(backend::core_ops::expr_build, 3, node)?;
-            return Ok(b.p[0]);
+            let b = backend::core_ops::copy_base_var(node)?;
+            return Ok(b);
         }
     }
     if tag == crate::plan::consts::TAG_PARAM {
-        let b = pb_op1(backend::core_ops::expr_build, 4, node)?;
-        return Ok(b.p[0]);
+        let b = backend::core_ops::parameter_value(node)?;
+        return Ok(b);
     }
     pg_expr_mut(node, &mut |child| probe_qual_mut(child, relid))
 }

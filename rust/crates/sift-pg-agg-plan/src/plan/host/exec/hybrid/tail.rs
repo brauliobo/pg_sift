@@ -79,21 +79,14 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             1 => {
-                let mut p24 = [0u64; 24];
-                let mut q0 = SiftApArgs::default();
-                q0.u[0] = 4;
-                q0.p[0] = a.p[0];
-                q0.p[1] = p24.as_mut_ptr().cast();
-                q0.i[0] = 0;
-                operations::pg_star_exec(&mut q0)?;
-                let hp = hyb_shell_ptrs(a.p[0])?;
-                let hs = unsafe { *hp.p[3].cast::<*mut c_void>() };
+                let hp = hybrid_fields(a.p[0]);
+                let hs = unsafe { *hp.heapslot.cast::<*mut c_void>() };
                 let idx_txt = s1_cb(26);
                 if a.u[2] == 1 {
                     let old = pg_leaf::switch(a.p[2]);
                     let mut d: *mut c_void = ptr::null_mut();
                     let ok = crate::plan::host::inlines::sift_rank_verify_doc(
-                        u2p(p24[8]),
+                        hp.vis,
                         hs,
                         a.p[1],
                         true,
@@ -106,7 +99,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     a.u[0] = u64::from(ok);
                 } else {
                     a.u[0] = u64::from(crate::plan::host::inlines::sift_rank_verify_doc(
-                        u2p(p24[8]),
+                        hp.vis,
                         hs,
                         a.p[1],
                         a.u[3] != 0,
@@ -118,13 +111,13 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             2 => {
-                let hp = hyb_shell_ptrs(a.p[0])?;
+                let hp = hybrid_fields(a.p[0]);
                 a.p[0] = if a.u[2] == 1 {
                     let mut bl: usize = 0;
                     let bind = invoke::call!(
                         sift_par_get_bind,
                         ptr_ptr_ptr,
-                        hp.u[2],
+                        p2u(hp.par),
                         p2u((&mut bl as *mut usize).cast())
                     )?;
                     let sd = invoke::call!(sift_shared_dir, ptr_ptr, bind)?;
@@ -165,11 +158,11 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             4 => {
-                let hp = hyb_shell_ptrs(a.p[0])?;
+                let hp = hybrid_fields(a.p[0]);
                 let it = u2p(invoke::call!(sift_iter_begin, ptr_ptr, p1)?);
                 if a.u[2] != 0 {
                     let (cb, ctx) = if a.u[2] == 1 {
-                        (s1_cb(9), hp.u[2])
+                        (s1_cb(9), p2u(hp.par))
                     } else {
                         (s1_cb(10), p0)
                     };
@@ -179,14 +172,14 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             5 => {
-                let hp = hyb_shell_ptrs(a.p[0])?;
+                let hp = hybrid_fields(a.p[0]);
                 let chk = s1_cb(if a.u[4] != 0 { 11 } else { 12 });
                 let r = u2p(invoke::call!(
                     sift_hybrid_begin,
                     ptr_ptr_u32_ptr_size_ptr_ptr,
                     p1,
                     a.u[2],
-                    hp.u[0],
+                    p2u(hp.store),
                     a.u[3],
                     chk,
                     p0
@@ -201,7 +194,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             6 => {
-                let hp = hyb_shell_ptrs(a.p[0])?;
+                let hp = hybrid_fields(a.p[0]);
                 match a.u[2] {
                     0 => {
                         a.u[0] = invoke::call!(
@@ -219,7 +212,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             bool_ptr_ptr_ptr,
                             p1,
                             s1_cb(16),
-                            hp.u[4]
+                            p2u(hp.matches)
                         )?
                     }
                     2 => {
@@ -276,9 +269,9 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             7 => {
-                let hp = hyb_shell_ptrs(a.p[0])?;
+                let hp = hybrid_fields(a.p[0]);
                 if a.u[2] == 7 {
-                    let st = u2p(hp.u[0]);
+                    let st = hp.store;
                     invoke::void_ptr_ptr_ptr(
                         u2p(fd_get(st, FD_SIFTHYBRIDSTORE_SCAN_QUALS)),
                         fd_get(st, FD_SIFTHYBRIDSTORE_ARG),
@@ -299,7 +292,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             p2u(a.p[4]),
                             p2u(a.p[5]),
                             snap,
-                            hp.u[1],
+                            p2u(hp.fstats),
                             s1_cb(21),
                             p0,
                         )?);
@@ -375,8 +368,8 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 Ok(true)
             }
             8 if matches!(a.u[2], 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) => {
-                let hp = hyb_shell_ptrs(a.p[0])?;
-                let (owner, shape, eng) = (hp.p[5], hp.p[6], hp.p[7]);
+                let hp = hybrid_fields(a.p[0]);
+                let (owner, shape, eng) = (hp.owner, hp.shape, hp.eng);
                 match a.u[2] {
                     3 => {
                         let hdr = typealign(256, p1 as usize) as *mut u8;
@@ -450,18 +443,11 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     9 => {
                         let mut t = tid_of_key(a.u[3]);
                         if a.u[4] == 0 {
-                            let mut p24 = [0u64; 24];
-                            let mut q0 = SiftApArgs::default();
-                            q0.u[0] = 4;
-                            q0.p[0] = a.p[0];
-                            q0.p[1] = p24.as_mut_ptr().cast();
-                            q0.i[0] = 0;
-                            operations::pg_star_exec(&mut q0)?;
-                            let hs = unsafe { *hp.p[3].cast::<*mut c_void>() };
+                            let hs = unsafe { *hp.heapslot.cast::<*mut c_void>() };
                             let ok = invoke::call!(
                                 sift_vis_fetch,
                                 bool_ptr_ptr_ptr,
-                                p24[8],
+                                p2u(hp.vis),
                                 p2u(t.as_mut_ptr().cast()),
                                 p2u(hs)
                             )?;
@@ -479,14 +465,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                             a.u[1] = key_of_tid(t);
                             a.d[0] = f64::from(sc);
                         } else {
-                            let mut p24 = [0u64; 24];
-                            let mut q0 = SiftApArgs::default();
-                            q0.u[0] = 4;
-                            q0.p[0] = a.p[0];
-                            q0.p[1] = p24.as_mut_ptr().cast();
-                            q0.i[0] = 0;
-                            operations::pg_star_exec(&mut q0)?;
-                            unsafe { *u2p(p24[13]).cast::<[u16; 3]>() = t };
+                            unsafe { *hp.out_tid.cast::<[u16; 3]>() = t };
                         }
                     }
                     0 => {
@@ -592,7 +571,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         }
                     }
                     7 => {
-                        let fs = u2p(hp.u[1]);
+                        let fs = hp.fstats;
                         let [rw, hv] = fd_batch(
                             fs,
                             [FD_SIFTAGGSCANSTATS_ROWS, FD_SIFTAGGSCANSTATS_HEAP_VET_ROWS],
@@ -611,7 +590,7 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                         *a = SiftApArgs::default().with_u(&[rw, hv]);
                     }
                     _ => {
-                        let st = u2p(hp.u[0]);
+                        let st = hp.store;
                         fd_set_batch(
                             st,
                             [
@@ -636,8 +615,8 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             }
             8 if a.u[2] == 10 && a.u[3] != 0 => {
                 if a.u[3] == 1 {
-                    let hp = hyb_shell_ptrs(a.p[0])?;
-                    let vb_p = u2p(hp.u[3]).cast::<c_int>();
+                    let hp = hybrid_fields(a.p[0]);
+                    let vb_p = hp.vmbuf.cast::<c_int>();
                     let vb = unsafe { *vb_p };
                     if vb != 0 {
                         invoke::call!(ReleaseBuffer, void_int, vb as u64)?;
@@ -646,8 +625,8 @@ pub fn handle_part(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                     return Ok(true);
                 }
                 if a.u[3] > 9 {
-                    let hp = hyb_shell_ptrs(a.p[0])?;
-                    a.p[0] = unsafe { *hp.p[3].cast::<*mut c_void>() };
+                    let hp = hybrid_fields(a.p[0]);
+                    a.p[0] = unsafe { *hp.heapslot.cast::<*mut c_void>() };
                     return Ok(true);
                 }
                 match a.u[3] {

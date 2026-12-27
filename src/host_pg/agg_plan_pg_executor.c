@@ -610,6 +610,53 @@ ap_e_s1_gen(SiftApArgs *a)
 	}
 }
 
+typedef struct ApHybridFields
+{
+	void	   *rs;
+	void	   *rs_owned;
+	void	   *iinfo;
+	void	   *heapslot;
+	void	   *tsch;
+	void	   *owner;
+	void	   *shape;
+	void	   *eng;
+	void	   *store;
+	void	   *fstats;
+	void	   *par;
+	void	   *vmbuf;
+	void	   *matches;
+	void	   *vis;
+	void	   *out_tid;
+	uint64		sb_pages;
+} ApHybridFields;
+
+ApHybridFields sift_ap_hybrid_fields(void *shell);
+
+ApHybridFields
+sift_ap_hybrid_fields(void *shell)
+{
+	ApHybShell *sh = shell;
+
+	return (ApHybridFields) {
+		.rs = &sh->rs,
+		.rs_owned = &sh->rs_owned,
+		.iinfo = &sh->iinfo,
+		.heapslot = &sh->heapslot,
+		.tsch = &sh->tsch,
+		.owner = &sh->owner,
+		.shape = &sh->shape,
+		.eng = &sh->eng,
+		.store = &sh->store,
+		.fstats = &sh->fstats,
+		.par = &sh->par,
+		.vmbuf = &sh->vmbuf,
+		.matches = &sh->matches,
+		.vis = &sh->vis,
+		.out_tid = &sh->out_tid,
+		.sb_pages = SIFT_SB_PAGES
+	};
+}
+
 static void
 ap_e_s1_exec(SiftApArgs *a)
 {
@@ -650,9 +697,7 @@ ap_e_s1_exec(SiftApArgs *a)
 		ApHybShell *sh = (ApHybShell *) p0;
 		int64		k = a->i[0];
 
-		if (k == 99)
-			*a = (SiftApArgs) {.p = {&sh->rs, &sh->rs_owned, &sh->iinfo, &sh->heapslot, &sh->tsch, &sh->owner, &sh->shape, &sh->eng}, .u = {SIFT_U64_PTR(&sh->store), SIFT_U64_PTR(&sh->fstats), SIFT_U64_PTR(&sh->par), SIFT_U64_PTR(&sh->vmbuf), SIFT_U64_PTR(&sh->matches), SIFT_SB_PAGES}};
-		else if (k == 0)
+		if (k == 0)
 		{
 			CustomScan *cs = (CustomScan *) sh->css.ss.ps.plan;
 			TupleTableSlot *sl = sh->css.ss.ss_ScanTupleSlot;

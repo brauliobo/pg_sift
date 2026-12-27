@@ -1,5 +1,6 @@
 //! Keyed dimension shape check, open, next, and close (`src/agg/ffi.h`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
@@ -26,8 +27,8 @@ use crate::plan::dim::keyed::{
     RsKeyedDim, drop_rs_keyed_dim, drop_slot, nestloop_params, shm_attach, shm_epochs,
 };
 use crate::plan::node::{
-    CoreAArgs, INT8OID, SIFT_FIB64, ca_op, own_in_cx, pg_bms_add, pg_bms_free, pg_bms_subset,
-    pg_gucs, pg_list_len, pg_list_nth, pg_mcxt_create, rs_out, rs_void,
+    INT8OID, SIFT_FIB64, own_in_cx, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_list_len,
+    pg_list_nth, pg_mcxt_create, rs_out, rs_void,
 };
 
 fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
@@ -62,16 +63,16 @@ fn custom_type_walk(node: *const c_void) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-fn heap_btree_meta(heap: *mut HostRel, btree: *mut c_void) -> Result<CoreAArgs, SiftError> {
+fn heap_btree_meta(heap: *mut HostRel, btree: *mut c_void) -> Result<ca::Predicate, SiftError> {
     let mut loc_h = CRelFileLocator::default();
     let mut loc_b = CRelFileLocator::default();
-    let mut ha = CoreAArgs::default();
-    ha.w[0] = 2;
-    ha.p[0] = heap.cast();
-    ha.p[1] = btree;
-    ha.p[4] = (&raw mut loc_h).cast();
-    ha.p[5] = (&raw mut loc_b).cast();
-    ca_op(23, &mut ha)?;
+    let mut ha = ca::Predicate::default();
+    ha.oid0 = 2;
+    ha.arg0 = heap.cast();
+    ha.arg1 = btree;
+    ha.arg4 = (&raw mut loc_h).cast();
+    ha.arg5 = (&raw mut loc_b).cast();
+    ha.execute()?;
     Ok(ha)
 }
 
@@ -86,12 +87,18 @@ fn keyed_is_type_sensitive(
     let scan_plan = sa.plan;
 
     let ha = heap_btree_meta(heap, btree)?;
-    let natts = ha.s[0];
-    let desc = ha.p[3];
-    let pred = ha.p[2];
+    let natts = ha.index0;
+    let desc = ha.arg3;
+    let pred = ha.arg2;
     for i in 0..natts {
-        let aa = crate::plan::node::ca_call(23, 3, i, desc, ptr::null_mut())?;
-        if !aa.b[1] && is_custom_type_oid(aa.w[1]) {
+        let aa = ca::Attr {
+            oid0: 3,
+            index0: i,
+            arg0: desc,
+            ..Default::default()
+        }
+        .run()?;
+        if !aa.flag1 && is_custom_type_oid(aa.oid1) {
             return Ok(true);
         }
     }
@@ -210,7 +217,7 @@ fn keyed_shape(
     let heap = sb.relation;
     let btree = sb.child_or_index;
     let ha = heap_btree_meta(heap.cast(), btree)?;
-    if !ha.b[0] || dimcache_unstable(ha.p[2])? {
+    if !ha.flag0 || dimcache_unstable(ha.arg2)? {
         return Ok(None);
     }
     Ok(Some((heap, btree)))
@@ -238,32 +245,38 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
         .into_owned();
     let mut loc_h = CRelFileLocator::default();
     let mut loc_b = CRelFileLocator::default();
-    let mut ha = CoreAArgs::default();
-    ha.w[0] = 2;
-    ha.p[0] = heap;
-    ha.p[1] = btree;
-    ha.p[4] = (&raw mut loc_h).cast();
-    ha.p[5] = (&raw mut loc_b).cast();
-    ca_op(23, &mut ha)?;
+    let mut ha = ca::Predicate::default();
+    ha.oid0 = 2;
+    ha.arg0 = heap;
+    ha.arg1 = btree;
+    ha.arg4 = (&raw mut loc_h).cast();
+    ha.arg5 = (&raw mut loc_b).cast();
+    ha.execute()?;
     if shm_attach(true)?
         && let Some((se, st)) = shm_epochs()
     {
         k.t.type_sensitive = keyed_is_type_sensitive(k.inner, heap.cast(), btree)?;
-        let natts = ha.s[0].max(0) as usize;
-        let desc = ha.p[3];
+        let natts = ha.index0.max(0) as usize;
+        let desc = ha.arg3;
         let mut attrs = Vec::with_capacity(natts);
         for i in 0..natts {
-            let aa = crate::plan::node::ca_call(23, 3, i as i32, desc, ptr::null_mut())?;
+            let aa = ca::Attr {
+                oid0: 3,
+                index0: i as i32,
+                arg0: desc,
+                ..Default::default()
+            }
+            .run()?;
             attrs.push(ScopeAttrDesc {
-                atttypid: aa.w[1],
-                atttypmod: aa.s[1],
-                attcollation: aa.w[2],
-                attnotnull: aa.b[0],
-                attisdropped: aa.b[1],
-                atthasdef: aa.b[2],
-                atthasmissing: aa.b[3],
-                attgenerated: aa.w[3] as u8,
-                attidentity: aa.w[4] as u8,
+                atttypid: aa.oid1,
+                atttypmod: aa.index1,
+                attcollation: aa.oid2,
+                attnotnull: aa.flag0,
+                attisdropped: aa.flag1,
+                atthasdef: aa.flag2,
+                atthasmissing: aa.flag3,
+                attgenerated: aa.oid3 as u8,
+                attidentity: aa.oid4 as u8,
             });
         }
         let h1 = unsafe { sift_host_hash_bytes_ext(sig.as_ptr(), sig.len(), 0) };
@@ -271,10 +284,10 @@ fn keyed_open_inner(ps: *mut c_void, k: &mut RsKeyedDim) -> Result<bool, SiftErr
         let (skey, set) = build_scope_key(
             h1,
             h2,
-            ha.s[0],
-            ha.w[1],
-            ha.s[1],
-            ha.w[2],
+            ha.index0,
+            ha.oid1,
+            ha.index1,
+            ha.oid2,
             &attrs,
             RelLoc {
                 spc_oid: loc_h.spc_oid,
@@ -345,7 +358,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
 ) -> *mut RsKeyedDim {
     rs_out(|| {
         let gucs = pg_gucs()?;
-        if !gucs.b[1] || unsafe { sift_cache_limit_bytes() } == 0 {
+        if !gucs.flag1 || unsafe { sift_cache_limit_bytes() } == 0 {
             return Ok(ptr::null_mut());
         }
         let b = crate::plan::node::snapshot::scan_state(ps, core::ptr::null_mut())?;

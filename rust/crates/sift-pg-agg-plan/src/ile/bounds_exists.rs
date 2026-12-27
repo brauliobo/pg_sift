@@ -2,6 +2,7 @@
 //! and `agg/exists_raise.c`), backed by `sift_col_am::bounds_eval` and
 //! `sift_agg_vexpr::exists_raise_ops`.
 
+use super::native;
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_agg_exec::shared::fields;
@@ -28,8 +29,7 @@ use crate::plan::bridge::ast::{
 
 use super::pg_leaf::{TAG_CUSTOM_PATH, TAG_NEST_PATH};
 use super::pg_leaf::{
-    cstr_ref, expr_type, ile_op, ile_op_bool, ile_op_ptr, ile_op_raw, list_len, list_nth, node_tag,
-    nodes_equal, ptr_u64, u64_ptr,
+    cstr_ref, expr_type, list_len, list_nth, node_tag, nodes_equal, ptr_u64, u64_ptr,
 };
 use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
 
@@ -312,14 +312,18 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
     let ni = list_len(inner.names)?;
     let no = list_len(outer.names)?;
     for i in 0..ni {
-        let iname = cstr_ref(ile_op_ptr(14, &[ptr_u64(list_nth(inner.names, i)?)])?.cast());
+        let iname = cstr_ref(
+            native::string_value_ptr((ptr_u64(list_nth(inner.names, i)?)) as *mut _)?.cast(),
+        );
         let itype = crate::plan::host::client::list_oid(inner.types, i as i64) as u32;
         if itype == TEXTOID || itype == JSONBOID {
             continue;
         }
         let mut found = false;
         for j in 0..no {
-            let oname = cstr_ref(ile_op_ptr(14, &[ptr_u64(list_nth(outer.names, j)?)])?.cast());
+            let oname = cstr_ref(
+                native::string_value_ptr((ptr_u64(list_nth(outer.names, j)?)) as *mut _)?.cast(),
+            );
             let otype = crate::plan::host::client::list_oid(outer.types, j as i64) as u32;
             if oname == iname && otype == itype {
                 found = true;
@@ -334,9 +338,21 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
 }
 
 fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
-    let mut p = ile_op_ptr(222, &[2, keys_root])?;
+    let mut p = native::checked_ptr(
+        2,
+        keys_root,
+        core::ptr::null_mut(),
+        0,
+        core::ptr::null_mut(),
+    )?;
     while !p.is_null() {
-        let w = ile_op_ptr(222, &[0, ptr_u64(p)])?;
+        let w = native::checked_ptr(
+            0,
+            ptr_u64(p),
+            core::ptr::null_mut(),
+            0,
+            core::ptr::null_mut(),
+        )?;
         if w.is_null() {
             break;
         }
@@ -348,7 +364,13 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     if p.is_null() || node_tag(p)? != TAG_NEST_PATH {
         return Ok(false);
     }
-    let npw = ile_op_raw(222, &[3, ptr_u64(p)])?;
+    let npw = native::checked_raw(
+        3,
+        ptr_u64(p),
+        core::ptr::null_mut(),
+        0,
+        core::ptr::null_mut(),
+    )?;
     if npw[0] != 0 || npw[1] != 0 {
         return Ok(false);
     }
@@ -356,10 +378,24 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     let outer = u64_ptr::<c_void>(npw[3]);
     while !inn.is_null() {
         if node_tag(inn)? == BOUNDS_EXISTS_TAG_MEMOIZE_PATH {
-            inn = u64_ptr(ile_op_raw(222, &[3, ptr_u64(inn)])?[0]);
+            inn = u64_ptr(
+                native::checked_raw(
+                    3,
+                    ptr_u64(inn),
+                    core::ptr::null_mut(),
+                    0,
+                    core::ptr::null_mut(),
+                )?[0],
+            );
             continue;
         }
-        let w = ile_op_ptr(222, &[0, ptr_u64(inn)])?;
+        let w = native::checked_ptr(
+            0,
+            ptr_u64(inn),
+            core::ptr::null_mut(),
+            0,
+            core::ptr::null_mut(),
+        )?;
         if w.is_null() {
             break;
         }
@@ -368,14 +404,26 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     if inn.is_null() || outer.is_null() {
         return Ok(false);
     }
-    let in_relids = ile_op_raw(222, &[3, ptr_u64(inn)])?[1];
-    let out_relids = ile_op_raw(222, &[3, ptr_u64(outer)])?[1];
+    let in_relids = native::checked_raw(
+        3,
+        ptr_u64(inn),
+        core::ptr::null_mut(),
+        0,
+        core::ptr::null_mut(),
+    )?[1];
+    let out_relids = native::checked_raw(
+        3,
+        ptr_u64(outer),
+        core::ptr::null_mut(),
+        0,
+        core::ptr::null_mut(),
+    )?[1];
     if in_relids == 0 || out_relids == 0 {
         return Ok(false);
     }
     Ok(bitmap(u64_ptr(in_relids)).membership() == BMS_SINGLETON
-        && ile_op_bool(23, &[in_relids, 1, u64::from(fn_rti)])?
-        && !ile_op_bool(23, &[out_relids, 1, u64::from(fn_rti)])?)
+        && native::bitmap_bool(in_relids, 1, u64::from(fn_rti))?
+        && !native::bitmap_bool(out_relids, 1, u64::from(fn_rti))?)
 }
 
 struct IleExistsBridge(PgAstBridge);
@@ -420,7 +468,7 @@ impl ExistsRaiseHost for IleExistsBridge {
         fn_rti: u32,
         fn_rte: PgPtr,
     ) -> Result<bool, SiftError> {
-        ile_op_bool(222, &[5, keys_root, u64::from(fn_rti), fn_rte])
+        native::may_raise_bool(keys_root as *mut _, u64::from(fn_rti), fn_rte as *mut _)
     }
     fn expr_typeof_checked(
         &mut self,
@@ -432,7 +480,13 @@ impl ExistsRaiseHost for IleExistsBridge {
         let mut buf = Vec::with_capacity(want.len() + 1);
         buf.extend_from_slice(want.as_bytes());
         buf.push(0);
-        ile_op_bool(222, &[4, root, fact, arg, ptr_u64(buf.as_ptr())])
+        native::checked_bool(
+            4,
+            root,
+            fact as *mut _,
+            arg,
+            (ptr_u64(buf.as_ptr())) as *mut _,
+        )
     }
     fn elem_last_in_keys_plan(&mut self, keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
         elem_last_in_keys_plan(keys_root, fn_rti)
@@ -440,11 +494,11 @@ impl ExistsRaiseHost for IleExistsBridge {
     fn exists_shape_snap(&mut self, root: PgPtr, sh: PgPtr) -> Result<ExistsShapeSnap, SiftError> {
         // SAFETY: `sh` points to `CSiftAggJoinShape`.
         let s = unsafe { &*u64_ptr::<CSiftAggJoinShape>(sh) };
-        let fact_relid = ile_op_raw(204, &[ptr_u64(s.fact)])?[0] as u32;
+        let fact_relid = native::rel_info_raw(s.fact as *mut _)?[0] as u32;
         let elem_relid = if s.elem.is_null() {
             0
         } else {
-            ile_op_raw(204, &[ptr_u64(s.elem)])?[0] as u32
+            native::rel_info_raw(s.elem as *mut _)?[0] as u32
         };
         let mut same = false;
         if !s.semi && !s.elem.is_null() && !s.elem_left && !s.test_dims.is_null() {
@@ -454,9 +508,9 @@ impl ExistsRaiseHost for IleExistsBridge {
                 let td =
                     unsafe { &*list_nth(s.test_dims, td_len - 1)?.cast::<CSiftAggExistsTestDim>() };
                 if !td.elem_rel.is_null() {
-                    let td_relid = ile_op_raw(204, &[ptr_u64(td.elem_rel)])?[0] as u32;
-                    let er1 = ile_op_ptr(207, &[root, u64::from(elem_relid)])?;
-                    let er2 = ile_op_ptr(207, &[root, u64::from(td_relid)])?;
+                    let td_relid = native::rel_info_raw(td.elem_rel as *mut _)?[0] as u32;
+                    let er1 = native::rte_ptr(root as *mut _, u64::from(elem_relid))?;
+                    let er2 = native::rte_ptr(root as *mut _, u64::from(td_relid))?;
                     let w1 = fields::rte(ptr_u64(er1));
                     let w2 = fields::rte(ptr_u64(er2));
                     if w1[0] == RTE_FUNCTION
@@ -511,8 +565,8 @@ impl ExistsRaiseHost for IleExistsBridge {
         // SAFETY: `sh` points to `CSiftAggJoinShape`.
         let jd = unsafe { &(*u64_ptr::<CSiftAggJoinShape>(sh)).dim[d] };
         for k in 0..(jd.nkeys.max(0) as usize) {
-            let vnos = ile_op_ptr(26, &[root, ptr_u64(jd.probe[k])])?;
-            if ile_op_bool(23, &[ptr_u64(vnos), 2, left_rels])? {
+            let vnos = native::varnos_ptr(root as *mut _, (ptr_u64(jd.probe[k])) as *mut _)?;
+            if native::bitmap_bool(ptr_u64(vnos), 2, left_rels)? {
                 return Ok(true);
             }
         }
@@ -527,12 +581,12 @@ impl ExistsRaiseHost for IleExistsBridge {
             return Ok(false);
         }
         let rti = bitmap(u64_ptr(d.rels)).next(-1) as u64;
-        let rte = ile_op_ptr(207, &[root, rti])?;
+        let rte = native::rte_ptr(root as *mut _, rti)?;
         let rw = fields::rte(ptr_u64(rte));
         if rw[0] != RTE_VALUES {
             return Ok(false);
         }
-        let alias = ile_op_ptr(39, &[ptr_u64(rte), 6])?.cast::<c_char>();
+        let alias = native::rte_alias(ptr_u64(rte))?.cast::<c_char>();
         Ok(cstr_ref(alias) == Some("_sift_ub"))
     }
     fn is_test_dim_elem(&mut self, sh: PgPtr, rel: PgPtr) -> Result<bool, SiftError> {
@@ -554,22 +608,23 @@ impl ExistsRaiseHost for IleExistsBridge {
         ri: PgPtr,
         this_sp: PgPtr,
     ) -> Result<(bool, bool, bool, PgPtr), SiftError> {
-        let riw = ile_op_raw(19, &[ri])?;
-        let is_this =
-            this_sp != 0 && (riw[0] == this_sp || ile_op(222, &[1, root, fact, ri])? == this_sp);
+        let riw = native::restriction_raw(ri as *mut _)?;
+        let is_this = this_sp != 0
+            && (riw[0] == this_sp
+                || native::checked(1, root, fact as *mut _, ri, core::ptr::null_mut())? == this_sp);
         let is_clone = (riw[6] & 8) != 0;
         let pushed = (riw[6] & 4) != 0;
         Ok((is_this || is_clone, pushed, is_this, riw[1]))
     }
     fn root_eq_classes(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(ile_op_raw(206, &[root])?[2])
+        Ok(native::planner_raw(root as *mut _)?[2])
     }
     fn ec_info(&mut self, ec: PgPtr) -> Result<(bool, PgPtr, PgPtr, bool, PgPtr), SiftError> {
-        let w = ile_op_raw(20, &[ec])?;
+        let w = native::equivalence_raw(ec as *mut _)?;
         Ok((w[0] != 0 || w[2] == 0, w[1], w[2], (w[5] & 2) != 0, w[3]))
     }
     fn em_info(&mut self, em: PgPtr) -> Result<(bool, PgPtr, PgPtr), SiftError> {
-        let w = ile_op_raw(21, &[em])?;
+        let w = native::member_raw(em as *mut _)?;
         Ok((w[0] != 0, w[2], w[1]))
     }
     fn mark_outer_covered(&mut self, sh: PgPtr) -> Result<(), SiftError> {

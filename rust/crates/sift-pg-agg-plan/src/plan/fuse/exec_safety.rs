@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/agg/fuse/ffi.h` (replaces `src/host_pg/agg_exec_fuse_safety.c`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -12,8 +13,8 @@ use sift_ht::fuse_plan::{
 use crate::hooks::pg_op;
 
 use crate::plan::node::{
-    CoreAArgs, FIRST_NORMAL_OBJECT_ID, ca_op, pg_bms_add, pg_bms_free, pg_bms_subset, pg_list_len,
-    pg_list_nth, pg_list_nth_int, pg_list_nth_oid, rs_out,
+    FIRST_NORMAL_OBJECT_ID, pg_bms_add, pg_bms_free, pg_bms_subset, pg_list_len, pg_list_nth,
+    pg_list_nth_int, pg_list_nth_oid, rs_out,
 };
 use crate::plan::order::first_path::{CSiftAggDistinctOn, distinct_on_res};
 
@@ -47,11 +48,16 @@ fn node_bad(n: *const c_void, mode: i32) -> Result<bool, SiftError> {
         1 => 1,
         _ => 3,
     };
-    let a = crate::plan::node::ca_call(22, 6, sub, n.cast_mut(), ptr::null_mut())?;
+    let a = ca::Session {
+        index0: sub,
+        arg0: n.cast_mut(),
+        ..Default::default()
+    }
+    .run()?;
     Ok(match mode {
-        0 => a.b[0],
-        1 => a.b[1],
-        _ => a.b[5],
+        0 => a.flag0,
+        1 => a.flag1,
+        _ => a.flag5,
     })
 }
 
@@ -70,12 +76,12 @@ fn plan_exprs_hit(p: *const c_void, stmt: *const c_void, m: i32) -> Result<bool,
             if m == 0 {
                 let np = pg_list_len(p1.secondary)?;
                 for i in 0..np {
-                    let mut pa = CoreAArgs::default();
-                    pa.w[0] = 5;
-                    pa.b[1] = true;
-                    pa.p[3] = pg_list_nth(p1.secondary, i)?;
-                    ca_op(24, &mut pa)?;
-                    if node_bad(pa.p[2], m)? {
+                    let mut pa = ca::Append::default();
+                    pa.oid0 = 5;
+                    pa.flag1 = true;
+                    pa.arg3 = pg_list_nth(p1.secondary, i)?;
+                    pa.execute()?;
+                    if node_bad(pa.arg2, m)? {
                         return Ok(true);
                     }
                 }
@@ -183,11 +189,11 @@ pub unsafe extern "C" fn sift_agg_fuse_session_dependent(arm: *mut c_void) -> bo
 
 fn win_op_raises(op: u32) -> Result<bool, SiftError> {
     let opcode = if op != 0 {
-        let mut a = CoreAArgs::default();
-        a.w[0] = 1;
-        a.w[2] = op;
-        ca_op(17, &mut a)?;
-        a.w[1]
+        let mut a = ca::Column::default();
+        a.oid0 = 1;
+        a.oid2 = op;
+        a.execute()?;
+        a.oid1
     } else {
         0
     };
@@ -195,11 +201,11 @@ fn win_op_raises(op: u32) -> Result<bool, SiftError> {
 }
 
 fn type_user_compared(typid: u32) -> Result<bool, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.s[0] = 2;
-    a.w[1] = typid;
-    ca_op(14, &mut a)?;
-    Ok(a.b[0])
+    let mut a = ca::UserFunction::default();
+    a.index0 = 2;
+    a.oid1 = typid;
+    a.execute()?;
+    Ok(a.flag0)
 }
 
 fn cols_may_raise(
@@ -219,12 +225,12 @@ fn cols_may_raise(
         .enumerate()
     {
         let op = unsafe { *ops.add(i) };
-        let mut a = CoreAArgs::default();
-        a.w[0] = 3;
-        a.p[0] = child.cast_mut();
-        a.s[1] = i32::from(att);
-        ca_op(24, &mut a)?;
-        if !a.b[0] || win_op_raises(op)? || type_user_compared(a.w[1])? {
+        let mut a = ca::Target::default();
+        a.oid0 = 3;
+        a.arg0 = child.cast_mut();
+        a.index1 = i32::from(att);
+        a.execute()?;
+        if !a.flag0 || win_op_raises(op)? || type_user_compared(a.oid1)? {
             return Ok(true);
         }
     }
@@ -254,33 +260,33 @@ fn index_oid_may_raise(indexid: u32, allow_sc: bool) -> Result<bool, SiftError> 
         return Ok(true);
     }
     let mut cls = [0u32; 64];
-    let mut a = CoreAArgs::default();
-    a.w[1] = indexid;
-    a.p[0] = cls.as_mut_ptr().cast();
-    a.s[2] = cls.len() as i32;
-    a.b[4] = allow_sc;
-    ca_op(15, &mut a)?;
-    if !a.b[0] {
+    let mut a = ca::Index::default();
+    a.oid1 = indexid;
+    a.arg0 = cls.as_mut_ptr().cast();
+    a.index2 = cls.len() as i32;
+    a.flag4 = allow_sc;
+    a.execute()?;
+    if !a.flag0 {
         return Ok(true);
     }
-    let natts = a.s[1].max(0) as usize;
+    let natts = a.index1.max(0) as usize;
     let mut att_bad = vec![false; natts];
     for i in 1..=natts {
-        let mut aa = CoreAArgs::default();
-        aa.w[1] = indexid;
-        aa.s[0] = i as i32;
-        ca_op(16, &mut aa)?;
-        att_bad[i - 1] = aa.b[0];
+        let mut aa = ca::Attribute::default();
+        aa.oid1 = indexid;
+        aa.index0 = i as i32;
+        aa.execute()?;
+        att_bad[i - 1] = aa.flag0;
     }
     Ok(fuse_index_meta_raises(
         true,
-        a.b[3],
-        a.w[2],
-        a.b[1],
-        a.b[2],
-        a.s[0],
-        a.s[1],
-        &cls[..(a.s[2].max(0) as usize)],
+        a.flag3,
+        a.oid2,
+        a.flag1,
+        a.flag2,
+        a.index0,
+        a.index1,
+        &cls[..(a.index2.max(0) as usize)],
         &att_bad,
     ))
 }
@@ -295,16 +301,14 @@ fn scan_relation_unsafe(pl: *const c_void, rv: bool, rel: u32) -> Result<bool, S
     }
     let apps = a.append_relations;
     for i in 0..pg_list_len(apps)? {
-        let aa = crate::plan::node::ca_call_b(
-            24,
-            5,
-            0,
-            pg_list_nth(apps, i)?,
-            ptr::null_mut(),
-            true,
-            false,
-        )?;
-        if aa.w[1] == rel && aa.w[2] != 0 {
+        let aa = ca::Append {
+            oid0: 5,
+            arg0: pg_list_nth(apps, i)?,
+            flag0: true,
+            ..Default::default()
+        }
+        .run()?;
+        if aa.oid1 == rel && aa.oid2 != 0 {
             return Ok(true);
         }
     }
@@ -342,12 +346,12 @@ fn two_post_may_raise(
 ) -> Result<bool, SiftError> {
     let np = pg_list_len(priv_list)?;
     if np > 0 {
-        let mut sa = CoreAArgs::default();
-        sa.w[0] = 5;
-        sa.p[0] = pg_list_nth(priv_list, 0)?;
-        sa.w[1] = u32::from(mask);
-        ca_op(24, &mut sa)?;
-        if sa.b[0] {
+        let mut sa = ca::Append::default();
+        sa.oid0 = 5;
+        sa.arg0 = pg_list_nth(priv_list, 0)?;
+        sa.oid1 = u32::from(mask);
+        sa.execute()?;
+        if sa.flag0 {
             return Ok(true);
         }
     }
@@ -442,7 +446,14 @@ impl FusePlanHost for RsFusePlanHost {
                 for i in 0..pg_list_len(p1.secondary)? {
                     let (paramno, var) =
                         crate::plan::node::nlp_param(pg_list_nth(p1.secondary, i)?)?;
-                    if crate::plan::node::ca_call(22, 6, 4, var, ptr::null_mut())?.b[5] {
+                    if (ca::Session {
+                        index0: 4,
+                        arg0: var,
+                        ..Default::default()
+                    })
+                    .run()?
+                    .flag5
+                    {
                         fl |= 1 << 19;
                     }
                     ps_bms = pg_bms_add(ps_bms, paramno)?;
@@ -488,15 +499,12 @@ impl FusePlanHost for RsFusePlanHost {
                 if p1.subtype == 2 {
                     // WindowAgg
                     let p2a = crate::plan::node::snapshot::sort_keys(p.cast_mut(), false)?;
-                    let p2b = crate::plan::node::ca_call_b(
-                        24,
-                        2,
-                        0,
-                        p.cast_mut(),
-                        ptr::null_mut(),
-                        true,
-                        false,
-                    )?;
+                    let p2b = ca::Ordering {
+                        plan: p.cast_mut(),
+                        ordering: true,
+                        ..Default::default()
+                    }
+                    .run()?;
                     let rc_bad = if allow_cte {
                         p1.volatile
                     } else {
@@ -510,7 +518,12 @@ impl FusePlanHost for RsFusePlanHost {
                             p2a.columns.cast(),
                             p2a.operators.cast(),
                         )?
-                        || cols_may_raise(left, p2b.s[0], p2b.p[1].cast(), p2b.p[2].cast())?
+                        || cols_may_raise(
+                            left,
+                            p2b.count,
+                            p2b.columns.cast(),
+                            p2b.operators.cast(),
+                        )?
                     {
                         fl |= 2;
                     }
@@ -529,7 +542,13 @@ impl FusePlanHost for RsFusePlanHost {
                     let mut bad = if rv {
                         node_bad(p1.expressions, 2)?
                     } else {
-                        crate::plan::node::ca_call(22, 6, 2, p1.expressions, ptr::null_mut())?.b[2]
+                        ca::Session {
+                            index0: 2,
+                            arg0: p1.expressions,
+                            ..Default::default()
+                        }
+                        .run()?
+                        .flag2
                     };
                     let nkeys = p1.option;
                     if nkeys > 0
@@ -616,15 +635,15 @@ impl FusePlanHost for RsFusePlanHost {
                     subplan = d.input.cast_mut();
                 } else {
                     if !self.estate.is_null() {
-                        let mut fa = CoreAArgs::default();
-                        fa.w[0] = 5;
-                        fa.b[1] = true;
-                        fa.p[0] = self.estate;
-                        fa.p[2] = p.cast_mut();
-                        ca_op(24, &mut fa)?;
-                        if fa.b[2] {
+                        let mut fa = ca::Append::default();
+                        fa.oid0 = 5;
+                        fa.flag1 = true;
+                        fa.arg0 = self.estate;
+                        fa.arg2 = p.cast_mut();
+                        fa.execute()?;
+                        if fa.flag2 {
                             fl |= 1 << 7;
-                            arm_mask = fa.w[2] as u8;
+                            arm_mask = fa.oid2 as u8;
                         }
                     }
                     if p1.requires_check {
@@ -723,12 +742,12 @@ impl FusePlanHost for RsFusePlanHost {
         target_mask: u8,
     ) -> Result<(bool, bool), SiftError> {
         let p1 = crate::plan::node::snapshot::plan_details(plan.0 as usize as *mut c_void)?;
-        let mut sa = CoreAArgs::default();
-        sa.w[0] = 5;
-        sa.p[0] = p1.secondary;
-        sa.w[1] = u32::from(target_mask);
-        ca_op(24, &mut sa)?;
-        Ok((sa.b[0], sa.b[1]))
+        let mut sa = ca::Append::default();
+        sa.oid0 = 5;
+        sa.arg0 = p1.secondary;
+        sa.oid1 = u32::from(target_mask);
+        sa.execute()?;
+        Ok((sa.flag0, sa.flag1))
     }
 
     fn two_level_raises(
@@ -771,13 +790,13 @@ impl FusePlanHost for RsFusePlanHost {
 
     fn probe_spec_raises(&mut self, keys_cs: PlanId) -> Result<bool, SiftError> {
         let p1 = crate::plan::node::snapshot::plan_details(keys_cs.0 as usize as *mut c_void)?;
-        let mut sa = CoreAArgs::default();
-        sa.w[0] = 5;
-        sa.b[2] = true;
-        sa.p[0] = p1.secondary;
-        sa.p[1] = self.fact.cast_mut();
-        ca_op(24, &mut sa)?;
-        Ok(sa.b[0])
+        let mut sa = ca::Append::default();
+        sa.oid0 = 5;
+        sa.flag2 = true;
+        sa.arg0 = p1.secondary;
+        sa.arg1 = self.fact.cast_mut();
+        sa.execute()?;
+        Ok(sa.flag0)
     }
 }
 

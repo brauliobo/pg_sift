@@ -21,6 +21,7 @@ pub mod lat_memo;
 pub mod lat_plan;
 pub mod lat_plan_host;
 mod leaf;
+mod native;
 pub mod periodic_text;
 pub mod pg_leaf;
 pub mod root_pg_cb;

@@ -18,12 +18,7 @@ pub unsafe extern "C" fn sift_agg_cte_root(r: *mut c_void, t: *mut c_void) -> *m
 }
 
 pub unsafe extern "C" fn sift_agg_base_lead_att(ri: u32, tb: bool, ix: *mut c_void) -> i16 {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = ix;
-    _args.u[0] = u64::from(ri);
-    _args.u[1] = u64::from(tb);
-    unsafe { planner_entry(|| crate::plan::pb::cost_share::base_lead_att(&mut _args)) };
-    _args.i[0] as i16
+    unsafe { planner_entry(|| crate::plan::pb::cost_share::base_lead_att(ri, tb, ix)) }
 }
 
 pub unsafe extern "C" fn sift_agg_join_key_share(
@@ -35,16 +30,15 @@ pub unsafe extern "C" fn sift_agg_join_key_share(
     dv: *mut c_void,
     ks: *mut c_void,
 ) -> f64 {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = r;
-    _args.p[1] = f;
-    _args.p[2] = fv;
-    _args.p[3] = dm;
-    _args.p[4] = dv;
-    _args.p[5] = ks;
-    _args.i[0] = i64::from(ld);
-    unsafe { planner_entry(|| crate::plan::pb::cost_share::join_key_share(&mut _args)) };
-    _args.d[0]
+    let (share, keys) = unsafe {
+        planner_entry(|| {
+            crate::plan::pb::cost_share::join_key_share_rs(r.cast(), f, ld, fv, dm, dv)
+        })
+    };
+    if !ks.is_null() {
+        unsafe { *ks.cast::<f64>() = keys }
+    }
+    share
 }
 
 #[unsafe(no_mangle)]
@@ -204,16 +198,12 @@ pub unsafe extern "C" fn sift_agg_agg_cost(
     st: *mut c_void,
     tt: *mut c_void,
 ) {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = r;
-    _args.p[1] = l;
-    _args.p[2] = ix;
-    _args.p[3] = s;
-    _args.d[0] = g;
+    let (start, total) = unsafe {
+        planner_entry(|| crate::plan::pb::price_bytes::agg_cost_rs(r.cast(), l, ix, s, g))
+    };
     unsafe {
-        planner_entry(|| crate::plan::pb::price_bytes::agg_cost(&mut _args));
-        *st.cast::<f64>() = _args.d[0];
-        *tt.cast::<f64>() = _args.d[1];
+        *st.cast::<f64>() = start;
+        *tt.cast::<f64>() = total;
     }
 }
 
@@ -361,12 +351,11 @@ pub unsafe extern "C" fn sift_agg_compile_aggregate(
     stl: *mut c_void,
     ge: *mut c_void,
 ) -> bool {
-    let mut ex: [*mut c_void; 9] = [r, l, o, ix, ir, tb, ex_, sp, ge];
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = stl;
-    _args.p[7] = ex.as_mut_ptr().cast();
-    unsafe { planner_entry(|| crate::plan::pb::gsets::compile_aggregate(&mut _args)) };
-    _args.u[0] != 0
+    unsafe {
+        planner_entry(|| {
+            crate::plan::pb::gsets::compile_aggregate_rs(r, l, o, ix, ir, tb, ex_, sp, stl, ge)
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_text_qual(p: *mut c_void, ri: *mut c_void) -> bool {
@@ -429,19 +418,23 @@ pub unsafe extern "C" fn sift_agg_series_column(
     v: *mut c_void,
     o: *mut c_void,
 ) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = p;
-    _args.p[1] = v;
-    _args.p[2] = o;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::series_column(&mut _args, 5)) };
-    _args.u[0] != 0
+    let mut request = crate::plan::pb::backend::jstar_fuse::SeriesColumn {
+        plan: p,
+        variable: v,
+        output: o,
+        ..Default::default()
+    };
+    unsafe { planner_entry(|| request.execute()) };
+    request.found != 0
 }
 
 pub unsafe extern "C" fn sift_agg_series_quals(sh: *mut c_void) -> bool {
-    let mut _args = SiftPbLeafArgs::default();
-    _args.p[0] = sh;
-    unsafe { planner_entry(|| crate::plan::pb::join_star::series_column(&mut _args, 14)) };
-    _args.u[0] != 0
+    let mut request = crate::plan::pb::backend::jstar_fuse::join_inputs::ElementColumn {
+        shape: sh,
+        ..Default::default()
+    };
+    unsafe { planner_entry(|| request.execute()) };
+    request.found != 0
 }
 
 pub unsafe extern "C" fn sift_agg_semi_paths(

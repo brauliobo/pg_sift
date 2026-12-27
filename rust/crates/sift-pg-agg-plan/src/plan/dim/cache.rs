@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_dim_cache.c`).
 
+use crate::plan::node::ca::{self, Request};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -26,9 +27,8 @@ use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
 
 use crate::plan::dim::keyed::{shm_bump_expr, shm_bump_type};
 use crate::plan::node::{
-    CoreAArgs, FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, ca_op, pg_alloc_cx,
-    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_create, pg_mcxt_register,
-    rs_out,
+    FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free,
+    pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_create, pg_mcxt_register, rs_out,
 };
 
 thread_local! {
@@ -166,18 +166,23 @@ pub fn rel_meta(
     loc_out: *mut CRelFileLocator,
     desc_copy_out: *mut *mut c_void,
 ) -> Result<(u32, u32, u32, *mut c_void, bool), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 2;
-    a.p[0] = heap.cast();
-    a.p[1] = loc_out.cast();
-    a.p[2] = desc_copy_out.cast();
-    ca_op(11, &mut a)?;
-    Ok((a.w[1], a.w[2], a.w[3], a.p[3], a.b[0]))
+    let mut a = ca::Relation::default();
+    a.oid0 = 2;
+    a.arg0 = heap.cast();
+    a.arg1 = loc_out.cast();
+    a.arg2 = desc_copy_out.cast();
+    a.execute()?;
+    Ok((a.oid1, a.oid2, a.oid3, a.arg3, a.flag0))
 }
 
 fn equal_tupdescs(d1: *mut c_void, d2: *mut c_void) -> Result<bool, SiftError> {
-    let a = crate::plan::node::ca_call(11, 6, 0, d1, d2)?;
-    Ok(a.b[0])
+    let a = ca::DescEqual {
+        arg0: d1,
+        arg1: d2,
+        ..Default::default()
+    }
+    .run()?;
+    Ok(a.flag0)
 }
 
 pub fn dimcache_same_storage(e: &DimEnt, t: &SiftDimTry) -> Result<bool, SiftError> {
@@ -284,8 +289,12 @@ fn syscache_ids() -> Result<[i32; 5], SiftError> {
         return Ok(unsafe { *p });
     }
 
-    let a = crate::plan::node::ca_call(11, 8, 0, ptr::null_mut(), ptr::null_mut())?;
-    let ids = [a.s[0], a.s[1], a.s[2], a.s[3], a.w[4] as i32];
+    let a = ca::Catalogs {
+        oid0: 8,
+        ..Default::default()
+    }
+    .run()?;
+    let ids = [a.index0, a.index1, a.index2, a.index3, a.oid4 as i32];
     let boxed = Box::into_raw(Box::new(ids));
     if SYSCACHE_IDS_CACHE
         .compare_exchange(ptr::null_mut(), boxed, Ordering::AcqRel, Ordering::Acquire)
@@ -335,8 +344,12 @@ pub fn dimcache_unstable(filters: *const c_void) -> Result<bool, SiftError> {
     if has_unstable_node(filters)? {
         return Ok(true);
     }
-    let a = crate::plan::node::ca_call(22, 6, 0, filters.cast_mut(), ptr::null_mut())?;
-    Ok(a.b[0])
+    let a = ca::Session {
+        arg0: filters.cast_mut(),
+        ..Default::default()
+    }
+    .run()?;
+    Ok(a.flag0)
 }
 
 pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
@@ -386,18 +399,21 @@ pub fn dimcache_type_sensitive(node: *const c_void) -> Result<bool, SiftError> {
 }
 
 pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
-    let a = crate::plan::node::ca_call(11, 0, 0, heap.cast(), ptr::null_mut())?;
-    let oids = a.p[1];
+    let a = ca::Indexes {
+        arg0: heap.cast(),
+        ..Default::default()
+    }
+    .run()?;
+    let oids = a.arg1;
     let n = pg_list_len(oids)?;
     let mut found = 0u32;
     for i in 0..n {
         let ioid = pg_list_nth_oid(oids, i)?;
-        let mut c = CoreAArgs::default();
-        c.w[0] = 1;
-        c.w[1] = ioid;
-        c.p[0] = heap.cast();
-        ca_op(11, &mut c)?;
-        if c.b[0] {
+        let mut c = ca::Covers::default();
+        c.oid1 = ioid;
+        c.arg0 = heap.cast();
+        c.execute()?;
+        if c.flag0 {
             found = ioid;
             break;
         }
@@ -408,23 +424,23 @@ pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
 
 pub fn index_loc_and_hash(ioid: u32) -> Result<(CRelFileLocator, u32), SiftError> {
     let mut loc = CRelFileLocator::default();
-    let mut a = CoreAArgs::default();
-    a.w[0] = 3;
-    a.w[1] = ioid;
-    a.p[0] = (&raw mut loc).cast();
-    ca_op(11, &mut a)?;
-    Ok((loc, a.w[2]))
+    let mut a = ca::Locator::default();
+    a.oid0 = 3;
+    a.oid1 = ioid;
+    a.arg0 = (&raw mut loc).cast();
+    a.execute()?;
+    Ok((loc, a.oid2))
 }
 
 pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 4;
-    a.w[1] = t.index;
-    a.p[0] = t.heap.cast();
-    a.p[1] = (stamp as *const CSiftConnStamp).cast_mut().cast();
-    a.p[2] = t.snap;
-    ca_op(11, &mut a)?;
-    Ok(a.b[0])
+    let mut a = ca::Locator::default();
+    a.oid0 = 4;
+    a.oid1 = t.index;
+    a.arg0 = t.heap.cast();
+    a.arg1 = (stamp as *const CSiftConnStamp).cast_mut().cast();
+    a.arg2 = t.snap;
+    a.execute()?;
+    Ok(a.flag0)
 }
 
 pub fn dimcache_journal_try(
@@ -456,14 +472,14 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
     if t.stamped {
         return Ok(true);
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 5;
-    a.w[1] = t.index;
-    a.p[0] = t.heap.cast();
-    a.p[1] = (&raw mut t.stamp).cast();
-    a.p[2] = t.snap;
-    ca_op(11, &mut a)?;
-    t.stamped = a.b[0];
+    let mut a = ca::Locator::default();
+    a.oid0 = 5;
+    a.oid1 = t.index;
+    a.arg0 = t.heap.cast();
+    a.arg1 = (&raw mut t.stamp).cast();
+    a.arg2 = t.snap;
+    a.execute()?;
+    t.stamped = a.flag0;
     Ok(t.stamped)
 }
 
@@ -528,21 +544,20 @@ pub fn node_to_string(
     n: *mut c_void,
     renumber_scanrelid: Option<u32>,
 ) -> Result<String, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 2;
-    a.p[0] = n;
-    a.b[3] = true;
+    let mut a = ca::Rewrite::default();
+    a.arg0 = n;
+    a.flag3 = true;
     if let Some(relid) = renumber_scanrelid {
-        a.b[1] = true;
-        a.w[1] = 0;
-        a.w[2] = relid;
+        a.flag1 = true;
+        a.oid1 = 0;
+        a.oid2 = relid;
     }
-    ca_op(21, &mut a)?;
-    if a.p[3].is_null() {
+    a.execute()?;
+    if a.arg3.is_null() {
         return Ok(String::new());
     }
     // SAFETY: `nodeToString` returns a valid NUL-terminated palloc'd string.
-    Ok(unsafe { CStr::from_ptr(a.p[3].cast::<c_char>()) }
+    Ok(unsafe { CStr::from_ptr(a.arg3.cast::<c_char>()) }
         .to_string_lossy()
         .into_owned())
 }

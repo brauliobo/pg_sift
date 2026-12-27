@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` and WHERE bounds in `src/agg/vexpr.h`
 //! (replaces `src/host_pg/agg_exec_explain.c`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
@@ -17,8 +18,8 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
 use super::{
-    CoreAArgs, SAGG_COUNT_ROWS, SAGG_SRC_ATTR, ca_op, cstring_lossy, pg_bms_next, pg_lappend,
-    pg_list_len, pg_list_nth, pg_list_nth_int, pg_strdup_cx, rs_out, rs_void,
+    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_bms_next, pg_lappend, pg_list_len,
+    pg_list_nth, pg_list_nth_int, pg_strdup_cx, rs_out, rs_void,
 };
 
 use crate::abi::consts::RTE_SUBQUERY;
@@ -34,33 +35,37 @@ pub fn cstr_owned(p: *const c_char) -> String {
 }
 
 pub fn explain_meta(es: *mut c_void) -> Result<(bool, bool, bool, bool), SiftError> {
-    let a = super::ca_call(20, 5, 0, es, ptr::null_mut())?;
-    Ok((a.b[0], a.b[1], a.b[2], a.b[3]))
+    let a = ca::Explain {
+        arg0: es,
+        ..Default::default()
+    }
+    .run()?;
+    Ok((a.flag0, a.flag1, a.flag2, a.flag3))
 }
 
 pub fn explain_text(es: *mut c_void, prop: &str, val: &str) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let v = cstring_lossy(val);
-    let mut a = CoreAArgs::default();
-    a.w[0] = 1;
-    a.p[0] = es;
-    a.p[1] = p.as_ptr().cast_mut().cast();
-    a.p[2] = v.as_ptr().cast_mut().cast();
-    ca_op(20, &mut a)
+    let mut a = ca::ExplainProperty::default();
+    a.oid0 = 1;
+    a.arg0 = es;
+    a.arg1 = p.as_ptr().cast_mut().cast();
+    a.arg2 = v.as_ptr().cast_mut().cast();
+    a.execute()
 }
 
 fn explain_int(es: *mut c_void, prop: &str, unit: Option<&str>, val: i64) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let u = unit.map(cstring_lossy);
-    let mut a = CoreAArgs::default();
-    a.w[0] = 2;
-    a.p[0] = es;
-    a.p[1] = p.as_ptr().cast_mut().cast();
-    a.p[2] = u
+    let mut a = ca::ExplainProperty::default();
+    a.oid0 = 2;
+    a.arg0 = es;
+    a.arg1 = p.as_ptr().cast_mut().cast();
+    a.arg2 = u
         .as_ref()
         .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
-    a.i[0] = val;
-    ca_op(20, &mut a)
+    a.number0 = val;
+    a.execute()
 }
 
 pub fn explain_uint(
@@ -71,16 +76,16 @@ pub fn explain_uint(
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let u = unit.map(cstring_lossy);
-    let mut a = CoreAArgs::default();
-    a.w[0] = 2;
-    a.b[0] = true;
-    a.p[0] = es;
-    a.p[1] = p.as_ptr().cast_mut().cast();
-    a.p[2] = u
+    let mut a = ca::ExplainProperty::default();
+    a.oid0 = 2;
+    a.flag0 = true;
+    a.arg0 = es;
+    a.arg1 = p.as_ptr().cast_mut().cast();
+    a.arg2 = u
         .as_ref()
         .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
-    a.u[0] = val;
-    ca_op(20, &mut a)
+    a.value0 = val;
+    a.execute()
 }
 
 pub fn explain_list(
@@ -90,13 +95,13 @@ pub fn explain_list(
     nested: bool,
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
-    let mut a = CoreAArgs::default();
-    a.w[0] = 4;
-    a.b[0] = nested;
-    a.p[0] = es;
-    a.p[1] = p.as_ptr().cast_mut().cast();
-    a.p[2] = list;
-    ca_op(20, &mut a)
+    let mut a = ca::ExplainProperty::default();
+    a.oid0 = 4;
+    a.flag0 = nested;
+    a.arg0 = es;
+    a.arg1 = p.as_ptr().cast_mut().cast();
+    a.arg2 = list;
+    a.execute()
 }
 
 pub fn emit_explain_ops(es: *mut c_void, ops: &[ExplainOp]) -> Result<(), SiftError> {
@@ -104,13 +109,24 @@ pub fn emit_explain_ops(es: *mut c_void, ops: &[ExplainOp]) -> Result<(), SiftEr
         match op {
             ExplainOp::OpenGroup { label, labeled } => {
                 let l = cstring_lossy(label);
-                let _ =
-                    super::ca_call_b(20, 0, 0, es, l.as_ptr().cast_mut().cast(), *labeled, false)?;
+                let _ = ca::ExplainProperty {
+                    arg0: es,
+                    arg1: l.as_ptr().cast_mut().cast(),
+                    flag0: *labeled,
+                    ..Default::default()
+                }
+                .run()?;
             }
             ExplainOp::CloseGroup { label, labeled } => {
                 let l = cstring_lossy(label);
-                let _ =
-                    super::ca_call_b(20, 0, 0, es, l.as_ptr().cast_mut().cast(), *labeled, true)?;
+                let _ = ca::ExplainProperty {
+                    arg0: es,
+                    arg1: l.as_ptr().cast_mut().cast(),
+                    flag0: *labeled,
+                    flag1: true,
+                    ..Default::default()
+                }
+                .run()?;
             }
             ExplainOp::PropText { prop, val } => explain_text(es, prop, val)?,
             ExplainOp::PropInt { prop, unit, val } => explain_int(es, prop, unit.as_deref(), *val)?,
@@ -125,16 +141,16 @@ pub fn emit_explain_ops(es: *mut c_void, ops: &[ExplainOp]) -> Result<(), SiftEr
             } => {
                 let p = cstring_lossy(prop);
                 let u = unit.as_deref().map(cstring_lossy);
-                let mut a = CoreAArgs::default();
-                a.w[0] = 3;
-                a.p[0] = es;
-                a.p[1] = p.as_ptr().cast_mut().cast();
-                a.p[2] = u
+                let mut a = ca::ExplainProperty::default();
+                a.oid0 = 3;
+                a.arg0 = es;
+                a.arg1 = p.as_ptr().cast_mut().cast();
+                a.arg2 = u
                     .as_ref()
                     .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
-                a.f[0] = *val;
-                a.s[0] = *ndigits;
-                ca_op(20, &mut a)?;
+                a.cost0 = *val;
+                a.index0 = *ndigits;
+                a.execute()?;
             }
         }
     }
@@ -194,14 +210,14 @@ pub fn explain_col_name(
     if c.src != SAGG_SRC_ATTR || c.attno <= 0 || c.jleaf != 0 || c.derive != 0 {
         return Ok(None);
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 0;
-    a.w[1] = relid;
-    a.s[0] = i32::from(c.attno);
-    a.b[0] = is_table;
-    a.b[1] = quoted;
-    ca_op(17, &mut a)?;
-    let ptr = if quoted { a.p[1] } else { a.p[0] };
+    let mut a = ca::Column::default();
+    a.oid0 = 0;
+    a.oid1 = relid;
+    a.index0 = i32::from(c.attno);
+    a.flag0 = is_table;
+    a.flag1 = quoted;
+    a.execute()?;
+    let ptr = if quoted { a.arg1 } else { a.arg0 };
     if ptr.is_null() {
         Ok(None)
     } else {
@@ -215,18 +231,17 @@ fn deparse_expr(
     forceprefix: bool,
     as_written_index: Option<*mut c_void>,
 ) -> Result<String, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 2;
-    a.p[0] = node;
-    a.p[1] = dpctx;
-    a.b[0] = forceprefix;
+    let mut a = ca::Rewrite::default();
+    a.arg0 = node;
+    a.arg1 = dpctx;
+    a.flag0 = forceprefix;
     if let Some(ix) = as_written_index {
-        a.b[1] = true;
-        a.w[1] = 1;
-        a.p[2] = ix;
+        a.flag1 = true;
+        a.oid1 = 1;
+        a.arg2 = ix;
     }
-    ca_op(21, &mut a)?;
-    Ok(cstr_owned(a.p[3].cast::<c_char>()))
+    a.execute()?;
+    Ok(cstr_owned(a.arg3.cast::<c_char>()))
 }
 
 fn explain_computed_key(e: *mut c_void, dpctx: *mut c_void) -> Result<String, SiftError> {
@@ -256,8 +271,14 @@ pub unsafe extern "C" fn sift_agg_deparse_planning(
     prefix: bool,
 ) -> *mut c_char {
     rs_out(|| {
-        let a = super::ca_call_b(21, 0, 0, root.cast(), e, prefix, false)?;
-        Ok(a.p[2].cast::<c_char>())
+        let a = ca::Deparse {
+            arg0: root.cast(),
+            arg1: e,
+            flag0: prefix,
+            ..Default::default()
+        }
+        .run()?;
+        Ok(a.arg2.cast::<c_char>())
     })
 }
 
@@ -275,8 +296,12 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
     rs_void(|| {
         // SAFETY: caller guarantees `spec_ptr` is valid.
         let spec = unsafe { &*spec_ptr };
-        let dp = super::ca_call(21, 1, 0, heap.cast(), ptr::null_mut())?;
-        let dpctx = dp.p[2];
+        let dp = ca::Context {
+            arg0: heap.cast(),
+            ..Default::default()
+        }
+        .run()?;
+        let dpctx = dp.arg2;
         // Read `spec->marker->qual` (offset 40 in `SiftAggMarker`: int+int+ptr+ptr+ptr = 32 -> qual is at offset 32).
         // Let's represent the prefix of `SiftAggMarker` cleanly.
         #[repr(C)]
@@ -303,9 +328,14 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                     continue;
                 }
                 let step_txt = if is_vqual {
-                    let sa = super::ca_call_b(21, 5, 0, q, ptr::null_mut(), true, false)?;
-                    if sa.i[0] > 0 && !sa.p[2].is_null() {
-                        cstr_owned(sa.p[2].cast::<c_char>())
+                    let sa = ca::Step {
+                        expression: q,
+                        flag0: true,
+                        ..Default::default()
+                    }
+                    .run()?;
+                    if sa.step > 0 && !sa.label.is_null() {
+                        cstr_owned(sa.label.cast::<c_char>())
                     } else {
                         String::new()
                     }
@@ -322,19 +352,18 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
         if !buf.is_empty() {
             explain_text(es, "Pushed Filter", &buf)?;
         }
-        let mut ma = CoreAArgs::default();
-        ma.w[0] = 4;
-        ma.p[0] = spec.marker;
-        ma.p[1] = spec.route;
-        ma.p[2] = es;
-        ma.w[1] = spec.relid;
-        ca_op(21, &mut ma)?;
+        let mut ma = ca::ExplainMarker::default();
+        ma.arg0 = spec.marker;
+        ma.arg1 = spec.route;
+        ma.arg2 = es;
+        ma.oid1 = spec.relid;
+        ma.execute()?;
         if spec.text_indexoid != 0 {
-            let mut ra = CoreAArgs::default();
-            ra.w[0] = 1;
-            ra.w[1] = spec.text_indexoid;
-            ca_op(17, &mut ra)?;
-            let idx = cstr_owned(ra.p[0].cast::<c_char>());
+            let mut ra = ca::Column::default();
+            ra.oid0 = 1;
+            ra.oid1 = spec.text_indexoid;
+            ra.execute()?;
+            let idx = cstr_owned(ra.arg0.cast::<c_char>());
             let narms = pg_list_len(spec.text_queries)?;
             let nested = narms > 1;
             let mut sb = String::new();
@@ -383,9 +412,15 @@ fn dimension_names(
         if rti < 0 {
             break;
         }
-        let ra = super::ca_call(21, 7, rti, ptr::null_mut(), es)?;
-        let alias = cstr_owned(ra.p[2].cast::<c_char>());
-        let label = match ra.w[1] {
+        let ra = ca::Alias {
+            oid0: 7,
+            index0: rti,
+            arg1: es,
+            ..Default::default()
+        }
+        .run()?;
+        let alias = cstr_owned(ra.arg2.cast::<c_char>());
+        let label = match ra.oid1 {
             RTE_FUNCTION => format!("{alias} (function){tag}"),
             RTE_SUBQUERY => format!("{alias} (subquery){tag}"),
             _ => format!("{alias}{tag}"),
@@ -507,7 +542,12 @@ fn explain_grouping_res(
         let txt = format_grouping_sets_text(&krefs, masks);
         return explain_text(es, "Grouping Sets", &txt);
     }
-    let _ = super::ca_call(20, 0, 0, es, c"Grouping Sets".as_ptr().cast_mut().cast())?;
+    ca::ExplainProperty {
+        arg0: es,
+        arg1: c"Grouping Sets".as_ptr().cast_mut().cast(),
+        ..Default::default()
+    }
+    .execute()?;
     for &mask in unsafe { opt_slice(spec.set_mask, nsets) } {
         let mut set = ptr::null_mut();
         for j in 0..nk {
@@ -517,15 +557,13 @@ fn explain_grouping_res(
         }
         explain_list(es, "Grouping Set", set, true)?;
     }
-    let _ = super::ca_call_b(
-        20,
-        0,
-        0,
-        es,
-        c"Grouping Sets".as_ptr().cast_mut().cast(),
-        false,
-        true,
-    )?;
+    ca::ExplainProperty {
+        arg0: es,
+        arg1: c"Grouping Sets".as_ptr().cast_mut().cast(),
+        flag1: true,
+        ..Default::default()
+    }
+    .execute()?;
     Ok(())
 }
 
@@ -558,7 +596,15 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
         let spec = unsafe { &*spec_ptr };
         let ca = crate::plan::node::snapshot::custom_scan(css)?;
         let tlist = ca.targets;
-        let dpctx = super::ca_call3_b(21, 1, 0, 0, true, es, css, ancestors)?.p[2];
+        let dpctx = ca::Context {
+            flag0: true,
+            arg0: es,
+            arg1: css,
+            arg2: ancestors,
+            ..Default::default()
+        }
+        .run()?
+        .arg2;
         explain_text(
             es,
             "Strategy",
@@ -675,23 +721,27 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
         let heapoid = if is_table {
             relid
         } else {
-            let mut ra = CoreAArgs::default();
-            ra.w[0] = 1;
-            ra.w[5] = relid;
-            ca_op(17, &mut ra)?;
-            ra.w[4]
+            let mut ra = ca::Column::default();
+            ra.oid0 = 1;
+            ra.oid5 = relid;
+            ra.execute()?;
+            ra.oid4
         };
-        let mut dp = CoreAArgs::default();
-        dp.w[0] = 1;
-        dp.w[1] = heapoid;
-        ca_op(21, &mut dp)?;
-        let dpctx = dp.p[2];
+        let mut dp = ca::Context::default();
+        dp.oid1 = heapoid;
+        dp.execute()?;
+        let dpctx = dp.arg2;
         let mut labels = ptr::null_mut();
         let n = pg_list_len(keys)?;
         for i in 0..n {
             let key = pg_list_nth(keys, i)?;
-            let ca = super::ca_call(25, 5, varno, key, ptr::null_mut())?;
-            let e = ca.p[1];
+            let ca = ca::ChangeVar {
+                index0: varno,
+                arg0: key,
+                ..Default::default()
+            }
+            .run()?;
+            let e = ca.arg1;
             let s = if pg_op(9, e as usize as u64, 0, 0)? == 1 {
                 deparse_expr(e, dpctx, false, None)?
             } else {
@@ -715,22 +765,26 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
     es: *mut c_void,
 ) {
     rs_void(|| {
-        let mut dp = CoreAArgs::default();
-        dp.w[0] = 1;
-        dp.b[0] = true;
-        dp.p[0] = es;
-        dp.p[1] = css;
-        dp.p[2] = ancestors;
-        ca_op(21, &mut dp)?;
-        let dpctx = dp.p[2];
+        let mut dp = ca::Context::default();
+        dp.flag0 = true;
+        dp.arg0 = es;
+        dp.arg1 = css;
+        dp.arg2 = ancestors;
+        dp.execute()?;
+        let dpctx = dp.arg2;
         let ca = crate::plan::node::snapshot::custom_scan(css)?;
         let rewritten = ca.rewritten;
         let mut aggs = Vec::new();
         collect_aggs_preorder(rewritten, &mut aggs)?;
         let mut labels = ptr::null_mut();
         for a_ptr in aggs {
-            let da = super::ca_call(21, 3, 0, a_ptr, dpctx)?;
-            labels = pg_lappend(labels, da.p[2])?;
+            let da = ca::Cut {
+                arg0: a_ptr,
+                arg1: dpctx,
+                ..Default::default()
+            }
+            .run()?;
+            labels = pg_lappend(labels, da.arg2)?;
         }
         if !labels.is_null() {
             explain_list(es, "Aggregates", labels, false)?;

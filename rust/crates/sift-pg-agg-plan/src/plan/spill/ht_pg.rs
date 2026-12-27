@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for `SiftGenKey`, spill operations, and `SiftGroupSpill`
 //! (`src/agg/ht/{generic,spill}.h`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -29,8 +30,8 @@ use sift_pg_agg_abi::vector::{
 };
 
 use crate::plan::node::{
-    BITOID, CASHOID, CoreAArgs, OwnedSlot, VARBITOID, ca_op, own_in_cx, owned_drop, pg_alloc_cx,
-    pg_free, pg_mcxt_create, rs_out, rs_void,
+    BITOID, CASHOID, OwnedSlot, VARBITOID, own_in_cx, owned_drop, pg_alloc_cx, pg_free,
+    pg_mcxt_create, rs_out, rs_void,
 };
 
 /* ---- 2. SiftGenKey (offset 0 MUST stay `*mut GenKeyTable` for ht_generic direct exports) ---- */
@@ -62,15 +63,29 @@ pub extern "C" fn sift_genkey_supported(typid: u32) -> bool {
 }
 
 pub(crate) fn genkey_supported(typid: u32) -> Result<bool, SiftError> {
-    let tc = crate::plan::node::ca_call(7, typid, 0, ptr::null_mut(), ptr::null_mut())?;
-    Ok(tc.b[0] && (tc.b[1] || matches!(typid, CASHOID | BITOID | VARBITOID)))
+    let tc = ca::Type {
+        oid0: typid,
+        ..Default::default()
+    }
+    .run()?;
+    Ok(tc.flag0 && (tc.flag1 || matches!(typid, CASHOID | BITOID | VARBITOID)))
 }
 
 pub fn genkey_new_res(cx: *mut c_void, typid: u32, collid: u32) -> Result<*mut c_void, SiftError> {
-    let probe = crate::plan::node::ca_call(7, typid, 0, ptr::null_mut(), ptr::null_mut())?;
-    let fsz = probe.u[0] as usize;
+    let probe = ca::Type {
+        oid0: typid,
+        ..Default::default()
+    }
+    .run()?;
+    let fsz = probe.value0 as usize;
     let finfos = pg_alloc_cx(cx, 3 * fsz, 8, true)?;
-    let tc = crate::plan::node::ca_call(7, typid, 0, finfos, cx)?;
+    let tc = ca::Type {
+        oid0: typid,
+        arg0: finfos,
+        arg1: cx,
+        ..Default::default()
+    }
+    .run()?;
     let k =
         pg_alloc_cx(cx, size_of::<RsGenKey>(), align_of::<RsGenKey>(), true)?.cast::<RsGenKey>();
     let tbl = Box::into_raw(Box::new(GenKeyTable::new()));
@@ -83,9 +98,9 @@ pub fn genkey_new_res(cx: *mut c_void, typid: u32, collid: u32) -> Result<*mut c
             owned,
             typid,
             collid,
-            typlen: tc.s[0] as i16,
-            typbyval: tc.b[2],
-            by_image: !tc.b[1],
+            typlen: tc.index0 as i16,
+            typbyval: tc.flag2,
+            by_image: !tc.flag1,
             finfos,
             finfo_sz: fsz,
             cx,
@@ -119,13 +134,13 @@ pub fn genkey_value_hash_res(k_ptr: *mut c_void, value: usize) -> Result<u32, Si
         };
         return Ok(unsafe { sift_host_hash_bytes(data, len) });
     }
-    let mut a = CoreAArgs::default();
-    a.w[0] = 0;
-    a.p[0] = k.finfos;
-    a.w[1] = k.collid;
-    a.u[0] = value as u64;
-    ca_op(8, &mut a)?;
-    Ok(a.w[2])
+    let mut a = ca::CollationCall::default();
+    a.oid0 = 0;
+    a.arg0 = k.finfos;
+    a.oid1 = k.collid;
+    a.value0 = value as u64;
+    a.execute()?;
+    Ok(a.oid2)
 }
 
 pub unsafe fn sift_genkey_value_hash(k: *mut c_void, value: usize) -> u32 {
@@ -135,15 +150,15 @@ pub unsafe fn sift_genkey_value_hash(k: *mut c_void, value: usize) -> u32 {
 pub fn genkey_equal_res(k_ptr: *mut c_void, a_val: usize, b_val: usize) -> Result<bool, SiftError> {
     // SAFETY: `k_ptr` is a valid `RsGenKey`.
     let k = unsafe { &*k_ptr.cast::<RsGenKey>() };
-    let mut ca = CoreAArgs::default();
-    ca.w[0] = 1;
+    let mut ca = ca::CollationCall::default();
+    ca.oid0 = 1;
     // SAFETY: `finfos` has 3 `FmgrInfo` slots; slot 1 is `eq_fn`.
-    ca.p[0] = unsafe { k.finfos.byte_add(k.finfo_sz).cast() };
-    ca.w[1] = k.collid;
-    ca.u[0] = a_val as u64;
-    ca.u[1] = b_val as u64;
-    ca_op(8, &mut ca)?;
-    Ok(ca.w[2] != 0)
+    ca.arg0 = unsafe { k.finfos.byte_add(k.finfo_sz).cast() };
+    ca.oid1 = k.collid;
+    ca.value0 = a_val as u64;
+    ca.value1 = b_val as u64;
+    ca.execute()?;
+    Ok(ca.oid2 != 0)
 }
 
 pub unsafe fn sift_genkey_equal(k: *mut c_void, a: usize, b: usize) -> bool {
@@ -185,25 +200,25 @@ pub fn genkey_intern_res(k_ptr: *mut c_void, value: usize) -> Result<u32, SiftEr
         (k.vcx, k.typbyval, k.typlen, k.rs)
     };
     let old = unsafe { sift_r3_mcxt_switch(vcx.cast::<HostMemCtx>()) };
-    let mut cp = CoreAArgs::default();
-    cp.w[0] = 0;
-    cp.u[0] = value as u64;
-    cp.b[0] = byval;
-    cp.s[0] = i32::from(typlen);
-    let cpres = ca_op(3, &mut cp);
+    let mut cp = ca::DatumStorage::default();
+    cp.oid0 = 0;
+    cp.value0 = value as u64;
+    cp.flag0 = byval;
+    cp.index0 = i32::from(typlen);
+    let cpres = cp.execute();
     unsafe { sift_r3_mcxt_switch(old) };
     cpres?;
-    let copied = cp.u[0] as usize;
+    let copied = cp.value0 as usize;
     let val_bytes = if byval {
         0
     } else {
-        let mut sa = CoreAArgs::default();
-        sa.w[0] = 2;
-        sa.u[0] = copied as u64;
-        sa.b[0] = byval;
-        sa.s[0] = i32::from(typlen);
-        ca_op(3, &mut sa)?;
-        sa.u[0]
+        let mut sa = ca::DatumStorage::default();
+        sa.oid0 = 2;
+        sa.value0 = copied as u64;
+        sa.flag0 = byval;
+        sa.index0 = i32::from(typlen);
+        sa.execute()?;
+        sa.value0
     };
     // SAFETY: `tbl` is a live `GenKeyTable`.
     let Some(code) = unsafe { &mut *tbl }.insert(at, hash, copied, val_bytes) else {
@@ -254,12 +269,11 @@ pub unsafe extern "C" fn sift_genkey_free(k: *mut c_void) {
 }
 
 pub unsafe fn buffile_tell(f: *mut HostBufFile, fn_out: &mut i32, off_out: &mut i64) {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 2;
-    a.p[0] = f.cast();
-    let _ = ca_op(9, &mut a);
-    *fn_out = a.s[0];
-    *off_out = a.i[0];
+    let mut a = ca::Tell::default();
+    a.arg0 = f.cast();
+    let _ = a.execute();
+    *fn_out = a.index0;
+    *off_out = a.number0;
 }
 
 pub unsafe fn buffile_read_maybe_eof(
@@ -270,15 +284,14 @@ pub unsafe fn buffile_read_maybe_eof(
     nread_out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 3;
-    a.p[0] = f.cast();
-    a.p[1] = dst.cast();
-    a.u[0] = len as u64;
-    a.b[0] = eof_ok;
-    let st = unsafe { crate::plan::node::ca_op_raw(9, &mut a, err) };
+    let mut a = ca::Read::default();
+    a.arg0 = f.cast();
+    a.arg1 = dst.cast();
+    a.value0 = len as u64;
+    a.flag0 = eof_ok;
+    let st = unsafe { a.execute_raw(err) };
     if st == SiftStatus::Ok {
-        unsafe { *nread_out = a.u[0] as usize };
+        unsafe { *nread_out = a.value0 as usize };
     }
     st
 }
@@ -288,11 +301,10 @@ pub unsafe fn buffile_seek_block(
     blknum: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 4;
-    a.p[0] = f.cast();
-    a.i[0] = blknum;
-    unsafe { crate::plan::node::ca_op_raw(9, &mut a, err) }
+    let mut a = ca::Seek::default();
+    a.arg0 = f.cast();
+    a.number0 = blknum;
+    unsafe { a.execute_raw(err) }
 }
 
 pub unsafe fn rec_flush_ht(
@@ -303,15 +315,15 @@ pub unsafe fn rec_flush_ht(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 12;
-    a.b[0] = true;
-    a.p[0] = ht.cast_mut().cast();
-    a.p[1] = shape.cast_mut().cast();
-    a.p[2] = buf.cast();
-    a.p[3] = put as usize as *mut c_void;
-    a.p[4] = arg;
-    unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
+    let mut a = ca::GroupUpdate::default();
+    a.oid0 = 12;
+    a.flag0 = true;
+    a.arg0 = ht.cast_mut().cast();
+    a.arg1 = shape.cast_mut().cast();
+    a.arg2 = buf.cast();
+    a.arg3 = put as usize as *mut c_void;
+    a.arg4 = arg;
+    unsafe { a.execute_raw(err) }
 }
 
 pub unsafe fn rec_table_init(
@@ -320,22 +332,22 @@ pub unsafe fn rec_table_init(
     shape: *const CSiftRadixShape,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 13;
-    a.b[0] = true;
-    a.p[0] = ht.cast();
-    a.w[1] = slots;
-    a.p[1] = shape.cast_mut().cast();
-    unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
+    let mut a = ca::GroupUpdate::default();
+    a.oid0 = 13;
+    a.flag0 = true;
+    a.arg0 = ht.cast();
+    a.oid1 = slots;
+    a.arg1 = shape.cast_mut().cast();
+    unsafe { a.execute_raw(err) }
 }
 
 pub unsafe fn rec_merge(m: *mut CSiftRecMerge, rec: *const u8, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 13;
-    a.b[1] = true;
-    a.p[0] = m.cast();
-    a.p[1] = rec.cast_mut().cast();
-    unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
+    let mut a = ca::GroupUpdate::default();
+    a.oid0 = 13;
+    a.flag1 = true;
+    a.arg0 = m.cast();
+    a.arg1 = rec.cast_mut().cast();
+    unsafe { a.execute_raw(err) }
 }
 
 pub unsafe fn rec_merge_state(
@@ -344,13 +356,13 @@ pub unsafe fn rec_merge_state(
     slot_out: *mut *mut CSiftAggSlot64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 13;
-    a.p[0] = m.cast();
-    a.p[1] = rec.cast_mut().cast();
-    let st = unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) };
+    let mut a = ca::GroupUpdate::default();
+    a.oid0 = 13;
+    a.arg0 = m.cast();
+    a.arg1 = rec.cast_mut().cast();
+    let st = unsafe { a.execute_raw(err) };
     if st == SiftStatus::Ok {
-        unsafe { *slot_out = a.p[2].cast() };
+        unsafe { *slot_out = a.arg2.cast() };
     }
     st
 }
@@ -361,20 +373,20 @@ pub unsafe fn rec_distinct_count(
     count: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 12;
-    a.p[0] = m.cast();
-    a.p[1] = slot.cast();
-    a.u[0] = count;
-    unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
+    let mut a = ca::GroupUpdate::default();
+    a.oid0 = 12;
+    a.arg0 = m.cast();
+    a.arg1 = slot.cast();
+    a.value0 = count;
+    unsafe { a.execute_raw(err) }
 }
 
 pub unsafe fn shape_part_begin(sh: *const CSiftRadixShape, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 14;
-    a.b[0] = true;
-    a.p[0] = sh.cast_mut().cast();
-    unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
+    let mut a = ca::GroupUpdate::default();
+    a.oid0 = 14;
+    a.flag0 = true;
+    a.arg0 = sh.cast_mut().cast();
+    unsafe { a.execute_raw(err) }
 }
 
 pub unsafe fn shape_held(
@@ -382,12 +394,12 @@ pub unsafe fn shape_held(
     held_out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 14;
-    a.p[0] = sh.cast_mut().cast();
-    let st = unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) };
+    let mut a = ca::GroupUpdate::default();
+    a.oid0 = 14;
+    a.arg0 = sh.cast_mut().cast();
+    let st = unsafe { a.execute_raw(err) };
     if st == SiftStatus::Ok {
-        unsafe { *held_out = a.u[0] };
+        unsafe { *held_out = a.value0 };
     }
     st
 }
@@ -400,16 +412,16 @@ pub unsafe fn bsort_begin_raw(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 9;
-    a.s[0] = 6;
-    a.p[0] = cxt.cast();
-    a.u[0] = budget;
-    a.p[1] = cmp as usize as *mut c_void;
-    a.p[3] = arg;
-    let st = unsafe { crate::plan::node::ca_op_raw(32, &mut a, err) };
+    let mut a = ca::PathRuntime::default();
+    a.oid0 = 9;
+    a.index0 = 6;
+    a.arg0 = cxt.cast();
+    a.value0 = budget;
+    a.arg1 = cmp as usize as *mut c_void;
+    a.arg3 = arg;
+    let st = unsafe { a.execute_raw(err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = a.p[2] };
+        unsafe { *out = a.arg2 };
     }
     st
 }
@@ -421,22 +433,22 @@ pub unsafe fn bsort_put_raw(
     len: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 9;
-    a.s[0] = 4;
-    a.p[0] = bs;
-    a.u[0] = hash;
-    a.p[1] = rec.cast_mut().cast();
-    a.w[1] = len;
-    unsafe { crate::plan::node::ca_op_raw(32, &mut a, err) }
+    let mut a = ca::PathRuntime::default();
+    a.oid0 = 9;
+    a.index0 = 4;
+    a.arg0 = bs;
+    a.value0 = hash;
+    a.arg1 = rec.cast_mut().cast();
+    a.oid1 = len;
+    unsafe { a.execute_raw(err) }
 }
 
 pub unsafe fn bsort_finish(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 9;
-    a.s[0] = 5;
-    a.p[0] = bs;
-    unsafe { crate::plan::node::ca_op_raw(32, &mut a, err) }
+    let mut a = ca::PathRuntime::default();
+    a.oid0 = 9;
+    a.index0 = 5;
+    a.arg0 = bs;
+    unsafe { a.execute_raw(err) }
 }
 
 pub unsafe fn bsort_next_raw(
@@ -446,26 +458,25 @@ pub unsafe fn bsort_next_raw(
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 9;
-    a.s[0] = 2;
-    a.p[0] = bs;
-    let st = unsafe { crate::plan::node::ca_op_raw(32, &mut a, err) };
+    let mut a = ca::PathRuntime::default();
+    a.oid0 = 9;
+    a.index0 = 2;
+    a.arg0 = bs;
+    let st = unsafe { a.execute_raw(err) };
     if st == SiftStatus::Ok {
         unsafe {
-            *rec_out = a.p[1].cast::<u8>();
-            *len_out = a.w[1];
-            *found_out = a.b[0];
+            *rec_out = a.arg1.cast::<u8>();
+            *len_out = a.oid1;
+            *found_out = a.flag0;
         }
     }
     st
 }
 
 pub unsafe fn spill_phase_visit(is_read: bool) {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 3;
-    a.s[0] = if is_read { 1 } else { 2 };
-    let _ = ca_op(18, &mut a);
+    let mut a = ca::Phase::default();
+    a.index0 = if is_read { 1 } else { 2 };
+    let _ = a.execute();
 }
 
 /* ---- 4. SiftGroupSpill public C-ABI entrypoints ---- */

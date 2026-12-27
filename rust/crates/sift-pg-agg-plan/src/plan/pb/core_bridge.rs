@@ -5,7 +5,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_op3};
+
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -28,9 +28,9 @@ use sift_pg_col::scope_options::{
 };
 
 use super::{
-    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, SiftPbLeafArgs,
-    bms_next_member, list_len, list_nth, node_tag, pg_expr_walk, pg_lappend, pg_list_make3,
-    pg_mcxt_switch, pg_pstrdup, pg_pstrdup_c,
+    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_next_member,
+    list_len, list_nth, node_tag, pg_expr_walk, pg_lappend, pg_list_make3, pg_mcxt_switch,
+    pg_pstrdup, pg_pstrdup_c,
 };
 use crate::plan::consts::{TAG_VAR, TAG_WINDOWFUNC};
 
@@ -164,10 +164,7 @@ fn card_ensure_query_cols(
         return Ok(());
     }
     let call_ensure = |col: u32| -> Result<(), SiftError> {
-        let mut a = SiftPbLeafArgs::default();
-        a.p[0] = s.cast_mut().cast();
-        a.u[0] = col as u64;
-        backend::core_ops::path_properties::card_ensure_col(&mut a)
+        backend::core_ops::path_properties::card_ensure_col(s.cast_mut().cast(), col as u64)
     };
     let npreds = (qv.npreds as usize).min(CARD_MAX_PREDS);
     if !qv.preds.is_null() {
@@ -224,16 +221,12 @@ pub fn card_sample_kept_rs(
 pub(super) fn freg_create_rs(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
     let lim = query::pivot_filters() as u32;
     let rs = sift_rs_freg_create(lim);
-    let mut a = SiftPbLeafArgs::default();
-    a.p[0] = cx;
-    a.p[1] = rs.cast();
-    a.p[2] = sift_rs_freg_drop as *const () as *mut c_void;
-    if let Err(e) = backend::core_ops::path_properties::freg_own(&mut a) {
-        // SAFETY: `rs` was created by `sift_rs_freg_create` and not yet owned by PG.
-        unsafe { sift_rs_freg_drop(rs.cast()) };
-        return Err(e);
-    }
-    Ok(a.p[0])
+    backend::core_ops::path_properties::freg_own(
+        cx,
+        rs.cast(),
+        sift_rs_freg_drop as *const () as *mut c_void,
+    )
+    .inspect_err(|_| unsafe { sift_rs_freg_drop(rs.cast()) })
 }
 
 /// Direct C-ABI replacement for `sift_freg_add`.
@@ -515,10 +508,7 @@ pub fn scope_parse_rs(
 }
 
 fn materialize_scope_parsed(parsed: *mut SiftRsScopeParsed) -> Result<*mut c_void, SiftError> {
-    let mut alloc_a = SiftPbLeafArgs::default();
-    alloc_a.u[0] = 0; // alloc SiftScopeSpecs
-    backend::core_ops::path_properties::scope_memo_pg(&mut alloc_a)?;
-    let all = alloc_a.p[0];
+    let all = backend::core_ops::path_properties::new_specs()?;
 
     // SAFETY: `parsed` is valid.
     let n = (unsafe { sift_rs_scope_parsed_len(parsed) } as usize).min(SIFT_SCOPE_MAX);
@@ -548,9 +538,7 @@ fn materialize_scope_parsed(parsed: *mut SiftRsScopeParsed) -> Result<*mut c_voi
                 cols_list = pg_lappend(cols_list, dup.cast())?;
             }
         }
-        let _mat = pb_op3(
-            backend::core_ops::path_properties::scope_memo_pg,
-            1,
+        backend::core_ops::path_properties::materialize_scope(
             all,
             (&raw const view).cast_mut().cast(),
             cols_list,
@@ -585,39 +573,22 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
     let tbl_am = cat.table_am as u32;
 
     let text_ptr: *const c_char = if relam == scope_am {
-        let pa = pb_op1(
-            backend::core_ops::path_properties::scope_memo_pg,
-            2,
-            index.cast(),
-        )?;
-        let pairs = pa.p[0].cast::<c_char>();
+        let pair_text = backend::core_ops::path_properties::scope_pairs(index.cast())?;
+        let pairs = pair_text.cast::<c_char>();
         if pairs.is_null() || member_att <= 0 {
             return Ok(ptr::null_mut());
         }
         let attname = pg_leaf::attribute_name(indrelid as u64, member_att as i64, 1)?
             .cast::<core::ffi::c_char>();
         let qid = pg_leaf::quote_name(attname.cast())?.cast::<core::ffi::c_char>();
-        let fa = pb_op2(
-            backend::core_ops::path_properties::scope_memo_pg,
-            3,
-            qid.cast(),
-            pairs.cast(),
-        )?;
-        fa.p[0].cast()
+        let message = backend::core_ops::path_properties::scope_message(qid.cast(), pairs.cast())?;
+        message.cast()
     } else if relam == col_am {
-        let oa = pb_op1(
-            backend::core_ops::path_properties::scope_memo_pg,
-            4,
-            index.cast(),
-        )?;
-        oa.p[0].cast()
+        let options = backend::core_ops::path_properties::column_scope(index.cast())?;
+        options.cast()
     } else if !has_rd_index && relam == tbl_am {
-        let oa = pb_op1(
-            backend::core_ops::path_properties::scope_memo_pg,
-            5,
-            index.cast(),
-        )?;
-        oa.p[0].cast()
+        let options = backend::core_ops::path_properties::table_scope(index.cast())?;
+        options.cast()
     } else {
         return Ok(ptr::null_mut());
     };
@@ -632,19 +603,13 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
     }
 
     // Lookup in C-backed specs_memo ring (keeps SIFT_SCOPE_MEMO_KIND integration intact)
-    let mut lu = SiftPbLeafArgs::default();
-    lu.u[0] = 6; // lookup specs_memo by (relid, text_ptr)
-    lu.u[1] = relid as u64;
-    lu.p[0] = text_ptr.cast_mut().cast();
-    backend::core_ops::path_properties::scope_memo_pg(&mut lu)?;
-    if !lu.p[0].is_null() {
-        return Ok(lu.p[0]);
+    let cached =
+        backend::core_ops::path_properties::cached_specs(relid, text_ptr.cast_mut().cast())?;
+    if !cached.is_null() {
+        return Ok(cached);
     }
 
-    let mut reg = SiftPbLeafArgs::default();
-    reg.u[0] = 7; // register + create cx for specs_memo
-    backend::core_ops::path_properties::scope_memo_pg(&mut reg)?;
-    let cx = reg.p[0];
+    let cx = backend::core_ops::path_properties::specs_context()?;
     let old = pg_mcxt_switch(cx)?;
     let mut parse_err: *const c_char = ptr::null();
     let specs_res = scope_parse_rs(text_ptr, &raw mut parse_err);
@@ -657,12 +622,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
     };
     if specs.is_null() {
         let _ = pg_mcxt_switch(old);
-        let _er = pb_op2(
-            backend::core_ops::ereport,
-            0,
-            text_ptr.cast_mut().cast(),
-            parse_err.cast_mut().cast(),
-        )?;
+        backend::core_ops::scope_error(text_ptr.cast_mut().cast(), parse_err.cast_mut().cast())?;
         return Ok(ptr::null_mut());
     }
     let kept_text = match pg_pstrdup(text_str) {
@@ -674,13 +634,7 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, Sift
     };
     let _ = pg_mcxt_switch(old)?;
 
-    let mut pub_a = SiftPbLeafArgs::default();
-    pub_a.u[0] = 8; // publish specs_memo slot
-    pub_a.u[1] = relid as u64;
-    pub_a.p[0] = cx;
-    pub_a.p[1] = kept_text.cast();
-    pub_a.p[2] = specs;
-    backend::core_ops::path_properties::scope_memo_pg(&mut pub_a)?;
+    backend::core_ops::path_properties::publish_specs(relid, cx, kept_text.cast(), specs)?;
     SCOPE_MEMO_STATE.with(|s| {
         s.borrow_mut().specs_registered = true;
     });
@@ -697,37 +651,18 @@ pub fn scope_legs_rs(
     let rmeta = crate::plan::host::inspect::index_relation(index.cast());
     let relid = rmeta.oid;
 
-    let mut la = SiftPbLeafArgs::default();
-    la.u[0] = 9; // legs_memo begin + lookup
-    la.u[1] = relid as u64;
-    la.i[0] = scope as i64;
-    la.p[0] = legs;
-    backend::core_ops::path_properties::scope_memo_pg(&mut la)?;
-    if la.u[0] != 0 {
-        return Ok(la.i[0] as c_int);
-    }
-    let memo_gen = la.u[1];
-
-    let mut fa = SiftPbLeafArgs::default();
-    fa.u[0] = 10; // memset(legs) + sift_scope_legs_find + check valid
-    fa.u[1] = memo_gen;
-    fa.i[0] = scope as i64;
-    fa.p[0] = index.cast();
-    fa.p[1] = legs;
-    backend::core_ops::path_properties::scope_memo_pg(&mut fa)?;
-    let n = fa.i[0] as c_int;
-    if fa.u[0] == 0 {
+    let (cached, memo_gen) = backend::core_ops::path_properties::cached_legs(relid, scope, legs)?;
+    if let Some(n) = cached {
         return Ok(n);
     }
 
-    let mut pa = SiftPbLeafArgs::default();
-    pa.u[0] = 11; // register + create cx + legs_copy + publish
-    pa.u[1] = relid as u64;
-    pa.u[2] = memo_gen;
-    pa.i[0] = scope as i64;
-    pa.i[1] = n as i64;
-    pa.p[0] = legs;
-    backend::core_ops::path_properties::scope_memo_pg(&mut pa)?;
+    let (n, valid) =
+        backend::core_ops::path_properties::find_legs(index.cast(), scope, memo_gen, legs)?;
+    if !valid {
+        return Ok(n);
+    }
+
+    backend::core_ops::path_properties::publish_legs(relid, memo_gen, scope, n, legs)?;
     SCOPE_MEMO_STATE.with(|s| {
         s.borrow_mut().legs_registered = true;
     });

@@ -1,5 +1,6 @@
 //! Direct Rust `LatestHost` for window cut, first_value distinct, and grouped top-K.
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
@@ -15,8 +16,8 @@ use crate::hooks::{pg_bool, pg_children, pg_i64, pg_op};
 use super::first_path::sgc_meta;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::node::{
-    CoreAArgs, INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, ca_op, pg_lappend, pg_lappend_oid,
-    pg_list_concat, pg_list_copy, pg_list_len, pg_list_nth, rs_out,
+    INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID, pg_lappend, pg_lappend_oid, pg_list_concat,
+    pg_list_copy, pg_list_len, pg_list_nth, rs_out,
 };
 
 use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY;
@@ -48,16 +49,16 @@ fn row_bound_res(qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
     if pg_op(1, args, 0, 0)? != 2 {
         return Ok(None);
     }
-    let mut ns_a = CoreAArgs::default();
-    ns_a.w[0] = 1;
-    ns_a.w[4] = opfuncid;
-    ns_a.w[2] = opno;
-    ca_op(17, &mut ns_a)?;
-    if ns_a.w[2] != PG_CATALOG_NAMESPACE || ns_a.p[2].is_null() {
+    let mut ns_a = ca::Column::default();
+    ns_a.oid0 = 1;
+    ns_a.oid4 = opfuncid;
+    ns_a.oid2 = opno;
+    ns_a.execute()?;
+    if ns_a.oid2 != PG_CATALOG_NAMESPACE || ns_a.arg2.is_null() {
         return Ok(None);
     }
     // SAFETY: `get_opname` returns a valid C string.
-    let op_name = unsafe { CStr::from_ptr(ns_a.p[2].cast::<c_char>()) }
+    let op_name = unsafe { CStr::from_ptr(ns_a.arg2.cast::<c_char>()) }
         .to_str()
         .unwrap_or("");
     let a0 = pg_op(2, args, 0, 0)?;
@@ -115,8 +116,12 @@ fn field_count_res(expr: u64) -> Result<i32, SiftError> {
     if pg_op(9, expr, 0, 0)? != LATEST_TAG_ROW_EXPR {
         return Ok(1);
     }
-    let a = crate::plan::node::ca_call(33, 4, 5, ptr::null_mut(), expr as usize as *mut c_void)?;
-    Ok(pg_list_len(a.p[3])? as i32)
+    let a = ca::GroupTarget {
+        arg1: expr as usize as *mut c_void,
+        ..Default::default()
+    }
+    .run()?;
+    Ok(pg_list_len(a.arg3)? as i32)
 }
 
 fn make_var_or_te(
@@ -130,23 +135,22 @@ fn make_var_or_te(
     override_expr: *mut c_void,
     zero_sgref: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 4;
-    a.s[0] = 2;
-    a.w[1] = varno;
-    a.s[1] = attno;
-    a.w[2] = typid;
-    a.s[2] = typmod;
-    a.w[3] = coll;
+    let mut a = ca::Entry::default();
+
+    a.oid1 = varno;
+    a.index1 = attno;
+    a.oid2 = typid;
+    a.index2 = typmod;
+    a.oid3 = coll;
     if let Some(rm) = relabel_mod {
-        a.b[0] = true;
-        a.s[3] = rm;
+        a.flag0 = true;
+        a.index3 = rm;
     }
-    a.p[1] = template_te;
-    a.p[2] = override_expr;
-    a.b[1] = zero_sgref;
-    ca_op(33, &mut a)?;
-    Ok(a.p[3])
+    a.arg1 = template_te;
+    a.arg2 = override_expr;
+    a.flag1 = zero_sgref;
+    a.execute()?;
+    Ok(a.arg3)
 }
 
 impl LatestHost for RsLatestHost {
@@ -329,20 +333,22 @@ impl LatestHost for RsLatestHost {
             let mut rargs = ptr::null_mut();
             for &c in cols {
                 if pg_op(9, c, 0, 0)? == LATEST_TAG_ROW_EXPR {
-                    let ra = crate::plan::node::ca_call(
-                        33,
-                        4,
-                        5,
-                        ptr::null_mut(),
-                        c as usize as *mut c_void,
-                    )?;
-                    rargs = pg_list_concat(rargs, pg_list_copy(ra.p[3])?)?;
+                    let ra = ca::GroupTarget {
+                        arg1: c as usize as *mut c_void,
+                        ..Default::default()
+                    }
+                    .run()?;
+                    rargs = pg_list_concat(rargs, pg_list_copy(ra.arg3)?)?;
                 } else {
                     rargs = pg_lappend(rargs, c as usize as *mut c_void)?;
                 }
             }
-            let re = crate::plan::node::ca_call(33, 4, 0, ptr::null_mut(), rargs)?;
-            re.p[2]
+            let re = ca::Row {
+                arg1: rargs,
+                ..Default::default()
+            }
+            .run()?;
+            re.arg2
         };
         let et = pg_op(6, elem as usize as u64, 0, 0)? as u32;
         let ec = pg_op(6, elem as usize as u64, 0, 2)? as u32;
@@ -353,87 +359,80 @@ impl LatestHost for RsLatestHost {
         let mut gtlist = ptr::null_mut();
         let mut gnames = ptr::null_mut();
         for i in 0..pg_list_len(part)? {
-            let mut ta = CoreAArgs::default();
-            ta.w[0] = 4;
-            ta.s[0] = 5;
-            ta.b[1] = true;
-            ta.p[0] = sub_ptr;
-            ta.p[1] = pg_list_nth(part, i)?;
-            ta.s[1] = (i + 1) as i32;
-            ca_op(33, &mut ta)?;
-            gtlist = pg_lappend(gtlist, ta.p[3])?;
-            gnames = pg_lappend(gnames, ta.p[4])?;
+            let mut ta = ca::GroupTarget::default();
+
+            ta.flag1 = true;
+            ta.arg0 = sub_ptr;
+            ta.arg1 = pg_list_nth(part, i)?;
+            ta.index1 = (i + 1) as i32;
+            ta.execute()?;
+            gtlist = pg_lappend(gtlist, ta.arg3)?;
+            gnames = pg_lappend(gnames, ta.arg4)?;
         }
-        let mut arg_l = CoreAArgs::default();
-        arg_l.w[0] = 4;
-        arg_l.s[0] = 5;
-        arg_l.b[2] = true;
-        arg_l.p[1] = elem;
-        ca_op(33, &mut arg_l)?;
-        let mut agg_args = arg_l.p[3];
+        let mut arg_l = ca::GroupTarget::default();
+
+        arg_l.flag2 = true;
+        arg_l.arg1 = elem;
+        arg_l.execute()?;
+        let mut agg_args = arg_l.arg3;
         let mut agg_order = ptr::null_mut();
         let mut ridx = 0u32;
         for i in 0..pg_list_len(ord)? {
             let o = pg_list_nth(ord, i)?;
             let sc = pg_op(4, o as usize as u64, 0, 0)? as usize as *mut c_void;
             ridx += 1;
-            let mut ta = CoreAArgs::default();
-            ta.w[0] = 4;
-            ta.s[0] = 5;
-            ta.b[1] = true;
-            ta.b[2] = true;
-            ta.p[0] = sub_ptr;
-            ta.p[1] = o;
-            ta.p[2] = sc;
-            ta.s[1] = (pg_list_len(agg_args)? + 1) as i32;
-            ta.w[1] = ridx;
-            ca_op(33, &mut ta)?;
-            agg_args = pg_lappend(agg_args, ta.p[3])?;
+            let mut ta = ca::GroupTarget::default();
+
+            ta.flag1 = true;
+            ta.flag2 = true;
+            ta.arg0 = sub_ptr;
+            ta.arg1 = o;
+            ta.arg2 = sc;
+            ta.index1 = (pg_list_len(agg_args)? + 1) as i32;
+            ta.oid1 = ridx;
+            ta.execute()?;
+            agg_args = pg_lappend(agg_args, ta.arg3)?;
             agg_order = pg_lappend(agg_order, sc)?;
         }
-        let mut ag = CoreAArgs::default();
-        ag.w[0] = 1;
-        ag.w[1] = F_ARRAY_AGG_ANYNONARRAY;
-        ag.w[2] = arr_t;
-        ag.w[3] = ec;
-        ag.w[4] = ec;
-        ag.p[1] = agg_args;
-        ag.p[2] = pg_lappend_oid(ptr::null_mut(), et)?;
-        ag.p[3] = agg_order;
-        ag.s[0] = -1;
-        ca_op(25, &mut ag)?;
-        let aggref = ag.p[4];
+        let mut ag = ca::Aggref::default();
+        ag.oid1 = F_ARRAY_AGG_ANYNONARRAY;
+        ag.oid2 = arr_t;
+        ag.oid3 = ec;
+        ag.oid4 = ec;
+        ag.arg1 = agg_args;
+        ag.arg2 = pg_lappend_oid(ptr::null_mut(), et)?;
+        ag.arg3 = agg_order;
+        ag.index0 = -1;
+        ag.execute()?;
+        let aggref = ag.arg4;
         let arr_col = if cut_kind != SIFT_CUT_ROWS {
-            let mut cm = CoreAArgs::default();
-            cm.w[0] = 4;
-            cm.s[0] = 5;
-            cm.b[0] = true;
-            cm.p[1] = aggref;
-            cm.w[1] = cut_kind as u32;
-            cm.s[1] = cut_n;
-            ca_op(33, &mut cm)?;
+            let mut cm = ca::GroupTarget::default();
+
+            cm.flag0 = true;
+            cm.arg1 = aggref;
+            cm.oid1 = cut_kind as u32;
+            cm.index1 = cut_n;
+            cm.execute()?;
             aggref
         } else {
-            let mut sr = CoreAArgs::default();
-            sr.w[0] = 4;
-            sr.s[0] = 1;
-            sr.w[1] = arr_t;
-            sr.w[2] = et;
-            sr.w[3] = ec;
-            sr.s[1] = cut_n;
-            sr.p[1] = aggref;
-            ca_op(33, &mut sr)?;
-            sr.p[2]
+            let mut sr = ca::Subscript::default();
+
+            sr.oid1 = arr_t;
+            sr.oid2 = et;
+            sr.oid3 = ec;
+            sr.index1 = cut_n;
+            sr.arg1 = aggref;
+            sr.execute()?;
+            sr.arg2
         };
-        let mut gq = CoreAArgs::default();
-        gq.w[0] = 4;
-        gq.s[0] = 3;
-        gq.p[0] = sub_ptr;
-        gq.p[1] = gtlist;
-        gq.p[2] = arr_col;
-        gq.p[3] = part;
-        ca_op(33, &mut gq)?;
-        let g_query = gq.p[4];
+        let mut gq = ca::BuildGroupSubquery::default();
+
+        gq.arg0 = sub_ptr;
+        gq.arg1 = gtlist;
+        gq.arg2 = arr_col;
+        gq.arg3 = part;
+        gq.execute()?;
+        let g_query = gq.arg4;
 
         let sub_tlist = pg_op(21, sub, 0, 1)? as usize as *const c_void;
         let mut top_tlist = ptr::null_mut();
@@ -495,14 +494,12 @@ impl LatestHost for RsLatestHost {
                         field += field_count_res(cv)?;
                     }
                     if pg_op(9, e_u64, 0, 0)? == LATEST_TAG_ROW_EXPR {
-                        let ra = crate::plan::node::ca_call(
-                            33,
-                            4,
-                            5,
-                            ptr::null_mut(),
-                            e_u64 as usize as *mut c_void,
-                        )?;
-                        let orig_args = ra.p[3];
+                        let ra = ca::GroupTarget {
+                            arg1: e_u64 as usize as *mut c_void,
+                            ..Default::default()
+                        }
+                        .run()?;
+                        let orig_args = ra.arg3;
                         let mut nargs = ptr::null_mut();
                         for j in 0..pg_list_len(orig_args)? {
                             let arg = pg_list_nth(orig_args, j)? as usize as u64;
@@ -523,8 +520,12 @@ impl LatestHost for RsLatestHost {
                             field += 1;
                             nargs = pg_lappend(nargs, v)?;
                         }
-                        let re = crate::plan::node::ca_call(33, 4, 0, ptr::null_mut(), nargs)?;
-                        re.p[2]
+                        let re = ca::Row {
+                            arg1: nargs,
+                            ..Default::default()
+                        }
+                        .run()?;
+                        re.arg2
                     } else {
                         let t = pg_op(6, e_u64, 0, 0)? as u32;
                         let m = pg_i64(6, e_u64, 0, 1)? as i32;
@@ -561,18 +562,17 @@ impl LatestHost for RsLatestHost {
                 make_var_or_te(0, 0, 0, 0, 0, None, te, new_expr, cut_kind == SIFT_CUT_ROWS)?;
             top_tlist = pg_lappend(top_tlist, new_te)?;
         }
-        let mut tq = CoreAArgs::default();
-        tq.w[0] = 4;
-        tq.s[0] = 4;
-        tq.p[0] = g_query;
-        tq.p[1] = gnames;
-        tq.p[2] = elem;
-        tq.p[3] = top_tlist;
-        tq.p[4] = wc as usize as *mut c_void;
-        tq.s[1] = keys.len() as i32;
-        tq.b[0] = cut_kind == SIFT_CUT_ROWS;
-        ca_op(33, &mut tq)?;
-        Ok(tq.p[5] as usize as u64)
+        let mut tq = ca::BuildUnnestProjection::default();
+
+        tq.arg0 = g_query;
+        tq.arg1 = gnames;
+        tq.arg2 = elem;
+        tq.arg3 = top_tlist;
+        tq.arg4 = wc as usize as *mut c_void;
+        tq.index1 = keys.len() as i32;
+        tq.flag0 = cut_kind == SIFT_CUT_ROWS;
+        tq.execute()?;
+        Ok(tq.arg5 as usize as u64)
     }
     fn install_cut(
         &mut self,
@@ -588,18 +588,17 @@ impl LatestHost for RsLatestHost {
                 keep = pg_lappend(keep, kq as usize as *mut c_void)?;
             }
         }
-        let mut a = CoreAArgs::default();
-        a.w[0] = 5;
-        a.p[0] = q as usize as *mut c_void;
-        a.p[1] = rte as usize as *mut c_void;
-        a.p[2] = new_sub as usize as *mut c_void;
-        a.p[3] = keep;
-        a.b[0] = drop_bounds;
-        ca_op(33, &mut a)
+        let mut a = ca::Subquery::default();
+        a.arg0 = q as usize as *mut c_void;
+        a.arg1 = rte as usize as *mut c_void;
+        a.arg2 = new_sub as usize as *mut c_void;
+        a.arg3 = keep;
+        a.flag0 = drop_bounds;
+        a.execute()
     }
     fn int4_const_zero(&mut self) -> Result<u64, SiftError> {
-        let a = crate::plan::node::ca_call(33, 3, 0, ptr::null_mut(), ptr::null_mut())?;
-        Ok(a.p[1] as usize as u64)
+        let a = ca::IntConst::default().run()?;
+        Ok(a.arg1 as usize as u64)
     }
     fn fvd_precheck(
         &mut self,
@@ -646,8 +645,11 @@ impl LatestHost for RsLatestHost {
     }
     fn apply_fvd(&mut self, q: u64, wc: u64, outputs: &[u64]) -> Result<(), SiftError> {
         for &te in outputs {
-            let _ =
-                crate::plan::node::ca_call(33, 6, 0, ptr::null_mut(), te as usize as *mut c_void)?;
+            let _ = ca::Unwrap {
+                arg1: te as usize as *mut c_void,
+                ..Default::default()
+            }
+            .run()?;
         }
         let part = pg_op(24, wc, 0, 0)? as usize as *mut c_void;
         let ord = pg_op(24, wc, 0, 1)? as usize as *mut c_void;
@@ -662,16 +664,19 @@ impl LatestHost for RsLatestHost {
                 }
             }
         }
-        let mut fa = CoreAArgs::default();
-        fa.w[0] = 7;
-        fa.p[0] = q as usize as *mut c_void;
-        fa.p[1] = sort;
-        fa.s[0] = npart as i32;
-        ca_op(33, &mut fa)
+        let mut fa = ca::Distinct::default();
+        fa.arg0 = q as usize as *mut c_void;
+        fa.arg1 = sort;
+        fa.index0 = npart as i32;
+        fa.execute()
     }
     fn topk_precheck(&mut self, q: u64) -> Result<Option<(i32, u64, u64)>, SiftError> {
-        let a = crate::plan::node::ca_call(33, 0, 0, q as usize as *mut c_void, ptr::null_mut())?;
-        let k = a.u[0] as i32;
+        let a = ca::Limit {
+            arg0: q as usize as *mut c_void,
+            ..Default::default()
+        }
+        .run()?;
+        let k = a.value0 as i32;
         if k <= 0 {
             return Ok(None);
         }
@@ -701,8 +706,12 @@ impl LatestHost for RsLatestHost {
             let v = pg_op(24, sc as usize as u64, tlist, 3)?;
             let vt = pg_op(6, v, 0, 0)? as u32;
             let vc = pg_op(6, v, 0, 2)? as u32;
-            let tc = crate::plan::node::ca_call(7, vt, 0, ptr::null_mut(), ptr::null_mut())?;
-            if eqop != tc.w[1] {
+            let tc = ca::Type {
+                oid0: vt,
+                ..Default::default()
+            }
+            .run()?;
+            if eqop != tc.oid1 {
                 return Ok(None);
             }
             if matches!(vt, INT2OID | INT4OID | INT8OID) {
@@ -719,13 +728,12 @@ impl LatestHost for RsLatestHost {
         }
         let rte = pg_op(22, q, 1, 0)?;
         let relid = pg_op(22, rte, 0, 2)? as u32;
-        let mut ua = CoreAArgs::default();
-        ua.w[0] = 1;
-        ua.w[1] = relid;
-        ua.s[0] = keys.len() as i32;
-        ua.p[1] = keys.as_ptr().cast_mut().cast();
-        ca_op(33, &mut ua)?;
-        Ok(Some(ua.b[0]))
+        let mut ua = ca::Unique::default();
+        ua.oid1 = relid;
+        ua.index0 = keys.len() as i32;
+        ua.arg1 = keys.as_ptr().cast_mut().cast();
+        ua.execute()?;
+        Ok(Some(ua.flag0))
     }
     fn grouped_topk_prepare(&mut self, sub: u64, unique: bool) -> Result<u64, SiftError> {
         let sub_ptr = sub as usize as *mut c_void;
@@ -740,33 +748,36 @@ impl LatestHost for RsLatestHost {
                     continue;
                 }
                 let et = pg_op(6, expr, 0, 0)? as u32;
-                let mut ca = CoreAArgs::default();
-                ca.w[0] = 2;
-                ca.b[0] = true;
-                ca.w[1] = et;
-                ca.w[3] = sref;
-                ca.p[1] = order;
-                ca_op(33, &mut ca)?;
-                let eq = ca.w[2];
-                if !ca.p[2].is_null() {
-                    let (_, keq, _, _) = sgc_meta(ca.p[2])?;
+                let mut ca = ca::WindowClause::default();
+                ca.flag0 = true;
+                ca.oid1 = et;
+                ca.oid3 = sref;
+                ca.arg1 = order;
+                ca.execute()?;
+                let eq = ca.oid2;
+                if !ca.arg2.is_null() {
+                    let (_, keq, _, _) = sgc_meta(ca.arg2)?;
                     if keq == eq {
                         continue;
                     }
                 }
-                let mut aa = CoreAArgs::default();
-                aa.w[0] = 2;
-                aa.b[0] = true;
-                aa.b[1] = true;
-                aa.w[1] = et;
-                aa.p[0] = sub_ptr;
-                aa.p[1] = te;
-                ca_op(33, &mut aa)?;
-                order = pg_lappend(order, aa.p[2])?;
+                let mut aa = ca::WindowClause::default();
+                aa.flag0 = true;
+                aa.flag1 = true;
+                aa.oid1 = et;
+                aa.arg0 = sub_ptr;
+                aa.arg1 = te;
+                aa.execute()?;
+                order = pg_lappend(order, aa.arg2)?;
             }
         }
-        let wa = crate::plan::node::ca_call(33, 2, 0, sub_ptr, order)?;
-        Ok(wa.p[2] as usize as u64)
+        let wa = ca::WindowClause {
+            arg0: sub_ptr,
+            arg1: order,
+            ..Default::default()
+        }
+        .run()?;
+        Ok(wa.arg2 as usize as u64)
     }
 }
 

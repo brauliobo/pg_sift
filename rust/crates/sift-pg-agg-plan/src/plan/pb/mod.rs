@@ -41,8 +41,6 @@ use sift_host::SiftError;
 
 use crate::ffi_guard;
 
-pub use crate::plan::host::client::SiftApArgs as SiftPbLeafArgs;
-
 pub const TAG_OTHER: u64 = 0;
 pub const PB_TAG_SAOP: u64 = 6;
 pub const PB_TAG_BOOLEXPR: u64 = 8;

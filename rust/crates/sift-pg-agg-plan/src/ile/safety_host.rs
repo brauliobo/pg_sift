@@ -1,6 +1,7 @@
 //! `IleSafetyHost`: Rust `TreeHost` + `RaiseHost` implementation replacing
 //! `sift_agg_safety_*` C callbacks.
 
+use super::native;
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::ile::leaf;
 use core::ffi::c_void;
@@ -25,8 +26,7 @@ use super::call_raises::{
 };
 use super::pg_leaf::{
     TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SCALAR_ARRAY_OP, copy_object, cstr_ref, expr_type,
-    ile_op, ile_op_bool, ile_op_ptr, ile_op_raw, list_append, list_len, list_nth, node_tag,
-    ptr_u64, u64_ptr,
+    list_append, list_len, list_nth, node_tag, ptr_u64, u64_ptr,
 };
 use super::safety::{
     aggref_raises_impl, indexed_expr_impl, initplan_of_impl, initplan_ok_impl, limit_raises_impl,
@@ -161,7 +161,7 @@ impl RaiseHost for IleSafetyHost {
         if limit_raises_impl(lc)? || limit_raises_impl(u64_ptr(qw[6]))? {
             return Ok(true);
         }
-        if check_permissions && !ile_op_bool(117, &[2, qw[1], qw[2]])? {
+        if check_permissions && !native::rls_bool(2, qw[1], qw[2])? {
             return Ok(true);
         }
         Ok(query_sorts_raise_impl(u64_ptr(query))? || query_derives_raising_impl(u64_ptr(query))?)
@@ -174,7 +174,7 @@ impl RaiseHost for IleSafetyHost {
         })
     }
     fn output_children(&self, query: u64) -> Result<Vec<u64>, SiftError> {
-        let l = ile_op_ptr(39, &[query, 0])?;
+        let l = native::query_children_ptr(query as *mut _)?;
         list_to_u64s(l)
     }
     fn inner_quals(&self, jointree: u64) -> Result<u64, SiftError> {
@@ -269,7 +269,7 @@ impl RaiseHost for IleSafetyHost {
             let opno = crate::plan::host::client::list_oid(opnos, i as i64);
             let opf = crate::plan::host::client::list_oid(opfs, i as i64);
             let ic = crate::plan::host::client::list_oid(colls, i as i64) as u32;
-            let tw = ile_op_raw(114, &[2, opno])?;
+            let tw = native::operators_raw(2, opno, 0, 0, 0)?;
             let fid = leaf::family_proc(opf, tw[0], tw[1], BTORDER_PROC)? as u32;
             let pair = leaf::list_pair(list_nth(largs, i)?, list_nth(rargs, i)?)?;
             out.push(Call {
@@ -284,7 +284,7 @@ impl RaiseHost for IleSafetyHost {
     }
     fn min_max_call(&self, node: u64) -> Result<Call, SiftError> {
         let w = fields::min_max(node);
-        let cmp_proc = ile_op_raw(112, &[w[0]])?[2] as u32;
+        let cmp_proc = native::type_cache_raw(w[0])?[2] as u32;
         Ok(Call {
             fid: cmp_proc,
             args: w[2],
@@ -300,7 +300,7 @@ impl RaiseHost for IleSafetyHost {
                 let args = pg_op(13, node, 0, 1)?;
                 let ic = pg_op(13, node, 0, 2)? as u32;
                 let res = pg_op(13, node, 0, 3)? as u32;
-                let variadic = ile_op_bool(38, &[node, 17])?;
+                let variadic = native::expression_bool(node, 17, 0)?;
                 let coll = leaf::function_collation(node)? as u32;
                 Ok(Some(Call {
                     fid,
@@ -314,7 +314,7 @@ impl RaiseHost for IleSafetyHost {
             }
             TAG_OPEXPR | SAFETY_HOST_TAG_DISTINCTEXPR | TAG_NULLIFEXPR => {
                 let is_op = node_tag(u64_ptr(node))? == TAG_OPEXPR;
-                let w = ile_op_raw(38, &[node, 0])?;
+                let w = native::expression_raw(node, 0, 0)?;
                 let args = pg_op(12, node, 0, 1)?;
                 Ok(Some(Call {
                     fid: w[0] as u32,
@@ -327,7 +327,7 @@ impl RaiseHost for IleSafetyHost {
                 }))
             }
             TAG_SCALAR_ARRAY_OP => {
-                let w = ile_op_raw(38, &[node, 1])?;
+                let w = native::expression_raw(node, 1, 0)?;
                 Ok(Some(Call {
                     fid: w[0] as u32,
                     args: w[2],
@@ -358,13 +358,13 @@ impl RaiseHost for IleSafetyHost {
     }
     fn foldable(&self, fid: u32, result: u32) -> Result<bool, SiftError> {
         Ok(leaf::volatility(fid)? == 0
-            && !ile_op_bool(115, &[5, u64::from(fid)])?
+            && !native::catalog_check_bool(5, u64::from(fid))?
             && result != 2249
-            && ile_op(115, &[6, u64::from(fid)])? != 2249)
+            && native::catalog_check(6, u64::from(fid))? != 2249)
     }
     fn quiet_text_search(&self, call: &Call, queries: &[u64]) -> Result<bool, SiftError> {
         let cur = queries.last().copied().unwrap_or(0);
-        ile_op_bool(118, &[3, u64::from(call.fid), call.args, cur])
+        native::setting_bool(3, u64::from(call.fid), call.args as *mut _, cur as *mut _)
     }
     fn extension_call_raises(
         &self,
@@ -415,18 +415,15 @@ impl RaiseHost for IleSafetyHost {
             | (u64::from(walk.flags.unplanned) << 2)
             | (u64::from(walk.flags.ignore_bc_trunc) << 3)
             | ((walk.in_body as i32 as u32 as u64) << 32);
-        ile_op_bool(
-            121,
-            &[
-                u64::from(call.fid),
-                call.args,
-                u64::from(call.result),
-                u64::from(call.input_collation),
-                fl,
-                scope.quals,
-                rtable,
-                queries,
-            ],
+        native::raises_bool(
+            u64::from(call.fid),
+            call.args as *mut _,
+            u64::from(call.result),
+            u64::from(call.input_collation),
+            fl,
+            scope.quals as *mut _,
+            rtable as *mut _,
+            queries as *mut _,
         )
     }
     fn volatility(&self, fid: u32) -> Result<Volatility, SiftError> {
@@ -437,14 +434,14 @@ impl RaiseHost for IleSafetyHost {
         })
     }
     fn polymorphic(&self, typid: u32) -> Result<bool, SiftError> {
-        ile_op_bool(111, &[7, u64::from(typid)])
+        native::type_info_bool(7, u64::from(typid))
     }
     fn simple_sql_function(&self, fid: u32, args: u64) -> Result<bool, SiftError> {
         let n = list_len(u64_ptr(args))?;
-        ile_op_bool(115, &[2, u64::from(fid), n as u64])
+        native::populated_bool(2, u64::from(fid), n as u64)
     }
     fn parallel_mode(&self) -> Result<bool, SiftError> {
-        ile_op_bool(38, &[0, 5])
+        native::expression_bool(0, 5, 0)
     }
     fn inlined_in_subxact(&self, call: &Call, walk: &mut RaiseWalk) -> Result<bool, SiftError> {
         let saved = walk.clone();
@@ -453,13 +450,9 @@ impl RaiseHost for IleSafetyHost {
             call,
             raises: true,
         };
-        let failed = ile_op_bool(
-            120,
-            &[
-                1,
-                inline_run_tramp as *const () as usize as u64,
-                ptr_u64(&mut ctx),
-            ],
+        let failed = native::subtransaction_bool(
+            inline_run_tramp as *const () as usize as u64,
+            (ptr_u64(&mut ctx)) as *mut _,
         )?;
         if failed {
             *ctx.walk = saved;
@@ -477,37 +470,31 @@ impl RaiseHost for IleSafetyHost {
                 copy_object(a)?
             } else {
                 pid += 1;
-                ile_op_ptr(
-                    36,
-                    &[
-                        u64::from(PARAM_EXTERN),
-                        pid as u64,
-                        pg_op(6, ptr_u64(a), 0, 0)?,
-                        pg_op(6, ptr_u64(a), 0, 1)?,
-                        pg_op(6, ptr_u64(a), 0, 2)?,
-                    ],
+                native::parameter_ptr(
+                    u64::from(PARAM_EXTERN),
+                    pid as u64,
+                    pg_op(6, ptr_u64(a), 0, 0)?,
+                    pg_op(6, ptr_u64(a), 0, 1)?,
+                    pg_op(6, ptr_u64(a), 0, 2)?,
                 )?
             };
             ps = list_append(ps, item)?;
         }
-        let fe = ile_op_ptr(
-            35,
-            &[
-                u64::from(call.fid),
-                u64::from(call.result),
-                ptr_u64(ps),
-                u64::from(call.collation),
-                u64::from(call.input_collation),
-            ],
+        let fe = native::function_ptr(
+            u64::from(call.fid),
+            u64::from(call.result),
+            ps as *mut _,
+            u64::from(call.collation),
+            u64::from(call.input_collation),
         )?;
-        let body = ile_op_ptr(38, &[ptr_u64(fe), 2])?;
+        let body = native::expression_ptr(ptr_u64(fe), 2, 0)?;
         let kept = (node_tag(body)? == TAG_FUNCEXPR
             && pg_op(13, ptr_u64(body), 0, 0)? as u32 == call.fid)
             .then_some(ptr_u64(fe));
         Ok((ptr_u64(body), kept))
     }
     fn sql_body(&self, call_expr: u64) -> Result<Vec<u64>, SiftError> {
-        list_to_u64s(ile_op_ptr(119, &[call_expr])?)
+        list_to_u64s(native::body_ptr(call_expr as *mut _)?)
     }
     fn sql_body_returns(&self, last_query: u64, call_expr: u64) -> Result<bool, SiftError> {
         let tl = u64_ptr::<c_void>(pg_op(21, last_query, 0, 1)?);
@@ -525,9 +512,9 @@ impl RaiseHost for IleSafetyHost {
         let parse = rw[1];
         let rtable = u64_ptr::<c_void>(pg_op(21, parse, 0, 0)?);
         let len = list_len(rtable)?;
-        let all_base = ile_op_raw(206, &[root])?[0];
+        let all_base = native::planner_raw(root as *mut _)?[0];
         let has_setop = fields::query(parse)[4] != 0;
-        let base_empty = ile_op_bool(38, &[all_base, 8])?;
+        let base_empty = native::expression_bool(all_base, 8, 0)?;
         let arr = u64_ptr::<*mut c_void>(rw[6]);
         let arr_sz = rw[7] as i32;
         let mut rtes = Vec::with_capacity(len.max(0) as usize);
@@ -553,7 +540,7 @@ impl RaiseHost for IleSafetyHost {
             let skip = if has_setop || base_empty {
                 rel_w[0] != RELOPT_BASEREL || is_dummy
             } else {
-                !ile_op_bool(23, &[all_base, 1, rti as u64])?
+                !native::bitmap_bool(all_base, 1, rti as u64)?
             };
             if skip {
                 rtes.push(PlannedRte::Skipped);
@@ -607,7 +594,7 @@ impl RaiseHost for IleSafetyHost {
             if cw[3] == u64::from(RTE_SUBQUERY) && cw[2] != 0 {
                 out.push(AppendChild::Planned(cw[2]));
             } else {
-                let crte = ile_op_ptr(207, &[root, u64::from(child)])?;
+                let crte = native::rte_ptr(root as *mut _, u64::from(child))?;
                 out.push(AppendChild::Scan(ptr_u64(crte)));
             }
         }

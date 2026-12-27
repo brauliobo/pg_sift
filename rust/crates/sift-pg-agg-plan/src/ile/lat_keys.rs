@@ -1,3 +1,4 @@
+use super::native;
 use crate::ile::leaf;
 use crate::ile::pg_leaf::{raise_cte_level, remap_var};
 use crate::plan::host::client::{bitmap, fd_set};
@@ -25,9 +26,8 @@ use super::pg_leaf::{
     MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE,
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_INDEX_PATH, TAG_JSON_EXPR, TAG_NULLTEST,
     TAG_OPEXPR, TAG_PARAM, TAG_PLACEHOLDER_VAR, TAG_QUERY, TAG_SCALAR_ARRAY_OP, TAG_SUBLINK,
-    TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, expr_type, ile_op, ile_op_bool, ile_op_ptr,
-    ile_op_raw, index_opt_keys, list_append, list_copy, list_len, list_nth, node_tag,
-    opexpr_binary, ptr_u64, tree_mutate, u64_ptr,
+    TAG_SUBPLAN, TAG_VAR, TAG_WINFUNC, copy_object, expr_type, index_opt_keys, list_append,
+    list_copy, list_len, list_nth, node_tag, opexpr_binary, ptr_u64, tree_mutate, u64_ptr,
 };
 use super::safety::{agg_node_alone, node_may_raise_impl, outer_refs_node_impl};
 
@@ -165,26 +165,26 @@ pub fn subquery_rte_impl(
     for i in 0..list_len(tl)? {
         let te = list_nth(tl, i)?;
         if (pg_op(18, ptr_u64(te), 0, 1)? & 1) == 0 {
-            let rn = ile_op_ptr(45, &[7, ptr_u64(te), 2])?;
+            let rn = native::make_ptr(7, ptr_u64(te), 2, 0, 0, 0, 0, 0, 0)?;
             let cname = if rn.is_null() {
                 c"c".as_ptr() as usize as u64
             } else {
                 ptr_u64(rn)
             };
-            let s = ile_op_ptr(13, &[cname])?;
+            let s = native::string_ptr(cname as *mut _)?;
             cols = list_append(cols, s)?;
         }
     }
-    ile_op_ptr(
-        45,
-        &[
-            8,
-            2,
-            ptr_u64(sub),
-            u64::from(lateral),
-            ptr_u64(name),
-            ptr_u64(cols),
-        ],
+    native::make_ptr(
+        8,
+        2,
+        ptr_u64(sub),
+        u64::from(lateral),
+        ptr_u64(name),
+        ptr_u64(cols),
+        0,
+        0,
+        0,
     )
 }
 
@@ -302,10 +302,17 @@ pub fn gated_probe_impl(
     let ty = pg_op(6, ptr_u64(probe), 0, 0)?;
     let tm = pg_op(6, ptr_u64(probe), 0, 1)?;
     let coll = pg_op(6, ptr_u64(probe), 0, 2)?;
-    let def = ile_op_ptr(44, &[16, ty, tm, coll])?;
-    Ok(ile_op_ptr(
-        45,
-        &[8, 0, ptr_u64(cond), ptr_u64(res), ty, coll, ptr_u64(def)],
+    let def = native::operand_ptr(16, ty, tm, coll, core::ptr::null_mut())?;
+    Ok(native::make_ptr(
+        8,
+        0,
+        ptr_u64(cond),
+        ptr_u64(res),
+        ty,
+        coll,
+        ptr_u64(def),
+        0,
+        0,
     )?
     .cast_const())
 }
@@ -354,9 +361,9 @@ pub fn filter_dim_keys_unique(
     semi_mode: bool,
     is_plain_rel: bool,
 ) -> Result<bool, SiftError> {
-    let rel_relids = ile_op_raw(225, &[0, ptr_u64(rel)])?[7];
-    let both = ile_op_ptr(44, &[10, ptr_u64(have), rel_relids])?;
-    let rw = ile_op_raw(206, &[ptr_u64(root)])?;
+    let rel_relids = native::join_path_raw(0, ptr_u64(rel), 0, 0, 0, 0, 0, 0, 0)?[7];
+    let both = native::operand_ptr(10, ptr_u64(have), rel_relids, 0, core::ptr::null_mut())?;
+    let rw = native::planner_raw(root as *mut _)?;
     let arr = u64_ptr::<*mut c_void>(rw[4]);
     let arr_sz = rw[5] as i32;
     let mut keys: Vec<CSiftAggKey> = Vec::new();
@@ -366,20 +373,20 @@ pub fn filter_dim_keys_unique(
             // SAFETY: `h < simple_rel_array_size`.
             let hr = unsafe { *arr.add(h as usize) };
             if !hr.is_null() {
-                let ji = u64_ptr::<c_void>(ile_op_raw(204, &[ptr_u64(hr)])?[7]);
+                let ji = u64_ptr::<c_void>(native::rel_info_raw(hr as *mut _)?[7]);
                 for i in 0..list_len(ji)? {
                     let ri = list_nth(ji, i)?;
-                    let riw = ile_op_raw(45, &[13, ptr_u64(ri)])?;
-                    if !ile_op_bool(23, &[riw[1], 2, rel_relids])? {
+                    let riw = native::make_raw(13, ptr_u64(ri), 0, 0, 0, 0, 0, 0, 0)?;
+                    if !native::bitmap_bool(riw[1], 2, rel_relids)? {
                         continue;
                     }
-                    if !ile_op_bool(38, &[riw[1], 7, ptr_u64(both)])?
+                    if !native::expression_bool(riw[1], 7, ptr_u64(both))?
                         || node_may_raise_impl(u64_ptr(riw[0]))?
                         || pg_op(8, riw[0], 0, 0)? != 0
                     {
                         return Ok(false);
                     }
-                    let kw = ile_op_raw(227, &[2, ptr_u64(ri)])?;
+                    let kw = native::upper_raw(2, ptr_u64(ri), 0, 0, 0, 0, 0, 0)?;
                     let op = u64_ptr::<c_void>(kw[0]);
                     if op.is_null() || kw[1] != 0 || keys.len() >= 8 {
                         continue;
@@ -387,14 +394,14 @@ pub fn filter_dim_keys_unique(
                     let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(op), 0, 1)?);
                     let a = list_nth(args, 0)?;
                     let b = list_nth(args, 1)?;
-                    let va = ile_op_ptr(26, &[0, ptr_u64(a)])?;
-                    let vb = ile_op_ptr(26, &[0, ptr_u64(b)])?;
-                    let k = if ile_op_bool(38, &[ptr_u64(va), 7, rel_relids])?
-                        && ile_op_bool(38, &[ptr_u64(vb), 7, ptr_u64(have)])?
+                    let va = native::varnos_ptr(core::ptr::null_mut(), a as *mut _)?;
+                    let vb = native::varnos_ptr(core::ptr::null_mut(), b as *mut _)?;
+                    let k = if native::expression_bool(ptr_u64(va), 7, rel_relids)?
+                        && native::expression_bool(ptr_u64(vb), 7, ptr_u64(have))?
                     {
                         a
-                    } else if ile_op_bool(38, &[ptr_u64(vb), 7, rel_relids])?
-                        && ile_op_bool(38, &[ptr_u64(va), 7, ptr_u64(have)])?
+                    } else if native::expression_bool(ptr_u64(vb), 7, rel_relids)?
+                        && native::expression_bool(ptr_u64(va), 7, ptr_u64(have))?
                     {
                         b
                     } else {
@@ -416,8 +423,8 @@ pub fn filter_dim_keys_unique(
     let ecs = u64_ptr::<c_void>(rw[2]);
     for i in 0..list_len(ecs)? {
         let ec = list_nth(ecs, i)?;
-        let ecw = ile_op_raw(20, &[ptr_u64(ec)])?;
-        let ec2 = ile_op_raw(45, &[10, ptr_u64(ec)])?;
+        let ecw = native::equivalence_raw(ec as *mut _)?;
+        let ec2 = native::make_raw(10, ptr_u64(ec), 0, 0, 0, 0, 0, 0, 0)?;
         if (ecw[5] & 1) != 0 || (ecw[5] & 2) != 0 || ec2[0] != 0 || ec2[2] == 0 || (ecw[5] & 4) == 0
         {
             continue;
@@ -426,20 +433,20 @@ pub fn filter_dim_keys_unique(
         let mut probe: *const c_void = ptr::null();
         let mut kexpr: *const c_void = ptr::null();
         for m in 0..list_len(mems)? {
-            let emw = ile_op_raw(21, &[ptr_u64(list_nth(mems, m)?)])?;
+            let emw = native::member_raw((ptr_u64(list_nth(mems, m)?)) as *mut _)?;
             if emw[0] != 0 {
                 continue;
             }
-            let vr = ile_op_ptr(26, &[ptr_u64(root), emw[1]])?;
-            if ile_op_bool(38, &[ptr_u64(vr), 8])?
+            let vr = native::varnos_ptr(root as *mut _, (emw[1]) as *mut _)?;
+            if native::expression_bool(ptr_u64(vr), 8, 0)?
                 || node_may_raise_impl(u64_ptr(emw[1]))?
                 || pg_op(8, emw[1], 0, 0)? != 0
             {
                 continue;
             }
-            if ile_op_bool(38, &[ptr_u64(vr), 7, rel_relids])? && kexpr.is_null() {
+            if native::expression_bool(ptr_u64(vr), 7, rel_relids)? && kexpr.is_null() {
                 kexpr = u64_ptr(emw[1]);
-            } else if ile_op_bool(38, &[ptr_u64(vr), 7, ptr_u64(have)])? && probe.is_null() {
+            } else if native::expression_bool(ptr_u64(vr), 7, ptr_u64(have))? && probe.is_null() {
                 probe = u64_ptr(emw[1]);
             }
         }
@@ -483,8 +490,8 @@ fn keys_rte(
     rel: *const c_void,
     map: *const u32,
 ) -> Result<*mut c_void, SiftError> {
-    let rti = ile_op_raw(204, &[ptr_u64(rel)])?[0];
-    let rte = copy_object(ile_op_ptr(207, &[ptr_u64(root), rti])?)?;
+    let rti = native::rel_info_raw(rel as *mut _)?[0];
+    let rte = copy_object(native::rte_ptr(root as *mut _, rti)?)?;
     let rw = fields::rte(ptr_u64(rte));
     if rw[0] == u64::from(RTE_RELATION) || rw[0] == RTE_FUNCTION {
     } else if rw[0] == RTE_CTE {
@@ -503,13 +510,15 @@ fn keys_rte(
         if (qfl & 2) != 0
             || (qfl & 8) != 0
             || pg_op(8, ptr_u64(sub), 0, 0)? != 0
-            || ile_op_bool(44, &[1, ptr_u64(sub)])?
+            || native::operand_bool(1, ptr_u64(sub), 0, 0, core::ptr::null_mut())?
         {
             return Ok(ptr::null_mut());
         }
-        ile_op(44, &[0, ptr_u64(sub), 2, 1])?;
+        native::operand(0, ptr_u64(sub), 2, 1, core::ptr::null_mut())?;
     } else if rw[0] == RTE_VALUES {
-        if pg_op(8, rw[5], 0, 0)? != 0 || ile_op_bool(44, &[1, rw[5]])? {
+        if pg_op(8, rw[5], 0, 0)? != 0
+            || native::operand_bool(1, rw[5], 0, 0, core::ptr::null_mut())?
+        {
             return Ok(ptr::null_mut());
         }
     } else {
@@ -542,7 +551,7 @@ pub fn keys_query_build(
     map: *const u32,
 ) -> Result<*mut c_void, SiftError> {
     let mut quals = list_copy(quals_in)?;
-    let q = ile_op_ptr(227, &[14, 0, 0, 0, 0, 0])?;
+    let q = native::upper_ptr(14, 0, 0, 0, 0, 0, 0, 0)?;
     let mut rtable: *mut c_void = ptr::null_mut();
     let mut from: *mut c_void = ptr::null_mut();
     for i in 0..list_len(rels)? {
@@ -552,11 +561,13 @@ pub fn keys_query_build(
             return Ok(ptr::null_mut());
         }
         rtable = list_append(rtable, rte)?;
-        let rtr = ile_op_ptr(227, &[16, list_len(rtable)? as u64])?;
+        let rtr = native::upper_ptr(16, list_len(rtable)? as u64, 0, 0, 0, 0, 0, 0)?;
         from = list_append(from, rtr)?;
-        let br = u64_ptr::<c_void>(ile_op_raw(204, &[ptr_u64(rel)])?[6]);
+        let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
         for j in 0..list_len(br)? {
-            let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(list_nth(br, j)?)])?[0]);
+            let cl = u64_ptr::<c_void>(
+                native::restriction_raw((ptr_u64(list_nth(br, j)?)) as *mut _)?[0],
+            );
             quals = list_append(quals, cl)?;
         }
     }
@@ -573,7 +584,7 @@ pub fn keys_query_build(
     } else {
         u64_ptr::<c_void>(pg_op(7, ptr_u64(conds), 0, 1)?)
     };
-    let jt = ile_op_ptr(44, &[19, ptr_u64(from), ptr_u64(qn)])?;
+    let jt = native::operand_ptr(19, ptr_u64(from), ptr_u64(qn), 0, core::ptr::null_mut())?;
     fd_set(q, FD_QUERY_JOINTREE, ptr_u64(jt));
     let mut tlist: *mut c_void = ptr::null_mut();
     let mut dcl: *mut c_void = ptr::null_mut();
@@ -584,30 +595,27 @@ pub fn keys_query_build(
         let vatt = ((vv >> 16) & 0xffff) as i16;
         // SAFETY: `map` covers `vno`.
         let mapped = unsafe { *map.add(vno) };
-        let mv = ile_op_ptr(
-            11,
-            &[
-                u64::from(mapped),
-                i64::from(vatt) as u64,
-                pg_op(10, ptr_u64(cv), 0, 1)?,
-                pg_op(6, ptr_u64(cv), 0, 1)?,
-                pg_op(10, ptr_u64(cv), 0, 2)?,
-                0,
-            ],
+        let mv = native::var_ptr(
+            u64::from(mapped),
+            i64::from(vatt) as u64,
+            pg_op(10, ptr_u64(cv), 0, 1)?,
+            pg_op(6, ptr_u64(cv), 0, 1)?,
+            pg_op(10, ptr_u64(cv), 0, 2)?,
+            0,
         )?;
         let nm = format!("sift_col{}\0", i + 1);
-        let te = ile_op_ptr(
-            227,
-            &[
-                17,
-                ptr_u64(&mut tlist),
-                ptr_u64(mv),
-                ptr_u64(nm.as_ptr()),
-                0,
-            ],
+        let te = native::upper_ptr(
+            17,
+            ptr_u64(&mut tlist),
+            ptr_u64(mv),
+            ptr_u64(nm.as_ptr()),
+            0,
+            0,
+            0,
+            0,
         )?;
         fd_set(q, FD_QUERY_TARGETLIST, ptr_u64(tlist));
-        let sgc = ile_op_ptr(227, &[18, ptr_u64(q), ptr_u64(te)])?;
+        let sgc = native::upper_ptr(18, ptr_u64(q), ptr_u64(te), 0, 0, 0, 0, 0)?;
         if sgc.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -627,14 +635,14 @@ pub fn keys_order_apply(
     if node_tag(scan)? != TAG_INDEX_PATH {
         return Ok(());
     }
-    let pw = ile_op_raw(45, &[2, ptr_u64(scan)])?;
+    let pw = native::path_info_raw(scan as *mut _)?;
     let ix = u64_ptr::<c_void>(pw[2]);
     let iclauses = u64_ptr::<c_void>(pw[6]);
-    let sfw = ile_op_raw(45, &[12, ptr_u64(ix)])?;
+    let sfw = native::make_raw(12, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
     if sfw[0] == 0 {
         return Ok(());
     }
-    let ix5 = ile_op_raw(225, &[1, ptr_u64(ix)])?;
+    let ix5 = native::join_path_raw(1, ptr_u64(ix), 0, 0, 0, 0, 0, 0, 0)?;
     let nk = ix5[1] as usize;
     // SAFETY: `sortopfamily`, `reverse_sort`, `nulls_first`, `indexcollations`, `indexkeys` (`int *`) have `nk` entries.
     let (sopfs, revs, nfirsts, colls, ikeys) = unsafe {
@@ -651,18 +659,32 @@ pub fn keys_order_apply(
     for c in 0..nk {
         let mut fixed = false;
         for i in 0..list_len(iclauses)? {
-            let icw = ile_op_raw(45, &[3, ptr_u64(list_nth(iclauses, i)?)])?;
+            let icw = native::make_raw(3, ptr_u64(list_nth(iclauses, i)?), 0, 0, 0, 0, 0, 0, 0)?;
             if icw[0] as usize != c || icw[1] != 0 {
                 continue;
             }
             let iqs = u64_ptr::<c_void>(icw[2]);
             for j in 0..list_len(iqs)? {
-                let cl = u64_ptr::<c_void>(ile_op_raw(19, &[ptr_u64(list_nth(iqs, j)?)])?[0]);
+                let cl = u64_ptr::<c_void>(
+                    native::restriction_raw((ptr_u64(list_nth(iqs, j)?)) as *mut _)?[0],
+                );
                 let Some((a0, mut rhs, mut opno, _)) = opexpr_binary(cl)? else {
                     continue;
                 };
-                if !ile_op_bool(44, &[23, ptr_u64(a0), c as u64, ptr_u64(ix)])? {
-                    if !ile_op_bool(44, &[23, ptr_u64(rhs), c as u64, ptr_u64(ix)])? {
+                if !native::operand_bool(
+                    23,
+                    ptr_u64(a0),
+                    c as u64,
+                    ptr_u64(ix),
+                    core::ptr::null_mut(),
+                )? {
+                    if !native::operand_bool(
+                        23,
+                        ptr_u64(rhs),
+                        c as u64,
+                        ptr_u64(ix),
+                        core::ptr::null_mut(),
+                    )? {
                         continue;
                     }
                     rhs = a0;
@@ -671,7 +693,7 @@ pub fn keys_order_apply(
                 if opno != 0
                     && pg_op(25, u64::from(opno), u64::from(sopfs[c]), 14)? as i32
                         == BTEQUAL_STRATEGY_NUMBER
-                    && !ile_op_bool(44, &[2, ptr_u64(rhs)])?
+                    && !native::operand_bool(2,ptr_u64(rhs),0,0,core::ptr::null_mut())?
                     && !outer_refs_node_impl(rhs, 0)?
                     // SAFETY: calls our own `agg_node_alone`.
                     && unsafe { agg_node_alone(rhs) }
@@ -722,7 +744,7 @@ pub fn keys_order_apply(
         if sortop >= FIRST_NORMAL_OID || sortop != lt_op {
             break;
         }
-        scl = ile_op_ptr(40, &[ptr_u64(scl), 7, ptr_u64(sgc)])?;
+        scl = native::change_ptr(ptr_u64(scl), 7, ptr_u64(sgc), 0)?;
     }
     fd_set(q, FD_QUERY_SORTCLAUSE, ptr_u64(scl));
     if !scl.is_null() {

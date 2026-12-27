@@ -5,7 +5,6 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2, pb_op3};
 use core::ffi::c_void;
 use core::ptr;
 
@@ -15,8 +14,8 @@ use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
 use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
 use super::{
-    PB_TAG_FROMEXPR as TAG_FROMEXPR, PB_TAG_JOINEXPR as TAG_JOINEXPR, SiftPbLeafArgs, list_len,
-    list_nth, node_tag, pg_copy_object, pg_mcxt_delete, pg_mcxt_switch,
+    PB_TAG_FROMEXPR as TAG_FROMEXPR, PB_TAG_JOINEXPR as TAG_JOINEXPR, list_len, list_nth, node_tag,
+    pg_copy_object, pg_mcxt_delete, pg_mcxt_switch,
 };
 
 use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
@@ -56,8 +55,12 @@ impl PlannerParams {
 }
 
 pub fn cte_runs_agg_scan_rs(stmt: *const c_void) -> Result<bool, SiftError> {
-    let a = pb_op1(backend::cte_gsets::op_cte, 0, stmt.cast_mut())?;
-    Ok(a.u[0] != 0)
+    let mut a = backend::cte_gsets::WalkStatement {
+        statement: stmt.cast_mut(),
+        ..Default::default()
+    };
+    a.execute()?;
+    Ok(a.found != 0)
 }
 
 pub fn trial_refresh(t: &mut CteTrial, stmt: *mut c_void) -> Result<(), SiftError> {
@@ -69,11 +72,15 @@ pub fn trial_refresh(t: &mut CteTrial, stmt: *mut c_void) -> Result<(), SiftErro
         t.has_par_append = false;
         return Ok(());
     }
-    let a = pb_op1(backend::cte_gsets::op_cte, 1, stmt)?;
-    t.has_agg = (a.u[0] & 1) != 0;
-    t.has_family = (a.u[0] & 2) != 0;
-    t.has_scope = (a.u[0] & 4) != 0;
-    t.has_par_append = (a.u[0] & 8) != 0;
+    let mut a = backend::cte_gsets::StatementFlags {
+        statement: stmt,
+        ..Default::default()
+    };
+    a.execute()?;
+    t.has_agg = (a.flags & 1) != 0;
+    t.has_family = (a.flags & 2) != 0;
+    t.has_scope = (a.flags & 4) != 0;
+    t.has_par_append = (a.flags & 8) != 0;
     Ok(())
 }
 
@@ -119,19 +126,19 @@ pub fn trial_discard(
 }
 
 pub fn cte_plan_query_rs(pp: PlannerParams) -> Result<*mut c_void, SiftError> {
-    let mut a = SiftPbLeafArgs::default();
-    a.u[0] = 2; // cte_prev_planner_hook ? ... : standard_planner(...)
-    a.p[0] = pp.parse;
-    a.p[1] = pp.query_string.cast_mut();
-    a.p[2] = pp.bound_params;
-    a.u[7] = pp.explain_state as usize as u64;
-    a.i[0] = pp.cursor_options as i64;
-    backend::cte_gsets::op_cte(&mut a)?;
-    Ok(a.p[0])
+    let mut a = backend::cte_gsets::CopyReader::default();
+
+    a.query = pp.parse;
+    a.query_string = pp.query_string.cast_mut();
+    a.params = pp.bound_params;
+    a.explain_state = pp.explain_state as usize as u64;
+    a.cursor_options = pp.cursor_options as i64;
+    a.execute()?;
+    Ok(a.query)
 }
 
 pub fn plan_postgres_rs(pp: PlannerParams) -> Result<*mut c_void, SiftError> {
-    let _mv = pb_op1(backend::cte_gsets::op_cte, 3, pp.parse)?;
+    backend::cte_gsets::MoveReaders { query: pp.parse }.execute()?;
     query::without_agg(true);
     let res = cte_plan_query_rs(pp);
     query::without_agg(false);
@@ -144,13 +151,13 @@ pub fn plan_in_cx(
     name: &str,
     postgres_only: bool,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut ca = SiftPbLeafArgs::default();
-    ca.u[0] = 4; // sift_mem_allocset_create(caller, name)
-    ca.p[0] = caller;
-    ca.p[1] = name.as_ptr().cast_mut().cast();
-    ca.u[1] = name.len() as u64;
-    backend::cte_gsets::op_cte(&mut ca)?;
-    let cx = ca.p[0];
+    let mut ca = backend::cte_gsets::NamedContext::default();
+
+    ca.parent = caller;
+    ca.name = name.as_ptr().cast_mut().cast();
+    ca.length = name.len() as u64;
+    ca.execute()?;
+    let cx = ca.parent;
     let _ = pg_mcxt_switch(cx)?;
     let res = (|| -> Result<*mut c_void, SiftError> {
         let q = pg_copy_object(pp.parse)?;
@@ -184,13 +191,18 @@ pub fn mark_cte_cb(
 }
 
 pub fn plan_scope_keys_inline(pp: PlannerParams, w: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let wi = pb_op1(backend::cte_gsets::op_cte, 8, w)?;
-    if wi.i[1] == 0 {
+    let mut wi = backend::cte_gsets::cte_dependencies::WalkFlags {
+        walk: w,
+        ..Default::default()
+    };
+    wi.execute()?;
+    if wi.skipped == 0 {
         return cte_plan_query_rs(pp);
     }
     let keys = pg_copy_object(pp.parse)?;
-    let kw_a = pb_op1(backend::cte_gsets::op_cte, 31, w)?;
-    cte_inline_ctes_rs(keys, kw_a.p[0], true, false)?;
+    let mut kw_a = backend::cte_gsets::cte_dependencies::NewWalk { walk: w };
+    kw_a.execute()?;
+    cte_inline_ctes_rs(keys, kw_a.walk, true, false)?;
     let saved = arms_save_rs();
     let stmt = cte_plan_query_rs(PlannerParams { parse: keys, ..pp })?;
     if cte_runs_agg_scan_rs(stmt)? {
@@ -224,29 +236,38 @@ pub fn plan_with_fences(
             if fences.is_null() {
                 break;
             }
-            let mut hit = SiftPbLeafArgs::default();
-            hit.u[0] = 11; // sift_cte_hit_deferred_fences(rewritten, n)
-            hit.p[0] = rewritten;
-            hit.i[0] = n as i64;
-            backend::cte_gsets::op_cte(&mut hit)?;
-            if hit.p[0].is_null() {
+            let mut hit = backend::cte_gsets::cte_dependencies::DeferredHit::default();
+
+            hit.query = rewritten;
+            hit.count = n as i64;
+            hit.execute()?;
+            if hit.query.is_null() {
                 break;
             }
-            let partial = pass == 0 && (hit.i[0] as i32) < n;
+            let partial = pass == 0 && (hit.count as i32) < n;
             if !trial.saved.is_null() {
                 trial_reset_arms(trial, stmt_total_cost(rewritten), plain_cost)?;
             }
-            let mut wr = SiftPbLeafArgs::default();
-            wr.u[0] = 12; // wrap/tag/copy/restore deferred fences + bms_free(hits)
-            wr.p[0] = fences.cast_mut();
-            wr.p[1] = hit.p[0];
-            wr.p[2] = alt_orig;
-            wr.u[1] = u64::from(partial);
-            backend::cte_gsets::op_cte(&mut wr)?;
-            let plan_q = wr.p[0];
+            let mut wr = backend::cte_gsets::cte_dependencies::DeferredWrap::default();
 
-            let wi = pb_op1(backend::cte_gsets::op_cte, 8, w)?;
-            *rewrites = cte_rewrite_rs(plan_q, wi.i[0] as i32, wi.i[1] as i32, (wi.u[0] & 1) != 0)?;
+            wr.query = fences.cast_mut();
+            wr.walk = hit.query;
+            wr.predicates = alt_orig;
+            wr.flags = u64::from(partial);
+            wr.execute()?;
+            let plan_q = wr.query;
+
+            let mut wi = backend::cte_gsets::cte_dependencies::WalkFlags {
+                walk: w,
+                ..Default::default()
+            };
+            wi.execute()?;
+            *rewrites = cte_rewrite_rs(
+                plan_q,
+                wi.fences as i32,
+                wi.skipped as i32,
+                (wi.flags & 1) != 0,
+            )?;
 
             rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, plan_q, w)?;
             if !partial {
@@ -264,8 +285,12 @@ pub fn prepare_fences(
     alt: *mut c_void,
     w: *mut c_void,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let a = pb_op2(backend::cte_gsets::op_cte, 13, alt, w)?;
-    Ok((a.p[0], a.p[1]))
+    let mut a = backend::cte_gsets::cte_dependencies::DeferredFences {
+        query: alt,
+        walk: w,
+    };
+    a.execute()?;
+    Ok((a.query, a.walk))
 }
 
 pub fn alternative_order_ok(
@@ -273,20 +298,24 @@ pub fn alternative_order_ok(
     plain: *const c_void,
     trial: &CteTrial,
 ) -> Result<bool, SiftError> {
-    let wi = pb_op1(backend::cte_gsets::op_cte, 8, w)?;
-    let serial_append = (wi.u[0] & 2) != 0;
-    let full_join_order = (wi.u[0] & 4) != 0;
-    let bounded_u = (wi.u[0] & 8) != 0;
-    let hoisted = wi.i[2] as i32;
+    let mut wi = backend::cte_gsets::cte_dependencies::WalkFlags {
+        walk: w,
+        ..Default::default()
+    };
+    wi.execute()?;
+    let serial_append = (wi.flags & 2) != 0;
+    let full_join_order = (wi.flags & 4) != 0;
+    let bounded_u = (wi.flags & 8) != 0;
+    let hoisted = wi.hits as i32;
     let same_order = if full_join_order && hoisted == 0 && !bounded_u {
-        let so = pb_op3(
-            backend::cte_gsets::op_cte,
-            14,
-            plain.cast_mut(),
-            trial.stmt,
-            w,
-        )?;
-        so.u[0] != 0
+        let mut so = backend::cte_gsets::cte_dependencies::JoinOrder {
+            root: plain.cast_mut(),
+            left: trial.stmt,
+            right: w,
+            ..Default::default()
+        };
+        so.execute()?;
+        so.equal != 0
     } else {
         false
     };
@@ -306,16 +335,20 @@ pub fn alt_agg_ok(
     plain: &CteTrial,
     trial: &CteTrial,
 ) -> Result<bool, SiftError> {
-    let wi = pb_op1(backend::cte_gsets::op_cte, 8, w)?;
-    let union_collapsed = (wi.u[0] & 1) != 0;
+    let mut wi = backend::cte_gsets::cte_dependencies::WalkFlags {
+        walk: w,
+        ..Default::default()
+    };
+    wi.execute()?;
+    let union_collapsed = (wi.flags & 1) != 0;
     let safe = if trial.has_agg {
-        let mut sa = SiftPbLeafArgs::default();
-        sa.u[0] = 15; // sift_agg_union_scans_safe(trial.stmt, w->union_raising_rels, false)
-        sa.p[0] = trial.stmt;
-        sa.p[1] = w;
-        sa.u[1] = 0;
-        backend::cte_gsets::op_cte(&mut sa)?;
-        sa.u[0] != 0
+        let mut sa = backend::cte_gsets::cte_dependencies::UnionSafe::default();
+
+        sa.query = trial.stmt;
+        sa.walk = w;
+        sa.flags = 0;
+        sa.execute()?;
+        sa.safe != 0
     } else {
         false
     };
@@ -340,21 +373,25 @@ pub fn cte_plan_plain_in_rs(
     isolate: bool,
 ) -> Result<*mut c_void, SiftError> {
     if isolate {
-        let mut ca = SiftPbLeafArgs::default();
-        ca.u[0] = 4;
-        ca.p[0] = caller;
+        let mut ca = backend::cte_gsets::NamedContext::default();
+
+        ca.parent = caller;
         let name = "sift plain plan";
-        ca.p[1] = name.as_ptr().cast_mut().cast();
-        ca.u[1] = name.len() as u64;
-        backend::cte_gsets::op_cte(&mut ca)?;
+        ca.name = name.as_ptr().cast_mut().cast();
+        ca.length = name.len() as u64;
+        ca.execute()?;
         // SAFETY: caller provides writable `plain_cx`.
-        unsafe { *plain_cx = ca.p[0] };
-        let _ = pg_mcxt_switch(ca.p[0])?;
+        unsafe { *plain_cx = ca.parent };
+        let _ = pg_mcxt_switch(ca.parent)?;
     }
     let res = (|| -> Result<*mut c_void, SiftError> {
         if !postgres.is_null() {
             let pg_q = pg_copy_object(postgres)?;
-            let _tg = pb_op2(backend::cte_gsets::op_cte, 16, pg_q, w)?;
+            backend::cte_gsets::cte_dependencies::TagInputs {
+                query: pg_q,
+                walk: w,
+            }
+            .execute()?;
             plan_postgres_rs(PlannerParams { parse: pg_q, ..pp })
         } else if scope_inline {
             let q = if isolate {
@@ -387,14 +424,18 @@ pub fn cte_prepare_variant_rs(
     w: *mut c_void,
     cx_out: *mut *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
-    let ca = pb_op2(backend::cte_gsets::op_cte, 17, caller, cx_name.cast_mut())?;
-    let cx = ca.p[0];
+    let mut ca = backend::cte_gsets::cte_dependencies::ReaderContext {
+        parent: caller,
+        name: cx_name.cast_mut(),
+    };
+    ca.execute()?;
+    let cx = ca.parent;
     // SAFETY: caller provides writable `cx_out`.
     unsafe { *cx_out = cx };
     let _ = pg_mcxt_switch(cx)?;
     let q = pg_copy_object(parse)?;
     if has_cte {
-        let _pr = pb_op2(backend::cte_gsets::op_cte, 18, q, w)?;
+        backend::cte_gsets::cte_dependencies::PrepareFilters { query: q, walk: w }.execute()?;
         cte_inline_ctes_rs(q, w, false, mark_dimensions)?;
     }
     Ok(q)
@@ -471,26 +512,26 @@ pub(super) fn resolve_values_rtes_rs(
         if !is_cand {
             continue;
         }
-        let rv = pb_op3(
-            backend::cte_gsets::op_cte,
-            19,
-            q,
-            rte,
-            outer_queries.cast_mut(),
-        )?;
-        if rv.u[0] == 0 {
+        let mut rv = backend::cte_gsets::cte_dependencies::ValuesRows {
+            root: q,
+            relation: rte,
+            values: outer_queries.cast_mut(),
+            ..Default::default()
+        };
+        rv.execute()?;
+        if rv.resolved == 0 {
             continue;
         }
         if copy.is_null() {
             copy = pg_copy_object(q)?;
         }
-        let mut rep = SiftPbLeafArgs::default();
-        rep.u[0] = 20; // replace rtable[idx] with RTE_VALUES(vlists)
-        rep.p[0] = copy;
-        rep.p[1] = rte;
-        rep.p[2] = rv.p[0];
-        rep.i[0] = idx as i64;
-        backend::cte_gsets::op_cte(&mut rep)?;
+        let mut rep = backend::cte_gsets::cte_dependencies::ValuesRelation::default();
+
+        rep.copy = copy;
+        rep.relation = rte;
+        rep.values = rv.root;
+        rep.index = idx as i64;
+        rep.execute()?;
     }
     Ok(if !copy.is_null() { copy } else { q })
 }

@@ -6,7 +6,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
+
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::slice;
@@ -22,8 +22,8 @@ use crate::hooks::{sift_like_needle_borrow, sift_like_parse, sift_like_shape_hol
 use sift_pg_core::shred::SiftLikeShape;
 
 use super::{
-    PB_TAG_AGGREF as TAG_AGGREF, SiftPbLeafArgs, TAG_SUBSCR, bms_membership, list_len, list_nth,
-    node_tag, pg_copy_object, pg_equal, pg_expr_walk, pg_lappend, pg_palloc,
+    PB_TAG_AGGREF as TAG_AGGREF, TAG_SUBSCR, bms_membership, list_len, list_nth, node_tag,
+    pg_copy_object, pg_equal, pg_expr_walk, pg_lappend, pg_palloc,
 };
 use crate::plan::consts::{TAG_CONST, TAG_OPEXPR, TAG_VAR};
 
@@ -202,12 +202,7 @@ pub fn cut_desc_rs(buf: *mut c_void, a: *const c_void) -> Result<(), SiftError> 
     } else {
         return Ok(());
     };
-    let mut sa = SiftPbLeafArgs::default();
-    sa.u[0] = 1; // appendBinaryStringInfo(buf, s, len)
-    sa.p[0] = buf;
-    sa.p[1] = s.as_ptr().cast_mut().cast();
-    sa.u[1] = s.len() as u64;
-    backend::core_ops::str(&mut sa)
+    backend::core_ops::append_bytes(buf, s.as_bytes())
 }
 
 // ============================================================================
@@ -228,14 +223,7 @@ pub fn hybrid_par_shape_ok_rs(
     let ri = query::rel_info(rel);
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse);
-    let secured = pb_op2(
-        backend::core_ops::path_properties::hybrid_par,
-        0,
-        root.cast(),
-        rel,
-    )?
-    .u[0]
-        != 0;
+    let secured = backend::core_ops::path_properties::secured(root.cast(), rel)?;
     let (rtekind, relkind, inh, tablesample, security_quals) = (
         rti.kind,
         rti.relkind,
@@ -297,13 +285,8 @@ pub fn hybrid_par_can_parallel_rs(
     if !par_mode_ok || !consider_par {
         return Ok(false);
     }
-    let se = pb_op2(
-        backend::core_ops::path_properties::hybrid_par,
-        1,
-        root.cast(),
-        rel,
-    )?;
-    if se.u[0] != 0 {
+    let has_score = backend::core_ops::path_properties::has_score(root.cast(), rel)?;
+    if has_score {
         return Ok(false);
     }
     Ok((pg_leaf::parallel_safe(root.cast(), queries)? != 0)
@@ -328,26 +311,19 @@ pub fn hybrid_par_add_partial_rs(
     if max_par <= 0 || !consider_par {
         return Ok(());
     }
-    let mut cw = SiftPbLeafArgs::default();
-    cw.u[0] = 2; // compute_parallel_worker(rel, -1, Max(text->pages, rel->pages), max_par)
-    cw.p[0] = rel;
-    cw.p[1] = text_ix;
-    cw.i[0] = max_par as i64;
-    backend::core_ops::path_properties::hybrid_par(&mut cw)?;
-    let nworkers = cw.i[0] as i32;
+    let nworkers = backend::core_ops::path_properties::parallel_workers(rel, text_ix, max_par)?;
     if nworkers <= 0 {
         return Ok(());
     }
     let (srows, sstart, stotal) = hybrid_par_scale(nworkers, leader_part, cost, rows);
-    let mut ap = SiftPbLeafArgs::default();
-    ap.u[0] = 3; // makeNode(CustomPath) + copy serial + set parallel fields + add_partial_path
-    ap.p[0] = rel;
-    ap.p[1] = serial.cast_mut();
-    ap.i[0] = nworkers as i64;
-    ap.d[0] = srows;
-    ap.d[1] = sstart;
-    ap.d[2] = stotal;
-    backend::core_ops::path_properties::hybrid_par(&mut ap)
+    backend::core_ops::path_properties::partial_path(
+        rel,
+        serial.cast_mut(),
+        nworkers,
+        srows,
+        sstart,
+        stotal,
+    )
 }
 
 // ============================================================================
@@ -446,9 +422,7 @@ pub fn text_qual_of_rs(
         return Ok(false);
     }
     // Extract literal bytes via DatumGetTextPP + palloc copy
-    let lit = pb_op1(backend::core_ops::tail::datum_op, 0, r)?;
-    let lit_bytes = lit.p[0].cast::<u8>();
-    let lit_len = lit.u[0] as u32;
+    let (lit_bytes, lit_len) = backend::core_ops::tail::literal_bytes(r)?;
 
     if kind == 1 || kind == 2 {
         query::node_fields::write_text_qual(
@@ -505,13 +479,8 @@ fn oldest_memo_slot(ring_ptr: *const c_void) -> Result<(*mut c_void, usize), Sif
 }
 
 pub fn scope_memo_publish_rs(slot: *mut c_void, cx: *mut c_void) -> Result<bool, SiftError> {
-    let a = pb_op2(
-        backend::core_ops::path_properties::scope_memo_pg,
-        12,
-        slot,
-        cx,
-    )?;
-    Ok(a.u[0] != 0)
+    let matches = backend::core_ops::path_properties::memo_matches(slot, cx)?;
+    Ok(matches)
 }
 
 pub fn scope_memo_oldest_rs(ctx: *mut c_void) -> Result<u64, SiftError> {
@@ -529,12 +498,7 @@ pub fn scope_memo_evict_oldest_rs(ctx: *mut c_void) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let (context, _) = query::node_fields::memo_slot(slot);
-    let mut ea = SiftPbLeafArgs::default();
-    ea.u[0] = 13; // sift_cache_delete_context(cx) + memset(slot, 0, stride)
-    ea.p[0] = context;
-    ea.p[1] = slot;
-    ea.u[1] = stride as u64;
-    backend::core_ops::path_properties::scope_memo_pg(&mut ea)?;
+    backend::core_ops::path_properties::clear_memo(context, slot, stride)?;
     Ok(true)
 }
 
@@ -543,11 +507,7 @@ pub fn scope_memo_register_rs(registered: *mut bool, kind: *const c_void) -> Res
     if unsafe { *registered } {
         return Ok(());
     }
-    let _ra = pb_op1(
-        backend::core_ops::path_properties::scope_memo_pg,
-        14,
-        kind.cast_mut(),
-    )?;
+    backend::core_ops::path_properties::register_cache(kind.cast_mut())?;
     // SAFETY: caller passes valid `registered` bool pointer.
     unsafe { *registered = true };
     Ok(())

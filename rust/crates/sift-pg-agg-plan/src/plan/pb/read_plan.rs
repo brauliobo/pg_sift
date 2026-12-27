@@ -26,10 +26,9 @@ use super::{
     PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_LIMIT as TAG_LIMIT,
     PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
     PB_TAG_NESTLOOP as TAG_NESTLOOP, PB_TAG_SORT as TAG_SORT,
-    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, SiftPbLeafArgs,
-    TAG_BITMAP_INDEX_SCAN, TAG_CTE_SCAN, TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE,
-    TAG_MERGEJOIN, TAG_RESULT, bms_is_empty, list_len, list_nth, node_tag, pg_mcxt_delete,
-    pg_mcxt_switch,
+    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_INDEX_SCAN,
+    TAG_CTE_SCAN, TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE, TAG_MERGEJOIN, TAG_RESULT,
+    bms_is_empty, list_len, list_nth, node_tag, pg_mcxt_delete, pg_mcxt_switch,
 };
 use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 
@@ -156,14 +155,12 @@ fn plan_cached_probe_run_cost(stmt: *const c_void, inner: *const c_void) -> Resu
             && count == index.keys
             && index.flags & 16 != 0;
         if !unique {
-            let mut pq = SiftPbLeafArgs::default();
-            pq.p[0] = stmt.cast_mut();
-            pq.p[1] = scan_qual;
-            pq.u[0] = scanrelid as u64;
-            pq.u[1] = relid as u64;
-            backend::core_ops::path_properties::plan_qual_sel(&mut pq)?;
-            let sel = pq.d[0];
-            let rt = pq.d[1];
+            let (sel, rt) = backend::core_ops::path_properties::plan_qual_sel(
+                stmt.cast_mut(),
+                scan_qual,
+                scanrelid as u64,
+                relid as u64,
+            )?;
             let mut est = if sel > 0.0 { scan_rows / sel } else { rt };
             if rt > 0.0 {
                 est = est.min(rt);

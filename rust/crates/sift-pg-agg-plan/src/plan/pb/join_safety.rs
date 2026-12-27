@@ -4,15 +4,14 @@
 
 use super::backend;
 use super::backend::query;
-use crate::plan::pb::leaf_helpers::{pb_op_run, pb_op1, pb_op2};
 use core::ffi::c_void;
 use core::ptr;
 
 use sift_host::SiftError;
 
 use super::{
-    PB_TAG_SUBPLAN as TAG_SUBPLAN, SiftPbLeafArgs, list_len, list_nth, node_tag, pg_expr_mut,
-    pg_lappend, pg_list_make2,
+    PB_TAG_SUBPLAN as TAG_SUBPLAN, list_len, list_nth, node_tag, pg_expr_mut, pg_lappend,
+    pg_list_make2,
 };
 use crate::plan::consts::TAG_FUNCEXPR;
 
@@ -66,13 +65,17 @@ pub fn join_rel_raises_impl(
     let c1 = dim_clauses(rli.restrictions, rels, ptr::null_mut())?;
     let c2 = dim_clauses(rli.joins, rels, c1)?;
     let pair = pg_list_make2(c2, scanned)?;
-    let a = pb_op_run(
-        backend::jstar_fuse::op_jstar,
-        SiftPbLeafArgs::default()
-            .with_u(&[8, u64::from(rti.kind == RTE_SUBQUERY)])
-            .ptrs((root, rte, pair, rli.subroot, rti.subquery)),
-    )?;
-    Ok(a.u[0] != 0)
+    let mut a = backend::jstar_fuse::RteSafety {
+        flags: u64::from(rti.kind == RTE_SUBQUERY),
+        root: root.cast(),
+        relation: rte,
+        entry: pair,
+        quals: rli.subroot,
+        context: rti.subquery,
+        ..Default::default()
+    };
+    a.execute()?;
+    Ok(a.raises != 0)
 }
 
 fn rinfos_memoize_may_raise(
@@ -83,8 +86,13 @@ fn rinfos_memoize_may_raise(
     for i in 0..list_len(rinfos) {
         let rii = query::restrict_info(list_nth(rinfos, i));
         if (rii.flags & 1) == 0 && node_tag(rii.clause) != TAG_SUBPLAN {
-            let a = pb_op2(backend::jstar_fuse::op_jstar, 24, root.cast(), rii.clause)?;
-            raises |= a.u[0] != 0;
+            let mut a = backend::jstar_fuse::join_inputs::ExpressionSafety {
+                root: root.cast(),
+                expression: rii.clause,
+                ..Default::default()
+            };
+            a.execute()?;
+            raises |= a.raises != 0;
         }
     }
     Ok(raises)
@@ -94,9 +102,13 @@ pub fn join_memoize_params_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *const c_void,
 ) -> Result<bool, SiftError> {
-    let si = pb_op1(backend::jstar_fuse::op_jstar, 25, sh.cast_mut())?;
-    let (resid, fact_ji, series_args, elem) = (si.p[0], si.p[1], si.p[2], si.p[3]);
-    let nd = si.i[0] as i32;
+    let mut si = backend::jstar_fuse::join_inputs::JoinTests {
+        shape: sh.cast_mut(),
+        ..Default::default()
+    };
+    si.execute()?;
+    let (resid, fact_ji, series_args, elem) = (si.shape, si.tests, si.residuals, si.clauses);
+    let nd = si.count as i32;
 
     let pi = query::planner_info(root);
     if rinfos_memoize_may_raise(root, resid)?
@@ -106,8 +118,13 @@ pub fn join_memoize_params_may_raise_impl(
         return Ok(true);
     }
     if !series_args.is_null() {
-        let a = pb_op2(backend::jstar_fuse::op_jstar, 26, root.cast(), series_args)?;
-        if a.u[0] != 0 {
+        let mut a = backend::jstar_fuse::join_inputs::DeferredSafety {
+            root: root.cast(),
+            expression: series_args,
+            ..Default::default()
+        };
+        a.execute()?;
+        if a.raises != 0 {
             return Ok(true);
         }
     } else if !elem.is_null() {
@@ -128,39 +145,45 @@ pub fn join_memoize_params_may_raise_impl(
                 } else {
                     fe
                 };
-                let a = pb_op2(backend::jstar_fuse::op_jstar, 26, root.cast(), expr)?;
-                if a.u[0] != 0 {
+                let mut a = backend::jstar_fuse::join_inputs::DeferredSafety {
+                    root: root.cast(),
+                    expression: expr,
+                    ..Default::default()
+                };
+                a.execute()?;
+                if a.raises != 0 {
                     return Ok(true);
                 }
             }
         }
     }
-    let pq_a = pb_op2(
-        backend::jstar_fuse::op_jstar,
-        12,
-        root.cast(),
-        sh.cast_mut(),
-    )?;
-    let pquals = pq_a.p[0];
+    let mut pq_a = backend::jstar_fuse::join_inputs::ProbeQuals {
+        root: root.cast(),
+        shape: sh.cast_mut(),
+    };
+    pq_a.execute()?;
+    let pquals = pq_a.root;
     for d in 0..nd {
-        let mut di = SiftPbLeafArgs::default();
-        di.u[0] = 27; // read sh->dim[d]: (on, rel->joininfo, nkeys)
-        di.p[0] = sh.cast_mut();
-        di.i[0] = d as i64;
-        backend::jstar_fuse::op_jstar(&mut di)?;
-        if rinfos_memoize_may_raise(root, di.p[0])? || rinfos_memoize_may_raise(root, di.p[1])? {
+        let mut di = backend::jstar_fuse::join_inputs::Dimension::default();
+
+        di.shape = sh.cast_mut();
+        di.count = d as i64;
+        di.execute()?;
+        if rinfos_memoize_may_raise(root, di.shape)?
+            || rinfos_memoize_may_raise(root, di.join_info)?
+        {
             return Ok(true);
         }
-        for k in 0..(di.i[0] as i32) {
-            let mut pr = SiftPbLeafArgs::default();
-            pr.u[0] = 28; // agg_planned_expr_may_raise_after(root, sh->dim[d].probe[k], pquals)
-            pr.p[0] = root.cast();
-            pr.p[1] = sh.cast_mut();
-            pr.p[2] = pquals;
-            pr.i[0] = d as i64;
-            pr.i[1] = k as i64;
-            backend::jstar_fuse::op_jstar(&mut pr)?;
-            if pr.u[0] != 0 {
+        for k in 0..(di.count as i32) {
+            let mut pr = backend::jstar_fuse::join_inputs::ProbeSafety::default();
+
+            pr.root = root.cast();
+            pr.shape = sh.cast_mut();
+            pr.quals = pquals;
+            pr.dimension = d as i64;
+            pr.key = k as i64;
+            pr.execute()?;
+            if pr.raises != 0 {
                 return Ok(true);
             }
         }
@@ -170,17 +193,26 @@ pub fn join_memoize_params_may_raise_impl(
 
 fn split_mut(n: *mut c_void, p: *const c_void) -> Result<*mut c_void, SiftError> {
     if !n.is_null() {
-        let sp = pb_op2(backend::jstar_fuse::op_jstar, 17, p.cast_mut(), n)?;
-        if sp.u[0] != 0 {
-            return Ok(sp.p[0]);
+        let mut sp = backend::jstar_fuse::join_inputs::Residuals {
+            plan: p.cast_mut(),
+            clause: n,
+            ..Default::default()
+        };
+        sp.execute()?;
+        if sp.flags != 0 {
+            return Ok(sp.plan);
         }
     }
     pg_expr_mut(n, &mut |child| split_mut(child, p))
 }
 
 pub fn tests_split_impl(p: *const c_void, e: *const c_void) -> Result<*mut c_void, SiftError> {
-    let ht = pb_op1(backend::jstar_fuse::op_jstar, 29, p.cast_mut())?;
-    if ht.u[0] == 0 {
+    let mut ht = backend::jstar_fuse::join_inputs::HasTests {
+        plan: p.cast_mut(),
+        ..Default::default()
+    };
+    ht.execute()?;
+    if ht.present == 0 {
         return Ok(e.cast_mut());
     }
     split_mut(e.cast_mut(), p)

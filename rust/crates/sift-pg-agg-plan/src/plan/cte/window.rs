@@ -12,64 +12,51 @@ use sift_plan_ir::pg_ast::{PgPtr, list_ptrs};
 
 use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
-use crate::plan::pb::misc_plan::pg_win_op_rs;
+use crate::plan::pb::backend::core_ops::path_properties as pg;
 
 use crate::plan::bridge::pg_ast_host::{PgCteHost, from_ptr, req_mut, to_ptr};
 
-fn win_op(op: u8, a: PgPtr, b: PgPtr, i1: i32) -> Result<(bool, bool, u32, PgPtr), SiftError> {
-    let (b1, b2, u, p) = pg_win_op_rs(op, to_ptr(a), to_ptr(b), i1)?;
-    Ok((b1, b2, u, from_ptr(p)))
-}
-
 impl CteWindowHost for PgCteHost {
     fn has_outer_ref(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(win_op(0, n, PgPtr::default(), 0)?.0)
+        pg::outer_ref(to_ptr(n))
     }
 
     fn planner_replaces(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(win_op(1, n, PgPtr::default(), 0)?.0)
+        pg::planner_replaces(to_ptr(n))
     }
 
     fn tle_by_resno(&self, tlist: PgPtr, resno: i16) -> WinTleInfo {
-        win_op(2, tlist, PgPtr::default(), i32::from(resno)).map_or_else(
-            |_| WinTleInfo::default(),
-            |(found, resjunk, ressortgroupref, expr)| WinTleInfo {
-                found,
-                resjunk,
-                ressortgroupref,
-                expr,
-            },
-        )
+        pg::window_target(to_ptr(tlist), resno)
     }
 
     fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(win_op(3, sgc, tlist, 0)?.3)
+        Ok(from_ptr(pg::sort_expression(to_ptr(sgc), to_ptr(tlist))?))
     }
 
     fn pull_vars(&mut self, n: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = win_op(4, n, PgPtr::default(), 0)?.3;
+        let lp = from_ptr(pg::window_vars(to_ptr(n))?);
         Ok(list_ptrs(self, lp))
     }
 
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
-        Ok(win_op(5, quals, PgPtr::default(), i32::from(flags))?.0)
+        pg::safe_quals(to_ptr(quals), flags)
     }
 
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = win_op(6, quals, PgPtr::default(), 0)?.3;
+        let lp = from_ptr(pg::and_clauses(to_ptr(quals))?);
         Ok(list_ptrs(self, lp))
     }
 
     fn contain_window_func(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(win_op(7, n, PgPtr::default(), 0)?.0)
+        pg::contains_window(to_ptr(n))
     }
 
     fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        Ok(win_op(8, cte, PgPtr::default(), 0)?.0)
+        pg::inlined(to_ptr(cte))
     }
 
     fn folded_query_cached(&mut self, cache: PgPtr, q: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(win_op(9, cache, q, 0)?.3)
+        Ok(from_ptr(pg::folded_query(to_ptr(cache), to_ptr(q))?))
     }
 }
 

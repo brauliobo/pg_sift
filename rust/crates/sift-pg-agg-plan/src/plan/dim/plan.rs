@@ -1,5 +1,6 @@
 //! Multi-table dimension plan walker and cache lifecycle (`src/agg/ffi.h`).
 
+use crate::plan::node::ca::{self, Request};
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
@@ -34,7 +35,7 @@ use crate::plan::dim::cache::{
     dimcache_same_storage, dimcache_type_sensitive, dimcache_unstable, drop_dim_ent, drop_dim_try,
     index_loc_and_hash, journal_index, node_to_string, plain_scan, rel_meta, scan_expr,
 };
-use crate::plan::node::{CoreAArgs, ca_op, own_in_cx, pg_alloc_cx, pg_mcxt_create, rs_out};
+use crate::plan::node::{own_in_cx, pg_alloc_cx, pg_mcxt_create, rs_out};
 
 struct RsDimPlanHost<'a> {
     t: &'a mut SiftDimTry,
@@ -308,8 +309,12 @@ pub unsafe extern "C" fn sift_dimcache_try(
             t.key =
                 format_plain_identity(relid, userid, s.indexid, &sid, &keys_ref, &pays_ref, &fstr);
         } else {
-            let uarg = crate::plan::node::ca_call(11, 8, 0, ptr::null_mut(), ptr::null_mut())?;
-            let userid = uarg.w[3];
+            let uarg = ca::Catalogs {
+                oid0: 8,
+                ..Default::default()
+            }
+            .run()?;
+            let userid = uarg.oid3;
             let keys: Vec<(i32, i16)> = (0..nk).map(|i| (sh.kcls[i] as i32, xd.kcol[i])).collect();
             let pays: Vec<(i32, u8, i16)> = (0..np)
                 .map(|i| (sh.pcls[i] as i32, sh.pwidth[i], xd.pcol[i]))
@@ -339,14 +344,14 @@ pub unsafe extern "C" fn sift_dimcache_try(
 
 fn multi_readable(t: &SiftDimTry, stamps: &[DimStamp]) -> Result<bool, SiftError> {
     for (i, s) in stamps.iter().enumerate() {
-        let mut a = CoreAArgs::default();
-        a.w[0] = 4;
-        a.w[1] = s.index;
-        a.p[0] = t.stamps[i].heap.cast();
-        a.p[1] = (&raw const s.stamp).cast_mut().cast();
-        a.p[2] = t.snap;
-        ca_op(11, &mut a)?;
-        if !a.b[0] {
+        let mut a = ca::Locator::default();
+        a.oid0 = 4;
+        a.oid1 = s.index;
+        a.arg0 = t.stamps[i].heap.cast();
+        a.arg1 = (&raw const s.stamp).cast_mut().cast();
+        a.arg2 = t.snap;
+        a.execute()?;
+        if !a.flag0 {
             return Ok(false);
         }
     }
@@ -358,14 +363,14 @@ fn multi_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
         return Ok(true);
     }
     for s in &mut t.stamps {
-        let mut a = CoreAArgs::default();
-        a.w[0] = 5;
-        a.w[1] = s.index;
-        a.p[0] = s.heap.cast();
-        a.p[1] = (&raw mut s.stamp).cast();
-        a.p[2] = t.snap;
-        ca_op(11, &mut a)?;
-        if !a.b[0] {
+        let mut a = ca::Locator::default();
+        a.oid0 = 5;
+        a.oid1 = s.index;
+        a.arg0 = s.heap.cast();
+        a.arg1 = (&raw mut s.stamp).cast();
+        a.arg2 = t.snap;
+        a.execute()?;
+        if !a.flag0 {
             return Ok(false);
         }
         s.stamped = true;

@@ -2,6 +2,7 @@
 //! raise safety, user-compared types, regex/jsonb/calendar safety, hashed-test
 //! and op-support checks, and `agg_inner_quals`).
 
+use super::native;
 use crate::ile::leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -17,8 +18,8 @@ use crate::ile_pg_entry;
 
 use super::bounds::append_and_quals_impl;
 use super::pg_leaf::{
-    TAG_CONST, TAG_LIST, TAG_OPEXPR, children_of, expr_type, ile_op, ile_op_bool, ile_op_ptr,
-    ile_op_raw, list_len, list_nth, node_tag, ptr_u64, u64_ptr,
+    TAG_CONST, TAG_LIST, TAG_OPEXPR, children_of, expr_type, list_len, list_nth, node_tag, ptr_u64,
+    u64_ptr,
 };
 use super::safety::planned_support_call_may_raise_impl;
 
@@ -75,7 +76,7 @@ pub unsafe fn agg_unplanned_const_call(fid: u32, args: *mut c_void) -> bool {
 }
 
 pub fn sublink_accumulates_arrays_impl(kind: u32, coltype: u32) -> Result<bool, SiftError> {
-    Ok(kind == ARRAY_SUBLINK && ile_op_bool(111, &[5, u64::from(coltype)])?)
+    Ok(kind == ARRAY_SUBLINK && native::type_info_bool(5, u64::from(coltype))?)
 }
 
 pub unsafe fn agg_sublink_accumulates_arrays(kind: u32, coltype: u32) -> bool {
@@ -88,10 +89,10 @@ pub fn hashed_test_raises_with(
     testexpr: *mut c_void,
     mut raises: impl FnMut(u32, *mut c_void, u32, u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    let list = if ile_op_bool(38, &[ptr_u64(testexpr), 14])? {
+    let list = if native::expression_bool(ptr_u64(testexpr), 14, 0)? {
         u64_ptr::<c_void>(pg_op(14, ptr_u64(testexpr), 0, 1)?)
     } else {
-        ile_op_ptr(38, &[ptr_u64(testexpr), 12])?
+        native::expression_ptr(ptr_u64(testexpr), 12, 0)?
     };
     let mut r = false;
     for i in 0..list_len(list)? {
@@ -104,20 +105,20 @@ pub fn hashed_test_raises_with(
             continue;
         }
         let opno = pg_op(12, ptr_u64(t), 0, 0)? as u32;
-        let hw = ile_op_raw(114, &[0, u64::from(opno)])?;
+        let hw = native::operators_raw(0, u64::from(opno), 0, 0, 0)?;
         if hw[0] == 0 {
             continue;
         }
-        let cw = ile_op_raw(114, &[1, u64::from(opno)])?;
+        let cw = native::operators_raw(1, u64::from(opno), 0, 0, 0)?;
         if cw[0] == 0 {
             continue;
         }
         let icoll = pg_op(12, ptr_u64(t), 0, 2)? as u32;
         let a0 = list_nth(args, 0)?;
         let a1 = list_nth(args, 1)?;
-        let l1 = ile_op_ptr(38, &[ptr_u64(a0), 12])?;
-        let r1 = ile_op_ptr(38, &[ptr_u64(a1), 12])?;
-        let r2 = ile_op_ptr(38, &[ptr_u64(a1), 13, ptr_u64(a1)])?;
+        let l1 = native::expression_ptr(ptr_u64(a0), 12, 0)?;
+        let r1 = native::expression_ptr(ptr_u64(a1), 12, 0)?;
+        let r2 = native::expression_ptr(ptr_u64(a1), 13, ptr_u64(a1))?;
         let rhs_op = leaf::operator_function(cw[1])? as u32;
         r = r
             || raises(hw[1] as u32, l1, INT4OID, icoll)?
@@ -170,27 +171,27 @@ pub fn op_support_raises_with(
     let r = list_nth(args, 1)?;
     let icoll = pg_op(12, ptr_u64(op), 0, 2)? as u32;
     let mut raising = false;
-    let hw = ile_op_raw(114, &[0, u64::from(opno)])?;
+    let hw = native::operators_raw(0, u64::from(opno), 0, 0, 0)?;
     if hw[0] != 0 {
-        let l1 = ile_op_ptr(38, &[ptr_u64(l), 12])?;
-        let r1 = ile_op_ptr(38, &[ptr_u64(r), 12])?;
+        let l1 = native::expression_ptr(ptr_u64(l), 12, 0)?;
+        let r1 = native::expression_ptr(ptr_u64(r), 12, 0)?;
         raising =
             raises(hw[1] as u32, l1, INT4OID, icoll)? || raises(hw[2] as u32, r1, INT4OID, icoll)?;
     }
-    let tw = ile_op_raw(114, &[2, u64::from(opno)])?;
+    let tw = native::operators_raw(2, u64::from(opno), 0, 0, 0)?;
     let (lt, rt) = (tw[0], tw[1]);
-    let fams = ile_op_ptr(114, &[3, u64::from(opno)])?;
+    let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
     for i in 0..list_len(fams)? {
         let opf = crate::plan::host::client::list_oid(fams, i as i64);
-        if !ile_op_bool(115, &[1, opf])? {
+        if !native::populated_bool(1, opf, 0)? {
             continue;
         }
         let p_lr = leaf::family_proc(opf, lt, rt, BTORDER_PROC)? as u32;
         let p_ll = leaf::family_proc(opf, lt, lt, BTORDER_PROC)? as u32;
         let p_rr = leaf::family_proc(opf, rt, rt, BTORDER_PROC)? as u32;
-        let a_lr = ile_op_ptr(38, &[ptr_u64(l), 13, ptr_u64(r)])?;
-        let a_ll = ile_op_ptr(38, &[ptr_u64(l), 13, ptr_u64(l)])?;
-        let a_rr = ile_op_ptr(38, &[ptr_u64(r), 13, ptr_u64(r)])?;
+        let a_lr = native::expression_ptr(ptr_u64(l), 13, ptr_u64(r))?;
+        let a_ll = native::expression_ptr(ptr_u64(l), 13, ptr_u64(l))?;
+        let a_rr = native::expression_ptr(ptr_u64(r), 13, ptr_u64(r))?;
         raising = raising
             || raises(p_lr, a_lr, INT4OID, icoll)?
             || raises(p_ll, a_ll, INT4OID, icoll)?
@@ -236,7 +237,7 @@ fn collect_merge_ops(n: *mut c_void, ops: &mut Vec<*mut c_void>) -> Result<(), S
                 collect_merge_ops(list_nth(n, i)?, ops)?;
             }
         }
-        _ if ile_op_bool(38, &[ptr_u64(n), 14])? => {
+        _ if native::expression_bool(ptr_u64(n), 14, 0)? => {
             let args = u64_ptr::<c_void>(pg_op(14, ptr_u64(n), 0, 1)?);
             for i in 0..list_len(args)? {
                 collect_merge_ops(list_nth(args, i)?, ops)?;
@@ -270,10 +271,11 @@ pub fn query_derives_raising_impl(q: *const c_void) -> Result<bool, SiftError> {
         let args = u64_ptr::<c_void>(pg_op(12, ptr_u64(op), 0, 1)?);
         let lt = expr_type(list_nth(args, 0)?)?;
         let rt = expr_type(list_nth(args, 1)?)?;
-        let fams = ile_op_ptr(114, &[3, u64::from(opno)])?;
+        let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
         for i in 0..list_len(fams)? {
             let opf = crate::plan::host::client::list_oid(fams, i as i64);
-            if ile_op_bool(115, &[3, opf])? || user_compared(lt, 0)? || user_compared(rt, 0)? {
+            if native::catalog_check_bool(3, opf)? || user_compared(lt, 0)? || user_compared(rt, 0)?
+            {
                 user += 1;
                 break;
             }
@@ -313,15 +315,7 @@ fn constant_pattern_match(
     if (kv >> 32) != 0 {
         return Ok(true);
     }
-    ile_op_bool(
-        118,
-        &[
-            2,
-            ptr_u64(p),
-            u64::from(op_idx >= 4),
-            u64::from(inputcollid),
-        ],
-    )
+    native::regex_bool(p as *mut _, u64::from(op_idx >= 4), u64::from(inputcollid))
 }
 
 pub unsafe fn agg_call_is_raising_name(name: *const c_char) -> bool {
@@ -395,7 +389,7 @@ pub fn ext_call_raises_impl(
     queries: *mut c_void,
     ignore_bc_trunc: bool,
 ) -> Result<c_int, SiftError> {
-    let cat_jbo = ile_op_raw(107, &[])?[2] as u32;
+    let cat_jbo = native::catalog_raw()?[2] as u32;
     if cat_jbo == 0 || fid != cat_jbo {
         return Ok(-1);
     }
@@ -473,7 +467,7 @@ pub fn inner_quals_impl(n: *mut c_void) -> Result<*mut c_void, SiftError> {
     } else if list_len(q)? == 1 {
         list_nth(q, 0)
     } else {
-        ile_op_ptr(34, &[0, ptr_u64(q)])
+        native::boolean_ptr(0, q as *mut _)
     }
 }
 
@@ -483,21 +477,18 @@ pub unsafe extern "C" fn agg_inner_quals(n: *mut c_void) -> *mut c_void {
 
 pub unsafe extern "C" fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) -> bool {
     ile_pg_entry!(true, {
-        if !ile_op_bool(115, &[1, u64::from(opf)])? {
+        if !native::populated_bool(1, u64::from(opf), 0)? {
             return Ok(false);
         }
-        let eq = ile_op(
-            123,
-            &[
-                u64::from(opf),
-                u64::from(lt),
-                u64::from(rt),
-                BTEQUAL_STRATEGY,
-            ],
+        let eq = native::opfamily_member(
+            u64::from(opf),
+            u64::from(lt),
+            u64::from(rt),
+            BTEQUAL_STRATEGY,
         )? as u32;
         let (mut lhash, mut rhash) = (0u32, 0u32);
         if eq != 0 {
-            let hw = ile_op_raw(114, &[0, u64::from(eq)])?;
+            let hw = native::operators_raw(0, u64::from(eq), 0, 0, 0)?;
             if hw[0] != 0 {
                 lhash = hw[1] as u32;
                 rhash = hw[2] as u32;
@@ -508,15 +499,12 @@ pub unsafe extern "C" fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) ->
         } else {
             0
         };
-        let ord_proc = ile_op(
-            114,
-            &[
-                4,
-                u64::from(opf),
-                u64::from(lt),
-                u64::from(rt),
-                BTORDER_PROC,
-            ],
+        let ord_proc = native::operators(
+            4,
+            u64::from(opf),
+            u64::from(lt),
+            u64::from(rt),
+            BTORDER_PROC,
         )? as u32;
         Ok((eq != 0 && eq_code >= FIRST_NORMAL_OID)
             || lhash >= FIRST_NORMAL_OID

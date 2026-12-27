@@ -3,6 +3,7 @@
 //! OSA mode/ship (replaces `src/host_pg/agg_exec_misc.c`).
 
 use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -11,8 +12,8 @@ use sift_agg_vexpr::agg_root::{BuiltinProcEntry, classify_builtin_pair, parse_pg
 use sift_host::SiftError;
 
 use super::{
-    CoreAArgs, INT2OID, INT4OID, INT8OID, NUMERICOID, RECORDOID, SAGG_AVG, SAGG_SRC_ATTR, SAGG_SUM,
-    SVD_PG_EXPR, ca_op, pg_alloc_cx, pg_bms_add, pg_free, pg_lappend, pg_lappend_oid, pg_list_len,
+    INT2OID, INT4OID, INT8OID, NUMERICOID, RECORDOID, SAGG_AVG, SAGG_SRC_ATTR, SAGG_SUM,
+    SVD_PG_EXPR, pg_alloc_cx, pg_bms_add, pg_free, pg_lappend, pg_lappend_oid, pg_list_len,
     pg_list_nth, pg_list_nth_int, rs_out, rs_void,
 };
 use crate::hooks::pg_op;
@@ -37,11 +38,11 @@ pub use sift_pg_agg_abi::stream_exec::CSiftAggFifo;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fifo_open(f: *mut CSiftAggFifo, query_cx: *mut c_void) {
     rs_void(|| {
-        let mut a = CoreAArgs::default();
-        a.w[0] = 0;
-        a.p[0] = f.cast();
-        a.p[1] = query_cx;
-        ca_op(31, &mut a)
+        let mut a = ca::TupleStore::default();
+        a.oid0 = 0;
+        a.arg0 = f.cast();
+        a.arg1 = query_cx;
+        a.execute()
     });
 }
 
@@ -55,14 +56,14 @@ pub unsafe extern "C" fn sift_agg_fifo_put(
     rs_void(|| {
         // SAFETY: caller guarantees `f` is valid.
         let (store, row_cx) = unsafe { ((*f).store, (*f).row_cx) };
-        let mut a = CoreAArgs::default();
-        a.w[0] = 1;
-        a.s[0] = 0;
-        a.p[0] = store;
-        a.p[1] = desc;
-        a.p[2] = values.cast_mut().cast();
-        a.p[3] = isnull.cast_mut().cast();
-        ca_op(31, &mut a)?;
+        let mut a = ca::TupleStore::default();
+        a.oid0 = 1;
+        a.index0 = 0;
+        a.arg0 = store;
+        a.arg1 = desc;
+        a.arg2 = values.cast_mut().cast();
+        a.arg3 = isnull.cast_mut().cast();
+        a.execute()?;
         unsafe { sift_r3_mcxt_reset(row_cx.cast::<HostMemCtx>()) };
         Ok(())
     });
@@ -72,17 +73,23 @@ pub unsafe extern "C" fn sift_agg_fifo_put(
 pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_void) -> *mut c_void {
     rs_out(|| {
         let store = unsafe { (*f).store };
-        let mc = super::ca_call(31, 1, 4, store, ptr::null_mut())?;
-        let old = unsafe { sift_r3_mcxt_switch(mc.p[1].cast::<HostMemCtx>()) };
-        let mut a = CoreAArgs::default();
-        a.w[0] = 1;
-        a.s[0] = 1;
-        a.p[0] = store;
-        a.p[1] = slot;
-        let res = ca_op(31, &mut a);
+        let mc = ca::TupleStore {
+            oid0: 1,
+            index0: 4,
+            arg0: store,
+            ..Default::default()
+        }
+        .run()?;
+        let old = unsafe { sift_r3_mcxt_switch(mc.arg1.cast::<HostMemCtx>()) };
+        let mut a = ca::TupleStore::default();
+        a.oid0 = 1;
+        a.index0 = 1;
+        a.arg0 = store;
+        a.arg1 = slot;
+        let res = a.execute();
         unsafe { sift_r3_mcxt_switch(old) };
         res?;
-        if a.b[0] {
+        if a.flag0 {
             return Ok(slot);
         }
         crate::plan::node::snapshot::clear_store(store)?;
@@ -93,11 +100,11 @@ pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_vo
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
     rs_void(|| {
-        let mut a = CoreAArgs::default();
-        a.w[0] = 1;
-        a.s[0] = 2;
-        a.p[0] = unsafe { (*f).store };
-        ca_op(31, &mut a)
+        let mut a = ca::TupleStore::default();
+        a.oid0 = 1;
+        a.index0 = 2;
+        a.arg0 = unsafe { (*f).store };
+        a.execute()
     });
 }
 
@@ -128,12 +135,11 @@ pub unsafe extern "C" fn sift_agg_lateral_register(
     plan: *mut c_void,
 ) {
     rs_void(|| {
-        let mut a = CoreAArgs::default();
-        a.w[0] = 0;
-        a.p[0] = root.cast();
-        a.p[1] = dim;
-        a.p[2] = plan;
-        ca_op(25, &mut a)
+        let mut a = ca::Register::default();
+        a.arg0 = root.cast();
+        a.arg1 = dim;
+        a.arg2 = plan;
+        a.execute()
     });
 }
 
@@ -141,8 +147,13 @@ pub unsafe extern "C" fn sift_agg_lateral_register(
 
 pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
     rs_void(|| {
-        let chk = super::ca_call_b(25, 4, 0, plan, ptr::null_mut(), false, true)?;
-        if !chk.b[2] {
+        let chk = ca::Custom {
+            state: plan,
+            flag1: true,
+            ..Default::default()
+        }
+        .run()?;
+        if !chk.flag2 {
             return Ok(());
         }
         let p1 = crate::plan::node::snapshot::plan_details(plan)?;
@@ -153,52 +164,52 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
             let expr = pg_op(18, te as usize as u64, 0, 0)? as usize as *mut c_void;
             let new_expr = if pg_op(9, expr as usize as u64, 0, 0)? == 13 {
                 // WindowFunc -> Aggref via op 25
-                let wf = super::ca_call_b(25, 7, 0, expr, ptr::null_mut(), false, true)?;
+                let wf = ca::Window {
+                    arg0: expr,
+                    ..Default::default()
+                }
+                .run()?;
                 let wargs = pg_op(24, expr as usize as u64, 0, 7)? as usize as *const c_void;
                 let mut a_args = ptr::null_mut();
                 let mut a_types = ptr::null_mut();
                 for j in 0..pg_list_len(wargs)? {
                     let arg = pg_list_nth(wargs, j)?;
-                    let mut ta = CoreAArgs::default();
-                    ta.w[0] = 4;
-                    ta.s[0] = 2;
-                    ta.s[1] = (j + 1) as i32;
-                    ta.p[2] = arg;
-                    ta.b[2] = true;
-                    ca_op(33, &mut ta)?;
-                    a_args = pg_lappend(a_args, ta.p[3])?;
+                    let mut ta = ca::Entry::default();
+
+                    ta.index1 = (j + 1) as i32;
+                    ta.arg2 = arg;
+                    ta.flag2 = true;
+                    ta.execute()?;
+                    a_args = pg_lappend(a_args, ta.arg3)?;
                     a_types = pg_lappend_oid(a_types, pg_op(6, arg as usize as u64, 0, 0)? as u32)?;
                 }
-                let mut ag = CoreAArgs::default();
-                ag.w[0] = 1;
-                ag.w[1] = wf.w[1];
-                ag.w[2] = wf.w[2];
-                ag.w[3] = wf.w[3];
-                ag.w[4] = wf.w[4];
-                ag.b[0] = wf.b[0];
-                ag.p[0] = wf.p[1];
-                ag.p[1] = a_args;
-                ag.p[2] = a_types;
-                ag.s[0] = wf.s[0];
-                ca_op(25, &mut ag)?;
-                ag.p[4]
+                let mut ag = ca::Aggref::default();
+                ag.oid1 = wf.oid1;
+                ag.oid2 = wf.oid2;
+                ag.oid3 = wf.oid3;
+                ag.oid4 = wf.oid4;
+                ag.flag0 = wf.flag0;
+                ag.arg0 = wf.arg1;
+                ag.arg1 = a_args;
+                ag.arg2 = a_types;
+                ag.index0 = wf.index0;
+                ag.execute()?;
+                ag.arg4
             } else {
                 ptr::null_mut()
             };
-            let mut fc = CoreAArgs::default();
-            fc.w[0] = 4;
-            fc.b[3] = true;
-            fc.p[0] = te;
-            fc.p[1] = new_expr;
-            ca_op(25, &mut fc)?;
-            out_tlist = pg_lappend(out_tlist, fc.p[2])?;
+            let mut fc = ca::Custom::default();
+            fc.flag3 = true;
+            fc.state = te;
+            fc.rewritten = new_expr;
+            fc.execute()?;
+            out_tlist = pg_lappend(out_tlist, fc.targets)?;
         }
-        let mut set = CoreAArgs::default();
-        set.w[0] = 4;
-        set.b[0] = true;
-        set.p[0] = plan;
-        set.p[1] = out_tlist;
-        ca_op(25, &mut set)
+        let mut set = ca::Custom::default();
+        set.flag0 = true;
+        set.state = plan;
+        set.rewritten = out_tlist;
+        set.execute()
     });
 }
 
@@ -207,8 +218,14 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(plan: *mut c_void) {
 pub use sift_pg_agg_exec::shared::plan_node_misc::CSiftAggExec;
 
 pub fn exec_begin_res(spec_ptr: *mut CSiftAggSpec, ps: *mut c_void) -> Result<(), SiftError> {
-    let qa = super::ca_call_b(31, 2, 0, spec_ptr.cast(), ps, true, false)?;
-    let cx = qa.p[6];
+    let qa = ca::Quals {
+        arg0: spec_ptr.cast(),
+        arg1: ps,
+        flag0: true,
+        ..Default::default()
+    }
+    .run()?;
+    let cx = qa.arg6;
     let x = pg_alloc_cx(
         cx,
         size_of::<CSiftAggExec>(),
@@ -223,24 +240,29 @@ pub fn exec_begin_res(spec_ptr: *mut CSiftAggSpec, ps: *mut c_void) -> Result<()
         pg_alloc_cx(cx, nitems.max(1) * size_of::<*mut c_void>(), 8, true)?.cast::<*mut c_void>();
     unsafe {
         (*x).ps = ps;
-        (*x).qual = qa.p[3];
-        (*x).qual_uncast = qa.p[4];
-        (*x).heap_qual = qa.p[5];
+        (*x).qual = qa.arg3;
+        (*x).qual_uncast = qa.arg4;
+        (*x).heap_qual = qa.arg5;
         (*x).item = items;
     }
     for i in 0..nitems {
         let item = pg_list_nth(spec.pgexpr, i)?;
         let e0 = pg_list_nth(item, 0)?;
-        let ex = super::ca_call(31, 4, 1, e0, ptr::null_mut())?;
-        if ex.b[0] {
-            let mut oa = CoreAArgs::default();
-            oa.w[0] = 3;
-            oa.p[0] = spec_ptr.cast();
-            oa.p[1] = cx;
-            oa.p[2] = ps;
-            oa.s[0] = i as i32;
-            ca_op(31, &mut oa)?;
-            unsafe { *items.add(i) = oa.p[3] };
+        let ex = ca::TupleStore {
+            oid0: 4,
+            index0: 1,
+            arg0: e0,
+            ..Default::default()
+        }
+        .run()?;
+        if ex.flag0 {
+            let mut oa = ca::Expression::default();
+            oa.arg0 = spec_ptr.cast();
+            oa.arg1 = cx;
+            oa.arg2 = ps;
+            oa.index0 = i as i32;
+            oa.execute()?;
+            unsafe { *items.add(i) = oa.arg3 };
         }
     }
     if !spec.ext.is_null() {
@@ -249,22 +271,27 @@ pub fn exec_begin_res(spec_ptr: *mut CSiftAggSpec, ps: *mut c_void) -> Result<()
         let mut joined: *mut *mut c_void = ptr::null_mut();
         for i in 0..nj {
             let e = pg_list_nth(jexpr, i)?;
-            let ex = super::ca_call(31, 4, 1, e, ptr::null_mut())?;
-            if ex.b[0] {
+            let ex = ca::TupleStore {
+                oid0: 4,
+                index0: 1,
+                arg0: e,
+                ..Default::default()
+            }
+            .run()?;
+            if ex.flag0 {
                 if joined.is_null() {
                     joined = pg_alloc_cx(cx, nj * size_of::<*mut c_void>(), 8, true)?
                         .cast::<*mut c_void>();
                     unsafe { (*x).joined = joined };
                 }
-                let mut ka = CoreAArgs::default();
-                ka.w[0] = 4;
-                ka.s[0] = 0;
-                ka.p[0] = cx;
-                ka.p[1] = ps;
-                ka.p[2] = spec.ext.cast();
-                ka.p[3] = e;
-                ca_op(31, &mut ka)?;
-                unsafe { *joined.add(i) = ka.p[4] };
+                let mut ka = ca::Eval::default();
+                ka.index0 = 0;
+                ka.arg0 = cx;
+                ka.arg1 = ps;
+                ka.arg2 = spec.ext.cast();
+                ka.arg3 = e;
+                ka.execute()?;
+                unsafe { *joined.add(i) = ka.arg4 };
             }
         }
     }
@@ -321,16 +348,13 @@ pub unsafe extern "C" fn sift_agg_exec_reset(spec: *const CSiftAggSpec) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_exec_context(spec: *const CSiftAggSpec) -> *mut c_void {
     rs_out(|| {
-        let a = super::ca_call_b(
-            31,
-            4,
-            0,
-            spec.cast_mut().cast(),
-            ptr::null_mut(),
-            true,
-            false,
-        )?;
-        Ok(a.p[4])
+        let a = ca::Eval {
+            arg0: spec.cast_mut().cast(),
+            flag0: true,
+            ..Default::default()
+        }
+        .run()?;
+        Ok(a.arg4)
     })
 }
 
@@ -351,16 +375,15 @@ pub fn exec_rebind_vqual_res(
         false,
     )?
     .cast::<CSiftAggExec>();
-    let mut qa = CoreAArgs::default();
-    qa.w[0] = 2;
-    qa.p[0] = spec_ptr.cast();
-    qa.p[1] = old_x.ps;
-    qa.p[2] = cx;
-    ca_op(31, &mut qa)?;
+    let mut qa = ca::Quals::default();
+    qa.arg0 = spec_ptr.cast();
+    qa.arg1 = old_x.ps;
+    qa.arg2 = cx;
+    qa.execute()?;
     unsafe {
         *x = old_x;
-        (*x).qual = qa.p[3];
-        (*x).qual_uncast = qa.p[4];
+        (*x).qual = qa.arg3;
+        (*x).qual_uncast = qa.arg4;
     }
     spec.exec = x.cast();
     Ok(())
@@ -373,33 +396,33 @@ pub unsafe fn sift_agg_exec_rebind_vqual(spec: *mut CSiftAggSpec, cx: *mut c_voi
 /* ---- 5. Builtin proc syscache leaf (agg/ffi.h) ---- */
 
 fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
-    let ga = super::ca_call(11, 7, 0, ptr::null_mut(), ptr::null_mut())?;
-    let epoch = ga.u[0];
+    let ga = ca::Generation::default().run()?;
+    let epoch = ga.value0;
     let slot = match builtin_cache_lookup(fid, epoch) {
         Ok(hit) => return Ok(hit),
         Err(s) => s,
     };
-    let mut pa = CoreAArgs::default();
-    pa.w[1] = fid;
-    ca_op(13, &mut pa)?;
-    // SAFETY: `pa.p[0]` (proname) and `pa.p[1]` (prosrc) are palloc'd C strings.
-    let proname = unsafe { CStr::from_ptr(pa.p[0].cast::<c_char>()) }
+    let mut pa = ca::Procedure::default();
+    pa.oid1 = fid;
+    pa.execute()?;
+    // SAFETY: `pa.arg0` (proname) and `pa.arg1` (prosrc) are palloc'd C strings.
+    let proname = unsafe { CStr::from_ptr(pa.arg0.cast::<c_char>()) }
         .to_str()
         .unwrap_or("");
-    let prosrc = unsafe { CStr::from_ptr(pa.p[1].cast::<c_char>()) }
+    let prosrc = unsafe { CStr::from_ptr(pa.arg1.cast::<c_char>()) }
         .to_str()
         .unwrap_or("");
     let cls = classify_builtin_pair(proname, prosrc);
-    pg_free(pa.p[0]);
-    pg_free(pa.p[1]);
+    pg_free(pa.arg0);
+    pg_free(pa.arg1);
     let entry = BuiltinProcEntry {
         fid,
         epoch,
-        prorettype: pa.w[2],
+        prorettype: pa.oid2,
         cls,
-        provolatile: pa.s[0] as u8,
-        proretset: pa.b[0],
-        vol_quiet_noargs: pa.b[1],
+        provolatile: pa.index0 as u8,
+        proretset: pa.flag0,
+        vol_quiet_noargs: pa.flag1,
     };
     builtin_cache_store(slot, entry);
     Ok(entry)
@@ -430,12 +453,12 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
                 return Ok(true);
             }
             if unplanned {
-                let mut ua = CoreAArgs::default();
-                ua.s[0] = 0;
-                ua.w[1] = fid;
-                ua.p[0] = args;
-                ca_op(14, &mut ua)?;
-                if ua.b[0] {
+                let mut ua = ca::UserFunction::default();
+                ua.index0 = 0;
+                ua.oid1 = fid;
+                ua.arg0 = args;
+                ua.execute()?;
+                if ua.flag0 {
                     return Ok(true);
                 }
             }
@@ -459,20 +482,20 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
             return Ok(false);
         }
         if e.cls == BUILTIN_NEVER_RAISES {
-            let mut ra = CoreAArgs::default();
-            ra.s[0] = 1;
-            ra.w[1] = result;
-            ca_op(14, &mut ra)?;
-            if ra.b[0] {
+            let mut ra = ca::UserFunction::default();
+            ra.index0 = 1;
+            ra.oid1 = result;
+            ra.execute()?;
+            if ra.flag0 {
                 return Ok(true);
             }
             for i in 0..pg_list_len(args)? {
                 let t = pg_op(6, pg_list_nth(args, i)? as usize as u64, 0, 0)? as u32;
-                let mut ca = CoreAArgs::default();
-                ca.s[0] = 2;
-                ca.w[1] = t;
-                ca_op(14, &mut ca)?;
-                if ca.b[0] {
+                let mut ca = ca::UserFunction::default();
+                ca.index0 = 2;
+                ca.oid1 = t;
+                ca.execute()?;
+                if ca.flag0 {
                     return Ok(true);
                 }
             }
@@ -481,18 +504,18 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
         if e.cls == BUILTIN_ALWAYS_RAISES {
             return Ok(true);
         }
-        let mut qa = CoreAArgs::default();
-        qa.w[1] = fid;
-        qa.w[3] = result;
-        qa.w[4] = inputcollid;
-        qa.p[0] = args;
-        qa.p[1] = quals;
-        qa.p[2] = rtable;
-        qa.p[3] = queries;
-        qa.b[2] = true;
-        qa.b[4] = ignore_bc_trunc;
-        ca_op(13, &mut qa)?;
-        Ok(qa.b[3])
+        let mut qa = ca::Procedure::default();
+        qa.oid1 = fid;
+        qa.oid3 = result;
+        qa.oid4 = inputcollid;
+        qa.arg0 = args;
+        qa.arg1 = quals;
+        qa.arg2 = rtable;
+        qa.arg3 = queries;
+        qa.flag2 = true;
+        qa.flag4 = ignore_bc_trunc;
+        qa.execute()?;
+        Ok(qa.flag3)
     })
 }
 
@@ -557,14 +580,14 @@ pub unsafe extern "C" fn sift_agg_agg_linear(
         if pg_list_len(args)? != 2 || !oid_is_int(res_type) {
             return Ok(false);
         }
-        let mut fa = CoreAArgs::default();
-        fa.w[0] = 1;
-        fa.w[4] = opfuncid;
-        ca_op(17, &mut fa)?;
-        if fa.p[1].is_null() {
+        let mut fa = ca::Column::default();
+        fa.oid0 = 1;
+        fa.oid4 = opfuncid;
+        fa.execute()?;
+        if fa.arg1.is_null() {
             return Ok(false);
         }
-        let fname = unsafe { CStr::from_ptr(fa.p[1].cast::<c_char>()) }
+        let fname = unsafe { CStr::from_ptr(fa.arg1.cast::<c_char>()) }
             .to_str()
             .unwrap_or("");
         let o = parse_pg_int_op(fname);

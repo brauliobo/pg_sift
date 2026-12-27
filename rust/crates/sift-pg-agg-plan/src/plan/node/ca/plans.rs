@@ -1,0 +1,550 @@
+use super::*;
+
+request!(
+    Planstate {
+        cache_enabled: bool,
+        has_subplans: bool,
+        plain_gather: bool,
+        scan: bool,
+        scan_ok: bool,
+        rows: f64,
+        state: Ptr,
+        snapshot: Ptr,
+        outer: Ptr,
+        inner: Ptr,
+        plan: Ptr,
+        statement: Ptr,
+        quals: Ptr,
+        relation: Ptr,
+        tag: i32
+    } | a,
+    err | sift_ca_planstate(
+        &raw mut a.cache_enabled,
+        &raw mut a.has_subplans,
+        &raw mut a.plain_gather,
+        &raw mut a.scan,
+        &raw mut a.scan_ok,
+        &raw mut a.rows,
+        &raw mut a.state,
+        &raw mut a.snapshot,
+        &raw mut a.outer,
+        &raw mut a.inner,
+        &raw mut a.plan,
+        &raw mut a.statement,
+        &raw mut a.quals,
+        &raw mut a.relation,
+        &raw mut a.tag,
+        err
+    )
+);
+request!(
+    Children {
+        simple: bool,
+        returns_set: bool,
+        recheck_or_backward: bool,
+        parallel: bool,
+        state: Ptr,
+        child_or_index: Ptr,
+        relation: Ptr,
+        inputs: Ptr,
+        index_quals: Ptr,
+        identity: Ptr,
+        keys: Ptr,
+        children: i32,
+        oid0: u32,
+        kind: u32,
+        bitmap_kind: u32
+    } | a,
+    err | sift_ca_children(
+        &raw mut a.simple,
+        &raw mut a.returns_set,
+        &raw mut a.recheck_or_backward,
+        &raw mut a.parallel,
+        &raw mut a.state,
+        &raw mut a.child_or_index,
+        &raw mut a.relation,
+        &raw mut a.inputs,
+        &raw mut a.index_quals,
+        &raw mut a.identity,
+        &raw mut a.children,
+        &raw mut a.oid0,
+        &raw mut a.kind,
+        &raw mut a.bitmap_kind,
+        a.keys,
+        err
+    )
+);
+request!(
+    Predicate {
+        flag0: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        arg3: Ptr,
+        arg4: Ptr,
+        arg5: Ptr,
+        index0: i32,
+        index1: i32,
+        oid0: u32,
+        oid1: u32,
+        oid2: u32
+    } | a,
+    err | sift_ca_predicate(
+        &raw mut a.flag0,
+        &raw mut a.arg0,
+        &raw mut a.arg1,
+        &raw mut a.arg2,
+        &raw mut a.arg3,
+        &raw mut a.arg4,
+        &raw mut a.arg5,
+        &raw mut a.index0,
+        &raw mut a.index1,
+        &raw mut a.oid0,
+        &raw mut a.oid1,
+        &raw mut a.oid2,
+        err
+    )
+);
+request!(
+    Attr {
+        flag0: bool,
+        flag1: bool,
+        flag2: bool,
+        flag3: bool,
+        arg0: Ptr,
+        index0: i32,
+        index1: i32,
+        oid0: u32,
+        oid1: u32,
+        oid2: u32,
+        oid3: u32,
+        oid4: u32
+    } | a,
+    _err | sift_ca_attr(
+        &raw mut a.flag0,
+        &raw mut a.flag1,
+        &raw mut a.flag2,
+        &raw mut a.flag3,
+        a.arg0,
+        &raw mut a.index0,
+        &raw mut a.index1,
+        &raw mut a.oid0,
+        &raw mut a.oid1,
+        &raw mut a.oid2,
+        &raw mut a.oid3,
+        &raw mut a.oid4
+    )
+);
+request!(
+    Plan {
+        has_external_params: bool,
+        quiet_targets: bool,
+        has_pruning: bool,
+        sort_or_gather: bool,
+        plan: Ptr,
+        external_params: Ptr,
+        left: Ptr,
+        right: Ptr,
+        targets: Ptr,
+        quals: Ptr,
+        init_plans: Ptr,
+        pruning_or_params: Ptr,
+        index0: i32
+    } | a,
+    _err | sift_ca_plan(
+        &raw mut a.has_external_params,
+        &raw mut a.quiet_targets,
+        &raw mut a.has_pruning,
+        &raw mut a.sort_or_gather,
+        &raw mut a.plan,
+        &raw mut a.external_params,
+        &raw mut a.left,
+        &raw mut a.right,
+        &raw mut a.targets,
+        &raw mut a.quals,
+        &raw mut a.init_plans,
+        &raw mut a.pruning_or_params,
+        &raw mut a.index0,
+        a.external_params
+    )
+);
+request!(
+    Join {
+        requires_check: bool,
+        volatile: bool,
+        aggregate: bool,
+        two_level: bool,
+        first: bool,
+        plan: Ptr,
+        arg1: Ptr,
+        expressions: Ptr,
+        secondary: Ptr,
+        keys: Ptr,
+        ordering: Ptr,
+        chain_or_operators: Ptr,
+        index0: i32,
+        option: i32,
+        oid0: u32,
+        index_id: u32,
+        scan_rel: u32,
+        kind: u32,
+        subtype: u32
+    } | a,
+    err | sift_ca_join(
+        &raw mut a.requires_check,
+        &raw mut a.volatile,
+        &raw mut a.aggregate,
+        &raw mut a.two_level,
+        &raw mut a.first,
+        &raw mut a.plan,
+        &raw mut a.arg1,
+        &raw mut a.expressions,
+        &raw mut a.secondary,
+        &raw mut a.keys,
+        &raw mut a.ordering,
+        &raw mut a.chain_or_operators,
+        &raw mut a.index0,
+        &raw mut a.option,
+        &raw mut a.oid0,
+        &raw mut a.index_id,
+        &raw mut a.scan_rel,
+        &raw mut a.kind,
+        &raw mut a.subtype,
+        err
+    )
+);
+request!(
+    Ordering {
+        ordering: bool,
+        plan: Ptr,
+        columns: Ptr,
+        operators: Ptr,
+        collations: Ptr,
+        count: i32
+    } | a,
+    _err | sift_ca_ordering(
+        &raw mut a.plan,
+        &raw mut a.columns,
+        &raw mut a.operators,
+        &raw mut a.collations,
+        &raw mut a.count,
+        a.ordering
+    )
+);
+request!(
+    Target {
+        flag0: bool,
+        arg0: Ptr,
+        index1: i32,
+        oid0: u32,
+        oid1: u32
+    } | a,
+    err | sift_ca_target(
+        &raw mut a.flag0,
+        a.arg0,
+        a.index1,
+        &raw mut a.oid0,
+        &raw mut a.oid1,
+        err
+    )
+);
+request!(
+    Statement {
+        requires_check: bool,
+        hashed: bool,
+        statement: Ptr,
+        subplan: Ptr,
+        subplans: Ptr,
+        append_relations: Ptr,
+        args: Ptr,
+        test: Ptr,
+        arg6: Ptr,
+        id: i32,
+        relation: u32
+    } | a,
+    _err | sift_ca_statement(
+        &raw mut a.requires_check,
+        &raw mut a.hashed,
+        &raw mut a.statement,
+        &raw mut a.subplan,
+        &raw mut a.subplans,
+        &raw mut a.append_relations,
+        &raw mut a.args,
+        &raw mut a.test,
+        &raw mut a.arg6,
+        &raw mut a.id,
+        a.relation
+    )
+);
+request!(
+    Append {
+        flag0: bool,
+        flag1: bool,
+        flag2: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        arg3: Ptr,
+        index0: i32,
+        oid0: u32,
+        oid1: u32,
+        oid2: u32
+    } | a,
+    err | sift_ca_append(
+        &raw mut a.flag0,
+        &raw mut a.flag1,
+        &raw mut a.flag2,
+        &raw mut a.arg0,
+        &raw mut a.arg1,
+        &raw mut a.arg2,
+        &raw mut a.index0,
+        &raw mut a.oid0,
+        &raw mut a.oid1,
+        &raw mut a.oid2,
+        a.arg0,
+        a.arg3,
+        err
+    )
+);
+request!(
+    Register {
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr
+    } | a,
+    err | sift_ca_register(a.arg0, a.arg1, a.arg2, err)
+);
+request!(
+    Aggref {
+        flag0: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        arg3: Ptr,
+        arg4: Ptr,
+        index0: i32,
+        oid1: u32,
+        oid2: u32,
+        oid3: u32,
+        oid4: u32
+    } | a,
+    err | sift_ca_aggref(
+        a.flag0,
+        a.arg0,
+        a.arg1,
+        a.arg2,
+        a.arg3,
+        &raw mut a.arg4,
+        a.index0,
+        a.oid1,
+        a.oid2,
+        a.oid3,
+        a.oid4,
+        err
+    )
+);
+request!(
+    List {
+        flag0: bool,
+        flag1: bool,
+        flag2: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        index0: i32,
+        index1: i32,
+        oid1: u32
+    } | a,
+    err | sift_ca_list(
+        a.flag0,
+        a.flag1,
+        a.flag2,
+        a.arg0,
+        &raw mut a.arg1,
+        a.arg2,
+        a.index0,
+        a.index1,
+        a.oid1,
+        err
+    )
+);
+request!(
+    Custom {
+        flag0: bool,
+        flag1: bool,
+        flag2: bool,
+        flag3: bool,
+        flag4: bool,
+        state: Ptr,
+        rewritten: Ptr,
+        targets: Ptr,
+        children: Ptr
+    } | a,
+    err | sift_ca_custom(
+        a.flag0,
+        a.flag1,
+        &raw mut a.flag2,
+        a.flag3,
+        a.flag4,
+        &raw mut a.state,
+        &raw mut a.rewritten,
+        &raw mut a.targets,
+        &raw mut a.children,
+        a.state,
+        err
+    )
+);
+request!(
+    ChangeVar {
+        arg0: Ptr,
+        arg1: Ptr,
+        index0: i32
+    } | a,
+    err | sift_ca_change_var(a.arg0, &raw mut a.arg1, a.index0, err)
+);
+request!(
+    Members {
+        flag0: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        index0: i32,
+        index1: i32
+    } | a,
+    _err | sift_ca_members(a.flag0, a.arg0, a.arg1, a.index0, &raw mut a.index1)
+);
+request!(
+    Window {
+        flag0: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        index0: i32,
+        oid1: u32,
+        oid2: u32,
+        oid3: u32,
+        oid4: u32
+    } | a,
+    _err | sift_ca_window(
+        a.arg0,
+        &raw mut a.arg1,
+        &raw mut a.oid1,
+        &raw mut a.oid2,
+        &raw mut a.oid3,
+        &raw mut a.oid4,
+        &raw mut a.index0,
+        &raw mut a.flag0
+    )
+);
+request!(
+    ListNumber {
+        flag0: bool,
+        arg0: Ptr,
+        index0: i32,
+        value0: u64
+    } | a,
+    _err | sift_ca_list_number(a.arg0, a.index0, a.flag0, &raw mut a.value0)
+);
+request!(
+    Quals {
+        flag0: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        arg3: Ptr,
+        arg4: Ptr,
+        arg5: Ptr,
+        arg6: Ptr
+    } | a,
+    err | sift_ca_quals(
+        &raw mut a.arg0,
+        &raw mut a.arg1,
+        &raw mut a.arg2,
+        &raw mut a.arg3,
+        &raw mut a.arg4,
+        &raw mut a.arg5,
+        &raw mut a.arg6,
+        a.flag0,
+        err
+    )
+);
+request!(
+    Expression {
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        arg3: Ptr,
+        index0: i32
+    } | a,
+    err | sift_ca_expression(a.arg0, a.arg1, a.arg2, &raw mut a.arg3, a.index0, err)
+);
+request!(
+    Eval {
+        flag0: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        arg3: Ptr,
+        arg4: Ptr,
+        index0: i32
+    } | a,
+    err | sift_ca_eval(
+        &raw mut a.flag0,
+        a.arg0,
+        a.arg1,
+        a.arg2,
+        a.arg3,
+        &raw mut a.arg4,
+        a.index0,
+        err
+    )
+);
+request!(
+    GenInfo {
+        flag0: bool,
+        flag1: bool,
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        arg3: Ptr,
+        index0: i32,
+        index1: i32,
+        oid0: u32,
+        oid1: u32,
+        oid2: u32,
+        oid3: u32,
+        oid4: u32,
+        oid5: u32
+    } | a,
+    _err | sift_ca_gen_info(
+        &raw mut a.flag0,
+        a.flag1,
+        &raw mut a.arg0,
+        &raw mut a.arg1,
+        &raw mut a.arg2,
+        &raw mut a.arg3,
+        &raw mut a.index0,
+        &raw mut a.index1,
+        &raw mut a.oid0,
+        &raw mut a.oid1,
+        &raw mut a.oid2,
+        &raw mut a.oid3,
+        &raw mut a.oid4,
+        &raw mut a.oid5,
+        a.arg0
+    )
+);
+request!(
+    Keep {
+        arg0: Ptr,
+        arg1: Ptr,
+        arg2: Ptr,
+        value0: u64
+    } | a,
+    err | sift_ca_keep(a.arg0, a.arg1, a.arg2, a.value0, err)
+);
+request!(
+    Each {
+        arg0: Ptr,
+        arg1: Ptr
+    } | a,
+    err | sift_ca_each(a.arg0, a.arg1, err)
+);

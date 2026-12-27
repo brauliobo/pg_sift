@@ -33,182 +33,159 @@ pub(crate) fn array_column_stats(
     Ok((stats.found != 0).then_some(stats))
 }
 
-pub fn rel_open_close(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    if a.u[0] == 0 || a.u[0] == 2 {
-        let ap = pg_leaf::table_open(a.u[1], 1)?;
-        let rel = ap;
-        let (ok, il, am) = if a.u[0] == 0 {
-            let mut ra = SiftApArgs::default();
-            host_op!(ra, scope_catalog, u = [1], p = [rel], i = [1])?;
-            let il_a = pg_leaf::relation_indexes(rel)?;
-            (true, il_a, ra.u[0])
+pub(crate) fn relation_indexes(oid: u64) -> Result<(*mut c_void, u32, *mut c_void), SiftError> {
+    let rel = pg_leaf::table_open(oid, 1)?;
+    let mut ra = SiftApArgs::default();
+    host_op!(ra, scope_catalog, u = [1], p = [rel], i = [1])?;
+    Ok((rel, ra.u[0] as u32, pg_leaf::relation_indexes(rel)?))
+}
+pub(crate) fn not_null_indexes(
+    oid: u64,
+    att: i64,
+) -> Result<(*mut c_void, bool, *mut c_void), SiftError> {
+    let rel = pg_leaf::table_open(oid, 1)?;
+    let valid = att > 0
+        && att <= inspect::relation_info(rel).natts as i64
+        && inspect::relation_attr(rel, att).flags & 2 != 0
+        && pg_leaf::lookup_not_null(oid, att)? != 0;
+    let indexes = if valid {
+        pg_leaf::relation_indexes(rel)?
+    } else {
+        ptr::null_mut()
+    };
+    Ok((rel, valid, indexes))
+}
+
+pub(crate) fn literal_bytes(value: *mut c_void) -> Result<(*mut u8, u32), SiftError> {
+    let ap = pg_leaf::packed_bytes(fd_get(value, FD_CONST_CONSTVALUE))?;
+    let ln = ap.len as u32;
+    let dst = pg_leaf::alloc(u64::from(ln.max(1)))?;
+    if ln > 0 {
+        unsafe { ptr::copy_nonoverlapping(ap.data.cast::<u8>(), dst.cast::<u8>(), ln as usize) };
+    }
+    Ok((dst.cast(), ln))
+}
+pub(crate) fn constant_double(value: *mut c_void) -> Result<(bool, f64), SiftError> {
+    let number = pg_leaf::finite_double(u2p(fd_get(value, FD_CONST_CONSTVALUE)))?;
+    Ok((number.finite != 0, number.value))
+}
+pub(crate) fn array_count(value: *mut c_void) -> Result<u32, SiftError> {
+    Ok(pg_leaf::array_info(fd_get(value, FD_CONST_CONSTVALUE))?
+        .count
+        .max(0) as u32)
+}
+pub(crate) fn constant_text(value: *mut c_void) -> Result<*mut c_void, SiftError> {
+    pg_leaf::text_cstring(fd_get(value, FD_CONST_CONSTVALUE))
+}
+pub(crate) fn interval_origin(
+    stride: *mut c_void,
+    origin: *mut c_void,
+) -> Result<Option<(i32, i32, i64, i64)>, SiftError> {
+    let [cnl, cty] = fd_batch(stride, [FD_CONST_CONSTISNULL, FD_CONST_CONSTTYPE]);
+    read_fields!(
+        origin,
+        onl = FD_CONST_CONSTISNULL,
+        oty = FD_CONST_CONSTTYPE,
+        ov = FD_CONST_CONSTVALUE
+    );
+    if cnl == 0 && onl == 0 && cty == 1186 && (oty == 1114 || oty == 1184) {
+        let interval = inspect::interval(stride);
+        Ok(Some((
+            interval.month as i32,
+            interval.day as i32,
+            interval.time as i64,
+            ov as i64,
+        )))
+    } else {
+        Ok(None)
+    }
+}
+pub(crate) fn constant_array(
+    ac: *mut c_void,
+    expression: Option<*mut c_void>,
+) -> Result<Option<Vec<i64>>, SiftError> {
+    if read::const_isnull(ac as u64) != 0 {
+        return Ok(None);
+    }
+    let array = pg_leaf::array_info(read::const_value(ac as u64))?;
+    let et = array.element;
+    if let Some(expr) = expression {
+        let ty = pg_leaf::expression_info(expr)?.ty;
+        if et != ty && !crate::plan::host::inlines::sift_int_pair(ty, et) {
+            return Ok(None);
+        }
+    }
+    if !matches!(et, 21 | 23 | 20 | 1082 | 1114 | 1184) {
+        return Ok(None);
+    }
+    let da = crate::plan::host::inlines::array_elements(array.array, et)?;
+    let mut values = Vec::with_capacity(da.count as usize);
+    for i in 0..da.count as usize {
+        if unsafe { *da.nulls.cast::<bool>().add(i) } {
+            continue;
+        }
+        let raw = unsafe { *da.values.cast::<u64>().add(i) };
+        let v: i64 = if et == 21 {
+            raw as i16 as i64
+        } else if et == 23 || et == 1082 {
+            raw as i32 as i64
         } else {
-            let relation_info = inspect::relation_info(rel);
-            let natts = relation_info.natts as i64;
-            let mut ok = false;
-            if a.i[0] > 0 && a.i[0] <= natts {
-                let relation_attr = inspect::relation_attr(rel, a.i[0]);
-                if (relation_attr.flags & 2) != 0 {
-                    let nv = pg_leaf::lookup_not_null(a.u[1], a.i[0])?;
-                    ok = nv != 0;
-                }
-            }
-            let il = if ok {
-                let il_a = pg_leaf::relation_indexes(rel)?;
-                il_a
-            } else {
-                ptr::null_mut()
-            };
-            (ok, il, u64::from(ok))
+            raw as i64
         };
-        let _ = ok;
-        *a = SiftPbLeafArgs::default().ptrs((rel, il)).with_u(&[am]);
-    } else {
-        if a.u[0] == 3 {
-            let _ = pg_leaf::free_list(a.p[1])?;
-        }
-        pg_leaf::table_close(a.p[0], 1)?;
+        values.push(v);
     }
+    Ok(Some(values))
+}
+
+pub(crate) fn plan_queries(raw: *mut c_void, sql: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let qts = u2p(invoke::call!(
+        pg_analyze_and_rewrite_fixedparams,
+        ptr_ptr_ptr_ptr_int_ptr,
+        p2u(raw),
+        p2u(sql),
+        0,
+        0,
+        0
+    )?);
+    Ok(u2p(invoke::call!(
+        pg_plan_queries,
+        hybrid_plan,
+        p2u(qts),
+        p2u(sql),
+        2048,
+        0
+    )?))
+}
+pub(crate) fn explain_input(fcinfo: *mut c_void) -> Result<[*mut c_void; 6], SiftError> {
+    let ap = SiftApArgs::default().ptrs((fcinfo,));
+    let [raw, sql, stmt, store, desc, context, ..] = op_d(0, 1, ap)?.p;
+    Ok([raw, sql, stmt, store, desc, context])
+}
+pub(crate) fn prepared_plan(
+    stmt: *mut c_void,
+    sql: *mut c_void,
+) -> Result<([*mut c_void; 7], i32), SiftError> {
+    let ap = SiftApArgs::default().ptrs((stmt, sql));
+    let plan = op_d(0, 2, ap)?;
+    let [raw, query, stmts, types, params, cached, estate, ..] = plan.p;
+    Ok((
+        [raw, query, stmts, types, params, cached, estate],
+        plan.i[0] as i32,
+    ))
+}
+pub(crate) fn release_plan(cached: *mut c_void, estate: *mut c_void) -> Result<(), SiftError> {
+    op_d(0, 3, SiftApArgs::default().ptrs((cached, estate)))?;
     Ok(())
 }
-pub fn datum_op(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    match a.u[0] {
-        0 => {
-            let ap = pg_leaf::packed_bytes(fd_get(a.p[0], FD_CONST_CONSTVALUE))?;
-            let ln = ap.len as u32;
-            let dst = pg_leaf::alloc(u64::from(ln.max(1)))?;
-            if ln > 0 {
-                unsafe {
-                    ptr::copy_nonoverlapping(ap.data.cast::<u8>(), dst.cast::<u8>(), ln as usize)
-                };
-            }
-            a.p[0] = dst;
-            a.u[0] = u64::from(ln);
-        }
-        1 | 4 => {
-            let ap = pg_leaf::finite_double(u2p(fd_get(a.p[0], FD_CONST_CONSTVALUE)))?;
-            *a = SiftPbLeafArgs::default()
-                .with_u(&[ap.finite])
-                .with_d(&[ap.value]);
-        }
-        3 => {
-            let ap = pg_leaf::array_info(fd_get(a.p[0], FD_CONST_CONSTVALUE))?;
-            a.u[0] = ap.count.max(0) as u64;
-        }
-        5 => {
-            let ap = pg_leaf::text_cstring(fd_get(a.p[0], FD_CONST_CONSTVALUE))?;
-            a.p[0] = ap;
-        }
-        6 => {
-            let [cnl, cty] = fd_batch(a.p[0], [FD_CONST_CONSTISNULL, FD_CONST_CONSTTYPE]);
-            read_fields!(
-                a.p[1],
-                onl = FD_CONST_CONSTISNULL,
-                oty = FD_CONST_CONSTTYPE,
-                ov = FD_CONST_CONSTVALUE
-            );
-            if cnl == 0 && onl == 0 && cty == 1186 && (oty == 1114 || oty == 1184) {
-                let interval = inspect::interval(a.p[0]);
-                *a = SiftPbLeafArgs::default().with_u(&[1]).with_i(&[
-                    interval.month as i64,
-                    interval.day as i64,
-                    interval.time as i64,
-                    ov as i64,
-                ]);
-            } else {
-                *a = SiftPbLeafArgs::default();
-            }
-        }
-        _ => {
-            let is7 = a.u[0] == 7;
-            let ac = if is7 { a.p[1] } else { a.p[0] };
-            if read::const_isnull(ac as u64) != 0 {
-                a.u[0] = 0;
-                return Ok(());
-            }
-            let ap = pg_leaf::array_info(read::const_value(ac as u64))?;
-            let (ar, et) = (ap.array, ap.element);
-            if is7 {
-                let lt = pg_leaf::expression_info(a.p[0])?;
-                if et != lt.ty && !crate::plan::host::inlines::sift_int_pair(lt.ty, et) {
-                    a.u[0] = 0;
-                    return Ok(());
-                }
-            }
-            if !matches!(et, 21 | 23 | 20 | 1082 | 1114 | 1184) {
-                a.u[0] = 0;
-                return Ok(());
-            }
-            let da = crate::plan::host::inlines::array_elements(ar, et)?;
-            let n = da.count as usize;
-            let mut on = if is7 { a.u[1] as usize } else { 0 };
-            let buf = if is7 {
-                ptr::null_mut()
-            } else {
-                pg_leaf::alloc((n.max(1) * 8) as u64)?
-            };
-            for i in 0..n {
-                // SAFETY: `da.values`/`da.nulls` are `Datum[n]`/`bool[n]` from `deconstruct_array`.
-                if unsafe { *da.nulls.cast::<bool>().add(i) } {
-                    continue;
-                }
-                let raw = unsafe { *da.values.cast::<u64>().add(i) };
-                let v: i64 = if et == 21 {
-                    raw as i16 as i64
-                } else if et == 23 || et == 1082 {
-                    raw as i32 as i64
-                } else {
-                    raw as i64
-                };
-                if is7 {
-                    if on >= crate::plan::consts::SIFT_FUSE_MAX_SPANS || v == i64::MAX {
-                        a.u[0] = 0;
-                        return Ok(());
-                    }
-                    unsafe {
-                        *a.p[2].cast::<i64>().add(on) = v;
-                        *a.p[3].cast::<i64>().add(on) = v + 1;
-                    }
-                } else {
-                    unsafe { *buf.cast::<u64>().add(on) = v as u64 };
-                }
-                on += 1;
-            }
-            *a = SiftPbLeafArgs::default()
-                .ptrs((buf,))
-                .with_u(&[1, on as u64]);
-        }
-    }
-    Ok(())
-}
-pub fn plan_run(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    if a.u[0] == 4 {
-        let qts = u2p(invoke::call!(
-            pg_analyze_and_rewrite_fixedparams,
-            ptr_ptr_ptr_ptr_int_ptr,
-            p2u(a.p[0]),
-            p2u(a.p[1]),
-            0,
-            0,
-            0
-        )?);
-        a.p[0] = u2p(invoke::call!(
-            pg_plan_queries,
-            hybrid_plan,
-            p2u(qts),
-            p2u(a.p[1]),
-            2048,
-            0
-        )?);
-    } else {
-        ap.p = a.p;
-        ap.i = a.i;
-        let r = op_d(0, a.u[0], ap)?;
-        a.p = r.p;
-        a.i = r.i;
-    }
-    Ok(())
+pub(crate) fn replan(
+    raw: *mut c_void,
+    sql: *mut c_void,
+    types: *mut c_void,
+    params: *mut c_void,
+    count: i32,
+) -> Result<*mut c_void, SiftError> {
+    let ap = SiftApArgs::default()
+        .ptrs((raw, sql, types, params))
+        .with_i(&[i64::from(count)]);
+    Ok(op_d(0, 0, ap)?.p[0])
 }

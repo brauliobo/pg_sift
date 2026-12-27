@@ -4,7 +4,7 @@
 use super::backend;
 use super::backend::query;
 use crate::plan::host::pg_leaf;
-use crate::plan::pb::leaf_helpers::{pb_op1, pb_op2};
+
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -22,9 +22,9 @@ use super::rules::{
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC,
     PB_TAG_JOINEXPR as TAG_JOINEXPR, PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY,
-    PB_TAG_RTE as TAG_RTE, SiftPbLeafArgs, list_len, list_member_int, list_member_ptr, list_nth,
-    list_nth_int, list_nth_oid, node_tag, pg_check_interrupts, pg_copy_object, pg_equal,
-    pg_expr_mut, pg_expr_walk, pg_lappend, pg_list_make1, pg_query_walk,
+    PB_TAG_RTE as TAG_RTE, list_len, list_member_int, list_member_ptr, list_nth, list_nth_int,
+    list_nth_oid, node_tag, pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut,
+    pg_expr_walk, pg_lappend, pg_list_make1, pg_query_walk,
 };
 use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
 
@@ -177,14 +177,7 @@ pub fn cte_rewrite_rs(
             let hit = match pass_id {
                 13 => super::gsets::factor_constants_rs(q)?,
                 21 => super::range_win::scope_rewrite_rs(q)?,
-                _ => {
-                    let rp = pb_op1(
-                        backend::core_ops::path_properties::rewrite_pass,
-                        pass_id as u64,
-                        q,
-                    )?;
-                    rp.u[0] != 0
-                }
+                _ => backend::core_ops::path_properties::rewrite_pass(pass_id as u64, q)?,
             };
             if !hit {
                 continue;
@@ -207,8 +200,7 @@ pub fn cte_rewrite_rs(
         }
     }
     if dirty || (feats.base & (1 << 7)) != 0 {
-        let rp = pb_op1(backend::core_ops::path_properties::rewrite_pass, 99, q)?;
-        if rp.u[0] != 0 {
+        if backend::core_ops::path_properties::rewrite_pass(99, q)? {
             priced = true;
         }
     }
@@ -221,12 +213,7 @@ pub fn cte_rewrite_rs(
 // ============================================================================
 
 fn const_key_grouping(ref_id: u32, c: *const c_void) -> Result<*mut c_void, SiftError> {
-    let mut b = SiftPbLeafArgs::default();
-    b.u[0] = 0; // make GroupingFunc { args=[copyObject(c)], refs=[ref_id], location=-1 }
-    b.u[1] = ref_id as u64;
-    b.p[0] = c.cast_mut();
-    backend::core_ops::expr_build(&mut b)?;
-    Ok(b.p[0])
+    backend::core_ops::grouping_func(c.cast_mut(), ref_id)
 }
 
 fn const_of(mut e: *const c_void) -> *const c_void {
@@ -465,8 +452,8 @@ pub(super) fn const_keys_output_rs(
         if gf.is_null() {
             continue;
         }
-        let b = pb_op2(backend::core_ops::expr_build, 1, gf, k.cast_mut())?;
-        let mut out_expr = b.p[0];
+        let b = backend::core_ops::grouped_key(gf, k.cast_mut())?;
+        let mut out_expr = b;
         if node_tag(ti.expr) == TAG_PHV {
             let phv = pg_copy_object(ti.expr)?;
             query::node_fields::set_placeholder_expr(phv, out_expr);
@@ -584,14 +571,8 @@ pub fn all_rewrite_ext(
 }
 
 fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
-    let mut oa = SiftPbLeafArgs::default();
-    oa.u[0] = 2; // table_open + check attnotnull + RelationGetIndexList
-    oa.u[1] = relid as u64;
-    oa.i[0] = attno as i64;
-    backend::core_ops::tail::rel_open_close(&mut oa)?;
-    let rel = oa.p[0];
-    let att_ok = oa.u[0] != 0;
-    let indexes = oa.p[1];
+    let (rel, att_ok, indexes) =
+        backend::core_ops::tail::not_null_indexes(relid as u64, attno as i64)?;
     let mut ok = false;
     let mut loop_err = Ok(());
     if att_ok {
@@ -618,7 +599,8 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
             }
         }
     }
-    let _ca = pb_op2(backend::core_ops::tail::rel_open_close, 3, rel, indexes)?;
+    crate::plan::host::pg_leaf::free_list(indexes)?;
+    crate::plan::host::pg_leaf::table_close(rel, 1)?;
     loop_err?;
     Ok(ok)
 }

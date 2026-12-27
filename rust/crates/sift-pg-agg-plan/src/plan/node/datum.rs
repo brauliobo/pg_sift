@@ -1,5 +1,6 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_datum.c`).
 
+use crate::plan::node::ca::{self, Request};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -10,11 +11,11 @@ use sift_agg_vexpr::datum_ops::{
 use sift_host::SiftError;
 
 use super::{
-    BOOLOID, BYTEAOID, CSiftInterval16, CoreAArgs, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID,
-    INT8OID, NUMERICOID, SAGG_C_TEXT, SVD_EXTRACT, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64,
-    SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW,
-    SVEC_UUID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, agg_class, base_type, ca_op, pg_alloc_cx,
-    rs_out, rs_void, text_bytes_equal,
+    BOOLOID, BYTEAOID, CSiftInterval16, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
+    NUMERICOID, SAGG_C_TEXT, SVD_EXTRACT, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_I32,
+    SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
+    TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, agg_class, base_type, pg_alloc_cx, rs_out, rs_void,
+    text_bytes_equal,
 };
 use crate::hooks::sift_vx_strview;
 use sift_abi::ffi::CSiftI128;
@@ -68,62 +69,59 @@ fn f4_datum(x: f64) -> usize {
 }
 
 fn numeric_scaled(lo: u64, hi: i64, scale: i32) -> Result<usize, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.u[0] = lo;
-    a.i[0] = hi;
-    a.s[0] = scale;
-    ca_op(1, &mut a)?;
-    Ok(a.u[0] as usize)
+    let mut a = ca::MakeDatum::default();
+    a.value0 = lo;
+    a.number0 = hi;
+    a.index0 = scale;
+    a.execute()?;
+    Ok(a.value0 as usize)
 }
 
 fn cstring_text_datum(ptr: *const u8, len: u32) -> Result<usize, SiftError> {
-    let a = super::ca_call_b(
-        1,
-        len,
-        0,
-        ptr.cast_mut().cast(),
-        ptr::null_mut(),
-        true,
-        false,
-    )?;
-    Ok(a.u[0] as usize)
+    let a = ca::MakeDatum {
+        oid0: len,
+        arg0: ptr.cast_mut().cast(),
+        flag0: true,
+        ..Default::default()
+    }
+    .run()?;
+    Ok(a.value0 as usize)
 }
 
 fn numeric_wire(digits: &[u16], weight: i32, sign: u16, scale: i32) -> Result<usize, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = digits.len() as u32;
-    a.w[1] = weight as u16 as u32;
-    a.w[2] = u32::from(sign);
-    a.w[3] = scale as u16 as u32;
-    a.s[0] = digits.len() as i32;
-    a.p[0] = digits.as_ptr().cast_mut().cast();
-    ca_op(2, &mut a)?;
-    Ok(a.u[0] as usize)
+    let mut a = ca::Numeric::default();
+    a.oid0 = digits.len() as u32;
+    a.oid1 = weight as u16 as u32;
+    a.oid2 = u32::from(sign);
+    a.oid3 = scale as u16 as u32;
+    a.index0 = digits.len() as i32;
+    a.arg0 = digits.as_ptr().cast_mut().cast();
+    a.execute()?;
+    Ok(a.value0 as usize)
 }
 
 fn datum_copy_cur(d: usize, byval: bool, typlen: i16) -> Result<usize, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 0;
-    a.u[0] = d as u64;
-    a.b[0] = byval;
-    a.s[0] = i32::from(typlen);
-    ca_op(3, &mut a)?;
-    Ok(a.u[0] as usize)
+    let mut a = ca::DatumStorage::default();
+    a.oid0 = 0;
+    a.value0 = d as u64;
+    a.flag0 = byval;
+    a.index0 = i32::from(typlen);
+    a.execute()?;
+    Ok(a.value0 as usize)
 }
 
 pub fn toast_raw_size(d: usize) -> Result<usize, SiftError> {
-    let mut a = CoreAArgs::default();
-    a.w[0] = 1;
-    a.u[0] = d as u64;
-    ca_op(3, &mut a)?;
-    Ok(a.u[0] as usize)
+    let mut a = ca::RawSize::default();
+    a.value0 = d as u64;
+    a.execute()?;
+    Ok(a.value0 as usize)
 }
 
 fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
-    let mut a = CoreAArgs::default();
-    a.u[0] = d as u64;
-    ca_op(4, &mut a)?;
-    Ok((a.p[0].cast::<u8>(), a.w[0]))
+    let mut a = ca::Text::default();
+    a.value0 = d as u64;
+    a.execute()?;
+    Ok((a.arg0.cast::<u8>(), a.oid0))
 }
 
 pub fn datum_numeric_nan_res() -> Result<usize, SiftError> {

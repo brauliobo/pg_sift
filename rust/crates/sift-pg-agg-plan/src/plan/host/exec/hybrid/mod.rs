@@ -3,7 +3,6 @@
 pub use crate::hooks::key_value;
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
-use crate::plan::host::operations;
 use crate::plan::host::pg_leaf;
 #[cfg(feature = "host-pg")]
 pub mod tail;
@@ -153,13 +152,32 @@ pub fn s1_cb(idx: u32) -> u64 {
     p2u(unsafe { sift_ap_s1_cb(idx) })
 }
 
-pub fn hyb_shell_ptrs(sh: *mut c_void) -> Result<SiftApArgs, SiftError> {
-    let mut ra = SiftApArgs::default();
-    ra.u[0] = 4;
-    ra.p[0] = sh;
-    ra.i[0] = 99;
-    operations::pg_star_exec(&mut ra)?;
-    Ok(ra)
+#[repr(C)]
+pub(crate) struct HybridFields {
+    rs: *mut c_void,
+    rs_owned: *mut c_void,
+    iinfo: *mut c_void,
+    heapslot: *mut c_void,
+    tsch: *mut c_void,
+    owner: *mut c_void,
+    shape: *mut c_void,
+    eng: *mut c_void,
+    store: *mut c_void,
+    fstats: *mut c_void,
+    par: *mut c_void,
+    vmbuf: *mut c_void,
+    matches: *mut c_void,
+    pub(crate) vis: *mut c_void,
+    out_tid: *mut c_void,
+    sb_pages: u64,
+}
+
+unsafe extern "C" {
+    fn sift_ap_hybrid_fields(shell: *mut c_void) -> HybridFields;
+}
+
+pub(crate) fn hybrid_fields(shell: *mut c_void) -> HybridFields {
+    unsafe { sift_ap_hybrid_fields(shell) }
 }
 
 #[inline]
@@ -175,8 +193,11 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
     let [p0, p1, p2, p3] = [p2u(a.p[0]), p2u(a.p[1]), p2u(a.p[2]), p2u(a.p[3])];
     match k {
         1 => {
-            let hp = hyb_shell_ptrs(a.p[0])?;
-            let (rs_p, own_p) = (hp.p[0].cast::<*mut c_void>(), hp.p[1].cast::<*mut c_void>());
+            let hp = hybrid_fields(a.p[0]);
+            let (rs_p, own_p) = (
+                hp.rs.cast::<*mut c_void>(),
+                hp.rs_owned.cast::<*mut c_void>(),
+            );
             if !a.p[1].is_null() {
                 let qcx = fd_get(a.p[2], FD_ESTATE_ES_QUERY_CXT);
                 let own = u2p(invoke::call!(sift_rs_own, ptr_ptr_ptr_ptr, qcx, p1, p3)?);
@@ -197,8 +218,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         2 => {
-            let hp = hyb_shell_ptrs(a.p[0])?;
-            let tsch = hp.p[4];
+            let hp = hybrid_fields(a.p[0]);
+            let tsch = hp.tsch;
             let ops = u2p(invoke::call!(
                 sift_store_ops_require,
                 ptr_u32_bool,
@@ -223,12 +244,12 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         3 => {
-            let hp = hyb_shell_ptrs(a.p[0])?;
+            let hp = hybrid_fields(a.p[0]);
             let ii = u2p(invoke::call!(BuildIndexInfo, ptr_ptr, p1)?);
             let hs = u2p(invoke::call!(table_slot_create, ptr_ptr_ptr, p2, 0)?);
             unsafe {
-                *hp.p[2].cast::<*mut c_void>() = ii;
-                *hp.p[3].cast::<*mut c_void>() = hs;
+                *hp.iinfo.cast::<*mut c_void>() = ii;
+                *hp.heapslot.cast::<*mut c_void>() = hs;
             }
             let es = fd_get(a.p[0], FD_PLANSTATE_STATE);
             let qcx = fd_get(u2p(es), FD_ESTATE_ES_QUERY_CXT);
@@ -491,14 +512,14 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         9 if a.u[1] == 1 => {
-            let hp = hyb_shell_ptrs(a.p[0])?;
-            let par = u2p(hp.u[2]);
+            let hp = hybrid_fields(a.p[0]);
+            let par = hp.par;
             let es = fd_get(a.p[0], FD_PLANSTATE_STATE);
             let dsa = fd_get(u2p(es), FD_ESTATE_ES_QUERY_DSA);
             if a.u[2] == 3 {
                 fd_set_batch(par, [(FD_SIFTPAR_SH, p2), (FD_SIFTPAR_AREA, dsa)]);
             } else {
-                let sbp = hp.u[5];
+                let sbp = hp.sb_pages;
                 let nblk = invoke::call!(sift_vis_nblocks, u32_ptr, p3)?;
                 let nsb = (nblk + sbp - 1) / sbp;
                 let tmp = hybrid_context(c"sift hybrid par dir")?;
@@ -560,8 +581,8 @@ pub fn handle(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         9 if a.u[1] == 3 => {
-            let hp = hyb_shell_ptrs(a.p[0])?;
-            let (owner, eng) = (hp.p[5], hp.p[7]);
+            let hp = hybrid_fields(a.p[0]);
+            let (owner, eng) = (hp.owner, hp.eng);
             let old = pg_leaf::switch(a.p[4]);
             invoke::call!(
                 sift_agg_par_launched,

@@ -1,3 +1,4 @@
+use super::native;
 use crate::ile::leaf;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -17,8 +18,6 @@ pub type IleMutCb = unsafe extern "C" fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 
-pub use sift_pg_agg_exec::shared::externs::planner_leaf;
-
 unsafe extern "C" {
     fn sift_ile_tree_mutate(
         node: *mut c_void,
@@ -29,55 +28,6 @@ unsafe extern "C" {
         out: *mut *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-}
-
-/// Raw fallible `planner_leaf` call forwarding directly into a caller-supplied `SiftErrBuf`.
-///
-/// # Safety
-/// `err` must be a valid writable `SiftErrBuf`.
-#[inline]
-pub unsafe fn ile_op_raw_err(
-    op: u32,
-    inp: &[u64; 10],
-    out: &mut [u64; 8],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `planner_leaf` runs under `SIFT_HOST_TRY`, reads `inp[..10]`, writes `out[..8]`.
-    unsafe { planner_leaf(op, inp, out.as_mut_ptr(), err) }
-}
-
-/// Calls `planner_leaf` with up to 10 `u64` inputs and returns 8 `u64` outputs.
-#[inline]
-pub fn ile_op_raw(op: u32, inp: &[u64]) -> Result<[u64; 8], SiftError> {
-    let mut ibuf = [0u64; 10];
-    let n = inp.len().min(ibuf.len());
-    ibuf[..n].copy_from_slice(&inp[..n]);
-    let mut out = [0u64; 8];
-    host_try(|eb| {
-        // SAFETY: `planner_leaf` runs under `SIFT_HOST_TRY`, reads `ibuf[..10]`, writes `out[..8]`.
-        unsafe { planner_leaf(op, &ibuf, out.as_mut_ptr(), eb) }
-    })?;
-    Ok(out)
-}
-
-#[inline]
-pub fn ile_op(op: u32, inp: &[u64]) -> Result<u64, SiftError> {
-    Ok(ile_op_raw(op, inp)?[0])
-}
-
-#[inline]
-pub fn ile_op_ptr(op: u32, inp: &[u64]) -> Result<*mut c_void, SiftError> {
-    Ok(ile_op(op, inp)? as usize as *mut c_void)
-}
-
-#[inline]
-pub fn ile_op_bool(op: u32, inp: &[u64]) -> Result<bool, SiftError> {
-    Ok(ile_op(op, inp)? != 0)
-}
-
-#[inline]
-pub fn ile_op_f64(op: u32, inp: &[u64]) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(ile_op(op, inp)?))
 }
 
 #[inline]
@@ -172,22 +122,22 @@ pub fn list_nth_oid(l: *const c_void, idx: i32) -> Result<u32, SiftError> {
 
 #[inline]
 pub fn list_append(l: *mut c_void, item: *mut c_void) -> Result<*mut c_void, SiftError> {
-    ile_op_ptr(1, &[ptr_u64(l), ptr_u64(item)])
+    native::append_ptr(l as *mut _, item as *mut _)
 }
 
 #[inline]
 pub fn list_append_int(l: *mut c_void, v: i32) -> Result<*mut c_void, SiftError> {
-    ile_op_ptr(2, &[ptr_u64(l), v as i64 as u64])
+    native::append_int_ptr(l as *mut _, v as i64 as u64)
 }
 
 #[inline]
 pub fn list_concat(a: *mut c_void, b: *const c_void) -> Result<*mut c_void, SiftError> {
-    ile_op_ptr(4, &[ptr_u64(a), ptr_u64(b)])
+    native::concat_ptr(a as *mut _, b as *mut _)
 }
 
 #[inline]
 pub fn list_copy(l: *const c_void) -> Result<*mut c_void, SiftError> {
-    ile_op_ptr(5, &[ptr_u64(l)])
+    native::copy_list_ptr(l as *mut _)
 }
 
 #[inline]
@@ -235,10 +185,7 @@ pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
 
 #[inline]
 pub fn pg_alloc_in(cx: *mut c_void, sz: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    ile_op_ptr(
-        if zero { 402 } else { 401 },
-        &[ptr_u64(cx), sz.max(1) as u64],
-    )
+    native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
 }
 
 #[inline]
@@ -251,12 +198,12 @@ pub fn pg_free(p: *mut c_void) -> Result<(), SiftError> {
 
 #[inline]
 pub fn mcxt_switch(cx: *mut c_void) -> Result<*mut c_void, SiftError> {
-    ile_op_ptr(400, &[ptr_u64(cx)])
+    native::switch_ptr(cx as *mut _)
 }
 
 #[inline]
 pub fn pg_globals() -> Result<PgGlobals, SiftError> {
-    let w = ile_op_raw(202, &[])?;
+    let w = native::cost_params_raw()?;
     let [
         cpu_operator_cost,
         cpu_tuple_cost,
@@ -358,19 +305,16 @@ pub fn make_subquery_dim_rel(
     sub: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     leaf::cost_target(root, target)?;
-    ile_op_ptr(
-        45,
-        &[
-            8,
-            6,
-            ptr_u64(template),
-            u64::from(relid),
-            1,
-            ptr_u64(target),
-            ptr_u64(sub),
-            0,
-            0,
-        ],
+    native::make_ptr(
+        8,
+        6,
+        ptr_u64(template),
+        u64::from(relid),
+        1,
+        ptr_u64(target),
+        ptr_u64(sub),
+        0,
+        0,
     )
 }
 

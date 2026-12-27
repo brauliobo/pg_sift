@@ -1,5 +1,6 @@
 #![allow(unused_imports)]
 use super::*;
+use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::{pack, read_fields};
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
@@ -190,10 +191,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             }
         },
         3 => match i1 {
-            0 => {
-                pack!(ap, p = [u2p(a0)], u[1] = [a1, a2, a3, a4], i = [0]);
-                op_e(operations::star_exec, 3, ap).map(|_| 0)
-            }
+            0 => lazy::sort_support(u2p(a0), a1, a2, a3, a4).map(|_| 0),
             1 => {
                 io.out[1..4].copy_from_slice(&[
                     p2u(fd_addr(u2p(a0), FD_SIFTSTARLAZY_SPEC)),
@@ -202,14 +200,8 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 ]);
                 Ok(fd_get(u2p(a0), FD_SIFTSTARLAZY_CX))
             }
-            2 => {
-                pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a4], i = [1]);
-                Ok(p2u(op_e(operations::star_exec, 3, ap)?.p[0]))
-            }
-            3 => {
-                pack!(ap, p = [u2p(a0)], i = [2]);
-                op_e(operations::star_exec, 3, ap).map(|_| 0)
-            }
+            2 => lazy::initialize(u2p(a0), u2p(a1), a4).map(|ptr| p2u(ptr)),
+            3 => lazy::close(u2p(a0)).map(|_| 0),
             4 => {
                 invoke::call!(
                     sift_star_lazy_set_index,
@@ -284,10 +276,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 io.out[1..4].copy_from_slice(&[sn, ix, hp]);
                 Ok(pc)
             }
-            _ => {
-                pack!(ap, p = [u2p(a1)], i = [12]);
-                Ok(p2u(op_e(operations::star_exec, 3, ap)?.p[0]))
-            }
+            _ => lazy::allocate(u2p(a1)).map(|ptr| p2u(ptr)),
         },
         4 => match i1 {
             0 => {
@@ -347,45 +336,19 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
                 fd_set(u2p(a0), FD_SIFTSTARLAZY_NPAY, a1);
                 Ok(0)
             }
-            _ => {
-                pack!(ap, p = [u2p(a0)], u[1] = [a1], i = [11]);
-                Ok(op_e(operations::star_exec, 3, ap)?.u[0])
-            }
+            _ => lazy::cell_flags(u2p(a0), a1),
         },
-        5 => {
-            pack!(ap, p = [u2p(a0), u2p(a1)], u[1] = [a2], i = [3, i1]);
-            op_e(operations::star_exec, 3, ap).map(|_| 0)
-        }
+        5 => lazy::rescan(u2p(a0), u2p(a1), a2, i1).map(|_| 0),
         6 => match i1 {
-            0 => {
-                pack!(ap, p = [u2p(a0)], u[1] = [a1, a2], i = [4]);
-                Ok(op_e(operations::star_exec, 3, ap)?.u[0])
-            }
-            1 => {
-                pack!(
-                    ap,
-                    p = [u2p(a0), u2p(a5)],
-                    u[1] = [a1, a2, a3, a4],
-                    i = [5, io.i[2]]
-                );
-                op_e(operations::star_exec, 3, ap).map(|_| 0)
-            }
-            2 => {
-                pack!(ap, p = [a0, a1, a3].map(u2p), u[1] = [a2, a4], i = [6]);
-                op_e(operations::star_exec, 3, ap).map(|_| 0)
-            }
+            0 => lazy::next_slot(u2p(a0), a1, a2),
+            1 => lazy::scan_key(u2p(a0), u2p(a5), a1, a2, a3, a4, io.i[2]).map(|_| 0),
+            2 => lazy::write_payload(u2p(a0), u2p(a1), u2p(a3), a2, a4).map(|_| 0),
             3 => {
                 pack!(ap, p = [u2p(a0), u2p(a1)], i = [7]);
                 Ok(op_e(operations::star_exec, 3, ap)?.u[0])
             }
-            4 => {
-                pack!(ap, p = [u2p(a0), u2p(a1)], i = [8]);
-                op_e(operations::star_exec, 3, ap).map(|_| 0)
-            }
-            5 => {
-                pack!(ap, p = [u2p(a0)], i = [9]);
-                op_e(operations::star_exec, 3, ap).map(|_| 0)
-            }
+            4 => lazy::copy_tid(u2p(a0), u2p(a1)).map(|_| 0),
+            5 => lazy::save_tid(u2p(a0)).map(|_| 0),
             _ => Ok(crate::plan::host::inlines::sift_int_key(a0, a1) as u64),
         },
         7 => invoke::call!(
@@ -402,10 +365,7 @@ pub fn star_lazy_leaf(io: &mut S1Io) -> Result<u64, SiftError> {
             let ap = pg_leaf::type_cache(a0, 1)?;
             Ok(ap.eq)
         }
-        12 => {
-            pack!(ap, p = [u2p(a1)], u[1] = [a0, a2], i = [15]);
-            Ok(op_e(operations::star_exec, 3, ap)?.u[0])
-        }
+        12 => lazy::strategy(u2p(a1), a0, a2),
         _ => {
             invoke::call!(
                 sift_star_read_of,

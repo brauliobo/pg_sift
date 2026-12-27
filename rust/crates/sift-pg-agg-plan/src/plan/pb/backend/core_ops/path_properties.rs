@@ -1,283 +1,445 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
-use crate::plan::host::inlines::{copy_string, pack, read_fields};
+use crate::plan::host::inlines::{copy_string, read_fields};
 use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
 
-pub fn refuse_pg(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    match a.u[0] {
-        0 => {
-            invoke::call!(sift_xact_touch, void)?;
-            let g0 = crate::plan::host::snapshot::planner_settings();
-            let cur = g0.current_context;
-            if cur != a.p[0] {
-                let _ = pg_leaf::on_reset(cur, pb_cb(0), cur)?;
+pub(crate) struct WhyRow {
+    pub(crate) store: *mut c_void,
+    pub(crate) desc: *mut c_void,
+    pub(crate) name: *mut c_void,
+    pub(crate) slug: *mut c_void,
+    pub(crate) reason: *mut c_void,
+    pub(crate) action: *mut c_void,
+    pub(crate) candidate: *mut c_void,
+    pub(crate) used: u64,
+    pub(crate) name_len: u64,
+    pub(crate) reason_len: u64,
+    pub(crate) cost_col: i64,
+    pub(crate) index_col: i64,
+    pub(crate) scan: f64,
+    pub(crate) normal: f64,
+}
+impl WhyRow {
+    pub(crate) fn execute(self) -> Result<(), SiftError> {
+        let ap = SiftApArgs::default()
+            .ptrs((
+                self.store,
+                self.desc,
+                self.name,
+                self.slug,
+                self.reason,
+                self.action,
+                self.candidate,
+            ))
+            .with_u(&[0, 0, self.used, self.name_len, self.reason_len])
+            .with_i(&[self.cost_col, self.index_col])
+            .with_d(&[self.scan, self.normal]);
+        op_d(1, 0, ap)?;
+        Ok(())
+    }
+}
+pub(crate) struct RefusalNote {
+    pub(crate) context: *mut c_void,
+    pub(crate) list: *mut c_void,
+    pub(crate) name: *mut c_void,
+    pub(crate) slug: *mut c_void,
+    pub(crate) reason: *mut c_void,
+    pub(crate) candidate: *mut c_void,
+    pub(crate) name_len: u64,
+    pub(crate) reason_len: u64,
+    pub(crate) oid: u64,
+    pub(crate) am: u64,
+    pub(crate) ordinal: i64,
+    pub(crate) scan: f64,
+    pub(crate) normal: f64,
+    pub(crate) coverage: f64,
+    pub(crate) linked_ratio: f64,
+}
+impl RefusalNote {
+    pub(crate) fn execute(self) -> Result<*mut c_void, SiftError> {
+        let old = pg_leaf::switch(self.context);
+        let nt = pg_leaf::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
+        let arm = invoke::call!(pnstrdup, ptr_ptr_u64, p2u(self.name), self.name_len)?;
+        let rsn = invoke::call!(pnstrdup, ptr_ptr_u64, p2u(self.reason), self.reason_len)?;
+        let cand = if self.candidate.is_null() {
+            0
+        } else {
+            p2u(copy_string(self.candidate)?)
+        };
+        let (coid, cam) = (self.oid, self.am);
+        let copy_name = |oid, lookup| -> Result<u64, SiftError> {
+            if oid == 0 {
+                return Ok(0);
             }
-            a.p[0] = cur;
-        }
-        1 => {
-            ap.p = a.p;
-            ap.u[2] = a.u[1];
-            ap.u[3] = a.u[2];
-            ap.u[4] = a.u[3];
-            ap.i = a.i;
-            ap.d = a.d;
-            let _ = op_d(1, 0, ap)?;
-        }
-        2 => {
-            let old = pg_leaf::switch(a.p[0]);
-            let nt = pg_leaf::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
-            let arm = invoke::call!(pnstrdup, ptr_ptr_u64, p2u(a.p[2]), a.u[1])?;
-            let rsn = invoke::call!(pnstrdup, ptr_ptr_u64, p2u(a.p[4]), a.u[2])?;
-            let cand = if a.p[5].is_null() {
-                0
+            let name = u2p(invoke::ptr_u32(lookup, oid)?);
+            if name.is_null() {
+                Ok(0)
             } else {
-                p2u(copy_string(a.p[5])?)
-            };
-            let (coid, cam) = (a.u[3], a.u[4]);
-            let copy_name = |oid, lookup| -> Result<u64, SiftError> {
-                if oid == 0 {
-                    return Ok(0);
-                }
-                let name = u2p(invoke::ptr_u32(lookup, oid)?);
-                if name.is_null() {
-                    Ok(0)
-                } else {
-                    Ok(p2u(copy_string(name)?))
-                }
-            };
-            let cname = copy_name(coid, get_rel_name as *mut c_void)?;
-            let cam_n = copy_name(cam, get_am_name as *mut c_void)?;
-            fd_set_batch(
-                nt,
-                [
-                    (FD_SIFTREFUSALNOTE_ARM, arm),
-                    (FD_SIFTREFUSALNOTE_SLUG, p2u(a.p[3])),
-                    (FD_SIFTREFUSALNOTE_REASON, rsn),
-                    (FD_SIFTREFUSALNOTE_CANDIDATE, cand),
-                ],
-            );
-            fd_set_batch(
-                nt,
-                [
-                    (FD_SIFTREFUSALNOTE_CANDIDATE_OID, coid),
-                    (FD_SIFTREFUSALNOTE_CANDIDATE_NAME, cname),
-                    (FD_SIFTREFUSALNOTE_CANDIDATE_AM, cam_n),
-                    (FD_SIFTREFUSALNOTE_CUBE_ORDINAL, a.i[0] as u64),
-                ],
-            );
-            fd_set_batch(
-                nt,
-                [
-                    (FD_SIFTREFUSALNOTE_SCAN_COST, a.d[0].to_bits()),
-                    (FD_SIFTREFUSALNOTE_NORMAL_COST, a.d[1].to_bits()),
-                    (FD_SIFTREFUSALNOTE_COVERAGE, a.d[2].to_bits()),
-                    (FD_SIFTREFUSALNOTE_LINKED_RATIO, a.d[3].to_bits()),
-                ],
-            );
-            let lst = pg_leaf::append(a.p[1], nt)?;
-            let _ = pg_leaf::switch(old);
-            a.p[0] = lst;
-        }
-        3 => {
-            ap.p = a.p;
-            pack!(ap, u[2] = [a.u[1], a.u[2]]);
-            let _ = op_d(1, 2, ap)?;
-        }
-        4 => {
-            invoke::call!(
-                sift_stats_refusal,
-                void_u32_int,
-                a.i[0] as u64,
-                (-1i64) as u64
-            )?;
-        }
-        5 => {
-            invoke::call!(sift_xact_touch, void)?;
-        }
-        6 => {
-            a.p[0] = u2p(invoke::call!(
-                sift_plan_extra_children,
-                ptr_ptr,
-                p2u(a.p[0])
-            )?)
-        }
-        7 => a.u[0] = invoke::call!(sift_agg_scope_planned, bool_ptr, p2u(a.p[0]))?,
-        8 => a.u[0] = invoke::call!(sift_agg_scope_scan_planned, bool_ptr, p2u(a.p[0]))?,
-        9 => {
-            let [rt, pi] = fd_batch(a.p[0], [FD_PLANNEDSTMT_RTABLE, FD_PLANNEDSTMT_PERMINFOS]);
-            invoke::call!(ExecCheckPermissions, bool_ptr_ptr_bool, rt, pi, 1)?;
-            a.p[0] = u2p(invoke::call!(sift_agg_scope_placed, ptr_ptr, p2u(a.p[0]))?);
-        }
-        10 => a.u[0] = invoke::call!(tuplestore_tuple_count, u64_ptr, p2u(a.p[0]))?,
-        11 => {
-            let p = a.p[0];
-            a.u[0] = invoke::call!(sift_agg_scope_planned, bool_ptr, p2u(p))?;
-            a.p[0] = u2p(invoke::call!(sift_agg_scope_unread, ptr_ptr, p2u(p))?);
-        }
-        12 => {
-            ap.p[0] = a.p[0];
-            let r = op_d(1, 3, ap)?;
-            a.p[0] = r.p[0];
-            a.p[1] = r.p[1];
-        }
-        13 => {
-            ap.p = a.p;
-            ap.u[2] = a.u[1];
-            let _ = op_d(1, 4, ap)?;
-        }
-        14 => {
-            let [sl, co] = fd_batch(
-                a.p[0],
-                [FD_SIFTREFUSALNOTE_SLUG, FD_SIFTREFUSALNOTE_CANDIDATE_OID],
-            );
-            *a = SiftPbLeafArgs::default().ptrs((u2p(sl),)).with_u(&[co]);
-        }
-        _ => {}
+                Ok(p2u(copy_string(name)?))
+            }
+        };
+        let cname = copy_name(coid, get_rel_name as *mut c_void)?;
+        let cam_n = copy_name(cam, get_am_name as *mut c_void)?;
+        fd_set_batch(
+            nt,
+            [
+                (FD_SIFTREFUSALNOTE_ARM, arm),
+                (FD_SIFTREFUSALNOTE_SLUG, p2u(self.slug)),
+                (FD_SIFTREFUSALNOTE_REASON, rsn),
+                (FD_SIFTREFUSALNOTE_CANDIDATE, cand),
+            ],
+        );
+        fd_set_batch(
+            nt,
+            [
+                (FD_SIFTREFUSALNOTE_CANDIDATE_OID, coid),
+                (FD_SIFTREFUSALNOTE_CANDIDATE_NAME, cname),
+                (FD_SIFTREFUSALNOTE_CANDIDATE_AM, cam_n),
+                (FD_SIFTREFUSALNOTE_CUBE_ORDINAL, self.ordinal as u64),
+            ],
+        );
+        fd_set_batch(
+            nt,
+            [
+                (FD_SIFTREFUSALNOTE_SCAN_COST, self.scan.to_bits()),
+                (FD_SIFTREFUSALNOTE_NORMAL_COST, self.normal.to_bits()),
+                (FD_SIFTREFUSALNOTE_COVERAGE, self.coverage.to_bits()),
+                (FD_SIFTREFUSALNOTE_LINKED_RATIO, self.linked_ratio.to_bits()),
+            ],
+        );
+        let lst = pg_leaf::append(self.list, nt)?;
+        let _ = pg_leaf::switch(old);
+        Ok(lst)
     }
+}
+pub(crate) struct RefusalNotice {
+    pub(crate) slug: *mut c_void,
+    pub(crate) reason: *mut c_void,
+    pub(crate) name: *mut c_void,
+    pub(crate) action: *mut c_void,
+    pub(crate) reason_len: u64,
+    pub(crate) name_len: u64,
+}
+impl RefusalNotice {
+    pub(crate) fn execute(self) -> Result<(), SiftError> {
+        let ap = SiftApArgs::default()
+            .ptrs((self.slug, self.reason, self.name, self.action))
+            .with_u(&[0, 0, self.reason_len, self.name_len]);
+        op_d(1, 2, ap)?;
+        Ok(())
+    }
+}
+pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
+    invoke::call!(sift_stats_refusal, void_u32_int, why as u64, (-1i64) as u64)?;
     Ok(())
 }
-pub fn scope_memo_pg(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    match a.u[0] {
-        0 => a.p[0] = pg_leaf::alloc_zero(struct_size(SZ_SIFTSCOPESPECS))?,
-        1 => {
-            let all = a.p[0];
-            // SAFETY: `a.p[1]` is a valid `*const SiftRsScopeSpecView`.
-            let vw = unsafe { &*a.p[1].cast::<SiftRsScopeSpecView>() };
-            let sp = pg_leaf::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
-            let kn = p2u(copy_string(vw.key_name.cast_mut().cast())?);
-            let fk = p2u(copy_string(vw.fk.cast_mut().cast())?);
-            let txt = p2u(copy_string(vw.raw_text.cast_mut().cast())?);
-            fill_scope_rel(fd_addr(sp, FD_SIFTSCOPESPEC_REL), &vw.rel)?;
-            let jn = if vw.has_joined {
-                let r = pg_leaf::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
-                fill_scope_rel(r, &vw.joined)?;
-                p2u(r)
-            } else {
-                0
-            };
-            let via = if vw.has_via {
-                let r = pg_leaf::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
-                fill_scope_rel(r, &vw.via)?;
-                p2u(r)
-            } else {
-                0
-            };
-            fd_set_batch(
-                sp,
-                [
-                    (FD_SIFTSCOPESPEC_KEY_NAME, kn),
-                    (FD_SIFTSCOPESPEC_FK, fk),
-                    (FD_SIFTSCOPESPEC_JOINED, jn),
-                    (FD_SIFTSCOPESPEC_VIA, via),
-                ],
-            );
-            fd_set_batch(
-                sp,
-                [
-                    (FD_SIFTSCOPESPEC_COLS, p2u(a.p[2])),
-                    (
-                        FD_SIFTSCOPESPEC_MAX_MULTIPLICITY,
-                        vw.max_multiplicity.to_bits(),
-                    ),
-                    (FD_SIFTSCOPESPEC_TEXT, txt),
-                ],
-            );
-            let n = fd_get(all, FD_SIFTSCOPESPECS_N);
-            arr_rw(fd_addr(all, FD_SIFTSCOPESPECS_S), 8, n, true, p2u(sp));
-            fd_set(all, FD_SIFTSCOPESPECS_N, n + 1);
-        }
-        2 => a.p[0] = u2p(invoke::call!(sift_scope_am_pairs, ptr_ptr, p2u(a.p[0]))?),
-        3 => {
-            let s0 = unsafe { core::ffi::CStr::from_ptr(a.p[0].cast()) }
-                .to_str()
-                .unwrap_or("");
-            let s1 = unsafe { core::ffi::CStr::from_ptr(a.p[1].cast()) }
-                .to_str()
-                .unwrap_or("");
-            let msg = format!("_scope: {s0} -> {s1}\0");
-            a.p[0] = copy_string(msg.as_ptr().cast_mut().cast())?;
-        }
-        4 => a.p[0] = u2p(invoke::call!(sift_col_options_scope, ptr_ptr, p2u(a.p[0]))?),
-        5 => {
-            a.p[0] = u2p(invoke::call!(
-                sift_table_scope_option,
-                ptr_ptr,
-                p2u(a.p[0])
-            )?)
-        }
-        13 => {
-            invoke::call!(sift_cache_delete_context, void_ptr, p2u(a.p[0]))?;
-            // SAFETY: `a.p[1]` is valid writable slice of `a.u[1]` bytes.
-            unsafe { ptr::write_bytes(a.p[1].cast::<u8>(), 0, a.u[1] as usize) };
-        }
-        14 => {
-            invoke::call!(sift_cache_register, void_ptr, p2u(a.p[0]))?;
-        }
-        6..=12 => {
-            ap.p = a.p;
-            ap.u[2] = a.u[1];
-            ap.u[3] = a.u[2];
-            ap.i = a.i;
-            let r = op_d(2, a.u[0] - 4, ap)?;
-            a.p = r.p;
-            a.u = r.u;
-            a.i = r.i;
-        }
-        _ => {}
+
+pub(crate) fn scope_context(previous: *mut c_void) -> Result<*mut c_void, SiftError> {
+    invoke::call!(sift_xact_touch, void)?;
+    let g0 = crate::plan::host::snapshot::planner_settings();
+    let cur = g0.current_context;
+    if cur != previous {
+        let _ = pg_leaf::on_reset(cur, pb_cb(0), cur)?;
     }
+
+    Ok(cur)
+}
+pub(crate) fn touch_transaction() -> Result<(), SiftError> {
+    invoke::call!(sift_xact_touch, void)?;
     Ok(())
 }
-pub fn hybrid_par(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    match a.u[0] {
-        0 => a.u[0] = invoke::call!(rel_secured, bool_ptr_ptr, p2u(a.p[0]), p2u(a.p[1]))?,
-        1 => {
-            a.u[0] =
-                u64::from(invoke::call!(score_exprs, ptr_ptr_ptr, p2u(a.p[0]), p2u(a.p[1]))? != 0)
-        }
-        2 => {
-            let p0 = fd_get(a.p[0], FD_RELOPTINFO_PAGES) as u32 as f64;
-            let p1 = fd_get(a.p[1], FD_INDEXOPTINFO_PAGES) as u32 as f64;
-            a.i[0] = invoke::call!(
-                compute_parallel_worker,
-                int_ptr_f64_f64_int,
-                p2u(a.p[0]),
-                (-1.0f64).to_bits(),
-                p1.max(p0).to_bits(),
-                a.i[0] as u64
-            )? as i64;
-        }
-        _ => {
-            let par = pg_leaf::make_or_copy(21, a.p[1])?;
-            crate::plan::host::client::fd_set_batch(
-                par,
-                [
-                    (FD_PATH_PARALLEL_AWARE, 1),
-                    (FD_PATH_PARALLEL_SAFE, 1),
-                    (FD_PATH_PARALLEL_WORKERS, a.i[0] as u64),
-                    (FD_PATH_ROWS, a.d[0].to_bits()),
-                ],
-            );
-            crate::plan::host::client::fd_set_batch(
-                par,
-                [
-                    (FD_PATH_STARTUP_COST, a.d[1].to_bits()),
-                    (FD_PATH_TOTAL_COST, a.d[2].to_bits()),
-                ],
-            );
-            pg_leaf::add_partial_path(a.p[0], par)?;
-        }
-    }
+pub(crate) fn extra_children(plan: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(u2p(invoke::call!(
+        sift_plan_extra_children,
+        ptr_ptr,
+        p2u(plan)
+    )?))
+}
+pub(crate) fn scope_placed(plan: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let [rt, pi] = fd_batch(plan, [FD_PLANNEDSTMT_RTABLE, FD_PLANNEDSTMT_PERMINFOS]);
+    invoke::call!(ExecCheckPermissions, bool_ptr_ptr_bool, rt, pi, 1)?;
+    Ok(u2p(invoke::call!(
+        sift_agg_scope_placed,
+        ptr_ptr,
+        p2u(plan)
+    )?))
+}
+pub(crate) fn tuple_count(store: *mut c_void) -> Result<u64, SiftError> {
+    Ok(invoke::call!(tuplestore_tuple_count, u64_ptr, p2u(store))?)
+}
+pub(crate) fn scope_unread(plan: *mut c_void) -> Result<(*mut c_void, bool), SiftError> {
+    let p = plan;
+    let planned = invoke::call!(sift_agg_scope_planned, bool_ptr, p2u(p))?;
+    let unread = u2p(invoke::call!(sift_agg_scope_unread, ptr_ptr, p2u(p))?);
+    Ok((unread, planned != 0))
+}
+pub(crate) fn begin_explain(fcinfo: *mut c_void) -> Result<(*mut c_void, *mut c_void), SiftError> {
+    let ap = SiftApArgs::default().ptrs((fcinfo,));
+    let r = op_d(1, 3, ap)?;
+    Ok((r.p[0], r.p[1]))
+}
+pub(crate) fn note_candidate(note: *mut c_void) -> Result<(*mut c_void, u32), SiftError> {
+    let [sl, co] = fd_batch(
+        note,
+        [FD_SIFTREFUSALNOTE_SLUG, FD_SIFTREFUSALNOTE_CANDIDATE_OID],
+    );
+
+    Ok((u2p(sl), co as u32))
+}
+pub(crate) fn scope_planned(plan: *mut c_void, whole: bool) -> Result<bool, SiftError> {
+    let planned = if whole {
+        invoke::call!(sift_agg_scope_planned, bool_ptr, p2u(plan))?
+    } else {
+        invoke::call!(sift_agg_scope_scan_planned, bool_ptr, p2u(plan))?
+    };
+    Ok(planned != 0)
+}
+pub(crate) fn explain_row(
+    store: *mut c_void,
+    desc: *mut c_void,
+    slug: *mut c_void,
+    text: *mut c_void,
+    action: *mut c_void,
+    limit: bool,
+) -> Result<(), SiftError> {
+    let mut ap = SiftApArgs::default().ptrs((store, desc, slug, text, action));
+    ap.u[2] = u64::from(limit);
+    op_d(1, 4, ap)?;
     Ok(())
 }
-pub fn rewrite_pass(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
+
+pub(crate) fn clear_memo(
+    context: *mut c_void,
+    slot: *mut c_void,
+    stride: usize,
+) -> Result<(), SiftError> {
+    invoke::call!(sift_cache_delete_context, void_ptr, p2u(context))?;
+    unsafe { ptr::write_bytes(slot.cast::<u8>(), 0, stride) };
+    Ok(())
+}
+pub(crate) fn new_specs() -> Result<*mut c_void, SiftError> {
+    pg_leaf::alloc_zero(struct_size(SZ_SIFTSCOPESPECS))
+}
+pub(crate) fn cached_specs(rel: u32, text: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let ap = SiftApArgs::default()
+        .ptrs((text,))
+        .with_u(&[0, 0, u64::from(rel)]);
+    let result = op_d(2, 2, ap)?;
+    Ok(result.p[0])
+}
+pub(crate) fn specs_context() -> Result<*mut c_void, SiftError> {
+    let ap = SiftApArgs::default();
+    let result = op_d(2, 3, ap)?;
+    Ok(result.p[0])
+}
+pub(crate) fn publish_specs(
+    rel: u32,
+    context: *mut c_void,
+    text: *mut c_void,
+    specs: *mut c_void,
+) -> Result<(), SiftError> {
+    let ap = SiftApArgs::default()
+        .ptrs((context, text, specs))
+        .with_u(&[0, 0, u64::from(rel)]);
+    op_d(2, 4, ap)?;
+    Ok(())
+}
+pub(crate) fn cached_legs(
+    rel: u32,
+    scope: i32,
+    legs: *mut c_void,
+) -> Result<(Option<i32>, u64), SiftError> {
+    let ap = SiftApArgs::default()
+        .ptrs((legs,))
+        .with_i(&[scope as i64])
+        .with_u(&[0, 0, u64::from(rel)]);
+    let result = op_d(2, 5, ap)?;
+    Ok((
+        (result.u[0] != 0).then_some(result.i[0] as i32),
+        result.u[1],
+    ))
+}
+pub(crate) fn find_legs(
+    index: *mut c_void,
+    scope: i32,
+    generation: u64,
+    legs: *mut c_void,
+) -> Result<(i32, bool), SiftError> {
+    let ap = SiftApArgs::default()
+        .ptrs((index, legs))
+        .with_i(&[scope as i64])
+        .with_u(&[0, 0, generation]);
+    let result = op_d(2, 6, ap)?;
+    Ok((result.i[0] as i32, result.u[0] != 0))
+}
+pub(crate) fn publish_legs(
+    rel: u32,
+    generation: u64,
+    scope: i32,
+    count: i32,
+    legs: *mut c_void,
+) -> Result<(), SiftError> {
+    let ap = SiftApArgs::default()
+        .ptrs((legs,))
+        .with_i(&[scope as i64, count as i64])
+        .with_u(&[0, 0, u64::from(rel), generation]);
+    op_d(2, 7, ap)?;
+    Ok(())
+}
+
+pub(crate) fn materialize_scope(
+    all: *mut c_void,
+    view: *mut c_void,
+    columns: *mut c_void,
+) -> Result<(), SiftError> {
+    // SAFETY: `view` is a valid `*const SiftRsScopeSpecView`.
+    let vw = unsafe { &*view.cast::<SiftRsScopeSpecView>() };
+    let sp = pg_leaf::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
+    let kn = p2u(copy_string(vw.key_name.cast_mut().cast())?);
+    let fk = p2u(copy_string(vw.fk.cast_mut().cast())?);
+    let txt = p2u(copy_string(vw.raw_text.cast_mut().cast())?);
+    fill_scope_rel(fd_addr(sp, FD_SIFTSCOPESPEC_REL), &vw.rel)?;
+    let jn = if vw.has_joined {
+        let r = pg_leaf::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
+        fill_scope_rel(r, &vw.joined)?;
+        p2u(r)
+    } else {
+        0
+    };
+    let via = if vw.has_via {
+        let r = pg_leaf::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
+        fill_scope_rel(r, &vw.via)?;
+        p2u(r)
+    } else {
+        0
+    };
+    fd_set_batch(
+        sp,
+        [
+            (FD_SIFTSCOPESPEC_KEY_NAME, kn),
+            (FD_SIFTSCOPESPEC_FK, fk),
+            (FD_SIFTSCOPESPEC_JOINED, jn),
+            (FD_SIFTSCOPESPEC_VIA, via),
+        ],
+    );
+    fd_set_batch(
+        sp,
+        [
+            (FD_SIFTSCOPESPEC_COLS, p2u(columns)),
+            (
+                FD_SIFTSCOPESPEC_MAX_MULTIPLICITY,
+                vw.max_multiplicity.to_bits(),
+            ),
+            (FD_SIFTSCOPESPEC_TEXT, txt),
+        ],
+    );
+    let n = fd_get(all, FD_SIFTSCOPESPECS_N);
+    arr_rw(fd_addr(all, FD_SIFTSCOPESPECS_S), 8, n, true, p2u(sp));
+    fd_set(all, FD_SIFTSCOPESPECS_N, n + 1);
+    Ok(())
+}
+pub(crate) fn scope_pairs(index: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(u2p(invoke::call!(
+        sift_scope_am_pairs,
+        ptr_ptr,
+        p2u(index)
+    )?))
+}
+pub(crate) fn scope_message(
+    query: *mut c_void,
+    pairs: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let s0 = unsafe { core::ffi::CStr::from_ptr(query.cast()) }
+        .to_str()
+        .unwrap_or("");
+    let s1 = unsafe { core::ffi::CStr::from_ptr(pairs.cast()) }
+        .to_str()
+        .unwrap_or("");
+    let msg = format!("_scope: {s0} -> {s1}\0");
+    Ok(copy_string(msg.as_ptr().cast_mut().cast())?)
+}
+pub(crate) fn column_scope(index: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(u2p(invoke::call!(
+        sift_col_options_scope,
+        ptr_ptr,
+        p2u(index)
+    )?))
+}
+pub(crate) fn table_scope(index: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(u2p(invoke::call!(
+        sift_table_scope_option,
+        ptr_ptr,
+        p2u(index)
+    )?))
+}
+pub(crate) fn register_cache(kind: *mut c_void) -> Result<(), SiftError> {
+    invoke::call!(sift_cache_register, void_ptr, p2u(kind))?;
+    Ok(())
+}
+pub(crate) fn memo_matches(slot: *mut c_void, context: *mut c_void) -> Result<bool, SiftError> {
+    let ap = SiftApArgs::default().ptrs((slot, context));
+    Ok(op_d(2, 8, ap)?.u[0] != 0)
+}
+
+pub(crate) fn parallel_workers(
+    rel: *mut c_void,
+    index: *mut c_void,
+    limit: i32,
+) -> Result<i32, SiftError> {
+    let p0 = fd_get(rel, FD_RELOPTINFO_PAGES) as u32 as f64;
+    let p1 = fd_get(index, FD_INDEXOPTINFO_PAGES) as u32 as f64;
+    Ok(invoke::call!(
+        compute_parallel_worker,
+        int_ptr_f64_f64_int,
+        p2u(rel),
+        (-1.0f64).to_bits(),
+        p1.max(p0).to_bits(),
+        limit as u64
+    )? as i32)
+}
+pub(crate) fn partial_path(
+    rel: *mut c_void,
+    serial: *mut c_void,
+    workers: i32,
+    rows: f64,
+    startup: f64,
+    total: f64,
+) -> Result<(), SiftError> {
+    let par = pg_leaf::make_or_copy(21, serial)?;
+    crate::plan::host::client::fd_set_batch(
+        par,
+        [
+            (FD_PATH_PARALLEL_AWARE, 1),
+            (FD_PATH_PARALLEL_SAFE, 1),
+            (FD_PATH_PARALLEL_WORKERS, workers as u64),
+            (FD_PATH_ROWS, rows.to_bits()),
+        ],
+    );
+    crate::plan::host::client::fd_set_batch(
+        par,
+        [
+            (FD_PATH_STARTUP_COST, startup.to_bits()),
+            (FD_PATH_TOTAL_COST, total.to_bits()),
+        ],
+    );
+    pg_leaf::add_partial_path(rel, par)?;
+    Ok(())
+}
+
+pub(crate) fn secured(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+    Ok(invoke::call!(rel_secured, bool_ptr_ptr, p2u(root), p2u(rel))? != 0)
+}
+pub(crate) fn has_score(root: *mut c_void, rel: *mut c_void) -> Result<bool, SiftError> {
+    Ok(invoke::call!(score_exprs, ptr_ptr_ptr, p2u(root), p2u(rel))? != 0)
+}
+
+pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {
     use crate::plan::{bridge::pt_bridge::PtRestHost, pb::rules_cte};
     use sift_cost::plan_tail::{all_rewrite, shared_reduce};
-    let q = p2u(a.p[0]);
-    a.u[0] = match a.u[0] {
+    let q = p2u(query);
+    let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
             &PtRestHost::new(rules_cte::all_rewrite_ext),
             q,
@@ -311,172 +473,184 @@ pub fn rewrite_pass(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
         99 => invoke::call!(sift_cte_prune_materialized_outputs, bool_ptr, q)?,
         _ => 0,
     };
-    Ok(())
+    Ok(changed != 0)
 }
-pub fn win_pg_op(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    match a.u[0] {
-        0 => {
-            *a = SiftPbLeafArgs::default().with_u(&[invoke::call!(
-                agg_node_has_outer_ref,
-                bool_ptr_u32,
-                p2u(a.p[0]),
-                0
-            )?])
-        }
-        1 => {
-            *a = SiftPbLeafArgs::default().with_u(&[invoke::call!(
-                sift_cte_planner_replaces,
-                bool_ptr_ptr,
-                p2u(a.p[0]),
-                0
-            )?])
-        }
-        2 => {
-            let te = pg_leaf::ast_tle_by_resno(a.p[0], a.i[0]);
-            if !te.is_null() {
-                read_fields!(
-                    te,
-                    ex = FD_TARGETENTRY_EXPR,
-                    rj = FD_TARGETENTRY_RESJUNK,
-                    sgr = FD_TARGETENTRY_RESSORTGROUPREF
-                );
-                *a = SiftPbLeafArgs::default()
-                    .ptrs((u2p(ex),))
-                    .with_u(&[1 | (rj << 1), sgr]);
-            } else {
-                *a = SiftPbLeafArgs::default();
-            }
-        }
-        3 => {
-            let ap = pg_leaf::sort_expression(a.p[0], a.p[1])?;
-            *a = SiftPbLeafArgs::default().ptrs((ap,));
-        }
-        4 => {
-            *a = SiftPbLeafArgs::default().ptrs((pull_vars(
-                a.p[0],
-                PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
-            )?,))
-        }
-        5 => {
-            *a = SiftPbLeafArgs::default().with_u(&[invoke::call!(
-                sift_cte_quals_ec_safe,
-                bool_ptr_u8,
-                p2u(a.p[0]),
-                a.i[0] as u8 as u64
-            )?])
-        }
-        6 => *a = SiftPbLeafArgs::default().ptrs((pg_leaf::ast_ands_implicit(a.p[0])?,)),
-        7 => *a = SiftPbLeafArgs::default().with_u(&[pg_leaf::ast_window(a.p[0])?]),
-        8 => {
-            *a = SiftPbLeafArgs::default().with_u(&[invoke::call!(
-                sift_cte_inlined,
-                bool_ptr,
-                p2u(a.p[0])
-            )?])
-        }
-        9 => {
-            *a = SiftPbLeafArgs::default().ptrs((u2p(invoke::call!(
-                sift_cte_folded_query_cached,
-                ptr_ptr_ptr,
-                p2u(a.p[0]),
-                p2u(a.p[1])
-            )?),))
-        }
-        _ => *a = SiftPbLeafArgs::default(),
+pub(crate) fn outer_ref(node: *mut c_void) -> Result<bool, SiftError> {
+    Ok(invoke::call!(agg_node_has_outer_ref, bool_ptr_u32, p2u(node), 0)? != 0)
+}
+pub(crate) fn planner_replaces(node: *mut c_void) -> Result<bool, SiftError> {
+    Ok(invoke::call!(sift_cte_planner_replaces, bool_ptr_ptr, p2u(node), 0)? != 0)
+}
+pub(crate) fn sort_expression(
+    clause: *mut c_void,
+    list: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(pg_leaf::sort_expression(clause, list)?)
+}
+pub(crate) fn window_vars(node: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pull_vars(
+        node,
+        PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
+    )?)
+}
+pub(crate) fn safe_quals(quals: *mut c_void, flags: u8) -> Result<bool, SiftError> {
+    Ok(invoke::call!(
+        sift_cte_quals_ec_safe,
+        bool_ptr_u8,
+        p2u(quals),
+        u64::from(flags)
+    )? != 0)
+}
+pub(crate) fn and_clauses(quals: *mut c_void) -> Result<*mut c_void, SiftError> {
+    Ok(pg_leaf::ast_ands_implicit(quals)?)
+}
+pub(crate) fn contains_window(node: *mut c_void) -> Result<bool, SiftError> {
+    Ok(pg_leaf::ast_window(node)? != 0)
+}
+pub(crate) fn inlined(cte: *mut c_void) -> Result<bool, SiftError> {
+    Ok(invoke::call!(sift_cte_inlined, bool_ptr, p2u(cte))? != 0)
+}
+pub(crate) fn folded_query(
+    cache: *mut c_void,
+    query: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    Ok(u2p(invoke::call!(
+        sift_cte_folded_query_cached,
+        ptr_ptr_ptr,
+        p2u(cache),
+        p2u(query)
+    )?))
+}
+pub(crate) fn window_target(
+    list: *mut c_void,
+    resno: i16,
+) -> sift_plan_ir::cte_window_driver::WinTleInfo {
+    use sift_plan_ir::cte_window_driver::WinTleInfo;
+    let te = pg_leaf::ast_tle_by_resno(list, i64::from(resno));
+    if te.is_null() {
+        return WinTleInfo::default();
     }
-    Ok(())
-}
-pub fn date_shift_ext(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    match a.u[0] {
-        0 => {
-            let oa = pg_leaf::lookup_operator(1082, 23, 0, c"+".as_ptr().cast_mut().cast())?;
-            a.p[0] = pg_leaf::make_op(oa, 1082, 0, a.p[0], a.p[1], 0, 0, 1)?;
-        }
-        1 => {
-            ap.p[0] = a.p[0];
-            ap.u[2] = 3;
-            let p = op_d(4, 0, ap)?.p[0];
-            read_fields!(
-                p,
-                rt = FD_AGGPLAN_ROOT,
-                rl = FD_AGGPLAN_REL,
-                out = FD_AGGPLAN_OUT
-            );
-            let [parse, pr] = fd_batch(u2p(rt), [FD_PLANNERINFO_PARSE, FD_PLANNERINFO_PARENT_ROOT]);
-            let bri = fd_get(u2p(rl), FD_RELOPTINFO_BASERESTRICTINFO);
-            let oex = if out != 0 {
-                let rtg = fd_get(u2p(out), FD_RELOPTINFO_RELTARGET);
-                fd_get(u2p(rtg), FD_PATHTARGET_EXPRS)
-            } else {
-                0
-            };
-            // SAFETY: `a.p[4]` is `*mut [u64; 4]`.
-            let o = unsafe { core::slice::from_raw_parts_mut(a.p[4].cast::<u64>(), 4) };
-            o[0] = parse;
-            o[1] = bri;
-            o[2] = oex;
-            o[3] = u64::from(pr != 0);
-        }
-        2 => {
-            // SAFETY: `a.p[2]` is `*const [i32; 2]`, `a.p[4]` is `*mut u64`.
-            let [i0, i1] = unsafe { [*a.p[2].cast::<i32>(), *a.p[2].cast::<i32>().add(1)] };
-            let r = invoke::call!(
-                agg_date_in_range,
-                bool_ptr_i32_i32_bool_ptr_ptr,
-                a.u[1],
-                i0 as u64,
-                i1 as u64,
-                0,
-                a.u[2],
-                a.u[3]
-            )?;
-            unsafe { *a.p[4].cast::<u64>() = r };
-        }
-        3 => {
-            let r = invoke::call!(agg_append_and_quals, ptr_ptr_ptr, a.u[1], a.u[2])?;
-            unsafe { *a.p[4].cast::<u64>() = r };
-        }
-        4 => {
-            ap.p = a.p;
-            ap.u[2] = 0;
-            let r = op_d(4, 0, ap)?;
-            a.p = r.p;
-            a.u = r.u;
-        }
-        5 => {
-            ap.p = a.p;
-            pack!(ap, u[2] = [1, a.u[1]]);
-            let _ = op_d(4, 0, ap)?;
-        }
-        _ => unreachable!(),
+    read_fields!(
+        te,
+        ex = FD_TARGETENTRY_EXPR,
+        rj = FD_TARGETENTRY_RESJUNK,
+        sgr = FD_TARGETENTRY_RESSORTGROUPREF
+    );
+    WinTleInfo {
+        found: true,
+        resjunk: rj != 0,
+        ressortgroupref: sgr as u32,
+        expr: crate::plan::bridge::pg_ast_host::from_ptr(u2p(ex)),
     }
+}
+pub(crate) fn shift_plan(context: *mut c_void) -> Result<[u64; 4], SiftError> {
+    let ap = SiftApArgs::default().ptrs((context,)).with_u(&[0, 0, 3]);
+    let p = op_d(4, 0, ap)?.p[0];
+    read_fields!(
+        p,
+        rt = FD_AGGPLAN_ROOT,
+        rl = FD_AGGPLAN_REL,
+        out = FD_AGGPLAN_OUT
+    );
+    let [parse, pr] = fd_batch(u2p(rt), [FD_PLANNERINFO_PARSE, FD_PLANNERINFO_PARENT_ROOT]);
+    let bri = fd_get(u2p(rl), FD_RELOPTINFO_BASERESTRICTINFO);
+    let oex = if out != 0 {
+        let rtg = fd_get(u2p(out), FD_RELOPTINFO_RELTARGET);
+        fd_get(u2p(rtg), FD_PATHTARGET_EXPRS)
+    } else {
+        0
+    };
+    Ok([parse, bri, oex, u64::from(pr != 0)])
+}
+pub(crate) fn in_date_range(
+    value: u64,
+    bounds: &[i32],
+    low: u64,
+    high: u64,
+) -> Result<u64, SiftError> {
+    Ok(invoke::call!(
+        agg_date_in_range,
+        bool_ptr_i32_i32_bool_ptr_ptr,
+        value,
+        bounds[0] as u64,
+        bounds[1] as u64,
+        0,
+        low,
+        high
+    )?)
+}
+pub(crate) fn append_quals(left: u64, right: u64) -> Result<u64, SiftError> {
+    Ok(invoke::call!(
+        agg_append_and_quals,
+        ptr_ptr_ptr,
+        left,
+        right
+    )?)
+}
+pub(crate) fn place_keys(
+    context: *mut c_void,
+    base: *mut c_void,
+    shift: *mut c_void,
+) -> Result<bool, SiftError> {
+    let args = || SiftApArgs::default().ptrs((context, base, shift));
+    let r = op_d(4, 0, args())?;
+    if r.u[0] == 0 {
+        return Ok(false);
+    }
+    let mut add_base = false;
+    let mut add_shift = false;
+    let ok = unsafe {
+        crate::plan::tail::plan_ops::sift_rs_pt_date_shift_place_keys(
+            r.p[0].cast(),
+            r.p[1].cast(),
+            r.u[1] & 1 != 0,
+            r.p[2].cast(),
+            r.u[1] & 2 != 0,
+            &raw mut add_base,
+            &raw mut add_shift,
+        )
+    };
+    if ok {
+        let mask = u64::from(add_base) | (u64::from(add_shift) << 1);
+        op_d(4, 0, args().with_u(&[0, 0, 1, mask]))?;
+    }
+    Ok(ok)
+}
+
+pub(crate) fn shift_date(base: *mut c_void, shift: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let op = pg_leaf::lookup_operator(1082, 23, 0, c"+".as_ptr().cast_mut().cast())?;
+    pg_leaf::make_op(op, 1082, 0, base, shift, 0, 0, 1)
+}
+
+pub(crate) fn freg_own(
+    context: *mut c_void,
+    registry: *mut c_void,
+    drop_fn: *mut c_void,
+) -> Result<*mut c_void, SiftError> {
+    let ap = SiftApArgs::default().ptrs((context, registry, drop_fn));
+    Ok(op_d(1, 8, ap)?.p[0])
+}
+
+pub(crate) fn card_ensure_col(stats: *mut c_void, col: u64) -> Result<(), SiftError> {
+    let ap = SiftApArgs::default().ptrs((stats,)).with_u(&[0, 0, col]);
+    op_d(4, 6, ap)?;
     Ok(())
 }
-pub fn freg_own(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.p = a.p;
-    a.p[0] = op_d(1, 8, ap)?.p[0];
+
+pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
+    op_d(1, 5, SiftApArgs::default())?;
     Ok(())
 }
-pub fn card_ensure_col(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    pack!(ap, p = [a.p[0]], u[2] = [a.u[0]]);
-    let _ = op_d(4, 6, ap)?;
-    Ok(())
-}
-pub fn refuse_init_pg(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    let _ = op_d(1, 5, ap)?;
-    Ok(())
-}
-pub fn plan_qual_sel(a: &mut SiftPbLeafArgs) -> Result<(), SiftError> {
-    let mut ap = SiftApArgs::default();
-    ap.p = a.p;
-    pack!(ap, u[2] = [a.u[0], a.u[1]]);
+
+pub(crate) fn plan_qual_sel(
+    stmt: *mut c_void,
+    qual: *mut c_void,
+    scan: u64,
+    rel: u64,
+) -> Result<(f64, f64), SiftError> {
+    let ap = SiftApArgs::default()
+        .ptrs((stmt, qual))
+        .with_u(&[0, 0, scan, rel]);
     let r = op_d(4, 1, ap)?;
-    a.d[0] = r.d[0];
-    a.d[1] = r.d[1];
-    Ok(())
+    Ok((r.d[0], r.d[1]))
 }
