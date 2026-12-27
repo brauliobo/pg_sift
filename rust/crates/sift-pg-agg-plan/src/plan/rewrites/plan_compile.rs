@@ -21,6 +21,7 @@ use sift_vec::cte_plan_ops::plan_core::{
 
 use crate::hooks::sift_datebin_init;
 use crate::hooks::sift_dkey_datum_type;
+use crate::plan::host::inlines::sift_agg_ext_piped;
 use crate::plan::ir::shape_refuse::{
     SiftDateBin, SiftDateBinShape, SiftInterval16, sift_shape_datebin,
 };
@@ -37,8 +38,8 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_RELABEL as TAG_RELABEL,
     REWRITE_TAG_ROW_EXPR as TAG_ROW_EXPR, REWRITE_TAG_VAR as TAG_VAR, SAGG_J_INNER_EQUI,
     SAGG_SRC_ELEM, SIFT_AGG_SCALE_DATUM, SVD_PG_EXPR, TAG_FUNC_EXPR, TAG_GROUPING_FUNC,
-    TAG_NULL_TEST, agg_arg_cmp_type, agg_class, agg_col_class, agg_ext_piped, agg_kind_distinct,
-    agg_kind_valued, agg_refused_at, zero_col,
+    TAG_NULL_TEST, agg_arg_cmp_type, agg_class, agg_col_class, agg_kind_distinct, agg_kind_valued,
+    agg_refused_at, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
 use crate::plan::bridge::pg_ops::{
@@ -457,7 +458,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: u64) -> Result<bool, SiftE
         };
         let derived_ok = !two
             && !agg_kind_valued(g.kind)
-            && !(g.fclause != 0 && agg_ext_piped(ap.xseed) && arg_raises);
+            && !(g.fclause != 0 && sift_agg_ext_piped(ap.xseed.cast()) && arg_raises);
         ap.in_filter_case = a != agg;
         let check_pavg = ap.check_path_avg;
         let arg_ok = list_len(u_args) == if two || string_agg { 2 } else { 1 }
@@ -556,7 +557,7 @@ fn compile_agg_gen(p: *mut CAggPlan, a: u64) -> Result<bool, SiftError> {
     node_set(18, unfiltered, 0, 0, 0);
     // SAFETY: `p` is valid.
     let ap = unsafe { &*p };
-    let piped_clash = agg_ext_piped(ap.xseed)
+    let piped_clash = sift_agg_ext_piped(ap.xseed.cast())
         && crate::plan::cte::cols_api::gen_raises_rs(list_make1(a)?)?
         && (ap.derive_raises
             || (!ap.xseed.is_null()

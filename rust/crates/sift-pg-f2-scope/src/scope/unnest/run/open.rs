@@ -453,11 +453,9 @@ pub(crate) unsafe fn unnest_open_run_inner(
             }
         }
     }
-    crate::try_status!(unsafe {
-        u_pg_vet_begin(u.vet.as_mut_ptr().cast(), heap, snap, stats, err)
-    });
+    crate::try_status!(unsafe { u_pg_vet_begin((&raw mut u.vet).cast(), heap, snap, stats, err) });
     // SAFETY: direct Rust `sift_agg_vis_open`.
-    unsafe { sift_agg_vis_open(u.vis.as_mut_ptr().cast(), u.vet.as_mut_ptr().cast(), index) };
+    unsafe { sift_agg_vis_open(u.vis.as_mut_ptr().cast(), (&raw mut u.vet).cast(), index) };
     {
         // SAFETY: zero-init `SiftF2PullSpec`.
         let mut ps: CSiftF2PullSpec = unsafe { core::mem::zeroed() };

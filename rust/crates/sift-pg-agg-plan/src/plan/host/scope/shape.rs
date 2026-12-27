@@ -3,7 +3,7 @@
 #![cfg(feature = "host-pg")]
 
 use crate::hooks::sift_col_eq_pred;
-use crate::plan::host::inlines::read_fields;
+use crate::plan::host::inlines::{extern_param, read_fields};
 use crate::plan::host::inspect;
 use crate::plan::host::invoke;
 use crate::plan::host::pg_leaf;
@@ -560,7 +560,7 @@ pub fn cte_predicate(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 | (u64::from(sift_dkey_datum_type(a.u[1] as u32)) << 2)
                 | (u64::from(genkey_supported(a.u[1] as u32)?) << 3)
         }
-        133 => p2u(pg_leaf::null_const(a.u[1], a.i[0], a.u[2])?),
+        133 => p2u(extern_param(1, a.u[1], a.i[0] as u64, a.u[2])?),
         138 => crate::plan::bridge::pg_ops::make_rtr(a.u[1] as u32)?,
         139 => crate::plan::bridge::ast_helpers::case_when_impl(p1, p2)?,
         140 => invoke::call!(

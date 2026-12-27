@@ -325,7 +325,7 @@ pub(crate) unsafe fn u_pg_doc_payload(
     let old = unsafe { pg_mcxt_switch(ur.bcx.cast()) };
     let c = unsafe { &*ur.cols.add(i as usize) };
     let jb = if from_slot {
-        let slot = unsafe { *(&raw const ur.vet).cast::<*mut c_void>().add(3) };
+        let slot = ur.vet.slot;
         let mut ga = F2AggLeafArgs::default()
             .ws_arr([2])
             .ss_arr([7, i32::from(c.heap_att)])

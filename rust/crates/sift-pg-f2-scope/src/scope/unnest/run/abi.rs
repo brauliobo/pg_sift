@@ -293,7 +293,7 @@ pub struct CUnRun {
     pub table: bool,
     pub _pad0: [u8; 7],
     pub stats: *mut CSiftAggScanStats,
-    pub vet: [u8; 80],
+    pub vet: sift_pg_agg_exec::compat::r3_aex_ffi::vet::CSiftAggVet,
     pub vis: [u8; 152],
     pub vis_part_gen: u64,
     pub vis_part_set: bool,

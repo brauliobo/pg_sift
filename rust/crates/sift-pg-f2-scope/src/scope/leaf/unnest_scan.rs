@@ -40,7 +40,7 @@ pub(crate) unsafe fn u_pg_heap_fetch_qual(
     crate::try_status!(unsafe { call_b(100, &mut ft, err) });
     unsafe { *found_out = ft.b[0] };
     if !ur.econtext.is_null() {
-        let vet_slot = unsafe { *(&raw const ur.vet).cast::<*mut c_void>().add(3) };
+        let vet_slot = ur.vet.slot;
         let mut cp = F2AggLeafArgs::ws(9, 17)
             .bs_arr([true])
             .ps([ur.hrow, vet_slot]);
@@ -93,7 +93,7 @@ pub(crate) unsafe fn u_pg_heap_open(
         crate::try_status!(unsafe { call_c(201, &mut ev, err) });
         (ev.u[0], ev.b[0])
     } else {
-        let vet_slot = unsafe { *(&raw const ur.vet).cast::<*mut c_void>().add(3) };
+        let vet_slot = ur.vet.slot;
         let (st, dv, nl) =
             unsafe { crate::host::pg_slot_getattr(vet_slot, i32::from(ust.heap_att), err) };
         if st != SiftStatus::Ok {

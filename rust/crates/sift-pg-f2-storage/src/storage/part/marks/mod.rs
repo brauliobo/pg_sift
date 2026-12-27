@@ -101,8 +101,8 @@ use crate::f2::storage::build::hooks::{
     sift_f2d_col_stats_set_ndv_exact, sift_f2d_key_marks_add, sift_f2d_key_marks_add_sub,
     sift_f2d_key_marks_begin, sift_f2d_key_marks_cap_subgran, sift_f2d_key_marks_enable_subgran,
     sift_f2d_key_marks_finish, sift_f2d_key_marks_sound, sift_f2d_key_plan_build,
-    sift_f2d_key_tuple_cmp, sift_f2d_marks_join_merge, sift_f2d_ndv_add_bytes,
-    sift_f2d_ndv_add_i64, sift_f2d_part_add_section, sift_f2d_spec_int_keys,
+    sift_f2d_key_tuple_cmp, sift_f2d_ndv_add_bytes, sift_f2d_ndv_add_i64,
+    sift_f2d_part_add_section, sift_f2d_spec_int_keys,
 };
 
 use crate::f2::storage::build::granule_hooks::{

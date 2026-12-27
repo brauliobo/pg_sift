@@ -57,7 +57,7 @@ pub(crate) unsafe fn vet_rows(
             u.vis_part_ok = unsafe {
                 sift_agg_vis_part_visible(
                     u.vis.as_mut_ptr().cast(),
-                    u.vet.as_mut_ptr().cast(),
+                    (&raw mut u.vet).cast(),
                     b.part.cast(),
                 )
             };
@@ -71,7 +71,7 @@ pub(crate) unsafe fn vet_rows(
         // SAFETY: direct Rust `sift_rs_agg_tid_mask`.
         crate::try_status!(unsafe {
             sift_rs_agg_tid_mask(
-                u.vet.as_mut_ptr().cast(),
+                (&raw mut u.vet).cast(),
                 spec.tid_lo,
                 spec.tid_hi,
                 b.tid,
@@ -97,7 +97,7 @@ pub(crate) unsafe fn vet_rows(
     // SAFETY: direct Rust `sift_rs_agg_vet_mask`.
     unsafe {
         sift_rs_agg_vet_mask(
-            u.vet.as_mut_ptr().cast(),
+            (&raw mut u.vet).cast(),
             b.tid,
             0,
             why,

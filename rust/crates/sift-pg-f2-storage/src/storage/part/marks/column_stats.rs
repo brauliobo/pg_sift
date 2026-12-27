@@ -1,4 +1,8 @@
 use super::*;
+use crate::f2::storage::meta::{
+    daymask::sift_daymask_concat, key_marks::sift_key_marks_concat,
+    mstats_build::sift_mstats_merge, stats::sift_col_stats_merge_with_mstats,
+};
 
 #[inline]
 fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
@@ -463,17 +467,8 @@ pub unsafe fn sift_rs_f2_marks_join(
         if mhave == nu && nu > 0 {
             let mut mlen = 0u64;
             // SAFETY: merges mergeable stats blobs.
-            let mjoined = unsafe {
-                sift_f2d_marks_join_merge(
-                    0,
-                    mblobs.as_ptr(),
-                    mlens.as_ptr(),
-                    ptr::null(),
-                    ptr::null(),
-                    n,
-                    &mut mlen,
-                )
-            };
+            let mjoined =
+                unsafe { sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen) };
             if !mjoined.is_null() {
                 // SAFETY: appends merged section.
                 unsafe {
@@ -490,11 +485,11 @@ pub unsafe fn sift_rs_f2_marks_join(
             }
         }
         let specs = [
-            (1, SEC_KEY_MARKS, SIFT_PART_EXT_KEY_MARKS),
-            (2, SEC_COL_STATS, SIFT_PART_EXT_COL_STATS),
-            (3, SEC_TIME_DAYMASK, 0u8),
+            (SEC_KEY_MARKS, SIFT_PART_EXT_KEY_MARKS),
+            (SEC_COL_STATS, SIFT_PART_EXT_COL_STATS),
+            (SEC_TIME_DAYMASK, 0u8),
         ];
-        for (kind, tag, flag) in specs {
+        for (tag, flag) in specs {
             let (blobs, lens, have) = match read_all_blobs(tag) {
                 Ok(v) => v,
                 Err(e) => {
@@ -516,15 +511,23 @@ pub unsafe fn sift_rs_f2_marks_join(
                 };
                 // SAFETY: concatenates/merges section blobs.
                 let joined = unsafe {
-                    sift_f2d_marks_join_merge(
-                        kind,
-                        blobs.as_ptr(),
-                        lens.as_ptr(),
-                        mbp,
-                        mlp,
-                        n,
-                        &mut len,
-                    )
+                    match tag {
+                        SEC_KEY_MARKS => {
+                            sift_key_marks_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
+                        }
+                        SEC_COL_STATS => sift_col_stats_merge_with_mstats(
+                            blobs.as_ptr(),
+                            lens.as_ptr(),
+                            mbp,
+                            mlp,
+                            n,
+                            &mut len,
+                        ),
+                        SEC_TIME_DAYMASK => {
+                            sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
+                        }
+                        _ => unreachable!(),
+                    }
                 };
                 if !joined.is_null() {
                     // SAFETY: adds joined section and sets ext flag.

@@ -909,5 +909,31 @@ pub(crate) fn scalar_array(
         ],
     )?;
     fd_set(expr, FD_SCALARARRAYOPEXPR_ARGS, p2u(args));
+    fd_set(expr, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
     Ok(expr)
+}
+
+pub(crate) fn extern_param(
+    id: u64,
+    typ: u64,
+    typmod: u64,
+    coll: u64,
+) -> Result<*mut c_void, SiftError> {
+    let node = new_node(
+        8,
+        [
+            (FD_PARAM_PARAMKIND, 0),
+            (FD_PARAM_PARAMID, id),
+            (FD_PARAM_PARAMTYPE, typ),
+            (FD_PARAM_PARAMTYPMOD, typmod),
+        ],
+    )?;
+    super::client::fd_set_batch(
+        node,
+        [
+            (FD_PARAM_PARAMCOLLID, coll),
+            (FD_PARAM_LOCATION, (-1i64) as u64),
+        ],
+    );
+    Ok(node)
 }

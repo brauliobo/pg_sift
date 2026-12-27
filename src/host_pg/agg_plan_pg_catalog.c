@@ -15,6 +15,7 @@
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_namespace_d.h"
+#include "catalog/pg_operator.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_statistic.h"
 #include "commands/defrem.h"
@@ -239,7 +240,15 @@ AP_PG_CALL(sift_ap_hash_operators, (uint64 op, ApHashOperators *out, SiftErrBuf 
 	Oid lhs = InvalidOid, rhs = InvalidOid; bool ok = get_compatible_hash_operators(op, &lhs, &rhs); *out = (ApHashOperators) {ok, lhs, rhs})
 AP_PG_CALL(sift_ap_operator_info, (uint64 oid, ApOperatorInfo *out, SiftErrBuf *err),
 	*out = (ApOperatorInfo) {0};
- if (oid) *out = (ApOperatorInfo) {get_opname(oid), get_opcode(oid), op_strict(oid), get_commutator(oid), get_negator(oid), get_oprrest(oid), (uint8) op_volatile(oid)})
+	if (oid) {
+		HeapTuple t = SearchSysCache1(OPEROID, ObjectIdGetDatum(oid));
+		Form_pg_operator o;
+		if (!HeapTupleIsValid(t))
+			elog(ERROR, "cache lookup failed for operator %u", (Oid) oid);
+		o = (Form_pg_operator) GETSTRUCT(t);
+		*out = (ApOperatorInfo) {pstrdup(NameStr(o->oprname)), o->oprcode, func_strict(o->oprcode), o->oprcom, o->oprnegate, o->oprrest, (uint8) func_volatile(o->oprcode)};
+		ReleaseSysCache(t);
+	})
 AP_PG_CALL(sift_ap_function_info, (uint64 oid, ApFunctionInfo *out, SiftErrBuf *err),
 	*out = (ApFunctionInfo) {0};
  if (oid) *out = (ApFunctionInfo) {get_func_name(oid), get_func_namespace(oid), get_func_rettype(oid), func_strict(oid), (uint8) func_volatile(oid), (uint8) func_parallel(oid)})

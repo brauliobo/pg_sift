@@ -104,8 +104,8 @@ use sift_host::SiftError;
 
 use crate::guard::host_try;
 use crate::plan::abi::star::{
-    SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_date_to_ts_key, star_keeps_fact,
-    star_period,
+    SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_date_to_ts_key, star_filters,
+    star_keeps_fact, star_period,
 };
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_agg_abi::vector::CSiftBytes;
@@ -253,11 +253,10 @@ pub fn sift_star_parts_split(sh: &CSiftStarShape) -> bool {
 
 #[inline]
 pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
-    let filters = matches!(mode, 1 | 3 | 4 | 5 | 8 | 9);
     mode != SAGG_J_RANGE_SEMI
         && mode != SAGG_J_RANGE_ANTI
         && mode != SAGG_J_RANGE_LEFT
-        && !(on_pairs && (filters || star_keeps_fact(mode)))
+        && !(on_pairs && (star_filters(mode) || star_keeps_fact(mode)))
 }
 
 #[inline]

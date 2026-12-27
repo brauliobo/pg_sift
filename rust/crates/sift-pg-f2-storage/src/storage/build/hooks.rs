@@ -507,31 +507,6 @@ pub unsafe fn sift_f2d_col_stats_open(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_marks_join_merge(
-    kind: c_int,
-    blobs: *const *const c_void,
-    lens: *const u64,
-    mblobs: *const *const c_void,
-    mlens: *const u64,
-    n: c_int,
-    len_out: *mut u64,
-) -> *mut c_void {
-    unsafe {
-        match kind {
-            0 => {
-                crate::f2::storage::meta::key_marks::sift_key_marks_concat(blobs, lens, n, len_out)
-                    .cast()
-            }
-            1 => crate::f2::storage::meta::stats::sift_col_stats_merge_with_mstats(
-                blobs, lens, mblobs, mlens, n, len_out,
-            )
-            .cast(),
-            _ => crate::f2::storage::meta::daymask::sift_daymask_concat(blobs, lens, n, len_out)
-                .cast(),
-        }
-    }
-}
-#[inline]
 pub unsafe fn sift_f2d_part_add_section(
     secs: *mut crate::f2::storage::abi::base::CCrcSecInput,
     nsec: *mut c_int,

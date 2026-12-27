@@ -15,9 +15,10 @@ use sift_planner::star_run_plan::{
 };
 
 use crate::plan::abi::star::{
-    CSiftStarRow, SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_J_RANGE_ANTI,
-    SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI,
+    CSiftStarRow, SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL,
+    SAGG_J_SEMI_EQUI, star_filters, star_keeps_fact, star_period,
 };
+use crate::plan::bridge::pg_common::sift_star_chunks;
 use crate::plan::consts::{
     SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI,
 };
@@ -122,42 +123,6 @@ pub fn star_shape_emptied_by_dim(m: u32) -> bool {
         m,
         SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI
     )
-}
-
-#[inline]
-fn star_keeps_fact(m: u32) -> bool {
-    matches!(m, SAGG_J_LEFT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_LEFT)
-}
-
-#[inline]
-fn star_filters(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI
-    )
-}
-
-#[inline]
-fn star_period(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_RANGE_SMALL
-            | SAGG_J_RANGE_SEMI
-            | SAGG_J_RANGE_ANTI
-            | SAGG_J_RANGE_RIGHT
-            | SAGG_J_RANGE_LEFT
-    )
-}
-
-#[inline]
-fn star_chunks(m: u32, on: bool) -> bool {
-    match m {
-        SAGG_J_INNER_EQUI | SAGG_J_RANGE_SMALL => true,
-        SAGG_J_LEFT_EQUI | SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_SEMI_EQUI
-        | SAGG_J_ANTI_EQUI => !on,
-        SAGG_J_RANGE_LEFT | SAGG_J_RANGE_RIGHT => !on,
-        _ => false,
-    }
 }
 
 #[inline]
@@ -543,7 +508,7 @@ fn star_load_radix(r_u64: u64, d: usize, budget: u64, pass: u32) -> Result<(), S
         3,
         1,
     )?;
-    if !star_chunks(x.dim[d].mode, !x.on[d].is_null()) {
+    if !sift_star_chunks(x.dim[d].mode, !x.on[d].is_null()) {
         return Err(SiftError::Limit {
             msg: "a dimension of a star join does not fit work_mem and no chunks of it answer the join".into(),
             detail: "A range semi or anti join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks.".into(),

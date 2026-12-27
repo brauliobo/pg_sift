@@ -532,7 +532,7 @@ pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut c_void) {
     }
     // SAFETY: non-throwing teardown of vet, vis, exec state, recfns, hb, mat_cx, bcx, rmt.
     unsafe {
-        sift_agg_vet_end(u.vet.as_mut_ptr().cast());
+        sift_agg_vet_end((&raw mut u.vet).cast());
         crate::host::sift_agg_vis_free(u.vis.as_mut_ptr().cast());
         if !u.estate.is_null() {
             u_pg_free_exec(u.estate, u.econtext, u.hrow, ptr::null_mut());

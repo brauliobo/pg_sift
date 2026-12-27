@@ -558,8 +558,7 @@ unsafe fn heap_flags(
     let mut valid = [[0u64; UN_XCMPS]; UN_XTESTS];
     let mut elems = [false; UN_XTESTS];
     let mut streams = [false; UN_XSTREAMS];
-    // SAFETY: `SiftAggVet.slot` is at offset 8 of `SiftAggVet`.
-    let vet_slot = unsafe { *u.vet.as_ptr().add(8).cast::<*mut c_void>() };
+    let vet_slot = u.vet.slot;
     for k in 0..nt {
         let xt = &x.test[k];
         if (xt.need != 0) != is_where {

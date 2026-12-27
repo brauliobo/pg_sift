@@ -170,6 +170,14 @@ pub const fn star_preserves_dim(mode: u32) -> bool {
 }
 
 #[inline]
+pub const fn star_filters(m: u32) -> bool {
+    matches!(
+        m,
+        SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI | SAGG_J_RANGE_SEMI | SAGG_J_RANGE_ANTI
+    )
+}
+
+#[inline]
 pub const fn star_keeps_fact(mode: u32) -> bool {
     matches!(
         mode,
