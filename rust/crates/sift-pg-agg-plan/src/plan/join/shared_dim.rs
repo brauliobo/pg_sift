@@ -53,7 +53,7 @@ impl SharedDimStore {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SHARED_DIMS: RefCell<SharedDimStore> = const { RefCell::new(SharedDimStore::new()) };
 }
 fn shape_from_c(sh: &CSiftStarShape) -> SharedDimShape {

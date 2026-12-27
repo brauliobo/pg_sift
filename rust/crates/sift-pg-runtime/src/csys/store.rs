@@ -176,7 +176,7 @@ impl OpsRegistry {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static STORE_OPS: RefCell<OpsRegistry> = const { RefCell::new(OpsRegistry::new()) };
 }
 pub(crate) unsafe fn sift_rs_store_ops_register(

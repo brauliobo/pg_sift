@@ -86,7 +86,7 @@ static GKEPT: [AtomicPtr<GOrdKept>; GKEPT_N] = [
     AtomicPtr::new(ptr::null_mut()),
 ];
 static GPART: AtomicPtr<GOrdPart> = AtomicPtr::new(ptr::null_mut());
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static GDIRECT: Cell<GDirect> = const {
         Cell::new(GDirect {
             db: 0,

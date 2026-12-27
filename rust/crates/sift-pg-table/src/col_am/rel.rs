@@ -68,7 +68,7 @@ fn quarantine_state() -> (bool, u64) {
         (local_any || act != 0 || nsp != 0, gen_num)
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PLAN_STATE: RefCell<PlanCacheState> = RefCell::new(PlanCacheState::default());
 }
 use sift_pg_col::am::predicate_values::{

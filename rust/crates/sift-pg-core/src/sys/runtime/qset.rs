@@ -144,7 +144,7 @@ struct QSetMirror {
     generation: u64,
     members: HashSet<RelFileLocator>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static QSET_MIRROR: RefCell<QSetMirror> = RefCell::new(QSetMirror {
         generation: 1,
         members: HashSet::new(),

@@ -314,7 +314,7 @@ pub fn sift_rs_maint_kind_backoff_us(kind: u8, failures: u32, naptime_ms: u32) -
     let mk = maint_kind_from_u8(kind);
     kind_backoff_us(mk, failures, naptime_ms)
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static HEAT_READS: Cell<u32> = const { Cell::new(0) };
 }
 pub unsafe fn sift_rs_maint_heat_note(heat: *mut u32, rel: u32) {

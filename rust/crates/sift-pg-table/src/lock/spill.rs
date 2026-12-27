@@ -41,7 +41,7 @@ struct SpillRun {
 struct SpillState {
     runs: Vec<SpillRun>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SPILL: RefCell<SpillState> = RefCell::new(SpillState::default());
 }
 #[repr(C)]

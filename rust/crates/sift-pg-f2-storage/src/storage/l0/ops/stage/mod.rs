@@ -66,7 +66,7 @@ struct CStageTidSlot {
 }
 static STAGE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static SPEC_LAST_GEN: AtomicU64 = AtomicU64::new(0);
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static STAGES: RefCell<Vec<*mut HostTransactionStage>> = const { RefCell::new(Vec::new()) };
     static STAGES_MEM: RefCell<u64> = const { RefCell::new(0) };
 }

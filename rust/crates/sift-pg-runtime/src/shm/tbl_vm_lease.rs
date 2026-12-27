@@ -98,7 +98,7 @@ impl VmLeaseState {
         Some(l)
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static VM_LEASES: RefCell<VmLeaseState> = RefCell::new(VmLeaseState::new());
 }
 use crate::table::leaf::vm::{

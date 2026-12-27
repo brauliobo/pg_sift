@@ -691,7 +691,7 @@ struct EpqRegEntry {
     scope_id: u64,
     prev_active: u64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PAR_REG: core::cell::RefCell<std::collections::HashMap<usize, ParRegEntry>> =
         core::cell::RefCell::new(std::collections::HashMap::new());
     static EPQ_MT_REG: core::cell::RefCell<std::collections::HashMap<usize, EpqRegEntry>> =

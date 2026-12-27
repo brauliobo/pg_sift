@@ -70,7 +70,7 @@ impl Default for LookupCache {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
 static LOOKUP_CACHE: RefCell<LookupCache> = RefCell::new(LookupCache::default());
 }
 unsafe fn leaf_free(lf: *mut WbufLeafC) {

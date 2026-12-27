@@ -84,7 +84,7 @@ pub(crate) struct CGbufPinSlot {
     pub slot: *mut *mut u8,
     pub node: DListNode,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static XACT_GBUFS: RefCell<Vec<*mut u8>> = const { RefCell::new(Vec::new()) };
     static XACT_PINS: RefCell<Vec<*mut u8>> = const { RefCell::new(Vec::new()) };
 }

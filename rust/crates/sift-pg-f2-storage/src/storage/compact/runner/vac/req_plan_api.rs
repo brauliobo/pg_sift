@@ -92,7 +92,7 @@ struct PressureCache {
     version: u64,
     target: u64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ASKED_CX: Cell<*mut HostMemCtx> = const { Cell::new(ptr::null_mut()) };
     static ASK_REGISTERED: Cell<bool> = const { Cell::new(false) };
     static PRESSURE_CACHE: RefCell<PressureCache> = RefCell::new(PressureCache::default());

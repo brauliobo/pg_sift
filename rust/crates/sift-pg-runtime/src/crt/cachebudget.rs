@@ -237,7 +237,7 @@ impl CacheState {
         core::ptr::null_mut()
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(crate) static CACHE: RefCell<CacheState> = RefCell::new(CacheState::new());
 }
 #[inline]

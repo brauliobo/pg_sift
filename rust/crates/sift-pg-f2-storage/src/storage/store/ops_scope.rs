@@ -18,7 +18,7 @@ use sift_f2_part::store::ops::{
 use sift_host::SiftError;
 const SCOPE_LAYOUT_BYTES: usize = 13216;
 use crate::f2::consts::SCOPE_META_BYTES;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SCOPE_MEMO: RefCell<ScopePlanMemo> = RefCell::new(ScopePlanMemo::new());
 }
 fn scope_layout_storage(

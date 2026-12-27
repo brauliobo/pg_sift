@@ -39,7 +39,7 @@ impl OpsState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static OPS: RefCell<OpsState> = const { RefCell::new(OpsState::new()) };
 }
 fn fmt_ux(f: unsafe extern "C" fn(*mut c_char, usize, u64) -> *const c_char, v: u64) -> String {

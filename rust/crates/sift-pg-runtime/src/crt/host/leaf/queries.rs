@@ -77,7 +77,7 @@ struct CTidDynCtrl {
 }
 static PENDING_LEASE_NSLOTS: AtomicU32 = AtomicU32::new(SIFT_LEASE_SLOTS as u32);
 static EPOCH_LISTENER_ID: AtomicI32 = AtomicI32::new(-1);
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     static TID_TABLE: Cell<*mut CTidTable> = const { Cell::new(ptr::null_mut()) };
     static TID_TRIED: Cell<bool> = const { Cell::new(false) };
     static EPOCHS_TBL: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
@@ -635,7 +635,7 @@ pub(crate) unsafe fn shm_ret_ovf_attach(p0: *const c_void, i0: i64) -> u64 {
             .cast::<u8>()
             .add(l.retired_ovf_off)
             .cast::<c_void>();
-        std::thread_local! {
+        sift_pg_base::pg_backend_local! {
             static RET_OVF_LOC: core::cell::UnsafeCell<crate::shm::dhash::CDHashLocal> =
                 const { core::cell::UnsafeCell::new(crate::shm::dhash::CDHashLocal {
                     ctrl: ptr::null_mut(),

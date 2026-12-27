@@ -68,7 +68,7 @@ pub struct CTidDynShardView {
     pub nchunks: *mut AtomicU32,
     pub chunk_dp: *mut AtomicU64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DYN_TEST_DISABLED: Cell<bool> = const { Cell::new(false) };
 }
 #[cfg(feature = "testing")]

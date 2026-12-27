@@ -96,7 +96,7 @@ impl CalValCacheEntry {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CAL_VAL_CACHE: RefCell<[CalValCacheEntry; CAL_VAL_CACHE_LEN]> =
         const { RefCell::new([CalValCacheEntry::empty(); CAL_VAL_CACHE_LEN]) };
 }

@@ -13,7 +13,7 @@ struct SharedRouteEntry {
     keys: Vec<i64>,
     router: usize,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SHARED_ROUTES: RefCell<Vec<SharedRouteEntry>> = const { RefCell::new(Vec::new()) };
 }
 pub unsafe extern "C" fn sift_agg_scope_route_free(mut r: *mut CSiftAggScopeRoute) {

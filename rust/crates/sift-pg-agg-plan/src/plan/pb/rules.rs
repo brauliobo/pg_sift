@@ -48,7 +48,7 @@ struct NormalState {
     cx: *mut c_void,
     rels: Vec<(*const sift_abi::HostRelOptInfo, f64)>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static NORMAL_RELS: RefCell<NormalState> = RefCell::new(NormalState {
         cx: ptr::null_mut(),
         rels: Vec::new(),

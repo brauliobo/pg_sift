@@ -88,7 +88,7 @@ pub fn sift_merge_term_bytes(budget: usize) -> usize {
     let knob = pg_seg_postings_knob();
     sift_rs_merge_term_bytes(budget, knob)
 }
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     static RUN_FILE_BUF: core::cell::RefCell<[u8; 32]> = const { core::cell::RefCell::new([0u8; 32]) };
 }
 fn fmt_run_file_stack(worker: c_int, run: c_int) -> [u8; 32] {

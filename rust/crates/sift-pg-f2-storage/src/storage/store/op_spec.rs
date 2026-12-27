@@ -24,7 +24,7 @@ struct CAggScopeRoute {
     share: f64,
 }
 use crate::host::sift_f2_agg_range_prune;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static JPATH_SHM: Cell<usize> = const { Cell::new(0) };
     static JPATH_SHM_FAILED: Cell<bool> = const { Cell::new(false) };
 }

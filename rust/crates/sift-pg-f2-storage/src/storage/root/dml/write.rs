@@ -35,7 +35,7 @@ struct WriteGlobals {
     cic_scope_validating: bool,
     cic_scope_deferred_slabs: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static WRITE_ST: RefCell<WriteGlobals> = RefCell::new(WriteGlobals {
         vac: VacStatsAccum::default(),
         cic_scope_validating: false,

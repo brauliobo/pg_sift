@@ -29,7 +29,7 @@ struct LayoutMemoCache {
     plan: u64,
     entries: HashMap<u32, (u64, *mut SiftSrcLayoutC)>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LAYOUT_MEMO: RefCell<LayoutMemoCache> = RefCell::new(LayoutMemoCache::default());
 }
 #[inline]

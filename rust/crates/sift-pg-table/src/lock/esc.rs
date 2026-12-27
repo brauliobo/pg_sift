@@ -92,7 +92,7 @@ impl Default for EscState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub static ESC: RefCell<EscState> = RefCell::new(EscState::default());
 }
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]

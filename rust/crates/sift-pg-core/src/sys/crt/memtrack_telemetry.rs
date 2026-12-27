@@ -8,7 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::memtrack_telemetry::{MemKinds, MemMark, MemTelemetry, parse_rss_anon_kb};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TELEMETRY: RefCell<MemTelemetry> = RefCell::new(MemTelemetry::default());
 }
 pub fn sift_rs_memt_kinds_new() -> *mut c_void {

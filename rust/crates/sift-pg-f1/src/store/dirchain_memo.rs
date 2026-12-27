@@ -27,7 +27,7 @@ struct DirChainMemoCache {
     map: HashMap<CRelFileLocator, DirMemoEntry>,
     lru: VecDeque<CRelFileLocator>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CHAIN_MEMO: RefCell<DirChainMemoCache> = RefCell::new(DirChainMemoCache::default());
 }
 pub fn rel_locator(index: *mut sift_abi::HostRel) -> CRelFileLocator {

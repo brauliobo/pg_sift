@@ -273,7 +273,7 @@ impl HotState {
         ]
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static HOT: RefCell<Option<Box<HotState>>> = const { RefCell::new(None) };
 }
 pub(crate) fn with_hot<R>(f: impl FnOnce(&mut HotState) -> R) -> R {

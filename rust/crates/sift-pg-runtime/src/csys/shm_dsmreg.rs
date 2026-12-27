@@ -53,7 +53,7 @@ impl DsmLocalState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DSM_LOCAL: RefCell<DsmLocalState> = const { RefCell::new(DsmLocalState::new()) };
 }
 use crate::crt::vis_dsm::{

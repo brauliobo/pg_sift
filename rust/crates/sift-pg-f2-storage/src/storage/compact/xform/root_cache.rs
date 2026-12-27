@@ -31,7 +31,7 @@ const _: () = assert!(core::mem::size_of::<CSiftTransformDirHdr>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftTransformDirEntry>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftTransformOutEntry>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftTransformRootView>() == 96);
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ROOT_CACHE: RefCell<RootCache> = RefCell::new(RootCache::new());
 }
 #[inline]

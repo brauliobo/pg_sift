@@ -20,7 +20,7 @@ const WAIT_NAMES: [&[u8]; SIFT_WAIT_COUNT] = [
     b"SiftMaintenancePace\0",
     b"SiftTailShrinkLock\0",
 ];
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static WAIT_IDS: RefCell<[u32; SIFT_WAIT_COUNT]> = const { RefCell::new([0; SIFT_WAIT_COUNT]) };
     static COLL_CACHE: Cell<(u32, bool)> = const { Cell::new((INVALID_OID, false)) };
     static OPCLASS_MEMO: RefCell<[(u32, u64, u32); 8]> = const { RefCell::new([(0, 0, 0); 8]) };

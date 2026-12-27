@@ -25,7 +25,7 @@ struct SlabKey {
     part_id: u64,
     nrows: u64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SLAB_ROWS: RefCell<HashMap<SlabKey, Vec<*mut c_void>>> = RefCell::new(HashMap::new());
 }
 use crate::storage::root::scan::prims::{

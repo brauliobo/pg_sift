@@ -21,7 +21,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_active;
 const PROGRESS_TOTAL: usize = 4096 + 256 * 2048;
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     static PROG_HOOKS_DONE: Cell<bool> = const { Cell::new(false) };
     static HOR_CBS_DONE: Cell<bool> = const { Cell::new(false) };
 }

@@ -14,7 +14,7 @@ struct PreferredState {
     locator: CRelFileLocator,
     registered: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PREFERRED: RefCell<PreferredState> = const {
         RefCell::new(PreferredState {
             ptr: ptr::null_mut(),

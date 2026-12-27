@@ -13,7 +13,7 @@ use crate::crt::host::pg_syms::{
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     static PAR_LEASE: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static PAR_LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };

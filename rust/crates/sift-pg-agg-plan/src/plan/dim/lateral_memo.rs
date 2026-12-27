@@ -1,7 +1,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use sift_agg_vexpr::lateral_memo::LateralMemoRegistry;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LAT_MEMO: RefCell<LateralMemoRegistry> = RefCell::new(LateralMemoRegistry::new());
 }
 #[repr(C)]

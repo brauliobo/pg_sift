@@ -58,7 +58,7 @@ struct PaceState {
     explicit_bucket_rel: u32,
     exit_hooked: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PACE: RefCell<PaceState> = const {
         RefCell::new(PaceState {
             local_ring: CStandbyHorizon {

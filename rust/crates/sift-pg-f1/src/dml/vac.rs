@@ -55,7 +55,7 @@ unsafe fn tomb_hot_pred(tomb: *const c_void, key: u64, pred: *mut u64) -> bool {
     };
     st == sift_abi::SiftStatus::Ok && ok
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static F1_MAINT_RT: RefCell<F1MaintRuntime> = RefCell::new(F1MaintRuntime::default());
 }
 struct PgVacOracle {

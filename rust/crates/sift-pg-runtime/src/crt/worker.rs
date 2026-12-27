@@ -138,7 +138,7 @@ impl WorkerLocal {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static WORKER: RefCell<WorkerLocal> = const { RefCell::new(WorkerLocal::new()) };
 }
 unsafe extern "C" {}

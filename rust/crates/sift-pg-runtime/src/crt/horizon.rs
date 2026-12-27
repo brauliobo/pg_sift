@@ -70,7 +70,7 @@ impl HorizonState {
         Some(idx)
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static HORIZON: RefCell<HorizonState> = const { RefCell::new(HorizonState::new()) };
 }
 pub(crate) fn sift_rs_r3_horizon_xact_end() {

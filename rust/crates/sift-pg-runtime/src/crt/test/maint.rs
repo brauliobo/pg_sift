@@ -107,7 +107,7 @@ impl Default for CSiftMaintTestWatch {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static HELD_WORKERS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
 }
 fn my_db_id(err: *mut SiftErrBuf) -> CtResult<u32> {

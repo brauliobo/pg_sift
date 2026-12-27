@@ -83,7 +83,7 @@ pub struct CLazyShared {
     pub arena_cap: u64,
     pub budget: u64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LAZY_SHARED_REGS: RefCell<Vec<(usize, Vec<usize>)>> = const { RefCell::new(Vec::new()) };
 }
 unsafe extern "C" fn lazy_shared_reg_gone(arg: *mut c_void) {

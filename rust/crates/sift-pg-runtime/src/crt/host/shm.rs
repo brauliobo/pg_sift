@@ -302,7 +302,7 @@ struct CTierQuotaHost {
     slots: [u8; 32 * 24],
 }
 static FC_TRANCHE_ID: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     static FC_SHM_HOST: core::cell::Cell<*mut CFcShmHost> = const { core::cell::Cell::new(ptr::null_mut()) };
     static FC_SHM_FAILED: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
     static TIER_QUOTA_HOST: core::cell::Cell<*mut CTierQuotaHost> = const { core::cell::Cell::new(ptr::null_mut()) };

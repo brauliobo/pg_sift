@@ -26,7 +26,7 @@ use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static BULK_BUILDING_RELID: Cell<u32> = const { Cell::new(0) };
 }
 #[repr(C)]

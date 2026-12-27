@@ -69,7 +69,7 @@ struct OwedRun {
     message_level: c_int,
     index: *mut HostRel,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static VAC_OWED: RefCell<Vec<OwedItem>> = const { RefCell::new(Vec::new()) };
     static OWED_HOOKED: Cell<bool> = const { Cell::new(false) };
 }

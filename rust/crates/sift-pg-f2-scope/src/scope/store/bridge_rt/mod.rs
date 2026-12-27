@@ -113,7 +113,7 @@ impl Default for BridgeInputs {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static BRIDGE_SKIP_LINEAGE: Cell<bool> = const { Cell::new(false) };
 }
 #[inline]

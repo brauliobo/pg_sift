@@ -142,7 +142,7 @@ pub(super) struct RouteCacheState {
     pool: Box<SiftPinCache>,
     registered: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ROUTE_CACHE: RefCell<Option<RouteCacheState>> = const { RefCell::new(None) };
 }
 pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {

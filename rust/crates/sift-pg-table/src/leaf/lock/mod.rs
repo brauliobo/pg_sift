@@ -146,7 +146,7 @@ unsafe extern "C" {
     fn sift_f2_pg_lw_init(lock: *mut c_void, tr: c_int);
 }
 use sift_pg_base::pg::externs::sift_shm_first;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ESC_TXN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
 pub unsafe fn sift_tbl_f2_locks_init() {

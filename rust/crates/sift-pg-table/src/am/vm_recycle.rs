@@ -12,7 +12,7 @@ pub use sift_table_f2::vm::recycle::{
     ShmVblkResv as CSiftVblkResv, ShmVblkRun as CSiftVblkRun,
 };
 pub use sift_table_f2::vm::state::VmClearRange as CSiftVmClearRange;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ACTIVE_RESV: RefCell<ActiveResvTracker> = RefCell::new(ActiveResvTracker::default());
 }
 use crate::leaf::vm::{

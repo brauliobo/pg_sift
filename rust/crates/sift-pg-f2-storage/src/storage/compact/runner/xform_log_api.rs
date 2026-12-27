@@ -29,7 +29,7 @@ use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DEP_HINT_REL: Cell<u32> = const { Cell::new(0) };
     static DEP_HINT_VAL: Cell<bool> = const { Cell::new(false) };
 }

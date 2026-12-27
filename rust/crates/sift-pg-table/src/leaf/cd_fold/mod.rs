@@ -146,7 +146,7 @@ unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDel
     }
     winner
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static FOREIGN_REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn foreign_oldest_cb(_ctx: *mut c_void) -> u64 {

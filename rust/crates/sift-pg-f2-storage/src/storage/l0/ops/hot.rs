@@ -28,7 +28,7 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 const HELD_MAX: usize = 8;
 use crate::f2::consts::PART_LOCK_CHANGE;
-thread_local! {
+sift_pg_base::pg_backend_local! {
 static HELD: RefCell<Vec<*mut c_void>> = const { RefCell::new(Vec::new()) };
 }
 fn release_unpin(e: *mut c_void) {

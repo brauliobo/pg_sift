@@ -98,7 +98,7 @@ struct PacerLocal {
     worker_bucket: *mut AtomicU64,
     ring_cached: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PACER_LOC: core::cell::RefCell<PacerLocal> = const {
         core::cell::RefCell::new(PacerLocal {
             tel: ptr::null_mut(),

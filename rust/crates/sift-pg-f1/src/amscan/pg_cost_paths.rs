@@ -52,7 +52,7 @@ struct SetMemoState {
     used: usize,
     memo_plan: u64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SET_MEMO: RefCell<SetMemoState> = RefCell::new(SetMemoState {
         entries: [SetMemoEntry::default(); 4],
         used: 0,

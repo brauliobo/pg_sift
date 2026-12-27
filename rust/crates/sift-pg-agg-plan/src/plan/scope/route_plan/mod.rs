@@ -36,7 +36,7 @@ use sift_vec::scope_plan::route_engine::{
 use sift_vec::scope_plan::route_share::run_route_same;
 const SIFT_AGG_SCOPE_ROUTES_MAX: usize = 8;
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ROUTE_WHY: Cell<usize> = const { Cell::new(0) };
     static ROUTE_USED_JOIN_SHARE: Cell<bool> = const { Cell::new(false) };
 }

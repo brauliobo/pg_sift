@@ -26,7 +26,7 @@ use sift_f2_part::store::scan::{
 use sift_f2_part::store::state::JpathLocalCache;
 use sift_f2_scope_store::list_meas::path_tag_exact;
 use sift_host::SiftError;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());
 }
 #[inline]

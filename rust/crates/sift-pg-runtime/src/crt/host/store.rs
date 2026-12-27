@@ -358,7 +358,7 @@ struct StoreMemoRing {
     slots: [StoreOpsMemo; 8],
     next: usize,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static STORE_MEMO: RefCell<StoreMemoRing> = const {
         RefCell::new(StoreMemoRing {
             slots: [StoreOpsMemo::EMPTY_SLOT; 8],

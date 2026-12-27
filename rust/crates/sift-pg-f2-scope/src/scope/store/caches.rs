@@ -145,7 +145,7 @@ impl MemoState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static MEMO: RefCell<Option<Box<MemoState>>> = const { RefCell::new(None) };
 }
 fn with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> R {

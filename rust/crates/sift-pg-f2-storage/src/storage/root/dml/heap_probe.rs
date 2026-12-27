@@ -29,7 +29,7 @@ pub struct ProbeStatsAccum {
     pub dead_found: u64,
     pub vm_cache_overflow_skips: u64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LAST_PROBE_STATS: RefCell<ProbeStatsAccum> = RefCell::new(ProbeStatsAccum::default());
 }
 #[repr(C)]

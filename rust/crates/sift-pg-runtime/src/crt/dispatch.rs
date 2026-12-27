@@ -74,7 +74,7 @@ impl DispatchState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DISPATCH: RefCell<DispatchState> = const { RefCell::new(DispatchState::new()) };
 }
 #[unsafe(no_mangle)]

@@ -13,7 +13,7 @@ use sift_maint::step_policy::{
 };
 use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_DEFER_STARVE_US, SIFT_TIER_P2};
 use sift_pg_base::abi::engine::CSiftSegEntry;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static STEP_WATCH: RefCell<StepLockWatch> = const { RefCell::new(StepLockWatch::new()) };
     static STEP_ACCT: RefCell<StepAccountant> = const { RefCell::new(StepAccountant::new()) };
     static REL_HOLDS: RefCell<BackendRelHoldTable> = const { RefCell::new(BackendRelHoldTable::new()) };

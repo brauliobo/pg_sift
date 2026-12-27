@@ -258,7 +258,7 @@ impl VacSpoolHost for PgVacSpoolHost {
         .map(|_| ())
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static F2_PAR_IMAGES: RefCell<F2ParImageQueue> = RefCell::new(F2ParImageQueue::default());
     static F2_PATH_READY: RefCell<F2PathReadyRegistry> = RefCell::new(F2PathReadyRegistry::default());
 }

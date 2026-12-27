@@ -75,7 +75,7 @@ struct EstateReg {
     #[allow(clippy::vec_box)]
     prods: Vec<Box<CSiftBatchProducer>>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static BATCH_REGS: RefCell<Vec<EstateReg>> = const { RefCell::new(Vec::new()) };
 }
 fn batch_reg_insert(

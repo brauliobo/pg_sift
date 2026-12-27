@@ -48,7 +48,7 @@ impl MetaPeekState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static META_STATE: RefCell<MetaPeekState> = const { RefCell::new(MetaPeekState::new()) };
 }
 pub(crate) unsafe fn sift_rs_r3_meta_peek_page(

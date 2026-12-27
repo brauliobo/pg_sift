@@ -14,7 +14,7 @@ use sift_pg_base::guard::opt_slice_mut;
 use sift_shm::RelFileLocator;
 use sift_table_f2::vm::state::{VmClearTracker, vm_counts_stored, vm_merge_ranges, vm_orphan_hash};
 const SIFT_VM_LOCK_SLOTS: u32 = 32;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static VM_CLEAR: RefCell<VmClearTracker> = RefCell::new(VmClearTracker::default());
 }
 #[repr(C)]

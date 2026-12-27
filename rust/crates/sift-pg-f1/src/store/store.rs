@@ -44,7 +44,7 @@ struct DirMemoCache {
     registered: bool,
     slots: [Option<DirMemoSlot>; DIR_MEMO_SIZE],
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DIR_MEMO: RefCell<DirMemoCache> = RefCell::new(DirMemoCache::default());
 }
 use crate::host::sift_cache_tick;

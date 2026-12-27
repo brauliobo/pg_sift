@@ -14,7 +14,7 @@ use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::group::argext::{SIFT_ARG_MAX, SIFT_ARG_MIN};
 use sift_pg_base::pg::frame::global as pg_global;
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(crate) static PREV_GUARD_START: Cell<Option<ExecStartHook>> = const { Cell::new(None) };
     pub(crate) static PREV_OA_HOOK: Cell<Option<ObjectAccessHook>> = const { Cell::new(None) };
 }

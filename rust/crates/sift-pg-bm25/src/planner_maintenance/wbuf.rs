@@ -76,7 +76,7 @@ pub(super) struct WbufStageSlot {
 pub(super) struct StageState {
     pub(super) slots: Vec<WbufStageSlot>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(super) static STAGES: RefCell<StageState> = const { RefCell::new(StageState { slots: Vec::new() }) };
 }
 struct PieceFill {

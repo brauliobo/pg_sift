@@ -34,7 +34,7 @@ struct RlsMemoCache {
     slots: [RlsMemoSlot; 8],
     next: usize,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static RLS_MEMO: RefCell<RlsMemoCache> = const {
         RefCell::new(RlsMemoCache {
             slots: [RlsMemoSlot { root: 0, parse: 0, has_rls: false }; 8],

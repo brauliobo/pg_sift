@@ -479,7 +479,7 @@ struct ScopeMemoState {
     specs_registered: bool,
     legs_registered: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SCOPE_MEMO_STATE: RefCell<ScopeMemoState> = RefCell::new(ScopeMemoState::default());
 }
 pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut c_void, SiftError> {

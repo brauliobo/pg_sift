@@ -94,7 +94,7 @@ impl ScopeJournalGlobals {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
 static SJ: RefCell<ScopeJournalGlobals> = RefCell::new(ScopeJournalGlobals::new());
 }
 pub(super) struct ScopeJournals {

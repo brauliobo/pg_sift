@@ -232,7 +232,7 @@ impl MapCacheState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(super) static MC: RefCell<MapCacheState> = RefCell::new(MapCacheState::default());
 }
 #[derive(Copy, Clone, Debug)]

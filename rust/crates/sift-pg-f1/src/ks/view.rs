@@ -42,7 +42,7 @@ struct GlobalRunCache {
     entries: HashMap<RunKey, CachedRunEntry>,
     idle: VecDeque<RunKey>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static RUN_CACHE: RefCell<GlobalRunCache> = RefCell::new(GlobalRunCache::default());
 }
 #[derive(Debug)]

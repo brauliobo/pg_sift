@@ -87,7 +87,7 @@ struct BridgeSkipEntry {
     unnamed_set: U64HashSet,
     unnamed: Vec<CSiftBridgeUnnamed>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SKIP_LIST: RefCell<Vec<BridgeSkipEntry>> = const { RefCell::new(Vec::new()) };
     static SKIP_CBS_REG: RefCell<bool> = const { RefCell::new(false) };
 }

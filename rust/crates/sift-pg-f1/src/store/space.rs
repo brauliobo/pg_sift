@@ -37,7 +37,7 @@ pub(crate) use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
 pub(crate) use crate::consts::SKIP_FALLBACK;
 use crate::consts::{SHRINK_BLOCKED_BY_LOCK, SIFT_TBL_SEG_TOMB};
 use crate::consts::{SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(crate) static CUT_NOWAIT: Cell<bool> = const { Cell::new(false) };
     static CUT_WHY: Cell<u16> = const { Cell::new(SIFT_SHRINK_OPEN) };
     pub(crate) static CUT_BUSY: Cell<bool> = const { Cell::new(false) };

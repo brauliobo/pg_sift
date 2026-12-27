@@ -344,7 +344,7 @@ struct CacheCxState {
     gc_bu_cx: *mut HostMemCtx,
     gc_bu_blk: *mut c_void,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
 static CACHE_CX: Cell<CacheCxState> = const {
 Cell::new(CacheCxState {
 cc_cx: ptr::null_mut(),

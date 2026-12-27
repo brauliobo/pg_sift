@@ -763,7 +763,7 @@ mod test_vm_lease {
         reg: bool,
         filled: Vec<(c_int, u64)>,
     }
-    thread_local! {
+    sift_pg_base::pg_backend_local! {
         static LEASE_FILL: RefCell<LeaseFillState> = const {
             RefCell::new(LeaseFillState { reg: false, filled: Vec::new() })
         };

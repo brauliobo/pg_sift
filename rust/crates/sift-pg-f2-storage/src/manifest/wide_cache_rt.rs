@@ -41,7 +41,7 @@ struct WideBlkKey {
     stream_id: u32,
     block_idx: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static WIDE_IO_STATS: RefCell<CSiftWideIoStats> = RefCell::new(CSiftWideIoStats::default());
 }
 #[inline]

@@ -73,7 +73,7 @@ impl core::fmt::Debug for RsPgWbufReader {
         f.debug_struct("RsPgWbufReader").finish_non_exhaustive()
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TEST_WBUF_WALKS: Cell<u64> = const { Cell::new(0) };
 }
 unsafe extern "C" fn drop_pg_wbuf_reader(p: *mut c_void) {

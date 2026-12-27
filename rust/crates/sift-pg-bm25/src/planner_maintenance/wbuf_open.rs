@@ -35,7 +35,7 @@ struct OpenTablePtr {
     base: *mut u8,
     stride: usize,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static WBUF_OPEN_SHM: Cell<Option<OpenTablePtr>> = const { Cell::new(None) };
 }
 fn open_table() -> Result<OpenTablePtr, SiftError> {

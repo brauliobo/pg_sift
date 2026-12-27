@@ -43,7 +43,7 @@ fn to_cache_loc(loc: RelFileLocator) -> CacheRelLocator {
 }
 type HostSlot = ChainSlot<*mut c_void, *mut c_void>;
 type HostCache = ChainCacheCore<*mut c_void, *mut c_void>;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CC: RefCell<HostCache> = RefCell::new(HostCache::new());
 }
 use crate::leaf::cache::{

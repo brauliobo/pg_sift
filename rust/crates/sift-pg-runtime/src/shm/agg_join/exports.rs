@@ -17,7 +17,7 @@ struct TouchMemo {
     root: u64,
     val: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TOUCH_MEMO: RefCell<([TouchMemo; 8], usize)> =
         const { RefCell::new(([TouchMemo { epoch: 0, root: 0, val: false }; 8], 0)) };
 }

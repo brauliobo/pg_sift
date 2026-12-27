@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_errctx_pop(ctx: *mut CErrCtx) {
     }
 }
 /* ---- extlock.c ---- */
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LAST_EXTENSION: Cell<CLockRelId> = const {
         Cell::new(CLockRelId { rel_id: 0, db_id: 0 })
     };

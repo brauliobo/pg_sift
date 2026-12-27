@@ -158,7 +158,7 @@ pub(super) struct ParOutput {
     writer: *mut CHandoffWriter,
     mem: *mut CMemTracker,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PAR_WORKER_ACTIVE: Cell<*mut ParWorkerCleanup> = const { Cell::new(ptr::null_mut()) };
     static RANGE_DONE_PGSTAT: Cell<bool> = const { Cell::new(false) };
 }

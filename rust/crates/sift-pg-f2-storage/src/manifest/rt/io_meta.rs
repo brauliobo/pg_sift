@@ -24,7 +24,7 @@ use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TRACKED_METADATA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
 #[repr(C)]

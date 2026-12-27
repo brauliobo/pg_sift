@@ -180,7 +180,7 @@ impl TouchedStorage for PgTouchedStorage {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TOUCHED_HOST: Cell<Option<CTouchedHostOps>> = const { Cell::new(None) };
     static TOUCHED: RefCell<TouchedCore<PgTouchedStorage>> = RefCell::new(TouchedCore::default());
 }

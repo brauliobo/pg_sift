@@ -37,7 +37,7 @@ impl Default for UtilityState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static UTIL_STATE: RefCell<UtilityState> = RefCell::new(UtilityState::default());
 }
 #[repr(C)]

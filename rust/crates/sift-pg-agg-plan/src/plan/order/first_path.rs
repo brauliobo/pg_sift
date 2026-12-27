@@ -47,7 +47,7 @@ pub struct FirstExecState {
 }
 use core::cell::RefCell;
 use std::collections::HashMap;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub static FIRST_STATES: RefCell<HashMap<usize, Box<FirstExecState>>> = RefCell::new(HashMap::new());
 }
 fn target_att(

@@ -155,7 +155,7 @@ struct Opened {
     cache: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static POLICY_SESSION: RefCell<TierPolicySession> = RefCell::new(TierPolicySession::new());
     static POLICY_CX: Cell<usize> = const { Cell::new(0) };
 }

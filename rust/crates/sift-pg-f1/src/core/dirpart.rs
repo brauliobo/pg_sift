@@ -37,7 +37,7 @@ pub struct SiftDirChainC {
     pub nblocks: c_int,
     pub maxblocks: c_int,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CUR_PARTS: Cell<*mut SiftDirPartsC> = const { Cell::new(ptr::null_mut()) };
 }
 pub unsafe extern "C" fn sift_rs_dirpart_set_cur(e: *mut SiftDirPartsC) {

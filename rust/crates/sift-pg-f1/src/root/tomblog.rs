@@ -77,7 +77,7 @@ impl LogCacheState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LOG_CACHE: RefCell<LogCacheState> = RefCell::new(LogCacheState::new());
 }
 fn with_log_state<R>(f: impl FnOnce(&mut LogCacheState) -> R) -> R {

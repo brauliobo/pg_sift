@@ -47,7 +47,7 @@ struct Owned {
     locator: CRelFileLocator,
 }
 static SHM_PTR: AtomicPtr<UniqShm> = AtomicPtr::new(ptr::null_mut());
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static OWNED: RefCell<Vec<Owned>> = const { RefCell::new(Vec::new()) };
 }
 #[inline]

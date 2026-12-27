@@ -215,7 +215,7 @@ impl CensusState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CENSUS: RefCell<CensusState> = const { RefCell::new(CensusState::new()) };
 }
 fn read_anon_kb() -> i64 {

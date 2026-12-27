@@ -18,7 +18,7 @@ use sift_table_am::wal::{
     check_log_size_limit,
 };
 static RMGR_REGISTERED: AtomicBool = AtomicBool::new(false);
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DECODES_FOR: Cell<u64> = const { Cell::new(0) };
     static DECODES: Cell<bool> = const { Cell::new(false) };
 }

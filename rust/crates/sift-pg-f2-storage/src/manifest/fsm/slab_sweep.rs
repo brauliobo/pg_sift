@@ -24,7 +24,7 @@ use sift_f2_fsm::slab_reclaim::{
 use sift_f2_fsm::sweep::{AllocTouchTracker, RelLocator};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::{BlockNo, SiftError};
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SPARSE_CURSORS: RefCell<SparseCursorCache> = const { RefCell::new(SparseCursorCache::new()) };
     static DRY_POOLS: RefCell<MetaPoolDryTable> = const { RefCell::new(MetaPoolDryTable::new()) };
     static ALLOC_TOUCHED: RefCell<AllocTouchTracker> = const { RefCell::new(AllocTouchTracker::new()) };

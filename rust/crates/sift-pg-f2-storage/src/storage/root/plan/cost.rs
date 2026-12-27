@@ -16,7 +16,7 @@ use sift_f2_wire::cost_est::{
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_COST_GRANULE_ROWS: f64 = 8192.0;
 use crate::f2::storage::abi::consts::{SIFT_PARTENTRY_L1_COUNT_BIT, SIFT_PARTENTRY_L1_SHIFT};
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static COST_PART_CACHE: RefCell<CostPartCache> = const { RefCell::new(CostPartCache::new()) };
 }
 #[derive(Copy, Clone, Default, Debug)]

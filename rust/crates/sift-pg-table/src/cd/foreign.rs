@@ -262,7 +262,7 @@ impl ForeignCache {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static FOREIGN_HOST: Cell<Option<CForeignHostOps>> = const { Cell::new(None) };
     static FOREIGN: RefCell<ForeignCache> = RefCell::new(ForeignCache::default());
 }

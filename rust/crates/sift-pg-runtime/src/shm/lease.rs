@@ -39,7 +39,7 @@ pub struct CLeaseSlotView {
     pub pool_page: *mut AtomicU32,
     pub tick: *mut AtomicU64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static FILLING_SLOT: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static FILLING_SEQ: Cell<u64> = const { Cell::new(0) };
     static TICK_USES: Cell<u32> = const { Cell::new(0) };

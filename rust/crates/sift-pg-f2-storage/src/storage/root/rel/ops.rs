@@ -17,7 +17,7 @@ struct PendingHash {
     subid: u32,
     superseded_by: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PENDING_HASHES: RefCell<Vec<PendingHash>> = const { RefCell::new(Vec::new()) };
 }
 use crate::storage::root::rel::prims::{

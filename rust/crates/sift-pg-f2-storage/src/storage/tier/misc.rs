@@ -151,7 +151,7 @@ impl TierRefsCache {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TIER_REFS_CACHE: RefCell<TierRefsCache> = const { RefCell::new(TierRefsCache::new()) };
 }
 pub(crate) fn refs_cache_get(

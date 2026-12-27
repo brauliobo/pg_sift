@@ -46,7 +46,7 @@ use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_maint_step_set_cold_admitted, sift_rs_maint_step_set_lock_yielded,
     sift_rs_maint_step_uses_row_excl, sift_rs_maint_step_watch_add, sift_rs_maint_step_watch_list,
 };
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(super) static VAC_HOOKED: Cell<bool> = const { Cell::new(false) };
     pub(super) static DRAIN_HOOKED: Cell<bool> = const { Cell::new(false) };
 }

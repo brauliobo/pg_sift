@@ -29,7 +29,7 @@ struct ReadsState {
     pending: Vec<Pending>,
     marked_here: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static READS: RefCell<ReadsState> = const {
         RefCell::new(ReadsState {
             pending: Vec::new(),

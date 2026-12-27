@@ -27,7 +27,7 @@ impl MiscState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static STATE: RefCell<MiscState> = const { RefCell::new(MiscState::new()) };
 }
 pub fn sift_rs_f1_wbuf_xst_cached(xid: u32) -> u8 {

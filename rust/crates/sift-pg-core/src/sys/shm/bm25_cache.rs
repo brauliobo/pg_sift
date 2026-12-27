@@ -88,7 +88,7 @@ impl Default for CSemiSlot {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SEMI_ENTS: RefCell<[CSemiSlot; SEMI_ENTRIES]> = RefCell::new([CSemiSlot::default(); SEMI_ENTRIES]);
 }
 pub fn sift_rs_semi_oldest() -> u64 {
@@ -229,7 +229,7 @@ impl SegCacheState {
         e.obj
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SEG_CACHE: RefCell<SegCacheState> = RefCell::new(SegCacheState::new());
 }
 #[inline]

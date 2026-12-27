@@ -315,7 +315,7 @@ struct TblPruneMemo {
     lead_att: i16,
     share: f64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TBL_PRUNE_MEMO: RefCell<([TblPruneMemo; 8], usize)> =
         RefCell::new(([TblPruneMemo::default(); 8], 0));
 }

@@ -17,7 +17,7 @@ use sift_pg_agg_plan::plan::maint::orch_ext::{
 };
 use sift_pg_agg_plan::plan::maint::step::{sift_rs_maint_f1_in_backoff, sift_rs_maint_f1_retry_at};
 use sift_pg_base::guard::opt_slice;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static OPTIONS_INDEX: Cell<u32> = const { Cell::new(0) };
     static OPTIONS_XID: Cell<u32> = const { Cell::new(0) };
 }

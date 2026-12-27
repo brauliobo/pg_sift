@@ -6,6 +6,7 @@
 //! - [`c_host`]: the `sift_host_*` adapter implementing `sift_host::Host`.
 pub use sift_pg_sys as sys;
 pub mod abi;
+pub mod backend_cell;
 pub mod c;
 pub mod cpu;
 pub mod frame;

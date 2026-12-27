@@ -314,7 +314,7 @@ struct RelBackendState {
     first_drop: u32,
     pending_layout: Vec<u32>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static REL_STATE: RefCell<RelBackendState> = RefCell::new(RelBackendState::default());
 }
 use crate::abi::consts::{SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB};

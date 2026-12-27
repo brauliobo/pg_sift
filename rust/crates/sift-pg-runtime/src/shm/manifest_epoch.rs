@@ -19,7 +19,7 @@ struct InvalidatorTable {
     entries: [InvalidatorEntry; MAX_INVALIDATORS],
     len: usize,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static INVALIDATORS: RefCell<InvalidatorTable> = RefCell::new(InvalidatorTable {
         entries: [InvalidatorEntry::default(); MAX_INVALIDATORS],
         len: 0,

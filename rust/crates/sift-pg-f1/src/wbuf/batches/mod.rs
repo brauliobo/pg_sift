@@ -143,7 +143,7 @@ impl Default for BatchesCache {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static BCACHE: RefCell<BatchesCache> = RefCell::new(BatchesCache::default());
 }
 pub unsafe extern "C" fn sift_cwbuf_last_set(out: *mut SiftWbufSetStatsC) {

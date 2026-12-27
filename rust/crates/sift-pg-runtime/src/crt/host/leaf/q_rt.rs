@@ -34,7 +34,7 @@ static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {
     claim: [const { AtomicU64::new(0) }; SIFT_MAINT_MAX_WORKERS],
 };
 static WORKER_REFUSED_FALLBACK: [AtomicU64; SIFT_NJOBS] = [const { AtomicU64::new(0) }; SIFT_NJOBS];
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     static WORKER_SLOTS_PTR: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static WORKER_REFUSED_PTR: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static HOR_CBS_DONE: Cell<bool> = const { Cell::new(false) };
@@ -755,7 +755,7 @@ unsafe fn partition_lock_tag(p0: *const c_void, p1: *const c_void, i0: i64) -> C
     }
 }
 unsafe fn worker_table(
-    cache: &'static std::thread::LocalKey<Cell<*mut c_void>>,
+    cache: &'static sift_pg_base::backend_cell::PgBackendStatic<Cell<*mut c_void>>,
     name: *const c_char,
     bytes: usize,
     init: crate::crt::host::pg_syms::SiftDsmInitFn,

@@ -27,7 +27,7 @@ use sift_f2_l0::l0_stage_algo::{stage_del_run_extent, stage_dels_lower_bound};
 use sift_f2_l0::pend_del::{SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED};
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_pg_base::host_result;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static UNCOMMITTED_LAYOUTS: RefCell<Vec<(CRelFileLocator, u32)>> = const { RefCell::new(Vec::new()) };
 }
 pub use crate::f2::storage::l0::ops::pg::stage::{

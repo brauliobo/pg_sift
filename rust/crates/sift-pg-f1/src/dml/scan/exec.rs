@@ -57,7 +57,7 @@ unsafe extern "C" {
     static sift_tbl_f1_ops: c_void;
 }
 static PAR_HOOKED: AtomicBool = AtomicBool::new(false);
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PAR_IMAGES: RefCell<Vec<(u32, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
 }
 #[repr(C)]

@@ -16,7 +16,7 @@ struct ParLocal {
     members: *mut CParMember,
     hooked: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PAR: RefCell<ParLocal> = const {
         RefCell::new(ParLocal {
             members: core::ptr::null_mut(),

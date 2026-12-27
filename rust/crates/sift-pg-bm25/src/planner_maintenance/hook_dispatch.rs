@@ -59,7 +59,7 @@ struct JoinSourcesCache {
     aggregate: bool,
 }
 
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static JS_CACHE: RefCell<Option<JoinSourcesCache>> = const { RefCell::new(None) };
 }
 

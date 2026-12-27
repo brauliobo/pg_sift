@@ -114,7 +114,7 @@ pub static ON_CORRUPTION_OPTS: [PgConfigEnumEntry; 3] = [
         hidden: false,
     },
 ];
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static QSET_PTR: Cell<*mut CSiftQSet> = const { Cell::new(ptr::null_mut()) };
     static QSET_DSA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static QSET_TRANCHE_REG: Cell<bool> = const { Cell::new(false) };

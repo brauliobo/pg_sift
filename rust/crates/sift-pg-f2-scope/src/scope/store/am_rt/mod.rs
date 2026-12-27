@@ -147,7 +147,7 @@ pub(super) struct AmRefMemoState {
     plan: u64,
     map: HashMap<(u32, u32), AmRefMemoEntry>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static AM_REF_MEMO: RefCell<AmRefMemoState> = RefCell::new(AmRefMemoState {
         plan: 0,
         map: HashMap::new(),

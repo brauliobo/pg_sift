@@ -53,7 +53,7 @@ pub(super) struct RuntimeState {
     pub(super) step_claim: CMaintClaim,
     pub(super) worker_connected: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(super) static RT: RefCell<RuntimeState> = RefCell::new(RuntimeState {
         async_on: true,
         max_workers: 2,

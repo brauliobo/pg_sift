@@ -52,7 +52,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::CString;
 const ACLCHECK_OK: u64 = 0;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PLS_CACHE: RefCell<HashMap<usize, (u64, Vec<u8>)>> = RefCell::new(HashMap::new());
 }
 pub(crate) fn pls_cache_drop(st: *mut c_void) {

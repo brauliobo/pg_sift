@@ -44,7 +44,7 @@ pub const SIFT_ROWLOCK_STAGED_CAP: u32 = 4096;
 pub const SETTLE_WINDOW: usize = 4096;
 pub use crate::common::LW_EXCLUSIVE;
 pub(super) use sift_pg_base::abi::consts::XACT_EVENT_PRE_PREPARE;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub static ROWS_TBL: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
 #[repr(C)]

@@ -542,7 +542,7 @@ struct ConfirmedCache {
     generation: u64,
     keys: HashSet<CQuarKey>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CONFIRMED_CACHE: RefCell<ConfirmedCache> = RefCell::new(ConfirmedCache {
         generation: 0,
         keys: HashSet::new(),

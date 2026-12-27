@@ -25,7 +25,7 @@ struct PendingTrackSeal {
     witness: u32,
     reindex: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PENDING_SEALS: RefCell<(Vec<PendingTrackSeal>, bool)> = const { RefCell::new((Vec::new(), false)) };
 }
 use super::prims::{

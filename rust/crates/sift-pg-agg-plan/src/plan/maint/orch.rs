@@ -25,7 +25,7 @@ struct MopsRegistry {
     kinds: [*const c_void; MAX_MOPS_KINDS],
     n: usize,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
 static MOPS_REG: RefCell<MopsRegistry> = const {
     RefCell::new(MopsRegistry {
         kinds: [ptr::null(); MAX_MOPS_KINDS],

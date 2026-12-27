@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
 }
 type BtreeMemoKey = (u32, u32, i16, i16);
 type BtreeMemoVal = (u32, u32, u32);
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static BRIDGE_HOLDS: RefCell<BridgeHoldStack> = RefCell::new(BridgeHoldStack::new(64));
     static BTREE_MEMO: RefCell<RingMemo<BtreeMemoKey, BtreeMemoVal, 8>> =
         RefCell::new(RingMemo::new());

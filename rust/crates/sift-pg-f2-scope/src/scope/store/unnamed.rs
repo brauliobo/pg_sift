@@ -11,7 +11,7 @@ struct UnnamedEntry {
     loc: CRelFileLocator,
     subid: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static UNNAMED: RefCell<Vec<UnnamedEntry>> = const { RefCell::new(Vec::new()) };
     static UNNAMED_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
 }

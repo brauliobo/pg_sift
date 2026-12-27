@@ -234,7 +234,7 @@ pub struct ProbeOnceState {
     pub probed: HashMap<u32, ProbedRelRs>,
 }
 
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub static PROBE_ONCE: RefCell<ProbeOnceState> = RefCell::new(ProbeOnceState::default());
 }
 

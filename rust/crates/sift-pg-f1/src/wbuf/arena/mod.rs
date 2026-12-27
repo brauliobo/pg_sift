@@ -99,7 +99,7 @@ impl Default for ArenaLocal {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ALOCAL: RefCell<ArenaLocal> = RefCell::new(ArenaLocal::default());
 }
 #[inline]

@@ -51,7 +51,7 @@ use sift_vec::scope_plan::spec_codec::{InputLayoutError, InputLayoutParams, comp
 const TOPK_LIMIT: f64 = sift_scope_plan::spec::SCOPE_TOPK_MAX as f64;
 use crate::abi::consts::BTREE_AM_OID;
 use crate::plan::consts::{SCOPE_TOPK_MAX_KEYS, SIFT_AGG_MAX_KEYS_INT as SIFT_AGG_MAX_KEYS};
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DETACHED_SKIP_PREAGG_OUT: Cell<u64> = const { Cell::new(0) };
 }
 /// C-ABI mirror of `SiftScopeInputLayout` (`src/agg/star/ffi.h`).

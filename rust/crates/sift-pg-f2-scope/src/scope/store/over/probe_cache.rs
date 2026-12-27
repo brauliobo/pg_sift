@@ -144,7 +144,7 @@ impl GoneProbeCacheState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static GONE: RefCell<Option<Box<GoneProbeCacheState>>> = const { RefCell::new(None) };
 }
 fn with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> R {
@@ -480,7 +480,7 @@ struct ProbeState {
     clock: u64,
     map: HashMap<ProbeKey, OverlayProbeEntry>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PROBE: RefCell<ProbeState> = RefCell::new(ProbeState {
         registered: false,
         clock: 0,

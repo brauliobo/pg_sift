@@ -6,7 +6,7 @@ use core::ptr;
 use sift_table_f1::gcache_engine::{F1BulkPlan, F1GroupCache, F1VerGroup, SIFT_TBL_FETCH_SCANS};
 use sift_table_f1::mvcc::VerSum;
 use std::collections::HashMap;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static F1_GCACHES: RefCell<HashMap<usize, F1GroupCache>> = RefCell::new(HashMap::new());
 }
 fn with_gcache<R>(st_key: usize, f: impl FnOnce(&mut F1GroupCache) -> R) -> R {

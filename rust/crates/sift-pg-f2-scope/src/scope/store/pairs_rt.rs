@@ -61,7 +61,7 @@ struct PairsCacheState {
     counts: Box<SiftCacheCounts>,
     registered: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PAIRS_CACHE: core::cell::RefCell<Option<PairsCacheState>> =
         const { core::cell::RefCell::new(None) };
 }

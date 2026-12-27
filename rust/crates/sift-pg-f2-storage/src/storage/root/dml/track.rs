@@ -65,7 +65,7 @@ impl DmlTrackState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TRACK: RefCell<DmlTrackState> = RefCell::new(DmlTrackState::new());
 }
 #[derive(Copy, Clone, Default, Debug)]

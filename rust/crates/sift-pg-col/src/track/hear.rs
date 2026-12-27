@@ -84,7 +84,7 @@ pub struct ReindexPair {
     pub copy: u32,
     pub origin: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub static HEAR_SWAPS: RefCell<Vec<HearSwapState>> = const { RefCell::new(Vec::new()) };
     pub static HEAR_SWAP_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
     pub static REINDEX_PAIRS: RefCell<Vec<ReindexPair>> = const { RefCell::new(Vec::new()) };

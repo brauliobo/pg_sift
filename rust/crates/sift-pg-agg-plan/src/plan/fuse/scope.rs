@@ -49,7 +49,7 @@ pub struct CScopeSpecsHead {
 pub struct CScopeSpecHead {
     pub key_name: *const c_char,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static FUSE_ACTIVE_RUNS: Cell<*mut CSiftAggFuseRunScope> = const { Cell::new(ptr::null_mut()) };
     static FUSE_REGS: RefCell<Vec<(*mut c_void, *mut CSiftAggFuseReg)>> = const { RefCell::new(Vec::new()) };
 }

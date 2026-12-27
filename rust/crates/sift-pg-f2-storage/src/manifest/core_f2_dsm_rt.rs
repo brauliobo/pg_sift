@@ -50,7 +50,7 @@ fn dsm_try(
 /* ---- Commit Combiner DSM (`McTable`) ---- */
 static MC_TABLE: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
 static MC_TRIED: AtomicBool = AtomicBool::new(false);
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static MC_QDIR_LOC: RefCell<[u64; 4]> = const { RefCell::new([0u64; 4]) };
 }
 #[inline]
@@ -417,7 +417,7 @@ pub(crate) fn orphan_hints_life() -> u32 {
 pub extern "C" fn sift_rs_orphan_hints_failed() -> bool {
     HINTS_PTR.load(Ordering::Relaxed).is_null() && HINTS_TRIED.load(Ordering::Relaxed)
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SWEPT_CLEAN: Cell<(PgHash, *mut sift_abi::HostMemCtx)> =
         const { Cell::new((PgHash::null(), core::ptr::null_mut())) };
     static SWEPT_TICK: Cell<u64> = const { Cell::new(0) };

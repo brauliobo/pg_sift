@@ -28,7 +28,7 @@ fn desc_is_slab(d: &CPartDesc) -> bool {
     let ext_flags = (d.level >> 8) as u8;
     (ext_flags & SIFT_PART_EXT_SLAB) != 0
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PIN_CACHE: RefCell<PinCacheTable<usize>> = RefCell::new(PinCacheTable::new());
 }
 use crate::f2::storage::root::scan::locate::{

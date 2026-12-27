@@ -11,7 +11,7 @@ use sift_f2_scope_store::cur_twohop_exec::{
 };
 use sift_host::SiftError;
 use std::collections::HashSet;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static WATERMARK: RefCell<WatermarkState> = RefCell::new(WatermarkState::default());
     static RANGE_RESUME: RefCell<RangeResumeState> = RefCell::new(RangeResumeState::default());
     static SCOPE_ROOT_CACHE: RefCell<ScopeRootRingCache> = RefCell::new(ScopeRootRingCache::new());

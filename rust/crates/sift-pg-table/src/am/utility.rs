@@ -38,7 +38,7 @@ struct TblUtilityState {
     deferred: DeferredDerivedQueue,
     validations: Vec<ValidationEntry>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static UTIL: RefCell<TblUtilityState> = RefCell::new(TblUtilityState::default());
 }
 /* ---- Concurrent REINDEX build tracking ---- */

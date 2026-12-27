@@ -291,7 +291,7 @@ impl TzTruncCacheEntry {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TZ_TRUNC_CACHE: RefCell<[TzTruncCacheEntry; TZ_TRUNC_CACHE_LEN]> =
         const { RefCell::new([TzTruncCacheEntry::empty(); TZ_TRUNC_CACHE_LEN]) };
 }

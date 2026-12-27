@@ -86,7 +86,7 @@ impl RunCache {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static RUN_CACHE: RefCell<RunCache> = RefCell::new(RunCache::default());
 }
 #[derive(Copy, Clone, Debug)]

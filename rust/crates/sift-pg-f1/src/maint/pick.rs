@@ -39,7 +39,7 @@ pub struct SiftDvMoveC {
     pub unit2: u32,
     pub _pad: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SETTLED: RefCell<SettledState> = RefCell::new(SettledState::new());
 }
 fn with_settled_state<R>(f: impl FnOnce(&mut SettledState) -> R) -> R {

@@ -23,7 +23,7 @@ struct ManagedMemoState {
     entries: [ManagedMemoEntry; MANAGED_MEMO_N],
     slot: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static MANAGED_MEMO: RefCell<ManagedMemoState> = const {
         RefCell::new(ManagedMemoState {
             entries: [ManagedMemoEntry {

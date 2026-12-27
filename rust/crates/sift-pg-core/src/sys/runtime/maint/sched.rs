@@ -543,7 +543,7 @@ struct LocalCleanRing {
     slots: [CMaintCleanStamp; CLEAN_LOCAL_SLOTS],
     next: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LOCAL_CLEAN: RefCell<LocalCleanRing> = RefCell::new(LocalCleanRing {
         slots: [CMaintCleanStamp::default(); CLEAN_LOCAL_SLOTS],
         next: 0,

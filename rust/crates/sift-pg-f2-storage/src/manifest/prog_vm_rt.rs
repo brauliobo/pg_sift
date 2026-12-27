@@ -77,7 +77,7 @@ pub struct CSiftF2TableTrace {
     pub bytes_before: u64,
 }
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static VACUUM_TOTAL_BLOCKS: Cell<u32> = const { Cell::new(0) };
 }
 fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const c_char) {

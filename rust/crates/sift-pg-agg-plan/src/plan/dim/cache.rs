@@ -23,7 +23,7 @@ use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_abi::sys_crt_cachebudget::CCacheKind;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub static CACHE_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
 unsafe extern "C" fn dimcache_oldest_cb(_ctx: *mut c_void) -> u64 {

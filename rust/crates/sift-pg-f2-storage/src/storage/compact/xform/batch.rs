@@ -38,7 +38,7 @@ use sift_f2_compact::xform_wire::{
     CorrParseErr, EventParseErr, XformEvCache, parse_corr_bytes_layout, parse_event_bytes_layout,
 };
 use sift_host::SiftError;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static XFORM_EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
 fn read_sec_try(

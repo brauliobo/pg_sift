@@ -39,7 +39,7 @@ const WBUF_WALK_PRICE: f64 = 250.0;
 const WBUF_PROMOTE_PRICE: f64 = 55000.0;
 const WBUF_PROMOTE_HALF: f64 = 0.5;
 const WBUF_READ_MIN_DOCS: u64 = 2000;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static WBUF_LOOKED: RefCell<([(u32, i64); 8], usize)> = const { RefCell::new(([(0, 0); 8], 0)) };
 }
 pub(super) fn with_temp_segment<T>(

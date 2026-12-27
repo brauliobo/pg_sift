@@ -41,7 +41,7 @@ impl VmMemo {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static VM_MEMO: RefCell<VmMemo> = const { RefCell::new(VmMemo::new()) };
 }
 pub use sift_pg_base::abi::engine::SiftVisNextFn;

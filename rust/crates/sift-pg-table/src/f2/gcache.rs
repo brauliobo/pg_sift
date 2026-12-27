@@ -92,7 +92,7 @@ pub struct SiftF2FrameRs {
     pub bytes: *mut c_char,
     pub f8: *mut f64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(super) static GC: RefCell<HostGCache> = RefCell::new(HostGCache::new());
 }
 pub(super) use crate::leaf::cache::{

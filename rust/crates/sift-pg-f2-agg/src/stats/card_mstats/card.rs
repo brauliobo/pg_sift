@@ -68,7 +68,7 @@ struct CardViewMemoState {
     epoch: u64,
     map: HashMap<(u32, bool), (u64, u32, usize)>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CARD_PART_MEMO: RefCell<CardPartMemoState> = RefCell::new(CardPartMemoState {
         epoch: 0,
         map: HashMap::new(),

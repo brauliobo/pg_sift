@@ -89,7 +89,7 @@ impl Default for RefuseState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub static REFUSE: RefCell<RefuseState> = RefCell::new(RefuseState::default());
 }
 pub fn sync_explain_flag(val: bool) {

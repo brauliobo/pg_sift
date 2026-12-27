@@ -192,7 +192,7 @@ pub unsafe fn cdict_release(d: *mut SiftCDictC) {
         dr.bytes = host_realloc(dr.bytes.cast(), dr.bytescap).cast::<u8>();
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LEAF_LABEL_BUF: RefCell<[u8; 256]> = const { RefCell::new([0u8; 256]) };
 }
 pub unsafe fn sift_cleaf_label(leaf: *const SiftColDef) -> *const c_char {

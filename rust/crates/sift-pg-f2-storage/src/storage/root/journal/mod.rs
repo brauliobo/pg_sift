@@ -57,7 +57,7 @@ impl HeldState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static HELD: RefCell<HeldState> = const { RefCell::new(HeldState::new()) };
     static TRACK_MEMO: RefCell<([JournalTrackEntry; TRACK_MEMO_SLOTS], usize)> =
         const { RefCell::new(([JournalTrackEntry {

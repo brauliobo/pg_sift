@@ -67,7 +67,7 @@ pub(super) struct PairDelta {
     fallback: *const c_char,
     ckpt: CCkptDiffWire,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PARKED: Cell<*mut PairDelta> = const { Cell::new(ptr::null_mut()) };
 }
 pub(super) unsafe extern "C" fn delta_forget(arg: *mut c_void) {

@@ -46,7 +46,7 @@ struct CSiftDsmDeferred {
     n: i64,
 }
 
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DIR_MADE: Cell<(bool, *mut AtomicU32)> = const { Cell::new((false, ptr::null_mut())) };
 }
 

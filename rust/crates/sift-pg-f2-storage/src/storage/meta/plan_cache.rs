@@ -51,7 +51,7 @@ impl From<SnapViewState> for CPlanViewState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PLAN_LIFECYCLE: RefCell<PlanCardLifecycle> = RefCell::new(PlanCardLifecycle::new());
     static OVERFLOW_ACTIONS: RefCell<Vec<CtxAction>> = const { RefCell::new(Vec::new()) };
 }

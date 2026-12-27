@@ -192,7 +192,7 @@ struct ScanStateRs {
     fg_sampled: bool,
     fg_t0: i64,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SC_PAR_HOOKED: Cell<bool> = const { Cell::new(false) };
     static LAST_SCAN_WORK: Cell<CSiftScanWork> = Cell::new(CSiftScanWork::default());
 }

@@ -35,7 +35,7 @@ struct F1HostRelCache {
     drain: F1RelXactPlan<usize, usize>,
 }
 #[cfg(feature = "host-pg")]
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static F1_REL_CACHE: RefCell<F1HostRelCache> = RefCell::new(F1HostRelCache::default());
 }
 #[cfg(feature = "host-pg")]

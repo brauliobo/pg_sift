@@ -66,7 +66,7 @@ impl TidCache {
         unsafe { free_cached_index(p) };
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TIDS: RefCell<TidCache> = RefCell::new(TidCache::new());
 }
 pub use crate::f2::storage::col_delta::CSiftF2Loc;

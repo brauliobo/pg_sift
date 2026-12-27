@@ -88,7 +88,7 @@ impl RelCacheState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static REL_CACHE: RefCell<RelCacheState> = RefCell::new(RelCacheState::new());
 }
 pub(super) fn with_cache_state<R>(f: impl FnOnce(&mut RelCacheState) -> R) -> R {

@@ -95,7 +95,7 @@ impl Default for CombLead {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static LEAD_STATE: RefCell<CombLead> = RefCell::new(CombLead::default());
 }
 #[inline]

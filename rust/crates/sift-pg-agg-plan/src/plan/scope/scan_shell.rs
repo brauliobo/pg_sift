@@ -55,7 +55,7 @@ pub struct JparGuards {
     pub depth: usize,
     pub stack: [JparGuard; 16],
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static JPAR_GUARDS: RefCell<JparGuards> = const {
         RefCell::new(JparGuards {
             hooked: false,

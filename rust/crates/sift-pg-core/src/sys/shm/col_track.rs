@@ -44,7 +44,7 @@ impl TrackCache {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TRACK_CACHE: RefCell<TrackCache> = RefCell::new(TrackCache::new());
 }
 pub extern "C" fn sift_rs_col_track_bump_gen() {
@@ -93,7 +93,7 @@ struct IossState {
     pending: Vec<*mut c_void>,
     cur: *mut c_void,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static IOSS: RefCell<IossState> = const {
         RefCell::new(IossState {
             pending: Vec::new(),

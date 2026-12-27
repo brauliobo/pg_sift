@@ -10,7 +10,7 @@ use core::cell::RefCell;
 use sift_scope_plan::route_plan::{
     RouteMemoCaches, RouteMemoKey, RouteShareMemoEntry, RouteWhyCode,
 };
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ROUTE_MEMO_TLS: RefCell<RouteMemoCaches> = RefCell::new(RouteMemoCaches::new());
 }
 #[allow(clippy::too_many_arguments)]

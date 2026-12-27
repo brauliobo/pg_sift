@@ -26,7 +26,7 @@ struct ReadinessMemoState {
     epoch: u64,
     map: HashMap<ReadinessKey, ReadinessVal>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static READINESS_MEMO: RefCell<ReadinessMemoState> = RefCell::new(ReadinessMemoState {
         epoch: 0,
         map: HashMap::new(),

@@ -208,7 +208,7 @@ static FORMAT_24_COMPAT_OPTS: [PgConfigEnumEntry; 3] = [
         hidden: false,
     },
 ];
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub(super) static RELOPT_SAID: RefCell<(i64, Vec<String>)> = const { RefCell::new((0, Vec::new())) };
 }
 pub(crate) use crate::abi::consts::{PG_ERROR, PG_LOG};

@@ -10,7 +10,7 @@ use sift_table_f1::core_gscan_engine::{
     build_gscan_src_map, eval_chain_end_step, eval_tomb_claim, gscan_win_bounds, load_row_tid,
     reader_pick_min_sb_part,
 };
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static F1_LOADS: RefCell<F1LoadRegistry> = RefCell::new(F1LoadRegistry::default());
 }
 #[allow(clippy::too_many_arguments)]

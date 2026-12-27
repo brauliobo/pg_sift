@@ -17,7 +17,7 @@ impl From<CSiftColDeltaLast> for EpqAckLast {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static EPQ: RefCell<EpqState> = RefCell::new(EpqState::default());
 }
 pub fn sift_epq_ack_scope_id() -> u64 {

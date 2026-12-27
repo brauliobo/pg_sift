@@ -56,7 +56,7 @@ struct HopEntry {
     generation: u64,
     map: HashMap<u64, u64>,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CHAIN_HOPS: RefCell<HashMap<usize, HopEntry>> = RefCell::new(HashMap::new());
 }
 pub(crate) fn clear_chain_hops_for_st(st_key: usize) {

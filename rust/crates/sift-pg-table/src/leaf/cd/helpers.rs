@@ -36,7 +36,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::abi::consts_shared::SIFT_PART_TAIL_VER;
 use sift_pg_core::sys::common::CFullTransactionId;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TOUCHED_CB_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static FOREIGN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }

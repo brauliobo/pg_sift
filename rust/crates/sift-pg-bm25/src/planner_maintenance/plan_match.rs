@@ -22,7 +22,7 @@ const SIFT_HYBP_DIR: usize = 0;
 const SIFT_HYBP_K: usize = 4;
 const SIFT_HYBP_RANKED: usize = 5;
 const SIFT_HYBP_TIES: usize = 6;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static FLOAT_FAMILY_OID: Cell<u32> = const { Cell::new(0) };
 }
 fn key_column_is(

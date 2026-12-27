@@ -39,7 +39,7 @@ impl TidTrackState {
         self.last_sub = 0;
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TID_TRK: RefCell<TidTrackState> = RefCell::new(TidTrackState::default());
 }
 use crate::am::vm_clear_orphan::{sift_tbl_vm_orphan_ensure, sift_tbl_vm_orphan_note_ensured};

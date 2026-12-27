@@ -78,7 +78,7 @@ impl Default for CStripeView {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     pub static OVF_AREA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     pub static OVF_EMPTIED: Cell<u64> = const { Cell::new(0) };
     pub static OVF_SPARE: Cell<u64> = const { Cell::new(0) };

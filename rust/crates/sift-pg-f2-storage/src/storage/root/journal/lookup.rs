@@ -22,7 +22,7 @@ use sift_f2_wire::key_journal::dirty::{
     classify_map_edit, make_kind, spec_key_mask,
 };
 use sift_host::SiftError;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static MAP_SPEC_MEMO: RefCell<MapSpecMemo> = const { RefCell::new(MapSpecMemo::new()) };
 }
 unsafe fn tuple_map_hash(

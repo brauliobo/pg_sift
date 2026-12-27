@@ -45,7 +45,7 @@ impl BudgetState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static BUDGET: RefCell<BudgetState> = const { RefCell::new(BudgetState::new()) };
 }
 #[inline]

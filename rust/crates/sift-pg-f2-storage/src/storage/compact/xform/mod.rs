@@ -15,7 +15,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::xform_wire::{
     RootParseErr, XformEvCache, compact_par_share_slices, parse_root_bytes_layout,
 };
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
 #[repr(C)]

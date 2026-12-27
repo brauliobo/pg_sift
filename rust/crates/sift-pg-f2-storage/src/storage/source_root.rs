@@ -18,7 +18,7 @@ use sift_f2_manifest::wire::SiftManifestScopeRef;
 
 use crate::guard::opt_slice;
 
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PLAN_SNAP_MEMO: RefCell<PlanCycleMemo<usize>> = RefCell::new(PlanCycleMemo::new());
 }
 

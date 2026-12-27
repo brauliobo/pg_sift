@@ -47,7 +47,7 @@ struct StoreFastState {
     fast_tick: u64,
     fast_ptr: usize,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static STORE_CACHE: RefCell<StoreCacheTable> = RefCell::new(StoreCacheTable::new());
     static STORE_XACT: RefCell<StoreXactTable> = const { RefCell::new(StoreXactTable::new()) };
     static STORE_FAST: RefCell<StoreFastState> = RefCell::new(StoreFastState::default());

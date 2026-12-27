@@ -95,7 +95,7 @@ impl MetaPlanCache {
         s
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static META_PLAN_DEPTH: Cell<c_int> = const { Cell::new(0) };
     static META_PLAN: RefCell<MetaPlanCache> = RefCell::new(MetaPlanCache::new());
 }

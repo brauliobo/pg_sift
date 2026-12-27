@@ -25,7 +25,7 @@ use sift_f2_agg::col_delta::remap_cache::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static CD_REMAP_CACHE: RefCell<CdRemapCache> = RefCell::new(CdRemapCache::new());
     static CD_REMAPS_CX: Cell<usize> = const { Cell::new(0) };
     static CD_REMAPS_INITED: Cell<bool> = const { Cell::new(false) };

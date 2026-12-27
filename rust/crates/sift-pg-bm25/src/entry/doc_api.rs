@@ -4,7 +4,7 @@ use crate::analyze_doc::sift_analyzer_spare_terms;
 use crate::consts::SIFT_UNIQUE_TERM_BYTES;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     static UNIQUE_KEY_BUF: core::cell::RefCell<[u8; SIFT_UNIQUE_TERM_BYTES]> =
         const { core::cell::RefCell::new([0u8; SIFT_UNIQUE_TERM_BYTES]) };
 }

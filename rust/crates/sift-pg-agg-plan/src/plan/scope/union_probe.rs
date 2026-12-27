@@ -12,7 +12,7 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
 use sift_scope_plan::union_probe::{ScopeIndexOidCache, UnionProbeMemoCache, UnionProbeMemoEntry};
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SCOPE_IX_CACHE_TLS: RefCell<ScopeIndexOidCache> = RefCell::new(ScopeIndexOidCache::new());
     static UNION_MEMO_TLS: RefCell<UnionProbeMemoCache> = RefCell::new(UnionProbeMemoCache::new());
 }

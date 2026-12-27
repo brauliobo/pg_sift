@@ -453,7 +453,7 @@ struct TxFetchCache {
     ver: u64,
     cb_reg: bool,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static FT_TX: RefCell<TxFetchCache> = RefCell::new(TxFetchCache::default());
 }
 unsafe extern "C" fn ft_tx_xact(ev: c_int, _a: *mut c_void) {

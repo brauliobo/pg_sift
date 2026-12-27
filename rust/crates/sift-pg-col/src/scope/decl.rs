@@ -63,7 +63,7 @@ fn time_leaf(defs: &[SiftColDef]) -> c_int {
 }
 fn btree_memo_slot() -> u32 {
     use core::cell::Cell;
-    thread_local! {
+    sift_pg_base::pg_backend_local! {
     static RING: Cell<u32> = const { Cell::new(0) };
     }
     RING.with(|r| {

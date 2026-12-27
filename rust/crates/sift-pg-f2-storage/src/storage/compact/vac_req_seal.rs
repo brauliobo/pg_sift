@@ -35,7 +35,7 @@ const _: () = assert!(core::mem::size_of::<CSiftVacSealable>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftCompactGroup>() == 24);
 use crate::f2::storage::compact::runner::vac::req_plan_api::vac_maint_enq_one_try;
 use crate::host::sift_maint_req_merge;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static REQ_QUEUE: RefCell<MaintReqQueue> = RefCell::new(MaintReqQueue::new());
 }
 /* ---- 1. vacuum/request.c ---- */

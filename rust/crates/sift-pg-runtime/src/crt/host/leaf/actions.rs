@@ -338,7 +338,7 @@ pub(crate) unsafe fn jsonb_build_obj(
                     st_try!(jb_escape(&mut out, vval as usize as *mut c_void, err));
                 } else {
                     const BUILTIN_OID_MAX: u32 = 16384;
-                    thread_local! {
+                    sift_pg_base::pg_backend_local! {
                         static JCAT_CACHE: std::cell::RefCell<[(u32, i32, u32); 16]> =
                             const { std::cell::RefCell::new([(0, 0, 0); 16]) };
                     }

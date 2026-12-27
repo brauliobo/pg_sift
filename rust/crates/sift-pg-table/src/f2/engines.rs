@@ -88,7 +88,7 @@ impl From<&CVacPartInput> for VacPartInput {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static F2_SNAP_KEYS: RefCell<HashMap<usize, F2SnapKey>> = RefCell::new(HashMap::new());
 }
 pub unsafe fn sift_rs_f2_ddl_col_map_plan(

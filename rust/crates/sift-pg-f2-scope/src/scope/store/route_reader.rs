@@ -46,7 +46,7 @@ impl Drop for RouteReaderRegistry {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static ROUTE_READERS: RefCell<RouteReaderRegistry> = RefCell::new(RouteReaderRegistry(HashSet::new()));
 }
 #[allow(clippy::too_many_arguments)]

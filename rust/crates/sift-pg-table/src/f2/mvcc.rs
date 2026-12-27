@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_table_am::gcache::PagePdelLru;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PD_EPOCHS: Cell<u64> = const { Cell::new(0) };
 }
 #[derive(Debug, Default)]

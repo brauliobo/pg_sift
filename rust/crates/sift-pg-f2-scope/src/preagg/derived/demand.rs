@@ -17,7 +17,7 @@ struct PlanKey {
     inval: u64,
     cid: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static DEMANDS: RefCell<Option<Demands>> = const { RefCell::new(None) };
     static DEPS: RefCell<Ring<(u32, u64), Deps, 16>> = const { RefCell::new(Ring::new()) };
     static PLAN_BASES: RefCell<Ring<PlanKey, u32, 64>> = const { RefCell::new(Ring::new()) };

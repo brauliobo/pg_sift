@@ -123,7 +123,7 @@ impl DhashState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static VML_STATE: Cell<VmlState> = const { Cell::new(VmlState { reg: false, cx: ptr::null_mut() }) };
     static RECYCLE_SHM: RefCell<DhashState> = const { RefCell::new(DhashState::new()) };
     static ORPHAN_SHM: RefCell<DhashState> = const { RefCell::new(DhashState::new()) };

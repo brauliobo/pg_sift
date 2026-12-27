@@ -3,7 +3,7 @@ use core::ffi::c_char;
 use core::ptr;
 use sift_f2_scope_store::telemetry::{BuildStatsSnapshot, RefreshesBase, ScopeTestTelemetry};
 use std::cell::RefCell;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static TELEMETRY: RefCell<ScopeTestTelemetry> = RefCell::new(ScopeTestTelemetry::default());
 }
 use sift_pg_base::guard::opt_cstr;

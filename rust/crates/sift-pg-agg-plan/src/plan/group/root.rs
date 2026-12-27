@@ -6,7 +6,7 @@ use sift_agg_vexpr::agg_root::{
 };
 pub use sift_pg_agg_abi::core_periodic::CSiftAggBound;
 use sift_vec::VEC_WORDS;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static BUILTIN_PROC_CACHE: RefCell<BuiltinProcCache> = RefCell::new(BuiltinProcCache::new());
     static ROLLUP_MISS_TABLE: RefCell<RollupMissTable> = RefCell::new(RollupMissTable::new());
 }

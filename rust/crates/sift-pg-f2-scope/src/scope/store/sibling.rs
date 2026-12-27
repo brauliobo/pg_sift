@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_f2b_journal_floor_changed(
     scope_floor_lineage_changed(s, l)
 }
 /* ---- 3. col/scope/make.c & col/scope/journal_fill.c FFI ---- */
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PENDING_JOURNALS: RefCell<PendingJournalState> =
         const { RefCell::new(PendingJournalState::new()) };
 }

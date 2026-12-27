@@ -62,7 +62,7 @@ impl Default for PendState {
         }
     }
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static PEND: RefCell<PendState> = RefCell::new(PendState::default());
 }
 fn slot_clear(st: &mut PendState, idx: usize) {

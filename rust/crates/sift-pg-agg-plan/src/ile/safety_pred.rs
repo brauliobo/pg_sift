@@ -378,7 +378,7 @@ pub fn list_to_u64s(l: *const sift_abi::PgList) -> Result<Vec<u64>, SiftError> {
     Ok(crate::plan::host::client::ptr_list_vec(l))
 }
 fn with_raise_walk<R>(f: impl FnOnce(&mut RaiseWalk) -> R) -> R {
-    thread_local! {
+    sift_pg_base::pg_backend_local! {
         static SCRATCH: std::cell::RefCell<Option<RaiseWalk>> = const { std::cell::RefCell::new(None) };
     }
     let mut walk = SCRATCH

@@ -26,7 +26,7 @@ use sift_maint::orch::{
 use sift_maint::types::MaintMode;
 use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::host_result;
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static SERVER_CFG: RefCell<MaintServerCfg> = const { RefCell::new(MaintServerCfg::new()) };
 }
 pub unsafe fn sift_rs_mops_f1_step(

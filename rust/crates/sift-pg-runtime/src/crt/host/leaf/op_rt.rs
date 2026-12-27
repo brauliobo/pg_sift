@@ -16,7 +16,7 @@ struct CSiftXlStructReuse {
     blocks: [u32; 64],
 }
 use crate::crt::host::CastPtrExt;
-std::thread_local! {
+sift_pg_base::pg_backend_local! {
     static PART_STRIPES_SHM: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
     static PART_APPENDS_SHM: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
@@ -379,7 +379,7 @@ pub(crate) unsafe fn check_one_exec(
     }
 }
 unsafe fn partition_memory(
-    cache: &'static std::thread::LocalKey<Cell<*mut c_void>>,
+    cache: &'static sift_pg_base::backend_cell::PgBackendStatic<Cell<*mut c_void>>,
     name: *const c_char,
     count: usize,
     init: crate::crt::host::pg_syms::SiftDsmInitFn,

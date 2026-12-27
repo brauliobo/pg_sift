@@ -77,7 +77,7 @@ pub(super) struct CRelBuildCtx {
     pub(super) epoch_kind: c_int,
     pub(super) epoch_mult: u32,
 }
-thread_local! {
+sift_pg_base::pg_backend_local! {
     static STAGE_SCRATCH: RefCell<(Vec<CSiftCell>, Vec<*mut CSiftCell>)> =
         const { RefCell::new((Vec::new(), Vec::new())) };
 }
