@@ -484,8 +484,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
     #[cfg(not(feature = "testing"))]
     {
         let _ = (rel, part_id, head, err);
-        // SAFETY: `out` is writable.
-        unsafe { *out = false };
+        *out = false;
         SiftStatus::Ok
     }
 }

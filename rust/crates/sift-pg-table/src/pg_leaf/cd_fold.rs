@@ -26,12 +26,11 @@ use sift_shm::RelFileLocator;
 use crate::cd::api::sift_col_delta_sorted_gens;
 use crate::cd::api::{sift_cddir_cov_page_append, sift_cddir_cov_page_init};
 use crate::cd::bridge::sift_rs_replace_segment_release_valid;
-use crate::cd::compact::{
-    CSiftColDeltaCompactPlan, CSiftColDeltaEntryHdr, CSiftColDeltaHorizon, CSiftColDeltaPageSource,
-};
+use crate::cd::compact::{CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource};
 #[cfg(feature = "testing")]
 use crate::cd::compact::{
-    sift_col_delta_pass_begin, sift_col_delta_pass_class, sift_col_delta_pass_end,
+    CSiftColDeltaEntryHdr, sift_col_delta_pass_begin, sift_col_delta_pass_class,
+    sift_col_delta_pass_end,
 };
 use crate::cd::delta_events::sift_tbl_cd_foreign_writers_into;
 use crate::cd::dir_cov::{sift_cddir_cov_page_room, sift_cddir_page_is_v2};

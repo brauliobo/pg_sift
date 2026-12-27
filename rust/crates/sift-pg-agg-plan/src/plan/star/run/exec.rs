@@ -4,6 +4,7 @@ use super::*;
 use crate::plan::dim::keyed_open::keyed_next;
 use crate::plan::host::client::slot_has_row;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch;
+use sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc;
 
 pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> {
     // SAFETY: `r_u64` and `r.x` are valid.
@@ -62,7 +63,13 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
         let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
         return Ok(());
     }
-    if pass == 0 && r.leaves[d].is_null() {
+    let scoped_probe = x.dim[d].probed
+        && !r.fact_src.is_null()
+        && unsafe {
+            let src = &*r.fact_src.cast::<CSiftAggScanSrc>();
+            !(*src.spec).route.is_null()
+        };
+    if pass == 0 && r.leaves[d].is_null() && !scoped_probe {
         r.keyed_read = s1_exec_6(
             23,
             [r.ps[d] as usize as u64, r.qcx as usize as u64, 0, 0, 0, 0],

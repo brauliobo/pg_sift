@@ -415,7 +415,18 @@ impl FusePlanHost for RsFusePlanHost {
             fl |= 1 << 16;
         }
 
-        let kind = p1.kind as u8;
+        let kind = if !self.fact.is_null()
+            && p1.kind == u32::from(sift_ht::fuse_plan::FPK_CUSTOM_SCAN)
+            && p1.subtype == 5
+            && p1.chain_or_operators.is_null()
+            && !left.is_null()
+            && !node_bad(p1.expressions, m)?
+            && !node_bad(p1.keys, m)?
+        {
+            sift_ht::fuse_plan::FPK_SINGLE_CHILD
+        } else {
+            p1.kind as u8
+        };
         let mut arm_mask = 0u8;
         let mut cte_id = 0i32;
         let mut two_ndims = 0i32;
