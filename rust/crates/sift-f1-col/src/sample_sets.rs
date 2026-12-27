@@ -62,7 +62,7 @@ pub fn rows_pair_count_cells(kx: &[u64], ky: &[u64], limit: u32, tab: &mut [u64]
     (cells <= limit).then_some(cells)
 }
 
-/// Inserts hash `h` into a 50%-capped open-addressed array/element sample set (`pg_sample.c:r3_arr_set_add`).
+/// Inserts hash `h` into a 50%-capped open-addressed array/element sample set (`pg_sample.c:arr_set_add`).
 pub fn arr_set_insert(slot: &mut [u64], count: &mut u64, mut h: u64) -> bool {
     let mask = (slot.len() as u64) - 1;
     h |= 1;

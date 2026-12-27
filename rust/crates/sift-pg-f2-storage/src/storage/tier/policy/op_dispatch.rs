@@ -75,7 +75,7 @@ unsafe extern "C" fn file_list_tramp(
     }
 }
 
-static R3_FILE_OPS: CTierBackendOps = CTierBackendOps {
+static FILE_OPS: CTierBackendOps = CTierBackendOps {
     put: Some(file_put_tramp),
     head: Some(sift_r3_file_head),
     get: Some(sift_r3_file_get),
@@ -107,7 +107,7 @@ unsafe extern "C" {
 
 #[inline]
 pub(crate) fn sift_r3_tier_file_ops() -> *const c_void {
-    (&raw const R3_FILE_OPS).cast()
+    (&raw const FILE_OPS).cast()
 }
 
 #[inline]

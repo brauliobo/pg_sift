@@ -189,8 +189,7 @@ pub unsafe fn alloc_huge_in(
 ) -> Result<*mut c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_host_alloc_huge` wraps PG allocation in `SIFT_HOST_TRY`.
-    let p =
-        unsafe { crate::flip5_agg_exec::sift_host_alloc_huge(cx, bytes.max(1), 0, zero, &mut eb) };
+    let p = unsafe { sift_pg_agg_exec::sift_host_alloc_huge(cx, bytes.max(1), 0, zero, &mut eb) };
     if p.is_null() {
         let st = if eb.status != 0 {
             SiftStatus::from_u32(eb.status)
@@ -219,7 +218,7 @@ pub unsafe fn regrow_huge_in(
     }
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_host_realloc_huge` wraps `repalloc_huge` in `SIFT_HOST_TRY`.
-    let p = unsafe { crate::flip5_agg_exec::sift_host_realloc_huge(cur, bytes.max(1), &mut eb) };
+    let p = unsafe { sift_pg_agg_exec::sift_host_realloc_huge(cur, bytes.max(1), &mut eb) };
     if p.is_null() {
         let st = if eb.status != 0 {
             SiftStatus::from_u32(eb.status)
@@ -239,7 +238,7 @@ pub fn allocset_create(
 ) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: creates a child AllocSet under `SIFT_HOST_TRY`.
     host_out(ptr::null_mut(), |output, err| unsafe {
-        crate::abi::ws::r3_a_allocset_create(parent, name.as_ptr(), output, err)
+        crate::abi::ws::allocset_create(parent, name.as_ptr(), output, err)
     })
 }
 

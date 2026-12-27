@@ -27,7 +27,7 @@ use crate::preagg::cost_hdr::{
 use crate::proj::host_store::sift_r3_rs_f2_store_compile_quals;
 use crate::scan::ord_stream::sift_r3_rs_f2_scan_col_keys;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedLinkHeader;
 use sift_pg_f2_scope::preagg::derived_demand::sift_derived_same_base;
 use sift_pg_f2_scope::preagg::derived_v4_api::sift_derived_quarantine_guard;
@@ -275,7 +275,6 @@ pub(crate) unsafe fn scan_preds_inner(
             return quals;
         }
         quals.possible = poss;
-        // ColKeys.recheck: let's read from the actual CColKeys struct in r3_tbl2_ffi::col_am_preds!
         let ck = &*cols
             .as_ptr()
             .cast::<sift_pg_table::col_am::preds_core::CColKeys>();

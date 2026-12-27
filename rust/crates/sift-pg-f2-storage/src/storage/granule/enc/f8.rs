@@ -682,8 +682,6 @@ pub extern "C" fn sift_key_row_present(isnull: bool, tag: u8) -> bool {
     !isnull || (tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE)
 }
 
-// ---- Throwing entrypoints (invoked via thin C trampolines in r3_granule_pg.c) ----
-
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_put_cc_ints(

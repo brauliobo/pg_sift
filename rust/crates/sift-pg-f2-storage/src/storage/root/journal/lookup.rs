@@ -1,6 +1,3 @@
-//! Format 2 key journal lookup-map capture and dirty-set extraction
-//! (replaces `src/host_pg/f2_journal_pg_lookup.c` and `flip3_f2_storage/journal_lookup_ffi.rs`).
-
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;

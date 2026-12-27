@@ -15,7 +15,7 @@ use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, S
 use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLT_NUMERIC};
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
+use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_col::host::types::CVariantExcSummary;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;

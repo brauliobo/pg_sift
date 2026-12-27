@@ -3,7 +3,7 @@
 //! All argument validation, DSM display-name stripping, projection SQL assembly,
 //! and index-only scan state transitions live in Rust; PG catalog, parser, lock,
 //! tuplestore, and visibility-map operations go through `SIFT_HOST_TRY`-guarded
-//! hooks in `src/col/r3_col_pg.c`.
+//! hooks in `src/col/col_pg.c`.
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};

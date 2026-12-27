@@ -1,7 +1,8 @@
-//! Rust orchestration for Format 1 write-buffer PG hooks (`r3_b_*`, replacing `f1_pg_wbuf.c`).
+//! Rust orchestration for Format 1 write-buffer PG hooks.
 
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
+use crate::wbuf::SiftSegEntryC;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -10,8 +11,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::col::pg_prim::{
-    sift_cpg_dir_free, sift_cpg_mcxt_create, sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_rel_close,
+    sift_cpg_dir_free, sift_cpg_mcxt_create, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -20,7 +20,6 @@ use crate::lane::lane::{sift_lane_npages, sift_rs_f1_lane_blocks, sift_rs_f1_lan
 use crate::leaf::rollup_callbacks::b3_spin;
 use crate::table::col::api::SiftColSchema;
 use crate::tomb::journal::sift_rs_f1_lane_bulkdelete;
-use crate::wbuf::SiftSegEntryC;
 use crate::wbuf::arena::{ARENA_PAGE, ARENA_SEG_PAGES, ArenaC, sift_rs_wbuf_arena_full};
 use crate::wbuf::lookup::{
     sift_rs_wbuf_collect_rows, sift_rs_wbuf_flag_row, sift_rs_wbuf_verify_page,
@@ -28,7 +27,7 @@ use crate::wbuf::lookup::{
 
 use crate::leaf::write_buffer_hooks::*;
 
-pub(crate) unsafe fn r3_b_tuplesort_begin_try(
+pub(crate) unsafe fn tuplesort_begin_try(
     budget_kb: c_int,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -40,7 +39,7 @@ pub(crate) unsafe fn r3_b_tuplesort_begin_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_tuplesort_put_try(
+pub(crate) unsafe fn tuplesort_put_try(
     ts: *mut c_void,
     rec: *const u8,
     len: usize,
@@ -48,11 +47,11 @@ pub(crate) unsafe fn r3_b_tuplesort_put_try(
     unsafe { pg::sort_datum_put(len as u64, rec.cast_mut().cast(), ts) }
 }
 
-pub(crate) unsafe fn r3_b_tuplesort_sort_try(ts: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn tuplesort_sort_try(ts: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { pg::tuplesort_performsort(ts) }
 }
 
-pub(crate) unsafe fn r3_b_tuplesort_get_try(
+pub(crate) unsafe fn tuplesort_get_try(
     ts: *mut c_void,
     ptr_out: *mut *mut u8,
     len_out: *mut usize,
@@ -73,17 +72,15 @@ pub(crate) unsafe fn r3_b_tuplesort_get_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_tuplesort_rescan_try(
-    ts: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn tuplesort_rescan_try(ts: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { pg::tuplesort_rescan(ts) }
 }
 
-pub(crate) unsafe fn r3_b_tuplesort_end_try(ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn tuplesort_end_try(ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::tuplesort_end(ts, err).0 }
 }
 
-pub(crate) unsafe fn r3_b_cbatch_create_try(
+pub(crate) unsafe fn cbatch_create_try(
     cx: *mut HostMemCtx,
     schema: *const SiftColSchema,
     out: *mut *mut SiftColBatchC,
@@ -96,14 +93,14 @@ pub(crate) unsafe fn r3_b_cbatch_create_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_cbatch_reset_try(
+pub(crate) unsafe fn cbatch_reset_try(
     b: *mut SiftColBatchC,
     sb: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::cbatch_reset(b.cast(), u64::from(sb)) }
 }
 
-pub(crate) unsafe fn r3_b_cbatch_add_try(
+pub(crate) unsafe fn cbatch_add_try(
     b: *mut SiftColBatchC,
     row: *const SiftColRowC,
     err: *mut SiftErrBuf,
@@ -111,7 +108,7 @@ pub(crate) unsafe fn r3_b_cbatch_add_try(
     unsafe { pg::raw::cbatch_add(b.cast(), row.cast_mut().cast(), err).0 }
 }
 
-pub(crate) unsafe fn r3_b_cbatch_mark_dead_try(
+pub(crate) unsafe fn cbatch_mark_dead_try(
     b: *mut SiftColBatchC,
     keys: *const u64,
     n: c_int,
@@ -119,7 +116,7 @@ pub(crate) unsafe fn r3_b_cbatch_mark_dead_try(
     unsafe { pg::cbatch_mark_dead(b.cast(), keys.cast_mut().cast(), i64::from(n)) }
 }
 
-pub(crate) unsafe fn r3_b_cache_create_context_try(
+pub(crate) unsafe fn cache_create_context_try(
     name: *const c_char,
     out: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
@@ -132,16 +129,16 @@ pub(crate) unsafe fn r3_b_cache_create_context_try(
 }
 
 #[inline]
-pub(crate) unsafe extern "C" fn r3_b_cache_register_lookup() {
+pub(crate) unsafe extern "C" fn cache_register_lookup() {
     unsafe { pg::register_lookup() };
 }
 
 #[inline]
-pub(crate) unsafe extern "C" fn r3_b_cache_register_sets() {
+pub(crate) unsafe extern "C" fn cache_register_sets() {
     unsafe { pg::register_sets() };
 }
 
-pub(crate) unsafe fn r3_b_cache_commit_try(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn cache_commit_try(out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::cache_commit(err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c != 0 };
@@ -149,7 +146,7 @@ pub(crate) unsafe fn r3_b_cache_commit_try(out: *mut bool, err: *mut SiftErrBuf)
     st
 }
 
-pub(crate) unsafe fn r3_b_allocset_cache_try(
+pub(crate) unsafe fn allocset_cache_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
     out: *mut *mut HostMemCtx,
@@ -158,7 +155,7 @@ pub(crate) unsafe fn r3_b_allocset_cache_try(
     unsafe { sift_cpg_mcxt_create(parent.cast(), name, true, out.cast(), err) }
 }
 
-pub(crate) unsafe fn r3_b_gen_context_create_try(
+pub(crate) unsafe fn gen_context_create_try(
     _name: *const c_char,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     let c = unsafe { pg::generation_context_create() }?;
@@ -166,12 +163,7 @@ pub(crate) unsafe fn r3_b_gen_context_create_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_mcxt_set_parent(child: *mut HostMemCtx, parent: *mut HostMemCtx) {
-    unsafe { MemoryContextSetParent(child.cast(), parent.cast()) };
-}
-
-#[inline]
-pub(crate) unsafe fn r3_b_mcxt_mem_allocated(cx: *mut HostMemCtx) -> i64 {
+pub(crate) unsafe fn mcxt_mem_allocated(cx: *mut HostMemCtx) -> i64 {
     unsafe { MemoryContextMemAllocated(cx.cast(), true) as i64 }
 }
 
@@ -205,7 +197,7 @@ unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_b_lane_bulkdelete_try(
+pub(crate) unsafe fn lane_bulkdelete_try(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     hs: usize,
@@ -244,7 +236,7 @@ pub(crate) unsafe fn r3_b_lane_bulkdelete_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_lane_extents_try(
+pub(crate) unsafe fn lane_extents_try(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     n: *mut c_int,
@@ -279,7 +271,7 @@ pub(crate) unsafe fn r3_b_lane_extents_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_lane_npages_try(
+pub(crate) unsafe fn lane_npages_try(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     out: *mut u64,
@@ -293,7 +285,7 @@ pub(crate) unsafe fn r3_b_lane_npages_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_lane_verify_try(
+pub(crate) unsafe fn lane_verify_try(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     hs: usize,
@@ -313,12 +305,7 @@ pub(crate) unsafe fn r3_b_lane_verify_try(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn r3_b_historic_snapshot_active() -> bool {
-    unsafe { HistoricSnapshotActive() }
-}
-
-pub(crate) unsafe fn r3_b_relid_by_filenumber_try(
+pub(crate) unsafe fn relid_by_filenumber_try(
     spc: u32,
     relnum: u32,
 ) -> Result<u32, sift_host::SiftError> {
@@ -326,12 +313,12 @@ pub(crate) unsafe fn r3_b_relid_by_filenumber_try(
     Ok(c as u32)
 }
 
-pub(crate) unsafe fn r3_b_reloid_exists_try(oid: u32) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn reloid_exists_try(oid: u32) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::search_sys_cache_exists1(u64::from(oid)) }?;
     Ok(c != 0)
 }
 
-pub(crate) unsafe fn r3_b_pend_check_slots_try(
+pub(crate) unsafe fn pend_check_slots_try(
     index: *mut c_void,
     rows: *const u8,
     total: usize,
@@ -339,7 +326,7 @@ pub(crate) unsafe fn r3_b_pend_check_slots_try(
     unsafe { pg::check_pending_slots(index, rows.cast_mut().cast(), total as u64) }
 }
 
-pub(crate) unsafe fn r3_b_seal_limit_try(
+pub(crate) unsafe fn seal_limit_try(
     index: *mut c_void,
     limit_pages: u32,
     out: *mut u32,
@@ -375,7 +362,7 @@ pub(crate) unsafe fn r3_b_seal_limit_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_b_lane_seal_try(
+pub(crate) unsafe fn lane_seal_try(
     index: *mut c_void,
     force: bool,
     hs: usize,
@@ -402,7 +389,7 @@ pub(crate) unsafe fn r3_b_lane_seal_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_lane_rotate_try(
+pub(crate) unsafe fn lane_rotate_try(
     index: *mut c_void,
     hs: usize,
     format: u16,
@@ -416,7 +403,7 @@ pub(crate) unsafe fn r3_b_lane_rotate_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_lane_flag_sealed_try(
+pub(crate) unsafe fn lane_flag_sealed_try(
     index: *mut c_void,
     entry: *const SiftSegEntryC,
     err: *mut SiftErrBuf,
@@ -425,11 +412,11 @@ pub(crate) unsafe fn r3_b_lane_flag_sealed_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_page_lsn(page: *const u8) -> u64 {
+pub(crate) unsafe fn page_lsn(page: *const u8) -> u64 {
     unsafe { pg::page_get_lsn(page.cast_mut().cast()) }
 }
 
-pub(crate) unsafe fn r3_b_read_wbuf_page_try(
+pub(crate) unsafe fn read_wbuf_page_try(
     index: *mut c_void,
     blk: u32,
     seg_gen: u64,
@@ -439,89 +426,74 @@ pub(crate) unsafe fn r3_b_read_wbuf_page_try(
     Ok(c)
 }
 
-pub(crate) unsafe fn r3_b_arena_get_try() -> Result<*mut c_void, sift_host::SiftError> {
+pub(crate) unsafe fn arena_get_try() -> Result<*mut c_void, sift_host::SiftError> {
     let c = unsafe { pg::arena_open(size_of::<ArenaC>() as u64) }?;
     Ok(c)
 }
 
-pub(crate) unsafe fn r3_b_arena_seg_map_try(idx: c_int) -> Result<*mut u8, sift_host::SiftError> {
+pub(crate) unsafe fn arena_seg_map_try(idx: c_int) -> Result<*mut u8, sift_host::SiftError> {
     let c = unsafe { pg::arena_segment(i64::from(idx), (ARENA_SEG_PAGES * ARENA_PAGE) as u64) }?;
     Ok(c as usize as *mut u8)
 }
 
-pub(crate) unsafe fn r3_b_arena_seg_unmap(idx: c_int) {
+pub(crate) unsafe fn arena_seg_unmap(idx: c_int) {
     let name = format!("sift_col_wbuf_arena_4_seg{idx}\0");
     unsafe { sift_dsm_unmap(name.as_ptr().cast(), ARENA_SEG_PAGES * ARENA_PAGE) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_arena_spin_acquire(a: *mut c_void) {
+pub(crate) unsafe fn arena_spin_acquire(a: *mut c_void) {
     unsafe { b3_spin(a, true) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_arena_spin_release(a: *mut c_void) {
+pub(crate) unsafe fn arena_spin_release(a: *mut c_void) {
     unsafe { b3_spin(a, false) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_arena_cv_prepare(a: *mut c_void) {
+pub(crate) unsafe fn arena_cv_prepare(a: *mut c_void) {
     let cv = unsafe { &raw mut (*a.cast::<ArenaC>()).rebuilt };
     unsafe { ConditionVariablePrepareToSleep(cv.cast()) };
 }
 
-pub(crate) unsafe fn r3_b_arena_cv_sleep_try(a: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn arena_cv_sleep_try(a: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::arena_sleep(a, err).0 }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_arena_cv_cancel() {
-    unsafe { ConditionVariableCancelSleep() };
-}
-
-#[inline]
-pub(crate) unsafe fn r3_b_arena_cv_broadcast(a: *mut c_void) {
+pub(crate) unsafe fn arena_cv_broadcast(a: *mut c_void) {
     let cv = unsafe { &raw mut (*a.cast::<ArenaC>()).rebuilt };
     unsafe { ConditionVariableBroadcast(cv.cast()) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_arena_register_exit() {
+pub(crate) unsafe fn arena_register_exit() {
     unsafe { pg::reader_shm_register_before_exit() };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_my_proc_number() -> c_int {
+pub(crate) unsafe fn my_proc_number() -> c_int {
     let env = unsafe { pg::worker_env() };
     env.2 as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_my_database_id() -> u32 {
+pub(crate) unsafe fn my_database_id() -> u32 {
     unsafe { pg::worker_env().0 as u32 }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_now_ts() -> i64 {
-    unsafe { sift_cpg_now_ts() }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_b_stmt_start_ts() -> i64 {
-    unsafe { GetCurrentStatementStartTimestamp() }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_b_ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool {
+pub(crate) unsafe fn ts_diff_exceeds(start: i64, stop: i64, ms: i64) -> bool {
     unsafe { TimestampDifferenceExceeds(start, stop, ms as i32) }
 }
 
-pub(crate) unsafe fn r3_b_shm_log_grow_refused() {
+pub(crate) unsafe fn shm_log_grow_refused() {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { pg::raw::arena_failure(&mut eb).0 };
 }
 
-pub(crate) unsafe fn r3_b_arena_slot_alive_try(
+pub(crate) unsafe fn arena_slot_alive_try(
     indexoid: u32,
     relnum: u32,
     seg_gen: u64,
@@ -559,11 +531,7 @@ pub(crate) unsafe fn r3_b_arena_slot_alive_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_b_db_exists_try(
-    db: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn db_exists_try(db: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::reader_search_sys_cache_exists1(u64::from(db), err) };
     if st == SiftStatus::Ok {
         unsafe { *out = c != 0 };
@@ -571,11 +539,11 @@ pub(crate) unsafe fn r3_b_db_exists_try(
     st
 }
 
-pub(crate) unsafe fn r3_b_arena_gc_seal_try(indexoid: u32) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn arena_gc_seal_try(indexoid: u32) -> Result<(), sift_host::SiftError> {
     unsafe { pg::arena_try_open(u64::from(indexoid)) }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_written_ring_slot() -> u32 {
+pub(crate) unsafe fn written_ring_slot() -> u32 {
     unsafe { pg::ring_slot() as u32 }
 }

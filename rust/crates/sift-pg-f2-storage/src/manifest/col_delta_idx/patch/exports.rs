@@ -157,7 +157,7 @@ pub unsafe fn sift_rs_cdi_schema_parent(
         let n = sc.ncols.max(0) as usize;
         let parent: *mut i16 =
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { r3_alloc(cx, n.max(1) * size_of::<i16>(), false, false)?.cast() };
+            unsafe { try_alloc(cx, n.max(1) * size_of::<i16>(), false, false)?.cast() };
         for c in 0..n {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *parent.add(c) = (*sc.cols.add(c)).parent };
@@ -388,7 +388,7 @@ pub unsafe fn sift_rs_cdi_exceptions(
     let nexc_u = nexc.max(0) as usize;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let out: *mut CSiftVariantExcSummary = unsafe {
-        r3_alloc(
+        try_alloc(
             sift_r3_current_mcxt(),
             (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(),
             false,

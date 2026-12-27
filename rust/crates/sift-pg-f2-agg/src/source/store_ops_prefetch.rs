@@ -155,7 +155,7 @@ unsafe extern "C" fn zone_quals_keys(
 use sift_pg_f2_storage::storage::root::scan::par::sift_f2_plan_window;
 
 unsafe extern "C" fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
-    // SAFETY: direct Rust call to `r3_col_ffi::gpu_plan_ops::sift_gpu_f2_plan`.
+    // SAFETY: direct Rust call to `sift_gpu_f2_plan`.
     unsafe { sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_plan(q, mcxt).cast() }
 }
 
@@ -169,7 +169,7 @@ unsafe extern "C" fn sift_gpu_f2_load(
     g1: *mut u32,
     why: *mut *const i8,
 ) -> bool {
-    // SAFETY: direct Rust call to `r3_col_ffi::gpu_plan_ops::sift_gpu_f2_load`.
+    // SAFETY: direct Rust call to `sift_gpu_f2_load`.
     unsafe {
         sift_pg_col::f2::gpu_plan_ops::sift_gpu_f2_load(
             p.cast(),

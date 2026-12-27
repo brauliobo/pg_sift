@@ -6,7 +6,7 @@ use sift_planner::join_order_plan::{td_classify_above_join, td_schedule_dims};
 use sift_planner::join_pair_period::plan_bounds_range;
 
 use crate::csys::store_ops::sift_store_ops_any;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggExt;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt;
 use sift_pg_agg_plan::plan::abi::join::{
     CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS,
 };

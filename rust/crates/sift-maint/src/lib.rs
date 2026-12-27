@@ -60,5 +60,3 @@ pub use wal_budget::{
     PACE_UNIT_PAGES, STEP_BUDGET_DEFAULT_BYTES, STEP_BUDGET_SYNC_STANDBY_BYTES, WalRateBucket,
     f2_step_budget, pace_deadline_us, pace_units,
 };
-
-pub use step_policy as r3_core;

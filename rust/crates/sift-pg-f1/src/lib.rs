@@ -6,9 +6,7 @@ pub(crate) use sift_pg_base::{c_host, ffi_guard, guard, try_status};
 
 pub mod abi;
 #[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_agg_exec as flip5_agg_exec;
-#[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_agg_exec::compat::r3_aex_ffi;
+pub(crate) use sift_pg_agg_exec::compat::execution_kernels;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::pg;
 pub(crate) use sift_pg_bm25 as bm25;

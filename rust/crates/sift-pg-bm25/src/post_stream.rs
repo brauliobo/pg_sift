@@ -68,7 +68,7 @@ impl PostStreamHost for HostAdapter {
             msg: "missing read_bytes".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `post_read` in `R3_TRY`.
+        // SAFETY: `cb` wraps `post_read` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, off, dst.as_mut_ptr(), dst.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(errbuf_to_sift(st, &eb));
@@ -79,7 +79,7 @@ impl PostStreamHost for HostAdapter {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.check_interrupts {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: `cb` wraps `CHECK_FOR_INTERRUPTS` in `R3_TRY`.
+            // SAFETY: `cb` wraps `CHECK_FOR_INTERRUPTS` in `PG_TRY`.
             let st = unsafe { cb(&mut eb) };
             if st != SiftStatus::Ok {
                 return Err(errbuf_to_sift(st, &eb));
@@ -626,7 +626,7 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             }
             let mut g: *const sift_pg_core::bm25_simd::SiftGrp = core::ptr::null();
             let mut eb = SiftErrBuf::default();
-            // SAFETY: `seek_cb` wraps `ls_seek` in `R3_TRY`.
+            // SAFETY: `seek_cb` wraps `ls_seek` in `PG_TRY`.
             let rc = unsafe { seek_cb(cur, target, &mut g, &mut eb) };
             if rc != SiftStatus::Ok {
                 return Err(errbuf_to_sift(rc, &eb));
@@ -653,7 +653,7 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
             {
                 bind_list_span(cur, &st.payload, slice.len, slice.prev, slice.n);
                 let mut g2: *const sift_pg_core::bm25_simd::SiftGrp = core::ptr::null();
-                // SAFETY: `seek_cb` wraps `ls_seek` in `R3_TRY`.
+                // SAFETY: `seek_cb` wraps `ls_seek` in `PG_TRY`.
                 let rc2 = unsafe { seek_cb(cur, gid, &mut g2, &mut eb) };
                 if rc2 != SiftStatus::Ok {
                     return Err(errbuf_to_sift(rc2, &eb));

@@ -1,5 +1,5 @@
 //! Pure-Rust replacements for `sift_r3_dv_settle_part_try`, `sift_r3_dv_set_meta_try`,
-//! `r3_dv_drop`, and `r3_fold_prepare` in `src/col/f2/del/pg.c`, backed by safe
+//! `dv_drop`, and `fold_prepare` in `src/col/f2/del/pg.c`, backed by safe
 //! `#![forbid(unsafe_code)]` `sift_f2_l0::delvec_algo`.
 
 use core::ffi::{c_int, c_void};
@@ -37,7 +37,7 @@ use crate::f2::consts::SIFT_PART_DESC_DV_META;
 
 use crate::f2::storage::l0::delvec::pg_leaf::sift_r3_dv_settle_aux_try;
 
-/// Clears all deletion-vector metadata fields on `SiftPartDesc` (`r3_dv_drop`).
+/// Clears all deletion-vector metadata fields on `SiftPartDesc` (`dv_drop`).
 pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {
     // SAFETY: `d` is a valid 312-byte `SiftPartDesc` pointer with verified field offsets.
     unsafe {

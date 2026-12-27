@@ -15,9 +15,9 @@ use crate::col::pg_prim::{
 };
 use crate::core::xstamp::SiftXStampC;
 use crate::maint::fold_hooks::fold_dead_cb_rs;
-use crate::maint::inspect_orch::R3ExtRowC;
+use crate::maint::inspect_orch::ExtRowC;
 use crate::maint::maintenance_hooks::{
-    ExtRowsC, R3DirMutArg, R3NetStepC, R3SpaceC, col_net_write_rs, maint_adopt_switch_rs,
+    DirMutArg, ExtRowsC, NetStepC, SpaceC, col_net_write_rs, maint_adopt_switch_rs,
     maint_refill_switch_rs, maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
 };
 use crate::maint::merge_hooks::{
@@ -57,8 +57,8 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
 ) {
     match id {
         0 => {
-            // SAFETY: `r3_dir_mut_cb` dispatches based on `R3DirMutArg.kind`.
-            let arg = unsafe { &*c.cast::<R3DirMutArg>() };
+            // SAFETY: `dir_mut_cb` dispatches based on `DirMutArg.kind`.
+            let arg = unsafe { &*c.cast::<DirMutArg>() };
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| match arg.kind {
                     0 => maint_adopt_switch_rs(b, arg.data, eb),
@@ -69,10 +69,10 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
             }
         }
         1 => {
-            // SAFETY: `r3_net_write_cb` writes net pre-aggregates for one segment.
+            // SAFETY: `net_write_cb` writes net pre-aggregates for one segment.
             unsafe {
                 pg_rs_call(a, |eb| {
-                    let st = &mut *c.cast::<R3NetStepC>();
+                    let st = &mut *c.cast::<NetStepC>();
                     let cur = crate::col::pg_prim::sift_cpg_mcxt_current();
                     let mut seg = ptr::null_mut();
                     crate::try_status!(sift_rs_cseg_open(a, st.entry, cur, &mut seg, eb));
@@ -131,19 +131,19 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
     match id {
         0 => {
             let mut o = false;
-            // SAFETY: `r3_mrg_mostly_dead`.
+            // SAFETY: `mrg_mostly_dead`.
             unsafe { pg_rs_call(a, |eb| mrg_mostly_dead_rs(a, b.cast(), &mut o, eb)) };
             u64::from(o)
         }
         1 => {
             let mut o = false;
-            // SAFETY: `r3_reads_wbuf_due`.
+            // SAFETY: `reads_wbuf_due`.
             unsafe { pg_rs_call(a, |eb| maint_wbuf_read_due_rs(a, &mut o, eb)) };
             u64::from(o)
         }
         2 => {
             let mut o = false;
-            // SAFETY: `r3_reads_fold_due`.
+            // SAFETY: `reads_fold_due`.
             unsafe {
                 pg_rs_call(a, |eb| {
                     crate::maint::fold::sift_rs_col_fold_due(a, &mut o, eb)
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
         }
         _ => {
             let mut o = false;
-            // SAFETY: `still_orphan` inside `r3_drop_worker_drop_one_inner`.
+            // SAFETY: `still_orphan` inside `drop_worker_drop_one_inner`.
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     still_orphan_rs(i0 as u32, u0 as u32, &mut o, eb)
@@ -178,15 +178,15 @@ pub unsafe extern "C" fn sift_rs_b2_ext_cb(
         let r = &mut *a.cast::<ExtRowsC>();
         if r.n == r.max {
             r.max = (r.max * 2).max(256);
-            let bytes = (r.max as usize) * core::mem::size_of::<R3ExtRowC>();
+            let bytes = (r.max as usize) * core::mem::size_of::<ExtRowC>();
             let mut eb = SiftErrBuf::zeroed();
-            let nr = crate::flip5_agg_exec::sift_host_realloc_huge(r.row.cast(), bytes, &mut eb);
+            let nr = sift_pg_agg_exec::sift_host_realloc_huge(r.row.cast(), bytes, &mut eb);
             if nr.is_null() {
                 return;
             }
             r.row = nr.cast();
         }
-        *r.row.add(r.n as usize) = R3ExtRowC {
+        *r.row.add(r.n as usize) = ExtRowC {
             what: w,
             seg_gen: g,
             start: s,
@@ -208,9 +208,9 @@ pub unsafe extern "C" fn sift_rs_b2_tally_cb(
     nb: u64,
     p: bool,
 ) {
-    // SAFETY: `a` points to `R3SpaceC` and `w` is a C string.
+    // SAFETY: `a` points to `SpaceC` and `w` is a C string.
     unsafe {
-        let t = &mut *a.cast::<R3SpaceC>();
+        let t = &mut *a.cast::<SpaceC>();
         let is_free = !w.is_null() && core::ffi::CStr::from_ptr(w).to_bytes() == b"free extent";
         if is_free {
             if p {
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(
     tid: *mut sift_abi::ffi::CItemPointerData,
     arg: *mut c_void,
 ) -> bool {
-    // SAFETY: delegates to binary search on sorted dead keys in `R3FoldRs`.
+    // SAFETY: delegates to binary search on sorted dead keys in `FoldRs`.
     unsafe { fold_dead_cb_rs(tid.cast(), arg) }
 }
 

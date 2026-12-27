@@ -37,7 +37,7 @@ use super::pg_io::{
     rel_nblocks, sift_f2_pg_buf_page,
 };
 use super::{CSiftExtent, CSiftPartTailView};
-use crate::f2::manifest::{r3_alloc, sift_r3_current_mcxt};
+use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc};
 use crate::guard::host_try;
 
 const SIFT_BLK_META: u32 = 0;
@@ -533,7 +533,7 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
     unsafe { ptr::copy_nonoverlapping(buf.page, w.root.as_mut_ptr(), BLCKSZ) };
     if w.keep_slabs {
         let root_copy: *mut u8 =
-            unsafe { r3_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)?.cast() };
+            unsafe { try_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)?.cast() };
         unsafe { ptr::copy_nonoverlapping(w.root.as_ptr(), root_copy, BLCKSZ) };
         w.slabs = unsafe { dir_read_inner(w.rel, root_copy, ptr::null_mut())? };
         unsafe { *w.slabs.own = true };

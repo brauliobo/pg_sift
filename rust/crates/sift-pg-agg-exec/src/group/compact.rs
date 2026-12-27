@@ -668,7 +668,7 @@ pub unsafe extern "C" fn sift_rs_group_compact_batch(
     }
 
     if c.strm {
-        // SAFETY: runs `sstr_batch` in Rust `flip5_agg_exec::group_str`.
+        // SAFETY: runs `sstr_batch`.
         unsafe { sstr_batch(c, g_raw, first, n) };
         c.rows += u64::from(n);
         // SAFETY: `action_out` is writable.

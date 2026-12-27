@@ -308,7 +308,6 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
         }
     }
     // `SiftAggVet.slot` is at offset 24 (heap:8, snap:8, fetch:8, slot:8 — read via op 201 w=2 s=7 using slot).
-    // Even safer: read `vet->slot`! Let's check offset of `slot` in `SiftAggVet` (it's in `r3_f2su_ffi/unnest_run/abi.rs`!).
     let slot = unsafe { *(vet.cast::<*mut c_void>().add(3)) };
     let mut ga = F2AggLeafArgs::default()
         .ws_arr([2])
@@ -500,7 +499,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
         }
         3 => {
             let pp = unsafe {
-                &*p.cast::<sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggPipe>()
+                &*p.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe>()
             };
             let jexpr = unsafe { (*(*pp.spec).ext).jexpr };
             let nj = unsafe { pg_list_len(jexpr) };

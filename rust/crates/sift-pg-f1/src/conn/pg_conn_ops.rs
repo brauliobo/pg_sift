@@ -886,7 +886,7 @@ pub(super) unsafe fn peek_keys(
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe { tomb_peek_keys_rs(index, snap.cast(), &mut k, &mut n, &mut cov, &mut eb) };
     if !snap.is_null() {
-        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap) };
     }
     check_host_st(st, &eb)?;
     Ok((k, n, cov))

@@ -13,7 +13,7 @@ use crate::am::util_leaf::{
     oid_action_leaf, prepare_drop_indexes_leaf,
 };
 use crate::am::utility::wake_built_index;
-use crate::common::{INVALID_OID, R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
+use crate::common::{INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
 use crate::f2::leaf::{Q_UTIL_ALTER_SET_CMDS, tbl_q};
 
 pub const LOCK_SHARE_ROW_EXCL: c_int = 6;
@@ -96,7 +96,7 @@ fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError>
         }
         if sc.sdef {
             return Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 "cannot change the definition of a partitioned derived index",
                 None,
                 Some("Create a new derived index with the desired definition."),
@@ -110,7 +110,7 @@ fn alter_index_options(stmt: *mut c_void, before: bool) -> Result<(), SiftError>
         if sc.owns {
             if sc.sdef && sc.is_scope_am {
                 return Err(raise_pg_err(
-                    R3_ERR_FEATURE_NOT_SUPPORTED,
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
                     "cannot change the definition of a sift_scope index",
                     None,
                     Some("Create a new scope index with the desired definition."),
@@ -176,7 +176,7 @@ pub fn check_brin_violation(violation: c_int, relname: *const c_char) -> Result<
         // SAFETY: `relname` is a valid C string from `RangeVar`.
         let name = unsafe { cstr_str(relname) };
         return Err(raise_pg_err(
-            R3_ERR_FEATURE_NOT_SUPPORTED,
+            TABLE_ERR_FEATURE_NOT_SUPPORTED,
             &format!("BRIN indexes are not supported on sift_table \"{name}\""),
             None,
             Some("Use a B-tree index instead; sift_table keeps per-granule min/max zones."),
@@ -186,7 +186,7 @@ pub fn check_brin_violation(violation: c_int, relname: *const c_char) -> Result<
         // SAFETY: `relname` is a valid C string from `RangeVar`.
         let name = unsafe { cstr_str(relname) };
         return Err(raise_pg_err(
-            R3_ERR_FEATURE_NOT_SUPPORTED,
+            TABLE_ERR_FEATURE_NOT_SUPPORTED,
             &format!(
                 "cannot set access method of table \"{name}\" to sift_table while it has a BRIN index"
             ),

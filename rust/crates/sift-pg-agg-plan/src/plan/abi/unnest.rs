@@ -1,7 +1,4 @@
 //! C-ABI mirrors and PostgreSQL / Sift constants for `agg::plan::unnest`.
-//!
-//! Re-uses existing verified mirrors in `r3_aex_ffi`, `agg_exec_f2_ffi`,
-//! `agg2_planner_ffi`, `flip5_agg_exec`, `r3_apc_ffi`, and `sift_abi`.
 
 use core::ffi::{c_char, c_int, c_void};
 
@@ -72,7 +69,7 @@ pub use crate::plan::consts::SAGG_E_OBJECT_KEYS;
 pub const SAGG_E_ELEMS_INT: u32 = 5;
 pub use crate::plan::consts::SAGG_E_EACH;
 pub use crate::plan::consts::SAGG_E_EACH_TEXT;
-pub use sift_planner::r3_fuse::SAGG_E_MEMBERS;
+pub use sift_planner::fusion_safety::SAGG_E_MEMBERS;
 
 pub const SAGG_V_NONE: u32 = 0;
 pub const SAGG_V_TEXT: u32 = 1;

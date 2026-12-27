@@ -493,34 +493,22 @@ pub(crate) use crate::eval_host_rs::*;
 
 #[allow(unused_imports)]
 pub(crate) use crate::host_ops::eval_ops::{
-    r3_eval_call_group_verify, r3_eval_call_next_range, r3_eval_call_page_fn,
-    r3_eval_call_page_step, r3_eval_call_verify, r3_eval_count_gate, r3_eval_cs_append,
-    r3_eval_dir_bytes, r3_eval_dir_k1_b, r3_eval_dir_nsegs, r3_eval_dir_read, r3_eval_dir_seg,
-    r3_eval_index_k1_b, r3_eval_limit_plan_expansions, r3_eval_limit_query_leaves,
-    r3_eval_max_expansions, r3_eval_mtab_count, r3_eval_mtab_dump, r3_eval_mtab_inc,
-    r3_eval_prefix_budget, r3_eval_query_leaves_err, r3_eval_sr_prefetch_multi,
-    r3_eval_vis_filter_page, r3_eval_vis_sb_mask, r3_eval_wbuf_bloom_has, r3_eval_wbuf_finish,
-    r3_eval_wbuf_has_field_totals, r3_eval_wbuf_next, r3_eval_wbuf_open,
+    eval_call_group_verify, eval_call_next_range, eval_call_page_fn, eval_call_page_step,
+    eval_call_verify, eval_count_gate, eval_cs_append, eval_dir_bytes, eval_dir_k1_b,
+    eval_dir_nsegs, eval_dir_read, eval_dir_seg, eval_index_k1_b, eval_limit_plan_expansions,
+    eval_limit_query_leaves, eval_max_expansions, eval_mtab_count, eval_mtab_dump, eval_mtab_inc,
+    eval_prefix_budget, eval_query_leaves_err, eval_sr_prefetch_multi, eval_vis_filter_page,
+    eval_vis_sb_mask, eval_wbuf_bloom_has, eval_wbuf_finish, eval_wbuf_has_field_totals,
+    eval_wbuf_next, eval_wbuf_open,
 };
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::stats::{r3_eval_prefix_stat, r3_eval_tail_stat};
+pub(crate) use crate::host_ops::stats::{eval_prefix_stat, eval_tail_stat};
 
-/// Direct Rust call replacing the former `r3_eval_term_hash` C bounce.
-///
-/// # Safety
-/// `term` must point to `len` readable bytes (or `len <= 0`).
-#[inline]
-pub unsafe fn r3_eval_term_hash(term: *const u8, len: c_int) -> u32 {
-    // SAFETY: caller upholds `sift_term_hash` contract.
-    unsafe { crate::analyze::sift_term_hash(term.cast(), len) }
-}
-
-/// Direct Rust call replacing the former `r3_eval_tidbridge_block_mask` C bounce.
 ///
 /// # Safety
 /// `br`, `sb`, and `out` must be valid pointers for `sift_tidbridge_block_mask`.
 #[inline]
-pub unsafe fn r3_eval_tidbridge_block_mask(
+pub unsafe fn eval_tidbridge_block_mask(
     br: *const CSiftTidBridge,
     sb: *const CSiftTidBridgeSB,
     block: c_int,
@@ -538,12 +526,11 @@ pub unsafe fn r3_eval_tidbridge_block_mask(
     };
 }
 
-/// Direct Rust call replacing the former `r3_eval_tidbridge_probe_tid` C bounce.
 ///
 /// # Safety
 /// `br` must be a valid `SiftTidBridge` pointer.
 #[inline]
-pub unsafe fn r3_eval_tidbridge_probe_tid(br: *const CSiftTidBridge, key: u64) -> c_int {
+pub unsafe fn eval_tidbridge_probe_tid(br: *const CSiftTidBridge, key: u64) -> c_int {
     // SAFETY: caller upholds `sift_tidbridge_probe_tid` contract.
     unsafe {
         sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid(

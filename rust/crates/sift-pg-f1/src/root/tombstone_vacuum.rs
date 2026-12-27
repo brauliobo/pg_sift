@@ -164,7 +164,7 @@ unsafe fn journal_horizon_rs(
                         )
                     };
                 }
-                unsafe { crate::r3_aex_ffi::sift_dir_free(dir) };
+                unsafe { crate::execution_kernels::sift_dir_free(dir) };
             }
             Ok(())
         })();

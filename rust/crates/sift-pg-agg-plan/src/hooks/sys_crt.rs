@@ -16,7 +16,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn core_op(op: u32, r: &mut sift_pg_agg_abi::sys_crt_entry_pg_ops::SiftCorePgReq);
     [unsafe ] unsafe fn core_op_err(op: u32, r: &mut sift_pg_agg_abi::sys_crt_entry_pg_ops::SiftCorePgReq, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn guc_enum(name: &'static core::ffi::CStr, short: &'static core::ffi::CStr, long: Option<&'static core::ffi::CStr>, var: *mut core::ffi::c_int, boot: i32, opts: *const sift_pg_agg_abi::sys_crt_entry_pg_ops::PgConfigEnumEntry, ctx: i32);
-    [unsafe ] unsafe fn flip7_cache_create_context(name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
+    [unsafe ] unsafe fn cache_create_context(name: *const core::ffi::c_char) -> *mut sift_abi::HostMemCtx;
     [unsafe extern "C" ] unsafe fn sift_catalog() -> *const sift_pg_base::abi::sift_types::CSiftCatalog;
     [unsafe ] unsafe fn sift_errctx_scope(relid: *mut u32, diagnostic: *mut bool) -> bool;
     [unsafe ] unsafe fn sift_explain_begin(ln: *mut sift_pg_base::abi::engine::CExplainLine, es: *mut core::ffi::c_void, label: *const core::ffi::c_char);

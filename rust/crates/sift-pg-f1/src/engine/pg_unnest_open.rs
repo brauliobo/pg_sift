@@ -31,12 +31,12 @@ use crate::engine::{
     sift_agg_ext_stream_array, sift_agg_ext_stream_names, sift_agg_key_bin_ptr, sift_agg_spec_nvec,
     sift_agg_vec_takes_nan, sift_agg_xdim_key_is_col,
 };
+use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use crate::execution_kernels::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
 use crate::host::sift_agg_class;
 use crate::host::sift_agg_elem_null_cast_raises;
 use crate::host::sift_agg_star_joins_none;
 use crate::host::{sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
-use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_aex_ffi::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
 use crate::root::pg_callbacks::{
     call3, call3_infallible, cur_mcxt, list_len, list_nth_ptr, mcxt_delete, mcxt_switch, palloc_cur,
 };

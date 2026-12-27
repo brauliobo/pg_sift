@@ -14,7 +14,7 @@ use crate::engine::pg_unnest::{UnRun, new_unrun_zeroed};
 use crate::engine::unnest_exec::{
     sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl,
 };
-use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
+use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::root::pg_callbacks::{call3, cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
 
 struct F1UnPar {

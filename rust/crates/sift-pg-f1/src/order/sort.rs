@@ -188,7 +188,7 @@ pub(crate) unsafe fn colsort_begin_impl(
     crate::guard::host_try(|eb| {
         // SAFETY: creates child AllocSet under `cur`.
         unsafe {
-            crate::abi::ws::r3_a_allocset_create(cur, c"sift_col merge sort".as_ptr(), &mut cx, eb)
+            crate::abi::ws::allocset_create(cur, c"sift_col merge sort".as_ptr(), &mut cx, eb)
         }
     })?;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_switch`.

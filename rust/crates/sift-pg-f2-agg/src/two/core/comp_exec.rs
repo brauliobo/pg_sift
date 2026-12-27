@@ -23,8 +23,8 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::shared::cache::two_preagg_shared_comp_get;
 use crate::two::star_read::CSiftPreaggReadSpec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_tail_ffi::sift_agg_rdim_shift_interval;
-use sift_pg_agg_exec::compat::r3_aex_ffi::unnest_leaf_ffi::{
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
+use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_month_unit_stride, sift_agg_shift_date,
 };
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;

@@ -1,5 +1,5 @@
 //! Pure-Rust structured reference option rewriting (`connect`, `scope`, `pairs`, `list_lookup`)
-//! for `src/col/flip7_col_names_hooks.c`.
+//! for `src/col/col_names_hooks.c`.
 
 use core::fmt::Write;
 

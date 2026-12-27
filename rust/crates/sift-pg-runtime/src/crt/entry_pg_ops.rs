@@ -1,5 +1,5 @@
 //! Rust implementation of core PG entrypoint (`_PG_init`, GUC/reloption registration,
-//! catalog cache, restrict writers, and flip7 leaf adapters) backed by
+//! catalog cache, restrict writers, and leaf adapters) backed by
 //! `sift_pg_core_op` in `src/host_pg/core_entry_pg.c`.
 
 use crate::bm25::analyze::sift_analyze_init;
@@ -11,7 +11,6 @@ use crate::crt::host::pg_syms::{
     sift_async_maintenance, sift_catalog_state, sift_format_version, sift_format_write_ceiling,
     sift_maintenance_work_mem, sift_parallel_scan,
 };
-use crate::csys::vis::sift_vis_init;
 use crate::f1::core::col_kern_scalar::sift_col_kernels_init;
 use crate::f1::store_ops::sift_f1_store_ops_init;
 use crate::hll::sift_hll_simd_init;
@@ -785,7 +784,6 @@ pub(super) unsafe fn pg_init_core(host: &'static crate::RuntimeHost) {
         sift_ht_simd_init();
         sift_hll_simd_init();
         sift_radix_simd_init();
-        sift_vis_init();
         sift_quarantine_plan_init();
         sift_kernels_init();
         sift_col_kernels_init();

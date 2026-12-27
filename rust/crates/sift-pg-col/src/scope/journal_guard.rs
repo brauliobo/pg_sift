@@ -2,7 +2,7 @@
 
 use core::ffi::c_int;
 
-use sift_scope_plan::r3_runtime::{hop_journal_attrs, journal_rank_score};
+use sift_scope_plan::scan_routing::{hop_journal_attrs, journal_rank_score};
 
 /// Computes journal rank score (`2` = tagged by scope key, `1` = untagged, `0` = other tag).
 pub fn sift_rs_scope_journal_rank(tag_att: i16, scope_key_att: i16) -> c_int {

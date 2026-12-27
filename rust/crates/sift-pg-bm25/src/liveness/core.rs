@@ -17,9 +17,9 @@ use crate::seg_abi::{
     CDocMap, CLive2, CSiftDocChunk, CSiftLive2Dead, CSiftLive2HeaderData, CSiftLive2RegionData,
     CSiftSegment, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
     SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, live_start,
-    live2_dirty_start, pc64, r3_seg_grp_and_count, r3_seg_live_clear, r3_seg_live_copy,
-    r3_seg_live2_clear, r3_seg_live2_dead, r3_seg_live2_header, r3_seg_live2_region,
-    r3_seg_mark_dirty, seg_live_of, sift_block_sb, sift_key_block,
+    live2_dirty_start, pc64, seg_live_clear, seg_live_copy, seg_live_of, seg_live2_clear,
+    seg_live2_dead, seg_live2_header, seg_live2_region, seg_mark_dirty, sift_block_sb,
+    sift_key_block,
 };
 use crate::segment::{
     docmap_rs, indexed_rs, loaded_rs, note_sb_dirty, seg_corrupt, seg_docs_rs, seg_page_rs,
@@ -41,7 +41,7 @@ pub(crate) unsafe fn live2_rs(
         let l = seg_live_of(seg);
         let raw = crate::host::host_alloc_typed::<CLive2>(seg.mcxt, 1, true, false, err)?;
         let l2 = &mut *raw;
-        status_ok(r3_seg_live2_header(&raw const l, &raw mut l2.h, err))?;
+        status_ok(seg_live2_header(&raw const l, &raw mut l2.h, err))?;
         let mut nfields = 0;
         status_ok(crate::segment::sift_rs_r3_seg_nfields(
             seg,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn live2_rows_rs(
             }
             let mut len = 0u64;
             let mut rstart = 0u64;
-            status_ok(r3_seg_live2_region(
+            status_ok(seg_live2_region(
                 &raw const l,
                 &raw const l2.h,
                 sb - sb_lo,
@@ -126,7 +126,7 @@ pub(crate) unsafe fn live2_rows_rs(
                 SIFT_SIMD_ALIGN,
                 err,
             )?;
-            status_ok(r3_seg_live_copy(
+            status_ok(seg_live_copy(
                 &raw const l,
                 rstart,
                 len as usize,
@@ -244,7 +244,9 @@ unsafe fn live2_count(
             }
         }
         if same {
-            return Ok(u64::from(r3_seg_grp_and_count(g, rows_ptr)));
+            return Ok(u64::from(
+                crate::chunk::sift_grp_and_count(g, rows_ptr.cast()) as u32,
+            ));
         }
         sum_grp_page_masks(g, pages, |page, mask| {
             live2_mask(seg, g.gid, page, mask, err)
@@ -276,13 +278,7 @@ unsafe fn live_sb_bits(
                 SIFT_SIMD_ALIGN,
                 err,
             )?;
-            status_ok(r3_seg_live_copy(
-                &raw const l,
-                first,
-                len,
-                dm.live_bits,
-                err,
-            ))?;
+            status_ok(seg_live_copy(&raw const l, first, len, dm.live_bits, err))?;
             ptr::write_bytes(dm.live_bits.add(len), 0, pad);
             dm.live_sb = dc.sb;
             dm.live_ok = true;
@@ -439,7 +435,9 @@ pub(crate) unsafe fn seg_live_count_rs(
                 n: 0,
             };
             rows.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
-            return Ok(u64::from(r3_seg_grp_and_count(g, &raw const rows)));
+            return Ok(u64::from(
+                crate::chunk::sift_grp_and_count(g, (&raw const rows).cast()) as u32,
+            ));
         }
         sum_grp_page_masks(g, pages, |page, mask| {
             seg_page_mask_live_rs(seg, &dc, page, mask, err)
@@ -529,7 +527,7 @@ pub(crate) unsafe fn seg_term_stats_rs(
             let l = seg_live_of(seg);
             let kh = (*live2_rs(seg, err)?).h;
             let mut dead = 0u32;
-            status_ok(r3_seg_live2_dead(
+            status_ok(seg_live2_dead(
                 &raw const l,
                 &raw const kh,
                 info.slot as u32,
@@ -568,8 +566,8 @@ pub(super) unsafe fn delete_ranks(
     // SAFETY: `seg` and `dead[0..nd]` are valid.
     unsafe {
         let l = seg_live_of(seg);
-        status_ok(r3_seg_mark_dirty(seg.index, &raw mut seg.entry, err))?;
-        status_ok(r3_seg_live_clear(
+        status_ok(seg_mark_dirty(seg.index, &raw mut seg.entry, err))?;
+        status_ok(seg_live_clear(
             &raw const l,
             sb - (*seg.hdr).sb_lo,
             dead,
@@ -595,9 +593,9 @@ pub(super) unsafe fn delete_bits2(
     // SAFETY: `seg` and `bits[0..nd]` are valid.
     unsafe {
         let l = seg_live_of(seg);
-        status_ok(r3_seg_mark_dirty(seg.index, &raw mut seg.entry, err))?;
+        status_ok(seg_mark_dirty(seg.index, &raw mut seg.entry, err))?;
         let l2 = &mut *live2_rs(seg, err)?;
-        status_ok(r3_seg_live2_clear(
+        status_ok(seg_live2_clear(
             &raw const l,
             &raw const l2.h,
             sb - (*seg.hdr).sb_lo,

@@ -1,6 +1,3 @@
-//! Rust evaluator driver for `src/agg/expr/pg.h`, backed by `#![forbid(unsafe_code)]`
-//! `sift_col_am::expr_eval` and `r3_apv_ffi::expr_coal_cache` primitives.
-
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};

@@ -1,7 +1,4 @@
 //! Live Rust FFI implementation replacing `src/col/f2/scope/hot_cache.c`.
-//!
-//! Uses `crate::sys::compat::flip7_core_root::{cache_slot, vis_snapkey}` directly for
-//! pinned-slot LRU pools and MVCC snapshot-visibility keys.
 
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;

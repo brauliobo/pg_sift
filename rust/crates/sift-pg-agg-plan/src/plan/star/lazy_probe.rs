@@ -9,7 +9,7 @@ use core::ptr;
 use core::slice;
 
 use sift_abi::HostMemCtx;
-use sift_planner::r3_runtime::{
+use sift_planner::runtime_layout::{
     lazy_grow_exceeds_budget, lazy_range_can_extend, lazy_should_reset_budget,
 };
 

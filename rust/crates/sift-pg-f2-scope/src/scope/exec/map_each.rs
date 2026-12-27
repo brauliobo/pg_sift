@@ -10,15 +10,15 @@ use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, ScopeAggAccState, check_dim_slots_present,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 
 use crate::f2::scope::common::{
-    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, apply_merge_view, check_interrupts,
-    leaf_to_merge_view, r3_pg_scope_agg_desc, r3_pg_scope_spec_info,
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, apply_merge_view, check_interrupts,
+    leaf_to_merge_view, read_agg_desc, read_spec_info,
 };
 use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
 use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
@@ -35,7 +35,7 @@ use crate::f2::scope::common::{DIST_FALLBACK_MAX_MEMBERS, SIFT_SCOPE_LAYOUT_MEAS
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct R3EntMonthInfo {
+pub struct EntMonthInfo {
     pub has_entity: bool,
     pub has_em: bool,
     pub has_em_days: bool,
@@ -54,9 +54,9 @@ pub unsafe fn sift_f2_scope_build_slot_groups(
     slot_grp: *mut i32,
     grp_rep: *mut i32,
 ) -> i32 {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` is valid.
-    unsafe { r3_pg_scope_spec_info(sp, ptr::null(), &mut info) };
+    unsafe { read_spec_info(sp, ptr::null(), &mut info) };
     let mut ng = 0i32;
     for i in 0..info.nmap_active {
         let mut found = -1i32;
@@ -67,7 +67,7 @@ pub unsafe fn sift_f2_scope_build_slot_groups(
                 true
             } else {
                 // SAFETY: `sp` is valid and `i`, `rep` are in bounds.
-                unsafe { r3_pg_scope_map_slot_lists_equal(sp.cast(), i, rep) }
+                unsafe { pg_scope_map_slot_lists_equal(sp.cast(), i, rep) }
             };
             if eq {
                 found = g;
@@ -101,9 +101,9 @@ pub unsafe fn sift_f2_scope_ent_dim_view(
     if sp.is_null() || ec.is_null() {
         return ptr::null();
     }
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` is valid.
-    unsafe { r3_pg_scope_spec_info(sp, ptr::null(), &mut info) };
+    unsafe { read_spec_info(sp, ptr::null(), &mut info) };
     // SAFETY: `ec` is valid.
     let c = unsafe { &*ec };
     let esd: *const SiftScopeDimC = if info.use_rollup >= 0 {
@@ -147,9 +147,9 @@ pub unsafe fn sift_f2_scope_dim_setup(
     dim_slot: *mut i32,
     has_dist_out: *mut bool,
 ) -> bool {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` is valid.
-    unsafe { r3_pg_scope_spec_info(sp, ptr::null(), &mut info) };
+    unsafe { read_spec_info(sp, ptr::null(), &mut info) };
     // SAFETY: `cube` is valid.
     let c = unsafe { &*cube };
     if info.map_each {
@@ -169,9 +169,9 @@ pub unsafe fn sift_f2_scope_dim_setup(
     let mut needs_mm = false;
     let mut agg_fclauses = Vec::with_capacity(naggs);
     for j in 0..naggs {
-        let mut ad = R3ScopeAggDesc::default();
+        let mut ad = ScopeAggDesc::default();
         // SAFETY: `j < naggs`.
-        unsafe { r3_pg_scope_agg_desc(sp, j as i32, &mut ad) };
+        unsafe { read_agg_desc(sp.cast(), j as i32, &mut ad) };
         agg_fclauses.push(ad.fclause);
         if ad.kind == 4 || ad.kind == 5 {
             needs_mm = true;
@@ -233,7 +233,7 @@ pub unsafe fn sift_f2_scope_dim_setup(
     let mut gdims = vec![0i32; info.ngroup_dims.max(0) as usize];
     // SAFETY: fills `fdims` and `gdims`.
     unsafe {
-        r3_pg_scope_dim_filter_and_group_dims(
+        pg_scope_dim_filter_and_group_dims(
             sp.cast(),
             crate::nullable_mut(&mut fdims),
             crate::nullable_mut(&mut gdims),
@@ -272,9 +272,9 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
     has_rows: *mut bool,
     inexact: *mut bool,
 ) {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     // SAFETY: `has_rows` is writable.
     unsafe {
         *has_rows = true;
@@ -286,9 +286,9 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
         0
     };
     for j in 0..info.naggs {
-        let mut ad = R3ScopeAggDesc::default();
+        let mut ad = ScopeAggDesc::default();
         // SAFETY: `j < info.naggs`.
-        unsafe { r3_pg_scope_agg_desc(sp, j, &mut ad) };
+        unsafe { read_agg_desc(sp.cast(), j, &mut ad) };
         if ad.kind == SAGG_COUNT_DISTINCT {
             continue;
         }
@@ -358,7 +358,7 @@ fn read_exact_dset_count(
     let mut n = 0u32;
     let mut ids: *const i64 = ptr::null();
     // SAFETY: computes distinct count under `SIFT_HOST_TRY`.
-    crate::check_status(unsafe { r3_pg_scope_dset_ids(c, slot, &mut n, &mut ids, err) })?;
+    crate::check_status(unsafe { pg_scope_dset_ids(c, slot, &mut n, &mut ids, err) })?;
     Ok(Some(u64::from(n)))
 }
 
@@ -425,12 +425,12 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
-    let mut em = R3EntMonthInfo::default();
+    unsafe { read_spec_info(sp, sc, &mut info) };
+    let mut em = EntMonthInfo::default();
     // SAFETY: `sc` may be null (handled by C helper).
-    unsafe { r3_pg_scope_ent_month_info(sc, &mut em) };
+    unsafe { pg_scope_ent_month_info(sc, &mut em) };
     // SAFETY: `cube` is valid.
     let c = unsafe { &*cube };
     let dset0_ok = if c.shape.ndsets > 0 && !c.dset[0].is_null() {
@@ -465,7 +465,7 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
         *mo_hi = hi;
     }
     // SAFETY: fetches sorted distinct IDs under `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe { r3_pg_scope_dset_ids(cube, 0, nent_out, ids_out, err) });
+    crate::try_status!(unsafe { pg_scope_dset_ids(cube, 0, nent_out, ids_out, err) });
     // SAFETY: `ok_out` is writable.
     unsafe {
         *ok_out = true;
@@ -496,7 +496,7 @@ fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
 fn compute_map_each_dist(
     sc: *mut c_void,
     sp: *const c_void,
-    info: &R3ScopeSpecInfo,
+    info: &ScopeSpecInfo,
     w: *const ScopeMonthWindowC,
     grain: u32,
     month: i32,
@@ -565,9 +565,9 @@ fn compute_map_each_dist(
     let prep =
         crate::f2::scope::exec::map_dim::query_ent_month_dist(sp, sc, w, grain, month, c, err)?;
     let Some(prep) = prep else {
-        let mut em = R3EntMonthInfo::default();
+        let mut em = EntMonthInfo::default();
         // SAFETY: reads entity-month capability flags.
-        unsafe { r3_pg_scope_ent_month_info(sc, &mut em) };
+        unsafe { pg_scope_ent_month_info(sc, &mut em) };
         // SAFETY: `w` is null or valid.
         let drange = map_dim_dist_days(info.by_month, unsafe { w.as_ref() }, grain, month);
         let dset0_ok = if c.shape.ndsets > 0 && !c.dset[0].is_null() {
@@ -594,7 +594,7 @@ fn compute_map_each_dist(
         let mut ids_ptr: *const i64 = ptr::null();
         let mut nent = 0u32;
         // SAFETY: fetches distinct IDs under `SIFT_HOST_TRY`.
-        crate::check_status(unsafe { r3_pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr, err) })?;
+        crate::check_status(unsafe { pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr, err) })?;
         let ids = if nent > 0 && !ids_ptr.is_null() {
             // SAFETY: `ids_ptr` holds `nent` valid `i64`s.
             unsafe { slice::from_raw_parts(ids_ptr, nent as usize) }
@@ -613,7 +613,7 @@ fn compute_map_each_dist(
             |id, present, skip, unknown, hit| {
                 // SAFETY: checks day presence under `SIFT_HOST_TRY`.
                 unsafe {
-                    r3_pg_scope_em_day_presence(
+                    pg_scope_em_day_presence(
                         sc,
                         id,
                         d_lo,
@@ -651,7 +651,7 @@ fn compute_map_each_dist(
         |id, present, skip, _unknown, hit| {
             // SAFETY: checks month presence under `SIFT_HOST_TRY`.
             unsafe {
-                r3_pg_scope_em_month_presence(
+                pg_scope_em_month_presence(
                     sc,
                     id,
                     prep.mo_lo,
@@ -692,18 +692,13 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     inexact: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     // SAFETY: `cube` is valid.
     let c = unsafe { &*cube };
     if info.nmap_active == 0 || c.row_count == 0 {
-        // SAFETY: `sp` is valid.
-        if unsafe { r3_pg_scope_is_scalar(sp) } {
-            // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-            return unsafe { r3_pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
-        }
-        return SiftStatus::Ok;
+        return unsafe { emit_empty_map(sp.cast(), key, emit_fn, arg, err) };
     }
     let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
     for &slot in &info.map_slots[..nmap] {
@@ -722,9 +717,9 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     }
     let mut has_dist = false;
     for j in 0..info.naggs {
-        let mut ad = R3ScopeAggDesc::default();
+        let mut ad = ScopeAggDesc::default();
         // SAFETY: `j < info.naggs`.
-        unsafe { r3_pg_scope_agg_desc(sp, j, &mut ad) };
+        unsafe { read_agg_desc(sp.cast(), j, &mut ad) };
         if ad.kind == SAGG_COUNT_DISTINCT {
             has_dist = true;
             break;
@@ -840,7 +835,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         let mut grp_emitted = false;
         // SAFETY: emits one map-each group under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
-            r3_pg_scope_emit_map_each_group(
+            pg_scope_emit_map_each_group(
                 sc,
                 sp.cast(),
                 w,
@@ -873,9 +868,9 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         emitted |= grp_emitted;
     }
     // SAFETY: `sp` is valid.
-    if !emitted && unsafe { r3_pg_scope_is_scalar(sp) } {
+    if !emitted && unsafe { crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast()) } {
         // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-        return unsafe { r3_pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
+        return unsafe { pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
     }
     SiftStatus::Ok
 }

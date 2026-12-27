@@ -19,11 +19,11 @@ use crate::consts::{
     SIFT_DF_CLASSES, SIFT_SEC_DICTIDX, SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED,
 };
 use crate::guard::opt_slice;
-use crate::host_ops::eval_ops::r3_eval_dir_k1_b;
-use crate::host_ops::io_ops::r3_host_dir_segs;
-use crate::host_ops::live_ops::r3_seg_live_ndead;
-use crate::host_ops::seg_ops::r3_seg_read_header;
-use crate::host_ops::{r3_host_mcxt_reset, r3_host_mcxt_switch, r3_host_pfree};
+use crate::host_ops::eval_ops::eval_dir_k1_b;
+use crate::host_ops::io_ops::pg_dir_segs;
+use crate::host_ops::live_ops::seg_live_ndead;
+use crate::host_ops::seg_ops::seg_read_header;
+use crate::host_ops::{pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
 use crate::liveness::sift_rs_r3_seg_live_docs;
 use crate::seg_abi::{
     CSiftLive, CSiftScoreRef, CSiftSegment, SIFT_SEC_DICT, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS,
@@ -74,7 +74,7 @@ pub(crate) fn open_seg_rs(
 pub(crate) fn meta_ref_from_snap(snap: *const c_void) -> CSiftScoreRef {
     let mut k1 = 0.0f32;
     let mut b = 0.0f32;
-    unsafe { r3_eval_dir_k1_b(snap, &raw mut k1, &raw mut b) };
+    unsafe { eval_dir_k1_b(snap, &raw mut k1, &raw mut b) };
     CSiftScoreRef {
         k1,
         b,
@@ -109,8 +109,7 @@ pub(crate) fn with_srf_segs(
     )?;
     let (index, snap, cxt) = (beg.index, beg.snap, beg.context);
     let mut nsegs: c_int = 0;
-    let segs =
-        unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
+    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let res = f(index, snap, cxt, beg.minor, &segs);
     let _ = write_buffer_ops::close_index(index, false);
     res
@@ -171,7 +170,7 @@ pub(crate) fn sql_sift_segments(fcinfo: *mut c_void) -> Result<(), SiftError> {
                 }
                 pg_emit_row(fcinfo, &SEGMENTS_KINDS, &vals, &nulls)?;
                 if e.kind == SIFT_SEG_IMMUTABLE {
-                    unsafe { r3_host_mcxt_reset(cxt) };
+                    unsafe { pg_mcxt_reset(cxt) };
                 }
             }
             Ok(())
@@ -185,8 +184,7 @@ pub(crate) fn bm25_stats_snap(
     st_ptr: *mut CSiftIndexStats,
 ) -> Result<(), SiftError> {
     let mut nsegs: c_int = 0;
-    let segs =
-        unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
+    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let mut segments = 0i64;
     let mut rows = 0u64;
     let mut dead_rows = 0u64;
@@ -197,9 +195,9 @@ pub(crate) fn bm25_stats_snap(
             rows += e.ndocs;
             if (e.flags & SIFT_SEG_DIRTY) != 0 {
                 let mut hdr = ptr::null_mut();
-                host_status!(r3_seg_read_header, index, e, &raw mut hdr)?;
+                host_status!(seg_read_header, index, e, &raw mut hdr)?;
                 let h = unsafe { *hdr };
-                unsafe { r3_host_pfree(hdr.cast()) };
+                unsafe { pg_pfree(hdr.cast()) };
                 let live = CSiftLive {
                     index,
                     seg_gen: e.seg_gen,
@@ -209,7 +207,7 @@ pub(crate) fn bm25_stats_snap(
                     nbits: h.ndocs,
                 };
                 let mut ndead = 0u64;
-                host_status!(r3_seg_live_ndead, &raw const live, &raw mut ndead)?;
+                host_status!(seg_live_ndead, &raw const live, &raw mut ndead)?;
                 dead_rows += ndead;
             }
         } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
@@ -251,7 +249,7 @@ pub(crate) fn sql_sift_index_info(fcinfo: *mut c_void, out: *mut u64) -> Result<
     let snap = beg.snap;
     let in_rec = beg.recovery;
     let mut nsegs: c_int = 0;
-    let _ = unsafe { r3_host_dir_segs(snap, &mut nsegs) };
+    let _ = unsafe { pg_dir_segs(snap, &mut nsegs) };
     let busy = if in_rec {
         false
     } else {
@@ -371,7 +369,7 @@ pub(crate) fn sql_sift_segment_postings(fcinfo: *mut c_void) -> Result<(), SiftE
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let old = unsafe { r3_host_mcxt_switch(cxt) };
+            let old = unsafe { pg_mcxt_switch(cxt) };
             let seg = open_seg_rs(index, e, cxt, false);
             let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
             let wr = seg.and_then(|s| {
@@ -379,7 +377,7 @@ pub(crate) fn sql_sift_segment_postings(fcinfo: *mut c_void) -> Result<(), SiftE
                 unsafe { sift_seg_close(s) };
                 r
             });
-            unsafe { r3_host_mcxt_switch(old) };
+            unsafe { pg_mcxt_switch(old) };
             wr?;
             for (cl, name) in DF_CLASS_NAMES.iter().enumerate() {
                 let s = &st.cls[cl];
@@ -401,7 +399,7 @@ pub(crate) fn sql_sift_segment_postings(fcinfo: *mut c_void) -> Result<(), SiftE
                 ];
                 pg_emit_row(fcinfo, &SEGMENT_POSTINGS_KINDS, &vals, &nulls)?;
             }
-            unsafe { r3_host_mcxt_reset(cxt) };
+            unsafe { pg_mcxt_reset(cxt) };
         }
         Ok(())
     })

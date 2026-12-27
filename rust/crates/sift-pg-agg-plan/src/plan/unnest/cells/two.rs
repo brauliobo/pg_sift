@@ -282,13 +282,13 @@ fn two_const_double(n: *const c_void) -> Result<Option<f64>, SiftError> {
     }
 }
 
-fn two_bin_op_of(opno: u32, flip: bool) -> Result<Option<u8>, SiftError> {
+fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
     let mut r = SiftUnPgReq::default();
     r.u32s[0] = opno;
     let name = cat_op(8, r)?.p[0].cast();
     let mut op_out = 0u8;
     // SAFETY: `name` is NUL-terminated or null.
-    if unsafe { sift_rs_two_bin_op_of(name, flip, &mut op_out) } {
+    if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } {
         Ok(Some(op_out))
     } else {
         Ok(None)
@@ -328,7 +328,7 @@ unsafe fn two_bin_atom(
         }
         let a0 = list_nth(ni.ptrs[0], 0)?;
         let a1 = list_nth(ni.ptrs[0], 1)?;
-        let (vn, flip) = if let Some(d) = two_const_double(a1)? {
+        let (vn, swapped) = if let Some(d) = two_const_double(a1)? {
             *val_out = d;
             (unwrap_num_cast(a0)?, false)
         } else if let Some(d) = two_const_double(a0)? {
@@ -337,7 +337,7 @@ unsafe fn two_bin_atom(
         } else {
             return Ok(false);
         };
-        let Some(bop) = two_bin_op_of(ni.u32s[0], flip)? else {
+        let Some(bop) = two_bin_op_of(ni.u32s[0], swapped)? else {
             return Ok(false);
         };
         *op_out = bop;

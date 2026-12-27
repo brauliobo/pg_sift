@@ -21,8 +21,7 @@ use crate::analyze_doc::{
 };
 use crate::c_host::sift_host_limit_get;
 use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
-    rs_register_drop,
+    check_interrupts, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, rs_register_drop,
 };
 use crate::query_api::{
     check_bm25, check_r3, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits,
@@ -407,7 +406,7 @@ unsafe fn analyze_source_inner(
     while base < len {
         if let Err(st) = check_interrupts(eb) {
             // SAFETY: frees temporary buffer if allocated.
-            unsafe { r3_host_pfree(dyn_buf.cast()) };
+            unsafe { pg_pfree(dyn_buf.cast()) };
             return st;
         }
         let mut chunk = buf;
@@ -417,7 +416,7 @@ unsafe fn analyze_source_inner(
         let st = unsafe { sift_bm25_host_text_read_try(read, arg, base, chunk, take, eb) };
         if st != SiftStatus::Ok {
             // SAFETY: frees temporary buffer if allocated.
-            unsafe { r3_host_pfree(dyn_buf.cast()) };
+            unsafe { pg_pfree(dyn_buf.cast()) };
             return st;
         }
         if base + take < len {
@@ -440,21 +439,14 @@ unsafe fn analyze_source_inner(
                     // SAFETY: grows or allocates huge scratch buffer in `CurrentMemoryContext`.
                     let ast = unsafe {
                         if dyn_buf.is_null() {
-                            r3_host_alloc(
-                                r3_host_mcxt_current(),
-                                ncap as usize,
-                                false,
-                                true,
-                                &mut nb,
-                                eb,
-                            )
+                            pg_alloc(pg_mcxt_current(), ncap as usize, false, true, &mut nb, eb)
                         } else {
-                            r3_host_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb)
+                            pg_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb)
                         }
                     };
                     if ast != SiftStatus::Ok {
                         // SAFETY: frees old buffer if non-null.
-                        unsafe { r3_host_pfree(dyn_buf.cast()) };
+                        unsafe { pg_pfree(dyn_buf.cast()) };
                         return ast;
                     }
                     dyn_buf = nb.cast::<u8>();
@@ -469,11 +461,11 @@ unsafe fn analyze_source_inner(
                         let mut nb: *mut c_void = ptr::null_mut();
                         // SAFETY: reallocates huge scratch buffer.
                         let ast = unsafe {
-                            r3_host_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb)
+                            pg_repalloc(dyn_buf.cast(), ncap as usize, true, &mut nb, eb)
                         };
                         if ast != SiftStatus::Ok {
                             // SAFETY: frees buffer on failure.
-                            unsafe { r3_host_pfree(dyn_buf.cast()) };
+                            unsafe { pg_pfree(dyn_buf.cast()) };
                             return ast;
                         }
                         dyn_buf = nb.cast::<u8>();
@@ -492,7 +484,7 @@ unsafe fn analyze_source_inner(
                     };
                     if rst != SiftStatus::Ok {
                         // SAFETY: frees buffer on failure.
-                        unsafe { r3_host_pfree(dyn_buf.cast()) };
+                        unsafe { pg_pfree(dyn_buf.cast()) };
                         return rst;
                     }
                     let end = need + step;
@@ -540,7 +532,7 @@ unsafe fn analyze_source_inner(
                 unsafe { sift_rs_analyze_next(a, &mut ts, &mut tok, &lim, &mut has_next, eb) };
             if nst != SiftStatus::Ok {
                 // SAFETY: frees buffer on error.
-                unsafe { r3_host_pfree(dyn_buf.cast()) };
+                unsafe { pg_pfree(dyn_buf.cast()) };
                 return nst;
             }
             if !has_next {
@@ -548,7 +540,7 @@ unsafe fn analyze_source_inner(
             }
             if let Err(ist) = check_interrupts(eb) {
                 // SAFETY: frees buffer on cancel.
-                unsafe { r3_host_pfree(dyn_buf.cast()) };
+                unsafe { pg_pfree(dyn_buf.cast()) };
                 return ist;
             }
             let before = section;
@@ -608,7 +600,7 @@ unsafe fn analyze_source_inner(
                 };
                 if est != SiftStatus::Ok {
                     // SAFETY: frees buffer on error.
-                    unsafe { r3_host_pfree(dyn_buf.cast()) };
+                    unsafe { pg_pfree(dyn_buf.cast()) };
                     return est;
                 }
             }
@@ -636,7 +628,7 @@ unsafe fn analyze_source_inner(
 
     // SAFETY: frees temporary buffer if allocated; writes output dl.
     unsafe {
-        r3_host_pfree(dyn_buf.cast());
+        pg_pfree(dyn_buf.cast());
         *dl_out = ntok.min(max_dl);
     }
     SiftStatus::Ok

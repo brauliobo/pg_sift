@@ -7,7 +7,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::eval_abi::CSiftPageMatch;
-use crate::host::r3_host_pfree;
+use crate::host::pg_pfree;
 use crate::{SiftAnalyzerConfig, SiftQuery, SiftTermFreq};
 
 pub(crate) use crate::index_access::host_doc::*;
@@ -221,22 +221,22 @@ pub(crate) unsafe fn leaf_try(
     st
 }
 
-/* ---- Direct reuses of existing r3_host_* / ffi_pg primitives ---- */
+/* ---- Direct reuses of existing pg_* / ffi_pg primitives ---- */
 
-pub(crate) use crate::host::r3_host_alloc as bm25a_palloc_try;
-pub(crate) use crate::host::r3_host_check_interrupts as bm25a_check_interrupts_try;
-pub(crate) use crate::host::r3_host_check_stack as bm25a_check_stack_try;
-pub(crate) use crate::host::r3_host_mcxt_current as bm25a_mcxt_current;
-pub(crate) use crate::host::r3_host_mcxt_delete as bm25a_mcxt_delete;
-pub(crate) use crate::host::r3_host_mcxt_reset as bm25a_mcxt_reset;
-pub(crate) use crate::host::r3_host_mcxt_switch as bm25a_mcxt_switch;
-pub(crate) use crate::host::r3_host_repalloc as bm25a_repalloc_try;
+pub(crate) use crate::host::pg_alloc as bm25a_palloc_try;
+pub(crate) use crate::host::pg_check_interrupts as bm25a_check_interrupts_try;
+pub(crate) use crate::host::pg_check_stack as bm25a_check_stack_try;
+pub(crate) use crate::host::pg_mcxt_current as bm25a_mcxt_current;
+pub(crate) use crate::host::pg_mcxt_delete as bm25a_mcxt_delete;
+pub(crate) use crate::host::pg_mcxt_reset as bm25a_mcxt_reset;
+pub(crate) use crate::host::pg_mcxt_switch as bm25a_mcxt_switch;
+pub(crate) use crate::host::pg_repalloc as bm25a_repalloc_try;
 pub(crate) unsafe fn bm25a_pfree(ptr: *mut c_void) {
     if !ptr.is_null() {
-        unsafe { r3_host_pfree(ptr) };
+        unsafe { pg_pfree(ptr) };
     }
 }
-pub(crate) use crate::host::r3_host_mem_sample as bm25a_mem_sample;
+pub(crate) use crate::host::pg_mem_sample as bm25a_mem_sample;
 pub(crate) use crate::pg::externs::sift_rs_owned_drop as bm25a_rs_owned_drop;
 
 /* ---- Compact bm25a_leaf_sys dispatchers ---- */

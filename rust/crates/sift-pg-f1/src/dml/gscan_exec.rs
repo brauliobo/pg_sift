@@ -32,7 +32,7 @@ use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
 use crate::scan::source::ops::sift_col_sel_idx;
 use crate::store::types::CSiftSegEntry;
-use crate::table::common::{R3_ERR_SERIALIZATION_FAILURE, raise_pg_err};
+use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
 use crate::tomb::entry::sift_tomb_any;
 
@@ -395,7 +395,7 @@ pub(crate) fn unit_load_rs(g: &mut GscanState, k: usize, sb: u32) -> Result<(), 
     for _ in 0..=ordinal {
         if crate::dml::stor_direct::col_next(src, (&raw mut g.unit).cast())? == 0 {
             return Err(raise_pg_err(
-                R3_ERR_SERIALIZATION_FAILURE,
+                TABLE_ERR_SERIALIZATION_FAILURE,
                 &format!("sift_table: the unit {ordinal} of superblock {sb} is gone"),
                 None,
                 Some(
@@ -810,7 +810,7 @@ pub(crate) fn gscan_nav_io_impl(
 ) -> Result<(u32, bool), SiftError> {
     if op == 4 {
         return Err(raise_pg_err(
-            R3_ERR_SERIALIZATION_FAILURE,
+            TABLE_ERR_SERIALIZATION_FAILURE,
             &format!("sift_table: the unit {a} of superblock {b} is gone"),
             None,
             Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),

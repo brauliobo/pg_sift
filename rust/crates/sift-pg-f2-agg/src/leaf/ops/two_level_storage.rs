@@ -9,7 +9,7 @@ use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
     CMemoryContextCallback, CSiftPartDict, CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPreaggCtx,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggCall, CSiftAggScanStats, CSiftAggSpec,
 };
 use sift_pg_f2_scope::preagg::decl::SiftColDef;

@@ -196,10 +196,3 @@ pub fn plan_query(
     decision.refusals = trace.records().to_vec();
     decision
 }
-
-pub use analytical_plan as r3_plan_core;
-pub use fallible_sort as r3_sort_alg;
-pub use fusion_safety as r3_fuse;
-pub use hybrid_scan as r3_hybrid;
-pub use runtime_layout as r3_runtime;
-pub use sort_layout as r3_order;

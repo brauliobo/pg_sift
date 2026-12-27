@@ -1,7 +1,7 @@
 //! Direct Rust implementations replacing `f1_pg_scan_ext.c` scan/filter/vet/load/group
-//! state machines (`r3_c_filter_inline_text_pg_try`, `r3_c_filter_run_window_try`,
-//! `r3_c_unit_group_pg_try`, `r3_c_load_memory_pg_try`, `r3_c_load_stored_pg_try`,
-//! `r3_c_filter_tids_pg_try`, `r3_c_vet_pg_try`).
+//! state machines (`filter_inline_text_pg_try`, `filter_run_window_try`,
+//! `unit_group_pg_try`, `load_memory_pg_try`, `load_stored_pg_try`,
+//! `filter_tids_pg_try`, `vet_pg_try`).
 
 use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
@@ -63,11 +63,10 @@ pub(crate) unsafe fn cs_ptr<T>(src: *mut c_void, off: usize) -> *mut T {
     unsafe { src.cast::<u8>().add(off).cast::<T>() }
 }
 
-/// Direct Rust replacement for `r3_c_filter_inline_text_pg_try`.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe fn r3_c_filter_inline_text_pg_try(
+pub(crate) unsafe fn filter_inline_text_pg_try(
     ch: *const SiftCChunkC,
     op: c_int,
     c: *const SiftColValueC,
@@ -212,11 +211,10 @@ impl RunProbe<'_> {
     }
 }
 
-/// Direct Rust replacement for `r3_c_filter_run_window_try`.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe fn r3_c_filter_run_window_try(
+pub(crate) unsafe fn filter_run_window_try(
     cu: *mut ColUnitC,
     col: c_int,
     t: *const SiftCTestC,
@@ -355,11 +353,10 @@ pub(crate) unsafe fn r3_c_filter_run_window_try(
     })
 }
 
-/// Direct Rust replacement for `r3_c_unit_group_pg_try`.
 ///
 /// # Safety
 /// `cu` and `err` must be valid.
-pub(crate) unsafe fn r3_c_unit_group_pg_try(
+pub(crate) unsafe fn unit_group_pg_try(
     cu: *mut ColUnitC,
     group: c_int,
     err: *mut SiftErrBuf,
@@ -459,11 +456,10 @@ pub(crate) unsafe fn r3_c_unit_group_pg_try(
     })
 }
 
-/// Direct Rust replacement for `r3_c_load_stored_pg_try`.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe fn r3_c_load_stored_pg_try(
+pub(crate) unsafe fn load_stored_pg_try(
     cu: *mut ColUnitC,
     c: *mut ColCursorC,
     u: u32,
@@ -533,11 +529,10 @@ pub(crate) unsafe fn r3_c_load_stored_pg_try(
     })
 }
 
-/// Direct Rust replacement for `r3_c_load_memory_pg_try`.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe fn r3_c_load_memory_pg_try(
+pub(crate) unsafe fn load_memory_pg_try(
     cu: *mut ColUnitC,
     m: *const ColMemC,
     err: *mut SiftErrBuf,

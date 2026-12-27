@@ -466,7 +466,7 @@ pub(crate) unsafe fn bm25a_unique_dir_entry(
     entry_out: *mut SiftSegEntry,
 ) {
     let mut n: c_int = 0;
-    let segs = unsafe { crate::host_ops::live_ops::r3_host_dir_segs(dir, &mut n) };
+    let segs = unsafe { crate::host_ops::live_ops::pg_dir_segs(dir, &mut n) };
     if idx >= 0 && idx < n && !segs.is_null() {
         unsafe { *entry_out = *segs.add(idx as usize) };
     }

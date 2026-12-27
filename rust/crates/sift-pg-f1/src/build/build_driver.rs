@@ -1,7 +1,7 @@
 //! Rust top-level build pipeline (`sift_rs_col_ambuild`), build-source chooser
 //! (`choose`), and replaced-index rebuild (`from_index`) orchestration
 //! (replaces `sift_r3_bld_ambuild_exec`, `colb_choose`, `colb_old_open`, `colb_old_build`,
-//! and `r3_serial_build` in `src/host_pg/f1_pg_build{,_btree}.c`).
+//! and `serial_build` in `src/host_pg/f1_pg_build{,_btree}.c`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

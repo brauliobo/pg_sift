@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Safe page-row buffering and sparse virtual-block sampling span maps
-//! (`r3_tbl2_ffi::tbl_page_sample`).
+//! Safe page-row buffering and sparse virtual-block sampling span maps.
 
 pub const SAMPLE_SPARSE_MIN_BLOCKS: u64 = 1024;
 pub const SAMPLE_SPANS_MAX: usize = 65_536;

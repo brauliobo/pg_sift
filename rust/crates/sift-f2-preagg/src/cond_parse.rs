@@ -72,9 +72,9 @@ pub fn term_value(store: u8, ty: u8, lit: Literal<'_>) -> Option<TermValue<'_>> 
     }
 }
 
-/// The comparison an operator name stands for, with its sides swapped when `flipped`.
+/// The comparison an operator name stands for, with operands reversed when `swapped`.
 #[must_use]
-pub fn comparison(name: &[u8], flipped: bool) -> Option<CondOp> {
+pub fn comparison(name: &[u8], swapped: bool) -> Option<CondOp> {
     let op = match name {
         b"=" => CondOp::Eq,
         b"<>" | b"!=" => CondOp::Ne,
@@ -85,10 +85,10 @@ pub fn comparison(name: &[u8], flipped: bool) -> Option<CondOp> {
         _ => return None,
     };
     Some(match op {
-        CondOp::Lt if flipped => CondOp::Gt,
-        CondOp::Le if flipped => CondOp::Ge,
-        CondOp::Gt if flipped => CondOp::Lt,
-        CondOp::Ge if flipped => CondOp::Le,
+        CondOp::Lt if swapped => CondOp::Gt,
+        CondOp::Le if swapped => CondOp::Ge,
+        CondOp::Gt if swapped => CondOp::Lt,
+        CondOp::Ge if swapped => CondOp::Le,
         other => other,
     })
 }

@@ -142,8 +142,8 @@ fn not_distinct_equal<H: PlanTailHost>(h: &H, root: u64, b: u64) -> Result<u64, 
     let (opno, coll, args) = (di[0], di[1], di[2]);
     let mut l = h.list_nth(args, 0)?;
     let mut r = h.list_nth(args, 1)?;
-    let flip = h.strip_relabel(r, 4)?.0 == PT_TAG_VAR;
-    let resolved_op = if flip {
+    let swapped = h.strip_relabel(r, 4)?.0 == PT_TAG_VAR;
+    let resolved_op = if swapped {
         let cm = h.expr_op_meta(opno)?[1];
         if cm == PT_OID_INVALID {
             return Ok(0);
@@ -217,14 +217,18 @@ pub fn run_distinct_tests<H: PlanTailHost>(h: &H, d: u64) -> Result<u64, H::Erro
     let (opno, coll, args) = (di[0], di[1], di[2]);
     let a0 = h.list_nth(args, 0)?;
     let a1 = h.list_nth(args, 1)?;
-    let flip = h.tag(a0)? == PT_TAG_CONST;
-    let a_raw = if flip { a1 } else { a0 };
-    let c_raw = if flip { a0 } else { a1 };
+    let swapped = h.tag(a0)? == PT_TAG_CONST;
+    let a_raw = if swapped { a1 } else { a0 };
+    let c_raw = if swapped { a0 } else { a1 };
     if h.tag(c_raw)? != PT_TAG_CONST || h.tag(a_raw)? == PT_TAG_CONST {
         return Ok(0);
     }
     let ci = h.const_info(c_raw)?;
-    let eff_op = if flip { h.expr_op_meta(opno)?[1] } else { opno };
+    let eff_op = if swapped {
+        h.expr_op_meta(opno)?[1]
+    } else {
+        opno
+    };
     let ne = h.expr_op_meta(eff_op)?[0];
     if !ci.isnull && ne == PT_OID_INVALID {
         return Ok(0);

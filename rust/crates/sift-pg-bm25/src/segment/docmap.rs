@@ -9,7 +9,7 @@ use sift_bm25::varint::align4;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::host::{check_interrupts, r3_host_alloc};
+use crate::host::{check_interrupts, pg_alloc};
 use crate::liveness::live2_rs;
 use crate::seg_abi::{
     CDocIndex, CDocMap, CSiftAttrDirEntry, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef,
@@ -18,9 +18,8 @@ use crate::seg_abi::{
     SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
     SIFT_SEC_DOCMAP, SIFT_SEG_DIRTY, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL,
     SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, dl_row_bytes, live2_dirty_start, pc64,
-    r3_seg_chunk_inspect, r3_seg_corrupt_msg, r3_seg_docdir_get, r3_seg_docdir_ready,
-    r3_seg_live_copy, r3_seg_live_dirty, r3_seg_live2_dirty, r3_seg_note_docdir_read,
-    r3_seg_sr_release, seg_live_of,
+    seg_chunk_inspect, seg_corrupt_msg, seg_docdir_get, seg_docdir_ready, seg_live_copy,
+    seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release,
 };
 
 use super::{seg_corrupt, seg_read_rs, window_grow};
@@ -42,7 +41,7 @@ unsafe fn read_docrefs(
             dm.dir.cast(),
             err,
         )?;
-        r3_seg_note_docdir_read(bytes);
+        seg_note_docdir_read(bytes);
     }
     Ok(())
 }
@@ -115,7 +114,7 @@ unsafe fn docmap_read(
                 err,
             ));
         }
-        r3_seg_docdir_ready(handle);
+        seg_docdir_ready(handle);
     }
     Ok(())
 }
@@ -297,7 +296,7 @@ pub(crate) unsafe fn docmap_rs(
         } else {
             let mut handle: *mut c_void = ptr::null_mut();
             let mut hit = false;
-            status_ok(r3_seg_docdir_get(
+            status_ok(seg_docdir_get(
                 seg,
                 nsb,
                 &raw mut dm.dir,
@@ -312,7 +311,7 @@ pub(crate) unsafe fn docmap_rs(
         }
         dm.cur = -1;
         seg.docmap = raw_dm.cast();
-        r3_seg_sr_release(&raw mut seg.sr);
+        seg_sr_release(&raw mut seg.sr);
         Ok(seg.docmap)
     }
 }
@@ -438,7 +437,7 @@ pub(crate) unsafe fn load_sb_rs(
                 r.sb, h0, h1
             ))
             .unwrap_or_else(|_| c"DOCMAP record has invalid header or chunk length.".to_owned());
-            return Err(r3_seg_corrupt_msg(
+            return Err(seg_corrupt_msg(
                 seg.index,
                 seg.entry.seg_gen,
                 msg.as_ptr(),
@@ -457,7 +456,7 @@ pub(crate) unsafe fn load_sb_rs(
         let mut pm = [0u64; 4];
         let mut got_np = 0;
         let mut width = 0;
-        status_ok(r3_seg_chunk_inspect(
+        status_ok(seg_chunk_inspect(
             dm.rec.add(8),
             h1,
             &raw mut count,
@@ -537,7 +536,7 @@ pub(super) unsafe fn sb_bit_dirty(
                 };
                 dm.dirty_first = (byte / SIFT_DIRTY_WINDOW) * SIFT_DIRTY_WINDOW;
                 let nbytes = SIFT_DIRTY_WINDOW.min(l.nsb.div_ceil(8) - dm.dirty_first) as usize;
-                status_ok(r3_seg_live_copy(
+                status_ok(seg_live_copy(
                     &raw const l,
                     start + u64::from(dm.dirty_first),
                     nbytes,
@@ -549,7 +548,7 @@ pub(super) unsafe fn sb_bit_dirty(
         }
         if seg.live.is_null() {
             let mut p: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
+            status_ok(pg_alloc(
                 seg.mcxt,
                 l.nsb.div_ceil(8) as usize,
                 false,
@@ -560,9 +559,9 @@ pub(super) unsafe fn sb_bit_dirty(
             seg.live = p;
             let st = if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
                 let h = (*live2_rs(seg, err)?).h;
-                r3_seg_live2_dirty(&raw const l, &raw const h, seg.live.cast(), err)
+                seg_live2_dirty(&raw const l, &raw const h, seg.live.cast(), err)
             } else {
-                r3_seg_live_dirty(&raw const l, seg.live.cast(), err)
+                seg_live_dirty(&raw const l, seg.live.cast(), err)
             };
             if st != SiftStatus::Ok {
                 return Err(st);

@@ -491,7 +491,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
                 let gc = &*cells.add(g as usize);
                 let n = if gc.isnull { 0i64 } else { gc.i };
                 if n > 0 {
-                    let p = match crate::f2::manifest::common::r3_alloc(
+                    let p = match crate::f2::manifest::common::try_alloc(
                         rowcxt.cast(),
                         (n as usize) * core::mem::size_of::<CSiftCell>(),
                         false,

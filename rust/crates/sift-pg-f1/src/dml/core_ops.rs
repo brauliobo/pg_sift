@@ -41,7 +41,7 @@ use crate::store::store_entry::{
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
-    R3_ERR_DATA_CORRUPTED, R3_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, pg_alloc_in, raise_pg_err,
+    TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, pg_alloc_in, raise_pg_err,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, pfree, tbl_q, tbl_q_cstr};
 use crate::tomb::entry::sift_lane_flag_sealed_pages;
@@ -285,7 +285,7 @@ pub(crate) fn refresh_full_rs(rel: *mut c_void, st: *mut c_void) -> Result<(), S
     let mflags: u32 = unsafe { rd_at(dir, 20) };
     if nsegs > 0 && (mflags & SIFT_TBL_META_FLAG) == 0 {
         return Err(raise_pg_err(
-            R3_ERR_DATA_CORRUPTED,
+            TABLE_ERR_DATA_CORRUPTED,
             &format!("The metapage does not carry the sift_table flag (0x{mflags:x})."),
             None,
             None,
@@ -404,7 +404,7 @@ pub(crate) fn wbuf_page_rs(
             let h_npages = info.count as u32;
             if h_npages as usize > SIFT_TBL_MAX_WBUF_PAGES {
                 return Err(raise_pg_err(
-                    R3_ERR_DATA_CORRUPTED,
+                    TABLE_ERR_DATA_CORRUPTED,
                     &format!(
                         "The write buffer header lists {h_npages} pages, at most {SIFT_TBL_MAX_WBUF_PAGES} fit."
                     ),
@@ -523,7 +523,7 @@ fn create_wbuf_rs(
                 let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
                 let mb = ((max_segs - 2) as u64 * (lkb as u64) / 1024) as c_int;
                 return Err(raise_pg_err(
-                    R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+                    TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
                     &format!("sift_table \"{rname}\" has {nsegs} segments"),
                     Some(&format!(
                         "Too many write buffers waiting for promotion: a write buffer that holds a deleted row VACUUM has not seen, or a speculative insertion, is promoted only after that is settled, and about {mb} MB of rows are in write buffers like that."
@@ -557,7 +557,7 @@ fn create_wbuf_rs(
                 if vbase + u64::from(vcap) > max_vb {
                     let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
                     return Err(raise_pg_err(
-                        R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+                        TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
                         &format!("sift_table \"{rname}\" exhausted its TIDs"),
                         None,
                         Some("Run VACUUM FULL on the table."),

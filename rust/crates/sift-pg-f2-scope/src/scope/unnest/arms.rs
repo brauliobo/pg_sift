@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::r3_exec::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
+use sift_f2_agg::unnest::parallel_streams::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
 
 use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::run::abi::*;

@@ -24,7 +24,7 @@ use crate::bm25_host::{sift_agg_materialize_inner, sift_agg_rels_have_index};
 use crate::bm25_host::{sift_par_enter, sift_par_launch, sift_par_setup};
 use crate::bm25_host::{sift_recycle, sift_store_new_gen};
 use crate::bm25_host::{sift_wt_abort, sift_wt_begin};
-use crate::host::{r3_host_mcxt_switch, rs_register_drop};
+use crate::host::{pg_mcxt_switch, rs_register_drop};
 use crate::index_access::host_ranges::bm25a_extract_tsort_bytea_put_try;
 use crate::planner_maintenance::exports_plan::sift_bm25_scans_only;
 use crate::planner_maintenance::pg_syms::{
@@ -77,7 +77,7 @@ fn ensure_join_sources(rt: *mut c_void) -> Result<JoinSourcesCache, SiftError> {
         let planner_cxt = rt_info.context;
         let all_baserels = rt_info.baserels;
         let arr_size = rt_info.size as usize;
-        let old = r3_host_mcxt_switch(planner_cxt);
+        let old = pg_mcxt_switch(planner_cxt);
         let aggregate = sift_agg_rels_have_index(rt, all_baserels);
         let mut scored = ptr::null_mut();
         let mut op_rels = ptr::null_mut();
@@ -101,7 +101,7 @@ fn ensure_join_sources(rt: *mut c_void) -> Result<JoinSourcesCache, SiftError> {
                 op_rels = bms_add_member(op_rels, i as c_int);
             }
         }
-        let _ = r3_host_mcxt_switch(old);
+        let _ = pg_mcxt_switch(old);
         rs_register_drop(planner_cxt, rt, clear_js_cache);
         let entry = JoinSourcesCache {
             root: rt,
@@ -158,7 +158,7 @@ pub(super) fn report_exhaustion(
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let mut nsegs: c_int = 0;
-        let _ = crate::host_ops::live_ops::r3_host_dir_segs(snapshot, &mut nsegs);
+        let _ = crate::host_ops::live_ops::pg_dir_segs(snapshot, &mut nsegs);
         let lim = host::queue_limits(index, queue);
         if i64::from(nsegs) > lim.entries {
             let irred = if !queue.is_null() {

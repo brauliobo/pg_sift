@@ -11,16 +11,15 @@ use crate::SiftTermInfo;
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::host::{
-    check_interrupts, r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete,
-    r3_host_mcxt_reset, r3_host_mcxt_switch, set_err,
+    check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
+    pg_mcxt_switch, set_err,
 };
 use crate::liveness::{seg_live_totals_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CSiftSegment, SIFT_FIELD_BASE, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL,
-    SIFT_SEGFMT_LIVEROWS, SIFT_TERM_POS, r3_seg_cur_next, r3_seg_dict_iter_new,
-    r3_seg_dict_iter_next, r3_seg_doc_fields, r3_seg_index_nfields, r3_seg_legacy_field_dl,
-    r3_seg_post_cursor, r3_seg_post_open, r3_seg_post_pos_reader, r3_seg_post_pos_record,
-    sift_field_term,
+    SIFT_SEGFMT_LIVEROWS, SIFT_TERM_POS, seg_cur_next, seg_dict_iter_new, seg_dict_iter_next,
+    seg_doc_fields, seg_index_nfields, seg_legacy_field_dl, seg_post_open, seg_post_pos_reader,
+    seg_post_pos_record, sift_field_term,
 };
 use crate::segment::{seg_docs_next_rs, seg_page_rs, sift_seg_release_sb};
 
@@ -34,7 +33,7 @@ pub(super) unsafe fn term_close(c: &mut CSiftSegCursor) {
     // SAFETY: `c.pool` and `c.s.w` are valid when non-null.
     unsafe {
         if !c.s.w.is_null() {
-            r3_host_mcxt_reset((*c.s.w).tcxt);
+            pg_mcxt_reset((*c.s.w).tcxt);
             (*c.s.w).next = (*c.pool).free;
             (*c.pool).free = c.s.w;
         }
@@ -69,7 +68,7 @@ pub(super) unsafe fn term_open(
             nw
         };
         c.s.w = w;
-        status_ok(r3_seg_post_open(
+        status_ok(seg_post_open(
             c.s.seg,
             &raw const c.found,
             (*w).tcxt,
@@ -99,14 +98,14 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
     // SAFETY: caller provides valid pointers.
     unsafe {
         let mut cxt: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_mcxt_create(
-            r3_host_mcxt_current(),
+        crate::try_status!(pg_mcxt_create(
+            pg_mcxt_current(),
             c"sift cursor".as_ptr(),
             true,
             &raw mut cxt,
             err,
         ));
-        let old = r3_host_mcxt_switch(cxt);
+        let old = pg_mcxt_switch(cxt);
         let res = (|| -> Result<*mut CSiftSegCursor, SiftStatus> {
             let raw = crate::host::host_alloc_typed::<CSiftSegCursor>(cxt, 1, true, false, err)?;
             let c = &mut *raw;
@@ -114,7 +113,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
             c.pool = pool;
             c.s.seg = seg;
             c.s.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
-            status_ok(r3_seg_index_nfields(seg, &raw mut c.s.nf, err))?;
+            status_ok(seg_index_nfields(seg, &raw mut c.s.nf, err))?;
             let shared = if !pool.is_null() {
                 &raw mut (*pool).docs
             } else {
@@ -125,7 +124,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
             c.wd = SIFT_OFFMASK_WORDS as c_int;
             c.next_sb = (*(*seg).hdr).sb_lo;
             if !pool.is_null() {
-                status_ok(r3_seg_dict_iter_new(
+                status_ok(seg_dict_iter_new(
                     (*seg).dict,
                     lo,
                     lolen,
@@ -136,14 +135,14 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor(
             }
             Ok(raw.cast())
         })();
-        r3_host_mcxt_switch(old);
+        pg_mcxt_switch(old);
         match res {
             Ok(p) => {
                 *out = p;
                 SiftStatus::Ok
             }
             Err(st) => {
-                r3_host_mcxt_delete(cxt);
+                pg_mcxt_delete(cxt);
                 st
             }
         }
@@ -165,7 +164,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_doc(
         let c = &mut *c;
         let seg = &mut *c.s.seg;
         if c.s.nf > 0 && c.s.legacy.is_null() && seg.fmt < SIFT_SEGFMT_FIELDDL {
-            crate::try_status!(r3_seg_legacy_field_dl(
+            crate::try_status!(seg_legacy_field_dl(
                 seg,
                 c.s.nf,
                 c.cxt,
@@ -243,7 +242,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_doc(
         }
         *dl = *c.row.add(o);
         if c.s.nf > 0 {
-            crate::try_status!(r3_seg_doc_fields(
+            crate::try_status!(seg_doc_fields(
                 seg,
                 &raw const c.ch,
                 c.page,
@@ -284,7 +283,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_term(
         }
         loop {
             let mut ok = false;
-            let st = r3_seg_dict_iter_next(c.dit, term, len, &raw mut c.found, &raw mut ok, err);
+            let st = seg_dict_iter_next(c.dit, term, len, &raw mut c.found, &raw mut ok, err);
             crate::try_status!(st);
             if !ok {
                 *out_ok = false;
@@ -338,7 +337,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
         let c = &mut *c;
         if c.s.w.is_null() {
             if c.s.field >= 0 && c.s.legacy.is_null() && (*c.s.seg).fmt < SIFT_SEGFMT_FIELDDL {
-                crate::try_status!(r3_seg_legacy_field_dl(
+                crate::try_status!(seg_legacy_field_dl(
                     c.s.seg,
                     c.s.nf,
                     c.cxt,
@@ -360,9 +359,9 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
                 if let Err(st) = check_interrupts(err) {
                     return st;
                 }
-                let cur = r3_seg_post_cursor(c.pc);
+                let cur = crate::posting_api::sift_post_cursor(c.pc.cast()).cast();
                 let mut g: *const SiftGrp = ptr::null();
-                let st = r3_seg_cur_next(cur, &raw mut g, err);
+                let st = seg_cur_next(cur, &raw mut g, err);
                 crate::try_status!(st);
                 c.g = g;
                 if c.g.is_null() {
@@ -404,15 +403,9 @@ pub unsafe extern "C" fn sift_rs_r3_seg_cursor_posting(
         *dl = *sw.dl.add(ri);
         if (c.found.flags & SIFT_TERM_POS) != 0 {
             if c.pr.is_null() {
-                crate::try_status!(r3_seg_post_pos_reader(c.pc, sw.tcxt, &raw mut c.pr, err));
+                crate::try_status!(seg_post_pos_reader(c.pc, sw.tcxt, &raw mut c.pr, err));
             }
-            crate::try_status!(r3_seg_post_pos_record(
-                c.pr,
-                *sw.plen.add(ri),
-                len,
-                rec,
-                err
-            ));
+            crate::try_status!(seg_post_pos_record(c.pr, *sw.plen.add(ri), len, rec, err));
         } else {
             *rec = ptr::null();
             *len = 0;

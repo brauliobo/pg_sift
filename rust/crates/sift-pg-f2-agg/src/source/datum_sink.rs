@@ -24,7 +24,7 @@ use crate::leaf::pg_leaf::{
 use crate::source::pred::CColView;
 use crate::source::table_arms::sift_agg_fold_cols;
 use crate::stats::colstat::{AggColStat, sift_agg_colstat_note};
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_dist::group_dist_dict_only;
+use sift_pg_agg_exec::compat::execution_kernels::group_dist::group_dist_dict_only;
 use sift_pg_agg_exec::{CSiftVec, SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 

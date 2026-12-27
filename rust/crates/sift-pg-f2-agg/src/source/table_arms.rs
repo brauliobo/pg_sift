@@ -27,7 +27,7 @@ use crate::source::datum_sink::{
     sift_f2_agg_can_part_dict, sift_f2_agg_flush_grans, sift_f2_agg_scan_leaves,
 };
 use crate::source::qual_dim::sift_r3_rs_agg_dyn_preds;
-use sift_pg_agg_exec::compat::r3_aex_ffi::topn_rows::sift_agg_rows_bound;
+use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 

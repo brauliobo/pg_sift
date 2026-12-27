@@ -7,7 +7,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::ws::{
-    SiftColSelC, SiftColUnitC, r3_a_cseg_zone_try, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
+    SiftColSelC, SiftColUnitC, cseg_zone_try, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
 };
 use crate::common::err_from_buf;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
@@ -30,14 +30,11 @@ use crate::scan::{
     CS_OFF_PTID, CS_OFF_PTID_UNSORTED, CS_OFF_SCAN, CS_OFF_SCHEMA, CS_OFF_SEG, CS_OFF_SIG_GEN,
     CS_OFF_SUPER, CS_OFF_TEST_RING, CS_OFF_TESTS, CS_OFF_WTOK, CSEG_OFF_NSB, CSEG_OFF_SBDIR,
     ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
-    SIFT_GORD_PIN_MAX, SiftColCountersC, SiftColSBRefC, SiftColVisibilityC,
-    alloc_in_try as r3_b_alloc_in_try, alloc_zero_in_try as r3_b_alloc_zero_in_try, bit_test,
-    check_status, palloc0_try as r3_b_palloc0_try, pfree_try as r3_b_pfree_try, r3_c_bits_count,
-    r3_c_bits_to_idx, r3_c_check_access_try, r3_c_chunk_mcxt, r3_c_close_pg_try, r3_c_cpu_active,
-    r3_c_cseg_dict_search_try, r3_c_cseg_dirty_try, r3_c_cseg_live_try, r3_c_cseg_unit_bytes,
-    r3_c_cseg_unit_head_span, r3_c_cseg_unit_sb, r3_c_jitter, r3_c_key_range_equal,
-    r3_c_load_memory_pg_try, r3_c_load_stored_pg_try, r3_c_open_pg_try, r3_c_open_table_pg_try,
-    r3_c_sr_ahead_attach, r3_c_test_no_roots, repalloc_try, sb_pages, set_ones,
+    SIFT_GORD_PIN_MAX, SiftColCountersC, SiftColSBRefC, SiftColVisibilityC, alloc_in_try,
+    alloc_zero_in_try, bit_test, bits_count, bits_to_idx, check_access_try, check_status,
+    chunk_mcxt, close_pg_try, cpu_active, cseg_dict_search_try, cseg_live_try, cseg_unit_sb,
+    jitter, load_memory_pg_try, load_stored_pg_try, open_pg_try, open_table_pg_try, palloc0_try,
+    pfree_try, repalloc_try, sb_pages, set_ones, sr_ahead_attach, test_no_roots,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -59,7 +56,7 @@ pub struct SiftF2BoundC {
     pub value: i64,
 }
 
-use crate::leaf::scan_visibility::{r3_c_invariant_fail_try, r3_c_vis_reset_pages};
+use crate::leaf::scan_visibility::{invariant_fail_try, vis_reset_pages};
 
 #[inline]
 pub(crate) unsafe fn src_field<T: Copy>(src: *const c_void, off: usize) -> T {
@@ -109,7 +106,7 @@ pub(crate) unsafe fn scan_add_mem_status(
             let mut np = ptr::null_mut();
             let bytes = new_cap as usize * size_of::<ColMemC>();
             if (*mem_ptr).is_null() {
-                check_status(r3_b_alloc_in_try(
+                check_status(alloc_in_try(
                     src_field(src, CS_OFF_MCXT),
                     bytes,
                     &mut np,
@@ -178,14 +175,14 @@ unsafe fn test_drop(e: *mut ColTestC, err: *mut SiftErrBuf) {
             return;
         }
         for i in 0..(*e).pred.nvals as usize {
-            let _ = r3_b_pfree_try((*(*e).vals.add(i)).v as *mut c_void, err);
+            let _ = pfree_try((*(*e).vals.add(i)).v as *mut c_void, err);
         }
-        let _ = r3_b_pfree_try((*e).vals as *mut c_void, err);
+        let _ = pfree_try((*e).vals as *mut c_void, err);
         if !(*e).t.lut.is_null() {
-            let _ = r3_b_pfree_try((*e).t.lut as *mut c_void, err);
+            let _ = pfree_try((*e).t.lut as *mut c_void, err);
         }
         if !(*e).t.set.is_null() {
-            let _ = r3_b_pfree_try((*e).t.set as *mut c_void, err);
+            let _ = pfree_try((*e).t.set as *mut c_void, err);
         }
     }
 }
@@ -213,7 +210,7 @@ unsafe fn test_copy(
         (*e).pred = *p;
         let mcxt = src_field(src, CS_OFF_MCXT);
         let mut vp = ptr::null_mut();
-        check_status(r3_b_alloc_in_try(
+        check_status(alloc_in_try(
             mcxt,
             (*p).nvals.max(1) as usize * size_of::<SiftColValueC>(),
             &mut vp,
@@ -225,12 +222,7 @@ unsafe fn test_copy(
             let dst_v = &mut *(*e).vals.add(i);
             *dst_v = *src_v;
             let mut sp = ptr::null_mut();
-            check_status(r3_b_alloc_in_try(
-                mcxt,
-                src_v.len as usize + 1,
-                &mut sp,
-                err,
-            ))?;
+            check_status(alloc_in_try(mcxt, src_v.len as usize + 1, &mut sp, err))?;
             if src_v.len > 0 {
                 ptr::copy_nonoverlapping(src_v.v as *const u8, sp as *mut u8, src_v.len as usize);
             }
@@ -253,13 +245,7 @@ pub(crate) unsafe fn seg_test_status(
     unsafe {
         if (*p).nvals < 1 {
             let mut d = ptr::null_mut();
-            check_status(r3_c_cseg_dict_search_try(
-                seg,
-                (*p).col,
-                (*p).op,
-                &mut d,
-                err,
-            ))?;
+            check_status(cseg_dict_search_try(seg, (*p).col, (*p).op, &mut d, err))?;
             return make_test_impl(src, def, d, p, t, err);
         }
         let ntests: c_int = src_field(src, CS_OFF_NTESTS);
@@ -277,13 +263,7 @@ pub(crate) unsafe fn seg_test_status(
             let res = (|| -> Result<*mut ColTestC, SiftStatus> {
                 let ne = test_copy(src, seg, p, err)?;
                 let mut d = ptr::null_mut();
-                check_status(r3_c_cseg_dict_search_try(
-                    seg,
-                    (*p).col,
-                    (*p).op,
-                    &mut d,
-                    err,
-                ))?;
+                check_status(cseg_dict_search_try(seg, (*p).col, (*p).op, &mut d, err))?;
                 make_test_impl(src, def, d, &(*ne).pred, &mut (*ne).t, err)?;
                 Ok(ne)
             })();
@@ -358,7 +338,7 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(
                 (*c).ahead_skip = span > AHEAD_CLUSTER && kept * 2 >= span;
             }
             if !(*c).ahead_skip {
-                r3_c_cseg_unit_head_span(seg, u, off, len);
+                crate::seg::seg_core::sift_cseg_unit_head_span(seg.cast(), u, off, len);
                 (*c).ahead = u + 1;
                 return true;
             }
@@ -391,8 +371,8 @@ unsafe fn best_at_end(src: *mut c_void, err: *mut SiftErrBuf) -> Result<bool, Si
             }
             let mut first = SiftCZoneC::default();
             let mut last = SiftCZoneC::default();
-            check_status(r3_a_cseg_zone_try(seg, bcol, 0, &mut first, err))?;
-            check_status(r3_a_cseg_zone_try(seg, bcol, nsb - 1, &mut last, err))?;
+            check_status(cseg_zone_try(seg, bcol, 0, &mut first, err))?;
+            check_status(cseg_zone_try(seg, bcol, nsb - 1, &mut last, err))?;
             votes += i32::from(zone_better(bound, &last, &first))
                 - i32::from(zone_better(bound, &first, &last));
         }
@@ -415,7 +395,7 @@ unsafe fn bound_excludes(
         let b = &*bp;
         let bcol: c_int = src_field(src, CS_OFF_BOUND_COL);
         let mut z = SiftCZoneC::default();
-        check_status(r3_a_cseg_zone_try((*c).seg, bcol, u, &mut z, err))?;
+        check_status(cseg_zone_try((*c).seg, bcol, u, &mut z, err))?;
         if (z.flags & SIFT_COLZ_OVERFLOW) != 0
             || z.nnull >= z.nvals
             || (b.nulls_first && z.nnull > 0)
@@ -574,8 +554,8 @@ unsafe fn cursor_heap_top(src: *mut c_void, err: *mut SiftErrBuf) -> Result<(), 
         let segs: *mut ColCursorC = src_field(src, CS_OFF_SEG);
         if (*chead_p).is_null() {
             let mut p = ptr::null_mut();
-            check_status(r3_b_alloc_in_try(
-                r3_c_chunk_mcxt(segs as *const c_void),
+            check_status(alloc_in_try(
+                chunk_mcxt(segs as *const c_void),
                 nseg.max(1) as usize * size_of::<u64>(),
                 &mut p,
                 err,
@@ -682,9 +662,9 @@ pub(crate) unsafe fn sel_alloc_impl(
         (*sel).n = n;
         (*sel).nwords = col_nwords(n) as u32;
         let mut p = ptr::null_mut();
-        // +1 guard word because `flip2_f1::ctest::col_nwords` writes `ceil(n/64)+1` words
+        // +1 guard word because `f1::ctest::col_nwords` writes `ceil(n/64)+1` words
         // when `n % 512 > 448` (exceeding `SIFT_COL_NWORDS(n)` by 1 word).
-        check_status(r3_b_alloc_zero_in_try(
+        check_status(alloc_zero_in_try(
             src_field(src, CS_OFF_ARENA),
             ((*sel).nwords as usize + 1) * size_of::<u64>(),
             &mut p,

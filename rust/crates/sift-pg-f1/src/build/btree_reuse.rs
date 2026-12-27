@@ -230,7 +230,7 @@ unsafe fn colb_old_open(
             unsafe {
                 mcxt_delete(cx);
                 if !snap.is_null() {
-                    crate::r3_aex_ffi::sift_dir_free(snap);
+                    crate::execution_kernels::sift_dir_free(snap);
                 }
             }
             chk_res?;

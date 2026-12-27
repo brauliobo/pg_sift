@@ -6,15 +6,15 @@ use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SCOPE_FCLAUSE_DIST_NOTNULL, fmix64, mix_hash_component,
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP};
 
 use crate::f2::scope::common::{
-    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts, r3_pg_scope_agg_desc,
-    r3_pg_scope_phase_visit_map_dim, r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts,
+    pg_scope_phase_visit_map_dim, read_agg_desc, read_spec_info, scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::dimension_filter::{
     sift_f2_scope_ext_cell_matches, sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
@@ -59,7 +59,7 @@ pub(super) fn hash_group_datums(
             let mut hv = 0u32;
             // SAFETY: hashes datum under `SIFT_HOST_TRY`.
             let st =
-                unsafe { r3_pg_scope_ext_group_hash(ext.cast(), i as i32, vals[i], &mut hv, err) };
+                unsafe { pg_scope_ext_group_hash(ext.cast(), i as i32, vals[i], &mut hv, err) };
             if st != SiftStatus::Ok {
                 return Err(st);
             }
@@ -91,7 +91,7 @@ pub(super) fn group_datums_eq(
             let mut eq = false;
             // SAFETY: compares datums under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
-                r3_pg_scope_ext_group_eq(ext.cast(), i as i32, a_vals[i], b_vals[i], &mut eq, err)
+                pg_scope_ext_group_eq(ext.cast(), i as i32, a_vals[i], b_vals[i], &mut eq, err)
             })?;
             if !eq {
                 return Ok(false);
@@ -101,12 +101,12 @@ pub(super) fn group_datums_eq(
     Ok(true)
 }
 
-pub(super) fn read_aggs_desc(sp: *const c_void, naggs: usize) -> Vec<R3ScopeAggDesc> {
+pub(super) fn read_aggs_desc(sp: *const c_void, naggs: usize) -> Vec<ScopeAggDesc> {
     let mut aggs_desc = Vec::with_capacity(naggs);
     for j in 0..naggs {
-        let mut ad = R3ScopeAggDesc::default();
+        let mut ad = ScopeAggDesc::default();
         // SAFETY: `j < naggs`.
-        unsafe { r3_pg_scope_agg_desc(sp, j as i32, &mut ad) };
+        unsafe { read_agg_desc(sp.cast(), j as i32, &mut ad) };
         aggs_desc.push(ad);
     }
     aggs_desc
@@ -210,7 +210,7 @@ pub(super) fn prepare_gone_checked(
 ) -> Result<bool, SiftStatus> {
     let mut gone_ok = false;
     // SAFETY: prepares gone rowset under `SIFT_HOST_TRY`.
-    crate::check_status(unsafe { r3_pg_scope_prepare_gone(sc, span, &mut gone_ok, err) })?;
+    crate::check_status(unsafe { pg_scope_prepare_gone(sc, span, &mut gone_ok, err) })?;
     if !gone_ok {
         *inexact = true;
     }
@@ -237,9 +237,8 @@ pub(super) fn for_each_ent_month_cube(
     let mut scratch_cx: *mut c_void = ptr::null_mut();
     let mut old_cx: *mut c_void = ptr::null_mut();
     // SAFETY: creates scratch MemoryContext under `SIFT_HOST_TRY`.
-    let st = unsafe {
-        r3_pg_scope_scratch_enter(scratch_name.as_ptr(), &mut scratch_cx, &mut old_cx, err)
-    };
+    let st =
+        unsafe { pg_scope_scratch_enter(scratch_name.as_ptr(), &mut scratch_cx, &mut old_cx, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -253,12 +252,12 @@ pub(super) fn for_each_ent_month_cube(
             break;
         }
         // SAFETY: resets scratch context.
-        unsafe { r3_pg_scope_scratch_reset(scratch_cx) };
-        // SAFETY: populated by `r3_pg_scope_read_ent_cube_impl`.
+        unsafe { crate::f2::scope::exec::run::pg_leaf::pg_mcxt_reset(scratch_cx) };
+        // SAFETY: populated by `pg_scope_read_ent_cube_impl`.
         let mut ec: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
         // SAFETY: reads entity cube under `SIFT_HOST_TRY`.
         let st = unsafe {
-            r3_pg_scope_read_ent_cube_impl(
+            pg_scope_read_ent_cube_impl(
                 sc,
                 sp.cast(),
                 id,
@@ -280,13 +279,13 @@ pub(super) fn for_each_ent_month_cube(
             ret_st = st;
         }
         // SAFETY: frees `ec`.
-        unsafe { crate::f2::scope::exec::merge::r3_pg_merge_scube_free(&mut ec) };
+        unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut ec) };
         if ret_st != SiftStatus::Ok {
             break;
         }
     }
     // SAFETY: switches back and deletes scratch context.
-    unsafe { r3_pg_scope_scratch_leave(scratch_cx, old_cx) };
+    unsafe { pg_scope_scratch_leave(scratch_cx, old_cx) };
     if ret_st != SiftStatus::Ok {
         return Err(ret_st);
     }
@@ -492,8 +491,8 @@ fn find_map_dim_bucket(
 #[allow(clippy::too_many_arguments)]
 fn count_dim_distinct(
     sp: *const c_void,
-    info: &R3ScopeSpecInfo,
-    aggs_desc: &[R3ScopeAggDesc],
+    info: &ScopeSpecInfo,
+    aggs_desc: &[ScopeAggDesc],
     sc: *mut c_void,
     dx: *const c_void,
     ext: *const c_void,
@@ -508,7 +507,7 @@ fn count_dim_distinct(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `ext` is valid.
-    let w_cur = unsafe { r3_pg_scope_ext_w_cur(ext.cast()) };
+    let w_cur = unsafe { pg_scope_ext_w_cur(ext.cast()) };
     let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube, err)? else {
         *inexact = true;
         return Ok(false);
@@ -652,19 +651,14 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: phase visit counter does not throw.
-    unsafe { r3_pg_scope_phase_visit_map_dim() };
-    let mut info = R3ScopeSpecInfo::default();
+    unsafe { pg_scope_phase_visit_map_dim() };
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     // SAFETY: `cube` is valid.
     let c = unsafe { &*cube };
     if info.nmap_active == 0 || c.row_count == 0 {
-        // SAFETY: `sp` is valid.
-        if unsafe { r3_pg_scope_is_scalar(sp) } {
-            // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-            return unsafe { r3_pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
-        }
-        return SiftStatus::Ok;
+        return unsafe { emit_empty_map(sp.cast(), key, emit_fn, arg, err) };
     }
     let Some((sd_ptr, nk, dim_slot, has_dist)) = setup_dim_view(sp, ext, cube) else {
         // SAFETY: `inexact` is writable.
@@ -678,7 +672,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
     let naggs = info.naggs.max(0) as usize;
     let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
     // SAFETY: reads work_mem/2 budget.
-    let budget = unsafe { r3_pg_scope_work_mem_half() };
+    let budget = unsafe { pg_scope_work_mem_half() };
     let entry_sz = size_of::<MapDimBucket>()
         + ngd * (size_of::<Datum>() + size_of::<bool>())
         + naggs.max(1) * size_of::<ScopeAggAccC>()
@@ -878,12 +872,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         }
     }
     if buckets.is_empty() {
-        // SAFETY: `sp` is valid.
-        if unsafe { r3_pg_scope_is_scalar(sp) } {
-            // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-            return unsafe { r3_pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg, err) };
-        }
-        return SiftStatus::Ok;
+        return unsafe { emit_empty_map(sp.cast(), key, emit_fn, arg, err) };
     }
     for b in &buckets {
         if !b.has_rows {
@@ -891,7 +880,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         }
         // SAFETY: emits bucket row under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
-            r3_pg_scope_emit_map_dim_bucket(
+            pg_scope_emit_map_dim_bucket(
                 sp.cast(),
                 ext.cast(),
                 c.shape,

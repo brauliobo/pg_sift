@@ -10,7 +10,7 @@ use sift_col_am::gen_sort::{GenSortHost, GenSortState, PctF8Rec, assign_vcols};
 use sift_host::SiftError;
 
 use crate::crt::host_cb::pg_op;
-use sift_pg_agg_exec::compat::r3_aex_ffi::pct::{
+use sift_pg_agg_exec::compat::execution_kernels::pct::{
     sift_agg_pct_disc_pos, sift_agg_pct_interpolate, sift_agg_pct_positions,
 };
 use sift_pg_agg_exec::gen_agg::gen_cmp_pct_f8;

@@ -47,13 +47,16 @@ unsafe extern "C" {
         c: *mut Bm25HostCall,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn r3_host_try(
+    #[link_name = "r3_host_try"]
+    pub(crate) fn pg_try(
         cb: unsafe extern "C" fn(*mut c_void),
         ctx: *mut c_void,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn r3_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn r3_raise_err(st: SiftStatus, err: *const SiftErrBuf) -> !;
+    #[link_name = "r3_host_check_interrupts"]
+    pub fn pg_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
+    #[link_name = "r3_raise_err"]
+    pub fn pg_raise_err(st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn bm25_raise(st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_codec_corrupt(what: *const c_char) -> !;
     pub fn rs_register_drop(
@@ -88,7 +91,7 @@ pub(crate) unsafe fn host_try_val<T, F: FnMut() -> T>(
         f,
         out: core::mem::MaybeUninit::uninit(),
     };
-    let st = unsafe { r3_host_try(tramp::<F, T>, (&raw mut ctx).cast::<c_void>(), err) };
+    let st = unsafe { pg_try(tramp::<F, T>, (&raw mut ctx).cast::<c_void>(), err) };
     if st == SiftStatus::Ok {
         (st, Some(unsafe { ctx.out.assume_init() }))
     } else {
@@ -124,7 +127,7 @@ pub(crate) unsafe fn call_op(
     let mut c = Bm25HostCall::zeroed();
     c.i[0] = sub;
     fill(&mut c);
-    // SAFETY: `sift_bm25_host_op` guards all host calls under `R3_TRY_BEGIN`.
+    // SAFETY: `sift_bm25_host_op` guards all host calls under `PG_TRY`.
     let st = unsafe { sift_bm25_host_op(op, &raw mut c, err) };
     (st, c)
 }
@@ -144,17 +147,17 @@ pub(crate) unsafe fn call_op_ok(
 /* ---- MemoryContext & allocation wrappers (op 0..3) ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_host_mcxt_current() -> *mut c_void {
+pub(crate) unsafe fn pg_mcxt_current() -> *mut c_void {
     unsafe { call_op_ok(0, 0, |_| {}) }.p[0]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_mcxt_switch(cx: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn pg_mcxt_switch(cx: *mut c_void) -> *mut c_void {
     unsafe { call_op_ok(0, 1, |c| c.p[0] = cx) }.p[0]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_mcxt_create(
+pub(crate) unsafe fn pg_mcxt_create(
     parent: *mut c_void,
     name: *const c_char,
     small: bool,
@@ -180,33 +183,33 @@ pub(crate) unsafe fn r3_host_mcxt_create(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_mcxt_reset(cx: *mut c_void) {
+pub(crate) unsafe fn pg_mcxt_reset(cx: *mut c_void) {
     let _ = unsafe { call_op_ok(0, 3, |c| c.p[0] = cx) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_mcxt_delete(cx: *mut c_void) {
+pub(crate) unsafe fn pg_mcxt_delete(cx: *mut c_void) {
     let _ = unsafe { call_op_ok(0, 4, |c| c.p[0] = cx) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_chunk_mcxt(ptr: *mut c_void) -> *mut c_void {
+pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut c_void) -> *mut c_void {
     unsafe { call_op_ok(0, 5, |c| c.p[0] = ptr) }.p[0]
 }
 
 #[cfg(feature = "testing")]
 #[inline]
-pub(crate) unsafe fn r3_host_mcxt_allocated(cx: *mut c_void) -> usize {
+pub(crate) unsafe fn pg_mcxt_allocated(cx: *mut c_void) -> usize {
     unsafe { call_op_ok(0, 6, |c| c.p[0] = cx) }.u[0] as usize
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_mem_chunk_space(ptr: *mut c_void) -> usize {
+pub(crate) unsafe fn pg_mem_chunk_space(ptr: *mut c_void) -> usize {
     unsafe { call_op_ok(0, 7, |c| c.p[0] = ptr) }.u[0] as usize
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_alloc(
+pub(crate) unsafe fn pg_alloc(
     cx: *mut c_void,
     bytes: usize,
     zero: bool,
@@ -234,7 +237,7 @@ pub(crate) unsafe fn r3_host_alloc(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_alloc_aligned(
+pub(crate) unsafe fn pg_alloc_aligned(
     cx: *mut c_void,
     bytes: usize,
     align: usize,
@@ -262,7 +265,7 @@ pub(crate) unsafe fn r3_host_alloc_aligned(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_repalloc(
+pub(crate) unsafe fn pg_repalloc(
     ptr: *mut c_void,
     bytes: usize,
     huge: bool,
@@ -288,14 +291,14 @@ pub(crate) unsafe fn r3_host_repalloc(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_pfree(ptr: *mut c_void) {
+pub(crate) unsafe fn pg_pfree(ptr: *mut c_void) {
     if !ptr.is_null() {
         let _ = unsafe { call_op_ok(1, 3, |c| c.p[0] = ptr) };
     }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_inv_check_reserve(
+pub(crate) unsafe fn pg_inv_check_reserve(
     parent: *mut c_void,
     build_limit: usize,
     bytes: usize,
@@ -319,19 +322,19 @@ pub(crate) unsafe fn r3_host_inv_check_reserve(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_check_stack(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn pg_check_stack(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { call_op(3, 0, |_| {}, err).0 }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_mem_sample() {
+pub(crate) unsafe fn pg_mem_sample() {
     let _ = unsafe { call_op_ok(3, 1, |_| {}) };
 }
 
 /* ---- Text, float, regex, encoding, TS, options, callback wrappers (op 10..14) ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_pos_text_slice(
+pub(crate) unsafe fn pos_text_slice(
     doc: *const c_void,
     ptr_out: *mut *const c_char,
     len_out: *mut c_int,
@@ -436,7 +439,7 @@ pub(crate) unsafe fn sift_bm25_host_regex_compile(
         return pst;
     }
     if pc.b[0] {
-        unsafe { r3_host_pfree(pc.p[1]) };
+        unsafe { pg_pfree(pc.p[1]) };
         if (pc.i[2] as usize) > SIFT_MAX_TERM_BYTES {
             let _ = unsafe { call_op_ok(12, 3, |c| c.p[0] = re) };
             unsafe { *out_nothing = true };

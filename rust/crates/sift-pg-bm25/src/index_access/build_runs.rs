@@ -234,7 +234,7 @@ pub(crate) unsafe extern "C" fn progress_segment_cb(arg: *mut c_void, docs: u64)
         )
     };
     if st != sift_abi::SiftStatus::Ok {
-        unsafe { crate::host::r3_raise_err(st, &eb) };
+        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
 }
 
@@ -245,7 +245,7 @@ unsafe extern "C" fn progress_merge_cb(done: u64, total: u64) {
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     let st = unsafe { build_progress_merge_rs(done, total, false, &mut eb) };
     if st != sift_abi::SiftStatus::Ok {
-        unsafe { crate::host::r3_raise_err(st, &eb) };
+        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
 }
 

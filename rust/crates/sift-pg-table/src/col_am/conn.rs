@@ -12,8 +12,8 @@ use sift_col_am::route::{
 use sift_col_api::{ConnStamp, HostAttrNum, HostRelId};
 
 use crate::common::{
-    INVALID_OID, R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_UNDEFINED_COLUMN, R3_ERR_UNDEFINED_OBJECT,
-    cstr_str, raise_pg_err,
+    INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_UNDEFINED_COLUMN,
+    TABLE_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err,
 };
 use crate::ffi_guard;
 use sift_pg_base::guard::host_try;
@@ -437,7 +437,7 @@ fn serving_parent_impl(
     match err_kind {
         1 => {
             return Err(raise_pg_err(
-                R3_ERR_UNDEFINED_COLUMN,
+                TABLE_ERR_UNDEFINED_COLUMN,
                 &format!("connect: \"{fk}\" is not a column of this index"),
                 None,
                 Some("Name the column of the index that holds the key of the parent table."),
@@ -445,7 +445,7 @@ fn serving_parent_impl(
         }
         2 => {
             return Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!("connect: column \"{fk}\" is not an integer"),
                 None,
                 Some("The key of a connection is an int2, int4 or int8 column."),
@@ -453,7 +453,7 @@ fn serving_parent_impl(
         }
         3 => {
             return Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 "connect: the parent table is the table of the index",
                 None,
                 Some("Name the table that this table joins."),
@@ -461,7 +461,7 @@ fn serving_parent_impl(
         }
         4 => {
             return Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!("connect: \"{ptable}\" is not a heap table"),
                 None,
                 Some("The parent is a plain heap table."),
@@ -469,7 +469,7 @@ fn serving_parent_impl(
         }
         5 => {
             return Err(raise_pg_err(
-                R3_ERR_UNDEFINED_COLUMN,
+                TABLE_ERR_UNDEFINED_COLUMN,
                 &format!("connect: table \"{ptable}\" has no column \"{pkey}\""),
                 None,
                 None,
@@ -518,7 +518,7 @@ fn route_parent_impl(
         if other != INVALID_OID {
             let (pname, maj) = fetch_rel_name_and_major(other)?;
             return Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!(
                     "connect: index \"{pname}\" is in format major {maj}, and the index that connects to it is built in format major {want_major}"
                 ),
@@ -536,7 +536,7 @@ fn route_parent_impl(
     // SAFETY: spec strings are valid C strings.
     let pkey = unsafe { cstr_str(s.parent_key) };
     Err(raise_pg_err(
-        R3_ERR_UNDEFINED_OBJECT,
+        TABLE_ERR_UNDEFINED_OBJECT,
         &format!("connect: table \"{ptable}\" has no sift_col index that tracks \"{pkey}\""),
         None,
         Some(&format!(

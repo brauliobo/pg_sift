@@ -599,7 +599,7 @@ unsafe extern "C" fn colk_anc_match_avx2(
     a: *const i64,
     n: u32,
     c: u64,
-    flip: u64,
+    xor_mask: u64,
     bmin: u64,
     bmax: u64,
     bits: *mut u64,
@@ -607,7 +607,7 @@ unsafe extern "C" fn colk_anc_match_avx2(
     // SAFETY: AVX2 enabled.
     unsafe {
         let vc = _mm256_set1_epi64x(c as i64);
-        let vf = _mm256_set1_epi64x(flip as i64);
+        let vf = _mm256_set1_epi64x(xor_mask as i64);
         let sign = _mm256_set1_epi64x(i64::MIN);
         let vmin_s = _mm256_set1_epi64x((bmin ^ (1u64 << 63)) as i64);
         let vmax_s = _mm256_set1_epi64x((bmax ^ (1u64 << 63)) as i64);
@@ -630,7 +630,7 @@ unsafe extern "C" fn colk_anc_match_avx2(
                 );
                 u64::from(_mm256_movemask_pd(_mm256_castsi256_pd(ok)) as u32)
             },
-            |v| anc_one(v, c, flip, bmin, bmax),
+            |v| anc_one(v, c, xor_mask, bmin, bmax),
         );
     }
 }

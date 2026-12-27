@@ -9,7 +9,7 @@ use core::ptr;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 
-use sift_f2_agg::unnest::r3_exec::{hash_words_key, two_stream_mix64, words_equal_mask};
+use sift_f2_agg::unnest::parallel_streams::{hash_words_key, two_stream_mix64, words_equal_mask};
 
 use crate::f2::scope::unnest::two_outer::{
     CStreamParContResult, CStreamParResult, CStreamParValue, SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS,
@@ -365,11 +365,9 @@ unsafe impl Sync for StreamParState {}
 unsafe impl Send for StreamParState {}
 
 pub(crate) use crate::f2::scope::unnest::two_plan::helpers::{
-    r3_pg_two_outer_word, r3_pg_two_par_accumulate, r3_pg_two_par_call_serial,
-    r3_pg_two_par_clone_outer_plan, r3_pg_two_par_combine, r3_pg_two_par_emit_result,
-    r3_pg_two_par_eval_filters, r3_pg_two_par_finalize, r3_pg_two_par_fold_partials,
-    r3_pg_two_par_plan_info, r3_pg_two_par_pool_drain, r3_pg_two_par_pool_start,
-    r3_pg_two_par_vec_width,
+    pg_two_par_call_serial, pg_two_par_clone_outer_plan, pg_two_par_emit_result,
+    pg_two_par_eval_filters, pg_two_par_finalize, pg_two_par_fold_partials, pg_two_par_pool_start,
+    two_par_plan_info,
 };
 
 #[inline]
@@ -395,7 +393,7 @@ fn batch_key_word(info: &CStreamParPlanInfo, coded: u32, b: &ParBatch, k: usize,
         info.key_typid[k]
     };
     // SAFETY: `b.keyvec[k]` is valid for `row`.
-    unsafe { r3_pg_two_outer_word(&b.keyvec[k], typid, row) }
+    unsafe { super::two_plan::spine::two_stream_word(&b.keyvec[k], typid, row) }
 }
 
 fn hash_row_key(
@@ -588,15 +586,12 @@ fn accumulate_take(
         let j = m.trailing_zeros() as usize;
         m &= m - 1;
         let avg = ((info.averages >> j) & 1) != 0;
-        // SAFETY: pure thread-safe `sift_two_stream_accumulate`.
-        if !unsafe {
-            r3_pg_two_par_accumulate(
-                &mut acc[j],
-                avg,
-                if avg { score[j] } else { 0.0 },
-                info.max_rows,
-            )
-        } {
+        if !super::two_plan::spine::two_stream_accumulate_acc(
+            &mut acc[j],
+            avg,
+            if avg { score[j] } else { 0.0 },
+            info.max_rows,
+        ) {
             return false;
         }
     }
@@ -610,8 +605,8 @@ fn combine_all(
 ) -> bool {
     for j in 0..(info.naggs as usize) {
         let avg = ((info.averages >> j) & 1) != 0;
-        // SAFETY: pure thread-safe `sift_two_stream_combine`.
-        if !unsafe { r3_pg_two_par_combine(&mut dst[j], &src[j], avg, info.max_rows) } {
+        if !super::two_plan::spine::two_stream_combine_acc(&mut dst[j], &src[j], avg, info.max_rows)
+        {
             return false;
         }
     }
@@ -626,7 +621,7 @@ fn finalize_cell_acc(
 ) {
     // SAFETY: pure thread-safe `finalize_acc`.
     unsafe {
-        r3_pg_two_par_finalize(
+        pg_two_par_finalize(
             acc.as_ptr(),
             info.naggs,
             info.averages,

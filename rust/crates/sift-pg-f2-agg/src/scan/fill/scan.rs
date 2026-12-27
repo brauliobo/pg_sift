@@ -37,13 +37,13 @@ use crate::source::qual_dim::sift_r3_rs_agg_scan_set_dyn;
 use crate::stats::colstat::{colstat_offer_impl, sift_agg_vis_part, sift_agg_vis_part_visible};
 use sift_pg_agg_exec::compat::agg1_exec_ffi::group_filter_derive::sift_agg_group_set_row_prepare;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::win_datebin::sift_datebin_batch;
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_dist::{
+use sift_pg_agg_exec::compat::execution_kernels::group_dist::{
     CSiftDictSrc, group_dist_dict_fits, sift_rs_group_dist_dict_part,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::topn_rows::{
+use sift_pg_agg_exec::compat::execution_kernels::topn_rows::{
     sift_agg_rows_bound, sift_rs_agg_rows_update,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::vet::sift_rs_agg_vet_mask;
+use sift_pg_agg_exec::compat::execution_kernels::vet::sift_rs_agg_vet_mask;
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftGranuleDict};
 use sift_pg_agg_plan::plan::group::driver::sift_agg_group_add_rows;

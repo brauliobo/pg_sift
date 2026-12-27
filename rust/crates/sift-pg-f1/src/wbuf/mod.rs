@@ -1,13 +1,12 @@
 //! Live C-ABI cutover for `src/col/f1/wbuf/*` (`wbuf.c`, `read.c`,
 //! `ref.c`, `stream.c`, `lookup.c`, `pending.c`, `batches.c`, `arena.c`).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_XID;
 
 use sift_abi::HostMemCtx;
 
-use crate::core::SiftColBatchC;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
 
@@ -368,73 +367,19 @@ pub fn wbuf_page_misses(h: &SiftColPageHeadC, k: &SiftCWbufKeysC) -> bool {
 pub use crate::store::eng_tbl::wbuf_xst_of;
 
 pub(crate) use crate::leaf::write_buffer_hooks::{
-    r3_b_allocset_cache_try, r3_b_arena_cv_broadcast, r3_b_arena_cv_cancel, r3_b_arena_cv_prepare,
-    r3_b_arena_cv_sleep_try, r3_b_arena_gc_seal_try, r3_b_arena_get_try, r3_b_arena_register_exit,
-    r3_b_arena_seg_map_try, r3_b_arena_seg_unmap, r3_b_arena_slot_alive_try,
-    r3_b_arena_spin_acquire, r3_b_arena_spin_release, r3_b_cache_commit_try,
-    r3_b_cache_create_context_try, r3_b_cache_register_lookup, r3_b_cache_register_sets,
-    r3_b_cbatch_add_try, r3_b_cbatch_create_try, r3_b_cbatch_mark_dead_try, r3_b_cbatch_reset_try,
-    r3_b_col_tag_valid, r3_b_db_exists_try, r3_b_def_has_kinds, r3_b_flag_overflow_try,
-    r3_b_flag_ref_try, r3_b_gen_context_create_try, r3_b_historic_snapshot_active,
-    r3_b_invalidate_plans_try, r3_b_lane_bulkdelete_try, r3_b_lane_extents_try,
-    r3_b_lane_flag_sealed_try, r3_b_lane_iter_init_try, r3_b_lane_iter_next_try,
-    r3_b_lane_lock_tail_try, r3_b_lane_npages_try, r3_b_lane_refresh_try, r3_b_lane_rotate_try,
-    r3_b_lane_seal_try, r3_b_lane_verify_try, r3_b_mcxt_mem_allocated, r3_b_mcxt_set_parent,
-    r3_b_my_database_id, r3_b_my_proc_number, r3_b_now_ts, r3_b_page_lsn,
-    r3_b_pend_check_slots_try, r3_b_pend_page_room, r3_b_pend_write_batch_try,
-    r3_b_read_wbuf_page_try, r3_b_ref_fetch_try, r3_b_ref_rebuild_gate_try, r3_b_rel_locator,
-    r3_b_rel_needs_wal, r3_b_rel_schema_and_hint, r3_b_rel_set_hint, r3_b_rel_tablespace,
-    r3_b_rel_uses_local_bufs, r3_b_relid_by_filenumber_try, r3_b_reloid_exists_try,
-    r3_b_seal_limit_try, r3_b_shm_log_grow_refused, r3_b_stmt_start_ts, r3_b_ts_diff_exceeds,
-    r3_b_tuplesort_begin_try, r3_b_tuplesort_end_try, r3_b_tuplesort_get_try,
-    r3_b_tuplesort_put_try, r3_b_tuplesort_rescan_try, r3_b_tuplesort_sort_try,
-    r3_b_wbuf_key_leaf_pg, r3_b_write_buffer_limit_kb, r3_b_write_row_try,
+    allocset_cache_try, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try,
+    arena_gc_seal_try, arena_get_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap,
+    arena_slot_alive_try, arena_spin_acquire, arena_spin_release, cache_commit_try,
+    cache_create_context_try, cache_register_lookup, cache_register_sets, cbatch_add_try,
+    cbatch_create_try, cbatch_mark_dead_try, cbatch_reset_try, col_tag_valid, db_exists_try,
+    def_has_kinds, flag_overflow_try, flag_ref_try, gen_context_create_try, invalidate_plans_try,
+    lane_bulkdelete_try, lane_extents_try, lane_flag_sealed_try, lane_lock_tail_try,
+    lane_npages_try, lane_refresh_try, lane_rotate_try, lane_seal_try, lane_verify_try,
+    mcxt_mem_allocated, my_database_id, my_proc_number, page_lsn, pend_check_slots_try,
+    pend_page_room, pend_write_batch_try, read_wbuf_page_try, ref_fetch_try, ref_rebuild_gate_try,
+    rel_locator, rel_needs_wal, rel_schema_and_hint, rel_set_hint, rel_tablespace,
+    rel_uses_local_bufs, relid_by_filenumber_try, reloid_exists_try, seal_limit_try,
+    shm_log_grow_refused, ts_diff_exceeds, tuplesort_begin_try, tuplesort_end_try,
+    tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try,
+    wbuf_key_leaf_pg, write_buffer_limit_kb, write_row_try,
 };
-
-/// Direct Rust calls replacing former `src/col/f1/wbuf/pg.c` pure C bounces.
-///
-/// # Safety
-/// Caller must pass valid pointers matching the C-ABI contract.
-#[inline]
-pub unsafe fn r3_b_wbuf_xst_forget() {
-    crate::core::misc_state::wbuf_xst_forget();
-}
-/// # Safety
-/// Caller upholds `sift_xwait_note` pointer contracts.
-#[inline]
-pub unsafe fn r3_b_xwait_note(w: *mut c_void, xmin: u32) -> bool {
-    // SAFETY: caller upholds `sift_xwait_note` contract.
-    unsafe { crate::core::xstamp::sift_xwait_note(w.cast(), xmin) }
-}
-/// # Safety
-/// Caller upholds `sift_cbatch_kinds_exact` pointer contracts.
-#[inline]
-pub unsafe fn r3_b_cbatch_kinds_exact(b: *const SiftColBatchC) -> bool {
-    // SAFETY: caller upholds `sift_cbatch_kinds_exact` contract.
-    unsafe { crate::core::batch_copy::sift_cbatch_kinds_exact(b.cast()) }
-}
-/// # Safety
-/// Calls `sift_cache_tick` directly.
-#[inline]
-pub unsafe fn r3_b_cache_tick() -> u64 {
-    crate::host::sift_cache_tick()
-}
-/// # Safety
-/// Calls `sift_cpoint_hash` directly.
-#[inline]
-pub unsafe fn r3_b_cpoint_hash(v: i64) -> u64 {
-    crate::table::col::point::sift_cpoint_hash(v)
-}
-/// # Safety
-/// Caller upholds `sift_cwbuf_decoded_note` pointer contracts.
-#[inline]
-pub unsafe fn r3_b_cwbuf_decoded_note(index: *mut c_void, seg_gen: u64, nrows: u64) {
-    // SAFETY: caller upholds `sift_cwbuf_decoded_note` contract.
-    unsafe { crate::host::sift_cwbuf_decoded_note(index, seg_gen, nrows) }
-}
-/// # Safety
-/// Calls `sift_dsm_why` directly.
-#[inline]
-pub unsafe fn r3_b_dsm_why() -> *const c_char {
-    crate::host::sift_dsm_why()
-}

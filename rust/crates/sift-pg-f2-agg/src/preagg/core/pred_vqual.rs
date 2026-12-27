@@ -29,7 +29,7 @@ use crate::preagg::dist::{
 };
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::time::CSiftPreaggQual;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone, ZoneVerdict};
 

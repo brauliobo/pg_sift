@@ -15,7 +15,7 @@ use sift_col_api::agg_join::host_ops::{
 };
 use sift_host::SiftError;
 use sift_maint::explain::{EXPLAIN_XI_KEEP, EXPLAIN_XI_OPT};
-use sift_planner::r3_runtime::found_shape_eligible;
+use sift_planner::runtime_layout::found_shape_eligible;
 
 use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
 use crate::hooks::{sift_explain_begin, sift_explain_end, sift_explain_int};

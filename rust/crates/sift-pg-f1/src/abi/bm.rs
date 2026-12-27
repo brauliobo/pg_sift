@@ -1,5 +1,3 @@
-//! Shared C-ABI struct mirrors and Format 1 constants for `r3_f1_bm_ffi`.
-//!
 //! Every mirrored C struct's size and critical field offsets are verified by
 //! compile-time assertions both here and via `StaticAssertDecl` in C.
 
@@ -237,9 +235,9 @@ const _: () = assert!(size_of::<MirrorHeaderC>() == 24);
 const _: () = assert!(size_of::<MirrorRangeC>() == 16);
 const _: () = assert!(size_of::<ZoneArraysC>() == 88);
 
-// PG host runtime hooks defined in `src/col/f1/seg_write/r3_pg_hooks.c`
+// PG host runtime hooks defined in `src/col/f1/seg_write/pg_hooks.c`
 // (all throwing PG operations wrapped in `SIFT_HOST_TRY`).
-/// Direct Rust forwarder to `r3_core_ffi::memtrack::sift_mem_used`.
+
 ///
 /// # Safety
 /// `t` must be a valid `SiftMemTracker`.

@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `SiftGenKey`, `r3_*` spill leaves, and `SiftGroupSpill`
+//! Live C-ABI cutover for `SiftGenKey`, spill operations, and `SiftGroupSpill`
 //! (`src/agg/ht/{generic,spill}.h`).
 
 use core::ffi::c_void;
@@ -10,7 +10,6 @@ use sift_ht::distinct::genkey::GenKeyTable;
 
 use crate::c_host::sift_host_hash_bytes;
 use crate::plan::group::generic_keys::genkey_ref_inner;
-use crate::plan::order::bsort::sift_bsort_end;
 use crate::plan::spill::iter_abi::{
     gspill_iter_begin_inner, gspill_iter_close_inner, gspill_iter_cxt_inner,
     gspill_iter_drop_mem_inner, gspill_iter_next_inner, gspill_iter_owned_inner,
@@ -254,9 +253,7 @@ pub unsafe extern "C" fn sift_genkey_free(k: *mut c_void) {
     genkey_free_res(k);
 }
 
-/* ---- 3. Direct Rust replacements for `sift_r3_*` callbacks used by `ht_spill.rs` / `ht_spill_iter.rs` ---- */
-
-pub unsafe fn r3_buffile_tell(f: *mut HostBufFile, fn_out: *mut i32, off_out: *mut i64) {
+pub unsafe fn buffile_tell(f: *mut HostBufFile, fn_out: *mut i32, off_out: *mut i64) {
     let mut a = CoreAArgs::default();
     a.w[0] = 2;
     a.p[0] = f.cast();
@@ -267,7 +264,7 @@ pub unsafe fn r3_buffile_tell(f: *mut HostBufFile, fn_out: *mut i32, off_out: *m
     }
 }
 
-pub unsafe fn r3_buffile_read_maybe_eof(
+pub unsafe fn buffile_read_maybe_eof(
     f: *mut HostBufFile,
     dst: *mut u8,
     len: usize,
@@ -288,7 +285,7 @@ pub unsafe fn r3_buffile_read_maybe_eof(
     st
 }
 
-pub unsafe fn r3_buffile_seek_block(
+pub unsafe fn buffile_seek_block(
     f: *mut HostBufFile,
     blknum: i64,
     err: *mut SiftErrBuf,
@@ -300,7 +297,7 @@ pub unsafe fn r3_buffile_seek_block(
     unsafe { crate::plan::node::ca_op_raw(9, &mut a, err) }
 }
 
-pub unsafe fn r3_rec_flush_ht(
+pub unsafe fn rec_flush_ht(
     ht: *const CSiftSaltedHT,
     shape: *const CSiftRadixShape,
     buf: *mut CSiftRecBuf,
@@ -319,7 +316,7 @@ pub unsafe fn r3_rec_flush_ht(
     unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
 }
 
-pub unsafe fn r3_rec_table_init(
+pub unsafe fn rec_table_init(
     ht: *mut CSiftSaltedHT,
     slots: u32,
     shape: *const CSiftRadixShape,
@@ -334,11 +331,7 @@ pub unsafe fn r3_rec_table_init(
     unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
 }
 
-pub unsafe fn r3_rec_merge(
-    m: *mut CSiftRecMerge,
-    rec: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn rec_merge(m: *mut CSiftRecMerge, rec: *const u8, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = CoreAArgs::default();
     a.w[0] = 13;
     a.b[1] = true;
@@ -347,7 +340,7 @@ pub unsafe fn r3_rec_merge(
     unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
 }
 
-pub unsafe fn r3_rec_merge_state(
+pub unsafe fn rec_merge_state(
     m: *mut CSiftRecMerge,
     rec: *const u8,
     slot_out: *mut *mut CSiftAggSlot64,
@@ -364,7 +357,7 @@ pub unsafe fn r3_rec_merge_state(
     st
 }
 
-pub unsafe fn r3_rec_distinct_count(
+pub unsafe fn rec_distinct_count(
     m: *mut CSiftRecMerge,
     slot: *mut CSiftAggSlot64,
     count: u64,
@@ -378,7 +371,7 @@ pub unsafe fn r3_rec_distinct_count(
     unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
 }
 
-pub unsafe fn r3_shape_part_begin(sh: *const CSiftRadixShape, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn shape_part_begin(sh: *const CSiftRadixShape, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = CoreAArgs::default();
     a.w[0] = 14;
     a.b[0] = true;
@@ -386,7 +379,7 @@ pub unsafe fn r3_shape_part_begin(sh: *const CSiftRadixShape, err: *mut SiftErrB
     unsafe { crate::plan::node::ca_op_raw(34, &mut a, err) }
 }
 
-pub unsafe fn r3_shape_held(
+pub unsafe fn shape_held(
     sh: *const CSiftRadixShape,
     held_out: *mut u64,
     err: *mut SiftErrBuf,
@@ -401,7 +394,7 @@ pub unsafe fn r3_shape_held(
     st
 }
 
-pub unsafe fn r3_bsort_begin_raw(
+pub unsafe fn bsort_begin_raw(
     cxt: *mut HostMemCtx,
     budget: u64,
     cmp: BsortCmpFn,
@@ -423,7 +416,7 @@ pub unsafe fn r3_bsort_begin_raw(
     st
 }
 
-pub unsafe fn r3_bsort_put_raw(
+pub unsafe fn bsort_put_raw(
     bs: *mut c_void,
     hash: u64,
     rec: *const u8,
@@ -440,7 +433,7 @@ pub unsafe fn r3_bsort_put_raw(
     unsafe { crate::plan::node::ca_op_raw(32, &mut a, err) }
 }
 
-pub unsafe fn r3_bsort_finish(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn bsort_finish(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = CoreAArgs::default();
     a.w[0] = 9;
     a.s[0] = 5;
@@ -448,7 +441,7 @@ pub unsafe fn r3_bsort_finish(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStat
     unsafe { crate::plan::node::ca_op_raw(32, &mut a, err) }
 }
 
-pub unsafe fn r3_bsort_next_raw(
+pub unsafe fn bsort_next_raw(
     bs: *mut c_void,
     rec_out: *mut *const u8,
     len_out: *mut u32,
@@ -470,11 +463,7 @@ pub unsafe fn r3_bsort_next_raw(
     st
 }
 
-pub unsafe fn r3_bsort_end(bs: *mut c_void) {
-    unsafe { sift_bsort_end(bs.cast()) };
-}
-
-pub unsafe fn r3_spill_phase_visit(is_read: bool) {
+pub unsafe fn spill_phase_visit(is_read: bool) {
     let mut a = CoreAArgs::default();
     a.w[0] = 3;
     a.s[0] = if is_read { 1 } else { 2 };

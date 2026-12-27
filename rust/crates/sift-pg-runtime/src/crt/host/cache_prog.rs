@@ -29,7 +29,7 @@ use crate::crt::progress_ops::sift_rs_r3_progress_set_waiting;
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
-// ---- C struct mirrors for `SiftPhase`, `SiftResource`, `R3ResLabels` ----
+// ---- C struct mirrors for `SiftPhase`, `SiftResource`, `ResLabels` ----
 
 #[repr(C)]
 #[derive(Copy, Clone)]

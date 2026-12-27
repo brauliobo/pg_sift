@@ -36,7 +36,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
     if sigcx.is_null() {
         // SAFETY: creates keep-cache context in `mcxt`.
         host_try(|eb| unsafe {
-            r3_a_allocset_create(mcxt, c"sift column keep cache".as_ptr(), &mut sigcx, eb)
+            allocset_create(mcxt, c"sift column keep cache".as_ptr(), &mut sigcx, eb)
         })?;
         // SAFETY: stores `sp->sigcx`.
         unsafe { (*sp).sigcx = sigcx };
@@ -145,8 +145,8 @@ unsafe fn prune_points_once(
             let pi = unsafe { &*preds.add(i) };
             // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
             let def = unsafe { cols.add(pi.col as usize) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_point_count`.
-            if unsafe { r3_c_cseg_point_count(seg, pi.col) } == 0
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_point_count`.
+            if unsafe { cseg_point_count(seg, pi.col) } == 0
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_colw_is_wide_pred`.
                 || unsafe { sift_colw_is_wide_pred(def, pi) }
             {
@@ -281,12 +281,12 @@ pub(crate) unsafe fn scan_prune_segment_impl(
     };
     let nw = col_nwords(nsb as usize);
     // SAFETY: computes unit range lower bounds.
-    let ulo = unsafe { r3_c_cseg_unit_lower_bound(seg, sb_lo) };
+    let ulo = unsafe { crate::seg::seg_core::sift_cseg_unit_lower_bound(seg.cast(), sb_lo) };
     let uhi = if sb_hi == u32::MAX {
         nsb
     } else {
         // SAFETY: computes unit lower bound for `sb_hi`.
-        unsafe { r3_c_cseg_unit_lower_bound(seg, sb_hi) }
+        unsafe { crate::seg::seg_core::sift_cseg_unit_lower_bound(seg.cast(), sb_hi) }
     };
     // SAFETY: resets cursor heap valid flag (`COL_HEAD_RESET`).
     unsafe { (*sp).hvalid = false };
@@ -323,8 +323,8 @@ pub(crate) unsafe fn scan_prune_segment_impl(
                 for i in 0..np {
                     // SAFETY: `preds[i]` is valid.
                     let col = unsafe { (*preds.add(i)).col };
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_point_count`.
-                    listed |= unsafe { r3_c_cseg_point_count(seg, col) } > 0;
+                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_point_count`.
+                    listed |= unsafe { cseg_point_count(seg, col) } > 0;
                 }
                 if listed {
                     // SAFETY: prunes all unit words first.
@@ -455,7 +455,7 @@ pub unsafe fn sift_rs_col_zone_rows(
                 // SAFETY: zero-init `SiftCZoneC`.
                 let mut z: SiftCZoneC = unsafe { core::mem::zeroed() };
                 // SAFETY: queries zone via `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe { r3_a_cseg_zone_try(seg, tt.col, u, &mut z, eb) })?;
+                host_try(|eb| unsafe { cseg_zone_try(seg, tt.col, u, &mut z, eb) })?;
                 let mut hit = tt.nvals == 0;
                 for vi in 0..(tt.nvals.max(0) as usize) {
                     if tt.vals[vi] >= z.min && tt.vals[vi] <= z.max {
@@ -474,7 +474,7 @@ pub unsafe fn sift_rs_col_zone_rows(
             // SAFETY: zero-init `SiftCZoneC`.
             let mut z: SiftCZoneC = unsafe { core::mem::zeroed() };
             // SAFETY: queries sort-column zone via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { r3_a_cseg_zone_try(seg, col, u, &mut z, eb) })?;
+            host_try(|eb| unsafe { cseg_zone_try(seg, col, u, &mut z, eb) })?;
             // SAFETY: `u < nsb`.
             let urows = unsafe { (*sbdir.add(u as usize)).nrows };
             if z.nvals == 0 || !ranked {

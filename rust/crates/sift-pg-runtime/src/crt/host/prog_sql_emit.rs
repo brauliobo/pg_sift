@@ -21,7 +21,7 @@ use crate::crt::progress_sql::{
     sift_rs_r3_prog_operation, sift_rs_r3_prog_pages_to_bytes,
 };
 use crate::crt::worker::sift_job_name;
-use crate::crt::{R3PhaseVisit, cstr_or_empty, pg_rs_call};
+use crate::crt::{PhaseVisit, cstr_or_empty, pg_rs_call};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -351,7 +351,7 @@ unsafe fn emit_sample_rows(
     ordinal: c_int,
 ) -> SiftStatus {
     // SAFETY: phase visit + static tables.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlSampleRows as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSampleRows as i32) };
     let phase_count = unsafe { sift_r3_host_prog_phase_count() };
     let resources = unsafe { resources_slice() };
 
@@ -614,7 +614,7 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
         return;
     }
     // SAFETY: phase visit + sum + visibility check.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlReportRow as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32) };
     let row = unsafe { &*r };
     let mut sum = unsafe { sift_progress_sum(r) };
     match unsafe { row_visible(row, out.local, out.err) } {
@@ -647,7 +647,7 @@ pub(crate) unsafe extern "C" fn sift_crt_resource_usage(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: phase visit + SRF init + scratch context.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlResourceUsage as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceUsage as i32) };
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {
@@ -746,7 +746,7 @@ pub unsafe fn sift_progress_explain(es: *mut c_void, phase: c_int, row: *const C
     // SAFETY: pushes/pops `SiftFfiFrame` and emits EXPLAIN resource groups.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlExplain as i32);
+            sift_r3_host_phase_visit(PhaseVisit::ProgressSqlExplain as i32);
             if pg::sift_crt_pg_explain_text_format(es) != 0 {
                 return SiftStatus::Ok;
             }

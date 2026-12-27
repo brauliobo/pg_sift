@@ -1,6 +1,3 @@
-//! Safe staged-build slice codec, delete hash table, and split search algorithms
-//! (`src/col/f2/build/stage_slice.c`, `r3_f2_gp_ffi/stage_slice_ffi`).
-
 use crate::wire::{SIFT_BOUND_BYTES, fmix64};
 
 pub const STAGE_SLICE_MAGIC: u32 = 1_398_032_178;

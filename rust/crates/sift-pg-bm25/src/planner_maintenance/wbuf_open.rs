@@ -233,7 +233,7 @@ pub(crate) fn wbuf_stamp_summary(
     index: *mut c_void,
     entry: &SiftSegEntry,
 ) -> Result<(), SiftError> {
-    let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
+    let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
     let r1 = host::read_lane(
         index,
         u64::from(entry.header_blk),
@@ -294,7 +294,7 @@ pub(crate) fn wbuf_summary(
     let have = unsafe { read_summary_from_page(r.data.cast(), r.used as usize) };
     write_buffer_ops::unlock(r.buffer)?;
     if entry.kind == SIFT_SEG_WBUF_OPEN {
-        let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
+        let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
         if let Some((ond, odl)) = wbuf_open_totals(&loc, entry.seg_gen)? {
             let (base_d, base_dl) = have.map_or((0, 0), |s| (s.ndocs, s.sum_dl));
             return Ok((base_d + ond, base_dl + odl, npages));

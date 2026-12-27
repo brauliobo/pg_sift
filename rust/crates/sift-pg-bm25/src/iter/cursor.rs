@@ -9,12 +9,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CIterCurs, CSegCurs, CSiftPlan, EN_ALL, EN_AND, EN_LEAF, EN_NOT,
-    EN_NOTHING, EN_OR, r3_eval_andnot_cursor, r3_eval_cs_append, r3_eval_op_cursor,
-    r3_eval_phrase_cursor, r3_eval_post_open_blob_or_seg,
+    EN_NOTHING, EN_OR, eval_andnot_cursor, eval_cs_append, eval_op_cursor, eval_phrase_cursor,
+    eval_post_open_blob_or_seg,
 };
-use crate::host::{r3_host_alloc, r3_host_check_stack};
+use crate::host::{pg_alloc, pg_check_stack};
 use crate::liveness::sift_rs_r3_seg_live_cursor;
-use crate::seg_abi::r3_seg_post_cursor;
 
 unsafe fn leaf_cursor_rs(
     p: &mut CSiftPlan,
@@ -38,7 +37,7 @@ unsafe fn leaf_cursor_rs(
         for i in 0..nt {
             let t = &*terms.add(i);
             let mut pci: *mut c_void = ptr::null_mut();
-            status_ok(r3_eval_post_open_blob_or_seg(
+            status_ok(eval_post_open_blob_or_seg(
                 seg,
                 &raw const t.info,
                 t.blob,
@@ -47,14 +46,14 @@ unsafe fn leaf_cursor_rs(
                 err,
             ))?;
             *pc.add(i) = pci;
-            *kid.add(i) = r3_seg_post_cursor(pci);
+            *kid.add(i) = crate::posting_api::sift_post_cursor(pci.cast()).cast();
             if !cs.is_null() && !narrowed {
-                status_ok(r3_eval_cs_append(&raw mut (*cs).posting, pci, cx, err))?;
+                status_ok(eval_cs_append(&raw mut (*cs).posting, pci, cx, err))?;
             }
         }
         let mut orc: *mut c_void = ptr::null_mut();
         if nt > 0 {
-            status_ok(r3_eval_op_cursor(
+            status_ok(eval_op_cursor(
                 cs,
                 cx,
                 EN_OR,
@@ -93,7 +92,7 @@ unsafe fn all_cursor_rs(
             err,
         ))?;
         if !cs.is_null() {
-            status_ok(r3_eval_cs_append(&raw mut (*cs).ops, c, cx, err))?;
+            status_ok(eval_cs_append(&raw mut (*cs).ops, c, cx, err))?;
         }
         Ok(c)
     }
@@ -109,14 +108,12 @@ unsafe fn make_phrase_cursor_rs(
     cx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: calls `r3_eval_phrase_cursor`.
+    // SAFETY: calls `eval_phrase_cursor`.
     unsafe {
         let mut c: *mut c_void = ptr::null_mut();
-        status_ok(r3_eval_phrase_cursor(
-            p, s, ph, kid, ic, cx, &raw mut c, err,
-        ))?;
+        status_ok(eval_phrase_cursor(p, s, ph, kid, ic, cx, &raw mut c, err))?;
         if !cs.is_null() && !c.is_null() && c != kid {
-            status_ok(r3_eval_cs_append(&raw mut (*cs).ops, c, cx, err))?;
+            status_ok(eval_cs_append(&raw mut (*cs).ops, c, cx, err))?;
         }
         Ok(c)
     }
@@ -133,7 +130,7 @@ pub(crate) unsafe fn seg_cursor_rs(
 ) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: `n` is a valid `EvalNode` tree.
     unsafe {
-        status_ok(r3_host_check_stack(err))?;
+        status_ok(pg_check_stack(err))?;
         let node = &*n;
         if node.kind == EN_NOTHING {
             return Ok(ptr::null_mut());
@@ -148,7 +145,7 @@ pub(crate) unsafe fn seg_cursor_rs(
                 return Ok(all);
             }
             let mut out: *mut c_void = ptr::null_mut();
-            let st = r3_eval_andnot_cursor(cs, cx, all, c, &raw mut out, err);
+            let st = eval_andnot_cursor(cs, cx, all, c, &raw mut out, err);
             return if st == SiftStatus::Ok {
                 Ok(out)
             } else {
@@ -198,7 +195,7 @@ pub(crate) unsafe fn seg_cursor_rs(
             return Ok(ptr::null_mut());
         }
         let mut c: *mut c_void = ptr::null_mut();
-        status_ok(r3_eval_op_cursor(
+        status_ok(eval_op_cursor(
             cs,
             cx,
             node.kind,
@@ -212,7 +209,7 @@ pub(crate) unsafe fn seg_cursor_rs(
         }
         if nneg > 0 {
             let mut neg_or: *mut c_void = ptr::null_mut();
-            status_ok(r3_eval_op_cursor(
+            status_ok(eval_op_cursor(
                 cs,
                 cx,
                 EN_OR,
@@ -222,7 +219,7 @@ pub(crate) unsafe fn seg_cursor_rs(
                 err,
             ))?;
             let mut out: *mut c_void = ptr::null_mut();
-            status_ok(r3_eval_andnot_cursor(cs, cx, c, neg_or, &raw mut out, err))?;
+            status_ok(eval_andnot_cursor(cs, cx, c, neg_or, &raw mut out, err))?;
             c = out;
         }
         Ok(c)
@@ -287,7 +284,7 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
             leafor: ptr::null_mut(),
         };
         let mut kids_raw: *mut c_void = ptr::null_mut();
-        let st = r3_host_alloc(
+        let st = pg_alloc(
             cx,
             2 * size_of::<*mut c_void>(),
             false,
@@ -317,6 +314,6 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
             *out = ptr::null_mut();
             return SiftStatus::Ok;
         }
-        r3_eval_op_cursor(cs, cx, EN_AND, kids, 2, out, err)
+        eval_op_cursor(cs, cx, EN_AND, kids, 2, out, err)
     }
 }

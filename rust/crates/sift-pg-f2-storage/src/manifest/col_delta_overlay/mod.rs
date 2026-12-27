@@ -30,8 +30,8 @@ use crate::ffi_guard;
 
 use super::col_delta_core::{CSiftColDeltaPageData, cd_part_bit, sift_col_delta_decode_col};
 use super::{
-    internal_err, page_get_used, page_opaque_gen, r3_alloc, r3_realloc, sift_r3_current_mcxt,
-    sift_r3_pfree, sift_tid_block_bit,
+    internal_err, page_get_used, page_opaque_gen, sift_r3_current_mcxt, sift_r3_pfree,
+    sift_tid_block_bit, try_alloc, try_realloc,
 };
 
 pub(crate) use sift_pg_table::types::SIFT_COL_DELTA_MAP_LAYERS;
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_collector_new(
     ffi_guard!(err, {
         // SAFETY: allocates zeroed collector in CurrentMemoryContext.
         let p: *mut CSiftColDeltaCollector = unsafe {
-            r3_alloc(
+            try_alloc(
                 sift_r3_current_mcxt(),
                 size_of::<CSiftColDeltaCollector>(),
                 true,
@@ -202,7 +202,7 @@ unsafe fn collector_keep(
         let cap = COLLECT_STR_CHUNK.max(len);
         // SAFETY: allocates chunk in CurrentMemoryContext.
         let k: *mut StrChunk = unsafe {
-            r3_alloc(
+            try_alloc(
                 sift_r3_current_mcxt(),
                 size_of::<StrChunk>() + cap,
                 false,
@@ -242,10 +242,10 @@ unsafe fn collect_slot(
         let bytes = (c.cap as usize) * size_of::<Collected>();
         c.v = if c.v.is_null() {
             // SAFETY: allocates huge array in CurrentMemoryContext.
-            unsafe { r3_alloc(sift_r3_current_mcxt(), bytes, false, true)?.cast() }
+            unsafe { try_alloc(sift_r3_current_mcxt(), bytes, false, true)?.cast() }
         } else {
             // SAFETY: reallocates huge array.
-            unsafe { r3_realloc(c.v.cast(), bytes, true)?.cast() }
+            unsafe { try_realloc(c.v.cast(), bytes, true)?.cast() }
         };
     }
     // SAFETY: `c.n < c.cap`.

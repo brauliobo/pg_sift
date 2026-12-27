@@ -20,7 +20,7 @@ use super::wread::hdr_size;
 use crate::SiftSegEntry;
 
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host_ops::r3_host_check_interrupts;
+use crate::host_ops::pg_check_interrupts;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
 
 pub(super) use crate::consts::{
@@ -250,11 +250,11 @@ pub(super) fn lock_open_tail(
     h: &mut WbufHint,
 ) -> Result<(i32, i32), SiftError> {
     loop {
-        host_status!(r3_host_check_interrupts)?;
+        host_status!(pg_check_interrupts)?;
         if h.seg_gen == 0 {
             let mut cfg = SiftAnalyzerConfig::zeroed();
             host_status!(
-                crate::host_ops::io_ops::r3_host_analyzer_cfg_from_index,
+                crate::host_ops::io_ops::pg_analyzer_cfg_from_index,
                 index,
                 &raw mut cfg
             )?;
@@ -593,7 +593,7 @@ fn write_doc(
             i += n_u;
         }
     }
-    let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
+    let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
     wbuf_open_add(&loc, h.seg_gen, 1, u64::from(dl))?;
     let fin = hook_dispatch::release_block(i64::from(cur))?;
     Ok((crossed, fin as u32))

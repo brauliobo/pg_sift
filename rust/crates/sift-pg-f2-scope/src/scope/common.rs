@@ -3,10 +3,10 @@
 use core::mem::size_of;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     ScopeAggAccState, ScopeLeafMergeView, scope_rec_layout, scope_shape_nbins,
 };
-pub(crate) use sift_f2_agg::scope::r3_exec::{
+pub(crate) use sift_f2_agg::scope::merge_lookup::{
     acc_dim_group_exact, acc_leaf_exact, merge_slot_leaf_exact,
 };
 pub use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
@@ -165,7 +165,7 @@ pub unsafe fn scope_rec_view(s: &SiftScopeShapeC, rec: *const u8, nk: u32) -> Sc
 /// Compact snapshot of a `ScopeSpec` aggregate entry.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct R3ScopeAggDesc {
+pub struct ScopeAggDesc {
     pub kind: u32,
     pub fclause: i32,
     pub attno: i32,
@@ -178,7 +178,7 @@ pub struct R3ScopeAggDesc {
 /// Compact snapshot of a `ScopeDimFilter` + prepared `SiftScopeFilterExec`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct R3ScopeDimFilterDesc {
+pub struct ScopeDimFilterDesc {
     pub dim: i32,
     pub op: u8,
     pub neg: bool,
@@ -194,7 +194,7 @@ pub struct R3ScopeDimFilterDesc {
 /// Snapshot of `ScopeSpec` scalar metadata passed from C to Rust.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct R3ScopeSpecInfo {
+pub struct ScopeSpecInfo {
     pub ncols: i32,
     pub naggs: i32,
     pub ngroup_dims: i32,
@@ -238,9 +238,9 @@ pub struct R3ScopeSpecInfo {
     pub dim_kinds: [u32; SIFT_SCOPE_DIMS_CAP],
 }
 
-impl Default for R3ScopeSpecInfo {
+impl Default for ScopeSpecInfo {
     fn default() -> Self {
-        // SAFETY: `R3ScopeSpecInfo` is a `#[repr(C)]` POD struct of integers and bools where all-zeros is valid.
+        // SAFETY: `ScopeSpecInfo` is a `#[repr(C)]` POD struct of integers and bools where all-zeros is valid.
         unsafe { core::mem::zeroed() }
     }
 }
@@ -257,10 +257,12 @@ pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
 }
 
 // C host helpers shared across `scope_*` modules (all PG-throwing calls wrapped in `SIFT_HOST_TRY`).
+pub(crate) use crate::f2::scope::exec::run::abi::{
+    read_agg_desc, read_dim_filter_desc, read_spec_info,
+};
 pub(crate) use crate::f2::scope::exec::run::execution_host::{
-    r3_pg_scope_agg_desc, r3_pg_scope_col_at, r3_pg_scope_dim_filter_desc,
-    r3_pg_scope_fclause_info, r3_pg_scope_join_filter_match, r3_pg_scope_phase_visit_map_dim,
-    r3_pg_scope_phase_visit_merge_sort, r3_pg_scope_spec_info,
+    pg_scope_fclause_info, pg_scope_join_filter_match, pg_scope_phase_visit_map_dim,
+    pg_scope_phase_visit_merge_sort,
 };
 
 unsafe extern "C" {

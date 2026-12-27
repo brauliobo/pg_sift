@@ -16,7 +16,7 @@ use sift_host::SiftError;
 use sift_plan_ir::cte_projection_driver::run_prune_materialized_outputs;
 use sift_plan_ir::cte_scan_driver::run_move_readers;
 use sift_plan_ir::pg_ast::PgPtr;
-use sift_planner::r3_plan_core::adaptive_branch_from_alias;
+use sift_planner::analytical_plan::adaptive_branch_from_alias;
 
 use crate::plan::bridge::pg_ast_host::PgCteHost;
 use crate::plan::cte::leaf::{

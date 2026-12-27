@@ -35,7 +35,7 @@ use crate::shared::SiftCacheSlot;
 use crate::shared::SiftPinCache;
 use sift_pg_base::abi::engine::SiftSnapVisKey;
 
-use crate::host::flip7_mcxt_register_cb;
+use crate::host::mcxt_register_cb;
 
 /* ---- 2. over_cache.c ---- */
 
@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         }
         // SAFETY: registers reset/delete callback on `cx` using `cx` as an opaque tag.
         unsafe {
-            flip7_mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast::<c_void>());
+            mcxt_register_cb(cx, drop_cb, gone_mcxt_drop_cubes, cx.cast::<c_void>());
         }
         // SAFETY: copies snapshot visibility key.
         let vis = unsafe { sift_snap_vis_copy(pk.snap, xids) };

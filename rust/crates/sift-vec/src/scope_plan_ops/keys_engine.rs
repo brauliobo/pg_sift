@@ -36,11 +36,11 @@ pub const KY_SCAN_BY_KEY_CHECK: u32 = 114;
 /// Pure 6-bit bin-filter mask computation matching `sift_agg_scope_bin_filter`.
 ///
 /// `cut_idx` is 0 for `bin_cut[m][0]` or 1 for `bin_cut[m][1]`.
-pub const fn bin_filter_op_mask(cut_idx: i32, strat_in: i32, flip: bool) -> Option<i32> {
+pub const fn bin_filter_op_mask(cut_idx: i32, strat_in: i32, swapped: bool) -> Option<i32> {
     if (cut_idx != 0 && cut_idx != 1) || strat_in == 0 {
         return None;
     }
-    let st = if flip && strat_in != BT_EQUAL && strat_in != OP_STRATEGY_NE {
+    let st = if swapped && strat_in != BT_EQUAL && strat_in != OP_STRATEGY_NE {
         BT_GREATER + BT_LESS - strat_in
     } else {
         strat_in
@@ -448,10 +448,10 @@ pub fn run_bin_filter<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32
         }
         let mut l = h.slist_nth(args, 0)?;
         let mut r = h.slist_nth(args, 1)?;
-        let mut flip = false;
+        let mut swapped = false;
         if h.stag(l)? == ST_CONST {
             core::mem::swap(&mut l, &mut r);
-            flip = true;
+            swapped = true;
         }
         if h.stag(r)? != ST_CONST {
             return Ok(None);
@@ -480,7 +480,7 @@ pub fn run_bin_filter<H: PgAstHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32
         };
         let ltype = h.sexpr_type(l)?.0;
         let st = h.sexpr_u64(SE_AGG_OP_STRAT, op[1], u64::from(ltype))? as i32;
-        let Some(mask) = bin_filter_op_mask(ci, st, flip) else {
+        let Some(mask) = bin_filter_op_mask(ci, st, swapped) else {
             return Ok(None);
         };
         return Ok(Some((m, mask)));

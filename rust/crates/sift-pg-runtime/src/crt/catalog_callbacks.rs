@@ -1,4 +1,4 @@
-//! Core PG catalog cache, reloptions, restrict writers, flip7 leaf adapters,
+//! Core PG catalog cache, reloptions, restrict writers, leaf adapters,
 //! and unified C -> Rust callback multiplexer (`sift_rs_core_cb`).
 
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
@@ -21,12 +21,7 @@ use super::entry_pg_ops::{
     sift_col_test_reloptions, sift_preagg_test_reloptions, sift_proj_test_reloptions,
     sift_scope_test_reloptions,
 };
-use crate::crt::cachebudget_evict::{
-    sift_cache_cx_bytes, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
-};
-use crate::crt::cachebudget_ops::{
-    sift_cache_delete_context, sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash,
-};
+use crate::crt::cachebudget_ops::{sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash};
 use crate::crt::host::pg_syms::sift_catalog_state;
 
 /* ---- Catalog cache, reloptions, and notices ---- */
@@ -518,9 +513,7 @@ pub unsafe extern "C" fn sift_change_owner(relid: u32, owner_id: u32) {
     }
 }
 
-/* ---- Flip7 Rust helpers (replacing src/host_pg/core_flip7_pg.c) ---- */
-
-pub(crate) fn flip7_sysconf_ram_bytes() -> u64 {
+pub(crate) fn sysconf_ram_bytes() -> u64 {
     const SC_PAGESIZE: c_int = 30;
     const SC_PHYS_PAGES: c_int = 85;
     let pages = unsafe { sysconf(SC_PHYS_PAGES) };
@@ -532,7 +525,7 @@ pub(crate) fn flip7_sysconf_ram_bytes() -> u64 {
     }
 }
 
-pub(crate) unsafe fn flip7_nan_probe_add(
+pub(crate) unsafe fn nan_probe_add(
     op: c_int,
     prev_sig: bool,
     next_sig: bool,
@@ -577,7 +570,7 @@ pub(crate) unsafe fn flip7_nan_probe_add(
     r.u64s[2]
 }
 
-pub(crate) unsafe fn flip7_pg_snap_read(
+pub(crate) unsafe fn pg_snap_read(
     snap: *const c_void,
     out: *mut crate::root::vis_snapkey::PgSnapFields,
 ) {
@@ -598,12 +591,12 @@ pub(crate) unsafe fn flip7_pg_snap_read(
     }
 }
 
-pub(crate) unsafe fn flip7_tz_is_utc(tz: *const c_void) -> bool {
+pub(crate) unsafe fn tz_is_utc(tz: *const c_void) -> bool {
     let mut off: c_long = 0;
     unsafe { pg_get_timezone_offset(tz, &mut off) && off == 0 }
 }
 
-pub(crate) unsafe fn flip7_tz_next_dst(
+pub(crate) unsafe fn tz_next_dst(
     tz: *const c_void,
     unix_secs: i64,
     before_secs: *mut i64,
@@ -630,7 +623,7 @@ pub(crate) unsafe fn flip7_tz_next_dst(
     r
 }
 
-pub(crate) unsafe fn flip7_tz_local_offset(tz: *const c_void, local: i64) -> i64 {
+pub(crate) unsafe fn tz_local_offset(tz: *const c_void, local: i64) -> i64 {
     use crate::abi::consts::USECS_PER_MINUTE;
     use sift_abi::pg::USECS_PER_HOUR;
     use sift_abi::pg::{USECS_PER_DAY, USECS_PER_SEC};
@@ -661,39 +654,19 @@ pub(crate) unsafe fn flip7_tz_local_offset(tz: *const c_void, local: i64) -> i64
     }
 }
 
-pub unsafe fn flip7_cache_create_context(name: *const c_char) -> *mut HostMemCtx {
+pub unsafe fn cache_create_context(name: *const c_char) -> *mut HostMemCtx {
     let mut out = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_rs_r3_cache_create_context(name, &mut out, &mut eb) };
     out.cast()
 }
 
-pub(crate) unsafe fn flip7_cache_register(kind: *const c_void) {
-    unsafe { sift_cache_register(kind.cast()) };
-}
-
-pub(crate) unsafe fn flip7_cache_destroy_hash(htab: *mut c_void) {
+pub(crate) unsafe fn cache_destroy_hash(htab: *mut c_void) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { sift_rs_r3_cache_destroy_hash(htab, &mut eb) };
 }
 
-pub(crate) unsafe fn flip7_cache_delete_context(cx: *mut HostMemCtx) {
-    unsafe { sift_cache_delete_context(cx.cast()) };
-}
-
-pub(crate) fn flip7_cache_tick() -> u64 {
-    sift_cache_tick()
-}
-
-pub(crate) fn flip7_cache_used_in_xact(tick: u64) -> bool {
-    sift_cache_used_in_xact(tick)
-}
-
-pub(crate) unsafe fn flip7_cache_cx_bytes(cx: *mut HostMemCtx) -> usize {
-    unsafe { sift_cache_cx_bytes(cx.cast()) }
-}
-
-pub(crate) unsafe fn flip7_hash_create(
+pub(crate) unsafe fn hash_create(
     name: *const c_char,
     nelem: c_long,
     keysize: usize,
@@ -710,7 +683,7 @@ pub(crate) unsafe fn flip7_hash_create(
     r.p[2]
 }
 
-pub(crate) unsafe fn flip7_hash_search(
+pub(crate) unsafe fn hash_search(
     htab: *mut c_void,
     key: *const c_void,
     action: c_int,
@@ -727,7 +700,7 @@ pub(crate) unsafe fn flip7_hash_search(
     r.p[2]
 }
 
-pub unsafe fn flip7_mcxt_register_cb(
+pub unsafe fn mcxt_register_cb(
     cx: *mut HostMemCtx,
     cb: *mut crate::root::cache::slot::PgMemCtxCallback,
     func: unsafe extern "C" fn(*mut c_void),

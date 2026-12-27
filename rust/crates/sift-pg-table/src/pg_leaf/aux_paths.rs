@@ -440,7 +440,7 @@ pub unsafe fn blob_decompress_datum_try(
     } else {
         if !sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
             return Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 "wide blob requires LZ4 compression support",
                 None,
                 None,

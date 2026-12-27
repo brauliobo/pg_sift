@@ -1,6 +1,3 @@
-//! Pure-Rust range and network containment integer-lane encoding and predicate plan builder
-//! (`src/col/shape.c`, `flip7_core_root/col_shape.rs`).
-
 use sift_abi::col::{
     SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
     SIFT_COLOP_NE, SIFT_COLOP_NOTNULL,

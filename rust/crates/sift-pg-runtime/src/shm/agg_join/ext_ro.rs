@@ -4,7 +4,7 @@ use core::ffi::c_void;
 
 use sift_host::SiftError;
 
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
 use sift_pg_agg_plan::plan::join::pg_leaf::{
     ExprCbHeader, OID_JSONB, SIFT_AGG_ARM_SINGLE, SIFT_AGG_PGX_RELID, SIFT_AGG_REFUSE_JOIN,

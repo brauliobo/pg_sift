@@ -51,11 +51,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(
                 raw
             } else {
                 let raw = unsafe {
-                    crate::flip5_agg_exec::sift_host_realloc_huge(
-                        fc.one.cast(),
-                        nrows as usize,
-                        err,
-                    )
+                    sift_pg_agg_exec::sift_host_realloc_huge(fc.one.cast(), nrows as usize, err)
                 };
                 if raw.is_null() {
                     return SiftStatus::ErrOom;

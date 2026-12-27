@@ -22,7 +22,7 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
     let mut n: u32 = 0;
     // SAFETY: queries grouped gorder TIDs via `SIFT_HOST_TRY`.
     let ok = host_out(false, |output, err| unsafe {
-        r3_c_cseg_gorder_tids_group_try(
+        cseg_gorder_tids_group_try(
             c.seg, col, gcol, group, lo, hi, limit, &mut tids, &mut n, output, err,
         )
     })?;
@@ -54,10 +54,10 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
             i,
             keep,
             |limit, tids, n, ok, eb| {
-                r3_c_cseg_gorder_tids_keys_try(seg, col, set, nset, limit, tids, n, ok, eb)
+                cseg_gorder_tids_keys_try(seg, col, set, nset, limit, tids, n, ok, eb)
             },
             |limit, tids, n, ok, eb| {
-                r3_c_cseg_gorder_tids_groups_try(seg, col, set, nset, limit, tids, n, ok, eb)
+                cseg_gorder_tids_groups_try(seg, col, set, nset, limit, tids, n, ok, eb)
             },
         )
     }
@@ -73,7 +73,7 @@ unsafe fn prune_keys(
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
     // SAFETY: checks point directory type.
-    if unsafe { r3_c_cseg_point_is_tid(seg, col) } {
+    if unsafe { cseg_point_is_tid(seg, col) } {
         // SAFETY: prunes by TID directory.
         return unsafe { prune_point_tids(src, c, i, col, keys, keep) };
     }
@@ -81,7 +81,7 @@ unsafe fn prune_keys(
     let mut nrows: u32 = 0;
     // SAFETY: reads row-rank point directory via `SIFT_HOST_TRY`.
     let found = host_out(false, |output, err| unsafe {
-        r3_c_cseg_point_rows_try(
+        cseg_point_rows_try(
             seg,
             col,
             keys.as_ptr(),
@@ -177,7 +177,7 @@ pub(crate) unsafe fn scan_prune_places_impl(
     let mut to = 0u32;
     // SAFETY: queries dictionary place range via `SIFT_HOST_TRY`.
     let ok = host_out(false, |output, err| unsafe {
-        r3_c_cseg_dict_places_try(seg, col, p.op, p.vals, &mut from, &mut to, output, err)
+        cseg_dict_places_try(seg, col, p.op, p.vals, &mut from, &mut to, output, err)
     })?;
     if !ok {
         return Ok(false);
@@ -200,7 +200,7 @@ pub(crate) unsafe fn scan_prune_places_impl(
     {
         // SAFETY: opens lazy places stream via `SIFT_HOST_TRY`.
         let ps: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-            r3_c_cseg_point_stream_open_places_try(seg, col, from, to, output, err)
+            cseg_point_stream_open_places_try(seg, col, from, to, output, err)
         })?;
         if !ps.is_null() {
             c.ps = ps;
@@ -212,7 +212,7 @@ pub(crate) unsafe fn scan_prune_places_impl(
     let mut keys = vec![0i64; n as usize];
     crate::guard::host_try(|eb| {
         // SAFETY: reads dictionary codes via `SIFT_HOST_TRY`.
-        unsafe { r3_c_cseg_dict_codes_try(seg, col, from, to, keys.as_mut_ptr(), eb) }
+        unsafe { cseg_dict_codes_try(seg, col, from, to, keys.as_mut_ptr(), eb) }
     })?;
     // SAFETY: prunes by resolved codes.
     unsafe { prune_keys(src, seg, c, i, col, &keys, keep) }
@@ -270,10 +270,10 @@ pub(crate) unsafe fn scan_prune_point_impl(
     }
     if (flags & SIFT_COLO_POINT_TIDS) == 0 {
         // SAFETY: queries point directory stats.
-        let pnk = unsafe { r3_c_cseg_point_nkeys(seg, col) };
+        let pnk = unsafe { cseg_point_nkeys(seg, col) };
         if pnk > 0 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_point_count`.
-            let pcnt = unsafe { r3_c_cseg_point_count(seg, col) };
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_point_count`.
+            let pcnt = unsafe { cseg_point_count(seg, col) };
             let est = f64::from(nkeys) * (pcnt as f64) / (pnk as f64);
             let cap = f64::from(SIFT_CPOINT_DENSE_ROWS)
                 .max((total_rows as f64) / f64::from(SIFT_CPOINT_DENSE_SHARE));
@@ -299,7 +299,7 @@ pub(crate) unsafe fn scan_point_count_impl(
     rows: *mut u64,
 ) -> Result<bool, SiftError> {
     // SAFETY: checks point directory existence and type.
-    if unsafe { r3_c_cseg_point_count(seg, p.col) == 0 || r3_c_cseg_point_is_tid(seg, p.col) } {
+    if unsafe { cseg_point_count(seg, p.col) == 0 || cseg_point_is_tid(seg, p.col) } {
         return Ok(false);
     }
     // SAFETY: `seg` points to a valid `SiftColSegment`.
@@ -316,7 +316,7 @@ pub(crate) unsafe fn scan_point_count_impl(
         // SAFETY: increments `tests_made` and builds test via `SIFT_HOST_TRY`.
         unsafe {
             (*(src as *mut SiftColSourceC)).cnt.tests_made += 1;
-            host_try(|eb| r3_a_ctest_make_try(def, ptr::null_mut(), p, &mut t, eb))?;
+            host_try(|eb| ctest_make_try(def, ptr::null_mut(), p, &mut t, eb))?;
         }
     }
     // SAFETY: extracts keys from `t`.
@@ -330,7 +330,7 @@ pub(crate) unsafe fn scan_point_count_impl(
     let mut n: u32 = 0;
     // SAFETY: reads point rows for single key via `SIFT_HOST_TRY`.
     let found = host_out(false, |output, err| unsafe {
-        r3_c_cseg_point_rows_try(seg, p.col, keys.as_ptr(), 1, &mut list, &mut n, output, err)
+        cseg_point_rows_try(seg, p.col, keys.as_ptr(), 1, &mut list, &mut n, output, err)
     })?;
     if found {
         // SAFETY: `rows` is valid and `list` is PG-allocated.

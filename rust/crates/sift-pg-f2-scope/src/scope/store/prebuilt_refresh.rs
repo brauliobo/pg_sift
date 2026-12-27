@@ -1,6 +1,3 @@
-//! Pure-Rust prebuilt validation and fast-flip runtime orchestration
-//! (replaces part 2 of `src/host_pg/f2_scope_pg_v3.c`).
-
 #[cfg(feature = "testing")]
 use super::pg_host::sift_pg_fast_flip_verify_crc;
 use super::pg_host::{
@@ -183,7 +180,7 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
     SiftStatus::Ok
 }
 
-unsafe extern "C" fn flip_fill_cb(arg: *mut c_void, off: u64, len: u64, out: *mut c_char) {
+unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *mut c_char) {
     let c = unsafe { &mut *arg.cast::<CFlipCtx>() };
     let mut ops = [FlipFillOpC::default(); 64];
     let mut nops = 0u32;
@@ -545,7 +542,7 @@ unsafe fn fast_flip_write(
         SEC_SCOPE_HDR,
         SIFT_SEC_FLAG_REQUIRED,
         pos,
-        flip_fill_cb,
+        fill_patch_cb,
         (&raw mut ctx).cast(),
     );
     let rs = unsafe {
@@ -708,7 +705,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         unsafe { sift_host_free(dirty.cast()) };
     }
     let mut sref = CSiftManifestScopeRef::default();
-    let mut flipped = false;
+    let mut patched = false;
     if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 && !old.chunk_reader.is_null() {
         let mut gen_id = 0u64;
         rs = unsafe { sift_pg_manifest_new_gen(rel, 1, &mut gen_id, err) };
@@ -749,14 +746,14 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                         sift_f2_scope_note(c"fast_flip".as_ptr(), false);
                     }
                     let _ = unsafe { sift_rs_f2a_spm_free(pm, err) };
-                    flipped = true;
+                    patched = true;
                 }
                 Ok(false) => {}
                 Err(st) => rs = st,
             }
         }
     }
-    if rs == SiftStatus::Ok && !flipped {
+    if rs == SiftStatus::Ok && !patched {
         let mut rw_ok = false;
         rs = unsafe {
             sift_pg_v3_refresh_write(

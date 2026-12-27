@@ -12,8 +12,8 @@ use crate::amscan::{
     GBUF_OFF_ADDR, GBUF_OFF_AFROM, GBUF_OFF_AN, GBUF_OFF_AT, GBUF_OFF_CM, GBUF_OFF_COMPACT,
     GBUF_OFF_DESC, GBUF_OFF_KEY, GBUF_OFF_KFROM, GBUF_OFF_KN, GBUF_OFF_ROWS, GBUF_OFF_STORED,
     GBUF_SIZE, GORD_TREE_MIN, OrdMergeCurC, SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, SiftOrdBoundC,
-    SiftOrdMergeC, key_to_tid_d, r3_d_cgord_str_order_try, r3_d_gbuf_register,
-    r3_d_ordm_register_release_try, tid_to_key_d,
+    SiftOrdMergeC, cgord_str_order_try, gbuf_register, key_to_tid_d, ordm_register_release_try,
+    tid_to_key_d,
 };
 use crate::scan::gorder::{
     sift_col_gorder_compact, sift_col_gorder_cuts, sift_col_gorder_groups,
@@ -23,10 +23,9 @@ use crate::scan::gorder::{
     sift_rs_col_gorder_values,
 };
 use crate::scan::{
-    SIFT_CGORD_ROWS, SiftCGOrdWantC, alloc_in_try, check_status, palloc_try, pfree_try,
-    r3_c_chunk_mcxt,
+    SIFT_CGORD_ROWS, SiftCGOrdWantC, alloc_in_try, check_status, chunk_mcxt, palloc_try, pfree_try,
 };
-use crate::wbuf::{r3_b_cache_create_context_try, r3_b_cache_tick};
+use crate::wbuf::cache_create_context_try;
 
 const GORD_HEAD_MIN: u32 = 32;
 const GBUF_KEEP: usize = 64;
@@ -72,12 +71,12 @@ pub unsafe extern "C" fn ordm_buf_put(b: *mut c_void) {
     }
     if !GBUF_REGISTERED.swap(true, Ordering::Relaxed) {
         // SAFETY: Registers static cache kind once.
-        unsafe { r3_d_gbuf_register() };
+        unsafe { gbuf_register() };
     }
     GBUF_SPARE[n].store(b, Ordering::Relaxed);
     NGBUF_SPARE.store(n + 1, Ordering::Relaxed);
-    // SAFETY: Pure counter tick.
-    GBUF_USED.store(unsafe { r3_b_cache_tick() }, Ordering::Relaxed);
+
+    GBUF_USED.store(crate::host::sift_cache_tick(), Ordering::Relaxed);
 }
 
 pub(crate) unsafe fn ordm_buf_get_impl(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
@@ -90,7 +89,7 @@ pub(crate) unsafe fn ordm_buf_get_impl(err: *mut SiftErrBuf) -> Result<*mut c_vo
         } else {
             let mut cx = GBUF_CX.load(Ordering::Relaxed);
             if cx.is_null() {
-                check_status(r3_b_cache_create_context_try(
+                check_status(cache_create_context_try(
                     c"sift cache cursors".as_ptr(),
                     &mut cx,
                     err,
@@ -579,7 +578,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
             (*g).in_arr = inp;
         }
         (*g).cur = crate::common::alloc_in_typed::<*mut OrdMergeCurC>(cxt, n.max(1) as usize, err)?;
-        check_status(r3_d_ordm_register_release_try(cxt, g, err))?;
+        check_status(ordm_register_release_try(cxt, g, err))?;
         for i in 0..n {
             let c = crate::common::alloc_in_typed::<OrdMergeCurC>(cxt, 1, err)?;
             ptr::write_bytes(c as *mut u8, 0, offset_of!(OrdMergeCurC, str_buf));

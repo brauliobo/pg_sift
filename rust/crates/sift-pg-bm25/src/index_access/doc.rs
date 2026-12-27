@@ -343,7 +343,7 @@ unsafe extern "C" fn attr_fetch_cb(
     };
     if st != SiftStatus::Ok {
         // SAFETY: no Rust Drop locals are live here; re-raise into PG.
-        unsafe { crate::host::r3_raise_err(st, &eb) };
+        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
 }
 

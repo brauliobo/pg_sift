@@ -12,12 +12,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 
 use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_switch, r3_host_spool_close, r3_host_spool_read,
-    r3_host_spool_write,
+    check_interrupts, pg_alloc, pg_mcxt_switch, pg_spool_close, pg_spool_read, pg_spool_write,
 };
 use crate::host_ops::io_ops::{
-    r3_host_spool_delete, r3_host_spool_open, r3_host_spool_resident, r3_host_spool_shared_named,
-    r3_runs_spool_export,
+    pg_spool_delete, pg_spool_open, pg_spool_shared_named, runs_spool_export,
 };
 use crate::index_access::guarded_status;
 use crate::index_access::host_build::{Bm25aRunMeta, bm25a_leaf_build};
@@ -104,7 +102,7 @@ pub(crate) unsafe fn build_run_meta_rs(run: *const c_void, out: *mut Bm25aRunMet
         m.worker = r.worker;
         m.nfields = r.nfields;
         m.is_spilled = r.storage.mem < r.storage.len;
-        m.resident_bytes = r3_host_spool_resident(r.storage);
+        m.resident_bytes = sift_pg_core::sys::runtime::spool::sift_spool_resident(r.storage);
         let nf = (r.nfields.max(0) as usize).min(SIFT_MAX_FIELDS);
         if nf > 0 {
             let fdl = run.cast::<CSiftRun>().add(1).cast::<u64>();
@@ -140,9 +138,9 @@ pub(crate) unsafe fn build_home_merge_progress_rs(
 }
 
 pub(crate) unsafe fn build_forget_file_rs(index: *mut c_void) {
-    // SAFETY: `r3_host_rel_locator` returns `&index->rd_locator`.
+    // SAFETY: `pg_rel_locator` returns `&index->rd_locator`.
     unsafe {
-        let loc = crate::host_ops::live_ops::r3_host_rel_locator(index);
+        let loc = crate::host_ops::live_ops::pg_rel_locator(index);
         if !loc.is_null() {
             crate::pg_cache_api::sift_segcache_drop_file(loc);
             crate::prefix_cache::sift_prefix_drop_file(loc);
@@ -167,7 +165,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
             let mut mf = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             check_st(
-                r3_host_spool_shared_named(arena, fs, sift_run_file(worker, -1), &mut mf, &mut eb),
+                pg_spool_shared_named(arena, fs, sift_run_file(worker, -1), &mut mf, &mut eb),
                 &eb,
             );
             for i in 0..(nruns.max(0) as usize) {
@@ -190,12 +188,12 @@ pub(crate) unsafe fn build_par_hand_over_rs(
                     ptr::copy_nonoverlapping(fdl, m.sum_fdl.as_mut_ptr(), nf);
                 }
                 check_st(
-                    r3_host_spool_write(mf, (&raw const m).cast(), size_of::<CBuildRun>(), &mut eb),
+                    pg_spool_write(mf, (&raw const m).cast(), size_of::<CBuildRun>(), &mut eb),
                     &eb,
                 );
             }
             let mut href = CSiftSpoolRef::default();
-            check_st(r3_runs_spool_export(mf, &mut href, &mut eb), &eb);
+            check_st(runs_spool_export(mf, &mut href, &mut eb), &eb);
             *part.cast::<CBuildPart>() = CBuildPart { nruns, runs: href };
         })
     }
@@ -221,24 +219,19 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                 let pt = *parts.add(w as usize);
                 let mut mf = ptr::null_mut();
                 check_st(
-                    r3_host_spool_open(arena, fs, sift_run_file(w, -1), pt.runs, &mut mf, &mut eb),
+                    pg_spool_open(arena, fs, sift_run_file(w, -1), pt.runs, &mut mf, &mut eb),
                     &eb,
                 );
                 for _ in 0..pt.nruns {
                     let mut m = MaybeUninit::<CBuildRun>::zeroed().assume_init();
                     check_st(
-                        r3_host_spool_read(
-                            mf,
-                            (&raw mut m).cast(),
-                            size_of::<CBuildRun>(),
-                            &mut eb,
-                        ),
+                        pg_spool_read(mf, (&raw mut m).cast(), size_of::<CBuildRun>(), &mut eb),
                         &eb,
                     );
                     let nf = (m.nfields.max(0) as usize).min(SIFT_MAX_FIELDS);
                     let mut raw = ptr::null_mut();
                     check_st(
-                        r3_host_alloc(
+                        pg_alloc(
                             cxt,
                             size_of::<CSiftRun>() + nf * size_of::<u64>(),
                             true,
@@ -271,8 +264,8 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                     }
                     emit(emit_ctx, raw);
                 }
-                r3_host_spool_close(mf);
-                r3_host_spool_delete(arena, fs, sift_run_file(w, -1), pt.runs);
+                pg_spool_close(mf);
+                pg_spool_delete(arena, fs, sift_run_file(w, -1), pt.runs);
             }
             let _ = rng_field(sh, 9, |c| c.i[1] = 4);
         })
@@ -297,15 +290,15 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
             if (*spool_slot).is_null() {
                 let (fs, arena, _, _, _, _, _, _) = sh_ptrs(shared);
                 let mut name = [0u8; 40];
-                let old = r3_host_mcxt_switch(cxt);
-                let st = r3_host_spool_shared_named(
+                let old = pg_mcxt_switch(cxt);
+                let st = pg_spool_shared_named(
                     arena,
                     fs,
                     fmt_ufile(&mut name, worker, part),
                     spool_slot,
                     &mut eb,
                 );
-                r3_host_mcxt_switch(old);
+                pg_mcxt_switch(old);
                 check_st(st, &eb);
             }
             let row = KeyRow {
@@ -315,7 +308,7 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
                 _pad: 0,
             };
             check_st(
-                r3_host_spool_write(
+                pg_spool_write(
                     *spool_slot,
                     (&raw const row).cast(),
                     size_of::<KeyRow>(),
@@ -338,7 +331,7 @@ pub(crate) unsafe fn build_unique_spool_export_rs(
         guarded_call(|| {
             let mut eb = SiftErrBuf::zeroed();
             let mut r = CSiftSpoolRef::default();
-            check_st(r3_runs_spool_export(spool, &mut r, &mut eb), &eb);
+            check_st(runs_spool_export(spool, &mut r, &mut eb), &eb);
             let _ = rng_field(shared, 6, |a| {
                 a.i[1] = i64::from(worker);
                 a.i[2] = i64::from(part);
@@ -372,10 +365,7 @@ pub(crate) unsafe fn build_unique_part_read_rs(
             let mut name = [0u8; 40];
             let nm = fmt_ufile(&mut name, source, part);
             let mut sp = ptr::null_mut();
-            check_st(
-                r3_host_spool_open(arena, fs, nm, href, &mut sp, &mut eb),
-                &eb,
-            );
+            check_st(pg_spool_open(arena, fs, nm, href, &mut sp, &mut eb), &eb);
             let mut pos = 0u64;
             while pos < href.len {
                 let mut row = KeyRow {
@@ -385,14 +375,14 @@ pub(crate) unsafe fn build_unique_part_read_rs(
                     _pad: 0,
                 };
                 check_st(
-                    r3_host_spool_read(sp, (&raw mut row).cast(), size_of::<KeyRow>(), &mut eb),
+                    pg_spool_read(sp, (&raw mut row).cast(), size_of::<KeyRow>(), &mut eb),
                     &eb,
                 );
                 let _ = cb(cb_ctx, row.key, row.blk, row.off);
                 pos += size_of::<KeyRow>() as u64;
             }
-            r3_host_spool_close(sp);
-            r3_host_spool_delete(arena, fs, nm, href);
+            pg_spool_close(sp);
+            pg_spool_delete(arena, fs, nm, href);
         })
     }
 }
@@ -428,7 +418,7 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
             if op == 0 {
                 let mut io_raw = ptr::null_mut();
                 check_st(
-                    r3_host_alloc(
+                    pg_alloc(
                         ptr::null_mut(),
                         size_of::<CRunIO>(),
                         true,

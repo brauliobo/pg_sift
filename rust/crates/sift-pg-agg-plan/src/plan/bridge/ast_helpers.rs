@@ -6,7 +6,7 @@ use crate::plan::host::invoke;
 use core::ffi::{CStr, c_char, c_int, c_void};
 
 use sift_host::SiftError;
-use sift_planner::r3_plan_core::is_pg_count_agg;
+use sift_planner::analytical_plan::is_pg_count_agg;
 
 use crate::guard::opt_slice;
 use sift_pg_agg_abi::agg::CSiftAggSpec;

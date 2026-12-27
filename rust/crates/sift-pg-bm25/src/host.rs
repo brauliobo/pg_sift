@@ -5,31 +5,29 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub(crate) use crate::host_ops::io_ops::{
-    r3_host_lz4_bound, r3_host_lz4_compress, r3_host_lz4_decompress, r3_host_lz4_supported,
-    r3_host_spool_budget, r3_host_spool_close, r3_host_spool_len, r3_host_spool_read,
-    r3_host_spool_rewind, r3_host_spool_seek, r3_host_spool_write,
+    pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_budget,
+    pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_seek, pg_spool_write,
 };
 pub(crate) use crate::host_ops::{
-    bm25_raise, r3_host_alloc, r3_host_alloc_aligned, r3_host_check_interrupts,
-    r3_host_check_stack, r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete,
-    r3_host_mcxt_reset, r3_host_mcxt_switch, r3_host_mem_sample, r3_host_pfree, r3_host_repalloc,
-    r3_raise_err, rs_register_drop, sift_codec_corrupt,
+    bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create,
+    pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_mem_sample, pg_pfree,
+    pg_raise_err, pg_repalloc, rs_register_drop, sift_codec_corrupt,
 };
 
 /// Checks for query cancellation / interrupts using the fast atomic check first.
 #[inline]
 pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     // SAFETY: `sift_host_interrupt_pending` is a lock-free volatile read;
-    // `r3_host_check_interrupts` wraps `CHECK_FOR_INTERRUPTS()` in `R3_TRY`.
+    // `pg_check_interrupts` wraps `CHECK_FOR_INTERRUPTS()` in `PG_TRY`.
     unsafe {
         if crate::c_host::sift_host_interrupt_pending() {
-            status_ok(r3_host_check_interrupts(err))?;
+            status_ok(pg_check_interrupts(err))?;
         }
     }
     Ok(())
 }
 
-/// Allocates `count` items of `T` in `cx` via `r3_host_alloc`.
+/// Allocates `count` items of `T` in `cx` via `pg_alloc`.
 ///
 #[inline]
 fn finish_typed_alloc<T>(
@@ -56,12 +54,12 @@ pub(crate) unsafe fn host_alloc_typed<T>(
     err: *mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     finish_typed_alloc(count, |bytes, raw| {
-        // SAFETY: delegates to `r3_host_alloc`.
-        unsafe { r3_host_alloc(cx, bytes, zero, huge, raw, err) }
+        // SAFETY: delegates to `pg_alloc`.
+        unsafe { pg_alloc(cx, bytes, zero, huge, raw, err) }
     })
 }
 
-/// Allocates `count` aligned items of `T` in `cx` via `r3_host_alloc_aligned`.
+/// Allocates `count` aligned items of `T` in `cx` via `pg_alloc_aligned`.
 ///
 /// # Safety
 /// `cx` and `err` must be valid.
@@ -74,12 +72,12 @@ pub(crate) unsafe fn host_alloc_aligned_typed<T>(
     err: *mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     finish_typed_alloc(count, |bytes, raw| {
-        // SAFETY: delegates to `r3_host_alloc_aligned`.
-        unsafe { r3_host_alloc_aligned(cx, bytes, align, zero, raw, err) }
+        // SAFETY: delegates to `pg_alloc_aligned`.
+        unsafe { pg_alloc_aligned(cx, bytes, align, zero, raw, err) }
     })
 }
 
-/// Allocates or grows a typed array via `r3_host_alloc` / `r3_host_repalloc`.
+/// Allocates or grows a typed array via `pg_alloc` / `pg_repalloc`.
 ///
 /// # Safety
 /// `cx`, `ptr`, and `err` must be valid.
@@ -98,9 +96,9 @@ pub(crate) unsafe fn host_grow_typed<T>(
     // SAFETY: allocates or reallocates in `cx`.
     status_ok(unsafe {
         if ptr.is_null() {
-            r3_host_alloc(cx, bytes, false, huge, &raw mut nb, err)
+            pg_alloc(cx, bytes, false, huge, &raw mut nb, err)
         } else {
-            r3_host_repalloc((*ptr).cast(), bytes, huge, &raw mut nb, err)
+            pg_repalloc((*ptr).cast(), bytes, huge, &raw mut nb, err)
         }
     })?;
     *ptr = nb.cast();
@@ -130,7 +128,7 @@ pub(crate) unsafe fn host_ensure_aligned_buf(
     unsafe {
         let nb = host_alloc_aligned_typed::<u8>(cx, new_cap, align, false, err)?;
         if !buf.is_null() {
-            r3_host_pfree((*buf).cast());
+            pg_pfree((*buf).cast());
         }
         *buf = nb;
         *cap = new_cap;
@@ -138,7 +136,7 @@ pub(crate) unsafe fn host_ensure_aligned_buf(
     Ok(())
 }
 
-/// Creates a host memory context via `r3_host_mcxt_create`.
+/// Creates a host memory context via `pg_mcxt_create`.
 ///
 /// # Safety
 /// `parent` and `err` must be valid.
@@ -150,8 +148,8 @@ pub(crate) unsafe fn host_mcxt_create(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut cx: *mut c_void = core::ptr::null_mut();
-    // SAFETY: delegates to `r3_host_mcxt_create`.
-    let st = unsafe { r3_host_mcxt_create(parent, name.as_ptr(), small, &raw mut cx, err) };
+    // SAFETY: delegates to `pg_mcxt_create`.
+    let st = unsafe { pg_mcxt_create(parent, name.as_ptr(), small, &raw mut cx, err) };
     if st == SiftStatus::Ok {
         Ok(cx)
     } else {
@@ -159,7 +157,7 @@ pub(crate) unsafe fn host_mcxt_create(
     }
 }
 
-/// Creates a host `MemoryContext`, raising via `r3_raise_err` on failure.
+/// Creates a host `MemoryContext`, raising via `pg_raise_err` on failure.
 ///
 /// # Safety
 /// `parent` must be valid; caller must hold zero live `Drop` locals.
@@ -171,16 +169,16 @@ pub(crate) unsafe fn host_mcxt_create_checked(
 ) -> *mut c_void {
     let mut cx: *mut c_void = core::ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: delegates to `r3_host_mcxt_create`.
-    let st = unsafe { r3_host_mcxt_create(parent, name.as_ptr(), small, &mut cx, &mut eb) };
+    // SAFETY: delegates to `pg_mcxt_create`.
+    let st = unsafe { pg_mcxt_create(parent, name.as_ptr(), small, &mut cx, &mut eb) };
     if st != SiftStatus::Ok {
         // SAFETY: zero live `Drop` locals.
-        unsafe { r3_raise_err(st, &eb) };
+        unsafe { pg_raise_err(st, &eb) };
     }
     cx
 }
 
-/// Allocates an array of `count` elements of `T` in `mcxt`, raising via `r3_raise_err` on failure.
+/// Allocates an array of `count` elements of `T` in `mcxt`, raising via `pg_raise_err` on failure.
 ///
 /// # Safety
 /// `mcxt` must be valid; caller must hold zero live `Drop` locals.
@@ -195,15 +193,15 @@ pub(crate) unsafe fn host_alloc_arr_checked<T>(
     let mut eb = SiftErrBuf::zeroed();
     let bytes = count.max(1) * core::mem::size_of::<T>();
     // SAFETY: allocates array in `mcxt`.
-    let st = unsafe { r3_host_alloc(mcxt, bytes, zero, huge, &mut raw, &mut eb) };
+    let st = unsafe { pg_alloc(mcxt, bytes, zero, huge, &mut raw, &mut eb) };
     if st != SiftStatus::Ok {
         // SAFETY: zero live `Drop` locals.
-        unsafe { r3_raise_err(st, &eb) };
+        unsafe { pg_raise_err(st, &eb) };
     }
     raw.cast::<T>()
 }
 
-/// Allocates one zeroed `T` in `mcxt`, raising via `r3_raise_err` on failure.
+/// Allocates one zeroed `T` in `mcxt`, raising via `pg_raise_err` on failure.
 ///
 /// # Safety
 /// `mcxt` must be valid; caller must hold zero live `Drop` locals.
@@ -213,7 +211,7 @@ pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut c_void) -> *mut T {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed `T` in `mcxt`.
     let st = unsafe {
-        r3_host_alloc(
+        pg_alloc(
             mcxt,
             core::mem::size_of::<T>(),
             true,
@@ -224,7 +222,7 @@ pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut c_void) -> *mut T {
     };
     if st != SiftStatus::Ok {
         // SAFETY: zero live `Drop` locals.
-        unsafe { r3_raise_err(st, &eb) };
+        unsafe { pg_raise_err(st, &eb) };
     }
     raw.cast::<T>()
 }
@@ -242,13 +240,13 @@ pub(crate) unsafe fn host_alloc_cur_pair<T>(
 ) -> Result<(*mut T, *mut u8), SiftStatus> {
     let mut raw: *mut c_void = core::ptr::null_mut();
     // SAFETY: allocates zeroed `T` and aligned buffer in `cx`.
-    let st1 = unsafe { r3_host_alloc(cx, core::mem::size_of::<T>(), true, false, &mut raw, eb) };
+    let st1 = unsafe { pg_alloc(cx, core::mem::size_of::<T>(), true, false, &mut raw, eb) };
     if st1 != SiftStatus::Ok {
         return Err(st1);
     }
     let mut buf: *mut c_void = core::ptr::null_mut();
     // SAFETY: allocates aligned decode buffer in `cx`.
-    let st2 = unsafe { r3_host_alloc_aligned(cx, buf_bytes, align, false, &mut buf, eb) };
+    let st2 = unsafe { pg_alloc_aligned(cx, buf_bytes, align, false, &mut buf, eb) };
     if st2 != SiftStatus::Ok {
         return Err(st2);
     }
@@ -269,26 +267,18 @@ pub(crate) unsafe fn host_in_temp_mcxt<R>(
     let mut eb = SiftErrBuf::zeroed();
     let mut cxt: *mut c_void = core::ptr::null_mut();
     // SAFETY: creates temporary context under `CurrentMemoryContext`.
-    let st = unsafe {
-        r3_host_mcxt_create(
-            r3_host_mcxt_current(),
-            name.as_ptr(),
-            small,
-            &mut cxt,
-            &mut eb,
-        )
-    };
+    let st = unsafe { pg_mcxt_create(pg_mcxt_current(), name.as_ptr(), small, &mut cxt, &mut eb) };
     if st != SiftStatus::Ok {
         // SAFETY: zero live `Drop` locals.
-        unsafe { r3_raise_err(st, &eb) };
+        unsafe { pg_raise_err(st, &eb) };
     }
     // SAFETY: switches into `cxt`, runs `f`, switches back, and deletes `cxt`.
-    let old = unsafe { r3_host_mcxt_switch(cxt) };
+    let old = unsafe { pg_mcxt_switch(cxt) };
     let res = f(cxt, &mut eb);
     // SAFETY: restores caller context and deletes `cxt`.
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cxt);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cxt);
     }
     res
 }

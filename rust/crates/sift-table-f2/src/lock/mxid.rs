@@ -1,5 +1,4 @@
-//! Safe MultiXact overflow, `SiftXidAsk` state, and 2PC lock mode algorithms
-//! drained from `flip4_table_f2/lock_mxid.rs` (`src/table/f2/lock/{mxid,vacuum_mxid,2pc}.c`).
+//! Safe MultiXact overflow, `SiftXidAsk` state, and 2PC lock mode algorithms.
 
 use crate::lock::{
     LockConflictMatrix, LockTupleMode, RowLockEntry, RowLockHolder, SIFT_ROWLOCK_INLINE_MAX,

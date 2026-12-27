@@ -26,9 +26,8 @@ use crate::wbuf::{
     SIFT_COL_FORMAT_KINDS, SIFT_COL_FORMAT_WBUFKEY, SIFT_COL_MAX_VALUE, SIFT_COLR_CONT,
     SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SIFT_WBUFPAGE_SPANS,
     SiftCWbufKeysC, SiftCWbufReaderC, SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC,
-    SiftSegEntryC, WbufLaneC, get_varint64_n, key_from_tid, page_data, r3_b_col_tag_valid,
-    r3_b_def_has_kinds, r3_b_lane_iter_init_try, r3_b_lane_iter_next_try, unzigzag, wbuf_hs,
-    wbuf_page_misses,
+    SiftSegEntryC, WbufLaneC, col_tag_valid, def_has_kinds, get_varint64_n, key_from_tid,
+    page_data, unzigzag, wbuf_hs, wbuf_page_misses,
 };
 
 unsafe extern "C" fn keys_skip_cb(arg: *mut c_void, src: *mut u8) -> bool {
@@ -91,7 +90,14 @@ pub(crate) unsafe fn wbuf_open_lazy_impl(
 pub(crate) unsafe fn wbuf_load_heads_impl(r: &mut SiftCWbufReaderC) -> Result<(), SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: initializes lane iterator via `SIFT_HOST_TRY`.
-        unsafe { r3_b_lane_iter_init_try(&mut r.it, r.cur.index, &r.entry, eb) }
+        unsafe {
+            crate::tomb::journal::sift_rs_f1_lane_iter_init(
+                (&raw mut r.it).cast(),
+                r.cur.index,
+                (&raw const r.entry).cast(),
+                eb,
+            )
+        }
     })?;
     keys_arm(r);
     Ok(())
@@ -171,25 +177,26 @@ pub(crate) unsafe fn wbuf_keys_plan_impl(r: &mut SiftCWbufReaderC) -> Result<(),
         r.it.lane = SIFT_LANES as c_int;
         r.it.nextblk = head;
         r.prev_spans = false;
-        loop {
-            // SAFETY: steps lane iterator via `SIFT_HOST_TRY`.
-            let has = host_out(false, |output, err| unsafe {
-                r3_b_lane_iter_next_try(&mut r.it, r.page, r.hs, output, err)
-            })?;
-            if !has {
-                break;
-            }
-        }
+        while unsafe { next_lane_page(r)? } {}
     }
     Ok(())
 }
 
-unsafe fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
+unsafe fn next_lane_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
     // SAFETY: advances lane iterator via `SIFT_HOST_TRY`.
-    let has = host_out(false, |output, err| unsafe {
-        r3_b_lane_iter_next_try(&mut r.it, r.page, r.hs, output, err)
-    })?;
-    if !has {
+    host_out(false, |output, err| unsafe {
+        crate::tomb::journal::sift_rs_f1_lane_iter_next(
+            (&raw mut r.it).cast(),
+            r.page,
+            r.hs,
+            output,
+            err,
+        )
+    })
+}
+
+unsafe fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
+    if !unsafe { next_lane_page(r)? } {
         return Ok(false);
     }
     // SAFETY: `r.cur` and `r.page` are valid.
@@ -388,7 +395,7 @@ pub(crate) unsafe fn wbuf_get_value_impl(
     v.overflow = (flag & COLV_OVERFLOW) != 0;
     v.tag = flag >> COLV_TAG_SHIFT;
     // SAFETY: pure tag check.
-    if v.tag > SIFT_COLTAG_MAX || !unsafe { r3_b_col_tag_valid(v) } {
+    if v.tag > SIFT_COLTAG_MAX || !unsafe { col_tag_valid(v) } {
         return Err(corrupt_index(format!(
             "A record of write buffer {} has the flag byte 0x{flag:02x}.",
             r.entry.r#gen
@@ -396,8 +403,8 @@ pub(crate) unsafe fn wbuf_get_value_impl(
     }
     // SAFETY: pure leaf check.
     if u16::from(r.entry.format) < SIFT_COL_FORMAT_KINDS
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_b_def_has_kinds`.
-        && unsafe { r3_b_def_has_kinds(def) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `def_has_kinds`.
+        && unsafe { def_has_kinds(def) }
         && v.tag == SIFT_COLTAG_UNKNOWN
         && !v.overflow
         && (v.isnull || (def.flags & SIFT_COLD_ASTEXT) != 0)

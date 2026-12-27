@@ -1,7 +1,4 @@
 //! Safe 64/128/192-bit exact scaled-integer affine factor product evaluation.
-//!
-//! Backends `r3_apv_ffi::expr_num` (`sift_vn_derive`, `sift_vn_prefix_of`,
-//! `sift_rs_vn_parse_scaled`) with zero `unsafe`.
 
 use sift_vec::VEC_WORDS;
 

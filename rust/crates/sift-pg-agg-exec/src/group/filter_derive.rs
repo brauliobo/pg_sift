@@ -150,7 +150,7 @@ unsafe fn eval_filters_inner(
             // SAFETY: copies `VEC_WORDS` `u64`s from `active`.
             unsafe { ptr::copy_nonoverlapping(active, out, VEC_WORDS) };
         } else {
-            // SAFETY: `sift_clause_eval` is pure Rust in `flip5_agg_exec`.
+            // SAFETY: `sift_clause_eval` is pure Rust.
             unsafe { sift_clause_eval(clauses.add(f), vecs, n_raw, active, out) };
         }
     }

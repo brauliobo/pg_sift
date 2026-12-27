@@ -32,7 +32,7 @@ use crate::two::core::pg::{
 };
 use crate::two::fold::par::{TwoDistInput, TwoDistSet, TwoFoldGran, two_preagg_batch_flush_rs};
 use crate::two::star_read::CSiftPreaggReadSpec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_abi::CSiftMemTracker;
+use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartDesc};

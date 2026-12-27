@@ -266,10 +266,6 @@ pub fn dimcache_init() -> Result<(), SiftError> {
     }));
     // SAFETY: `kind` is intentionally leaked for process lifetime, matching C `static const`.
     unsafe { sift_cache_register(kind) };
-    // Register syscache invalidation callbacks via C? Wait: let's check PG syscache IDs!
-    // In `r3_core_ffi::dispatch`, syscache IDs are passed as PG `SysCacheIdentifier` ints.
-    // Let's register via the exact PG enum values for RELOID/PROCOID/OPEROID/TYPEOID/COLLOID
-    // exposed by `core/dispatch.h` or queried! Wait: let's check `SYSCACHE_IDS`!
     let ids = syscache_ids()?;
     sift_syscache_register(ids[0], Some(dimcache_inval_cb), 0);
     sift_syscache_register(ids[1], Some(keyed_expr_inval_cb), 0);
@@ -287,9 +283,7 @@ fn syscache_ids() -> Result<[i32; 5], SiftError> {
         // SAFETY: leaked static array of 5 syscache IDs.
         return Ok(unsafe { *p });
     }
-    // Check `r3_core_ffi/dispatch.rs` or `r3_f2_pc_ffi/host_op.rs` — actually PG syscache IDs
-    // are fetched cleanly via `sift_syscache_id_by_name` or `pg_op`! Let's check in a second;
-    // placeholder here will be verified right after writing Batch A.
+
     let a = crate::plan::node::ca_call(11, 8, 0, ptr::null_mut(), ptr::null_mut())?;
     let ids = [a.s[0], a.s[1], a.s[2], a.s[3], a.w[4] as i32];
     let boxed = Box::into_raw(Box::new(ids));

@@ -8,7 +8,7 @@ use std::sync::{Condvar, Mutex};
 
 use crate::f2::scope::unnest::two_stream_core::sift_rs_two_stream_par_arm_cap as two_stream_par_arm_cap;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::r3_exec::two_stream_par_budget;
+use sift_f2_agg::unnest::parallel_streams::two_stream_par_budget;
 
 use crate::f2::scope::unnest::two_outer::{
     CStreamParResult, STREAM_MAX_AGGS, sift_two_stream_outer_free, sift_two_stream_outer_new,
@@ -18,9 +18,8 @@ use crate::f2::scope::unnest::two_par_fold::{
     CStreamParPlanInfo, ContInner, ContKind, ParArmCells, ParBatch, ParCell, ParContArm,
     ParContCell, ParWorker, QueueState, SIFT_VEC_LEN, SIFT_VEC_WORDS, STREAM_INIT_CELLS,
     STREAM_PAR_FLUSH_MIN_ROWS, STREAM_PAR_MAX_SLOTS, STREAM_PAR_TARGET_ROWS, SlotState,
-    StreamParState, r3_pg_two_par_call_serial, r3_pg_two_par_clone_outer_plan,
-    r3_pg_two_par_eval_filters, r3_pg_two_par_fold_partials, r3_pg_two_par_plan_info,
-    r3_pg_two_par_pool_drain, word_type,
+    StreamParState, pg_two_par_call_serial, pg_two_par_clone_outer_plan, pg_two_par_eval_filters,
+    pg_two_par_fold_partials, two_par_plan_info, word_type,
 };
 use crate::f2::scope::unnest::two_par_stage::stream_stop_cb;
 use crate::shared::CSiftVec;
@@ -62,7 +61,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
 ) -> SiftStatus {
     let mut info = CStreamParPlanInfo::default();
     // SAFETY: reads scalar metadata from `plan` and optional `outer_plan`.
-    unsafe { r3_pg_two_par_plan_info(plan, outer_plan, &mut info) };
+    unsafe { two_par_plan_info(plan.cast(), outer_plan.cast(), &mut info) };
     if info.available_threads < 2 || info.exact_float || !info.outer_aggs_ok {
         // SAFETY: `out_par` is writable.
         unsafe {
@@ -115,10 +114,10 @@ pub unsafe fn sift_rs_two_stream_par_new(
     if use_partial {
         // SAFETY: clones `StreamOuterPlan` into PG memory context under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
-            r3_pg_two_par_clone_outer_plan(outer_plan, &mut outer_plan_box, err)
+            pg_two_par_clone_outer_plan(outer_plan, &mut outer_plan_box, err)
         });
         // SAFETY: marks `fold` partials under `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe { r3_pg_two_par_fold_partials(fold, info.outer_disjoint, err) });
+        crate::try_status!(unsafe { pg_two_par_fold_partials(fold, info.outer_disjoint, err) });
     }
 
     let mut workers = Vec::with_capacity(threads);
@@ -253,7 +252,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
     let mut nf = 0u16;
     // SAFETY: evaluates filter clauses and groups active rows by fact ID under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe {
-        r3_pg_two_par_eval_filters(
+        pg_two_par_eval_filters(
             p.plan,
             bs,
             args,
@@ -445,7 +444,7 @@ pub(crate) unsafe fn sift_rs_two_stream_par_flush(
         let b = &p.pool[cur];
         // SAFETY: runs remaining stage rows through serial callback under `SIFT_HOST_TRY`.
         let st = unsafe {
-            r3_pg_two_par_call_serial(
+            pg_two_par_call_serial(
                 p.serial_cb,
                 p.finish_fact_cb,
                 p.arg,
@@ -483,7 +482,7 @@ pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
         // SAFETY: signals workers to stop and waits for pool drain.
         unsafe {
             stream_stop_cb((&raw const *state).cast_mut().cast::<c_void>());
-            r3_pg_two_par_pool_drain();
+            crate::f2::scope::unnest::two_plan::helpers::two_par_pool_drain();
         }
     }
     for b in &state.pool {

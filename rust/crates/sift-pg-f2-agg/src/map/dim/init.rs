@@ -30,9 +30,9 @@ use crate::map::kmap::{
 use crate::map_helpers::map_key_bin;
 use crate::preagg::dist::verify::sift_agg_preagg_dim_filter_ok;
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggSpec, CSiftAggXDim};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_tail_ffi::sift_agg_rdim_shift_interval;
-use sift_pg_agg_exec::compat::r3_aex_ffi::unnest_leaf_ffi::{
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggSpec, CSiftAggXDim};
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
+use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_month_unit_stride, sift_agg_shift_interval_ok,
 };
 use sift_pg_agg_exec::expr_str::CSiftAggCol;

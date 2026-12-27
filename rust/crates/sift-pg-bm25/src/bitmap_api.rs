@@ -8,7 +8,7 @@ use sift_pg_base::cpu::{sift_cpu, sift_cpu_register, sift_simd_level_name};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::host::{r3_raise_err, sift_codec_corrupt};
+use crate::host::{pg_raise_err, sift_codec_corrupt};
 use sift_pg_base::abi::engine::CSiftCpu;
 use sift_pg_core::bm25_simd::{SiftGrp, SiftKernels, sift_kern_scalar};
 
@@ -35,7 +35,7 @@ static CUR_ISA: AtomicI32 = AtomicI32::new(SIFT_ISA_SCALAR);
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 
 use crate::host_ops::io_ops::{
-    r3_cur_group_peek_try, r3_cur_group_read_try, r3_cur_locate_try, r3_cur_seek_ext_try,
+    cur_group_peek_try, cur_group_read_try, cur_locate_try, cur_seek_ext_try,
 };
 
 #[inline]
@@ -115,8 +115,8 @@ unsafe fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
         // SAFETY: `eb.msg` is NUL-terminated; zero live `Drop` locals.
         unsafe { sift_codec_corrupt(eb.msg.as_ptr().cast::<c_char>()) };
     }
-    // SAFETY: zero live `Drop` locals; `r3_raise_err` diverges.
-    unsafe { r3_raise_err(st, eb) };
+    // SAFETY: zero live `Drop` locals; `pg_raise_err` diverges.
+    unsafe { pg_raise_err(st, eb) };
 }
 
 #[inline]
@@ -141,10 +141,10 @@ static CUR_HOST_OPS: SiftCurHostOps = SiftCurHostOps {
     and_seek_fn: Some(and_seek),
     or_seek_fn: Some(or_seek),
     andnot_seek_fn: Some(andnot_seek),
-    seek_ext_try: Some(r3_cur_seek_ext_try),
-    locate_try: Some(r3_cur_locate_try),
-    group_read_try: Some(r3_cur_group_read_try),
-    group_peek_try: Some(r3_cur_group_peek_try),
+    seek_ext_try: Some(cur_seek_ext_try),
+    locate_try: Some(cur_locate_try),
+    group_read_try: Some(cur_group_read_try),
+    group_peek_try: Some(cur_group_peek_try),
 };
 
 unsafe extern "C" fn gr_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {

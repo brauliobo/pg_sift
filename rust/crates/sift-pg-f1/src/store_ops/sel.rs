@@ -14,11 +14,11 @@ use crate::abi::ws::{
     SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE,
     SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD, SiftColLaneInfoC,
     SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC,
-    SiftSrcSelC, SiftSrcVecC, col_nwords, r3_a_col_filter_tids_try, r3_a_col_filter_types_try,
-    r3_a_col_group_offsets_try, r3_a_col_point_narrow_try, r3_a_col_read_idx_try,
-    r3_a_col_read_lane_try, r3_a_col_read_try, r3_a_col_sel_all_try, r3_a_col_sel_alloc_try,
-    r3_a_col_sel_count, r3_a_col_sel_idx, r3_a_col_unit_allvisible_try, r3_a_col_vet_try,
-    r3_a_cwbuf_invalidate_plans_try, r3_a_dict_full_cb,
+    SiftSrcSelC, SiftSrcVecC, col_filter_types_try, col_nwords, col_vet_try, dict_full_cb,
+    sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids, sift_rs_col_group_offsets,
+    sift_rs_col_point_narrow, sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane,
+    sift_rs_col_sel_all, sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible,
+    sift_rs_cwbuf_invalidate_plans,
 };
 use crate::common::err_from_buf;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -57,7 +57,7 @@ unsafe fn src_dict_from_col(d: &SiftColDictC) -> SiftSrcDictC {
             octx: ptr::null(),
             get: d.get,
             // SAFETY: returns a static C callback pointer.
-            full: Some(unsafe { r3_a_dict_full_cb() }),
+            full: Some(unsafe { dict_full_cb() }),
             gctx: d.gctx,
         }
     } else {
@@ -101,8 +101,8 @@ unsafe fn nan_values(l: &SiftSrcLeafC, data: *mut c_void, isnull: *mut u8, vec: 
 
 unsafe fn overflow_error(heapoid: u32) -> SiftError {
     let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `r3_a_cwbuf_invalidate_plans_try` wraps invalidation in `SIFT_HOST_TRY`.
-    let st = unsafe { r3_a_cwbuf_invalidate_plans_try(heapoid, &mut eb) };
+    // SAFETY: `sift_rs_cwbuf_invalidate_plans` wraps invalidation in `SIFT_HOST_TRY`.
+    let st = unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, &mut eb) };
     if !st.is_ok() {
         return err_from_buf(st, &eb);
     }
@@ -151,7 +151,7 @@ unsafe fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
             unsafe { pg_alloc(a.mcxt, (a.idxcap as usize) * size_of::<u32>(), 8, false)? }.cast();
     }
     // SAFETY: `a.sel` and `a.idx` are valid.
-    unsafe { r3_a_col_sel_idx(&a.sel, a.idx) };
+    unsafe { sift_col_sel_idx(&a.sel, a.idx) };
     Ok(())
 }
 
@@ -161,11 +161,11 @@ pub(crate) unsafe fn srcsel_unit_impl(
     nrow: *mut u32,
 ) -> Result<bool, SiftError> {
     // SAFETY: `cu`, `a.sel` are valid.
-    host_try(|eb| unsafe { r3_a_col_sel_all_try(cu, &mut a.sel, eb) })?;
+    host_try(|eb| unsafe { sift_rs_col_sel_all(cu, &mut a.sel, eb) })?;
     a.nrow = a.sel.n;
     // SAFETY: `cu`, `a.keep`, `a.sel`, `kept` are valid.
     let kept = host_out(false, |output, err| unsafe {
-        r3_a_col_filter_tids_try(cu, a.keep, &mut a.sel, output, err)
+        sift_rs_col_filter_tids(cu, a.keep, &mut a.sel, output, err)
     })?;
     if !kept {
         a.units_skipped += 1;
@@ -210,10 +210,10 @@ pub(crate) unsafe fn srcsel_read_impl(
     let mut eb = SiftErrBuf::zeroed();
     let st = if a.compact {
         // SAFETY: `a.idx` holds `a.sel.count` ordinals.
-        unsafe { r3_a_col_read_idx_try(cu, col, a.idx, a.sel.count, vec, &mut eb) }
+        unsafe { sift_rs_col_read_idx(cu, col, a.idx, a.sel.count, vec, &mut eb) }
     } else {
         // SAFETY: `cu`, `vec` are valid.
-        unsafe { r3_a_col_read_try(cu, col, ptr::null(), vec, &mut eb) }
+        unsafe { sift_rs_col_read(cu, col, ptr::null(), vec, &mut eb) }
     };
     if !st.is_ok() {
         return Err(err_from_buf(st, &eb));
@@ -265,9 +265,9 @@ pub(crate) unsafe fn srcsel_live_impl(
         bits: ptr::null_mut(),
     };
     // SAFETY: `cu`, `all` are valid.
-    host_try(|eb| unsafe { r3_a_col_sel_all_try(cu, &mut all, eb) })?;
+    host_try(|eb| unsafe { sift_rs_col_sel_all(cu, &mut all, eb) })?;
     // SAFETY: `cu`, `all` are valid.
-    unsafe { r3_a_col_point_narrow_try(cu, &mut all) }?;
+    unsafe { sift_rs_col_point_narrow(cu, &mut all) }?;
     // SAFETY: `all.bits` and `bits` hold `all.nwords` words.
     unsafe { ptr::copy_nonoverlapping(all.bits, bits, all.nwords as usize) };
     Ok(())
@@ -307,7 +307,7 @@ where
     };
     if a.compact {
         // SAFETY: `src`, `vs` are valid.
-        host_try(|eb| unsafe { r3_a_col_sel_alloc_try(src, a.nrow, &mut vs, eb) })?;
+        host_try(|eb| unsafe { sift_rs_col_sel_alloc(src, a.nrow, &mut vs, eb) })?;
         for i in 0..(a.sel.count as usize) {
             // SAFETY: `bits`, `a.idx`, `vs.bits` are valid for the unit's rows.
             unsafe {
@@ -318,7 +318,7 @@ where
             }
         }
         // SAFETY: `vs` is valid.
-        unsafe { r3_a_col_sel_count(&mut vs) };
+        unsafe { sift_col_sel_count(&mut vs) };
         op(cu, &mut vs)?;
         for i in 0..(a.sel.count as usize) {
             // SAFETY: `a.idx`, `vs.bits`, `bits` are valid.
@@ -339,11 +339,11 @@ where
         unsafe { (*cu).nrows }
     };
     // SAFETY: `src`, `vs` are valid.
-    host_try(|eb| unsafe { r3_a_col_sel_alloc_try(src, n, &mut vs, eb) })?;
+    host_try(|eb| unsafe { sift_rs_col_sel_alloc(src, n, &mut vs, eb) })?;
     // SAFETY: `bits` and `vs.bits` hold `vs.nwords` words.
     unsafe { ptr::copy_nonoverlapping(bits, vs.bits, vs.nwords as usize) };
     // SAFETY: `vs` is valid.
-    unsafe { r3_a_col_sel_count(&mut vs) };
+    unsafe { sift_col_sel_count(&mut vs) };
     op(cu, &mut vs)?;
     // SAFETY: `vs.bits` and `bits` hold `vs.nwords` words.
     unsafe { ptr::copy_nonoverlapping(vs.bits, bits, vs.nwords as usize) };
@@ -353,7 +353,7 @@ where
 pub(crate) unsafe fn srcsel_vet_needed_impl(cu: *const SiftColUnitC) -> Result<bool, SiftError> {
     // SAFETY: `cu`, `av` are valid.
     let av = host_out(false, |output, err| unsafe {
-        r3_a_col_unit_allvisible_try(cu, output, err)
+        sift_rs_col_unit_allvisible(cu, output, err)
     })?;
     Ok(!av)
 }
@@ -387,7 +387,7 @@ pub(crate) unsafe fn srcsel_vet_impl(
         // SAFETY: `a`, `src`, `cu`, `bits` are valid.
         unsafe {
             srcsel_stored(a, src, cu, bits, |u, vs| {
-                host_try(|eb| r3_a_col_vet_try(u, vs, eb))
+                host_try(|eb| col_vet_try(u, vs, eb))
             })?;
         }
     }
@@ -608,7 +608,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     };
     // SAFETY: `cu`, `buf`, `info` are valid.
     host_try(|eb| unsafe {
-        r3_a_col_read_lane_try(
+        sift_rs_col_read_lane(
             cu,
             col,
             VTYPE_LANE[l.vtype as usize],
@@ -620,10 +620,10 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     })?;
     vec.ovf = ptr::null();
     if info.ovf && !buf.ovf.is_null() {
-        // SAFETY: zero-init `SiftColVecC` before `r3_a_col_read_try`.
+        // SAFETY: zero-init `SiftColVecC` before `sift_rs_col_read`.
         let mut v: SiftColVecC = unsafe { core::mem::zeroed() };
         // SAFETY: `cu`, `v` are valid.
-        host_try(|eb| unsafe { r3_a_col_read_try(cu, col, ptr::null(), &mut v, eb) })?;
+        host_try(|eb| unsafe { sift_rs_col_read(cu, col, ptr::null(), &mut v, eb) })?;
         let nw = col_nwords(info.n as usize);
         // SAFETY: `v.ovf` and `buf.ovf` hold `nw` words.
         unsafe { ptr::copy_nonoverlapping(v.ovf, buf.ovf, nw) };
@@ -645,7 +645,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     } else {
         // SAFETY: `cu`, `eoff` are valid.
         let eoff = host_out(ptr::null(), |output, err| unsafe {
-            r3_a_col_group_offsets_try(cu, col, output, err)
+            sift_rs_col_group_offsets(cu, col, output, err)
         })?;
         eoff
     };
@@ -708,9 +708,7 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
     // SAFETY: `a`, `cs`, `cu`, `bits` are valid.
     unsafe {
         srcsel_stored(a, cs, cu, bits, |u, vs| {
-            host_try(|eb| {
-                r3_a_col_filter_types_try(u, col, mask, deftag, astext, vs, &mut known, eb)
-            })
+            host_try(|eb| col_filter_types_try(u, col, mask, deftag, astext, vs, &mut known, eb))
         })?;
     }
     Ok(known)

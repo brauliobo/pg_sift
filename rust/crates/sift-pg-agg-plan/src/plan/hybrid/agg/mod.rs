@@ -8,7 +8,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
-use sift_planner::r3_hybrid::{
+use sift_planner::hybrid_scan::{
     INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_par_chunk_budget, hybrid_par_morsel_blocks,
     hybrid_par_plan_units,
 };

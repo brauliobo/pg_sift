@@ -603,8 +603,8 @@ pub unsafe fn alp_f8_from_keys_avx2(a: &mut [i64]) {
     let (blocks, rest) = a.as_chunks_mut::<4>();
     for block in blocks {
         let k = load256(block);
-        let flip = _mm256_srli_epi64::<1>(_mm256_cmpgt_epi64(zero, k));
-        store256(block, _mm256_xor_si256(k, flip));
+        let xor_mask = _mm256_srli_epi64::<1>(_mm256_cmpgt_epi64(zero, k));
+        store256(block, _mm256_xor_si256(k, xor_mask));
     }
     alp_f8_from_keys_scalar(rest);
 }

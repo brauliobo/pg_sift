@@ -28,7 +28,7 @@ fn host(call: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftErro
     check_host_st(call(&mut eb), &eb)
 }
 
-/// An open `R3Marks` or `R3Fold` of `pg_maint.c` (the marks are the first member of the fold).
+/// An open `Marks` or `Fold` of `pg_maint.c` (the marks are the first member of the fold).
 struct Marks(*mut c_void);
 
 impl MarkSource for Marks {

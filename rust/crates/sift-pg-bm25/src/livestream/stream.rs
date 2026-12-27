@@ -12,18 +12,16 @@ use crate::SiftTermInfo;
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_create, r3_host_mcxt_current,
-    r3_host_mcxt_delete, r3_host_mcxt_reset, r3_host_mcxt_switch, r3_host_repalloc,
+    check_interrupts, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
+    pg_mcxt_switch, pg_repalloc,
 };
 use crate::liveness::{seg_live_count_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CSBDocs, CSiftDocChunk, CSiftSegSink, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE,
-    SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_TERM_POS,
-    r3_seg_cur_next, r3_seg_dict_scan, r3_seg_doc_field_dl, r3_seg_doc_fields, r3_seg_grp_count,
-    r3_seg_grp_count_mask, r3_seg_grp_tids, r3_seg_index_nfields, r3_seg_legacy_field_dl,
-    r3_seg_post_cursor, r3_seg_post_group_tf, r3_seg_post_open, r3_seg_post_pos_next,
-    r3_seg_post_pos_reader, r3_seg_post_rewind, r3_seg_sink_docs, r3_seg_sink_postings,
-    r3_seg_sink_term, sift_field_term, sift_key_block,
+    SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_TERM_POS, seg_cur_next,
+    seg_dict_scan, seg_doc_field_dl, seg_doc_fields, seg_index_nfields, seg_legacy_field_dl,
+    seg_post_group_tf, seg_post_open, seg_post_pos_next, seg_post_pos_reader, seg_sink_docs,
+    seg_sink_postings, seg_sink_term, sift_field_term, sift_key_block,
 };
 use crate::segment::{
     seg_block_field_dl_rs, seg_docs_next_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs,
@@ -42,7 +40,7 @@ pub(super) unsafe fn work_new_rs(
     // SAFETY: allocates `CStreamWork` in its own child context.
     unsafe {
         let mut cxt: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_mcxt_create(
+        status_ok(pg_mcxt_create(
             mcxt,
             c"sift stream work".as_ptr(),
             true,
@@ -50,7 +48,7 @@ pub(super) unsafe fn work_new_rs(
             err,
         ))?;
         let mut raw: *mut c_void = ptr::null_mut();
-        let st = r3_host_alloc(
+        let st = pg_alloc(
             cxt,
             size_of::<CStreamWork>(),
             true,
@@ -59,12 +57,12 @@ pub(super) unsafe fn work_new_rs(
             err,
         );
         if st != SiftStatus::Ok {
-            r3_host_mcxt_delete(cxt);
+            pg_mcxt_delete(cxt);
             return Err(st);
         }
         let w = &mut *raw.cast::<CStreamWork>();
         w.cxt = cxt;
-        let st = r3_host_mcxt_create(
+        let st = pg_mcxt_create(
             cxt,
             c"sift stream term".as_ptr(),
             false,
@@ -72,7 +70,7 @@ pub(super) unsafe fn work_new_rs(
             err,
         );
         if st != SiftStatus::Ok {
-            r3_host_mcxt_delete(cxt);
+            pg_mcxt_delete(cxt);
             return Err(st);
         }
         Ok(raw.cast())
@@ -90,9 +88,9 @@ unsafe fn regrow_in<T>(
     // SAFETY: allocates or reallocates in `cxt`.
     status_ok(unsafe {
         if (*ptr_ref).is_null() {
-            r3_host_alloc(cxt, bytes, false, huge, &raw mut nb, err)
+            pg_alloc(cxt, bytes, false, huge, &raw mut nb, err)
         } else {
-            r3_host_repalloc((*ptr_ref).cast(), bytes, huge, &raw mut nb, err)
+            pg_repalloc((*ptr_ref).cast(), bytes, huge, &raw mut nb, err)
         }
     })?;
     *ptr_ref = nb.cast();
@@ -120,7 +118,7 @@ pub(super) unsafe fn stream_slice_add(
             return Ok(0);
         }
         let sw = &mut *s.w;
-        let cnt = r3_seg_grp_count_mask(g, mask.as_ptr());
+        let cnt = crate::chunk::sift_grp_count_mask(g, mask.as_ptr()) as u32;
         if cnt > sw.tcap {
             sw.tcap = cnt
                 .max(256u32.max(sw.tcap.saturating_mul(2)))
@@ -133,7 +131,7 @@ pub(super) unsafe fn stream_slice_add(
                 err,
             )?;
         }
-        let k = r3_seg_grp_tids(g, mask.as_ptr(), sw.tids);
+        let k = crate::chunk::sift_grp_tids(g, mask.as_ptr(), sw.tids);
         let mut dc = core::mem::zeroed::<CSiftDocChunk>();
         if k > 0 && s.field >= 0 {
             seg_docs_rs(&mut *s.seg, g.gid, &mut dc, err)?;
@@ -156,7 +154,7 @@ pub(super) unsafe fn stream_slice_add(
             let mut rlen = 0u32;
             let mut rec: *const u8 = ptr::null();
             if !pr.is_null() {
-                status_ok(r3_seg_post_pos_next(pr, &raw mut rlen, &raw mut rec, err))?;
+                status_ok(seg_post_pos_next(pr, &raw mut rlen, &raw mut rec, err))?;
             }
             if dl == 0 {
                 continue;
@@ -181,7 +179,7 @@ pub(super) unsafe fn stream_slice_add(
                 let page = (sift_key_block(tid) as usize) & (SIFT_SB_PAGES - 1);
                 let off = (tid & 0xFFFF) as usize - 1;
                 if !s.legacy.is_null() {
-                    status_ok(r3_seg_doc_field_dl(
+                    status_ok(seg_doc_field_dl(
                         s.seg,
                         &raw const dc,
                         page as c_int,
@@ -231,7 +229,7 @@ unsafe fn stream_flush_rs(
         unsafe {
             if let Some(cb) = (*s.sink).postings {
                 let sw = &*s.w;
-                status_ok(r3_seg_sink_postings(
+                status_ok(seg_sink_postings(
                     cb,
                     s.arg,
                     sw.keys,
@@ -258,7 +256,7 @@ pub(super) unsafe fn stream_group_tf(
 ) -> Result<(), SiftStatus> {
     // SAFETY: `s.w` is valid.
     unsafe {
-        let k = r3_seg_grp_count(g);
+        let k = crate::chunk::sift_grp_count(g) as u32;
         let sw = &mut *s.w;
         if k > sw.gcap {
             sw.gcap = k
@@ -272,7 +270,7 @@ pub(super) unsafe fn stream_group_tf(
                 err,
             )?;
         }
-        status_ok(r3_seg_post_group_tf(pc, sw.gtf, err))?;
+        status_ok(seg_post_group_tf(pc, sw.gtf, err))?;
     }
     Ok(())
 }
@@ -284,7 +282,7 @@ unsafe fn cur_next_grp(
 ) -> Result<Option<*const SiftGrp>, SiftStatus> {
     let mut g: *const SiftGrp = ptr::null();
     // SAFETY: `cur` and `err` are valid.
-    status_ok(unsafe { r3_seg_cur_next(cur, &raw mut g, err) })?;
+    status_ok(unsafe { seg_cur_next(cur, &raw mut g, err) })?;
     Ok((!g.is_null()).then_some(g))
 }
 
@@ -296,16 +294,16 @@ pub(super) unsafe fn stream_live_count(
     let mut live = 0u64;
     // SAFETY: `pc` and `s.seg` are valid.
     unsafe {
-        let cur = r3_seg_post_cursor(pc);
+        let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
         while let Some(g) = cur_next_grp(cur, err)? {
             let gr = &*g;
             live += if seg_sb_dirty_rs(&mut *s.seg, gr.gid, err)? {
                 seg_live_count_rs(&mut *s.seg, gr, gr.pages.as_ptr(), err)?
             } else {
-                u64::from(r3_seg_grp_count(gr))
+                u64::from(crate::chunk::sift_grp_count(gr) as u32)
             };
         }
-        r3_seg_post_rewind(pc);
+        crate::posting_tf_api::sift_post_rewind(pc.cast());
     }
     Ok(live)
 }
@@ -332,7 +330,7 @@ pub(super) unsafe extern "C" fn stream_term_cb(
         let err = env.err;
         let res = (|| -> Result<(), SiftStatus> {
             let mut pc: *mut c_void = ptr::null_mut();
-            status_ok(r3_seg_post_open(
+            status_ok(seg_post_open(
                 s.seg,
                 info,
                 (*s.w).tcxt,
@@ -345,7 +343,7 @@ pub(super) unsafe extern "C" fn stream_term_cb(
             let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
             let mut pr: *mut c_void = ptr::null_mut();
             if haspos {
-                status_ok(r3_seg_post_pos_reader(pc, (*s.w).tcxt, &raw mut pr, err))?;
+                status_ok(seg_post_pos_reader(pc, (*s.w).tcxt, &raw mut pr, err))?;
             }
             s.field = if (*s.sink).field_posting_dl && sift_field_term(*term, s.nf.max(0) as usize)
             {
@@ -360,11 +358,11 @@ pub(super) unsafe extern "C" fn stream_term_cb(
                 && live.df > 0
                 && let Some(cb) = (*s.sink).term
             {
-                status_ok(r3_seg_sink_term(cb, s.arg, term, len, &raw const live, err))?;
+                status_ok(seg_sink_term(cb, s.arg, term, len, &raw const live, err))?;
             }
             s.streaming = !buffered;
             if buffered || live.df > 0 {
-                let cur = r3_seg_post_cursor(pc);
+                let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
                 while let Some(g_ptr) = cur_next_grp(cur, err)? {
                     let g = &*g_ptr;
                     let docs = &*sbdocs_get_rs(&mut s.dc, g.gid, err)?;
@@ -381,11 +379,11 @@ pub(super) unsafe extern "C" fn stream_term_cb(
             if buffered && s.n > 0 {
                 live.df = s.n;
                 if let Some(cb) = (*s.sink).term {
-                    status_ok(r3_seg_sink_term(cb, s.arg, term, len, &raw const live, err))?;
+                    status_ok(seg_sink_term(cb, s.arg, term, len, &raw const live, err))?;
                 }
                 stream_flush_rs(s, haspos, err)?;
             }
-            r3_host_mcxt_reset((*s.w).tcxt);
+            pg_mcxt_reset((*s.w).tcxt);
             check_interrupts(err)?;
             Ok(())
         })();
@@ -415,9 +413,7 @@ unsafe fn flush_docs(
     };
     let fp = if s.nf > 0 { fdl.as_ptr() } else { ptr::null() };
     // SAFETY: caller upholds the sink and buffer contract.
-    status_ok(unsafe {
-        r3_seg_sink_docs(cb, s.arg, keys.as_ptr(), dl.as_ptr(), fp, n as c_int, err)
-    })
+    status_ok(unsafe { seg_sink_docs(cb, s.arg, keys.as_ptr(), dl.as_ptr(), fp, n as c_int, err) })
 }
 
 /// # Safety
@@ -430,7 +426,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_readers(
 ) -> SiftStatus {
     // SAFETY: allocates `CSiftSegReaders` in current context.
     unsafe {
-        let cur = r3_host_mcxt_current();
+        let cur = pg_mcxt_current();
         let raw = match crate::host::host_alloc_typed::<CSiftSegReaders>(cur, 1, true, false, err) {
             Ok(p) => p,
             Err(st) => return st,
@@ -462,14 +458,14 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
     // SAFETY: caller provides valid pointers.
     unsafe {
         let mut cxt: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_mcxt_create(
-            r3_host_mcxt_current(),
+        crate::try_status!(pg_mcxt_create(
+            pg_mcxt_current(),
             c"sift stream".as_ptr(),
             false,
             &raw mut cxt,
             err,
         ));
-        let old = r3_host_mcxt_switch(cxt);
+        let old = pg_mcxt_switch(cxt);
         let res = (|| -> Result<(), SiftStatus> {
             let mut s = core::mem::zeroed::<CStream>();
             s.seg = seg;
@@ -484,15 +480,9 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
                 ptr::null_mut(),
                 err,
             )?;
-            status_ok(r3_seg_index_nfields(seg, &raw mut s.nf, err))?;
+            status_ok(seg_index_nfields(seg, &raw mut s.nf, err))?;
             if s.nf > 0 && (*seg).fmt < SIFT_SEGFMT_FIELDDL {
-                status_ok(r3_seg_legacy_field_dl(
-                    seg,
-                    s.nf,
-                    cxt,
-                    &raw mut s.legacy,
-                    err,
-                ))?;
+                status_ok(seg_legacy_field_dl(seg, s.nf, cxt, &raw mut s.legacy, err))?;
             }
             s.w = work_new_rs(cxt, err)?;
             /* Stream live docs */
@@ -527,7 +517,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
                                 << 16)
                                 | ((o + 1) as u64);
                             if s.nf > 0 {
-                                status_ok(r3_seg_doc_fields(
+                                status_ok(seg_doc_fields(
                                     seg,
                                     &raw const ch,
                                     p as c_int,
@@ -560,7 +550,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
                     err,
                     status: SiftStatus::Ok,
                 };
-                let st = r3_seg_dict_scan((*seg).dict, stream_term_cb, (&raw mut env).cast(), err);
+                let st = seg_dict_scan((*seg).dict, stream_term_cb, (&raw mut env).cast(), err);
                 if env.status != SiftStatus::Ok {
                     return Err(env.status);
                 }
@@ -570,8 +560,8 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
             }
             Ok(())
         })();
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cxt);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cxt);
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }

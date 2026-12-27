@@ -20,7 +20,7 @@ use crate::preagg::dist::{
 };
 use crate::preagg::elem::sift_agg_preagg_find_meas;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_tail_ffi::sift_agg_ldim_keys_unique;
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc};

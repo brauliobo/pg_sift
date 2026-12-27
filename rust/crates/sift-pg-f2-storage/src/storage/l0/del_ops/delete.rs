@@ -782,7 +782,7 @@ pub unsafe fn sift_r3_del_bulk_range(
     })
 }
 
-/// Pure helper exported for `r3_del_bulk_pg.c` so `delete.c`'s `drop_aborted` / `unresolved_waiting`
+/// Pure helper exported for `del_bulk_pg.c` so `delete.c`'s `drop_aborted` / `unresolved_waiting`
 /// / `part_may_hold` live in Rust too.
 ///
 /// # Safety

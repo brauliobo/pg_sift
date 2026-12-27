@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 const CACHE_AUTO_MIN_KB: u64 = 256;
 
-use crate::crt::entry_pg_ops::flip7_sysconf_ram_bytes as sift_flip7_sysconf_ram_bytes;
+use crate::crt::entry_pg_ops::sysconf_ram_bytes;
 
 #[cfg(target_os = "linux")]
 fn read_cgroup_mem_limit(path: &str) -> u64 {
@@ -30,8 +30,8 @@ fn read_cgroup_mem_limit(path: &str) -> u64 {
 pub(crate) fn sift_cache_host_ram_bytes() -> u64 {
     static CACHED_RAM: OnceLock<u64> = OnceLock::new();
     *CACHED_RAM.get_or_init(|| {
-        // SAFETY: `sift_flip7_sysconf_ram_bytes` is an infallible C helper calling `sysconf`.
-        let mut ram = sift_flip7_sysconf_ram_bytes();
+        // SAFETY: `sysconf_ram_bytes` is an infallible C helper calling `sysconf`.
+        let mut ram = sysconf_ram_bytes();
         #[cfg(target_os = "linux")]
         {
             let mut cg = read_cgroup_mem_limit("/sys/fs/cgroup/memory.max");

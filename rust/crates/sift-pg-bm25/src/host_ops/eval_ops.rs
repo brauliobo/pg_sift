@@ -8,10 +8,9 @@ use std::collections::HashMap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::io_ops::{bm25_budget_check, host_phase_visit, r3_host_analyzer_cfg_from_index};
+use super::io_ops::{bm25_budget_check, host_phase_visit, pg_analyzer_cfg_from_index};
 use super::{
-    call_op, call_op_ok, host_try_out, host_try_void, r3_host_alloc, r3_host_mcxt_switch,
-    rs_register_drop,
+    call_op, call_op_ok, host_try_out, host_try_void, pg_alloc, pg_mcxt_switch, rs_register_drop,
 };
 use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_create;
@@ -28,7 +27,7 @@ struct EvalMultiRange {
     len: u64,
 }
 
-/* ---- Rust-native WbufTermEnt table (replaces PG HTAB in r3_eval_mtab_*) ---- */
+/* ---- Rust-native WbufTermEnt table (replaces PG HTAB in eval_mtab_*) ---- */
 
 struct RsWbufMtab {
     map: HashMap<[u8; SIFT_MAX_TERM_BYTES + 1], Box<CWbufTermEnt>>,
@@ -36,12 +35,12 @@ struct RsWbufMtab {
 
 unsafe extern "C" fn drop_wbuf_mtab(p: *mut c_void) {
     if !p.is_null() {
-        // SAFETY: allocated by `Box::into_raw` in `r3_eval_mtab_inc`.
+        // SAFETY: allocated by `Box::into_raw` in `eval_mtab_inc`.
         drop(unsafe { Box::from_raw(p.cast::<RsWbufMtab>()) });
     }
 }
 
-pub(crate) unsafe fn r3_eval_mtab_count(mtab: *mut c_void) -> c_int {
+pub(crate) unsafe fn eval_mtab_count(mtab: *mut c_void) -> c_int {
     if mtab.is_null() {
         return 0;
     }
@@ -50,7 +49,7 @@ pub(crate) unsafe fn r3_eval_mtab_count(mtab: *mut c_void) -> c_int {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_eval_mtab_inc(
+pub(crate) unsafe fn eval_mtab_inc(
     mtab_slot: *mut *mut c_void,
     mcxt: *mut c_void,
     key: *const u8,
@@ -87,7 +86,7 @@ pub(crate) unsafe fn r3_eval_mtab_inc(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_eval_mtab_dump(
+pub(crate) unsafe fn eval_mtab_dump(
     mtab: *mut c_void,
     out: *mut CWbufTermEnt,
     cap: c_int,
@@ -111,44 +110,44 @@ pub(crate) unsafe fn r3_eval_mtab_dump(
 /* ---- Eval knobs, dir, state open, prefetch, list, vis, callbacks ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_eval_prefix_budget() -> u64 {
+pub(crate) unsafe fn eval_prefix_budget() -> u64 {
     unsafe { call_op_ok(23, 0, |_| {}) }.u[3]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_max_expansions() -> c_int {
+pub(crate) unsafe fn eval_max_expansions() -> c_int {
     unsafe { call_op_ok(23, 0, |_| {}) }.i[1] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_limit_query_leaves() -> c_int {
+pub(crate) unsafe fn eval_limit_query_leaves() -> c_int {
     unsafe { call_op_ok(23, 0, |_| {}) }.i[2] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_limit_plan_expansions() -> c_int {
+pub(crate) unsafe fn eval_limit_plan_expansions() -> c_int {
     unsafe { call_op_ok(23, 0, |_| {}) }.i[3] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_count_gate() {
+pub(crate) unsafe fn eval_count_gate() {
     let _ = unsafe { call_op_ok(23, 2, |c| c.i[1] = 0) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_dir_nsegs(dir: *const c_void) -> c_int {
+pub(crate) unsafe fn eval_dir_nsegs(dir: *const c_void) -> c_int {
     unsafe { call_op_ok(36, 0, |c| c.p[0] = dir.cast_mut()) }.i[1] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSegEntry {
+pub(crate) unsafe fn eval_dir_seg(dir: *const c_void, i: c_int) -> *const SiftSegEntry {
     let base =
         unsafe { call_op_ok(36, 0, |c| c.p[0] = dir.cast_mut()) }.p[1].cast::<SiftSegEntry>();
     unsafe { base.add(i as usize) }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_dir_bytes(dir: *const c_void) -> usize {
+pub(crate) unsafe fn eval_dir_bytes(dir: *const c_void) -> usize {
     unsafe { call_op_ok(36, 0, |c| c.p[0] = dir.cast_mut()) }.u[1] as usize
 }
 
@@ -169,7 +168,7 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_dir_read(
+pub(crate) unsafe fn eval_dir_read(
     index: *mut c_void,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -189,7 +188,7 @@ pub(crate) unsafe fn r3_eval_dir_read(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32) {
+pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32) {
     let c = unsafe { call_op_ok(36, 0, |c| c.p[0] = dir.cast_mut()) };
     unsafe {
         *k1 = c.f[0] as f32;
@@ -198,7 +197,7 @@ pub(crate) unsafe fn r3_eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut 
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_index_k1_b(index: *mut c_void, k1: *mut f32, b: *mut f32) {
+pub(crate) unsafe fn eval_index_k1_b(index: *mut c_void, k1: *mut f32, b: *mut f32) {
     let c = unsafe { call_op_ok(36, 2, |c| c.p[0] = index) };
     unsafe {
         *k1 = c.f[0] as f32;
@@ -207,14 +206,11 @@ pub(crate) unsafe fn r3_eval_index_k1_b(index: *mut c_void, k1: *mut f32, b: *mu
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_query_leaves_err(
-    max_leaves: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { call_op(40, 0, |c| c.i[1] = i64::from(max_leaves), err).0 }
 }
 
-pub(crate) unsafe fn r3_eval_state_open_dir_raw(
+pub(crate) unsafe fn eval_state_open_dir_raw(
     index: *mut c_void,
     mcxt: *mut c_void,
     dir: *const c_void,
@@ -223,7 +219,7 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
 ) -> SiftStatus {
     unsafe {
         let mut raw_s: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(
+        crate::try_status!(pg_alloc(
             mcxt,
             size_of::<CSiftIndexState>(),
             true,
@@ -231,7 +227,7 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
             &mut raw_s,
             err,
         ));
-        let old = r3_host_mcxt_switch(mcxt);
+        let old = pg_mcxt_switch(mcxt);
         let s = raw_s.cast::<CSiftIndexState>();
         (*s).index = index;
         (*s).mcxt = mcxt;
@@ -251,14 +247,14 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
             }
         });
         if st != SiftStatus::Ok {
-            r3_host_mcxt_switch(old);
+            pg_mcxt_switch(old);
             return st;
         }
         (*s).dir = dir_ptr;
         let mut cfg = SiftAnalyzerConfig::zeroed();
-        let st = r3_host_analyzer_cfg_from_index(index, &raw mut cfg, err);
+        let st = pg_analyzer_cfg_from_index(index, &raw mut cfg, err);
         if st != SiftStatus::Ok {
-            r3_host_mcxt_switch(old);
+            pg_mcxt_switch(old);
             return st;
         }
         let (st, _) = call_op(
@@ -272,14 +268,14 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
             err,
         );
         if st != SiftStatus::Ok {
-            r3_host_mcxt_switch(old);
+            pg_mcxt_switch(old);
             return st;
         }
         (*s).nfields = c_int::from(cfg.nfields);
         (*s).analyzer = sift_analyzer_create(&raw const cfg, mcxt).cast();
-        let nsegs = r3_eval_dir_nsegs((*s).dir).max(1) as usize;
+        let nsegs = eval_dir_nsegs((*s).dir).max(1) as usize;
         let mut raw_priv: *mut c_void = ptr::null_mut();
-        let st = r3_host_alloc(
+        let st = pg_alloc(
             mcxt,
             nsegs * size_of::<*mut CSiftSegment>(),
             true,
@@ -287,7 +283,7 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
             &mut raw_priv,
             err,
         );
-        r3_host_mcxt_switch(old);
+        pg_mcxt_switch(old);
         if st != SiftStatus::Ok {
             return st;
         }
@@ -297,7 +293,7 @@ pub(crate) unsafe fn r3_eval_state_open_dir_raw(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_eval_sr_prefetch_multi(
+pub(crate) unsafe fn eval_sr_prefetch_multi(
     srs: *const *mut c_void,
     offs: *const u64,
     lens: *const u64,
@@ -339,7 +335,7 @@ pub(crate) unsafe fn r3_eval_sr_prefetch_multi(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_cs_append(
+pub(crate) unsafe fn eval_cs_append(
     list_ptr: *mut *mut c_void,
     item: *mut c_void,
     cx: *mut c_void,
@@ -361,7 +357,7 @@ pub(crate) unsafe fn r3_eval_cs_append(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_call_next_range(
+pub(crate) unsafe fn eval_call_next_range(
     cb: unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool,
     arg: *mut c_void,
     lo: *mut u32,
@@ -373,7 +369,7 @@ pub(crate) unsafe fn r3_eval_call_next_range(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_vis_sb_mask(
+pub(crate) unsafe fn eval_vis_sb_mask(
     vis: *mut c_void,
     sb: u32,
     allvis: *mut u64,
@@ -390,7 +386,7 @@ pub(crate) unsafe fn r3_eval_vis_sb_mask(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_vis_filter_page(
+pub(crate) unsafe fn eval_vis_filter_page(
     vis: *mut c_void,
     blk: u32,
     offmask: *mut u64,
@@ -413,7 +409,7 @@ pub(crate) unsafe fn r3_eval_vis_filter_page(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_eval_call_verify(
+pub(crate) unsafe fn eval_call_verify(
     cb: unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut c_void) -> bool,
     arg: *mut c_void,
     tid: *mut CItemPointerData,
@@ -427,7 +423,7 @@ pub(crate) unsafe fn r3_eval_call_verify(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_eval_call_group_verify(
+pub(crate) unsafe fn eval_call_group_verify(
     cb: unsafe extern "C" fn(
         *mut c_void,
         *mut CItemPointerData,
@@ -449,7 +445,7 @@ pub(crate) unsafe fn r3_eval_call_group_verify(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_call_page_fn(
+pub(crate) unsafe fn eval_call_page_fn(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const u64),
     arg: *mut c_void,
     blk: u32,
@@ -460,7 +456,7 @@ pub(crate) unsafe fn r3_eval_call_page_fn(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_call_page_step(
+pub(crate) unsafe fn eval_call_page_step(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
     arg: *mut c_void,
     blk: u32,
@@ -474,7 +470,7 @@ pub(crate) unsafe fn r3_eval_call_page_step(
 /* ---- Wbuf bridge (PG calls Rust wread directly; embed returns no-op) ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_eval_wbuf_bloom_has(bloom: *const u64, nwords: c_int, hash: u32) -> bool {
+pub(crate) unsafe fn eval_wbuf_bloom_has(bloom: *const u64, nwords: c_int, hash: u32) -> bool {
     #[cfg(feature = "host-pg")]
     {
         unsafe { crate::pg_helpers::wbuf_bloom_has_rs(bloom, nwords, hash) }
@@ -487,7 +483,7 @@ pub(crate) unsafe fn r3_eval_wbuf_bloom_has(bloom: *const u64, nwords: c_int, ha
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -> bool {
+pub(crate) unsafe fn eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -> bool {
     #[cfg(feature = "host-pg")]
     {
         unsafe { (*entry).format >= 2 }
@@ -501,7 +497,7 @@ pub(crate) unsafe fn r3_eval_wbuf_has_field_totals(entry: *const SiftSegEntry) -
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_eval_wbuf_open(
+pub(crate) unsafe fn eval_wbuf_open(
     index: *mut c_void,
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
@@ -527,7 +523,7 @@ pub(crate) unsafe fn r3_eval_wbuf_open(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_eval_wbuf_next(
+pub(crate) unsafe fn eval_wbuf_next(
     r: *mut c_void,
     doc: *mut CSiftWbufDoc,
     out: *mut bool,
@@ -547,7 +543,7 @@ pub(crate) unsafe fn r3_eval_wbuf_next(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_eval_wbuf_finish(
+pub(crate) unsafe fn eval_wbuf_finish(
     r: *mut c_void,
     note_walked: bool,
     fields: bool,
@@ -590,33 +586,33 @@ pub(crate) unsafe fn r3_eval_wbuf_finish(
 /* ---- Rank & Runs wrappers ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_rank_test_mode() -> c_int {
+pub(crate) unsafe fn rank_test_mode() -> c_int {
     unsafe { call_op_ok(23, 1, |_| {}) }.i[4] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_work_mem_kb() -> c_int {
+pub(crate) unsafe fn rank_work_mem_kb() -> c_int {
     unsafe { call_op_ok(23, 0, |_| {}) }.i[4] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_limit_batch_leaves() -> c_int {
+pub(crate) unsafe fn rank_limit_batch_leaves() -> c_int {
     unsafe { call_op_ok(23, 0, |_| {}) }.i[5] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_limit_batch_units() -> c_int {
+pub(crate) unsafe fn rank_limit_batch_units() -> c_int {
     unsafe { call_op_ok(23, 0, |_| {}) }.i[6] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_visit_phase(kind: c_int) {
+pub(crate) unsafe fn rank_visit_phase(kind: c_int) {
     unsafe { host_phase_visit(if kind == 0 { 7 } else { 8 }) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_budget_check(bytes: usize, err: *mut SiftErrBuf) -> SiftStatus {
-    let wm = unsafe { r3_rank_work_mem_kb() };
+pub(crate) unsafe fn rank_budget_check(bytes: usize, err: *mut SiftErrBuf) -> SiftStatus {
+    let wm = unsafe { rank_work_mem_kb() };
     unsafe {
         host_try_void(err, || {
             bm25_budget_check(
@@ -630,7 +626,7 @@ pub(crate) unsafe fn r3_rank_budget_check(bytes: usize, err: *mut SiftErrBuf) ->
     }
 }
 
-pub(crate) unsafe fn r3_rank_cur_rewind_list(posting_list: *mut c_void) {
+pub(crate) unsafe fn rank_cur_rewind_list(posting_list: *mut c_void) {
     let c = unsafe { call_op_ok(40, 2, |c| c.p[0] = posting_list) };
     let n = c.i[1].max(0) as usize;
     let elems = c.p[1].cast::<*mut c_void>();
@@ -640,7 +636,7 @@ pub(crate) unsafe fn r3_rank_cur_rewind_list(posting_list: *mut c_void) {
     }
 }
 
-pub(crate) unsafe fn r3_rank_cur_reset_ops(ops_list: *mut c_void) {
+pub(crate) unsafe fn rank_cur_reset_ops(ops_list: *mut c_void) {
     let c = unsafe { call_op_ok(40, 2, |c| c.p[0] = ops_list) };
     let n = c.i[1].max(0) as usize;
     let elems = c.p[1].cast::<*mut c_void>();
@@ -653,7 +649,7 @@ pub(crate) unsafe fn r3_rank_cur_reset_ops(ops_list: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_bridge_intersect_pages(
+pub(crate) unsafe fn rank_bridge_intersect_pages(
     bsb: *const crate::eval_abi::CSiftTidBridgeSB,
     fs_pages: *const u64,
     out: *mut u64,
@@ -669,7 +665,7 @@ pub(crate) unsafe fn r3_rank_bridge_intersect_pages(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_hitspill_begin(
+pub(crate) unsafe fn rank_hitspill_begin(
     mcxt: *mut c_void,
     work_mem_kb: c_int,
     ordered: bool,
@@ -689,7 +685,7 @@ pub(crate) unsafe fn r3_rank_hitspill_begin(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_hitspill_put(
+pub(crate) unsafe fn rank_hitspill_put(
     s: *mut c_void,
     key: u64,
     root: u64,
@@ -708,7 +704,7 @@ pub(crate) unsafe fn r3_rank_hitspill_put(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_hitspill_finish(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn rank_hitspill_finish(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "host-pg")]
     {
         unsafe { crate::pg_cache_api::hitspill_finish_st(s.cast(), err) }
@@ -721,7 +717,7 @@ pub(crate) unsafe fn r3_rank_hitspill_finish(s: *mut c_void, err: *mut SiftErrBu
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_hitspill_next_pair(
+pub(crate) unsafe fn rank_hitspill_next_pair(
     s: *mut c_void,
     key: *mut u64,
     root: *mut u64,
@@ -744,7 +740,7 @@ pub(crate) unsafe fn r3_rank_hitspill_next_pair(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_rank_hitspill_end(s: *mut c_void) {
+pub(crate) unsafe fn rank_hitspill_end(s: *mut c_void) {
     #[cfg(feature = "host-pg")]
     {
         unsafe { crate::pg_cache_api::sift_hitspill_end(s.cast()) };
@@ -756,27 +752,27 @@ pub(crate) unsafe fn r3_rank_hitspill_end(s: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_runs_test_fanin() -> c_int {
+pub(crate) unsafe fn runs_test_fanin() -> c_int {
     unsafe { call_op_ok(23, 1, |_| {}) }.i[5] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_runs_test_sample_bytes() -> u64 {
+pub(crate) unsafe fn runs_test_sample_bytes() -> u64 {
     unsafe { call_op_ok(23, 0, |_| {}) }.u[4]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_runs_limit_resident(cur: usize) -> usize {
+pub(crate) unsafe fn runs_limit_resident(cur: usize) -> usize {
     unsafe { call_op_ok(23, 1, |c| c.u[0] = cur as u64) }.u[0] as usize
 }
 
 #[inline]
-pub(crate) unsafe fn r3_runs_visit_finish() {
+pub(crate) unsafe fn runs_visit_finish() {
     unsafe { host_phase_visit(9) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_runs_test_merge_term(
+pub(crate) unsafe fn runs_test_merge_term(
     nterms: u32,
     df: u64,
     err: *mut SiftErrBuf,
@@ -797,7 +793,7 @@ pub(crate) unsafe fn r3_runs_test_merge_term(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_runs_report_progress(
+pub(crate) unsafe fn runs_report_progress(
     cb: unsafe extern "C" fn(u64, u64),
     done: u64,
     total: u64,

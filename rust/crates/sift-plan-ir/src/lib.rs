@@ -55,5 +55,3 @@ pub use refusal::*;
 pub use shape::*;
 pub use store_caps::*;
 pub use types::*;
-
-pub use scan_quals as r3_qual;

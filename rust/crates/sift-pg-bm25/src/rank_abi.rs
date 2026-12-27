@@ -391,13 +391,13 @@ pub(crate) use crate::rank_host_rs::*;
 
 #[allow(unused_imports)]
 pub(crate) use crate::host_ops::eval_ops::{
-    r3_rank_bridge_intersect_pages, r3_rank_budget_check, r3_rank_cur_reset_ops,
-    r3_rank_cur_rewind_list, r3_rank_hitspill_begin, r3_rank_hitspill_end, r3_rank_hitspill_finish,
-    r3_rank_hitspill_next_pair, r3_rank_hitspill_put, r3_rank_limit_batch_leaves,
-    r3_rank_limit_batch_units, r3_rank_test_mode, r3_rank_visit_phase, r3_rank_work_mem_kb,
+    rank_bridge_intersect_pages, rank_budget_check, rank_cur_reset_ops, rank_cur_rewind_list,
+    rank_hitspill_begin, rank_hitspill_end, rank_hitspill_finish, rank_hitspill_next_pair,
+    rank_hitspill_put, rank_limit_batch_leaves, rank_limit_batch_units, rank_test_mode,
+    rank_visit_phase, rank_work_mem_kb,
 };
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::stats::{r3_rank_note_stream, r3_rank_stat_inc};
+pub(crate) use crate::host_ops::stats::{rank_note_stream, rank_stat_inc};
 
 #[inline]
 pub(crate) unsafe fn rank_group_bound(
@@ -411,7 +411,7 @@ pub(crate) unsafe fn rank_group_bound(
     }
     let mut b: *const CSiftGroupBounds = core::ptr::null();
     // SAFETY: `t.pc` is valid.
-    status_ok(unsafe { r3_rank_post_window_bound(t.pc, i as u32, &raw mut b, err) })?;
+    status_ok(unsafe { rank_post_window_bound(t.pc, i as u32, &raw mut b, err) })?;
     Ok(b)
 }
 
@@ -426,8 +426,7 @@ pub(crate) unsafe fn term_blk_bounds(
     if has_live_bounds && post_off != u64::MAX {
         let mut eff = [0u8; SIFT_BLKS_PER_SB];
         // SAFETY: `seg`, `disk`, and `eff` are valid.
-        if unsafe { r3_rank_apply_live_bounds(seg, post_off, gid, disk.as_ptr(), eff.as_mut_ptr()) }
-        {
+        if unsafe { rank_apply_live_bounds(seg, post_off, gid, disk.as_ptr(), eff.as_mut_ptr()) } {
             return eff;
         }
     }
@@ -439,35 +438,17 @@ pub(crate) fn rank_theta_rs(r: &Ranker, tk: &SiftTopK) -> f32 {
     let theta = unsafe { super::kernels::sift_kern_topk_theta(tk) };
     if r.par_active {
         // SAFETY: `r.par` is valid while `par_active`.
-        let pt = unsafe { r3_rank_par_theta(r.par) };
+        let pt = unsafe { crate::par_api::sift_par_theta(r.par.cast()) };
         if pt > theta { pt } else { theta }
     } else {
         theta
     }
 }
 
-/// Direct Rust calls replacing the former `rank_host.c` pure C bounces.
-///
-/// # Safety
-/// Caller upholds the underlying `sift-ffi` function's pointer contracts.
-#[inline]
-pub unsafe fn r3_rank_cur_or_kids(c: *mut c_void, nk: *mut c_int) -> *mut *mut c_void {
-    // SAFETY: caller upholds `sift_cur_or_kids` contract.
-    unsafe { crate::bitmap_api::sift_cur_or_kids(c.cast(), nk).cast() }
-}
-
-/// # Safety
-/// `buf` must be valid for `len` bytes.
-#[inline]
-pub unsafe fn r3_rank_popcount_bytes(buf: *const u8, len: usize) -> u32 {
-    // SAFETY: caller upholds `sift_popcount` contract.
-    unsafe { crate::chunk::sift_popcount(buf, len) as u32 }
-}
-
 /// # Safety
 /// `dst`, `a`, `b` must be valid for `npages * SIFT_OFFMASK_WORDS` words.
 #[inline]
-pub unsafe fn r3_rank_offmask_and(dst: *mut u64, a: *const u64, b: *const u64, npages: c_int) {
+pub unsafe fn rank_offmask_and(dst: *mut u64, a: *const u64, b: *const u64, npages: c_int) {
     // SAFETY: caller upholds `sift_offmask_and` contract.
     unsafe { crate::chunk::sift_offmask_and(dst, a, b, npages as usize) }
 }
@@ -475,59 +456,15 @@ pub unsafe fn r3_rank_offmask_and(dst: *mut u64, a: *const u64, b: *const u64, n
 /// # Safety
 /// `dst`, `a`, `b` must be valid for `npages * SIFT_OFFMASK_WORDS` words.
 #[inline]
-pub unsafe fn r3_rank_offmask_or(dst: *mut u64, a: *const u64, b: *const u64, npages: c_int) {
+pub unsafe fn rank_offmask_or(dst: *mut u64, a: *const u64, b: *const u64, npages: c_int) {
     // SAFETY: caller upholds `sift_offmask_or` contract.
     unsafe { crate::chunk::sift_offmask_or(dst, a, b, npages as usize) }
 }
 
 /// # Safety
-/// `f` must be a valid `SiftFilter` pointer.
-#[inline]
-pub unsafe fn r3_rank_filter_sb(f: *const CSiftFilter, gid: u32) -> *const CSiftFilterSB {
-    // SAFETY: caller upholds `sift_filter_sb` contract.
-    unsafe { sift_pg_core::sys::root::filter::sift_filter_sb(f.cast(), gid).cast() }
-}
-
-/// # Safety
-/// `f` must be a valid `SiftFilter` pointer.
-#[inline]
-pub unsafe fn r3_rank_filter_has(f: *const CSiftFilter, key: u64) -> bool {
-    // SAFETY: caller upholds `sift_filter_has` contract.
-    unsafe { sift_pg_core::sys::root::filter::sift_filter_has(f.cast(), key) }
-}
-
-/// # Safety
-/// `f`, `fs`, and `out` must be valid pointers.
-#[inline]
-pub unsafe fn r3_rank_filter_block(
-    f: *const CSiftFilter,
-    fs: *const CSiftFilterSB,
-    b: c_int,
-    out: *mut BlockMask,
-) {
-    // SAFETY: caller upholds `sift_filter_block` contract.
-    unsafe {
-        sift_pg_core::sys::root::filter::sift_filter_block(f.cast(), fs.cast(), b, out.cast())
-    }
-}
-
-/// # Safety
-/// `br` must be a valid `SiftTidBridge` pointer.
-#[inline]
-pub unsafe fn r3_rank_bridge_probe_sb(
-    br: *const CSiftTidBridge,
-    gid: u32,
-) -> *const CSiftTidBridgeSB {
-    // SAFETY: caller upholds `sift_tidbridge_probe_sb` contract.
-    unsafe {
-        sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(br.cast(), gid).cast()
-    }
-}
-
-/// # Safety
 /// `br`, `bsb`, and `out` must be valid pointers.
 #[inline]
-pub unsafe fn r3_rank_bridge_block_mask(
+pub unsafe fn rank_bridge_block_mask(
     br: *const CSiftTidBridge,
     bsb: *const CSiftTidBridgeSB,
     b: c_int,

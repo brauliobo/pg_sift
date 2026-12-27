@@ -43,7 +43,7 @@ use crate::preagg::elem::dicts::{
     sift_agg_preagg_fn_ok,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;

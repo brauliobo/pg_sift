@@ -12,19 +12,18 @@ use crate::bm25_kern::SiftAttrCodes;
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::eval_abi::{CSiftFilterSB, CSiftPlan, CSiftTidBridgeSB};
-use crate::host::{check_interrupts, r3_host_mcxt_delete};
+use crate::host::{check_interrupts, pg_mcxt_delete};
 use crate::kernels::sift_kern;
 use crate::liveness::seg_page_mask_live_rs;
 use crate::rank_abi::{
-    BlockMask, RankSeg, RankWork, Ranker, SIFT_ATTR_TABLE, r3_rank_bridge_block_mask,
-    r3_rank_bridge_intersect_pages, r3_rank_cur_or_kids, r3_rank_deadkeys_clear,
-    r3_rank_deadkeys_tighten, r3_rank_filter_block, r3_rank_hitspill_end, r3_rank_seek_eq_cand,
-    r3_rank_stat_inc, sum_margin,
+    BlockMask, RankSeg, RankWork, Ranker, SIFT_ATTR_TABLE, rank_bridge_block_mask,
+    rank_bridge_intersect_pages, rank_deadkeys_clear, rank_deadkeys_tighten, rank_hitspill_end,
+    rank_seek_eq_cand, rank_stat_inc, sum_margin,
 };
 use crate::seg_abi::{
     CSiftAttrBlock, CSiftAttrTest, CSiftDocChunk, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN,
     SIFT_AT_ISNULL, SIFT_AT_LE, SIFT_AT_LT, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_ATTR_RAW,
-    SIFT_BLK_PAGES, SIFT_KERN_PAD, r3_seg_sr_release,
+    SIFT_BLK_PAGES, SIFT_KERN_PAD, seg_sr_release,
 };
 use crate::segment::{
     seg_block_field_dl_rs, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,
@@ -177,7 +176,7 @@ unsafe fn tighten_dirty_block(
                                     out_b: &mut u8,
                                     wk: &mut RankWork|
                  -> Result<(), SiftStatus> {
-                    let st = r3_rank_deadkeys_tighten(
+                    let st = rank_deadkeys_tighten(
                         seg,
                         dc,
                         b as c_int,
@@ -321,9 +320,14 @@ pub(crate) unsafe fn score_block_rs(
                 wk.res[pg] = [0; SIFT_OFFMASK_WORDS];
             }
         }
-        let dead_hit = r3_rank_deadkeys_clear(seg, dc.sb, b as c_int, &raw mut wk.res);
+        let dead_hit = rank_deadkeys_clear(seg, dc.sb, b as c_int, &raw mut wk.res);
         if !fs.is_null() {
-            r3_rank_filter_block(p.filter, fs, b as c_int, &raw mut wk.flt);
+            sift_pg_core::sys::root::filter::sift_filter_block(
+                p.filter.cast(),
+                fs.cast(),
+                b as c_int,
+                (&raw mut wk.flt).cast(),
+            );
             let mut any = 0u64;
             for pg in 0..SIFT_BLK_PAGES {
                 for k in 0..SIFT_OFFMASK_WORDS {
@@ -336,7 +340,7 @@ pub(crate) unsafe fn score_block_rs(
             }
         }
         if !bsb.is_null() {
-            let bpages = r3_rank_bridge_block_mask(p.bridge, bsb, b as c_int, &raw mut wk.flt);
+            let bpages = rank_bridge_block_mask(p.bridge, bsb, b as c_int, &raw mut wk.flt);
             let mut any = 0u64;
             for pg in 0..SIFT_BLK_PAGES {
                 if ((bpages >> pg) & 1) != 0 {
@@ -580,8 +584,8 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
         let seg = *p.seg.add(s);
         let mut cand = [0u64; 4];
         let cmask: *const u64 = if !fs.is_null() && !bsb.is_null() {
-            if !r3_rank_bridge_intersect_pages(bsb, (*fs).pages.as_ptr(), cand.as_mut_ptr()) {
-                r3_rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
+            if !rank_bridge_intersect_pages(bsb, (*fs).pages.as_ptr(), cand.as_mut_ptr()) {
+                rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
                 *gp = ptr::null();
                 return Ok(false);
             }
@@ -600,7 +604,8 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             *gp = ptr::null();
             *pages = [0; 4];
             let mut nk = 0;
-            let kid_ptr = r3_rank_cur_or_kids(rs.root, &raw mut nk);
+            let kid_ptr = crate::bitmap_api::sift_cur_or_kids(rs.root.cast(), &raw mut nk)
+                .cast::<*mut core::ffi::c_void>();
             let nl = p.nleaves as usize;
             let mut all_kid = true;
             let mut leaf_has = vec![false; nl];
@@ -655,11 +660,11 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
                 let leaf = rs.kidleaf[i];
                 if leaf >= 0 && (!leaf_has[leaf as usize] || rs.kidskip[i]) {
                     rs.ug[i] = ptr::null();
-                    r3_rank_stat_inc(STAT_BMW_KID_SKIPS, 1);
+                    rank_stat_inc(STAT_BMW_KID_SKIPS, 1);
                     continue;
                 }
                 let mut ug_i: *const SiftGrp = ptr::null();
-                status_ok(r3_rank_seek_eq_cand(
+                status_ok(rank_seek_eq_cand(
                     *kid_ptr.add(i),
                     gid,
                     cmask,
@@ -676,7 +681,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             have = (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
         } else {
             let mut g: *const SiftGrp = ptr::null();
-            status_ok(r3_rank_seek_eq_cand(rs.root, gid, cmask, &raw mut g, err))?;
+            status_ok(rank_seek_eq_cand(rs.root, gid, cmask, &raw mut g, err))?;
             *gp = g;
             have = !g.is_null();
             if have {
@@ -692,7 +697,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             have = any != 0;
         }
         if !have && !bsb.is_null() {
-            r3_rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
+            rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
         }
         Ok(have)
     }
@@ -710,7 +715,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_drop(r: *mut Ranker) {
         let mut boxed = unsafe { Box::from_raw(r) };
         if !boxed.spill.is_null() {
             // SAFETY: valid `SiftHitSpill`.
-            unsafe { r3_rank_hitspill_end(boxed.spill) };
+            unsafe { rank_hitspill_end(boxed.spill) };
             boxed.spill = ptr::null_mut();
         }
     }
@@ -727,16 +732,16 @@ pub unsafe extern "C" fn sift_rs_r3_rank_end(r: *mut Ranker) {
         let rk = &mut *r;
         rk.hot.clear();
         if !rk.spill.is_null() {
-            r3_rank_hitspill_end(rk.spill);
+            rank_hitspill_end(rk.spill);
             rk.spill = ptr::null_mut();
             rk.spill_ready = false;
         }
         let p = &*rk.plan;
         for s in 0..(p.nsegs as usize) {
-            r3_seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
         }
         if !rk.tmpcx.is_null() {
-            r3_host_mcxt_delete(rk.tmpcx);
+            pg_mcxt_delete(rk.tmpcx);
             rk.tmpcx = ptr::null_mut();
         }
         sift_rs_r3_rank_drop(r);

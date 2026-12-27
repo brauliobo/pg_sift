@@ -2,7 +2,7 @@ use sift_pg_f2_scope::host::{F2ScopeHost, register_host};
 
 static TABLE: F2ScopeHost = F2ScopeHost {
     desc_part_gen: crate::f2::agg::abi_readers::desc_part_gen,
-    flip7_mcxt_register_cb: sift_pg_runtime::crt::entry_pg_ops::flip7_mcxt_register_cb,
+    mcxt_register_cb: sift_pg_runtime::crt::entry_pg_ops::mcxt_register_cb,
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
     sift_agg_preagg_fn_map: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map,
     sift_agg_preagg_fn_ok: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok,

@@ -11,8 +11,8 @@ use sift_col_am::rel::{BuildHeapLock, plan_build_heap_lock};
 use sift_col_am::route::parse_repack_index_oid;
 
 use crate::common::{
-    INVALID_OID, R3_ERR_EVENT_TRIGGER_PROTOCOL, R3_ERR_LOCK_NOT_AVAILABLE, cstr_str, err_from_buf,
-    raise_pg_err,
+    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str,
+    err_from_buf, raise_pg_err,
 };
 use crate::ffi_guard;
 use sift_pg_base::guard::host_try;
@@ -170,7 +170,7 @@ fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_ho
             // SAFETY: `rname` is null or valid C string from `get_rel_name`.
             let name_str = unsafe { cstr_str(rname) }.to_owned();
             return Err(raise_pg_err(
-                R3_ERR_LOCK_NOT_AVAILABLE,
+                TABLE_ERR_LOCK_NOT_AVAILABLE,
                 &format!("could not lock table \"{name_str}\" to build the index"),
                 None,
                 Some("Run the statement again."),
@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut c_void, err: *mut SiftErrBuf) 
         let parse = unsafe { sift_r3_lock_evtrig_parsetree(fcinfo, &mut is_evtrig) };
         if !is_evtrig {
             return Err(raise_pg_err(
-                R3_ERR_EVENT_TRIGGER_PROTOCOL,
+                TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
                 "not fired by the event trigger manager",
                 None,
                 None,

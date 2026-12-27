@@ -59,7 +59,7 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
             Ok(())
         })();
         if !snap.is_null() {
-            unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+            unsafe { crate::execution_kernels::sift_dir_free(snap) };
         }
         loop_res?;
         Ok(total)
@@ -96,7 +96,7 @@ pub unsafe fn col_pre_stats_impl(
         pre_buf.as_mut_ptr().cast::<c_void>(),
     );
     if !snap.is_null() {
-        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap) };
     }
     fold_r?;
 
@@ -138,7 +138,7 @@ unsafe fn col_index_meta_impl(
             Ok((ptr::null(), ptr::null()))
         };
         if !snap.is_null() {
-            unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+            unsafe { crate::execution_kernels::sift_dir_free(snap) };
         }
         let (l0, l1) = lres?;
         if has_memo {
@@ -169,7 +169,7 @@ unsafe fn col_index_meta_impl(
         return Ok(meta);
     }
 
-    let old = unsafe { crate::r3_aex_ffi::sift_r3_mcxt_switch(cx) };
+    let old = unsafe { crate::execution_kernels::sift_r3_mcxt_switch(cx) };
     let read_r = unsafe { rc_index_meta_read_rs(index) };
     let (meta, lres) = match read_r {
         Ok((meta, snap)) => {
@@ -179,13 +179,13 @@ unsafe fn col_index_meta_impl(
                 Ok((ptr::null(), ptr::null()))
             };
             if !snap.is_null() {
-                unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+                unsafe { crate::execution_kernels::sift_dir_free(snap) };
             }
             (meta, lr)
         }
         Err(e) => (ptr::null_mut(), Err(e)),
     };
-    unsafe { crate::r3_aex_ffi::sift_r3_mcxt_switch(old) };
+    unsafe { crate::execution_kernels::sift_r3_mcxt_switch(old) };
     let (l0, l1) = lres?;
     with_cache_state(|st| {
         if st.meta_plan == plan {
@@ -312,7 +312,7 @@ pub unsafe fn col_leaf_fold_check_impl(
             .iter()
             .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
             .count() as c_int;
-        crate::r3_aex_ffi::sift_dir_free(snap);
+        crate::execution_kernels::sift_dir_free(snap);
         let _ = leaf_cache_entry(index, ptr::null())?;
         let _ = col_pre_stats_impl(index, false)?;
         Ok((n, n, true))

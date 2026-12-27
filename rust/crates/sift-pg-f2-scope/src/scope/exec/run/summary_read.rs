@@ -13,7 +13,7 @@ use sift_f2_agg::scope::exec::{
     SLC_FLT_NE, lc_dict_find,
 };
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, window_to_span};
-use sift_f2_agg::scope::r3_exec::{SCOPE_COL_KEY, SCOPE_COL_MONTH, scope_col_decode};
+use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_KEY, SCOPE_COL_MONTH, scope_col_decode};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_NO_MONTH, scope_month_end, scope_month_first};
 

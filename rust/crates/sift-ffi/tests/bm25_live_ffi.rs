@@ -1,5 +1,3 @@
-//! Unit tests for F2 BM25 live FFI cutover modules (`bm25`).
-
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;

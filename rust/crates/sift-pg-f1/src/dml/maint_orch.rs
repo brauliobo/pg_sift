@@ -15,7 +15,9 @@ use super::core_orch::{
 use crate::dml::core_gscan::sift_rs_f1_load_reg_find;
 use crate::dml::mvcc::CSiftTblDel;
 use crate::dml::promote_gscan::{CF1DirSegMeta, sift_rs_f1_promote_sealed};
-use crate::table::common::{R3_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
+use crate::table::common::{
+    TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -251,7 +253,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
                     core_op(26, &mut cio)?;
                     if cio.i0 == 1 {
                         return Err(raise_pg_err(
-                            R3_ERR_SERIALIZATION_FAILURE,
+                            TABLE_ERR_SERIALIZATION_FAILURE,
                             "tuple to be locked was already moved to another partition due to concurrent update",
                             None,
                             None,
@@ -259,7 +261,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
                     }
                     if cio.i0 == 2 {
                         return Err(raise_pg_err(
-                            R3_ERR_SERIALIZATION_FAILURE,
+                            TABLE_ERR_SERIALIZATION_FAILURE,
                             "could not serialize access due to concurrent update",
                             None,
                             None,

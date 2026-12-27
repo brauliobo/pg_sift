@@ -1,4 +1,4 @@
-//! Rust PG leaf wrappers replacing `r3_a_*` from `f1_pg_store_ops.c`
+//! Rust PG leaf wrappers from `f1_pg_store_ops.c`
 //! (part 2: member/elem, reader ops, par, zone, shape_qual, store_ops execution).
 
 use crate::leaf::helpers::cpg_out;
@@ -67,7 +67,7 @@ pub(crate) unsafe fn bound_keys_cb_rs(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_a_rd_begin_try(
+pub(crate) unsafe fn rd_begin_try(
     rd: *const c_void,
     src: *mut c_void,
     sb_lo: u32,
@@ -88,7 +88,7 @@ pub(crate) unsafe fn r3_a_rd_begin_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_a_rd_filter_types_try(
+pub(crate) unsafe fn rd_filter_types_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -111,7 +111,7 @@ pub(crate) unsafe fn r3_a_rd_filter_types_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_list_length(l: *const c_void) -> c_int {
+pub(crate) unsafe fn list_length(l: *const c_void) -> c_int {
     if l.is_null() {
         return 0;
     }
@@ -120,7 +120,7 @@ pub(crate) unsafe fn r3_a_list_length(l: *const c_void) -> c_int {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_list_nth(l: *const c_void, i: c_int) -> *mut c_void {
+pub(crate) unsafe fn list_nth(l: *const c_void, i: c_int) -> *mut c_void {
     if l.is_null() {
         return ptr::null_mut();
     }
@@ -131,7 +131,7 @@ pub(crate) unsafe fn r3_a_list_nth(l: *const c_void, i: c_int) -> *mut c_void {
     }
 }
 
-pub(crate) unsafe fn r3_a_list_path_prefix_eq_try(
+pub(crate) unsafe fn list_path_prefix_eq_try(
     path: *const c_void,
     lpath: *const c_void,
 ) -> Result<bool, sift_host::SiftError> {
@@ -140,27 +140,22 @@ pub(crate) unsafe fn r3_a_list_path_prefix_eq_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_list_last_str(path: *const c_void) -> *const c_char {
+pub(crate) unsafe fn list_last_str(path: *const c_void) -> *const c_char {
     unsafe { pg::str_val(path.cast_mut()) as *const c_char }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_const_val(c_ptr: *const c_void) -> usize {
+pub(crate) unsafe fn const_val(c_ptr: *const c_void) -> usize {
     unsafe { pg::constvalue(c_ptr.cast_mut()) as usize }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_agg_json_float_int(typid: u32, f: f64, d: *mut usize) -> c_int {
-    unsafe { crate::host::sift_agg_json_float_int(typid, f, d.cast()) as c_int }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_a_f8_exact_int(f: f64) -> bool {
+pub(crate) unsafe fn f8_exact_int(f: f64) -> bool {
     const F8_INT_LIM: f64 = 9_007_199_254_740_992.0;
     f > -F8_INT_LIM && f < F8_INT_LIM && f == (f as i64 as f64)
 }
 
-pub(crate) unsafe fn r3_a_member_payload_try(
+pub(crate) unsafe fn member_payload_try(
     doc: usize,
     path: *const c_void,
     cx: *mut HostMemCtx,
@@ -180,7 +175,7 @@ pub(crate) unsafe fn r3_a_member_payload_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_a_agg_json_exc_read_try(
+pub(crate) unsafe fn agg_json_exc_read_try(
     typid: u32,
     jsonb_cast: bool,
     pay: *const c_char,
@@ -202,7 +197,7 @@ pub(crate) unsafe fn r3_a_agg_json_exc_read_try(
     Ok(c as i64 as c_int)
 }
 
-pub(crate) unsafe fn r3_a_agg_json_exc_raise_try(
+pub(crate) unsafe fn agg_json_exc_raise_try(
     typid: u32,
     jsonb_cast: bool,
     pay: *const c_char,
@@ -224,17 +219,17 @@ pub(crate) unsafe fn r3_a_agg_json_exc_raise_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_f1_idx_reader_ptr() -> *const c_void {
+pub(crate) unsafe fn f1_idx_reader_ptr() -> *const c_void {
     unsafe { pg::a_f1_idx_reader_ptr() as *const c_void }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_f1_tbl_reader_ptr() -> *const c_void {
+pub(crate) unsafe fn f1_tbl_reader_ptr() -> *const c_void {
     unsafe { pg::a_f1_tbl_reader_ptr() as *const c_void }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_a_rd_open_try(
+pub(crate) unsafe fn rd_open_try(
     rd: *const c_void,
     heap: *mut c_void,
     index: *mut c_void,
@@ -260,12 +255,12 @@ pub(crate) unsafe fn r3_a_rd_open_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_rd_view_size(rd: *const c_void, src: *mut c_void) -> usize {
+pub(crate) unsafe fn rd_view_size(rd: *const c_void, src: *mut c_void) -> usize {
     let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
     unsafe { (ops.view_size)(src) }
 }
 
-pub(crate) unsafe fn r3_a_rd_view_export_try(
+pub(crate) unsafe fn rd_view_export_try(
     rd: *const c_void,
     src: *mut c_void,
     buf: *mut c_void,
@@ -273,7 +268,7 @@ pub(crate) unsafe fn r3_a_rd_view_export_try(
     unsafe { pg::reader_view_export(rd.cast_mut(), src, buf) }
 }
 
-pub(crate) unsafe fn r3_a_rd_close_try(
+pub(crate) unsafe fn rd_close_try(
     rd: *const c_void,
     src: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -281,12 +276,12 @@ pub(crate) unsafe fn r3_a_rd_close_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_rd_has_zone(rd: *const c_void) -> bool {
+pub(crate) unsafe fn rd_has_zone(rd: *const c_void) -> bool {
     let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
     ops.zone.is_some()
 }
 
-pub(crate) unsafe fn r3_a_rd_next_try(
+pub(crate) unsafe fn rd_next_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *mut SiftSrcUnitC,
@@ -295,7 +290,7 @@ pub(crate) unsafe fn r3_a_rd_next_try(
     Ok(c != 0)
 }
 
-pub(crate) unsafe fn r3_a_rd_zone_try(
+pub(crate) unsafe fn rd_zone_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -316,7 +311,7 @@ pub(crate) unsafe fn r3_a_rd_zone_try(
     .0
 }
 
-pub(crate) unsafe fn r3_a_rd_layout_try(
+pub(crate) unsafe fn rd_layout_try(
     rd: *const c_void,
     rel: *mut c_void,
 ) -> Result<*const SiftSrcLayoutC, sift_host::SiftError> {
@@ -324,7 +319,7 @@ pub(crate) unsafe fn r3_a_rd_layout_try(
     Ok(c as *const SiftSrcLayoutC)
 }
 
-pub(crate) unsafe fn r3_a_rd_stats_try(
+pub(crate) unsafe fn rd_stats_try(
     rd: *const c_void,
     rel: *mut c_void,
     st_out: *mut SiftSrcStatsC,
@@ -332,7 +327,7 @@ pub(crate) unsafe fn r3_a_rd_stats_try(
     unsafe { pg::reader_stats(rd.cast_mut(), rel, st_out.cast()) }
 }
 
-pub(crate) unsafe fn r3_a_rd_pruned_try(
+pub(crate) unsafe fn rd_pruned_try(
     rd: *const c_void,
     src: *mut c_void,
     out: *mut SiftAggGranCountsC,
@@ -341,14 +336,14 @@ pub(crate) unsafe fn r3_a_rd_pruned_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_rd_super(rd: *const c_void, src: *mut c_void, on: bool) {
+pub(crate) unsafe fn rd_super(rd: *const c_void, src: *mut c_void, on: bool) {
     let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
     if let Some(f) = ops.super_fn {
         unsafe { f(src, on) };
     }
 }
 
-pub(crate) unsafe fn r3_a_rd_split_try(
+pub(crate) unsafe fn rd_split_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -356,7 +351,7 @@ pub(crate) unsafe fn r3_a_rd_split_try(
     unsafe { pg::reader_split(rd.cast_mut(), src, unit.cast_mut().cast()) }
 }
 
-pub(crate) unsafe fn r3_a_rd_vet_needed_try(
+pub(crate) unsafe fn rd_vet_needed_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -365,7 +360,7 @@ pub(crate) unsafe fn r3_a_rd_vet_needed_try(
     Ok(c != 0)
 }
 
-pub(crate) unsafe fn r3_a_rd_read_try(
+pub(crate) unsafe fn rd_read_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -387,7 +382,7 @@ pub(crate) unsafe fn r3_a_rd_read_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_a_rd_tids_try(
+pub(crate) unsafe fn rd_tids_try(
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -408,17 +403,13 @@ pub(crate) unsafe fn r3_a_rd_tids_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_rd_select(rd: *const c_void, src: *mut c_void, keep: *const c_void) {
+pub(crate) unsafe fn rd_select(rd: *const c_void, src: *mut c_void, keep: *const c_void) {
     let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
     unsafe { (ops.select)(src, keep) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_rd_elems(
-    rd: *const c_void,
-    src: *mut c_void,
-    elems: *const SiftColPruneC,
-) {
+pub(crate) unsafe fn rd_elems(rd: *const c_void, src: *mut c_void, elems: *const SiftColPruneC) {
     let ops = unsafe { &*rd.cast::<crate::leaf::reader_vtables::SiftF1ReaderOpsC>() };
     if let Some(f) = ops.elems {
         unsafe { f(src, elems) };
@@ -426,11 +417,11 @@ pub(crate) unsafe fn r3_a_rd_elems(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_col_rel_first_att(index: *mut c_void, attno: i16) -> c_int {
+pub(crate) unsafe fn col_rel_first_att(index: *mut c_void, attno: i16) -> c_int {
     unsafe { pg::reader_col_rel(index, i64::from(attno)) as i64 as c_int }
 }
 
-pub(crate) unsafe fn r3_a_par_morsel_begin_try(
+pub(crate) unsafe fn par_morsel_begin_try(
     s: *mut c_void,
     view: *const u64,
     nview: u32,
@@ -439,7 +430,7 @@ pub(crate) unsafe fn r3_a_par_morsel_begin_try(
     unsafe { pg::raw::fold_begin(s, u64::from(nview), view.cast_mut().cast(), err) }.0
 }
 
-pub(crate) unsafe fn r3_a_par_morsel_try(
+pub(crate) unsafe fn par_morsel_try(
     s: *mut c_void,
     into: *mut c_void,
     first: u32,
@@ -449,15 +440,15 @@ pub(crate) unsafe fn r3_a_par_morsel_try(
     unsafe { pg::raw::fold_range(s, u64::from(first), u64::from(n), into, err) }.0
 }
 
-pub(crate) unsafe fn r3_a_par_unmatched_try(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn par_unmatched_try(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::fold_unmatched(s, err) }.0
 }
 
-pub(crate) unsafe fn r3_a_par_end_try(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn par_end_try(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::fold_close(s, err) }.0
 }
 
-pub(crate) unsafe fn r3_a_zone_compile_quals_try(
+pub(crate) unsafe fn zone_compile_quals_try(
     heap: *mut c_void,
     indexqual: *mut c_void,
     cx: *mut HostMemCtx,
@@ -470,12 +461,12 @@ pub(crate) unsafe fn r3_a_zone_compile_quals_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_zone_bind_quals(q: *mut c_void, econtext: *mut c_void) {
+pub(crate) unsafe fn zone_bind_quals(q: *mut c_void, econtext: *mut c_void) {
     unsafe { pg::ecxt_estate(q, econtext) };
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_a_zone_fold_run_try(
+pub(crate) unsafe fn zone_fold_run_try(
     spec: *const c_void,
     g: *mut c_void,
     host: *mut c_void,
@@ -506,7 +497,7 @@ pub(crate) unsafe fn r3_a_zone_fold_run_try(
     unsafe { pg::raw::parallel_context(args.as_mut_ptr().cast(), is_table, err) }.0
 }
 
-pub(crate) unsafe fn r3_a_zone_scankey_quals_try(
+pub(crate) unsafe fn zone_scankey_quals_try(
     index: *mut c_void,
     keys: *const c_void,
     nkeys: c_int,
@@ -516,7 +507,7 @@ pub(crate) unsafe fn r3_a_zone_scankey_quals_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_a_zone_table_quals(
+pub(crate) unsafe fn zone_table_quals(
     q: *const c_void,
     clauses_out: *mut *mut c_void,
     estate_out: *mut *mut c_void,
@@ -529,7 +520,7 @@ pub(crate) unsafe fn r3_a_zone_table_quals(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_a_zone_scan_arms_try(
+pub(crate) unsafe fn zone_scan_arms_try(
     cohort: *mut c_void,
     arms: *const c_void,
     heap: *mut c_void,
@@ -553,12 +544,12 @@ pub(crate) unsafe fn r3_a_zone_scan_arms_try(
     }
 }
 
-pub(crate) unsafe fn r3_a_collation_is_det_try(collid: u32) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn collation_is_det_try(collid: u32) -> Result<bool, sift_host::SiftError> {
     let c = unsafe { pg::get_collation_isdeterministic(u64::from(collid)) }?;
     Ok(c != 0)
 }
 
-pub(crate) unsafe fn r3_a_deconstruct_text_array_try(
+pub(crate) unsafe fn deconstruct_text_array_try(
     arg: usize,
     vals: *mut *mut usize,
     nulls: *mut *mut bool,
@@ -567,7 +558,7 @@ pub(crate) unsafe fn r3_a_deconstruct_text_array_try(
     unsafe { pg::deconstruct_array_builtin(arg as u64, vals.cast(), nulls.cast(), n.cast()) }
 }
 
-pub(crate) unsafe fn r3_a_text_datum_slice_try(
+pub(crate) unsafe fn text_datum_slice_try(
     d: usize,
     ptr_out: *mut *const c_char,
     len_out: *mut u32,
@@ -583,14 +574,12 @@ pub(crate) unsafe fn r3_a_text_datum_slice_try(
     st
 }
 
-pub(crate) unsafe fn r3_a_text_datum_cstring_try(
-    d: usize,
-) -> Result<*mut c_char, sift_host::SiftError> {
+pub(crate) unsafe fn text_datum_cstring_try(d: usize) -> Result<*mut c_char, sift_host::SiftError> {
     let c = unsafe { pg::text_datum_get_cstring(d as u64) }?;
     Ok(c as *mut c_char)
 }
 
-pub(crate) unsafe fn r3_a_jsonb_key_leaf_try(
+pub(crate) unsafe fn jsonb_key_leaf_try(
     indexoid: u32,
     attno: i16,
     name: *mut c_char,

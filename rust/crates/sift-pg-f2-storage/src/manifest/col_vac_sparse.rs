@@ -20,8 +20,8 @@ use crate::ffi_guard;
 
 use super::col_delta_idx::{CSiftCdRemapCursor, CSiftCdRemapMap};
 use super::{
-    INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, r3_alloc, r3_realloc, sift_fmix64,
-    sift_r3_current_mcxt, sift_r3_pfree, sift_tid_block_bit,
+    INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, sift_fmix64, sift_r3_current_mcxt,
+    sift_r3_pfree, sift_tid_block_bit, try_alloc, try_realloc,
 };
 
 const SIFT_SPARSE_VACUUM_BLOCKS: usize = 250_000;
@@ -421,7 +421,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         let cx = unsafe { sift_r3_current_mcxt() };
         let mut dead_tids: *mut u64 =
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { r3_alloc(cx, cap * size_of::<u64>(), false, false)?.cast() };
+            unsafe { try_alloc(cx, cap * size_of::<u64>(), false, false)?.cast() };
         let mut ndead = 0usize;
         let mut ok = true;
         let mut blk_buf = [0u64; 512];
@@ -464,7 +464,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
                     cap = (cap * 2).min(max_dead);
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     dead_tids = match unsafe {
-                        r3_realloc(dead_tids.cast(), cap * size_of::<u64>(), false)
+                        try_realloc(dead_tids.cast(), cap * size_of::<u64>(), false)
                     } {
                         Ok(p) => p.cast(),
                         Err(e) => {

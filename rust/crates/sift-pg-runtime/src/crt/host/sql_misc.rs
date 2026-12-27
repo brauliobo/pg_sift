@@ -15,7 +15,7 @@ use crate::crt::ops_inspect::sift_rs_r3_inspect_expect_check;
 use crate::crt::{cstr_or_empty, pg_rs_call};
 use crate::root::filter::sift_filter_create;
 use crate::root::span::sift_rs_span_fail_msg;
-use sift_pg_agg_exec::compat::r3_aex_ffi::argext_ffi::{
+use sift_pg_agg_exec::compat::execution_kernels::argext_ffi::{
     sift_rs_argext_aggref_dir, sift_rs_argext_is_better,
 };
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;

@@ -69,7 +69,7 @@ use crate::preagg::time::CSiftPreaggQual;
 use crate::source::totals::{
     sift_agg_totals_begin, sift_agg_totals_end, sift_agg_totals_set_group,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_agg_plan::plan::group::root::{

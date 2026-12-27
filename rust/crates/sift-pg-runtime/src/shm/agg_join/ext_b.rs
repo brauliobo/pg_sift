@@ -4,13 +4,13 @@ use core::ffi::c_void;
 
 use sift_col_api::agg_join::join_path_ops::{JoinPathCostIn, compute_join_path_costs};
 use sift_host::SiftError;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::SIFT_AGG_RESID_COLS;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::SIFT_AGG_RESID_COLS;
 use sift_planner::join_pair_period::{
     pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan,
 };
 
 use sift_pg_agg_exec::compat::agg1_exec_ffi::spill_set::sift_spill_nparts;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggExt;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt;
 use sift_pg_agg_exec::distinct_key::sift_distinct_type_ok;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;

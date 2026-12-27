@@ -16,9 +16,7 @@ use crate::deadkeys::{
     sift_rs_deadkeys_oldest,
 };
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
-use crate::host::{
-    r3_host_alloc, r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_pfree,
-};
+use crate::host::{pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
 use crate::liveness::{sift_rs_r3_seg_live_docs, sift_rs_r3_seg_page_mask_live};
 use crate::merge::{
     SiftMergePolicy, SiftMergeQueue, sift_rs_merge_immutables, sift_rs_merge_irreducible,
@@ -35,13 +33,13 @@ use crate::{SiftBm25, SiftSegEntry};
 const SIFT_MERGE_DEAD_PCT: c_int = 25;
 use crate::consts::SIFT_BLK_PAGES;
 
-pub(super) use crate::host_ops::eval_ops::r3_eval_mtab_count;
+pub(super) use crate::host_ops::eval_ops::eval_mtab_count;
 pub(super) use crate::host_ops::io_ops::{
-    r3_host_cache_limit_bytes, r3_host_cache_lock, r3_host_cache_stress, r3_host_cache_tick,
-    r3_host_cache_unlock, r3_host_rel_locator, r3_seg_sr_release,
+    pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick, pg_cache_unlock,
+    pg_rel_locator, seg_sr_release,
 };
 use crate::host_ops::io_ops::{
-    r3_host_cache_register, r3_host_call_mostly_dead_try, r3_host_dir_segs, r3_host_merge_phase,
+    pg_cache_register, pg_call_mostly_dead_try, pg_dir_segs, pg_merge_phase,
 };
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 use crate::host_ops::stats::update_merge_work;
@@ -64,8 +62,8 @@ unsafe fn merge_mostly_dead(
             return SiftStatus::Ok;
         }
         let mut segcx: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_mcxt_create(
-            r3_host_mcxt_current(),
+        crate::try_status!(pg_mcxt_create(
+            pg_mcxt_current(),
             c"sift merge dead check".as_ptr(),
             true,
             &mut segcx,
@@ -84,7 +82,7 @@ unsafe fn merge_mostly_dead(
         } else {
             st2
         };
-        r3_host_mcxt_delete(segcx);
+        pg_mcxt_delete(segcx);
         st3
     }
 }
@@ -97,7 +95,7 @@ pub unsafe fn sift_merge_irreducible(snap: *const c_void, max_merge_bytes: u64) 
     let mut nsegs: c_int = 0;
     // SAFETY: extracts segments array from snapshot and delegates to Rust.
     unsafe {
-        let segs = r3_host_dir_segs(snap, &mut nsegs);
+        let segs = pg_dir_segs(snap, &mut nsegs);
         sift_rs_merge_irreducible(segs, nsegs, max_merge_bytes)
     }
 }
@@ -112,12 +110,12 @@ unsafe fn merge_immutables(
     let mut comps: i64 = 0;
     // SAFETY: populates merge queue from snapshot segments.
     unsafe {
-        let segs = r3_host_dir_segs(snap, &mut nsegs);
-        r3_host_merge_phase(0);
+        let segs = pg_dir_segs(snap, &mut nsegs);
+        pg_merge_phase(0);
         let bytes = (nsegs.max(1) as usize) * size_of::<*const SiftSegEntry>();
         let mut raw: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(
-            r3_host_mcxt_current(),
+        crate::try_status!(pg_alloc(
+            pg_mcxt_current(),
             bytes,
             false,
             false,
@@ -151,8 +149,8 @@ pub unsafe fn sift_merge_replace(
     let mut comps: i64 = 0;
     // SAFETY: delegates to Rust merge queue replacement.
     unsafe {
-        let segs = r3_host_dir_segs(snap, &mut nsegs).cast_mut();
-        r3_host_merge_phase(1);
+        let segs = pg_dir_segs(snap, &mut nsegs).cast_mut();
+        pg_merge_phase(1);
         sift_rs_merge_replace(q, segs, n, out, &mut comps);
         #[cfg(all(feature = "testing", feature = "host-pg"))]
         update_merge_work(|m| {
@@ -177,7 +175,7 @@ unsafe fn merge_pick_dead_inner(
             let e = *(*q).order.add(i as usize);
             let mut is_dead = false;
             let st = if let Some(cb) = (*pol).mostly_dead {
-                r3_host_call_mostly_dead_try(cb, index, e, &mut is_dead, eb)
+                pg_call_mostly_dead_try(cb, index, e, &mut is_dead, eb)
             } else {
                 let pct = if (*pol).dead_pct != 0 {
                     (*pol).dead_pct
@@ -223,7 +221,7 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
             st1
         } else {
             let st2 = merge_pick_dead_inner(index, pol, qp, sel, &mut picked, &mut eb);
-            r3_host_pfree((*qp).order.cast());
+            pg_pfree((*qp).order.cast());
             st2
         }
     };
@@ -249,7 +247,7 @@ pub unsafe extern "C" fn sift_merge_pick(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust merge picker and dead-segment fallback.
     let st = unsafe {
-        r3_host_merge_phase(2);
+        pg_merge_phase(2);
         let q = if !(*pol).queue.is_null() {
             (*pol).queue
         } else {
@@ -266,7 +264,7 @@ pub unsafe extern "C" fn sift_merge_pick(
             }
         }
         if (*pol).queue.is_null() && !(*q).order.is_null() {
-            r3_host_pfree((*q).order.cast());
+            pg_pfree((*q).order.cast());
         }
         st
     };
@@ -291,8 +289,8 @@ pub(super) unsafe fn ensure_cache_reg(
     bytes: unsafe extern "C" fn(*mut c_void) -> usize,
 ) {
     if !flag.load(Ordering::Relaxed) {
-        // SAFETY: caller holds `r3_host_cache_lock()`.
-        unsafe { r3_host_cache_register(slot, name.as_ptr(), oldest, evict_one, evict_all, bytes) };
+        // SAFETY: caller holds `pg_cache_lock()`.
+        unsafe { pg_cache_register(slot, name.as_ptr(), oldest, evict_one, evict_all, bytes) };
         flag.store(true, Ordering::Relaxed);
     }
 }
@@ -300,11 +298,11 @@ pub(super) unsafe fn ensure_cache_reg(
 unsafe fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
     // SAFETY: acquires cache lock, ensures registration, invokes `f`, releases lock.
     unsafe {
-        let limit = r3_host_cache_limit_bytes();
+        let limit = pg_cache_limit_bytes();
         if limit == 0 {
             return;
         }
-        r3_host_cache_lock();
+        pg_cache_lock();
         ensure_cache_reg(
             &DEADKEYS_REG,
             0,
@@ -314,8 +312,8 @@ unsafe fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
             sift_rs_deadkeys_evict_all,
             sift_rs_deadkeys_bytes,
         );
-        f(limit, r3_host_cache_tick(), r3_host_cache_stress());
-        r3_host_cache_unlock();
+        f(limit, pg_cache_tick(), pg_cache_stress());
+        pg_cache_unlock();
     }
 }
 
@@ -328,7 +326,7 @@ pub(crate) unsafe extern "C" fn sift_deadkeys_note(seg: *const CSiftSegment, key
     unsafe {
         with_deadkeys_locked(|limit, tick, stress| {
             sift_rs_deadkeys_note(
-                r3_host_rel_locator((*seg).index),
+                pg_rel_locator((*seg).index),
                 (*seg).entry.seg_gen,
                 key,
                 limit,
@@ -352,12 +350,12 @@ pub(crate) unsafe extern "C" fn sift_deadkeys_clear(
     // SAFETY: `seg` and `res` are valid.
     unsafe {
         sift_rs_deadkeys_clear(
-            r3_host_rel_locator((*seg).index),
+            pg_rel_locator((*seg).index),
             (*seg).entry.seg_gen,
             sb,
             b,
             res,
-            r3_host_cache_tick(),
+            pg_cache_tick(),
         )
     }
 }
@@ -368,7 +366,7 @@ pub(crate) unsafe extern "C" fn sift_deadkeys_clear(
 /// `seg` must be valid.
 pub(crate) unsafe extern "C" fn sift_deadkeys_has_bounds(seg: *const CSiftSegment) -> bool {
     // SAFETY: `seg` is valid.
-    unsafe { sift_rs_deadkeys_has_bounds(r3_host_rel_locator((*seg).index), (*seg).entry.seg_gen) }
+    unsafe { sift_rs_deadkeys_has_bounds(pg_rel_locator((*seg).index), (*seg).entry.seg_gen) }
 }
 
 /// Applies cached bound overrides over `disk` into `out` (`sift_deadkeys_apply_bounds`).
@@ -385,13 +383,13 @@ pub(crate) unsafe extern "C" fn sift_deadkeys_apply_bounds(
     // SAFETY: `seg`, `disk`, and `out` are valid.
     unsafe {
         sift_rs_deadkeys_apply_bounds(
-            r3_host_rel_locator((*seg).index),
+            pg_rel_locator((*seg).index),
             (*seg).entry.seg_gen,
             term_off,
             sb,
             disk,
             out,
-            r3_host_cache_tick(),
+            pg_cache_tick(),
         )
     }
 }
@@ -411,7 +409,7 @@ pub(crate) unsafe fn sift_deadkeys_note_bound(
     unsafe {
         with_deadkeys_locked(|limit, tick, stress| {
             sift_rs_deadkeys_note_bound(
-                r3_host_rel_locator((*seg).index),
+                pg_rel_locator((*seg).index),
                 (*seg).entry.seg_gen,
                 term_off,
                 sb,

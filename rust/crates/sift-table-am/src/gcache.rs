@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Safe LRU and budget-accounting cores for Format 2 granule/frame/block caches
-//! (`r3_tbl2_ffi::tbl_gcache*`) and per-page pending-delete LRU (`tbl_mvcc.rs`).
+//! and the per-page pending-delete LRU.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -318,7 +318,7 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
     }
 }
 
-/// Budgeted per-page pending-delete index LRU cache (`r3_tbl2_ffi::tbl_mvcc`).
+/// Budgeted per-page pending-delete index LRU cache.
 #[derive(Clone, Debug)]
 pub struct PagePdelLru<H> {
     entries: HashMap<(u64, u32), (H, usize)>,

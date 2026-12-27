@@ -23,7 +23,7 @@ pub struct SiftKll {
     pub min: f64,
     pub max: f64,
     pub rng: u64,
-    pub flips: u64,
+    pub parity_bits: u64,
     pub cap: u32,
     pub tcap: u32,
     pub tmp_cap: u32,
@@ -140,8 +140,8 @@ unsafe fn kll_compact_level(s: &mut SiftKll, h: usize) {
     let sz = (s.lvl[h + 1] - s.lvl[h]) as usize;
     let left = sz & 1;
     let count = sz >> 1;
-    let par = ((s.flips >> h) & 1) as usize;
-    s.flips ^= 1u64 << h;
+    let par = ((s.parity_bits >> h) & 1) as usize;
+    s.parity_bits ^= 1u64 << h;
     if h == 0 && !s.l0_sorted && sz > 1 {
         // SAFETY: `s.items[lo..lo+sz]` is initialized and within `s.cap`.
         let l0 = unsafe { slice::from_raw_parts_mut(s.items.add(lo), sz) };
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn sift_kll_init_seeded(
                 min: 0.0,
                 max: 0.0,
                 rng: seed_kll.rng_state(),
-                flips: seed_kll.flips(),
+                parity_bits: seed_kll.parity_bits(),
                 cap,
                 tcap: kll_total_cap(u32::from(k), 1),
                 tmp_cap: 0,

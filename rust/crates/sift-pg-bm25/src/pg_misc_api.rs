@@ -16,9 +16,9 @@ use crate::analyze_api::{
     sift_analyze_validate_fields, sift_analyzer_config_set_synthetic,
     sift_analyzer_config_with_fields, sift_analyzer_create,
 };
-use crate::eval_abi::{CSiftIndexState, r3_eval_max_expansions};
+use crate::eval_abi::{CSiftIndexState, eval_max_expansions};
 use crate::eval_api::{CSiftEstimate, CSiftQuerySrc};
-use crate::host::{r3_host_alloc, r3_host_mcxt_current, r3_host_pfree};
+use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree};
 use crate::pg_build_plan::{sift_rs_bm25_count_fields, sift_rs_bm25_derive_key_fields};
 use crate::pg_helpers::{
     sift_rs_est_cache_bytes, sift_rs_est_cache_drop_prefix, sift_rs_est_cache_evict_all,
@@ -58,22 +58,14 @@ struct EstimateKeyHead {
 }
 
 use crate::host_ops::io_ops::{
-    r3_host_cache_limit_bytes, r3_host_cache_stress, r3_host_cache_tick, r3_host_rel_locator,
+    pg_cache_limit_bytes, pg_cache_stress, pg_cache_tick, pg_rel_locator,
 };
-use crate::host_ops::r3_pos_text_slice;
+use crate::host_ops::pos_text_slice;
 
-use crate::pg_cache_api::r3_pg_cache_register_extra;
+use crate::pg_cache_api::pg_cache_register_extra;
 
 #[inline]
-unsafe fn r3_pg_dir_version(index: *mut c_void) -> u32 {
-    unsafe { crate::bm25_host::sift_dir_version(index) }
-}
-#[inline]
-unsafe fn r3_pg_cache_room(bytes: usize) -> bool {
-    unsafe { crate::bm25_host::sift_cache_room(bytes) }
-}
-#[inline]
-unsafe fn r3_pg_eval_estimate_with_errctx(
+unsafe fn pg_eval_estimate_with_errctx(
     index: *mut c_void,
     srcs: *const CSiftQuerySrc,
     nqueries: c_int,
@@ -89,7 +81,7 @@ unsafe fn r3_pg_eval_estimate_with_errctx(
     }
 }
 #[inline]
-unsafe fn r3_pg_index_key_info(
+unsafe fn pg_index_key_info(
     index: *mut c_void,
     opts_out: *mut *const c_void,
     explicit_fields_out: *mut *const c_char,
@@ -127,9 +119,9 @@ fn build_estimate_key(
     // SAFETY: reads index locator, dir version, and text slices from `srcs`.
     unsafe {
         let head = EstimateKeyHead {
-            locator: *r3_host_rel_locator(index),
-            dirver: r3_pg_dir_version(index),
-            max_expansions: r3_eval_max_expansions(),
+            locator: *pg_rel_locator(index),
+            dirver: crate::bm25_host::sift_dir_version(index),
+            max_expansions: eval_max_expansions(),
         };
         let mut buf = Vec::with_capacity(128);
         let hbytes = core::slice::from_raw_parts(
@@ -156,7 +148,7 @@ fn build_estimate_key(
             for j in 0..(src.ntexts.max(0) as usize) {
                 let mut tptr: *const c_char = ptr::null();
                 let mut tlen: c_int = 0;
-                r3_pos_text_slice(*src.texts.add(j), &mut tptr, &mut tlen);
+                pos_text_slice(*src.texts.add(j), &mut tptr, &mut tlen);
                 let nbytes =
                     core::slice::from_raw_parts((&raw const tlen).cast::<u8>(), size_of::<c_int>());
                 let need = nbytes.len() + (tlen.max(0) as usize);
@@ -205,8 +197,8 @@ pub unsafe fn sift_estimate_cached(
     // SAFETY: allocates temporary `CSiftQuerySrc` array in `CurrentMemoryContext`.
     unsafe {
         checked_call(|eb| {
-            r3_host_alloc(
-                r3_host_mcxt_current(),
+            pg_alloc(
+                pg_mcxt_current(),
                 n * size_of::<CSiftQuerySrc>(),
                 false,
                 false,
@@ -226,7 +218,7 @@ pub unsafe fn sift_estimate_cached(
             };
         }
         sift_estimate_cached_src(index, ptr_s, nqueries, est);
-        r3_host_pfree(raw);
+        pg_pfree(raw);
     }
 }
 
@@ -243,7 +235,7 @@ pub unsafe fn sift_estimate_cached_src(
     let key_opt = build_estimate_key(index, srcs, nqueries);
     let hit = if let Some(ref k) = key_opt {
         // SAFETY: queries Rust estimate cache.
-        unsafe { sift_rs_est_cache_find(k.as_ptr(), k.len(), r3_host_cache_tick(), est.cast()) }
+        unsafe { sift_rs_est_cache_find(k.as_ptr(), k.len(), pg_cache_tick(), est.cast()) }
     } else {
         false
     };
@@ -258,8 +250,8 @@ pub unsafe fn sift_estimate_cached_src(
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: copies key into `CurrentMemoryContext` so `Vec` drops before fallible call.
         let st = unsafe {
-            r3_host_alloc(
-                r3_host_mcxt_current(),
+            pg_alloc(
+                pg_mcxt_current(),
                 key_len.max(1),
                 false,
                 false,
@@ -276,12 +268,12 @@ pub unsafe fn sift_estimate_cached_src(
     }
     // SAFETY: zero live `Drop` locals; runs `sift_eval_estimate_src` inside PG `sift_errctx`.
     unsafe {
-        r3_pg_eval_estimate_with_errctx(index, srcs, nqueries, est);
+        pg_eval_estimate_with_errctx(index, srcs, nqueries, est);
         if !key_copy.is_null() {
-            let limit = r3_host_cache_limit_bytes();
-            if limit > 0 && r3_pg_cache_room(key_len + 2048) {
+            let limit = pg_cache_limit_bytes();
+            if limit > 0 && crate::bm25_host::sift_cache_room(key_len + 2048) {
                 if !EST_REG.load(Ordering::Relaxed) {
-                    r3_pg_cache_register_extra(
+                    pg_cache_register_extra(
                         0,
                         c"bm25_estimate".as_ptr(),
                         sift_rs_est_cache_oldest,
@@ -296,11 +288,11 @@ pub unsafe fn sift_estimate_cached_src(
                     key_len,
                     est.cast(),
                     limit,
-                    r3_host_cache_tick(),
-                    r3_host_cache_stress(),
+                    pg_cache_tick(),
+                    pg_cache_stress(),
                 );
             }
-            r3_host_pfree(key_copy.cast());
+            pg_pfree(key_copy.cast());
         }
     }
 }
@@ -333,7 +325,7 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
     let mut attnames = [ptr::null::<c_char>(); 32];
     // SAFETY: reads PG index options, explicit fields, and key column names.
     unsafe {
-        let nkey = r3_pg_index_key_info(
+        let nkey = pg_index_key_info(
             index,
             &mut opts,
             &mut explicit_fields,
@@ -418,7 +410,7 @@ pub(crate) unsafe fn sift_am_column_query(
         sift_analyzer_config_from_index((*st).index, &mut cfg);
         sift_analyzer_config_set_synthetic(&mut cfg, c_int::from(cfg.prefix_len), c"".as_ptr());
         let parsed = sift_query_parse(q, len);
-        let a = sift_analyzer_create(&cfg, r3_host_mcxt_current());
+        let a = sift_analyzer_create(&cfg, pg_mcxt_current());
         let query = sift_query_analyze(parsed, a);
         if scope_to_field((*query).root, attno as u8) {
             query

@@ -25,12 +25,8 @@ use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
 use crate::SiftSegEntry;
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::{
-    r3_host_bulkdelete_stats_add, r3_host_dir_segs, r3_seg_maint_budget,
-};
-use crate::host_ops::{
-    r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_switch,
-};
+use crate::host_ops::io_ops::{pg_bulkdelete_stats_add, pg_dir_segs, seg_maint_budget};
+use crate::host_ops::{pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch};
 use crate::liveness::{sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_refresh_dead};
 use crate::livestream::sift_rs_r3_seg_live_stats;
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment};
@@ -69,19 +65,13 @@ pub(super) fn with_temp_segment<T>(
     f: impl FnOnce(*mut CSiftSegment) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
     let mut cx = ptr::null_mut();
-    host_status!(
-        r3_host_mcxt_create,
-        parent,
-        name.as_ptr(),
-        false,
-        &raw mut cx
-    )?;
+    host_status!(pg_mcxt_create, parent, name.as_ptr(), false, &raw mut cx)?;
     let result = open_seg_rs(index, entry, cx, true).and_then(|seg| {
         let result = f(seg);
         unsafe { sift_seg_close(seg) };
         result
     });
-    unsafe { r3_host_mcxt_delete(cx) };
+    unsafe { pg_mcxt_delete(cx) };
     result
 }
 
@@ -91,10 +81,10 @@ fn with_seg_cx(
     entry: &SiftSegEntry,
     f: impl FnOnce(*mut CSiftSegment) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let cur = unsafe { r3_host_mcxt_current() };
+    let cur = unsafe { pg_mcxt_current() };
     let mut cx = ptr::null_mut();
-    host_status!(r3_host_mcxt_create, cur, name.as_ptr(), false, &raw mut cx)?;
-    let old = unsafe { r3_host_mcxt_switch(cx) };
+    host_status!(pg_mcxt_create, cur, name.as_ptr(), false, &raw mut cx)?;
+    let old = unsafe { pg_mcxt_switch(cx) };
     let res = open_seg_rs(index, entry, cx, true).and_then(|seg| {
         maintenance_ops::delay()?;
         let r = f(seg);
@@ -102,8 +92,8 @@ fn with_seg_cx(
         r
     });
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cx);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cx);
     }
     res
 }
@@ -128,7 +118,7 @@ pub(crate) fn bulkdelete_immutable(
             &raw mut rem,
             &raw mut kept
         )?;
-        unsafe { r3_host_bulkdelete_stats_add(stats, kept, rem) };
+        unsafe { pg_bulkdelete_stats_add(stats, kept, rem) };
         Ok(())
     })
 }
@@ -139,7 +129,7 @@ fn dir_read_entries(
     let r = maintenance_ops::read_dir(index)?;
     let snap = r.snap;
     let mut n: c_int = 0;
-    let segs_ptr = unsafe { r3_host_dir_segs(snap, &mut n) };
+    let segs_ptr = unsafe { pg_dir_segs(snap, &mut n) };
     let segs = unsafe { opt_slice(segs_ptr, n.max(0) as usize) }.to_vec();
     Ok((snap, segs, r.k1 as f32, r.b as f32))
 }
@@ -543,10 +533,10 @@ pub(crate) fn merge_ranges(
     let bas = ctx.strategy;
     let (segs, ndocs, sum_dl) = open_live(index, ins, cxt, bas)?;
     if segs.is_empty() {
-        unsafe { r3_host_mcxt_delete(cxt) };
+        unsafe { pg_mcxt_delete(cxt) };
         return Ok(0);
     }
-    let budget = unsafe { r3_seg_maint_budget() };
+    let budget = unsafe { seg_maint_budget() };
     let rknob = host::range_bytes() as c_int;
     let rbytes = merge_range_bytes(budget, rknob);
     let max_ranges = (MAX_RANGES as i32).min(RANGES_PER_PARTICIPANT * (nworkers + 1));
@@ -562,7 +552,7 @@ pub(crate) fn merge_ranges(
     let needs_field_stats = cut_res.fields;
     if ncuts == 0 {
         close_live(&segs);
-        unsafe { r3_host_mcxt_delete(cxt) };
+        unsafe { pg_mcxt_delete(cxt) };
         return merge_alone(index, wt, ins, rf, neu);
     }
     nworkers = nworkers.min(ncuts);
@@ -578,13 +568,13 @@ pub(crate) fn merge_ranges(
         i64::from(nworkers),
     )?;
     if !par.launched {
-        unsafe { r3_host_mcxt_delete(cxt) };
+        unsafe { pg_mcxt_delete(cxt) };
         return merge_alone(index, wt, ins, rf, neu);
     }
     let ldr = par.leader;
     let shared = par.shared;
     let seg_gen = par.generation;
-    let old = unsafe { r3_host_mcxt_switch(cxt) };
+    let old = unsafe { pg_mcxt_switch(cxt) };
     let res = (|| -> Result<(), SiftError> {
         let avgdl = (sum_dl as f64 / ndocs as f64) as f32;
         maintenance_ops::run_ranges(
@@ -604,7 +594,7 @@ pub(crate) fn merge_ranges(
         )?;
         Ok(())
     })();
-    unsafe { r3_host_mcxt_switch(old) };
+    unsafe { pg_mcxt_switch(old) };
     maintenance_ops::finish_ranges(ldr, shared, cxt, res.is_err())?;
     res?;
     Ok(1)

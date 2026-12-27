@@ -22,10 +22,9 @@ use crate::eval::{
     sift_rs_r3_state_query, sift_state_close,
 };
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::r3_host_dir_segs;
+use crate::host_ops::io_ops::pg_dir_segs;
 use crate::host_ops::{
-    r3_host_check_interrupts, r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete,
-    r3_host_mcxt_switch, r3_host_pfree,
+    pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_pfree,
 };
 use crate::posblk::{sift_posblk_get, sift_posblk_open};
 use crate::posblk_api::{sift_posblk_leb, sift_posblk_put};
@@ -73,7 +72,7 @@ pub(crate) fn sql_test_posblk(fcinfo: *mut c_void, out: *mut u64) -> Result<(), 
     let mut rng = Xoshiro::new(args.value);
     let n = args.count as i32;
     let mut bad = 0i64;
-    let mcxt = unsafe { r3_host_mcxt_current() };
+    let mcxt = unsafe { pg_mcxt_current() };
     for b in 0..n {
         let k = (1 + rng.range(0, (SIFT_POS_EVERY - 1) as u64)) as usize;
         let mode = (b % 6) as u32;
@@ -203,13 +202,13 @@ pub(crate) fn sql_test_posblk(fcinfo: *mut c_void, out: *mut u64) -> Result<(), 
         }
         unsafe {
             if !blk.data.is_null() {
-                r3_host_pfree(blk.data.cast());
+                pg_pfree(blk.data.cast());
             }
             if !back.data.is_null() {
-                r3_host_pfree(back.data.cast());
+                pg_pfree(back.data.cast());
             }
         }
-        host_status!(r3_host_check_interrupts)?;
+        host_status!(pg_check_interrupts)?;
     }
     unsafe { *out = bad as u64 };
     Ok(())
@@ -231,8 +230,7 @@ pub(crate) fn sql_test_wbuf_reads(fcinfo: *mut c_void, out: *mut u64) -> Result<
     let index = r;
     let snap = maintenance_ops::read_dir(index)?.snap;
     let mut nsegs: c_int = 0;
-    let segs =
-        unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
+    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let res = (|| -> Result<u64, SiftError> {
         let mut decoded = 0u64;
         let mut ndocs_out = 0u64;
@@ -421,16 +419,16 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
             (u64::from(blk) << 16) | u64::from(t.ip_posid)
         })
         .collect();
-    let cur = unsafe { r3_host_mcxt_current() };
+    let cur = unsafe { pg_mcxt_current() };
     let mut cx = ptr::null_mut();
     host_status!(
-        r3_host_mcxt_create,
+        pg_mcxt_create,
         cur,
         c"sift bridge test".as_ptr(),
         false,
         &raw mut cx
     )?;
-    let old = unsafe { r3_host_mcxt_switch(cx) };
+    let old = unsafe { pg_mcxt_switch(cx) };
     let res = (|| -> Result<(), SiftError> {
         let br = unsafe { sift_tidbridge_create(cx.cast(), bud, SIFT_TBR_EXACT) };
         for &key in &keys {
@@ -495,14 +493,14 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
                         break;
                     }
                     nret += 1;
-                    unsafe { r3_host_mcxt_switch(old) };
+                    unsafe { pg_mcxt_switch(old) };
                     let er = pg_emit_row(
                         fcinfo,
                         &SQL_TEST_BRIDGE_SEARCH_KINDS,
                         &[(&raw const tid) as usize as u64, u64::from(sc.to_bits())],
                         &[false; 2],
                     );
-                    unsafe { r3_host_mcxt_switch(cx) };
+                    unsafe { pg_mcxt_switch(cx) };
                     er?;
                 }
                 Ok(())
@@ -514,8 +512,8 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut c_void) -> Result<(), SiftErro
         sr
     })();
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cx);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cx);
     }
     let _ = write_buffer_ops::close_index(index, false);
     res

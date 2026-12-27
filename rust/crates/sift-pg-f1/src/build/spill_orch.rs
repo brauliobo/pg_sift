@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
     })
 }
 
-/// Rust implementation of `r3_flush_page` (sorts page rows by TID and routes to open or batch).
+/// Rust implementation of `flush_page` (sorts page rows by TID and routes to open or batch).
 ///
 /// # Safety
 /// All pointers must be valid.

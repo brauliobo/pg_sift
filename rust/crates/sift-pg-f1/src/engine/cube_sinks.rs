@@ -22,8 +22,8 @@ use crate::engine::preagg_orch::{
     AggAccC, SiftF1PredC, SiftSrcHistC, SiftSrcRollupC, SiftStrViewC, sift_rs_eng_rollup_put,
     sift_rs_f1_hist_merge_dist, sift_rs_f1_pred_verdict, sift_rs_f1_rollup_kept,
 };
+use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::guard::host_try;
-use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
 use crate::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
 
 /// The group a sink folds into: a parallel pipe gets one for each morsel, so it is read at the offer.

@@ -357,7 +357,7 @@ pub(crate) unsafe fn preagg_patch_points(
 /// Replaces `sift_col_delta_patch_next`.
 #[inline]
 pub(crate) unsafe fn col_delta_patch_next(it: *mut c_void) -> *const CColDeltaPatch {
-    // SAFETY: delegates to `r3_f2_fm_ffi::col_delta_idx::patch_next`.
+    // SAFETY: delegates to `patch_next`.
     unsafe { patch_next(&mut *it.cast()).cast() }
 }
 

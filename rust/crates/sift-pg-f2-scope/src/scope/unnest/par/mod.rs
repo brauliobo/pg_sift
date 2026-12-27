@@ -7,7 +7,7 @@ use core::{ptr, slice};
 use std::sync::Arc;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::r3_exec::{copy_bits_shifted, copy_valid_bits, par_threads_fit};
+use sift_f2_agg::unnest::parallel_streams::{copy_bits_shifted, copy_valid_bits, par_threads_fit};
 use sift_vec::VEC_WORDS;
 
 use crate::f2::scope::common::check_interrupts;

@@ -44,7 +44,7 @@ use crate::dml::scan_reader::{
 };
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::pg::externs::XidInMVCCSnapshot;
-use crate::table::common::{R3_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
+use crate::table::common::{TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
 use crate::table::f2::leaf::{Q_REL_OID, heap_freetuple, tbl_q};
 use crate::tomb::entry::{
     sift_tomb_find, sift_tomb_hot_offsets, sift_tomb_hot_pred, sift_tomb_sync,
@@ -508,7 +508,7 @@ pub(crate) fn scan_io_impl(
             let mut vb = 0u32;
             if !unsafe { sift_rs_f1_analyze_group_vblock(ranges, nranges, io.a, &mut vb) } {
                 return Err(raise_pg_err(
-                    R3_ERR_INTERNAL,
+                    TABLE_ERR_INTERNAL,
                     &format!(
                         "sift_table: vblock {} of the column groups is out of range",
                         io.a

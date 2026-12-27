@@ -15,7 +15,7 @@ unsafe fn cand_cmp(
         }
         if text && (*a).cls == 1 {
             let mut c = 0;
-            check_status(r3_d_cgord_str_order_try(
+            check_status(cgord_str_order_try(
                 (*a).str_buf.as_ptr() as *const c_char,
                 (*a).slen,
                 (*b).str_buf.as_ptr() as *const c_char,
@@ -105,7 +105,7 @@ unsafe fn text_tournament(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result
             if (*g).tree.is_null() {
                 let mut tp = ptr::null_mut();
                 check_status(alloc_in_try(
-                    r3_c_chunk_mcxt(g as *const c_void),
+                    chunk_mcxt(g as *const c_void),
                     k.max(1) * size_of::<c_int>(),
                     &mut tp,
                     err,

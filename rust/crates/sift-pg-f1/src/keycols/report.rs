@@ -311,7 +311,7 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut c_void, err: *mut SiftErr
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_delete`.
         let _ = unsafe { sift_r3_mcxt_delete(cx, ptr::null_mut()) };
         // SAFETY: `snap` is a valid directory snapshot.
-        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap) };
         scan_res?;
         // SAFETY: `rel.schema` is valid and non-null per caller contract.
         let ncols = unsafe { (*rel.schema).ncols as usize };

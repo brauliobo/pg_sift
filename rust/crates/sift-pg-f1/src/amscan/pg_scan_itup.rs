@@ -20,8 +20,8 @@ use crate::amscan::amscan_core::{
     sift_rs_col_gettuple_inner,
 };
 use crate::amscan::pg_ops::{
-    col_rel_scan_info, ensure_fetch_impl, form_index_tuple, inv_err, r3_d_ord_index_rel,
-    scan_fields, status_from_res, tdesc_attr,
+    col_rel_scan_info, ensure_fetch_impl, form_index_tuple, inv_err, ord_index_rel, scan_fields,
+    status_from_res, tdesc_attr,
 };
 use crate::amscan::{COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d, tid_to_key_d};
 use crate::core::ctest::SiftColPredC;
@@ -108,7 +108,7 @@ unsafe fn am_scan_source(
     }
 }
 
-pub(crate) unsafe fn r3_d_scan_begin_pg_try(
+pub(crate) unsafe fn scan_begin_pg_try(
     scan: *mut c_void,
     lazy: bool,
     err: *mut SiftErrBuf,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn r3_d_scan_begin_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_tomb_hides_pg_try(
+pub(crate) unsafe fn tomb_hides_pg_try(
     so: *mut ColScanOpaqueC,
     snap: *mut c_void,
     tid: *const CItemPointerData,
@@ -302,7 +302,7 @@ pub(crate) unsafe fn r3_d_tomb_hides_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_tbm_add_tuples_try(
+pub(crate) unsafe fn tbm_add_tuples_try(
     tbm: *mut c_void,
     tids: *const CItemPointerData,
     ntids: c_int,
@@ -316,7 +316,7 @@ pub(crate) unsafe fn r3_d_tbm_add_tuples_try(
     )
 }
 
-pub(crate) unsafe fn r3_d_returns_str_pg(
+pub(crate) unsafe fn returns_str_pg(
     desc: *const c_void,
     a: c_int,
     nleaves: c_int,
@@ -326,7 +326,7 @@ pub(crate) unsafe fn r3_d_returns_str_pg(
     !json && nleaves == 1 && (t == TEXTOID || t == VARCHAROID || t == UUIDOID)
 }
 
-pub(crate) unsafe fn r3_d_amcanreturn_pg_try(
+pub(crate) unsafe fn amcanreturn_pg_try(
     index: *mut c_void,
     attno: c_int,
     out: *mut bool,
@@ -529,7 +529,7 @@ unsafe fn bms_member(bms: *mut c_void, x: i32) -> bool {
 unsafe fn am_can_return_bool(index: *mut c_void, attno: c_int) -> Result<bool, SiftError> {
     let mut ans = false;
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { r3_d_amcanreturn_pg_try(index, attno, &mut ans, &mut eb) };
+    let st = unsafe { amcanreturn_pg_try(index, attno, &mut ans, &mut eb) };
     crate::common::check_host_st(st, &eb)?;
     Ok(ans)
 }
@@ -602,7 +602,7 @@ unsafe fn am_fast_init(scan: *mut c_void) -> Result<(), SiftError> {
     body
 }
 
-pub(crate) unsafe fn r3_d_fill_batch_itup_pg_try(
+pub(crate) unsafe fn fill_batch_itup_pg_try(
     scan: *mut c_void,
     so: *mut ColScanOpaqueC,
     unit: *const SiftColUnitC,
@@ -683,7 +683,7 @@ pub(crate) unsafe fn r3_d_fill_batch_itup_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_emit_tuple_pg_try(
+pub(crate) unsafe fn emit_tuple_pg_try(
     scan: *mut c_void,
     so: *mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
@@ -761,26 +761,6 @@ pub(crate) unsafe fn r3_d_emit_tuple_pg_try(
         Ok(())
     })();
     status_from_res(res, err)
-}
-
-pub(crate) unsafe fn r3_d_errctx_run_bitmap_try(
-    scan: *mut c_void,
-    tbm: *mut c_void,
-    out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards to `sift_rs_col_getbitmap_inner`.
-    unsafe { sift_rs_col_getbitmap_inner(scan, tbm, out, err) }
-}
-
-pub(crate) unsafe fn r3_d_errctx_run_tuple_try(
-    scan: *mut c_void,
-    dir: c_int,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards to `sift_rs_col_gettuple_inner`.
-    unsafe { sift_rs_col_gettuple_inner(scan, dir, out, err) }
 }
 
 /// Public C entrypoint `sift_col_ambeginscan`.
@@ -880,7 +860,7 @@ pub unsafe extern "C" fn sift_col_amgetbitmap(scan: *mut c_void, tbm: *mut c_voi
     let mut out = 0i64;
     // SAFETY: `ctx` is POD (no `Drop`), matching C's `sift_errctx_push`/`pop` around `SIFT_RS_CALL`.
     unsafe {
-        let idx = r3_d_ord_index_rel(scan);
+        let idx = ord_index_rel(scan);
         let mut r = SiftF1APgReq::default().p(0, idx);
         call3_infallible(1, &mut r);
         let mut ctx: CErrCtx = core::mem::zeroed();
@@ -902,7 +882,7 @@ pub unsafe extern "C" fn sift_col_amgettuple(scan: *mut c_void, dir: c_int) -> b
     let mut out = false;
     // SAFETY: `ctx` is POD (no `Drop`), matching C's `sift_errctx_push`/`pop` around `SIFT_RS_CALL`.
     unsafe {
-        let idx = r3_d_ord_index_rel(scan);
+        let idx = ord_index_rel(scan);
         let mut r = SiftF1APgReq::default().p(0, idx);
         call3_infallible(1, &mut r);
         let mut ctx: CErrCtx = core::mem::zeroed();

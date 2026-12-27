@@ -1,8 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Safe posting-writer encoding, BMW128 aggregation, Format 11 sidecar generation,
-//! LIST restart coding, and spool-end layout planning drained from
-//! `src/bm25/bridge/{postw.c,postw_spool.c}` and `flip1_bm25::postw`.
+//! LIST restart coding, and spool-end layout planning.
 
 use crate::bitmap::{
     BlobKind, ContainerType, EncodeOpts, ListEncoder, SIFT_GROUP_PAGES, SIFT_LIST_BLOCK,

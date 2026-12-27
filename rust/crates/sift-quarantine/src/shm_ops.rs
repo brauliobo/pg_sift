@@ -1,6 +1,5 @@
 //! Safe slice-based `QuarShm` open-addressed registry algorithms and per-backend
-//! persistence-ask / damage-tracking state (`src/core/quarantine/quarantine.c`,
-//! `core_runtime/quarantine.rs`, `r3_ajsp_ffi/quar_sql.rs`).
+//! persistence-ask / damage-tracking state.
 
 use crate::fsm::{DamageDisposition, disambiguate_damage};
 use crate::inspection::{QuarActiveCount, summarize_active};

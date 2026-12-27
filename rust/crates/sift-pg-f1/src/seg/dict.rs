@@ -221,7 +221,7 @@ pub(crate) unsafe fn cseg_dict_impl(
     let slot = unsafe { pv.dict.add(col as usize) };
     // SAFETY: `slot` is valid and non-null per caller contract.
     if unsafe { (*slot).is_null() } {
-        // SAFETY: loads via backend dict cache using C trampoline `r3_dict_load`.
+        // SAFETY: loads via backend dict cache using C trampoline `dict_load`.
         let d = unsafe { sift_r3_dict_cached(seg, col) }?;
         // SAFETY: `slot` is valid and within bounds per caller contract.
         unsafe { *slot = d };

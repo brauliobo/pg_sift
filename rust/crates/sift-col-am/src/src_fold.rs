@@ -1,4 +1,4 @@
-//! Safe Rust column-fold orchestration (`src/col/flip7_col_fold_hooks.c`):
+//! Safe Rust column-fold orchestration (`src/col/col_fold_hooks.c`):
 //! column deduplication/gating table, raise-priority scanning, batch fold pipeline,
 //! and granule delta accounting.
 

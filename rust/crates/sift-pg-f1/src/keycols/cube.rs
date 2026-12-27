@@ -16,12 +16,11 @@ use crate::keycols::{
 use crate::pagg::opt::{sift_cpagg_cal_count, sift_cpagg_dim_ok, sift_cpagg_meas_ok};
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
 
-const CUBE_STRETCHES: usize = 8;
-const CUBE_STRETCH_BLOCKS: u32 = 256;
+pub(super) const CUBE_STRETCHES: usize = 8;
+pub(super) const CUBE_STRETCH_BLOCKS: u32 = 256;
 const ARR_AUTO_ROWS: f64 = 10_000.0;
 const ARR_AUTO_GROWTH_PCT: f64 = 25.0;
 const ARR_DISTINCT_PCT: u64 = 50;
-const ARR_SAMPLE_ROWS: u32 = 4096;
 const ARR_MAX_CANDS: usize = 16;
 const ARR_INT_BYTES: f64 = 0.1;
 const ARR_TEXT_BYTES: f64 = 1.0;
@@ -193,7 +192,6 @@ pub(crate) unsafe fn auto_array_specs_impl(
         let ety = unsafe { cstr_to_str(c.elem_type) };
         spec.push_str(&format!("{name}[] {ety}"));
     }
-    let _ = ARR_SAMPLE_ROWS;
     Ok(spec)
 }
 

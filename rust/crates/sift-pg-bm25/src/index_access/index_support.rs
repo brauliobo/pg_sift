@@ -8,7 +8,7 @@ use sift_host::SiftError;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::bm25_host::{sift_par_end, sift_par_enter, sift_par_launch, sift_par_setup};
-use crate::host::r3_host_mcxt_reset;
+use crate::host::pg_mcxt_reset;
 use crate::index_access::guarded_status;
 use crate::index_access::host_build::{bm25a_leaf_build, bm25a_leaf_ranges};
 use crate::index_access::host_doc::bm25a_leaf_doc;
@@ -146,7 +146,7 @@ pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void, err: *mut SiftErrBuf)
     let mut a = Bm25aCall::new([dt]);
     let st = unsafe { bm25a_leaf_doc(21, &mut a, err) };
     if st == SiftStatus::Ok && !a.p[2].is_null() {
-        unsafe { r3_host_mcxt_reset(a.p[2]) };
+        unsafe { pg_mcxt_reset(a.p[2]) };
     }
     st
 }
@@ -353,9 +353,9 @@ pub(crate) unsafe fn attr_src_alloc_rs(
                 let mut eb = SiftErrBuf::zeroed();
                 check_st(bm25a_leaf_doc(8, &mut a, &mut eb), &eb);
                 let sl = if !a.b[0] {
-                    let old = crate::host::r3_host_mcxt_switch(mcxt);
+                    let old = crate::host::pg_mcxt_switch(mcxt);
                     let s = table_slot_create(h, ptr::null_mut());
-                    let _ = crate::host::r3_host_mcxt_switch(old);
+                    let _ = crate::host::pg_mcxt_switch(old);
                     s
                 } else {
                     ptr::null_mut()
@@ -636,9 +636,9 @@ pub(crate) unsafe fn extract_key_outfn_rs(
                 1024,
                 8192,
             );
-            let old = crate::host::r3_host_mcxt_switch(sc);
+            let old = crate::host::pg_mcxt_switch(sc);
             let s = OutputFunctionCall(a.p[1], val as usize);
-            let _ = crate::host::r3_host_mcxt_switch(old);
+            let _ = crate::host::pg_mcxt_switch(old);
             let mut sp = Bm25aCall::new([s.cast()]);
             check_st(
                 crate::index_access::host_build::bm25a_leaf_extract(8, &mut sp, &mut eb),

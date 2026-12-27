@@ -20,11 +20,10 @@ use sift_host::SiftError;
 use crate::abi::src::SiftColIndexStatsC;
 use crate::abi::ws::{
     SCL_ARRAY, SCL_OBJECT, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLSRC_MAX_LEAVES,
-    SiftColLeafMemoC, col_ovf_bit, r3_a_col_att_expr_try, r3_a_col_index_meta_try,
-    r3_a_def_arrlen_head, r3_a_def_arrlen_lane, r3_a_def_is_image, r3_a_def_lane_tested,
-    r3_a_def_shape, r3_a_def_typid_try, r3_a_index_meta_copy_try, r3_a_inval_counter,
-    r3_a_list_append_ptr_try, r3_a_list_append_str_try, r3_a_rel_oid, r3_a_tupdesc_attname,
-    sift_col_plan_memo, sift_r3_mcxt_switch, sift_scope_time_leaf,
+    SiftColLeafMemoC, col_att_expr_try, col_index_meta_try, col_ovf_bit, def_arrlen_head,
+    def_arrlen_lane, def_is_image, def_lane_tested, def_shape, def_typid_try, index_meta_copy_try,
+    inval_counter, list_append_ptr_try, list_append_str_try, sift_col_plan_memo,
+    sift_r3_mcxt_switch, sift_scope_time_leaf, tupdesc_attname,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -47,7 +46,7 @@ thread_local! {
 #[inline]
 unsafe fn leaf_wide(def: &SiftColDef) -> bool {
     // SAFETY: `def` is a valid `SiftColDef`.
-    def.lane == 0 && (def.lanes > 0 || unsafe { r3_a_def_is_image(def) })
+    def.lane == 0 && (def.lanes > 0 || unsafe { def_is_image(def) })
 }
 
 unsafe fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
@@ -79,7 +78,7 @@ unsafe fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
 #[inline]
 unsafe fn leaf_hidden(def: &SiftColDef) -> bool {
     // SAFETY: `def` is valid.
-    (def.lane > 0 && !unsafe { r3_a_def_arrlen_lane(def) }) || (def.flags & SIFT_COLD_FOUND) != 0
+    (def.lane > 0 && !unsafe { def_arrlen_lane(def) }) || (def.flags & SIFT_COLD_FOUND) != 0
 }
 
 unsafe fn path_below(
@@ -112,7 +111,7 @@ unsafe fn path_below(
         {
             if !cur.is_empty() {
                 // SAFETY: `cur` bytes are valid; appends a PG String node.
-                keys = unsafe { r3_a_list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
+                keys = unsafe { list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
                 cur.clear();
             }
             if ch == b'[' || ch == b'#' {
@@ -128,7 +127,7 @@ unsafe fn path_below(
     }
     if !cur.is_empty() {
         // SAFETY: `cur` bytes are valid; appends a PG String node.
-        keys = unsafe { r3_a_list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
+        keys = unsafe { list_append_str_try(keys, cur.as_ptr().cast(), cur.len()) }?;
     }
     Ok(keys)
 }
@@ -174,7 +173,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
     // SAFETY: `cols` has at least `i + 1` elements.
     let def = unsafe { &*cols.add(i as usize) };
     // SAFETY: `desc` is a valid TupleDesc and `def.attno >= 1`.
-    let att_ptr = unsafe { r3_a_tupdesc_attname(desc, c_int::from(def.attno)) };
+    let att_ptr = unsafe { tupdesc_attname(desc, c_int::from(def.attno)) };
     // SAFETY: `def.path` is NUL-terminated.
     let path_bytes = unsafe { CStr::from_ptr(def.path).to_bytes() };
     let is_map = if def.parent >= 0 {
@@ -193,14 +192,14 @@ pub(crate) unsafe fn src_def_leaf_impl(
         0
     } else {
         // SAFETY: `desc`, `def`, `t` are valid.
-        let t = unsafe { r3_a_def_typid_try(desc, def) }?;
+        let t = unsafe { def_typid_try(desc, def) }?;
         t
     };
     // SAFETY: `def` is valid.
-    l.arrhead = unsafe { r3_a_def_arrlen_head(def) };
+    l.arrhead = unsafe { def_arrlen_head(def) };
     l.noimage = l.arrhead && (def.flags & SIFT_COLD_NOIMAGE) != 0;
     // SAFETY: `def` is valid.
-    l.arrlen = if unsafe { r3_a_def_arrlen_lane(def) } {
+    l.arrlen = if unsafe { def_arrlen_lane(def) } {
         c_int::from(def.lane)
     } else {
         0
@@ -208,11 +207,11 @@ pub(crate) unsafe fn src_def_leaf_impl(
     // SAFETY: `def` is valid.
     l.wide = unsafe { leaf_wide(def) };
     // SAFETY: `def` is valid.
-    l.shape = unsafe { r3_a_def_shape(def) };
+    l.shape = unsafe { def_shape(def) };
     // SAFETY: `def` is valid.
-    l.wtypid = if unsafe { r3_a_def_lane_tested(def) } {
+    l.wtypid = if unsafe { def_lane_tested(def) } {
         // SAFETY: `desc`, `def`, `t` are valid.
-        let t = unsafe { r3_a_def_typid_try(desc, def) }?;
+        let t = unsafe { def_typid_try(desc, def) }?;
         t
     } else {
         0
@@ -236,7 +235,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
         let shape_lane = def.lane > 0
             && i >= c_int::from(def.lane)
             // SAFETY: `i - def.lane >= 0` indexes `cols`.
-            && unsafe { r3_a_def_shape(cols.add((i - c_int::from(def.lane)) as usize)) != 0 };
+            && unsafe { def_shape(cols.add((i - c_int::from(def.lane)) as usize)) != 0 };
         l.vtype = if def.store == SIFT_COLS_VAR || shape_lane {
             SCV_I64
         } else {
@@ -250,7 +249,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
         } else if (def.flags & SIFT_COLD_SCOPE) != 0 {
             // SAFETY: appends a single String node.
             let list = unsafe {
-                r3_a_list_append_str_try(
+                list_append_str_try(
                     ptr::null_mut(),
                     path_bytes.as_ptr().cast(),
                     path_bytes.len(),
@@ -304,7 +303,7 @@ unsafe fn idx_layout_build(index: *mut c_void) -> Result<*mut SiftSrcLayoutC, Si
     let mut cols: *const SiftColDef = ptr::null();
     // SAFETY: `index` is a valid PG Relation.
     let tupdesc: *const c_void = host_out(ptr::null(), |output, err| unsafe {
-        r3_a_index_meta_copy_try(
+        index_meta_copy_try(
             index,
             &mut heapoid,
             &mut natts,
@@ -325,8 +324,8 @@ unsafe fn idx_layout_build(index: *mut c_void) -> Result<*mut SiftSrcLayoutC, Si
         (*lay).natts = natts;
         let mut attexprs: *mut c_void = ptr::null_mut();
         for a in 1..=natts {
-            let expr = r3_a_col_att_expr_try(index, a)?;
-            attexprs = r3_a_list_append_ptr_try(attexprs, expr)?;
+            let expr = col_att_expr_try(index, a)?;
+            attexprs = list_append_ptr_try(attexprs, expr)?;
         }
         (*lay).attexprs = attexprs;
         (*lay).nleaves = ncols;
@@ -355,9 +354,9 @@ pub(crate) unsafe fn f1_idx_layout_impl(
         return unsafe { idx_layout_build(index) };
     }
     // SAFETY: queries RelationGetRelid and SharedInvalidMessageCounter.
-    let oid = unsafe { r3_a_rel_oid(index) };
+    let oid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(index) };
     // SAFETY: infallible counter read.
-    let inval = unsafe { r3_a_inval_counter() };
+    let inval = unsafe { inval_counter() };
 
     if let Some(hit) = LAYOUT_MEMO.with(|cell| {
         let mut cache = cell.borrow_mut();
@@ -576,7 +575,7 @@ unsafe fn fetch_col_index_meta(
     let mut stats = SiftColIndexStatsC::default();
     // SAFETY: `index` is valid; `stats` is 80-byte aligned `SiftColIndexStatsC`.
     host_try(|eb| unsafe {
-        r3_a_col_index_meta_try(
+        col_index_meta_try(
             index,
             &mut memo,
             &mut ncols,

@@ -102,6 +102,3 @@ pub mod execution_kernels {
     pub use crate::win::partsort as win_partsort;
     pub use crate::win::plan_exports as win_plan_ffi;
 }
-
-#[cfg(feature = "host-pg")]
-pub use execution_kernels as r3_aex_ffi;

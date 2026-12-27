@@ -1,6 +1,3 @@
-//! Rust qual-pipeline driver for `r3_apc_ffi::s1_qual`, backed by `#![forbid(unsafe_code)]`
-//! `sift_col_am::qual_pipeline` and shared `sift_agg_pg_host_op`.
-
 pub use sift_col_am::qual_pipeline::{
     QualPipeHost, run_bq_open, run_plan_optional, run_specialize_optional, run_split_quals,
 };

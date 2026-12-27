@@ -18,7 +18,7 @@ use crate::bm25_host::{
 use crate::eval::sift_state_close;
 use crate::eval_api::sift_state_query;
 use crate::host::rs_register_drop;
-use crate::host_ops::r3_pos_text_slice;
+use crate::host_ops::pos_text_slice;
 use crate::index_access::guarded_status;
 use crate::index_access::host_build::bm25a_leaf_build;
 use crate::index_access::host_doc::{bm25a_leaf_doc, bm25a_leaf_uniq};
@@ -97,7 +97,7 @@ pub(crate) unsafe fn scan_compile_query_rs(
             let q = pg_detoast_datum_packed(datum as usize as *mut c_void);
             let mut ptr = ptr::null();
             let mut len: c_int = 0;
-            r3_pos_text_slice(q, &mut ptr, &mut len);
+            pos_text_slice(q, &mut ptr, &mut len);
             *out = if is_col {
                 sift_am_column_query(state.cast(), attno, ptr, len).cast()
             } else {

@@ -152,7 +152,6 @@ extern SiftStatus sift_rs_group_own_flush(const void *sh, const void *ht, void *
 	sift_rs_group_own_merge(const void *sh, void *m, const uint8 *rec, SiftErrBuf *err),
 	sift_rs_group_own_begin(const void *sh, SiftErrBuf *err),
 	sift_rs_ps_next(void *ps, SiftAggBatch *out, bool *got_out, SiftErrBuf *err),
-	sift_rs_topk_cand_lazy_cb(void *ctx, int item, bool *isnull, uint64 *val_out, SiftErrBuf *err),
 	sift_rs_two_hash_join_spilled(TwoHash *h, TupleTableSlot *cell_slot, TupleTableSlot *none_slot, SiftTwoPairFn emit, void *arg, SiftErrBuf *err),
 	sift_rs_spill_put(void *p, uint32 part, uint64 tag, const uint8 *bytes, uint32 len, bool *check_int, SiftErrBuf *err),
 	sift_rs_spill_get(void *p, uint32 part, uint64 *tag_out, uint8 **buf_io, uint32 *cap_io, uint32 *len_out, bool *found_out, bool *check_int, SiftErrBuf *err),
@@ -164,7 +163,6 @@ extern void sift_rs_wide_acc_decimal(const AggAcc *acc, int scale, char *out_buf
 	sift_r3_mcxt_reset(void *cx), sift_r3_mcxt_delete(void *cx),
 	sift_r3_ps_vtable(bool (**n) (SiftAggSource *, SiftAggBatch *), bool (**f) (SiftAggSource *, uint64, const AttrNumber *, int, Datum *, bool *), void (**c) (SiftAggSource *));
 extern uint32 sift_rs_spill_nparts_of(const void *p);
-extern SiftTopKValue sift_r3_topk_cand_lazy_fn(void);
 extern SiftTopKCompare sift_r3_rows_cand_compare_fn(void);
 
 /* ---- 1. Spill ErrorContext, Carry Open, Pipe Gate, Vet, Pct, Rows-Plan ---- */
@@ -281,12 +279,6 @@ static bool r3_ps_next_cb(SiftAggSource *s, SiftAggBatch *out) {
 static bool r3_ps_fetch_cb(SiftAggSource *s, uint64 tag, const AttrNumber *a, int n, Datum *v, bool *nl) { return (*((SiftAggSource **) ((char *) s + sizeof(SiftAggSource))))->fetch(*((SiftAggSource **) ((char *) s + sizeof(SiftAggSource))), tag, a, n, v, nl); }
 static void r3_ps_close_cb(SiftAggSource *s) { sift_rs_ps_close((void *) s); }
 void sift_r3_ps_vtable(bool (**n) (SiftAggSource *, SiftAggBatch *), bool (**f) (SiftAggSource *, uint64, const AttrNumber *, int, Datum *, bool *), void (**c) (SiftAggSource *)) { *n = r3_ps_next_cb, *f = r3_ps_fetch_cb, *c = r3_ps_close_cb; }
-static Datum r3_cand_lazy_tramp(void *ctx, int item, bool *isnull) {
-	uint64		v = 0;
-	SIFT_RS_CALL(NULL, sift_rs_topk_cand_lazy_cb(ctx, item, isnull, &v, &_sift_eb));
-	return (Datum) v;
-}
-SiftTopKValue sift_r3_topk_cand_lazy_fn(void) { return r3_cand_lazy_tramp; }
 static Datum r3_text_datum_raw(const uint8 *p, uint32 len, char *sbuf) { return len > SHORT_TEXT_MAX ? PointerGetDatum(cstring_to_text_with_len((const char *) p, (int) len)) : (SET_VARSIZE_SHORT(sbuf, len + VARHDRSZ_SHORT), memcpy(sbuf + VARHDRSZ_SHORT, p, len), PointerGetDatum(sbuf)); }
 static Datum r3_key_datum_raw(const SiftAggSpec *spec, Oid base_typid, int k, const SiftVec *v, uint16 row, bool *isnull, char *sbuf) {
 	const SiftAggCol *c = &spec->key[k];

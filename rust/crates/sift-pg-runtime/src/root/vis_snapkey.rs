@@ -20,7 +20,7 @@ pub(crate) struct PgSnapFields {
     pub(crate) subxip: *const u32,
 }
 
-use crate::crt::entry_pg_ops::flip7_pg_snap_read as sift_flip7_pg_snap_read;
+use crate::crt::entry_pg_ops::pg_snap_read;
 
 #[inline]
 fn snap_nsub(f: &PgSnapFields) -> u32 {
@@ -54,8 +54,8 @@ pub unsafe extern "C" fn sift_snap_vis_bytes(snap: *const c_void) -> usize {
         return 0;
     }
     let mut f = PgSnapFields::default();
-    // SAFETY: `sift_flip7_pg_snap_read` reads fields of `SnapshotData` without longjmp.
-    unsafe { sift_flip7_pg_snap_read(snap, &mut f) };
+    // SAFETY: `pg_snap_read` reads fields of `SnapshotData` without longjmp.
+    unsafe { pg_snap_read(snap, &mut f) };
     ((f.xcnt as usize) + (snap_nsub(&f) as usize)) * size_of::<u32>()
 }
 
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_snap_vis_copy(snap: *const c_void, xids: *mut u32)
     let mut f = PgSnapFields::default();
     if !snap.is_null() {
         // SAFETY: reads `SnapshotData` fields without longjmp.
-        unsafe { sift_flip7_pg_snap_read(snap, &mut f) };
+        unsafe { pg_snap_read(snap, &mut f) };
     }
     let nsub = snap_nsub(&f);
     if f.xcnt > 0 && !xids.is_null() && !f.xip.is_null() {
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn sift_snap_vis_equal(
     }
     let mut f = PgSnapFields::default();
     // SAFETY: reads `SnapshotData` fields without longjmp.
-    unsafe { sift_flip7_pg_snap_read(snap, &mut f) };
+    unsafe { pg_snap_read(snap, &mut f) };
     if !f.mvcc
         || key.xmin != f.xmin
         || key.xmax != f.xmax

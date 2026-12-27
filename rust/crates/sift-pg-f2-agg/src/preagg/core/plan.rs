@@ -28,7 +28,7 @@ use super::plan_lookup::{
     plan_cand_get, save_cand, spec_uses_no_lookup_elem_keys,
 };
 use crate::common::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_table::col::api::SiftColSchema;
 
 #[unsafe(no_mangle)]

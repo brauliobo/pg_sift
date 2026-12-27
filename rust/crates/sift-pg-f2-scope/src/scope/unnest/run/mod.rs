@@ -16,7 +16,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::r3_exec::active_elem_span;
+use sift_f2_agg::unnest::parallel_streams::active_elem_span;
 use sift_vec::VEC_WORDS;
 
 use crate::f2::scope::common::check_interrupts;

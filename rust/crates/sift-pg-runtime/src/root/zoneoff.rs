@@ -14,10 +14,7 @@ use crate::guard::opt_slice;
 
 use crate::root::host_alloc_in;
 
-use crate::crt::entry_pg_ops::{
-    flip7_tz_is_utc as sift_flip7_tz_is_utc, flip7_tz_local_offset as sift_flip7_tz_local_offset,
-    flip7_tz_next_dst as sift_flip7_tz_next_dst,
-};
+use crate::crt::entry_pg_ops::{tz_is_utc, tz_local_offset, tz_next_dst};
 
 unsafe fn zone_push(z: &mut ZoneOff, from: i64, off: i64) {
     if z.n == z.cap {
@@ -46,7 +43,7 @@ unsafe fn offset_at_secs(tz: *const c_void, unix_secs: i64) -> i64 {
     let mut before = 0i64;
     let mut boundary = 0i64;
     // SAFETY: calls PG `pg_next_dst_boundary` via C shim.
-    let _r = unsafe { sift_flip7_tz_next_dst(tz, unix_secs, &mut before, &mut boundary) };
+    let _r = unsafe { tz_next_dst(tz, unix_secs, &mut before, &mut boundary) };
     before
 }
 
@@ -89,7 +86,7 @@ pub unsafe extern "C" fn zone_open(cxt: *mut HostMemCtx, tz: *const c_void) -> *
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_is_utc(tz: *const c_void) -> bool {
     // SAFETY: calls PG `pg_get_timezone_offset`.
-    unsafe { sift_flip7_tz_is_utc(tz) }
+    unsafe { tz_is_utc(tz) }
 }
 
 /// Ensures `z` holds constant-offset pieces covering `[lo, hi]` with safety margin.
@@ -115,7 +112,7 @@ pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
         let mut before = 0i64;
         let mut boundary = 0i64;
         // SAFETY: calls `pg_next_dst_boundary`.
-        let r = unsafe { sift_flip7_tz_next_dst(z.tz, at, &mut before, &mut boundary) };
+        let r = unsafe { tz_next_dst(z.tz, at, &mut before, &mut boundary) };
         if r < 0 {
             break;
         }
@@ -164,7 +161,7 @@ pub unsafe fn zone_local_offset(z: *const ZoneOff, local: i64) -> i64 {
     };
     if local.saturating_add(2 * USECS_PER_DAY) >= z.reach {
         // SAFETY: calls PG `DetermineTimeZoneOffset` wrapped in `PG_TRY`.
-        return unsafe { sift_flip7_tz_local_offset(z.tz, local) };
+        return unsafe { tz_local_offset(z.tz, local) };
     }
     let n = z.n.max(0) as usize;
     // SAFETY: `z.from` and `z.off` hold `n` elements when `z` is covered.

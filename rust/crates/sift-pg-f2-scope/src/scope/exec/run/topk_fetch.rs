@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::scope_col_decode;
+use sift_f2_agg::scope::merge_lookup::scope_col_decode;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 
 use crate::f2::scope::common::Datum;

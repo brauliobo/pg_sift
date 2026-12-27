@@ -1,5 +1,3 @@
-//! PG host hook `extern "C"` declarations and direct Rust re-exports for `r3_f1_bm_ffi::seg`.
-
 use core::ffi::{c_char, c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -89,7 +87,7 @@ pub(crate) use crate::leaf::segment_callbacks::{
 };
 
 /// Preserves `SIFT_DAMAGE_INDEX(seg->index, ...)` quarantine semantics when a
-/// direct Rust call into `r3_f1_bm_ffi::seg` returns `ErrCorruptIndex`.
+/// segment operation returns `ErrCorruptIndex`.
 ///
 /// # Safety
 /// `seg` must be null or a valid `SiftColSegment` pointer.

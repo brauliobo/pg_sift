@@ -12,7 +12,7 @@ use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TF};
 use crate::analyze::RsAnalyzer;
 use crate::bm25_kern::SiftBm25;
 use crate::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
-use crate::host::{bm25_raise, check_interrupts, r3_host_alloc, r3_host_alloc_aligned};
+use crate::host::{bm25_raise, check_interrupts, pg_alloc, pg_alloc_aligned};
 use crate::query_api::{
     sift_doc_leaf_tf, sift_doc_match, sift_doc_open, sift_doc_recheck, sift_doc_term_tf,
 };
@@ -63,7 +63,7 @@ struct PhrasePredCtx {
 
 use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
 
-use crate::host_ops::r3_pos_text_slice;
+use crate::host_ops::pos_text_slice;
 
 use crate::wbind::scoring::leaf_weighed;
 
@@ -71,7 +71,7 @@ unsafe fn alloc_zero_array<T>(mcxt: *mut c_void, count: usize) -> *mut T {
     let mut raw: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed array in `mcxt`.
-    let st = unsafe { r3_host_alloc(mcxt, count * size_of::<T>(), true, false, &mut raw, &mut eb) };
+    let st = unsafe { pg_alloc(mcxt, count * size_of::<T>(), true, false, &mut raw, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { raise_r3_if_err(st, &eb) };
     raw.cast::<T>()
@@ -365,7 +365,7 @@ pub(crate) unsafe extern "C" fn phrase_cursor(
         let pc = alloc_zero_array::<PhraseCur>(cx, 1);
         let mut buf: *mut c_void = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
-        let st = r3_host_alloc_aligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
+        let st = pg_alloc_aligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
         raise_r3_if_err(st, &eb);
         (*pc).c.seek = Some(phrase_seek);
         (*pc).c.buf = buf.cast::<u8>();
@@ -453,7 +453,7 @@ pub(crate) unsafe extern "C" fn doc_pass(
     let mut len: c_int = 0;
     // SAFETY: `p` and `doc` are valid.
     unsafe {
-        r3_pos_text_slice(doc, &mut ptr, &mut len);
+        pos_text_slice(doc, &mut ptr, &mut len);
         let d = sift_doc_open((*(*p).st).analyzer.cast::<RsAnalyzer>(), ptr, len);
         for i in 0..(*p).nqueries.max(0) as usize {
             if !sift_doc_recheck((*(*p).queries.add(i)).cast::<SiftQuery>(), d) {
@@ -476,7 +476,7 @@ pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut c_void, score: *mu
     let mut len: c_int = 0;
     // SAFETY: `p`, `doc`, and `score` are valid.
     unsafe {
-        r3_pos_text_slice(doc, &mut ptr, &mut len);
+        pos_text_slice(doc, &mut ptr, &mut len);
         let d = sift_doc_open((*(*p).st).analyzer.cast::<RsAnalyzer>(), ptr, len);
         for i in 0..(*p).nqueries.max(0) as usize {
             let q = *(*p).queries.add(i);

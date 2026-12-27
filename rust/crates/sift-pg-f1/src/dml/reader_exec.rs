@@ -38,7 +38,7 @@ use crate::scan::source::ops::sift_col_heap_sbs;
 use crate::store::types::CSiftSegEntry;
 use crate::store_ops::sel::sift_srcsel_rows_left;
 use crate::table::common::{
-    R3_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_OID, pfree, tbl_q};
 use crate::tomb::entry::{sift_tomb_sync, sift_tomb_sync_at};
@@ -473,7 +473,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
                                 && !(h_store == SIFT_COLS_VAR && w_store == SIFT_COLS_STR)
                             {
                                 return Err(raise_pg_err(
-                                    R3_ERR_INTERNAL,
+                                    TABLE_ERR_INTERNAL,
                                     &format!(
                                         "sift_table: a segment holds column {w_att} in another storage than the table's"
                                     ),

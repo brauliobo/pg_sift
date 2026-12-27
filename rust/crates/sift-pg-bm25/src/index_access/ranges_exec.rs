@@ -16,12 +16,11 @@ use crate::fst_api::{
     sift_fst_builder_stream,
 };
 use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_mcxt_delete,
-    r3_host_mcxt_switch, r3_host_mem_sample, r3_host_spool_close, r3_host_spool_read,
-    r3_host_spool_seek,
+    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_mem_sample,
+    pg_spool_close, pg_spool_read, pg_spool_seek,
 };
 use crate::host_ops::io_ops::{
-    r3_host_spool_delete, r3_host_spool_open, r3_host_spool_shared_named, r3_runs_spool_export,
+    pg_spool_delete, pg_spool_open, pg_spool_shared_named, runs_spool_export,
 };
 use crate::index_access::build_ranges::ranges_publish_impl;
 use crate::index_access::guarded_status;
@@ -95,7 +94,7 @@ unsafe fn open_range_spool(
     let mut sp = ptr::null_mut();
     unsafe {
         check_st(
-            r3_host_spool_shared_named(arena, fs, fmt_rfile(&mut name, g, r, k), &mut sp, eb),
+            pg_spool_shared_named(arena, fs, fmt_rfile(&mut name, g, r, k), &mut sp, eb),
             eb,
         );
     }
@@ -110,10 +109,10 @@ pub(crate) unsafe fn mcxt_enter_small(
     let mut cx = ptr::null_mut();
     unsafe {
         check_st(
-            bm25a_mcxt_create_try(r3_host_mcxt_current(), name, true, &mut cx, eb),
+            bm25a_mcxt_create_try(pg_mcxt_current(), name, true, &mut cx, eb),
             eb,
         );
-        let old = r3_host_mcxt_switch(cx);
+        let old = pg_mcxt_switch(cx);
         (cx, old)
     }
 }
@@ -281,7 +280,7 @@ unsafe extern "C" fn rrecv_bytes(arg: *mut c_void, data: *mut c_void, mut len: u
 unsafe fn rclose_ent(sh: *mut c_void, g: c_int, i: c_int, ent: *mut c_void) {
     // SAFETY: closes `ent` spool and deletes it if last reader.
     unsafe {
-        r3_host_spool_close(ent);
+        pg_spool_close(ent);
         let last = rng_field(sh, 7, |a| a.i[1] = i64::from(i)).b[0];
         if last {
             let (fs, arena, _, _, _, _, _, _) = sh_ptrs(sh);
@@ -292,7 +291,7 @@ unsafe fn rclose_ent(sh: *mut c_void, g: c_int, i: c_int, ent: *mut c_void) {
                 a.b[0] = false;
             });
             let mut nm = [0u8; 48];
-            r3_host_spool_delete(arena, fs, fmt_rfile(&mut nm, g, i, 'e'), er);
+            pg_spool_delete(arena, fs, fmt_rfile(&mut nm, g, i, 'e'), er);
         }
     }
 }
@@ -331,7 +330,7 @@ unsafe fn rwrite_terms(
             let mut nm = [0u8; 48];
             let mut off_sp = ptr::null_mut();
             check_st(
-                r3_host_spool_open(
+                pg_spool_open(
                     arena,
                     fs,
                     fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'),
@@ -345,11 +344,11 @@ unsafe fn rwrite_terms(
             let nb = nruns * size_of::<u64>();
             let (mut st_raw, mut rs_raw) = (ptr::null_mut(), ptr::null_mut());
             check_st(
-                r3_host_alloc(ptr::null_mut(), nb, false, false, &mut st_raw, &mut eb),
+                pg_alloc(ptr::null_mut(), nb, false, false, &mut st_raw, &mut eb),
                 &eb,
             );
             check_st(
-                r3_host_alloc(
+                pg_alloc(
                     ptr::null_mut(),
                     nruns * size_of::<*mut CSiftRun>(),
                     false,
@@ -360,11 +359,11 @@ unsafe fn rwrite_terms(
                 &eb,
             );
             check_st(
-                r3_host_spool_seek(off_sp, (i as u64) * (nb as u64), &mut eb),
+                pg_spool_seek(off_sp, (i as u64) * (nb as u64), &mut eb),
                 &eb,
             );
-            check_st(r3_host_spool_read(off_sp, st_raw, nb, &mut eb), &eb);
-            r3_host_spool_close(off_sp);
+            check_st(pg_spool_read(off_sp, st_raw, nb, &mut eb), &eb);
+            pg_spool_close(off_sp);
             let _ = rng_field(sh, 9, |a| {
                 a.i[1] = 1;
                 a.i[2] = i64::from(i);
@@ -374,7 +373,7 @@ unsafe fn rwrite_terms(
             for k in 0..nruns {
                 let mut r_raw = ptr::null_mut();
                 check_st(
-                    r3_host_alloc(
+                    pg_alloc(
                         ptr::null_mut(),
                         size_of::<CSiftRun>(),
                         true,
@@ -403,7 +402,7 @@ unsafe fn rwrite_terms(
         }
         let mut segs = [ptr::null_mut::<CSiftSegment>(); MAX_MERGE_FANIN];
         let seg_entries = seg_ptr.cast::<SiftSegEntry>();
-        let cxt = r3_host_mcxt_current();
+        let cxt = pg_mcxt_current();
         for s in 0..(rinfo.nsegs as usize) {
             segs[s] = sift_seg_open_once(idx, seg_entries.add(s), cxt);
         }
@@ -434,8 +433,8 @@ pub(crate) unsafe fn ranges_write_one_rs(
             sift_segw_spool(rw, sift_merge_term_bytes(budget));
             rwrite_terms(sh, idx, i, rw, budget);
             let (mut post_ref, mut ent_ref) = (CSiftSpoolRef::default(), CSiftSpoolRef::default());
-            check_st(r3_runs_spool_export(post, &mut post_ref, &mut eb), &eb);
-            check_st(r3_runs_spool_export(ent, &mut ent_ref, &mut eb), &eb);
+            check_st(runs_spool_export(post, &mut post_ref, &mut eb), &eb);
+            check_st(runs_spool_export(ent, &mut ent_ref, &mut eb), &eb);
             let nterms = sift_segw_range_terms(rw);
             let wpost = sift_segw_range_postings(rw);
             let _ = rng_field(sh, 3, |a| {
@@ -446,9 +445,9 @@ pub(crate) unsafe fn ranges_write_one_rs(
                 a.u[1] = wpost;
                 a.b[0] = true;
             });
-            r3_host_mem_sample();
-            r3_host_mcxt_switch(old);
-            r3_host_mcxt_delete(cx);
+            pg_mem_sample();
+            pg_mcxt_switch(old);
+            pg_mcxt_delete(cx);
         })
     }
 }
@@ -463,13 +462,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
             let mut fnm = [0u8; 48];
             let mut out = ptr::null_mut();
             check_st(
-                r3_host_spool_shared_named(
-                    arena,
-                    fs,
-                    fmt_rfile(&mut fnm, g, 0, 'f'),
-                    &mut out,
-                    &mut eb,
-                ),
+                pg_spool_shared_named(arena, fs, fmt_rfile(&mut fnm, g, 0, 'f'), &mut out, &mut eb),
                 &eb,
             );
             let fst = sift_fst_builder_stream(sift_sw_begin_spool(out).cast());
@@ -489,7 +482,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                 let mut enm = [0u8; 48];
                 let mut ent = ptr::null_mut();
                 check_st(
-                    r3_host_spool_open(
+                    pg_spool_open(
                         arena,
                         fs,
                         fmt_rfile(&mut enm, g, i, 'e'),
@@ -517,12 +510,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                         == (SIFT_TERM_INLINE | SIFT_TERM_POS)
                     {
                         check_st(
-                            r3_host_spool_read(
-                                ent,
-                                ptr::null_mut(),
-                                info.pos_len as usize,
-                                &mut eb,
-                            ),
+                            pg_spool_read(ent, ptr::null_mut(), info.pos_len as usize, &mut eb),
                             &eb,
                         );
                     }
@@ -537,14 +525,14 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
             let est = sift_fst_builder_bytes(fst);
             sift_fst_builder_finish_stream(fst);
             let mut fref = CSiftSpoolRef::default();
-            check_st(r3_runs_spool_export(out, &mut fref, &mut eb), &eb);
+            check_st(runs_spool_export(out, &mut fref, &mut eb), &eb);
             let _ = rng_field(sh, 2, |a| {
                 a.p[1] = (&raw mut fref).cast();
                 a.u[0] = est;
                 a.b[0] = true;
             });
-            r3_host_mcxt_switch(old);
-            r3_host_mcxt_delete(cx);
+            pg_mcxt_switch(old);
+            pg_mcxt_delete(cx);
             let _ = rng_field(sh, 8, |a| a.i[1] = 0);
         })
     }
@@ -589,8 +577,8 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
                 if snd.used > 0 {
                     rsend_flush(&mut snd);
                 }
-                r3_host_mcxt_switch(old);
-                r3_host_mcxt_delete(cx);
+                pg_mcxt_switch(old);
+                pg_mcxt_delete(cx);
                 i += rinfo.writers;
             }
             let _ = mq_op(4, |a| a.p[0] = snd.mq);
@@ -639,7 +627,7 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
             let (mut pnm, mut enm) = ([0u8; 48], [0u8; 48]);
             let (mut post, mut ent) = (ptr::null_mut(), ptr::null_mut());
             check_st(
-                r3_host_spool_open(
+                pg_spool_open(
                     arena,
                     fs,
                     fmt_rfile(&mut pnm, g, i, 'p'),
@@ -650,7 +638,7 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
                 &eb,
             );
             check_st(
-                r3_host_spool_open(
+                pg_spool_open(
                     arena,
                     fs,
                     fmt_rfile(&mut enm, g, i, 'e'),
@@ -669,7 +657,7 @@ pub(crate) unsafe fn ranges_stitch_one_rs(
                 a.u[0] = wpost;
             });
             rclose_ent(sh, g, i, ent);
-            r3_host_spool_delete(arena, fs, fmt_rfile(&mut pnm, g, i, 'p'), pr);
+            pg_spool_delete(arena, fs, fmt_rfile(&mut pnm, g, i, 'p'), pr);
         })
     }
 }
@@ -696,7 +684,7 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
                 });
                 let mut fst = ptr::null_mut();
                 check_st(
-                    r3_host_spool_open(
+                    pg_spool_open(
                         arena,
                         fs,
                         fmt_rfile(&mut fnm, g, 0, 'f'),
@@ -710,7 +698,7 @@ pub(crate) unsafe fn ranges_stitch_finish_rs(
             }
             sift_segw_finish(sw.cast(), entry_out);
             if external_fst {
-                r3_host_spool_delete(arena, fs, fmt_rfile(&mut fnm, g, 0, 'f'), fref);
+                pg_spool_delete(arena, fs, fmt_rfile(&mut fnm, g, 0, 'f'), fref);
             }
         })
     }
@@ -821,7 +809,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
             let mut cx = ptr::null_mut();
             check_st(
                 bm25a_mcxt_create_try(
-                    r3_host_mcxt_current(),
+                    pg_mcxt_current(),
                     c"sift segment write".as_ptr(),
                     true,
                     &mut cx,
@@ -846,7 +834,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 writers = writers.min(ncuts + 1);
                 let mut rv_raw = ptr::null_mut();
                 check_st(
-                    r3_host_alloc(
+                    pg_alloc(
                         cx,
                         (writers as usize) * size_of::<RangeRecv>(),
                         true,
@@ -958,13 +946,13 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 );
             }
             let mut nm = [0u8; 48];
-            r3_host_spool_delete(
+            pg_spool_delete(
                 arena,
                 fs,
                 fmt_rfile(&mut nm, rinfo.seg_gen, 0, 's'),
                 starts_ref,
             );
-            r3_host_mcxt_delete(cx);
+            pg_mcxt_delete(cx);
         })
     }
 }

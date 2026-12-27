@@ -416,7 +416,7 @@ pub unsafe fn sift_rs_conn_horizon(
     })
 }
 
-/// Rust driver for `r3_f1_fill` SRF.
+/// Rust driver for `f1_fill` SRF.
 ///
 /// # Safety
 /// All pointers must be valid.

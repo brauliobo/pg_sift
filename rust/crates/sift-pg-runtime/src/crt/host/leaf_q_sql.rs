@@ -3,7 +3,7 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use super::cb_sql::{r3_par_pool_exit_cb, r3_par_pool_fork_cb, r3_par_pool_proc_exit_cb};
+use super::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc_exit_cb};
 use super::pg_syms::{
     ACCESS_SHARE_LOCK, GetCurrentCommandId, InterruptHoldoffCount, IsTransactionState,
     ProcDiePending, QueryCancelHoldoffCount, QueryCancelPending, SharedInvalidMessageCounter,
@@ -270,9 +270,9 @@ pub(super) unsafe fn par_pool_reg_exit() -> u64 {
     unsafe {
         if !PAR_EXIT_REG.with(Cell::get) {
             PAR_EXIT_REG.with(|c| c.set(true));
-            super::shm_budget_host::sift_shm_register_before_exit(r3_par_pool_exit_cb, 0);
-            on_proc_exit(r3_par_pool_proc_exit_cb, 0);
-            let _ = pthread_atfork(None, None, Some(r3_par_pool_fork_cb));
+            super::shm_budget_host::sift_shm_register_before_exit(par_pool_exit_cb, 0);
+            on_proc_exit(par_pool_proc_exit_cb, 0);
+            let _ = pthread_atfork(None, None, Some(par_pool_fork_cb));
         }
         0
     }

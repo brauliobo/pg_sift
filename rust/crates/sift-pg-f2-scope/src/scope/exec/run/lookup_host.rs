@@ -3,16 +3,15 @@ use core::ptr;
 
 use sift_abi::pg::TEXTOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER};
+use sift_f2_agg::scope::merge_lookup::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 
 use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
-use crate::f2::scope::exec::lookup_prep::{R3LookupGroupSpec, R3LookupJoinSpec};
 use crate::shared::CScopeSpec;
 use crate::shared::SiftMeasMaskC;
 use crate::shared::SiftScopeCubeAccC;
 
-use super::abi::{CSiftScopeDimExt, read_lookup_group_spec, read_lookup_join_spec};
+use super::abi::CSiftScopeDimExt;
 use super::core_bridge::switch_cx;
 use super::exec_bridge::{emit_lookup_bucket, emit_zero_row};
 use super::pg_leaf::{
@@ -45,7 +44,7 @@ pub(crate) struct LookupPgCtx {
     expr_at: i32,
 }
 
-pub(crate) unsafe fn r3_pg_lookup_ctx_new(
+pub(crate) unsafe fn pg_lookup_ctx_new(
     css: *mut c_void,
     sp: *const CScopeSpec,
     budget: *mut usize,
@@ -86,28 +85,14 @@ pub(crate) unsafe fn r3_pg_lookup_ctx_new(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_pg_lookup_ctx_free(ptr: *mut LookupPgCtx) {
+pub(crate) unsafe fn pg_lookup_ctx_free(ptr: *mut LookupPgCtx) {
     if !ptr.is_null() {
         let ctx = unsafe { Box::from_raw(ptr) };
         unsafe { pg_mcxt_delete(ctx.lcx) };
     }
 }
 
-#[inline]
-pub(crate) unsafe fn r3_pg_lookup_join_spec(sp: *const c_void, k: i32, out: *mut R3LookupJoinSpec) {
-    unsafe { read_lookup_join_spec(sp.cast(), k, &mut *out) };
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pg_lookup_group_spec(
-    sp: *const c_void,
-    s: i32,
-    out: *mut R3LookupGroupSpec,
-) {
-    unsafe { read_lookup_group_spec(sp.cast(), s, &mut *out) };
-}
-
-pub(crate) unsafe fn r3_pg_lookup_map_keys_init(
+pub(crate) unsafe fn pg_lookup_map_keys_init(
     ptr: *mut LookupPgCtx,
     sp_p: *const CScopeSpec,
     out: *mut Datum,
@@ -132,7 +117,7 @@ pub(crate) unsafe fn r3_pg_lookup_map_keys_init(
     st
 }
 
-pub(crate) unsafe fn r3_pg_lookup_begin_table(
+pub(crate) unsafe fn pg_lookup_begin_table(
     ptr: *mut c_void,
     css: *mut c_void,
     sp_p: *const CScopeSpec,
@@ -172,7 +157,7 @@ pub(crate) unsafe fn r3_pg_lookup_begin_table(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_lookup_next_row(
+pub(crate) unsafe fn pg_lookup_next_row(
     ptr: *mut LookupPgCtx,
     sp_p: *const CScopeSpec,
     k: i32,
@@ -264,7 +249,7 @@ pub(crate) unsafe fn r3_pg_lookup_next_row(
     }
 }
 
-pub(crate) unsafe fn r3_pg_lookup_init_groups(
+pub(crate) unsafe fn pg_lookup_init_groups(
     ptr: *mut LookupPgCtx,
     css: *mut c_void,
     sp_p: *const CScopeSpec,
@@ -325,7 +310,7 @@ pub(crate) unsafe fn r3_pg_lookup_init_groups(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_lookup_eval_map_null(
+pub(crate) unsafe fn pg_lookup_eval_map_null(
     ptr: *mut LookupPgCtx,
     css: *mut c_void,
     _sp: *const c_void,
@@ -362,7 +347,7 @@ pub(crate) unsafe fn r3_pg_lookup_eval_map_null(
     }
 }
 
-pub(crate) unsafe fn r3_pg_lookup_text_hash(
+pub(crate) unsafe fn pg_lookup_text_hash(
     ptr: *const LookupPgCtx,
     coll: Oid,
     v: Datum,
@@ -379,7 +364,7 @@ pub(crate) unsafe fn r3_pg_lookup_text_hash(
     }
 }
 
-pub(crate) unsafe fn r3_pg_lookup_text_eq(
+pub(crate) unsafe fn pg_lookup_text_eq(
     ptr: *const LookupPgCtx,
     coll: Oid,
     a: Datum,
@@ -397,7 +382,7 @@ pub(crate) unsafe fn r3_pg_lookup_text_eq(
     }
 }
 
-pub(crate) unsafe fn r3_pg_lookup_group_hash(
+pub(crate) unsafe fn pg_lookup_group_hash(
     ptr: *const LookupPgCtx,
     s: i32,
     v: Datum,
@@ -414,7 +399,7 @@ pub(crate) unsafe fn r3_pg_lookup_group_hash(
     }
 }
 
-pub(crate) unsafe fn r3_pg_lookup_group_eq(
+pub(crate) unsafe fn pg_lookup_group_eq(
     ptr: *const LookupPgCtx,
     s: i32,
     a: Datum,
@@ -432,7 +417,7 @@ pub(crate) unsafe fn r3_pg_lookup_group_eq(
     }
 }
 
-pub(crate) unsafe fn r3_pg_lookup_dict_text(
+pub(crate) unsafe fn pg_lookup_dict_text(
     sc: *const c_void,
     code: u32,
     out: *mut Datum,
@@ -456,7 +441,7 @@ pub(crate) unsafe fn r3_pg_lookup_dict_text(
     }
 }
 
-pub(crate) unsafe fn r3_pg_lookup_emit_zero(
+pub(crate) unsafe fn pg_lookup_emit_zero(
     sp: *const CScopeSpec,
     key: Datum,
     _emit_fn: *const c_void,
@@ -470,7 +455,7 @@ pub(crate) unsafe fn r3_pg_lookup_emit_zero(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_lookup_emit_bucket(
+pub(crate) unsafe fn pg_lookup_emit_bucket(
     sp_p: *const CScopeSpec,
     ext_p: *const CSiftScopeDimExt,
     key: Datum,
@@ -507,7 +492,7 @@ pub(crate) unsafe fn r3_pg_lookup_emit_bucket(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_read_member_cb(
+pub(crate) unsafe fn pg_scope_read_member_cb(
     sc: *mut c_void,
     sp: *const CScopeSpec,
     grain: u32,

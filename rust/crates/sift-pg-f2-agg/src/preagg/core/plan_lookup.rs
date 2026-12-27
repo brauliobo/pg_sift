@@ -22,7 +22,7 @@ use super::pred::{vatt_is_json, vatt_leaf};
 use crate::map::kmap::sift_agg_pgexpr_item;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLK_SCALAR};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::path::sift_preagg_find_group;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
@@ -153,7 +153,7 @@ unsafe fn ensure_glob_slot(glob: usize, cx: *mut c_void, err: *mut SiftErrBuf) -
     }
     // SAFETY: registers PG MemoryContextCallback to drop slot when PlannerGlobal context resets.
     let _ = unsafe {
-        sift_pg_agg_exec::compat::r3_aex_ffi::sift_host_mcxt_register_cb(
+        sift_pg_agg_exec::compat::execution_kernels::sift_host_mcxt_register_cb(
             cx.cast(),
             lookup_glob_gone,
             glob as *mut c_void,

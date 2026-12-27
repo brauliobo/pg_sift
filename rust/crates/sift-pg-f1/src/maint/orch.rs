@@ -1,5 +1,5 @@
 //! Rust maintenance orchestration for `MergeWindow`, `maint_seg_spans`,
-//! `r3_scope_chained`, `r3_clean_apart`, `maint_wbuf_read_due`, and `r3_adopt_scan`.
+//! `scope_chained`, `clean_apart`, `maint_wbuf_read_due`, and `adopt_scan`.
 
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::seg_core::cseg_close_impl;
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
     }
 }
 
-/// Rust implementation of `r3_scope_chained` (segment scan + key chain check).
+/// Rust implementation of `scope_chained` (segment scan + key chain check).
 ///
 /// # Safety
 /// All pointers must be valid.
@@ -322,7 +322,7 @@ pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
     Ok(())
 }
 
-/// Rust implementation of `r3_clean_apart` check.
+/// Rust implementation of `clean_apart` check.
 ///
 /// # Safety
 /// All pointers must be valid.

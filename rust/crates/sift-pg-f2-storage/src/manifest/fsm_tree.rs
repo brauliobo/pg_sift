@@ -1,7 +1,6 @@
 //! Pure-Rust FSM runtime helpers replacing `src/host_pg/core_f2_fsm_pg.c` and
 //! `sift_r3_fsm_pending_meta_info_try`.
 //!
-//! Invoked directly from `r3_f2_fm_ffi/fsm_*.rs` without bouncing back into C.
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

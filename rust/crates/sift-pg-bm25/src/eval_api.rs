@@ -22,14 +22,13 @@ use crate::eval_abi::{
 };
 use crate::fielddl_api::{sift_seg_field_avgdl_ref, sift_seg_live_field_sums};
 use crate::host::{
-    host_alloc_arr_checked, host_in_temp_mcxt, r3_host_alloc, r3_host_check_stack,
-    r3_host_mcxt_current, r3_host_pfree,
+    host_alloc_arr_checked, host_in_temp_mcxt, pg_alloc, pg_check_stack, pg_mcxt_current, pg_pfree,
 };
 use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::liveness::sift_rs_r3_seg_live_totals;
 use crate::query_api::check_r3;
-use crate::seg_abi::{CSiftSegment, SIFT_MAX_FIELDS, r3_seg_sr_release};
+use crate::seg_abi::{CSiftSegment, SIFT_MAX_FIELDS, seg_sr_release};
 use crate::segment::sift_rs_r3_seg_nfields;
 use crate::wbind::{
     sift_rs_r3_dir_export, sift_rs_r3_index_dir_export, sift_rs_r3_plan_export,
@@ -61,8 +60,8 @@ pub struct CSiftEstimate {
     pub ndocs: f64,
 }
 
-use crate::host_ops::io_ops::r3_host_dir_version;
-use crate::host_ops::r3_pos_text_slice;
+use crate::host_ops::io_ops::pg_dir_version;
+use crate::host_ops::pos_text_slice;
 
 /* ---- Eval public C-ABI entrypoints ---- */
 
@@ -445,7 +444,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
             let mut nf: c_int = 0;
             crate::try_status!(sift_rs_r3_seg_nfields(seg, &mut nf, eb));
             if nf == 0 {
-                r3_seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&raw mut (*seg).sr);
                 continue;
             }
             let mut sums = [0u64; SIFT_MAX_FIELDS];
@@ -453,7 +452,7 @@ pub(crate) unsafe fn bind_field_totals_rs(
             let mut sum_dl: u64 = 0;
             sift_seg_live_field_sums(seg, sums.as_mut_ptr());
             let st2 = sift_rs_r3_seg_live_totals(seg, &mut n, &mut sum_dl, eb);
-            r3_seg_sr_release(&raw mut (*seg).sr);
+            seg_sr_release(&raw mut (*seg).sr);
             if st2 != SiftStatus::Ok {
                 return st2;
             }
@@ -534,8 +533,8 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
             stack_ldfs.as_mut_ptr()
         } else {
             let mut eb = SiftErrBuf::zeroed();
-            let st = r3_host_alloc(
-                r3_host_mcxt_current(),
+            let st = pg_alloc(
+                pg_mcxt_current(),
                 total * size_of::<u32>(),
                 false,
                 false,
@@ -565,7 +564,7 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
             est,
         );
         if !heap_raw.is_null() {
-            r3_host_pfree(heap_raw);
+            pg_pfree(heap_raw);
         }
         res
     }
@@ -573,7 +572,7 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
 
 unsafe fn node_prob(p: *const CSiftPlan, n: *const CEvalNode, est: *mut CEstimate) -> f64 {
     // SAFETY: checks stack depth before recursing through plan tree.
-    unsafe { checked_call(|eb| r3_host_check_stack(eb)) };
+    unsafe { checked_call(|eb| pg_check_stack(eb)) };
     // SAFETY: `p` and `n` are valid.
     unsafe {
         match (*n).kind {
@@ -604,7 +603,7 @@ unsafe fn node_prob(p: *const CSiftPlan, n: *const CEvalNode, est: *mut CEstimat
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_dir_version(p: *const CSiftPlan) -> u32 {
     // SAFETY: reads `p->st->dir->version` via host accessor.
-    unsafe { r3_host_dir_version((*(*p).st).dir) }
+    unsafe { pg_dir_version((*(*p).st).dir) }
 }
 
 /// # Safety
@@ -655,7 +654,7 @@ pub unsafe fn sift_eval_estimate_src(
                 } else {
                     let mut ptr_c: *const c_char = ptr::null();
                     let mut len_c: c_int = 0;
-                    r3_pos_text_slice(*src.texts, &mut ptr_c, &mut len_c);
+                    pos_text_slice(*src.texts, &mut ptr_c, &mut len_c);
                     sift_state_query(st, ptr_c, len_c)
                 };
             }

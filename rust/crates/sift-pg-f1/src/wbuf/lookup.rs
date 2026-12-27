@@ -32,10 +32,9 @@ use crate::wbuf::{
     PageCursorC, SIFT_COLR_CONT, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES,
     SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT,
     SIFT_WBUFPAGE_SPANS, SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, SiftSegEntryC,
-    WbufKeyC, WbufLaneC, page_data, page_data_mut, r3_b_allocset_cache_try, r3_b_cache_commit_try,
-    r3_b_cache_register_lookup, r3_b_cache_tick, r3_b_cpoint_hash, r3_b_lane_bulkdelete_try,
-    r3_b_lane_extents_try, r3_b_lane_npages_try, r3_b_lane_verify_try, r3_b_rel_locator, recsize,
-    tid_cmp, tid_valid, wbuf_hs,
+    WbufKeyC, WbufLaneC, allocset_cache_try, cache_commit_try, cache_register_lookup,
+    lane_bulkdelete_try, lane_extents_try, lane_npages_try, lane_verify_try, page_data,
+    page_data_mut, recsize, rel_locator, tid_cmp, tid_valid, wbuf_hs,
 };
 
 const WBUF_CACHE_LEAVES: usize = 16;
@@ -122,8 +121,8 @@ fn leaf_victim() -> *mut WbufLeafC {
 }
 
 /// Cache callback: oldest unpinned lookup leaf tick.
-#[unsafe(no_mangle)]
-pub extern "C" fn r3_b_lookup_cache_oldest(_ctx: *mut c_void) -> u64 {
+#[unsafe(export_name = "r3_b_lookup_cache_oldest")]
+pub extern "C" fn lookup_cache_oldest(_ctx: *mut c_void) -> u64 {
     let lf = leaf_victim();
     if lf.is_null() {
         u64::MAX
@@ -134,8 +133,8 @@ pub extern "C" fn r3_b_lookup_cache_oldest(_ctx: *mut c_void) -> u64 {
 }
 
 /// Cache callback: evict oldest unpinned lookup leaf.
-#[unsafe(no_mangle)]
-pub extern "C" fn r3_b_lookup_cache_evict(_ctx: *mut c_void) -> bool {
+#[unsafe(export_name = "r3_b_lookup_cache_evict")]
+pub extern "C" fn lookup_cache_evict(_ctx: *mut c_void) -> bool {
     let lf = leaf_victim();
     if lf.is_null() {
         return false;
@@ -151,8 +150,7 @@ unsafe fn leaf_hash(is_str: bool, v: &SiftColValueC) -> u64 {
         // SAFETY: `v.v` points to `v.len` valid bytes.
         unsafe { sift_host_hash_bytes_ext(v.v as *const u8, v.len as usize, 0) }
     } else {
-        // SAFETY: infallible point hash.
-        unsafe { r3_b_cpoint_hash(v.v as i64) }
+        crate::table::col::point::sift_cpoint_hash(v.v as i64)
     }
 }
 
@@ -215,7 +213,7 @@ unsafe fn leaf_get(
 ) -> Result<*mut WbufLeafC, SiftError> {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { r3_b_rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index, &mut loc) };
 
     let need_init = LOOKUP_CACHE.with(|cell| cell.borrow().cxt.is_null());
     if need_init {
@@ -223,7 +221,7 @@ unsafe fn leaf_get(
         let cxt = unsafe {
             super::batches::ensure_wbuf_cache_cxt(
                 c"sift cache write buffer keys",
-                r3_b_cache_register_lookup,
+                cache_register_lookup,
             )?
         };
         LOOKUP_CACHE.with(|cell| cell.borrow_mut().cxt = cxt);
@@ -288,7 +286,7 @@ unsafe fn leaf_get(
     let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
     // SAFETY: creates child cache AllocSet via `SIFT_HOST_TRY`.
     let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-        r3_b_allocset_cache_try(
+        allocset_cache_try(
             parent,
             c"sift cache write buffer leaf".as_ptr(),
             output,
@@ -319,7 +317,7 @@ unsafe fn leaf_get(
 pub unsafe fn sift_cwbuf_lookup_forget(index: *mut c_void) {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { r3_b_rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index, &mut loc) };
     let mut to_drop = Vec::<*mut WbufLeafC>::new();
     LOOKUP_CACHE.with(|cell| {
         let c = cell.borrow();
@@ -429,7 +427,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
     let lf = unsafe { leaf_get(index, eref, pref.col)? };
     // SAFETY: pins `lf` during fill & lookup.
     unsafe {
-        (*lf).used = r3_b_cache_tick();
+        (*lf).used = crate::host::sift_cache_tick();
         (*lf).pinned = true;
     }
     let res = (|| -> Result<*mut CItemPointerData, SiftError> {
@@ -486,7 +484,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
             let mut keep = true;
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: commits cache budget via `SIFT_HOST_TRY`.
-            let st = unsafe { r3_b_cache_commit_try(&mut keep, &mut eb) };
+            let st = unsafe { cache_commit_try(&mut keep, &mut eb) };
             if !st.is_ok() {
                 // SAFETY: frees `lf` on error.
                 unsafe { leaf_free(lf) };
@@ -586,7 +584,7 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
         crate::guard::host_try(|eb| {
             // SAFETY: runs lane bulkdelete via `SIFT_HOST_TRY`.
             unsafe {
-                r3_b_lane_bulkdelete_try(index, entry, hs, recsize(0), cb, cbstate, stats, out, eb)
+                lane_bulkdelete_try(index, entry, hs, recsize(0), cb, cbstate, stats, out, eb)
             }
         })?;
         Ok(())
@@ -609,7 +607,7 @@ pub unsafe fn sift_rs_cwbuf_pages(
         unsafe { wbuf_flush_for_read_impl(index)? };
         crate::guard::host_try(|eb| {
             // SAFETY: queries lane extents via `SIFT_HOST_TRY`.
-            unsafe { r3_b_lane_extents_try(index, entry, n, out, eb) }
+            unsafe { lane_extents_try(index, entry, n, out, eb) }
         })?;
         Ok(())
     })
@@ -633,7 +631,7 @@ pub unsafe extern "C" fn sift_rs_cwbuf_summary(
         let nr = unsafe { wbuf_count_rows_impl(index, &*entry, false)? };
         // SAFETY: reads header page count via `SIFT_HOST_TRY`.
         let np: u64 = host_out(0, |output, err| unsafe {
-            r3_b_lane_npages_try(index, entry, output, err)
+            lane_npages_try(index, entry, output, err)
         })?;
         // SAFETY: `nrows` and `npages` are valid.
         unsafe {
@@ -752,7 +750,7 @@ pub unsafe fn sift_rs_cwbuf_verify(
         let hs = wbuf_hs(u16::from(unsafe { (*entry).format }));
         crate::guard::host_try(|eb| {
             // SAFETY: runs lane verify via `SIFT_HOST_TRY`.
-            unsafe { r3_b_lane_verify_try(index, entry, hs, schema, eb) }
+            unsafe { lane_verify_try(index, entry, hs, schema, eb) }
         })?;
         // SAFETY: opens reader in CurrentMemoryContext and scans all rows.
         let r = unsafe { wbuf_open_impl(index, &*entry, schema, ptr::null_mut())? };

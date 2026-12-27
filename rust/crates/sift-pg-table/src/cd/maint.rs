@@ -14,11 +14,11 @@ use sift_table_f2::col_delta::chain_ops;
 
 use crate::cd::compact::CSiftColDeltaChain;
 use crate::cd::dir_cov_pg::{
-    CSiftCdCoverage, CSiftColDeltaDirEntry as R3DirEntry, CSiftColDeltaPageReader,
+    CSiftCdCoverage, CSiftColDeltaDirEntry as DirEntry, CSiftColDeltaPageReader,
     CSiftColDeltaPrune, sift_rs_cddir_read_entries, sift_rs_cddir_read_entries_cov,
 };
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
-use crate::cd::xlog::CSiftColDeltaAnchor as R3Anchor;
+use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
 use crate::ffi_guard;
 use crate::host::{sift_col_delta_run_feed, sift_col_delta_run_init};
 use crate::host_helpers::{host_alloc, host_free};
@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     ffi_guard!(err, {
         let mut ord: *mut c_int = ptr::null_mut();
         let mut nlive: c_int = 0;
-        // SAFETY: delegates directly to `r3_f2_fm_ffi::col_delta_core::stage`.
+        // SAFETY: delegates directly to `stage`.
         host_call(|eb| unsafe {
             sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord, eb)
         })?;
@@ -271,7 +271,7 @@ pub unsafe fn sift_rs_cdf_split_fallback(
 /// # Safety
 /// All non-null pointers must be valid per C caller contract.
 pub unsafe extern "C" fn sift_rs_cddir_chain_read_full(
-    anchor: *const R3Anchor,
+    anchor: *const Anchor,
     reader: *const CSiftColDeltaPageReader,
     prune: *const CSiftColDeltaPrune,
     out: *mut CSiftColDeltaChain,
@@ -279,13 +279,13 @@ pub unsafe extern "C" fn sift_rs_cddir_chain_read_full(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut ents: *mut R3DirEntry = ptr::null_mut();
+        let mut ents: *mut DirEntry = ptr::null_mut();
         let mut cov: *mut CSiftCdCoverage = ptr::null_mut();
         let mut ncov: u32 = 0;
         let mut comp = false;
         let mut why: *const c_char = ptr::null();
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: delegates directly to `r3_tbl2_ffi::cd_dir_io` and `cd_dir_cov`.
+        // SAFETY: the directory and coverage buffers are valid for this call.
         unsafe {
             *why_out = ptr::null();
             host_call(|eb| {

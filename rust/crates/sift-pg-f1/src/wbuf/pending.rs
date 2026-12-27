@@ -10,7 +10,6 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::ws::r3_a_rel_oid;
 use crate::core::batch::SiftColRowC;
 use crate::ffi_guard;
 use crate::table::col::api::SiftColSchema;
@@ -21,12 +20,10 @@ use crate::wbuf::core_wbuf::{
 };
 use crate::wbuf::{
     SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC,
-    SiftLaneIterC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, page_data,
-    r3_b_historic_snapshot_active, r3_b_lane_flag_sealed_try, r3_b_lane_iter_init_try,
-    r3_b_lane_iter_next_try, r3_b_lane_rotate_try, r3_b_lane_seal_try, r3_b_pend_check_slots_try,
-    r3_b_pend_page_room, r3_b_pend_write_batch_try, r3_b_rel_locator, r3_b_rel_schema_and_hint,
-    r3_b_rel_set_hint, r3_b_rel_tablespace, r3_b_relid_by_filenumber_try, r3_b_reloid_exists_try,
-    r3_b_seal_limit_try, recsize, wbuf_hs, wbuf_rec_flags, wbuf_room,
+    SiftLaneIterC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, lane_flag_sealed_try,
+    lane_rotate_try, lane_seal_try, page_data, pend_check_slots_try, pend_page_room,
+    pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint, rel_tablespace,
+    relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
 };
 
 const PEND_SLOTS: usize = 8;
@@ -122,7 +119,7 @@ pub unsafe fn sift_rs_cwbuf_pending(
                 continue;
             }
             // SAFETY: checks historic snapshot flag.
-            if unsafe { r3_b_historic_snapshot_active() } {
+            if unsafe { crate::leaf::write_buffer_hooks::HistoricSnapshotActive() } {
                 // SAFETY: `index` and `out` are valid.
                 unsafe {
                     *index = oid;
@@ -131,7 +128,7 @@ pub unsafe fn sift_rs_cwbuf_pending(
                 return Ok(());
             }
             // SAFETY: maps relfilenumber to OID via `SIFT_HOST_TRY`.
-            let file_oid = unsafe { r3_b_relid_by_filenumber_try(spc, relnum) }?;
+            let file_oid = unsafe { relid_by_filenumber_try(spc, relnum) }?;
             if file_oid != 0 {
                 // SAFETY: `index` and `out` are valid.
                 unsafe {
@@ -141,7 +138,7 @@ pub unsafe fn sift_rs_cwbuf_pending(
                 return Ok(());
             }
             // SAFETY: checks RELOID syscache via `SIFT_HOST_TRY`.
-            let exists = unsafe { r3_b_reloid_exists_try(oid) }?;
+            let exists = unsafe { reloid_exists_try(oid) }?;
             if exists {
                 // SAFETY: `index` and `out` are valid.
                 unsafe {
@@ -162,8 +159,11 @@ unsafe fn pend_find(index: *mut c_void) -> Result<Option<usize>, SiftError> {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`, relid, tablespace.
     let (oid, spc) = unsafe {
-        r3_b_rel_locator(index, &mut loc);
-        (r3_a_rel_oid(index), r3_b_rel_tablespace(index))
+        rel_locator(index, &mut loc);
+        (
+            crate::col::pg_prim::sift_cpg_rel_oid(index),
+            rel_tablespace(index),
+        )
     };
     let direct = PEND.with(|cell| {
         let st = cell.borrow();
@@ -179,7 +179,7 @@ unsafe fn pend_find(index: *mut c_void) -> Result<Option<usize>, SiftError> {
         });
         if slot_oid == oid {
             // SAFETY: maps relfilenumber via `SIFT_HOST_TRY`.
-            let file_oid = unsafe { r3_b_relid_by_filenumber_try(slot_spc, slot_relnum) }?;
+            let file_oid = unsafe { relid_by_filenumber_try(slot_spc, slot_relnum) }?;
             if file_oid == 0 {
                 PEND.with(|cell| {
                     let mut st = cell.borrow_mut();
@@ -248,7 +248,7 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
     let mut h: SiftCWbufHintC = unsafe { core::mem::zeroed() };
     crate::guard::host_try(|eb| {
         // SAFETY: reads schema and hint from `sift_col_rel(index)` via `SIFT_HOST_TRY`.
-        unsafe { r3_b_rel_schema_and_hint(index, &mut schema, &mut h, eb) }
+        unsafe { rel_schema_and_hint(index, &mut schema, &mut h, eb) }
     })?;
     // SAFETY: queries key leaf.
     let keyleaf = unsafe { sift_cwbuf_key_leaf(index) };
@@ -262,7 +262,7 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
     });
 
     // SAFETY: optional assert check of heap slots via `SIFT_HOST_TRY`.
-    unsafe { r3_b_pend_check_slots_try(index, rows.as_ptr(), rows.len()) }?;
+    unsafe { pend_check_slots_try(index, rows.as_ptr(), rows.len()) }?;
     // SAFETY: flags overflow/jnull bits on directory entry.
     unsafe { wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)? };
 
@@ -306,7 +306,7 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
             }
         };
         // SAFETY: queries remaining bytes on locked `tailbuf`.
-        let mut room = unsafe { r3_b_pend_page_room(tailbuf) } & !3usize;
+        let mut room = unsafe { pend_page_room(tailbuf) } & !3usize;
         let has_keys = h.format >= SIFT_COL_FORMAT_WBUFKEY as u16;
         if recsize(first.len) > room {
             let mut key = WbufKeyC {
@@ -393,7 +393,7 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
             }
             // SAFETY: writes batch to locked `tailbuf` as one generic WAL record via `SIFT_HOST_TRY`.
             let tail = unsafe {
-                r3_b_pend_write_batch_try(
+                pend_write_batch_try(
                     index,
                     tailbuf,
                     wbuf_hs(h.format),
@@ -411,7 +411,7 @@ unsafe fn pend_flush_slot(index: *mut c_void, slot_idx: usize) -> Result<bool, S
         }
     }
     // SAFETY: writes updated hint back to relcache entry.
-    unsafe { r3_b_rel_set_hint(index, &h) };
+    unsafe { rel_set_hint(index, &h) };
     Ok(crossed)
 }
 
@@ -501,8 +501,11 @@ pub unsafe fn sift_rs_cwbuf_pend(
                 let mut loc = CRelFileLocator::default();
                 // SAFETY: reads `index` relid, tablespace, locator.
                 let (oid, spc) = unsafe {
-                    r3_b_rel_locator(index, &mut loc);
-                    (r3_a_rel_oid(index), r3_b_rel_tablespace(index))
+                    rel_locator(index, &mut loc);
+                    (
+                        crate::col::pg_prim::sift_cpg_rel_oid(index),
+                        rel_tablespace(index),
+                    )
                 };
                 let alloc = PEND.with(|cell| {
                     let mut st = cell.borrow_mut();
@@ -574,7 +577,7 @@ pub unsafe fn sift_rs_cwbuf_pend(
         });
         if need_flush {
             // SAFETY: writes hint before flushing, then refreshes caller's hint.
-            unsafe { r3_b_rel_set_hint(index, href) };
+            unsafe { rel_set_hint(index, href) };
             // SAFETY: flushes slot to lanes.
             let c = unsafe { pend_flush_slot(index, slot_idx)? };
             // SAFETY: `crossed` is valid.
@@ -582,7 +585,7 @@ pub unsafe fn sift_rs_cwbuf_pend(
             let mut dummy_schema: *const SiftColSchema = ptr::null();
             crate::guard::host_try(|eb| {
                 // SAFETY: reads updated hint back into caller's `*h`.
-                unsafe { r3_b_rel_schema_and_hint(index, &mut dummy_schema, href, eb) }
+                unsafe { rel_schema_and_hint(index, &mut dummy_schema, href, eb) }
             })?;
         }
         // SAFETY: `out` is valid.
@@ -602,13 +605,26 @@ pub(crate) unsafe fn wbuf_count_rows_impl(
     let hs = wbuf_hs(u16::from(entry.format));
     crate::guard::host_try(|eb| {
         // SAFETY: initializes lane iterator via `SIFT_HOST_TRY`.
-        unsafe { r3_b_lane_iter_init_try(&mut it, index, entry, eb) }
+        unsafe {
+            crate::tomb::journal::sift_rs_f1_lane_iter_init(
+                (&raw mut it).cast(),
+                index,
+                core::ptr::from_ref(entry).cast(),
+                eb,
+            )
+        }
     })?;
     let mut n: u64 = 0;
     while !first_only || n == 0 {
         // SAFETY: steps lane iterator via `SIFT_HOST_TRY`.
         let has = host_out(false, |output, err| unsafe {
-            r3_b_lane_iter_next_try(&mut it, page.as_mut_ptr(), hs, output, err)
+            crate::tomb::journal::sift_rs_f1_lane_iter_next(
+                (&raw mut it).cast(),
+                page.as_mut_ptr(),
+                hs,
+                output,
+                err,
+            )
         })?;
         if !has {
             break;
@@ -659,13 +675,11 @@ pub unsafe extern "C" fn sift_rs_cwbuf_seal(
         let mut limit = limit_pages;
         crate::guard::host_try(|eb| {
             // SAFETY: checks arena fullness via `SIFT_HOST_TRY`.
-            unsafe { r3_b_seal_limit_try(index, limit_pages, &mut limit, eb) }
+            unsafe { seal_limit_try(index, limit_pages, &mut limit, eb) }
         })?;
         crate::guard::host_try(|eb| {
             // SAFETY: seals lane via `SIFT_HOST_TRY`.
-            unsafe {
-                r3_b_lane_seal_try(index, force, wbuf_hs(format), format, limit, false, out, eb)
-            }
+            unsafe { lane_seal_try(index, force, wbuf_hs(format), format, limit, false, out, eb) }
         })?;
         Ok(())
     })
@@ -687,7 +701,7 @@ pub unsafe fn sift_rs_cwbuf_rotate(
         unsafe { wbuf_flush_for_read_impl(index)? };
         crate::guard::host_try(|eb| {
             // SAFETY: rotates lane via `SIFT_HOST_TRY`.
-            unsafe { r3_b_lane_rotate_try(index, wbuf_hs(format), format, out, eb) }
+            unsafe { lane_rotate_try(index, wbuf_hs(format), format, out, eb) }
         })?;
         Ok(())
     })
@@ -711,7 +725,7 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
         let lim = (unsafe { wbuf_limit_pages(index) } / 4).max((2 * SIFT_LANES) as u32);
         // SAFETY: seals lane by page threshold via `SIFT_HOST_TRY`.
         let mut seg_gen: u64 = host_out(0, |output, err| unsafe {
-            r3_b_lane_seal_try(
+            lane_seal_try(
                 index,
                 false,
                 wbuf_hs(format),
@@ -726,7 +740,7 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
             crate::guard::host_try(|eb| {
                 // SAFETY: seals lane by quarter-unit row threshold via `SIFT_HOST_TRY`.
                 unsafe {
-                    r3_b_lane_seal_try(
+                    lane_seal_try(
                         index,
                         true,
                         wbuf_hs(format),
@@ -755,5 +769,5 @@ pub unsafe fn sift_rs_cwbuf_flag_sealed(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: flags lane sealed via `SIFT_HOST_TRY`.
-    unsafe { crate::guard::run_host_try(err, |eb| r3_b_lane_flag_sealed_try(index, entry, eb)) }
+    unsafe { crate::guard::run_host_try(err, |eb| lane_flag_sealed_try(index, entry, eb)) }
 }

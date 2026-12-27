@@ -1,6 +1,3 @@
-//! Format 2 key journal orchestration, held-record flush, creation, and trimming
-//! (replaces `src/host_pg/f2_journal_pg{,_create,_trim}.c` and `flip3_f2_storage/key_journal_ffi.rs`).
-
 pub mod host_ops;
 pub mod identity;
 pub mod lookup;

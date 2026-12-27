@@ -5,7 +5,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::two::star_read::CSiftPreaggReadSpec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::leaf_bridge::{A_MEM_TRACKER, F2AggLeafArgs, call_a, call_b};
 

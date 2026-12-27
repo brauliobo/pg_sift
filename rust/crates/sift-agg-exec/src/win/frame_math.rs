@@ -1,7 +1,7 @@
 //! Safe window-frame bound, exclusion, ranking, function-classification, and spill
 //! row-ordering primitives (`#![forbid(unsafe_code)]`).
 //!
-//! Shared between `sift-agg-exec`, `r3_aex_ffi::{win_frame, win_frame_eval}`, and
+//! Shared between `sift-agg-exec`, `execution_kernels::{win_frame, win_frame_eval}`, and
 //! the thin PG hooks in `src/agg/win/{frame_plan,func,spill}.c`.
 
 use sift_simd::agg::f8_cmp;

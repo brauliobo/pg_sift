@@ -11,30 +11,28 @@ use sift_host::SiftError;
 
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{
-    SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, col_nwords, r3_a_ctest_make_try,
+    SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, col_nwords, ctest_make_try,
     sift_r3_mcxt_switch,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_free;
 use crate::common::{err_from_buf, invariant_err};
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
-use crate::flip5_agg_exec::sift_host_realloc_huge;
 use crate::scan::source::seg_test_impl;
 use crate::scan::{
     COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, ColCursorC, PruneRangeC, SIFT_COLO_POINT_LAZY,
     SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS, SIFT_COLOP_PREFIX, SIFT_CORDER_MAX_KEYS,
     SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_CHUNK_MIN, SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE,
     SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MAX_RANGE, SIFT_CPOINT_MIN_KEYS, SIFT_CPOINT_UNIT_KEYS,
-    SIFT_CUNIT_UNKNOWN, bit_test, r3_c_cseg_dict_codes_try, r3_c_cseg_dict_places_try,
-    r3_c_cseg_dirty_try, r3_c_cseg_gorder_tids_group_range_try, r3_c_cseg_gorder_tids_group_try,
-    r3_c_cseg_gorder_tids_groups_try, r3_c_cseg_gorder_tids_keys_try, r3_c_cseg_gorder_tids_try,
-    r3_c_cseg_keyed, r3_c_cseg_point_count, r3_c_cseg_point_is_tid, r3_c_cseg_point_nkeys,
-    r3_c_cseg_point_rows_try, r3_c_cseg_point_stream_open_places_try,
-    r3_c_cseg_point_stream_open_try, r3_c_cseg_point_tids_try, r3_c_cseg_unit_of_block,
-    r3_c_cseg_unit_sb, r3_c_rel_name,
+    SIFT_CUNIT_UNKNOWN, bit_test, cseg_dict_codes_try, cseg_dict_places_try,
+    cseg_gorder_tids_group_range_try, cseg_gorder_tids_group_try, cseg_gorder_tids_groups_try,
+    cseg_gorder_tids_keys_try, cseg_gorder_tids_try, cseg_keyed, cseg_point_count,
+    cseg_point_is_tid, cseg_point_nkeys, cseg_point_rows_try, cseg_point_stream_open_places_try,
+    cseg_point_stream_open_try, cseg_point_tids_try, cseg_unit_of_block, cseg_unit_sb,
 };
 use crate::seg::SiftColSegmentC;
 use crate::wbuf::{SiftSegEntryC, block_sb, key_block};
+use sift_pg_agg_exec::sift_host_realloc_huge;
 
 const SIFT_CTID_FILTER: u32 = 64;
 
@@ -164,7 +162,7 @@ unsafe fn point_lazy_adopt(c: &mut ColCursorC, i: c_int, keep: *mut u64) -> Resu
 
 unsafe fn listed_unit(seg: *mut c_void, key: u64) -> Result<u32, SiftError> {
     // SAFETY: queries unit of block.
-    let u = unsafe { r3_c_cseg_unit_of_block(seg, key_block(key)) };
+    let u = unsafe { cseg_unit_of_block(seg, key_block(key)) };
     if u == SIFT_CUNIT_UNKNOWN {
         return Err(invariant_err(
             "sift_col: the addresses of a segment cut by key name no unit",
@@ -173,8 +171,10 @@ unsafe fn listed_unit(seg: *mut c_void, key: u64) -> Result<u32, SiftError> {
     // SAFETY: `seg` points to a valid `SiftColSegment`.
     let sg = unsafe { &*(seg as *const SiftColSegmentC) };
     if u >= sg.nsb {
-        // SAFETY: `r3_c_rel_name` returns a valid NUL-terminated C string.
-        let name = unsafe { CStr::from_ptr(r3_c_rel_name(sg.index)).to_string_lossy() };
+        // SAFETY: `rel_name` returns a valid NUL-terminated C string.
+        let name = unsafe {
+            CStr::from_ptr(crate::col::pg_prim::sift_cpg_rel_name(sg.index)).to_string_lossy()
+        };
         return Err(corrupt_index(format!(
             "sift_col index \"{name}\" lists the address {key:x}, which is in no unit of its segment"
         )));
@@ -226,7 +226,7 @@ unsafe fn emit_tids(
             if emit && unsafe { bit_test(keep, u) } && !(c.others && run_len > SIFT_CTID_FILTER) {
                 // SAFETY: queries liveness via `SIFT_HOST_TRY`.
                 let dirty = host_out(false, |output, err| unsafe {
-                    r3_c_cseg_dirty_try(seg, u, output, err)
+                    crate::seg::seg_core_exports::sift_rs_unit_dirty(seg.cast(), u, output, err)
                 })?;
                 !dirty
             } else {
@@ -304,10 +304,10 @@ unsafe fn prune_point_tids(
     let nkeys = keys.len() as c_int;
     if emit && c.rhint != u32::MAX {
         // SAFETY: queries point directory stats.
-        let pnk = unsafe { r3_c_cseg_point_nkeys(seg, col) };
+        let pnk = unsafe { cseg_point_nkeys(seg, col) };
         if pnk > 0 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_point_count`.
-            let pcnt = unsafe { r3_c_cseg_point_count(seg, col) };
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_point_count`.
+            let pcnt = unsafe { cseg_point_count(seg, col) };
             if f64::from(c.rhint) * 4.0 < f64::from(nkeys) * (pcnt as f64) / (pnk as f64) {
                 return Ok(false);
             }
@@ -317,7 +317,7 @@ unsafe fn prune_point_tids(
     if emit && (flags & SIFT_COLO_POINT_LAZY) != 0 && !c.others && unsafe { keep_some(nsb, keep) } {
         // SAFETY: opens point stream via `SIFT_HOST_TRY`.
         let ps: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-            r3_c_cseg_point_stream_open_try(seg, col, keys.as_ptr(), nkeys, output, err)
+            cseg_point_stream_open_try(seg, col, keys.as_ptr(), nkeys, output, err)
         })?;
         if !ps.is_null() {
             c.ps = ps;
@@ -344,7 +344,7 @@ unsafe fn prune_point_tids(
             let mut n_out: u32 = 0;
             // SAFETY: reads point TIDs via `SIFT_HOST_TRY`.
             let found = host_out(false, |output, err| unsafe {
-                r3_c_cseg_point_tids_try(
+                cseg_point_tids_try(
                     seg,
                     col,
                     keys.as_ptr(),
@@ -464,7 +464,7 @@ unsafe fn next_tid_unit_run(
     let tk = unsafe { *tids.add(k as usize) };
     let sb = block_sb(key_block(tk));
     // SAFETY: `seg` is valid; resolves unit of `tk`.
-    let u = if *last != u32::MAX && unsafe { r3_c_cseg_unit_sb(seg, *last) } == sb {
+    let u = if *last != u32::MAX && unsafe { cseg_unit_sb(seg, *last) } == sb {
         *last
     } else {
         // SAFETY: resolves unit containing `tk`.
@@ -486,7 +486,7 @@ unsafe fn gorder_tids_ok(src: *const c_void, c: &ColCursorC, group: bool) -> Opt
         let sg = c.seg as *const SiftColSegmentC;
         let sp = &*(src as *const SiftColSourceC);
         (
-            r3_c_cseg_keyed(ptr::addr_of!((*sg).entry).cast::<SiftSegEntryC>()),
+            cseg_keyed(ptr::addr_of!((*sg).entry).cast::<SiftSegEntryC>()),
             sp.flags,
             sp.nptid,
         )
@@ -567,9 +567,9 @@ pub(crate) unsafe fn scan_prune_range_tids_impl(
             c,
             i,
             keep,
-            |lim, t, n, ok, eb| r3_c_cseg_gorder_tids_try(seg, col, lo, hi, lim, t, n, ok, eb),
+            |lim, t, n, ok, eb| cseg_gorder_tids_try(seg, col, lo, hi, lim, t, n, ok, eb),
             |lim, t, n, ok, eb| {
-                r3_c_cseg_gorder_tids_group_range_try(seg, col, lo, hi, lim, t, n, ok, eb)
+                cseg_gorder_tids_group_range_try(seg, col, lo, hi, lim, t, n, ok, eb)
             },
         )
     }

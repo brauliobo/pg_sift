@@ -11,7 +11,7 @@ use sift_col_api::ident_take;
 
 use crate::am::col_opts::CSiftKeyOrderItem;
 use crate::col_am::relopts::COL_RELOPTS;
-use crate::common::{R3_ERR_INVALID_PARAM, cstr_str, pg_strdup_in, raise_pg_err};
+use crate::common::{TABLE_ERR_INVALID_PARAM, cstr_str, pg_strdup_in, raise_pg_err};
 use crate::ffi_guard;
 use sift_pg_base::guard::host_try;
 
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_col_option_error(
         // SAFETY: valid C strings or null.
         let (opt, val, why) = unsafe { (cstr_str(option), cstr_str(value), cstr_str(reason)) };
         Err(raise_pg_err(
-            R3_ERR_INVALID_PARAM,
+            TABLE_ERR_INVALID_PARAM,
             &format!("invalid {opt} option \"{val}\": {why}"),
             None,
             None,
@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_col_validate_opt(
         if validator_id == 9 {
             if let Some(reason) = return_walk_impl(val_str, ptr::null_mut(), ptr::null_mut())? {
                 return Err(raise_pg_err(
-                    R3_ERR_INVALID_PARAM,
+                    TABLE_ERR_INVALID_PARAM,
                     &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
                     None,
                     None,
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_col_validate_opt(
         if validator_id == 20 {
             if let Some(reason) = row_key_syntax_check(val_str)? {
                 return Err(raise_pg_err(
-                    R3_ERR_INVALID_PARAM,
+                    TABLE_ERR_INVALID_PARAM,
                     &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
                     None,
                     None,
@@ -222,7 +222,7 @@ pub unsafe fn sift_rs_col_validate_opt(
         if validator_id == 24 {
             if let Some(reason) = projection_syntax_check(val_str) {
                 return Err(raise_pg_err(
-                    R3_ERR_INVALID_PARAM,
+                    TABLE_ERR_INVALID_PARAM,
                     &format!("invalid {opt_name} option \"{val_str}\": {reason}"),
                     None,
                     None,
@@ -311,7 +311,7 @@ fn check_opt_syntax_err(
         } else {
             format!("invalid {opt_name} option \"{val_str}\": {why}")
         };
-        return Err(raise_pg_err(R3_ERR_INVALID_PARAM, &msg, None, None));
+        return Err(raise_pg_err(TABLE_ERR_INVALID_PARAM, &msg, None, None));
     }
     Ok(())
 }
@@ -460,7 +460,7 @@ pub unsafe fn sift_rs_col_amoptions(
         }
         if validate && !o.is_null() && compact_l0 != -1 && compact_l0 < 2 {
             return Err(raise_pg_err(
-                R3_ERR_INVALID_PARAM,
+                TABLE_ERR_INVALID_PARAM,
                 "compact_l0_threshold must be -1 or at least 2",
                 None,
                 None,
@@ -468,7 +468,7 @@ pub unsafe fn sift_rs_col_amoptions(
         }
         if validate && !o.is_null() && dead_sf < 0.0 && dead_sf != -1.0 {
             return Err(raise_pg_err(
-                R3_ERR_INVALID_PARAM,
+                TABLE_ERR_INVALID_PARAM,
                 "dead_scale_factor must be -1 or between 0 and 1",
                 None,
                 None,
@@ -524,7 +524,7 @@ pub unsafe fn sift_rs_col_amoptions(
         let fan_max = unsafe { sift_r3_opt_super_fan_max() };
         if validate && !o.is_null() && (superunit == 1 || i64::from(superunit) > fan_max) {
             return Err(raise_pg_err(
-                R3_ERR_INVALID_PARAM,
+                TABLE_ERR_INVALID_PARAM,
                 &format!(
                     "superunit must be 0 or between {SIFT_SUPER_MIN_FAN} and {}",
                     fan_max as c_int
@@ -544,7 +544,7 @@ pub unsafe fn sift_rs_col_amoptions(
                 let (items, n, syn_err) = parse_key_order_sub(sub)?;
                 if !syn_err.is_null() {
                     return Err(raise_pg_err(
-                        R3_ERR_INVALID_PARAM,
+                        TABLE_ERR_INVALID_PARAM,
                         &format!("invalid value for key_order: \"{spec}\""),
                         None,
                         None,

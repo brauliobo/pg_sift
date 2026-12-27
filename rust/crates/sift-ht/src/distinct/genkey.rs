@@ -1,5 +1,3 @@
-//! Safe open-addressed datum interner table (`GenKeyTable`) backing `r3_apv_ffi::ht_generic`
-
 use core::mem::size_of;
 
 const GEN_FIRST_TABLE: u32 = 64;

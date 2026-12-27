@@ -21,7 +21,7 @@ use crate::build::open_orch::BuildWriterEnvC;
 use crate::build::pg_btree_ops::{btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb};
 use crate::build::pg_build_run::{build_cb_impl, colb_flush_batch};
 use crate::build::pg_build_spill::{
-    colb_segs_room, price_cb_impl, r3_spill_run, sample_cb_impl, spill_fits_raw,
+    colb_segs_room, price_cb_impl, sample_cb_impl, spill_fits_raw, spill_run,
 };
 use crate::build::pg_choices_par::sift_colb_peak_note;
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
@@ -340,7 +340,7 @@ pub(super) unsafe extern "C" fn colb_spill_run_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `ctx` is a valid `*mut ColBuild`.
-    status_from_res(unsafe { r3_spill_run(&mut *ctx.cast::<ColBuild>()) }, eb)
+    status_from_res(unsafe { spill_run(&mut *ctx.cast::<ColBuild>()) }, eb)
 }
 
 pub(super) unsafe extern "C" fn colb_flush_batch_cb(
@@ -619,7 +619,7 @@ pub unsafe extern "C" fn sift_rs_f1a1_cb_try(
                     b.cast(),
                 ))),
                 11 => {
-                    r3_spill_run(&mut *a.cast::<ColBuild>())?;
+                    spill_run(&mut *a.cast::<ColBuild>())?;
                     Ok(0)
                 }
                 12 => {

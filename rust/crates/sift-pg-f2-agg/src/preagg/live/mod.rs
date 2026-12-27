@@ -73,7 +73,7 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREA
 use crate::preagg::scope::CSiftKeyDict;
 use sift_abi::SiftErrBuf;
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;

@@ -141,7 +141,7 @@ impl OrderBridge {
         } else {
             -1
         };
-        let r = sift_planner::r3_fuse::jsonb_col_raising_read(
+        let r = sift_planner::fusion_safety::jsonb_col_raising_read(
             c.jmember,
             c.jleaf,
             c.jtype,

@@ -9,13 +9,12 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MEMBER, fmix64, lookup_table_array_bytes, mix_hash_component,
 };
 
 use crate::f2::scope::common::{
-    Datum, Oid, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts,
-    r3_pg_scope_spec_info,
+    Datum, Oid, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts, read_spec_info,
 };
 use crate::shared::SiftMeasMaskC;
 
@@ -30,7 +29,7 @@ const fn lkey_is_int(kind: u8) -> bool {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct R3LookupJoinSpec {
+pub struct LookupJoinSpec {
     pub nkeys: i32,
     pub nout: i32,
     pub left: bool,
@@ -41,7 +40,7 @@ pub struct R3LookupJoinSpec {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct R3LookupGroupSpec {
+pub struct LookupGroupSpec {
     pub lookup: i32,
     pub attr: i32,
     pub is_key: bool,
@@ -70,7 +69,7 @@ pub(crate) struct LookupTable {
 pub struct LookupState {
     pub(crate) pg_ctx: *mut c_void,
     pub(crate) tables: Vec<LookupTable>,
-    pub(crate) group_specs: Vec<R3LookupGroupSpec>,
+    pub(crate) group_specs: Vec<LookupGroupSpec>,
     pub(crate) group_null_val: Vec<Datum>,
     pub(crate) group_null_isnull: Vec<bool>,
     pub(crate) map_key_datums: Vec<Datum>,
@@ -110,8 +109,8 @@ pub(crate) struct LookupAccum {
     pub(crate) has_dist: bool,
     pub(crate) member_seq: i32,
     pub(crate) map_gen: u32,
-    pub(crate) aggs_desc: Vec<R3ScopeAggDesc>,
-    pub(crate) lookup_specs: Vec<R3LookupJoinSpec>,
+    pub(crate) aggs_desc: Vec<ScopeAggDesc>,
+    pub(crate) lookup_specs: Vec<LookupJoinSpec>,
 }
 
 pub(crate) use crate::f2::scope::exec::run::execution_host::*;
@@ -131,7 +130,7 @@ pub(crate) fn table_tuple_hash(
             let mut hv = 0u32;
             // SAFETY: hashes text datum under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
-                r3_pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv, err)
+                pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv, err)
             })?;
             hv
         };
@@ -162,7 +161,7 @@ pub(crate) fn table_tuple_eq(
             let mut eq = false;
             // SAFETY: compares text datums under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
-                r3_pg_lookup_text_eq(
+                pg_lookup_text_eq(
                     pg_ctx.cast(),
                     tbl.key_coll[j],
                     tbl.tkeys[base + j],
@@ -274,7 +273,7 @@ pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
     unsafe {
         *ls_ptr = ptr::null_mut();
         let state = Box::from_raw(raw.cast::<LookupState>());
-        r3_pg_lookup_ctx_free(state.pg_ctx.cast());
+        pg_lookup_ctx_free(state.pg_ctx.cast());
     }
 }
 
@@ -291,15 +290,13 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
 ) -> SiftStatus {
     // SAFETY: frees any prior lookup state cleanly.
     unsafe { sift_f2_scope_lookup_free(out) };
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` is valid.
-    unsafe { r3_pg_scope_spec_info(sp, ptr::null(), &mut info) };
+    unsafe { read_spec_info(sp, ptr::null(), &mut info) };
     let mut budget = 0usize;
     let mut pg_ctx: *mut c_void = ptr::null_mut();
     // SAFETY: creates PG lookup MemoryContext under `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe {
-        r3_pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx, err)
-    });
+    crate::try_status!(unsafe { pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx, err) });
 
     let nlookups = info.nlookups.max(0) as usize;
     let nlg = info.nlookup_groups.max(0) as usize;
@@ -310,11 +307,11 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         used_bytes += nmap * size_of::<Datum>();
         // SAFETY: populates `map_key_datums` under `SIFT_HOST_TRY`.
         let st = unsafe {
-            r3_pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr(), err)
+            pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr(), err)
         };
         if st != SiftStatus::Ok {
             // SAFETY: cleanup PG context.
-            unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
+            unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
             return st;
         }
     }
@@ -322,9 +319,9 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     let mut tables = Vec::with_capacity(nlookups);
     let mut failed = false;
     for k in 0..nlookups {
-        let mut spec = R3LookupJoinSpec::default();
+        let mut spec = LookupJoinSpec::default();
         // SAFETY: `k < nlookups`.
-        unsafe { r3_pg_lookup_join_spec(sp, k as i32, &mut spec) };
+        unsafe { super::run::abi::read_lookup_join_spec(sp.cast(), k as i32, &mut spec) };
         let nk = spec.nkeys.max(0) as usize;
         let no = spec.nout.max(0) as usize;
         let cap = 16usize;
@@ -337,10 +334,10 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         let mut tbl_ok = false;
         // SAFETY: validates child tupledesc & type cache under `SIFT_HOST_TRY`.
         let st =
-            unsafe { r3_pg_lookup_begin_table(pg_ctx, css, sp.cast(), k as i32, &mut tbl_ok, err) };
+            unsafe { pg_lookup_begin_table(pg_ctx, css, sp.cast(), k as i32, &mut tbl_ok, err) };
         if st != SiftStatus::Ok {
             // SAFETY: cleanup PG context.
-            unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
+            unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
             return st;
         }
         if !tbl_ok {
@@ -372,13 +369,13 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         loop {
             if let Err(st) = check_interrupts(err) {
                 // SAFETY: cleanup PG context.
-                unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
+                unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
                 return st;
             }
             let mut row_st = 0i32;
             // SAFETY: reads next lookup child tuple under `SIFT_HOST_TRY`.
             let st = unsafe {
-                r3_pg_lookup_next_row(
+                pg_lookup_next_row(
                     pg_ctx.cast(),
                     sp.cast(),
                     k as i32,
@@ -396,7 +393,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             };
             if st != SiftStatus::Ok {
                 // SAFETY: cleanup PG context.
-                unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
+                unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
                 return st;
             }
             match row_st {
@@ -425,7 +422,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                         }
                         Err(st) => {
                             // SAFETY: cleanup PG context.
-                            unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
+                            unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
                             return st;
                         }
                     }
@@ -444,7 +441,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     if failed {
         // SAFETY: cleanup PG context.
         unsafe {
-            r3_pg_lookup_ctx_free(pg_ctx.cast());
+            pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
         }
         return SiftStatus::Ok;
@@ -452,9 +449,9 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
 
     let mut group_specs = Vec::with_capacity(nlg);
     for s in 0..nlg {
-        let mut gs = R3LookupGroupSpec::default();
+        let mut gs = LookupGroupSpec::default();
         // SAFETY: `s < nlg`.
-        unsafe { r3_pg_lookup_group_spec(sp, s as i32, &mut gs) };
+        unsafe { super::run::abi::read_lookup_group_spec(sp.cast(), s as i32, &mut gs) };
         group_specs.push(gs);
     }
     let mut group_null_val = vec![0usize; nlg];
@@ -462,7 +459,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     let mut grp_ok = false;
     // SAFETY: initializes lookup group hash/eq cache and non-map null expressions under `SIFT_HOST_TRY`.
     let st = unsafe {
-        r3_pg_lookup_init_groups(
+        pg_lookup_init_groups(
             pg_ctx.cast(),
             css,
             sp.cast(),
@@ -474,13 +471,13 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     };
     if st != SiftStatus::Ok {
         // SAFETY: cleanup PG context.
-        unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
+        unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
         return st;
     }
     if !grp_ok {
         // SAFETY: cleanup PG context.
         unsafe {
-            r3_pg_lookup_ctx_free(pg_ctx.cast());
+            pg_lookup_ctx_free(pg_ctx.cast());
             *ok_out = false;
         }
         return SiftStatus::Ok;
@@ -489,9 +486,9 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     let mut map_null_vals = vec![Vec::new(); nlg];
     let mut map_null_nulls = vec![Vec::new(); nlg];
     for (s, gs) in group_specs.iter().enumerate() {
-        let mut lspec = R3LookupJoinSpec::default();
+        let mut lspec = LookupJoinSpec::default();
         // SAFETY: `gs.lookup < nlookups`.
-        unsafe { r3_pg_lookup_join_spec(sp, gs.lookup, &mut lspec) };
+        unsafe { super::run::abi::read_lookup_join_spec(sp.cast(), gs.lookup, &mut lspec) };
         if !lspec.left || !gs.has_map_key || nmap == 0 {
             continue;
         }
@@ -500,7 +497,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         for ms in 0..nmap {
             // SAFETY: evaluates per-map-slot null expression under `SIFT_HOST_TRY`.
             let st = unsafe {
-                r3_pg_lookup_eval_map_null(
+                pg_lookup_eval_map_null(
                     pg_ctx.cast(),
                     css,
                     sp,
@@ -513,7 +510,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             };
             if st != SiftStatus::Ok {
                 // SAFETY: cleanup PG context.
-                unsafe { r3_pg_lookup_ctx_free(pg_ctx.cast()) };
+                unsafe { pg_lookup_ctx_free(pg_ctx.cast()) };
                 return st;
             }
         }

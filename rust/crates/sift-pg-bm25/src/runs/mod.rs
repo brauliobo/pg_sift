@@ -179,51 +179,13 @@ pub struct CSiftTermCut {
 }
 
 pub(super) use crate::host_ops::eval_ops::{
-    r3_runs_limit_resident, r3_runs_report_progress, r3_runs_test_fanin, r3_runs_test_merge_term,
-    r3_runs_test_sample_bytes, r3_runs_visit_finish,
+    runs_limit_resident, runs_report_progress, runs_test_fanin, runs_test_merge_term,
+    runs_test_sample_bytes, runs_visit_finish,
 };
-pub(super) use crate::host_ops::io_ops::r3_runs_spool_export;
-
-pub(super) unsafe fn r3_runs_open_write(
-    run: *mut CSiftRun,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust-to-Rust call.
-    unsafe { runs_api::run_open_write_status(run, out, err) }
-}
-
-pub(super) unsafe fn r3_runs_open_read(
-    run: *mut CSiftRun,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust-to-Rust call.
-    unsafe { runs_api::run_open_read_status(run, out, err) }
-}
-
-pub(super) unsafe fn r3_runs_note_term(run: *mut CSiftRun, len: c_int, df: u64, posbytes: u64) {
-    // SAFETY: direct Rust-to-Rust call.
-    unsafe { runs_api::runs_run_note_term(run, len, df, posbytes) }
-}
+pub(super) use crate::host_ops::io_ops::runs_spool_export;
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn r3_runs_postw_add(
-    pw: *mut c_void,
-    keys: *const u64,
-    tf: *const u8,
-    dl: *const u16,
-    n: c_int,
-    pos: *const u8,
-    plen: *const u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust-to-Rust call.
-    unsafe { crate::postw_api::postw_add_status(pw.cast(), keys, tf, dl, n, pos, plen, err) }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn r3_runs_postw_add_source(
+pub(super) unsafe fn runs_postw_add_source(
     pw: *mut c_void,
     key: u64,
     tf: u8,
@@ -249,33 +211,7 @@ pub(super) unsafe fn r3_runs_postw_add_source(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn r3_runs_segw_add_docs_attrs(
-    sw: *mut c_void,
-    keys: *const u64,
-    dl: *const u16,
-    fdl: *const u16,
-    attrs: *const i64,
-    nulls: *const u8,
-    n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust-to-Rust call.
-    unsafe {
-        crate::writer::sift_rs_r3_segw_add_docs_attrs(
-            sw.cast(),
-            keys,
-            dl,
-            fdl,
-            attrs,
-            nulls,
-            n,
-            err,
-        )
-    }
-}
-
-pub(super) unsafe fn r3_runs_segw_begin_term(
+pub(super) unsafe fn runs_segw_begin_term(
     sw: *mut c_void,
     term: *const u8,
     len: c_int,
@@ -296,12 +232,7 @@ pub(super) unsafe fn r3_runs_segw_begin_term(
     }
 }
 
-pub(super) unsafe fn r3_runs_segw_end_term(sw: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: direct Rust-to-Rust call.
-    unsafe { crate::writer::sift_rs_r3_segw_end_term(sw.cast(), err) }
-}
-
-pub(super) unsafe fn r3_runs_seg_cursor_term(
+pub(super) unsafe fn runs_seg_cursor_term(
     sc: *mut c_void,
     out_term: *mut *const u8,
     out_len: *mut c_int,
@@ -330,52 +261,5 @@ pub(super) unsafe fn r3_runs_seg_cursor_term(
             }
         }
         st
-    }
-}
-
-pub(super) unsafe fn r3_runs_seg_cursor_doc(
-    sc: *mut c_void,
-    out_key: *mut u64,
-    out_dl: *mut u16,
-    out_fdl: *mut *const u16,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust-to-Rust call.
-    unsafe {
-        crate::livestream::sift_rs_r3_seg_cursor_doc(
-            sc.cast(),
-            out_key,
-            out_dl,
-            out_fdl,
-            out_ok,
-            err,
-        )
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn r3_runs_seg_cursor_posting(
-    sc: *mut c_void,
-    out_key: *mut u64,
-    out_tf: *mut u8,
-    out_dl: *mut u16,
-    out_rec: *mut *const u8,
-    out_rlen: *mut u32,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust-to-Rust call.
-    unsafe {
-        crate::livestream::sift_rs_r3_seg_cursor_posting(
-            sc.cast(),
-            out_key,
-            out_tf,
-            out_dl,
-            out_rec,
-            out_rlen,
-            out_ok,
-            err,
-        )
     }
 }

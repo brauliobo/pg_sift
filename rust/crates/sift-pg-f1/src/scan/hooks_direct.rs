@@ -4,22 +4,9 @@ use super::*;
 use crate::seg::hooks::seg_direct_status;
 
 /// # Safety
-/// Caller upholds `sift_rs_cseg_point_stream_next` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cseg_point_stream_next_try(
-    ps: *mut c_void,
-    buf: *mut u64,
-    max: u32,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: forwards caller-validated pointers directly to Rust `sift_rs_cseg_point_stream_next`.
-    unsafe { crate::seg::points_stream::sift_rs_cseg_point_stream_next(ps, buf, max, out, err) }
-}
-/// # Safety
 /// Caller upholds `sift_rs_cseg_point_stream_open` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_point_stream_open_try(
+pub unsafe fn cseg_point_stream_open_try(
     seg: *mut c_void,
     col: c_int,
     keys: *const i64,
@@ -45,7 +32,7 @@ pub unsafe fn r3_c_cseg_point_stream_open_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_point_stream_open_places` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_point_stream_open_places_try(
+pub unsafe fn cseg_point_stream_open_places_try(
     seg: *mut c_void,
     col: c_int,
     from: u32,
@@ -71,7 +58,7 @@ pub unsafe fn r3_c_cseg_point_stream_open_places_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_point_tids` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_point_tids_try(
+pub unsafe fn cseg_point_tids_try(
     seg: *mut c_void,
     col: c_int,
     keys: *const i64,
@@ -103,7 +90,7 @@ pub unsafe fn r3_c_cseg_point_tids_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_point_rows` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_point_rows_try(
+pub unsafe fn cseg_point_rows_try(
     seg: *mut c_void,
     col: c_int,
     keys: *const i64,
@@ -133,7 +120,7 @@ pub unsafe fn r3_c_cseg_point_rows_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_dict_places` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_dict_places_try(
+pub unsafe fn cseg_dict_places_try(
     seg: *mut c_void,
     col: c_int,
     op: c_int,
@@ -163,7 +150,7 @@ pub unsafe fn r3_c_cseg_dict_places_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_dict_codes` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_dict_codes_try(
+pub unsafe fn cseg_dict_codes_try(
     seg: *mut c_void,
     col: c_int,
     from: u32,
@@ -189,7 +176,7 @@ pub unsafe fn r3_c_cseg_dict_codes_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_tids_group_range` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_gorder_tids_group_range_try(
+pub unsafe fn cseg_gorder_tids_group_range_try(
     seg: *mut c_void,
     col: c_int,
     lo: i64,
@@ -221,7 +208,7 @@ pub unsafe fn r3_c_cseg_gorder_tids_group_range_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_tids_group` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_gorder_tids_group_try(
+pub unsafe fn cseg_gorder_tids_group_try(
     seg: *mut c_void,
     col: c_int,
     gcol: c_int,
@@ -257,7 +244,7 @@ pub unsafe fn r3_c_cseg_gorder_tids_group_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_tids_keys` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_gorder_tids_keys_try(
+pub unsafe fn cseg_gorder_tids_keys_try(
     seg: *mut c_void,
     col: c_int,
     set: *const i64,
@@ -289,7 +276,7 @@ pub unsafe fn r3_c_cseg_gorder_tids_keys_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_gorder_tids_groups` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_gorder_tids_groups_try(
+pub unsafe fn cseg_gorder_tids_groups_try(
     seg: *mut c_void,
     col: c_int,
     set: *const i64,
@@ -321,7 +308,7 @@ pub unsafe fn r3_c_cseg_gorder_tids_groups_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_prune` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_prune_full_try(
+pub unsafe fn cseg_prune_full_try(
     seg: *mut c_void,
     col: c_int,
     t: *const SiftCTestC,
@@ -353,7 +340,7 @@ pub unsafe fn r3_c_cseg_prune_full_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_prune_sets` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_prune_sets_try(
+pub unsafe fn cseg_prune_sets_try(
     seg: *mut c_void,
     col: c_int,
     t: *const SiftCTestC,
@@ -383,7 +370,7 @@ pub unsafe fn r3_c_cseg_prune_sets_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_unit_fill` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_unit_fill_try(
+pub unsafe fn cseg_unit_fill_try(
     seg: *mut c_void,
     u: u32,
     off: u32,
@@ -401,7 +388,7 @@ pub unsafe fn r3_c_cseg_unit_fill_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_dict` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_dict_try(
+pub unsafe fn cseg_dict_try(
     seg: *mut c_void,
     col: c_int,
     out: *mut *mut SiftCDictC,
@@ -418,7 +405,7 @@ pub unsafe fn r3_c_cseg_dict_try(
 /// # Safety
 /// Caller upholds `sift_rs_cseg_dict_search` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_cseg_dict_search_try(
+pub unsafe fn cseg_dict_search_try(
     seg: *mut c_void,
     col: c_int,
     op: c_int,

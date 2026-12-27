@@ -118,7 +118,7 @@ pub unsafe fn par_str_at(ld: &CParLoad, cv: &CColView, r: usize) -> CSiftStrRef 
 pub unsafe extern "C" fn par_src_ints(
     s_raw: *const c_void,
     ld_raw: *const c_void,
-    flip: u64,
+    xor_mask: u64,
     out: *mut u64,
 ) -> bool {
     // SAFETY: `s_raw`, `ld_raw`, `ld.active`, `ld.cv[s.at]`, and `out[..nact]` are valid.
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn par_src_ints(
     if s.d.is_null() {
         // SAFETY: `cv.i` covers `n` elements.
         let src = unsafe { slice::from_raw_parts(cv.i, n) };
-        gather_active_i64(active, src, flip, out_s);
+        gather_active_i64(active, src, xor_mask, out_s);
         return true;
     }
     // SAFETY: `s.d` is non-null and valid.
@@ -145,14 +145,14 @@ pub unsafe extern "C" fn par_src_ints(
             // SAFETY: reads string view at `r` and computes `vx_strlen`.
             out_s[i] = unsafe {
                 let v = par_str_at(ld, cv, r);
-                u64::from(vx_strlen(d, v.p, v.len)) ^ flip
+                u64::from(vx_strlen(d, v.p, v.len)) ^ xor_mask
             };
         });
         return true;
     }
     // SAFETY: `cv.i` covers `n` elements.
     let src = unsafe { slice::from_raw_parts(cv.i, n) };
-    extract_active_ts(active, src, d.aux, flip, out_s)
+    extract_active_ts(active, src, d.aux, xor_mask, out_s)
 }
 
 #[inline]
@@ -294,7 +294,7 @@ pub unsafe extern "C" fn par_fill_str_src(
 pub unsafe extern "C" fn par_fill_int_src(
     s_raw: *const c_void,
     ld_raw: *const c_void,
-    flip: u64,
+    xor_mask: u64,
     out: *mut u64,
     knulls: *mut u64,
     kbit: c_int,
@@ -321,7 +321,16 @@ pub unsafe extern "C" fn par_fill_int_src(
         let src = unsafe { slice::from_raw_parts(cv.i, n) };
         (
             true,
-            fill_active_int_plain(active, src, isnull_s, flip, out_s, kn_s, kbit as u32, nc_s),
+            fill_active_int_plain(
+                active,
+                src,
+                isnull_s,
+                xor_mask,
+                out_s,
+                kn_s,
+                kbit as u32,
+                nc_s,
+            ),
         )
     } else {
         // SAFETY: `s.d` is non-null and valid.
@@ -345,7 +354,7 @@ pub unsafe extern "C" fn par_fill_int_src(
                 // SAFETY: reads string view at `r` and computes `vx_strlen`.
                 out_s[i] = unsafe {
                     let v = par_str_at(ld, cv, r);
-                    u64::from(vx_strlen(d, v.p, v.len)) ^ flip
+                    u64::from(vx_strlen(d, v.p, v.len)) ^ xor_mask
                 };
                 if let Some(ref mut nc) = nc_s {
                     nc[i] = 1;
@@ -360,7 +369,7 @@ pub unsafe extern "C" fn par_fill_int_src(
                 src,
                 isnull_s,
                 d.aux,
-                flip,
+                xor_mask,
                 out_s,
                 kn_s,
                 kbit as u32,

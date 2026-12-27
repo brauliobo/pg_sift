@@ -10,9 +10,7 @@ use sift_bm25::SIFT_MAX_TERM_BYTES;
 
 use crate::analyze::RsAnalyzer;
 use crate::c_host::sift_host_limit_get;
-use crate::host::{
-    bm25_raise, check_interrupts, r3_host_mcxt_current, r3_raise_err, rs_register_drop,
-};
+use crate::host::{bm25_raise, check_interrupts, pg_mcxt_current, pg_raise_err, rs_register_drop};
 #[cfg(feature = "host-pg")]
 use crate::query::sift_rs_query_weigh;
 use crate::query::{
@@ -78,8 +76,8 @@ pub(crate) unsafe fn check_bm25(st: SiftStatus, eb: &SiftErrBuf) {
 #[inline]
 pub(crate) unsafe fn check_r3(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: zero live `Drop` locals; `r3_raise_err` diverges.
-        unsafe { r3_raise_err(st, eb) };
+        // SAFETY: zero live `Drop` locals; `pg_raise_err` diverges.
+        unsafe { pg_raise_err(st, eb) };
     }
 }
 
@@ -361,7 +359,7 @@ pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int)
     // SAFETY: zero live `Drop` locals.
     unsafe { check_bm25(st, &eb) };
     // SAFETY: registers `sift_rs_doc_drop` on `CurrentMemoryContext`.
-    unsafe { rs_register_drop(r3_host_mcxt_current(), d.cast::<c_void>(), sift_rs_doc_drop) };
+    unsafe { rs_register_drop(pg_mcxt_current(), d.cast::<c_void>(), sift_rs_doc_drop) };
     d
 }
 

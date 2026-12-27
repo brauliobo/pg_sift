@@ -1,4 +1,4 @@
-//! Rust orchestration for Format 1 scan scope pair queries (`r3_c_scope_*_try`),
+//! Rust orchestration for Format 1 scan scope pair queries (`scope_*_try`),
 //! moved out of `src/host_pg/f1_pg_scan.c`.
 
 use crate::leaf::pg;
@@ -398,7 +398,7 @@ unsafe fn sc_key_pairs(
 // Verified against `src/col/scope/scope.h` below!
 const SCOPE_SPEC_JOINED_OFF: usize = 56;
 
-pub(crate) unsafe fn r3_c_scope_columns_try(
+pub(crate) unsafe fn scope_columns_try(
     index: *mut c_void,
     key_name: *const c_char,
     kept: *mut c_int,
@@ -440,7 +440,7 @@ pub(crate) unsafe fn r3_c_scope_columns_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_c_scope_groups_try(
+pub(crate) unsafe fn scope_groups_try(
     heap: *mut c_void,
     index: *mut c_void,
     ord: c_int,
@@ -477,7 +477,7 @@ pub(crate) unsafe fn r3_c_scope_groups_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_c_scope_members_try(
+pub(crate) unsafe fn scope_members_try(
     heap: *mut c_void,
     index: *mut c_void,
     key_name: *const c_char,
@@ -503,7 +503,7 @@ pub(crate) unsafe fn r3_c_scope_members_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_c_scope_key_pairs_try(
+pub(crate) unsafe fn scope_key_pairs_try(
     heap: *mut c_void,
     index: *mut c_void,
     key_name: *const c_char,

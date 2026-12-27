@@ -146,8 +146,15 @@ fn reverse_runs(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usize, c
     }
 }
 
-fn snake(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usize, level: usize, flip: bool) {
-    if flip {
+fn snake(
+    p: &ClusterPlan<'_>,
+    perm: &mut [c_int],
+    lo: usize,
+    hi: usize,
+    level: usize,
+    reverse: bool,
+) {
+    if reverse {
         reverse_runs(p, perm, lo, hi, p.cols[level]);
     }
     if level + 1 >= p.ncols {

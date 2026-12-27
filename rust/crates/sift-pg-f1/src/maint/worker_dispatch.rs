@@ -1,6 +1,6 @@
 //! Rust orchestration for Format 1 maintenance ops (`sift_cpg_mnt_op`,
 //! `sift_cpg_mnt_*` callbacks, `sift_col_dv_settle_*`, `sift_col_net_write`,
-//! `r3_rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
+//! `rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
 //! and `f1_pg_maint_fold.c`.
 
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
@@ -23,7 +23,7 @@ use crate::col::pg_prim::{
 use crate::core::batch::sift_cbatch_create;
 use crate::leaf::maintenance_callbacks::{seg_set_xstamp_entry, seg_xstamp_of_entry};
 use crate::leaf::segment_callbacks::sift_r3_dir_segs;
-use crate::maint::inspect_orch::R3ExtRowC;
+use crate::maint::inspect_orch::ExtRowC;
 use crate::maint::merge_driver::sift_rs_maint_rewrite_due_idx;
 use crate::maint::merge_step::sift_rs_maint_scope_merge_step;
 use crate::maint::scope_refill::{
@@ -101,12 +101,12 @@ pub(super) unsafe fn mnt_op_promote_prep(cr: &mut CpgCall, eb: *mut SiftErrBuf) 
     let segs = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
     for k in 0..(cr.i[0] as usize) {
         let e = unsafe { &*segs.add(*xpend.add(k)) };
-        let mut chg = R3StampChg {
+        let mut chg = StampChg {
             seg_gen: e.seg_gen,
             stamp: seg_xstamp_of_entry(e),
         };
         if !unsafe { sift_xstamp_settle(&mut chg.stamp) } || chg.stamp.open == 0 {
-            let mut ma = R3DirMutArg {
+            let mut ma = DirMutArg {
                 kind: 1,
                 data: (&raw mut chg).cast(),
             };
@@ -627,7 +627,7 @@ pub(super) unsafe fn mnt_op_sql_worker(
             let st = unsafe {
                 sift_cpg_palloc(
                     ptr::null_mut(),
-                    256 * size_of::<R3ExtRowC>(),
+                    256 * size_of::<ExtRowC>(),
                     false,
                     &mut buf,
                     eb,
@@ -650,7 +650,7 @@ pub(super) unsafe fn mnt_op_sql_worker(
             st
         }
         30 => {
-            let mut t = R3SpaceC::default();
+            let mut t = SpaceC::default();
             crate::pg_value!(unsafe {
                 pg::raw::store_extent_map(cr.p[0], true, (&raw mut t).cast(), eb)
             });

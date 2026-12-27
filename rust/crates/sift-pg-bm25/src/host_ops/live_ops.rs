@@ -1,4 +1,4 @@
-//! Liveness, cache, and dir host op wrappers under `r3_host_try`.
+//! Liveness, cache, and dir host op wrappers under `pg_try`.
 
 #[cfg(feature = "host-pg")]
 use crate::bm25_host::{
@@ -155,11 +155,11 @@ unsafe extern "C" {
     fn embed_analyzer_config_from_index(index: *mut c_void, cfg: *mut SiftAnalyzerConfig);
 }
 
-/* ---- Liveness (direct under r3_host_try) ---- */
+/* ---- Liveness (direct under pg_try) ---- */
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_live_write(
+pub(crate) unsafe fn seg_live_write(
     wt: *mut c_void,
     seg_gen: u64,
     nsb: u32,
@@ -180,7 +180,7 @@ pub(crate) unsafe fn r3_seg_live_write(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_live2_write(
+pub(crate) unsafe fn seg_live2_write(
     wt: *mut c_void,
     seg_gen: u64,
     nsb: u32,
@@ -203,7 +203,7 @@ pub(crate) unsafe fn r3_seg_live2_write(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live_dirty(
+pub(crate) unsafe fn seg_live_dirty(
     l: *const CSiftLive,
     out: *mut u8,
     err: *mut SiftErrBuf,
@@ -219,7 +219,7 @@ pub(crate) unsafe fn r3_seg_live_dirty(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live_copy(
+pub(crate) unsafe fn seg_live_copy(
     l: *const CSiftLive,
     off: u64,
     len: usize,
@@ -237,7 +237,7 @@ pub(crate) unsafe fn r3_seg_live_copy(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live_ndead(
+pub(crate) unsafe fn seg_live_ndead(
     l: *const CSiftLive,
     out: *mut u64,
     err: *mut SiftErrBuf,
@@ -257,7 +257,7 @@ pub(crate) unsafe fn r3_seg_live_ndead(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live_clear(
+pub(crate) unsafe fn seg_live_clear(
     l: *const CSiftLive,
     sbidx: u32,
     dead: *const u64,
@@ -275,7 +275,7 @@ pub(crate) unsafe fn r3_seg_live_clear(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live2_header(
+pub(crate) unsafe fn seg_live2_header(
     l: *const CSiftLive,
     h: *mut CSiftLive2HeaderData,
     err: *mut SiftErrBuf,
@@ -291,7 +291,7 @@ pub(crate) unsafe fn r3_seg_live2_header(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live2_dirty(
+pub(crate) unsafe fn seg_live2_dirty(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     out: *mut u8,
@@ -308,7 +308,7 @@ pub(crate) unsafe fn r3_seg_live2_dirty(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live2_region(
+pub(crate) unsafe fn seg_live2_region(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     sbidx: u32,
@@ -332,7 +332,7 @@ pub(crate) unsafe fn r3_seg_live2_region(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_live2_clear(
+pub(crate) unsafe fn seg_live2_clear(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     sbidx: u32,
@@ -352,7 +352,7 @@ pub(crate) unsafe fn r3_seg_live2_clear(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live2_dead(
+pub(crate) unsafe fn seg_live2_dead(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     slot: u32,
@@ -374,7 +374,7 @@ pub(crate) unsafe fn r3_seg_live2_dead(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_live2_set_dead(
+pub(crate) unsafe fn seg_live2_set_dead(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     slot: u32,
@@ -393,7 +393,7 @@ pub(crate) unsafe fn r3_seg_live2_set_dead(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_mark_dirty(
+pub(crate) unsafe fn seg_mark_dirty(
     index: *mut c_void,
     entry: *mut SiftSegEntry,
     err: *mut SiftErrBuf,
@@ -409,7 +409,7 @@ pub(crate) unsafe fn r3_seg_mark_dirty(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_live2_bounds_read(
+pub(crate) unsafe fn pg_live2_bounds_read(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     bounds_out: *mut *mut c_void,
@@ -432,7 +432,7 @@ pub(crate) unsafe fn r3_host_live2_bounds_read(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_live2_bounds_header(
+pub(crate) unsafe fn pg_live2_bounds_header(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     bh: *mut CSiftLive2BoundsHdr,
@@ -454,7 +454,7 @@ pub(crate) unsafe fn r3_host_live2_bounds_header(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_live2_set_bounds(
+pub(crate) unsafe fn pg_live2_set_bounds(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     entries: *const SiftLive2BoundEntryC,
@@ -473,7 +473,7 @@ pub(crate) unsafe fn r3_host_live2_set_bounds(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_live2_dead_fields(
+pub(crate) unsafe fn pg_live2_dead_fields(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     out: *mut u64,
@@ -495,7 +495,7 @@ pub(crate) unsafe fn r3_host_live2_dead_fields(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_live2_dead_all(
+pub(crate) unsafe fn pg_live2_dead_all(
     l: *const CSiftLive,
     h: *const CSiftLive2HeaderData,
     out: *mut u32,
@@ -515,7 +515,7 @@ pub(crate) unsafe fn r3_host_live2_dead_all(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_docdir_get(
+pub(crate) unsafe fn seg_docdir_get(
     seg: *mut CSiftSegment,
     nsb: u32,
     dir: *mut *mut CSiftDocSBRef,
@@ -539,7 +539,7 @@ pub(crate) unsafe fn r3_seg_docdir_get(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_docdir_ready(handle: *mut c_void) {
+pub(crate) unsafe fn seg_docdir_ready(handle: *mut c_void) {
     #[cfg(feature = "host-pg")]
     crate::pg_cache_api::sift_docdir_ready(handle);
     #[cfg(not(feature = "host-pg"))]
@@ -549,7 +549,7 @@ pub(crate) unsafe fn r3_seg_docdir_ready(handle: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_segcache_has(
+pub(crate) unsafe fn segcache_has(
     sr: *const CSiftStreamReader,
     kind: c_int,
     id: u64,
@@ -567,7 +567,7 @@ pub(crate) unsafe fn r3_seg_segcache_has(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_segcache_get(
+pub(crate) unsafe fn segcache_get(
     seg: *mut CSiftSegment,
     kind: c_int,
     id: u64,
@@ -578,7 +578,7 @@ pub(crate) unsafe fn r3_seg_segcache_get(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        r3_host_segcache_get_sr(
+        pg_segcache_get_sr(
             &raw mut (*seg).sr,
             kind,
             id,
@@ -593,7 +593,7 @@ pub(crate) unsafe fn r3_seg_segcache_get(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_segcache_ready(handle: *mut c_void) {
+pub(crate) unsafe fn segcache_ready(handle: *mut c_void) {
     #[cfg(feature = "host-pg")]
     crate::pg_cache_api::sift_segcache_ready(handle);
     #[cfg(not(feature = "host-pg"))]
@@ -603,7 +603,7 @@ pub(crate) unsafe fn r3_seg_segcache_ready(handle: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_segcache_can_keep(bytes: usize) -> bool {
+pub(crate) unsafe fn pg_segcache_can_keep(bytes: usize) -> bool {
     #[cfg(feature = "host-pg")]
     {
         crate::pg_cache_api::sift_segcache_can_keep(bytes)
@@ -615,18 +615,8 @@ pub(crate) unsafe fn r3_host_segcache_can_keep(bytes: usize) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_segcache_has(
-    sr: *const CSiftStreamReader,
-    kind: c_int,
-    id: u64,
-    size: usize,
-) -> bool {
-    unsafe { r3_seg_segcache_has(sr, kind, id, size) }
-}
-
-#[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_host_segcache_get_sr(
+pub(crate) unsafe fn pg_segcache_get_sr(
     sr: *mut CSiftStreamReader,
     kind: c_int,
     id: u64,
@@ -652,27 +642,27 @@ pub(crate) unsafe fn r3_host_segcache_get_sr(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_rel_locator(rel: *mut c_void) -> *const CRelFileLocator {
+pub(crate) unsafe fn pg_rel_locator(rel: *mut c_void) -> *const CRelFileLocator {
     unsafe { call_op_ok(35, 7, |c| c.p[0] = rel) }.p[1].cast()
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_cache_limit_bytes() -> usize {
+pub(crate) unsafe fn pg_cache_limit_bytes() -> usize {
     unsafe { call_op_ok(35, 7, |_| {}) }.u[0] as usize
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_cache_tick() -> u64 {
+pub(crate) unsafe fn pg_cache_tick() -> u64 {
     unsafe { call_op_ok(35, 7, |_| {}) }.u[1]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_cache_stress() -> bool {
+pub(crate) unsafe fn pg_cache_stress() -> bool {
     unsafe { call_op_ok(35, 7, |_| {}) }.b[0]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_cache_lock() {
+pub(crate) unsafe fn pg_cache_lock() {
     #[cfg(not(feature = "host-pg"))]
     unsafe {
         sift_host_cache_lock()
@@ -680,7 +670,7 @@ pub(crate) unsafe fn r3_host_cache_lock() {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_cache_unlock() {
+pub(crate) unsafe fn pg_cache_unlock() {
     #[cfg(not(feature = "host-pg"))]
     unsafe {
         sift_host_cache_unlock()
@@ -689,7 +679,7 @@ pub(crate) unsafe fn r3_host_cache_unlock() {
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_host_cache_register(
+pub(crate) unsafe fn pg_cache_register(
     slot: c_int,
     name: *const c_char,
     oldest: unsafe extern "C" fn(*mut c_void) -> u64,
@@ -710,7 +700,7 @@ pub(crate) unsafe fn r3_host_cache_register(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_dir_segs(
+pub(crate) unsafe fn pg_dir_segs(
     snap: *const c_void,
     nsegs_out: *mut c_int,
 ) -> *const SiftSegEntry {
@@ -720,13 +710,13 @@ pub(crate) unsafe fn r3_host_dir_segs(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_dir_version(dir: *const c_void) -> u32 {
+pub(crate) unsafe fn pg_dir_version(dir: *const c_void) -> u32 {
     unsafe { call_op_ok(36, 0, |c| c.p[0] = dir.cast_mut()) }.u[0] as u32
 }
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn r3_host_seg_index_nfields_pg(
+pub(crate) unsafe fn pg_seg_index_nfields_pg(
     index: *mut c_void,
     out: *mut c_int,
     err: *mut SiftErrBuf,
@@ -734,7 +724,7 @@ pub(crate) unsafe fn r3_host_seg_index_nfields_pg(
     #[cfg(feature = "host-pg")]
     {
         let mut cfg = SiftAnalyzerConfig::zeroed();
-        let st = unsafe { r3_host_analyzer_cfg_from_index(index, &raw mut cfg, err) };
+        let st = unsafe { pg_analyzer_cfg_from_index(index, &raw mut cfg, err) };
         if st == SiftStatus::Ok {
             unsafe { *out = c_int::from(cfg.nfields) };
         }
@@ -749,7 +739,7 @@ pub(crate) unsafe fn r3_host_seg_index_nfields_pg(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_analyzer_cfg_from_index(
+pub(crate) unsafe fn pg_analyzer_cfg_from_index(
     index: *mut c_void,
     cfg: *mut SiftAnalyzerConfig,
     err: *mut SiftErrBuf,
@@ -765,7 +755,7 @@ pub(crate) unsafe fn r3_host_analyzer_cfg_from_index(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_budget_check_label(
+pub(crate) unsafe fn pg_budget_check_label(
     bytes: usize,
     limit_kb: c_int,
     what: *const c_char,
@@ -781,7 +771,7 @@ pub(crate) unsafe fn r3_host_budget_check_label(
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn r3_host_bulkdelete_stats_add(stats: *mut c_void, kept: i64, removed: i64) {
+pub(crate) unsafe fn pg_bulkdelete_stats_add(stats: *mut c_void, kept: i64, removed: i64) {
     let _ = unsafe {
         call_op_ok(36, 5, |c| {
             c.p[0] = stats;

@@ -1,6 +1,3 @@
-//! Safe typed Rust wrappers over `sift_ile_pg_op`, `sift_ile_tree_mutate`,
-//! and `r3_core_ffi::host_cb` (`sift_agg_pg_host_op` / `sift_agg_pg_children`).
-
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 

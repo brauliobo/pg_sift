@@ -1,4 +1,4 @@
-//! Shared C-ABI struct mirrors for `r3_aex_ffi` (`SiftAggScanStats`,
+//! Shared C-ABI struct mirrors for `execution_kernels` (`SiftAggScanStats`,
 //! `SiftAggExplainStats`, `SiftAggSpec`, `SiftAggExt`, `SiftAggPipe*`).
 //!
 //! All layouts are automatically verified against C headers by

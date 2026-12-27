@@ -12,12 +12,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::eval_abi::{
-    CSiftFilterSB, CSiftGroupCounts, CSiftPageMatch, CSiftPlan, r3_eval_call_group_verify,
-    r3_eval_doc_pass, sift_key_to_tid,
+    CSiftFilterSB, CSiftGroupCounts, CSiftPageMatch, CSiftPlan, eval_call_group_verify,
+    eval_doc_pass, sift_key_to_tid,
 };
 use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_create, r3_host_mcxt_current,
-    r3_host_mcxt_delete, r3_host_mcxt_reset, r3_host_mcxt_switch, r3_host_pfree, r3_host_repalloc,
+    check_interrupts, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
+    pg_mcxt_switch, pg_pfree, pg_repalloc,
 };
 use crate::iter::{
     filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
@@ -26,7 +26,7 @@ use crate::liveness::{seg_page_live_rs, sift_rs_r3_seg_live_mask};
 use crate::seg_abi::{
     CItemPointerData, CSiftAttrBlock, CSiftDocChunk, CSiftSegment, SIFT_ATTR_MAXCOLS,
     SIFT_ATTR_RAW, SIFT_AV_NULL, SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS,
-    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, r3_seg_sr_release, sift_block_sb, sift_key_block,
+    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, seg_sr_release, sift_block_sb, sift_key_block,
 };
 use crate::segment::{
     seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols,
@@ -66,7 +66,7 @@ unsafe fn group_counts_add(
                     (&raw mut nnull_p, new_cap as usize),
                     (&raw mut ncnt_p, (new_cap as usize) * size_of::<i64>()),
                 ] {
-                    status_ok(r3_host_alloc(ptr::null_mut(), sz, false, false, dst, err))?;
+                    status_ok(pg_alloc(ptr::null_mut(), sz, false, false, dst, err))?;
                 }
             } else {
                 for (old_p, dst, sz) in [
@@ -86,14 +86,14 @@ unsafe fn group_counts_add(
                         (new_cap as usize) * size_of::<i64>(),
                     ),
                 ] {
-                    status_ok(r3_host_repalloc(old_p, sz, false, dst, err))?;
+                    status_ok(pg_repalloc(old_p, sz, false, dst, err))?;
                 }
             }
             gc.keys = nkeys_p.cast();
             gc.nulls = nnull_p.cast();
             gc.counts = ncnt_p.cast();
             let mut nslots: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
+            status_ok(pg_alloc(
                 ptr::null_mut(),
                 (new_htcap as usize) * size_of::<u32>(),
                 true,
@@ -111,7 +111,7 @@ unsafe fn group_counts_add(
                 }
                 *slots.add(h as usize) = (i + 1) as u32;
             }
-            r3_host_pfree(gc.slots.cast());
+            pg_pfree(gc.slots.cast());
             gc.slots = slots;
             gc.cap = new_cap;
             gc.htcap = new_htcap;
@@ -251,7 +251,7 @@ unsafe fn count_group_grouped(
                 err,
             ))?;
             if excl {
-                r3_seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&raw mut (*seg).sr);
                 return Ok(0);
             }
         }
@@ -384,7 +384,7 @@ unsafe fn count_group_grouped(
                 m &= m - 1;
             }
         }
-        r3_seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&raw mut (*seg).sr);
         Ok(total)
     }
 }
@@ -423,7 +423,7 @@ unsafe fn verify_and_count_group_tid(
     // SAFETY: `plan`, `tid`, `gc`, `err` are valid.
     unsafe {
         (*plan).stats.candidates += 1;
-        status_ok(r3_eval_call_group_verify(
+        status_ok(eval_call_group_verify(
             verify,
             arg,
             tid,
@@ -530,8 +530,8 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
         }
         // Fallback path with phrase rechecks or tidbridge
         let mut tmpcx: *mut c_void = ptr::null_mut();
-        let st = r3_host_mcxt_create(
-            r3_host_mcxt_current(),
+        let st = pg_mcxt_create(
+            pg_mcxt_current(),
             c"sift group count".as_ptr(),
             false,
             &raw mut tmpcx,
@@ -550,7 +550,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
         let it = match iter_begin_rs(plan, false, err) {
             Ok(it) => it,
             Err(st) => {
-                r3_host_mcxt_delete(tmpcx);
+                pg_mcxt_delete(tmpcx);
                 return st;
             }
         };
@@ -584,8 +584,8 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                         let mut nm = 0u8;
                         let mut ok = false;
                         (*plan).stats.candidates += 1;
-                        let old = r3_host_mcxt_switch(cc.tmpcx);
-                        let st = r3_eval_call_group_verify(
+                        let old = pg_mcxt_switch(cc.tmpcx);
+                        let st = eval_call_group_verify(
                             verify,
                             arg,
                             &raw mut tid,
@@ -597,12 +597,12 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                             err,
                         );
                         let st = if st == SiftStatus::Ok && ok && doc_needed {
-                            r3_eval_doc_pass(plan, doc, &raw mut ok, err)
+                            eval_doc_pass(plan, doc, &raw mut ok, err)
                         } else {
                             st
                         };
-                        r3_host_mcxt_switch(old);
-                        r3_host_mcxt_reset(cc.tmpcx);
+                        pg_mcxt_switch(old);
+                        pg_mcxt_reset(cc.tmpcx);
                         if st != SiftStatus::Ok {
                             return Err(st);
                         }
@@ -629,7 +629,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                         let all_in = gcols.iter().all(|&c| c < seg_ncols);
                         let mut dc = core::mem::zeroed::<CSiftDocChunk>();
                         if !all_in || !seg_docs_rs(&mut *seg, sb, &mut dc, err)? {
-                            r3_seg_sr_release(&raw mut (*seg).sr);
+                            seg_sr_release(&raw mut (*seg).sr);
                             continue;
                         }
                         let mut live = [0u64; SIFT_OFFMASK_WORDS];
@@ -661,7 +661,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
                                 err,
                             )?;
                         }
-                        r3_seg_sr_release(&raw mut (*seg).sr);
+                        seg_sr_release(&raw mut (*seg).sr);
                     }
                     for (k, &word) in sure.iter().enumerate() {
                         let mut bits = word;
@@ -688,7 +688,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_count_grouped(
             Ok(())
         })();
         sift_iter_end(it);
-        r3_host_mcxt_delete(tmpcx);
+        pg_mcxt_delete(tmpcx);
         if let Err(st) = res {
             return st;
         }

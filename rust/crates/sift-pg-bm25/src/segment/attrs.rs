@@ -15,8 +15,7 @@ use crate::seg_abi::{
     SIFT_AT_ISNULL, SIFT_AT_LE, SIFT_AT_LT, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_AT_NOTNULL,
     SIFT_ATTR_MAXWIDTH, SIFT_ATTR_NOROWS, SIFT_ATTR_NOUNK, SIFT_ATTR_RAW, SIFT_AV_NULL,
     SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEGCACHE_ATTRDIR,
-    SIFT_SEGFMT_ATTR, attr_row_bytes, r3_seg_segcache_get, r3_seg_segcache_has,
-    r3_seg_segcache_ready,
+    SIFT_SEGFMT_ATTR, attr_row_bytes, segcache_get, segcache_has, segcache_ready,
 };
 
 use super::docmap::{docmap_rs, docref_rs};
@@ -46,7 +45,7 @@ unsafe fn attr_dir_ref(
         if seg.uncached
             || (bytes > ATTR_POINT_MIN
                 && dm.areads < ATTR_POINT_READS
-                && !r3_seg_segcache_has(&raw const seg.sr, SIFT_SEGCACHE_ATTRDIR, off, bytes))
+                && !segcache_has(&raw const seg.sr, SIFT_SEGCACHE_ATTRDIR, off, bytes))
         {
             dm.areads += 1;
             seg_read_rs(
@@ -61,7 +60,7 @@ unsafe fn attr_dir_ref(
         let mut dir: *mut c_void = ptr::null_mut();
         let mut handle: *mut c_void = ptr::null_mut();
         let mut hit = false;
-        status_ok(r3_seg_segcache_get(
+        status_ok(segcache_get(
             seg,
             SIFT_SEGCACHE_ATTRDIR,
             off,
@@ -74,7 +73,7 @@ unsafe fn attr_dir_ref(
         if !hit {
             seg_read_rs(seg, off, bytes, dir, err)?;
             if !handle.is_null() {
-                r3_seg_segcache_ready(handle);
+                segcache_ready(handle);
             }
         }
         dm.adir = dir.cast();

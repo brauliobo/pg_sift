@@ -444,7 +444,7 @@ unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
         Ok(())
     });
     if st != SiftStatus::Ok {
-        unsafe { crate::host::r3_raise_err(st, &eb) };
+        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
 }
 

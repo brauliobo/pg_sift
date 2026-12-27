@@ -42,7 +42,7 @@ use crate::two::shared::cache::{
 };
 use crate::two::star_read::{CSiftPreaggReadSpec, two_preagg_star_read_spec};
 use sift_abi::format::SIFT_PCUBE_PER_FACT;
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
+use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;

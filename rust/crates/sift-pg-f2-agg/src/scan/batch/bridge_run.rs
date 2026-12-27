@@ -29,7 +29,7 @@ use crate::source::table_arms::{
     sift_r3_rs_f2agg_slab, sift_r3_rs_f2agg_vet,
 };
 use sift_pg_agg_exec::CSiftStrView;
-use sift_pg_agg_exec::compat::r3_aex_ffi::win_partsort::{CSiftAggBatch, CSiftAggSource};
+use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;

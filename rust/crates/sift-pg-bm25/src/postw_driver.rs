@@ -129,7 +129,7 @@ impl PostwHost for PwHost {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.check_interrupts {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: wraps `CHECK_FOR_INTERRUPTS` in `R3_TRY`.
+            // SAFETY: wraps `CHECK_FOR_INTERRUPTS` in `PG_TRY`.
             let st = unsafe { cb(&mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
@@ -148,7 +148,7 @@ impl PostwHost for PwHost {
             msg: "missing sw_write".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_sw_write` in `R3_TRY`.
+        // SAFETY: wraps `sift_sw_write` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -164,7 +164,7 @@ impl PostwHost for PwHost {
                 msg: "missing sw_write_spool".to_owned(),
             })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_sw_write_spool` in `R3_TRY`.
+        // SAFETY: wraps `sift_sw_write_spool` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, slot as c_int, false, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -180,7 +180,7 @@ impl PostwHost for PwHost {
                 msg: "missing sw_write_spool".to_owned(),
             })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_sw_write_spool32` in `R3_TRY`.
+        // SAFETY: wraps `sift_sw_write_spool32` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, slot as c_int, true, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -202,7 +202,7 @@ impl PostwHost for PwHost {
             .spool_init
             .ok_or_else(|| cb_missing("spool_init"))?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `TermSpool` creation in `R3_TRY`.
+        // SAFETY: wraps `TermSpool` creation in `PG_TRY`.
         cb_status_ok(
             unsafe {
                 cb(
@@ -228,7 +228,7 @@ impl PostwHost for PwHost {
                 msg: "missing spool_open_slot".to_owned(),
             })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_spool_pool` in `R3_TRY`.
+        // SAFETY: wraps `sift_spool_pool` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, slot as c_int, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -241,7 +241,7 @@ impl PostwHost for PwHost {
             msg: "missing spool_write".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_spool_write` in `R3_TRY`.
+        // SAFETY: wraps `sift_spool_write` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, slot as c_int, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -268,7 +268,7 @@ impl PostwHost for PwHost {
             msg: "missing ks_add".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_keyspool_add` in `R3_TRY`.
+        // SAFETY: wraps `sift_keyspool_add` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, keys.as_ptr(), keys.len() as u32, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -286,7 +286,7 @@ impl PostwHost for PwHost {
     fn ks_spool_gate(&mut self) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.ks_gate {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: wraps `SIFT_BM25_SPOOL_GATE` in `R3_TRY`.
+            // SAFETY: wraps `SIFT_BM25_SPOOL_GATE` in `PG_TRY`.
             let st = unsafe { cb(self.ctx, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
@@ -305,7 +305,7 @@ impl PostwHost for PwHost {
         })?;
         let mut k = 0u32;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_keyspool_group` in `R3_TRY`.
+        // SAFETY: wraps `sift_keyspool_group` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, out.as_mut_ptr(), &mut k, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -327,7 +327,7 @@ impl PostwHost for PwHost {
             })?;
         let mut len = 0u64;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_keyspool_list(_restarts)` in `R3_TRY`.
+        // SAFETY: wraps `sift_keyspool_list(_restarts)` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, write_sw, has_tf, has_out, &mut len, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -362,7 +362,7 @@ impl PostwHost for PwHost {
             .ok_or_else(|| cb_missing("rawfile_stream_pos"))?;
         let mut added = 0usize;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_posblk_stream` in `R3_TRY`.
+        // SAFETY: wraps `sift_posblk_stream` in `PG_TRY`.
         cb_status_ok(unsafe { cb(self.ctx, rawlen, n, &mut added, &mut eb) }, &eb)?;
         Ok(added)
     }
@@ -385,7 +385,7 @@ impl PostwHost for PwHost {
         let mut cinfo = meta_to_c(info, inline_pos.map_or(ptr::null(), |s| s.as_ptr()));
         let mut handled = false;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps header callback in `R3_TRY`.
+        // SAFETY: wraps header callback in `PG_TRY`.
         let st = unsafe { cb(self.ctx, &mut cinfo, &mut handled, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -403,7 +403,7 @@ impl PostwHost for PwHost {
             })?;
         let mut got = 0usize;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `SiftPositionRead` callback in `R3_TRY`.
+        // SAFETY: wraps `SiftPositionRead` callback in `PG_TRY`.
         let st = unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut got, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));

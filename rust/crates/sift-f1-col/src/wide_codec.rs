@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Pure Format 1 wide-value decimal/w128 parsing, formatting, and canonical
-//! byte-orderable numeric image codecs (`src/col/f1/wide.c` / `flip2_f1/wide.rs`).
+//! byte-orderable numeric image codecs.
 
 const W128_MAXPOS: u128 = (1u128 << 127) - 1;
 const W128_MAXNEG: u128 = 1u128 << 127;

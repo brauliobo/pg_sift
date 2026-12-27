@@ -1,4 +1,4 @@
-//! Segment writer/reader/callback host op wrappers under `r3_host_try`.
+//! Segment writer/reader/callback host op wrappers under `pg_try`.
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -55,7 +55,7 @@ unsafe extern "C" {
 /* ---- Segment error reporters (op 30) ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_seg_corrupt_msg(
+pub(crate) unsafe fn seg_corrupt_msg(
     index: *mut c_void,
     seg_gen: u64,
     msg: *const c_char,
@@ -78,7 +78,7 @@ pub(crate) unsafe fn r3_seg_corrupt_msg(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_corrupt_hdr(
+pub(crate) unsafe fn seg_corrupt_hdr(
     index: *mut c_void,
     seg_gen: u64,
     h_gen: u64,
@@ -108,7 +108,7 @@ pub(crate) unsafe fn r3_seg_corrupt_hdr(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_bad_format_err(
+pub(crate) unsafe fn seg_bad_format_err(
     index: *mut c_void,
     fmt: u8,
     max_fmt: u8,
@@ -129,10 +129,10 @@ pub(crate) unsafe fn r3_seg_bad_format_err(
     }
 }
 
-/* ---- Stream writer & reader (direct under r3_host_try) ---- */
+/* ---- Stream writer & reader (direct under pg_try) ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_seg_wt_bm25_f21(wt: *mut c_void) -> bool {
+pub(crate) unsafe fn seg_wt_bm25_f21(wt: *mut c_void) -> bool {
     #[cfg(feature = "host-pg")]
     {
         unsafe { crate::bm25_host::sift_wt_bm25_f21(wt) }
@@ -144,7 +144,7 @@ pub(crate) unsafe fn r3_seg_wt_bm25_f21(wt: *mut c_void) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sw_begin(
+pub(crate) unsafe fn seg_sw_begin(
     wt: *mut c_void,
     seg_gen: u64,
     out: *mut *mut c_void,
@@ -165,7 +165,7 @@ pub(crate) unsafe fn r3_seg_sw_begin(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sw_tell(sw: *const c_void) -> u64 {
+pub(crate) unsafe fn seg_sw_tell(sw: *const c_void) -> u64 {
     #[cfg(feature = "host-pg")]
     {
         unsafe { (*sw.cast::<sift_pg_base::abi::engine::CStreamWriter>()).pos }
@@ -177,7 +177,7 @@ pub(crate) unsafe fn r3_seg_sw_tell(sw: *const c_void) -> u64 {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sw_write(
+pub(crate) unsafe fn seg_sw_write(
     sw: *mut c_void,
     src: *const c_void,
     len: usize,
@@ -194,7 +194,7 @@ pub(crate) unsafe fn r3_seg_sw_write(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sw_write_spool(
+pub(crate) unsafe fn seg_sw_write_spool(
     sw: *mut c_void,
     sp: *mut c_void,
     err: *mut SiftErrBuf,
@@ -203,7 +203,7 @@ pub(crate) unsafe fn r3_seg_sw_write_spool(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sw_finish(
+pub(crate) unsafe fn seg_sw_finish(
     sw: *mut c_void,
     out_ext: *mut *mut CSiftExtent,
     out_n: *mut c_int,
@@ -223,7 +223,7 @@ pub(crate) unsafe fn r3_seg_sw_finish(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_wt_write_seghdr(
+pub(crate) unsafe fn seg_wt_write_seghdr(
     wt: *mut c_void,
     hdr: *const CSiftSegHeaderData,
     ext: *const CSiftExtent,
@@ -239,7 +239,7 @@ pub(crate) unsafe fn r3_seg_wt_write_seghdr(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_attr_src_try(
+pub(crate) unsafe fn pg_attr_src_try(
     wt: *mut c_void,
     mcxt: *mut c_void,
     out: *mut *mut c_void,
@@ -260,7 +260,7 @@ pub(crate) unsafe fn r3_host_attr_src_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_read_header(
+pub(crate) unsafe fn seg_read_header(
     index: *mut c_void,
     entry: *const SiftSegEntry,
     out: *mut *mut CSiftSegHeaderData,
@@ -281,7 +281,7 @@ pub(crate) unsafe fn r3_seg_read_header(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sr_init(
+pub(crate) unsafe fn seg_sr_init(
     sr: *mut CSiftStreamReader,
     index: *mut c_void,
     extents: *const CSiftExtent,
@@ -300,7 +300,7 @@ pub(crate) unsafe fn r3_seg_sr_init(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sr_read(
+pub(crate) unsafe fn seg_sr_read(
     sr: *mut CSiftStreamReader,
     off: u64,
     len: usize,
@@ -325,7 +325,7 @@ pub(crate) unsafe fn r3_seg_sr_read(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sr_unlock(sr: *mut CSiftStreamReader) {
+pub(crate) unsafe fn seg_sr_unlock(sr: *mut CSiftStreamReader) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
         host_try_void(&raw mut eb, || {
@@ -338,7 +338,7 @@ pub(crate) unsafe fn r3_seg_sr_unlock(sr: *mut CSiftStreamReader) {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sr_release(sr: *mut CSiftStreamReader) {
+pub(crate) unsafe fn seg_sr_release(sr: *mut CSiftStreamReader) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
         host_try_void(&raw mut eb, || {
@@ -350,10 +350,10 @@ pub(crate) unsafe fn r3_seg_sr_release(sr: *mut CSiftStreamReader) {
     };
 }
 
-/* ---- Direct callback trampolines (under r3_host_try) ---- */
+/* ---- Direct callback trampolines (under pg_try) ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_seg_call_progress(
+pub(crate) unsafe fn seg_call_progress(
     cb: unsafe extern "C" fn(*mut c_void, u64),
     arg: *mut c_void,
     ndocs: u64,
@@ -364,7 +364,7 @@ pub(crate) unsafe fn r3_seg_call_progress(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_call_attr_fetch(
+pub(crate) unsafe fn seg_call_attr_fetch(
     cb: unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int, *mut i64, *mut u8),
     arg: *mut c_void,
     blk: u32,
@@ -378,7 +378,7 @@ pub(crate) unsafe fn r3_seg_call_attr_fetch(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_call_attr_close(
+pub(crate) unsafe fn seg_call_attr_close(
     cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
     err: *mut SiftErrBuf,
@@ -387,7 +387,7 @@ pub(crate) unsafe fn r3_seg_call_attr_close(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_call_read_term(
+pub(crate) unsafe fn seg_call_read_term(
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void, usize),
     arg: *mut c_void,
     out: *mut u8,
@@ -398,7 +398,7 @@ pub(crate) unsafe fn r3_seg_call_read_term(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_call_bulkdelete_cb(
+pub(crate) unsafe fn seg_call_bulkdelete_cb(
     cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
     tid: *mut CItemPointerData,
     state: *mut c_void,
@@ -410,7 +410,7 @@ pub(crate) unsafe fn r3_seg_call_bulkdelete_cb(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_sink_docs(
+pub(crate) unsafe fn seg_sink_docs(
     cb: unsafe extern "C" fn(*mut c_void, *const u64, *const u16, *const u16, c_int),
     arg: *mut c_void,
     keys: *const u64,
@@ -423,7 +423,7 @@ pub(crate) unsafe fn r3_seg_sink_docs(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_sink_term(
+pub(crate) unsafe fn seg_sink_term(
     cb: unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo),
     arg: *mut c_void,
     term: *const u8,
@@ -436,7 +436,7 @@ pub(crate) unsafe fn r3_seg_sink_term(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_seg_sink_postings(
+pub(crate) unsafe fn seg_sink_postings(
     cb: unsafe extern "C" fn(
         *mut c_void,
         *const u64,

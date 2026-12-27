@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
 use crate::common::{
-    R3_ERR_PROGRAM_LIMIT_EXCEEDED, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB,
+    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
     XACT_EVENT_ABORT, XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PRE_COMMIT, cstr_str, raise_pg_err,
 };
 
@@ -148,7 +148,7 @@ fn vblocks_exhausted_err(rel: *mut c_void) -> sift_host::SiftError {
     let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
     let maxb = u32::MAX - 1;
     raise_pg_err(
-        R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+        TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
         &format!("sift_table \"{rname}\" has used all its virtual blocks"),
         Some(&format!(
             "A virtual block is never used twice and a table has at most {maxb} of them."

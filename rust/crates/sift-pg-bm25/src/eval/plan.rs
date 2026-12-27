@@ -12,17 +12,13 @@ use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats,
     CSiftQuery, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED,
     SIFT_BIND_NO_READS, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_TOP_MAX,
-    r3_eval_bind_field_totals, r3_eval_dir_nsegs, r3_eval_dir_seg, r3_eval_limit_plan_expansions,
-    r3_eval_limit_query_leaves, r3_eval_matcher_create, r3_eval_max_expansions,
-    r3_eval_post_blob_range_uncached, r3_eval_prefix_cache_has, r3_eval_query_leaves_err,
-    r3_eval_sr_prefetch_multi, r3_eval_state_open_dir, r3_eval_state_query,
-    r3_eval_state_query_any, r3_eval_term_hash, r3_eval_wide_memo_check,
+    eval_dir_nsegs, eval_dir_seg, eval_limit_plan_expansions, eval_limit_query_leaves,
+    eval_matcher_create, eval_max_expansions, eval_post_blob_range_uncached, eval_query_leaves_err,
+    eval_sr_prefetch_multi, eval_state_query, eval_state_query_any,
 };
-use crate::host::{check_interrupts, r3_host_alloc};
+use crate::host::{check_interrupts, pg_alloc};
 use crate::liveness::seg_live_totals_rs;
-use crate::seg_abi::{
-    CSiftAttrTest, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_POS, r3_seg_sr_release,
-};
+use crate::seg_abi::{CSiftAttrTest, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_POS, seg_sr_release};
 use crate::segment::sift_seg_close;
 use crate::tail::{tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, tail_widen_leaf_rs};
 use crate::wbind::{bind_scoring_rs, bind_wbuf_rs, import_wbuf_rs, score_wbuf_rs};
@@ -36,7 +32,7 @@ unsafe fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
         for s in 0..(p.nsegs as usize) {
             n += i64::from(*l.nterms.add(s));
         }
-        let max_exp = i64::from(r3_eval_max_expansions());
+        let max_exp = i64::from(eval_max_expansions());
         if p.nsegs == 1 || n <= max_exp {
             return n;
         }
@@ -102,12 +98,12 @@ unsafe fn resolve_leaf(
         let l_ptr = p.leaves.add(leaf_idx);
         let node = (*l_ptr).node;
         let rem = (p.exp_budget - p.exp_used).max(0);
-        let max_exp = r3_eval_max_expansions();
+        let max_exp = eval_max_expansions();
         if (*node).kind == SQ_TERM as i32 {
             (*l_ptr).m = ptr::null_mut();
-            (*l_ptr).hash = r3_eval_term_hash((*node).text.cast(), (*node).textlen);
+            (*l_ptr).hash = crate::analyze::sift_term_hash((*node).text.cast(), (*node).textlen);
         } else {
-            status_ok(r3_eval_matcher_create(node, &raw mut (*l_ptr).m, err))?;
+            status_ok(eval_matcher_create(node, &raw mut (*l_ptr).m, err))?;
         }
         let conj_narrow = !(*l_ptr).m.is_null()
             && !p.capped
@@ -127,7 +123,7 @@ unsafe fn resolve_leaf(
         let mut hit_plan = over;
         let ns = p.nsegs.max(0) as usize;
         let mut nt_p: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_alloc(
+        status_ok(pg_alloc(
             p.mcxt,
             ns.max(1) * size_of::<c_int>(),
             true,
@@ -137,7 +133,7 @@ unsafe fn resolve_leaf(
         ))?;
         (*l_ptr).nterms = nt_p.cast();
         let mut ts_p: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_alloc(
+        status_ok(pg_alloc(
             p.mcxt,
             ns.max(1) * size_of::<*mut CLeafTerm>(),
             true,
@@ -153,7 +149,12 @@ unsafe fn resolve_leaf(
             let keylen = tail_wide_key_rs(&*node, &mut key);
             if keylen > 0 {
                 if p.scoring && !p.recheck && (*l_ptr).scoring {
-                    if r3_eval_wide_memo_check(p, key.as_ptr().cast(), keylen, lim) {
+                    if crate::wmemo_prefix_api::sift_wide_memo_check(
+                        p,
+                        key.as_ptr().cast(),
+                        keylen,
+                        lim,
+                    ) {
                         tail_defer_leaf_rs(p, &mut *l_ptr, err)?;
                         return Ok(());
                     }
@@ -162,7 +163,7 @@ unsafe fn resolve_leaf(
                     for s in 0..ns {
                         let (sb_lo, sb_hi) = tail_conj_sb_span_rs(p, &*l_ptr, s, err)?;
                         if sb_lo <= sb_hi
-                            && !r3_eval_prefix_cache_has(
+                            && !crate::wmemo_prefix_api::sift_prefix_cache_has(
                                 *p.seg.add(s),
                                 key.as_ptr().cast(),
                                 keylen,
@@ -271,7 +272,7 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), 
             }
         }
         let mut phok_p: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_alloc(
+        status_ok(pg_alloc(
             p.mcxt,
             (ns * (p.nphr as usize)).max(1),
             false,
@@ -281,14 +282,7 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), 
         ))?;
         p.phok = phok_p.cast();
         let mut sh_p: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_alloc(
-            p.mcxt,
-            ns.max(1),
-            true,
-            false,
-            &raw mut sh_p,
-            err,
-        ))?;
+        status_ok(pg_alloc(p.mcxt, ns.max(1), true, false, &raw mut sh_p, err))?;
         p.segheap = sh_p.cast();
         for i in 0..(p.nphr as usize) {
             let ph = &mut *p.phr.add(i);
@@ -326,7 +320,7 @@ unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), 
 pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
     // SAFETY: `st` and `st.priv_segs` are valid.
     unsafe {
-        let n = r3_eval_dir_nsegs((*st).dir) as usize;
+        let n = eval_dir_nsegs((*st).dir) as usize;
         for i in 0..n {
             let seg = *(*st).priv_segs.add(i);
             if !seg.is_null() {
@@ -382,8 +376,8 @@ pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `r3_eval_state_open_dir`.
-    unsafe { r3_eval_state_open_dir(index, mcxt, dir, out, err) }
+    // SAFETY: delegates to `eval_state_open_dir`.
+    unsafe { crate::host_ops::eval_ops::eval_state_open_dir_raw(index, mcxt, dir, out, err) }
 }
 
 /// # Safety
@@ -395,8 +389,8 @@ pub unsafe extern "C" fn sift_rs_r3_state_query(
     out: *mut *mut CSiftQuery,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `r3_eval_state_query`.
-    unsafe { r3_eval_state_query(st, q, len, out, err) }
+    // SAFETY: delegates to `eval_state_query`.
+    unsafe { eval_state_query(st, q, len, out, err) }
 }
 
 /// # Safety
@@ -408,8 +402,8 @@ pub unsafe extern "C" fn sift_rs_r3_state_query_any(
     out: *mut *mut CSiftQuery,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `r3_eval_state_query_any`.
-    unsafe { r3_eval_state_query_any(st, texts, n, out, err) }
+    // SAFETY: delegates to `eval_state_query_any`.
+    unsafe { eval_state_query_any(st, texts, n, out, err) }
 }
 
 /// # Safety
@@ -465,12 +459,12 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
 ) -> SiftStatus {
     // SAFETY: caller provides valid `st` and `queries[0..nqueries]`.
     unsafe {
-        let max_leaves = r3_eval_limit_query_leaves();
+        let max_leaves = eval_limit_query_leaves();
         let mut total_q_leaves = 0;
         for i in 0..(nqueries as usize) {
             total_q_leaves += (*(*queries.add(i))).nleaves;
             if total_q_leaves > max_leaves {
-                return r3_eval_query_leaves_err(max_leaves, err);
+                return eval_query_leaves_err(max_leaves, err);
             }
         }
         let mcxt = (*st).mcxt;
@@ -490,22 +484,22 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
             Err(status) => return status,
         };
         p.st = st;
-        p.exp_budget = r3_eval_limit_plan_expansions();
+        p.exp_budget = eval_limit_plan_expansions();
         p.bridge = bridge;
         p.queries = queries;
         p.nqueries = nqueries;
         p.mcxt = mcxt;
         p.nfields = (*st).nfields;
-        let dir_nsegs = r3_eval_dir_nsegs((*st).dir);
+        let dir_nsegs = eval_dir_nsegs((*st).dir);
         let dsz = (dir_nsegs.max(1) as usize) * size_of::<c_int>();
         let mut sno_p: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(mcxt, dsz, false, false, &raw mut sno_p, err));
+        crate::try_status!(pg_alloc(mcxt, dsz, false, false, &raw mut sno_p, err));
         p.segno = sno_p.cast();
         let mut wno_p: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(mcxt, dsz, false, false, &raw mut wno_p, err));
+        crate::try_status!(pg_alloc(mcxt, dsz, false, false, &raw mut wno_p, err));
         p.wbufno = wno_p.cast();
         for i in 0..dir_nsegs {
-            if (*r3_eval_dir_seg((*st).dir, i)).kind != SIFT_SEG_IMMUTABLE {
+            if (*eval_dir_seg((*st).dir, i)).kind != SIFT_SEG_IMMUTABLE {
                 *p.wbufno.add(p.nwbuf as usize) = i;
                 p.nwbuf += 1;
             } else {
@@ -518,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         p.no_reads = (flags & SIFT_BIND_NO_READS) != 0;
         p.scoring = (flags & SIFT_BIND_SCORE) != 0;
         let mut seg_p: *mut c_void = ptr::null_mut();
-        let status = r3_host_alloc(
+        let status = pg_alloc(
             mcxt,
             (p.nsegs.max(1) as usize) * size_of::<*mut CSiftSegment>(),
             false,
@@ -550,7 +544,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                 }
                 p.seg_ndocs += n;
                 p.seg_sum_dl += sum;
-                r3_seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+                seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
             }
         }
         p.stats.ndocs = p.seg_ndocs as f64;
@@ -646,7 +640,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                 return status;
             }
         }
-        let status = r3_eval_bind_field_totals(p, shared, err);
+        let status = crate::eval_api::bind_field_totals_rs(p, shared, err);
         crate::try_status!(status);
         if !shared.is_null() {
             if let Err(status) = import_wbuf_rs(p, &*shared.cast::<CSharedBind>(), err) {
@@ -660,7 +654,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         }
         if p.scoring && p.complement {
             let mut pos_raw: *mut c_void = ptr::null_mut();
-            let status = r3_host_alloc(
+            let status = pg_alloc(
                 mcxt,
                 (p.nleaves.max(1) as usize) * size_of::<*mut CEvalNode>(),
                 false,
@@ -726,7 +720,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_prefetch_blobs(
                     let mut off = 0u64;
                     let mut len = 0u64;
                     if t.blob.is_null()
-                        && r3_eval_post_blob_range_uncached(
+                        && eval_post_blob_range_uncached(
                             seg,
                             &raw const t.info,
                             &raw mut off,
@@ -741,7 +735,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_prefetch_blobs(
             }
         }
         if srs.len() > 1 {
-            return r3_eval_sr_prefetch_multi(
+            return eval_sr_prefetch_multi(
                 srs.as_ptr(),
                 offs.as_ptr(),
                 lens.as_ptr(),

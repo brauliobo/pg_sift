@@ -9,7 +9,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::r3_exec::two_stream_mix64;
+use sift_f2_agg::unnest::parallel_streams::two_stream_mix64;
 
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two_outer::{
@@ -17,7 +17,7 @@ use crate::f2::scope::unnest::two_outer::{
     sift_rs_two_stream_outer_emit, sift_two_stream_outer_add_words, sift_two_stream_outer_can_fit,
     sift_two_stream_outer_full, sift_two_stream_outer_reset,
 };
-use crate::f2::scope::unnest::two_par_fold::{CStreamParPlanInfo, r3_pg_two_par_combine};
+use crate::f2::scope::unnest::two_par_fold::CStreamParPlanInfo;
 use crate::shared::CSiftVec;
 use sift_pg_base::abi::sift_types::CAggAcc;
 
@@ -265,15 +265,12 @@ impl StreamFoldState {
                 };
                 for j in 0..naggs {
                     let avg = ((self.info.averages >> j) & 1) != 0;
-                    // SAFETY: pure `sift_two_stream_combine`.
-                    if !unsafe {
-                        r3_pg_two_par_combine(
-                            &mut self.arms[a].cells[dst_idx].acc[j],
-                            &src.acc[j],
-                            avg,
-                            self.info.max_rows,
-                        )
-                    } {
+                    if !super::two_plan::spine::two_stream_combine_acc(
+                        &mut self.arms[a].cells[dst_idx].acc[j],
+                        &src.acc[j],
+                        avg,
+                        self.info.max_rows,
+                    ) {
                         self.rejected = true;
                         return;
                     }

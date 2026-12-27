@@ -45,7 +45,7 @@ use crate::two::shared::cache::{
 };
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::unnest_leaf_ffi::{
+use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_month_unit_stride, sift_agg_shift_date,
 };
 use sift_pg_base::guard::opt_slice;

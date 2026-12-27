@@ -29,10 +29,9 @@ use crate::wbuf::{
     SIFT_COLR_XMIN, SIFT_LANES, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS,
     SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC,
     SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, StringInfoDataC, WbufKeyC,
-    get_varint64_n, page_data, page_data_mut, page_get_used, page_set_used, r3_b_flag_overflow_try,
-    r3_b_flag_ref_try, r3_b_invalidate_plans_try, r3_b_lane_lock_tail_try, r3_b_lane_refresh_try,
-    r3_b_wbuf_key_leaf_pg, r3_b_write_buffer_limit_kb, r3_b_write_row_try, recsize, unzigzag,
-    wbuf_hs, wbuf_rec_flags,
+    flag_overflow_try, flag_ref_try, get_varint64_n, invalidate_plans_try, lane_lock_tail_try,
+    lane_refresh_try, page_data, page_data_mut, page_get_used, page_set_used, recsize, unzigzag,
+    wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags, write_buffer_limit_kb, write_row_try,
 };
 
 #[inline]
@@ -49,7 +48,7 @@ pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
 /// `index` must be a valid PostgreSQL `Relation`.
 pub unsafe extern "C" fn wbuf_limit_pages(index: *mut c_void) -> u32 {
     // SAFETY: queries index options `write_buffer_limit`.
-    let kb = unsafe { r3_b_write_buffer_limit_kb(index) };
+    let kb = unsafe { write_buffer_limit_kb(index) };
     let pages = (kb * 1024) / (BLCKSZ as u64);
     pages.max((2 * SIFT_LANES) as u64) as u32
 }
@@ -357,7 +356,7 @@ pub unsafe fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
 /// `err` must be valid.
 pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: invalidates relcache via `SIFT_HOST_TRY`.
-    unsafe { crate::guard::run_host_try(err, |eb| r3_b_invalidate_plans_try(heapoid, eb)) }
+    unsafe { crate::guard::run_host_try(err, |eb| invalidate_plans_try(heapoid, eb)) }
 }
 
 pub(crate) unsafe fn wbuf_flag_overflow_impl(
@@ -377,7 +376,7 @@ pub(crate) unsafe fn wbuf_flag_overflow_impl(
     crate::guard::host_try(|eb| {
         // SAFETY: updates directory entry and invalidates plans if needed via `SIFT_HOST_TRY`.
         unsafe {
-            r3_b_flag_overflow_try(
+            flag_overflow_try(
                 index,
                 h.seg_gen,
                 mask,
@@ -400,7 +399,7 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
     }
     crate::guard::host_try(|eb| {
         // SAFETY: updates directory entry format via `SIFT_HOST_TRY`.
-        unsafe { r3_b_flag_ref_try(index, h.seg_gen, eb) }
+        unsafe { flag_ref_try(index, h.seg_gen, eb) }
     })?;
     h.ref_gen = h.seg_gen;
     Ok(())
@@ -412,7 +411,7 @@ pub(crate) unsafe fn wbuf_flag_ref_impl(
 /// `index` must be a valid PostgreSQL `Relation`.
 pub unsafe extern "C" fn sift_cwbuf_key_leaf(index: *mut c_void) -> c_int {
     // SAFETY: queries `sift_col_rel` and GUC `sift_col_wbuf_key_range`.
-    unsafe { r3_b_wbuf_key_leaf_pg(index) }
+    unsafe { wbuf_key_leaf_pg(index) }
 }
 
 /// Direct C-ABI export of `wbuf_new_format`.
@@ -436,9 +435,7 @@ pub(crate) unsafe fn wbuf_refresh_impl(
     // SAFETY: `index` is valid.
     let format = unsafe { wbuf_new_format(index) };
     // SAFETY: refreshes active lane via `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        r3_b_lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h, eb)
-    })?;
+    host_try(|eb| unsafe { lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h, eb) })?;
     // SAFETY: records buffer written by this backend.
     unsafe { wbuf_note_written_impl(index, h.seg_gen) };
     Ok(())
@@ -537,7 +534,7 @@ pub(crate) unsafe fn wbuf_write_row_impl(
     let limit = unsafe { wbuf_limit_pages(index) };
     // SAFETY: writes row pieces and unlocks buffer via `SIFT_HOST_TRY`.
     host_out(false, |output, err| unsafe {
-        r3_b_write_row_try(
+        write_row_try(
             index, h, lane, cur_buf, tid, flags, payload, len, key, limit, tail_out, output, err,
         )
     })
@@ -556,9 +553,7 @@ pub(super) unsafe fn lock_lane_tail_ref(
     }
     crate::guard::host_try(|eb| {
         // SAFETY: locks lane tail buffer via `SIFT_HOST_TRY`.
-        unsafe {
-            r3_b_lane_lock_tail_try(index, href.seg_gen, href.tail.as_ptr(), lane, tailbuf, eb)
-        }
+        unsafe { lane_lock_tail_try(index, href.seg_gen, href.tail.as_ptr(), lane, tailbuf, eb) }
     })?;
     if *tailbuf != 0 {
         return Ok(true);

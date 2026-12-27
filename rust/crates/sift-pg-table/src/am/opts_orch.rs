@@ -10,7 +10,8 @@ use sift_host::SiftError;
 
 use crate::am::opts_leaf::opts_op_impl;
 use crate::common::{
-    R3_ERR_INVALID_PARAM, R3_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_INVALID_PARAM, TABLE_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err, tbl_pg_val,
+    tbl_pg_void,
 };
 use crate::row::cost_opts::{
     sift_rs_tbl_f1_opt_check_int, sift_rs_tbl_f1_opt_find, sift_rs_tbl_f1_opt_int_text,
@@ -243,7 +244,7 @@ pub fn f1_opt_require_rs(name: *const c_char) -> Result<c_int, SiftError> {
         }
         let nm = cstr_str(name);
         Err(raise_pg_err(
-            R3_ERR_UNDEFINED_OBJECT,
+            TABLE_ERR_UNDEFINED_OBJECT,
             &format!("\"{nm}\" is not a per-table option of a sift_table"),
             None,
             Some(&format!("The options are: {names}.")),
@@ -255,7 +256,7 @@ fn f1_opt_invalid_err(id: c_int, value: *const c_char, detail: Option<&str>) -> 
     // SAFETY: reads static F1 option name and valid `value`.
     let (nm, val) = unsafe { (cstr_str(sift_rs_tbl_f1_opt_name(id)), cstr_str(value)) };
     raise_pg_err(
-        R3_ERR_INVALID_PARAM,
+        TABLE_ERR_INVALID_PARAM,
         &format!("invalid value for the option \"{nm}\" of a sift_table: \"{val}\""),
         detail.filter(|d| !d.is_empty()),
         None,
@@ -393,7 +394,7 @@ pub unsafe extern "C" fn sift_tbl_set_option_rs(
                     let rname = cstr_str(sift_r3_host_rel_name(rel));
                     let w = cstr_str(why);
                     return Err(raise_pg_err(
-                        R3_ERR_INVALID_PARAM,
+                        TABLE_ERR_INVALID_PARAM,
                         &format!("option \"{nstr}\" of sift_table \"{rname}\": {w}"),
                         None,
                         None,
@@ -460,7 +461,7 @@ pub unsafe extern "C" fn sift_tbl_reset_option_rs(relid: u32, name: *const c_cha
                     if !kio.b0 {
                         let nm = cstr_str(name);
                         return Err(raise_pg_err(
-                            R3_ERR_UNDEFINED_OBJECT,
+                            TABLE_ERR_UNDEFINED_OBJECT,
                             &format!("\"{nm}\" is not a per-table option of a sift_table"),
                             None,
                             None,
@@ -506,7 +507,7 @@ pub unsafe extern "C" fn sift_tbl_opt_stored_rs(
             } else if io.i0 == 2 {
                 let nm = cstr_str(name);
                 return Err(raise_pg_err(
-                    R3_ERR_UNDEFINED_OBJECT,
+                    TABLE_ERR_UNDEFINED_OBJECT,
                     &format!("\"{nm}\" is not a per-table option of a sift_table"),
                     None,
                     None,

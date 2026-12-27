@@ -7,7 +7,7 @@ use core::ptr;
 use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_planner::r3_order::{
+use sift_planner::sort_layout::{
     PackedRow, PackedRow128, RANK_MAX_KEYS, RANK_SAMPLE, RankKeyKind, maxalign, rank_bit_width_u32,
     rank_bit_width_u64, rank_hash_bytes, rank_hash_u64, rank_lsd_radix_sort_64,
     rank_lsd_radix_sort_128, rank_mask_byval, rank_pack64_push, rank_pack128_push,

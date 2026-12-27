@@ -14,7 +14,7 @@ use sift_abi::pg::BLCKSZ;
 use crate::SiftTermInfo;
 use sift_pg_core::bm25_simd::SiftGrp;
 
-use super::host::{r3_host_mcxt_delete, r3_host_pfree};
+use super::host::{pg_mcxt_delete, pg_pfree};
 use super::seg_abi::{
     CDocCache, CDocIndex, CDocMap, CDocSet, CLive2, CSBDocs, CSiftDocChunk, CSiftDocSBRef,
     CSiftSegSink, CSiftSegment, SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_MAX_FIELDS,
@@ -122,7 +122,7 @@ pub unsafe extern "C" fn doccache_release(dc: *mut CDocCache) {
     // SAFETY: caller provides valid `dc`.
     unsafe {
         if !(*dc).spare.is_null() {
-            r3_host_pfree((*dc).spare.cast());
+            pg_pfree((*dc).spare.cast());
             (*dc).spare = ptr::null_mut();
         }
     }
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_seg_cursor_close(c: *mut CSiftSegCursor) {
     // SAFETY: caller provides valid `c`.
     unsafe {
         term_close(&mut *c);
-        r3_host_mcxt_delete((*c).cxt);
+        pg_mcxt_delete((*c).cxt);
     }
 }
 

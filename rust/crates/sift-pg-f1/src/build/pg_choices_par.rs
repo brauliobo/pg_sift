@@ -716,7 +716,7 @@ unsafe fn peak_walk(cx: *mut c_void, top: &mut [(*const c_char, usize); 8]) {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn r3_peak_begin() {
+pub(crate) unsafe fn peak_begin() {
     let r = unsafe { pg::scan_get_current_statement_start_timestamp() };
     let stmt = r.0;
     let now = r.2 as usize;

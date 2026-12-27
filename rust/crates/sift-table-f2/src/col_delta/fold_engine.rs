@@ -5,7 +5,7 @@ use sift_host::SiftError;
 
 use crate::col_delta::chain_ops::{all_gens_present_sorted, trail_should_shrink};
 
-/// Per-part density accumulator matching `CFoldDensity` (`maint_pg.c` / `r3_tbl2_ffi::cd_fold`).
+/// Per-part density accumulator matching `CFoldDensity`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct FoldDensityItem {
     pub part_gen: u64,

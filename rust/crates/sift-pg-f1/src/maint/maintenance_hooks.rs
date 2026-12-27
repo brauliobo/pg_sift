@@ -1,6 +1,6 @@
 //! Rust orchestration for Format 1 maintenance ops (`sift_cpg_mnt_op`,
 //! `sift_cpg_mnt_*` callbacks, `sift_col_dv_settle_*`, `sift_col_net_write`,
-//! `r3_rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
+//! `rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
 //! and `f1_pg_maint_fold.c`.
 
 use crate::leaf::helpers::cpg_out;
@@ -32,7 +32,7 @@ use crate::leaf::segment_callbacks::{
 use crate::maint::dv_net_orch::{
     sift_rs_dv_settle_free, sift_rs_dv_settle_new, sift_rs_net_split_extents,
 };
-use crate::maint::inspect_orch::R3ExtRowC;
+use crate::maint::inspect_orch::ExtRowC;
 use crate::maint::sift_col_unit_floor;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
@@ -65,12 +65,12 @@ pub(super) const SIFT_TOMB_WALK_BYTES: usize = 256;
 pub(super) const B2_DIR_WIDE_MAX: usize = 32_768;
 
 #[repr(C)]
-pub(crate) struct R3DirMutArg {
+pub(crate) struct DirMutArg {
     pub(crate) kind: u32,
     pub(crate) data: *mut c_void,
 }
 
-impl R3DirMutArg {
+impl DirMutArg {
     pub(super) unsafe fn apply(&mut self, index: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
         unsafe {
             pg::raw::directory_change(
@@ -88,7 +88,7 @@ impl R3DirMutArg {
 }
 
 #[repr(C)]
-pub(crate) struct R3NetStepC {
+pub(crate) struct NetStepC {
     pub(crate) entry: *const SiftSegEntry,
     pub(crate) net: *mut StringInfoDataC,
     pub(crate) written: u64,
@@ -96,14 +96,14 @@ pub(crate) struct R3NetStepC {
 
 #[repr(C)]
 pub(crate) struct ExtRowsC {
-    pub(crate) row: *mut R3ExtRowC,
+    pub(crate) row: *mut ExtRowC,
     pub(crate) n: c_int,
     pub(crate) max: c_int,
 }
 
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct R3SpaceC {
+pub(crate) struct SpaceC {
     pub(crate) used: i64,
     pub(crate) reusable: i64,
     pub(crate) pending: i64,
@@ -124,7 +124,7 @@ pub struct DvSettleC {
     pub(crate) rec: *mut u8,
 }
 
-pub(super) struct R3DvWalkState {
+pub(super) struct DvWalkState {
     pub(crate) index: *mut c_void,
     pub(crate) log: *mut c_void,
     pub(crate) st: *mut DvSettleC,
@@ -135,19 +135,19 @@ pub(super) struct R3DvWalkState {
     pub(crate) hz: u32,
 }
 
-pub(super) struct R3Adopt {
+pub(super) struct Adopt {
     pub(crate) n: c_int,
     pub(crate) gens: *mut u64,
     pub(crate) neu: *mut SiftSegEntry,
     pub(crate) lo: *mut [u8; 40],
 }
 
-pub(super) struct R3StampChg {
+pub(super) struct StampChg {
     pub(crate) seg_gen: u64,
     pub(crate) stamp: SiftXStampC,
 }
 
-pub(crate) struct R3RefillArg {
+pub(crate) struct RefillArg {
     pub(crate) old: *const u64,
     pub(crate) nold: c_int,
     pub(crate) neu: *const SiftSegEntry,
@@ -157,7 +157,7 @@ pub(crate) struct R3RefillArg {
     pub(crate) mine: *const SiftScopeStampsC,
 }
 
-pub(super) struct R3RootsG {
+pub(super) struct RootsG {
     pub(crate) gens: *mut u64,
     pub(crate) n: c_int,
 }
@@ -187,7 +187,7 @@ pub(crate) unsafe fn maint_adopt_switch_rs(
     arg: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let a = unsafe { &*arg.cast::<R3Adopt>() };
+    let a = unsafe { &*arg.cast::<Adopt>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
     for &g in unsafe { sift_pg_base::guard::opt_slice(a.gens, a.n as usize) } {
@@ -216,7 +216,7 @@ pub(crate) unsafe fn maint_adopt_switch_rs(
 }
 
 pub(crate) unsafe fn maint_stamp_settled_rs(dir: *mut c_void, arg: *mut c_void) -> SiftStatus {
-    let ch = unsafe { &*arg.cast::<R3StampChg>() };
+    let ch = unsafe { &*arg.cast::<StampChg>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
     for i in 0..(nsegs as usize) {
@@ -234,7 +234,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
     arg: *mut c_void,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let rf = unsafe { &*arg.cast::<R3RefillArg>() };
+    let rf = unsafe { &*arg.cast::<RefillArg>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
     let mut n = 0usize;
@@ -288,7 +288,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
 }
 
 pub(crate) unsafe fn maint_set_roots_rs(dir: *mut c_void, arg: *mut c_void) -> SiftStatus {
-    let g = unsafe { &*arg.cast::<R3RootsG>() };
+    let g = unsafe { &*arg.cast::<RootsG>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
     for i in 0..(nsegs as usize) {
@@ -538,7 +538,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_net_write_cb(
     net: *mut StringInfoDataC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut step = R3NetStepC {
+    let mut step = NetStepC {
         entry: e,
         net,
         written: 0,
@@ -617,7 +617,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mnt_leaves_unit_cb(
     unsafe { *ok_out = true };
 }
 
-// ---- `r3_rebaseline_step` & worker PG_TRY body ----
+// ---- `rebaseline_step` & worker PG_TRY body ----
 
 pub(super) unsafe fn rebaseline_step_rs(
     indexoid: u32,

@@ -1,7 +1,3 @@
-//! Direct Rust implementation of `SiftChunkPlan` and `SiftChunkSpool` (`col/f1/colspool.h`)
-//! backed by `#![forbid(unsafe_code)]` `sift_f1_col::spool_driver`, `flip2_f1`, `am_table_ffi`,
-//! `r3_col_ffi::compress`, and thin `col_pg_prim.c` BufFile/MemoryContext primitives.
-
 use crate::common::host_out;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;

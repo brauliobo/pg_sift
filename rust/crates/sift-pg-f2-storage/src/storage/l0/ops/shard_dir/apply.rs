@@ -1,5 +1,5 @@
 //! Group-commit shard apply engine replacing `sift_r3_l0s_shard_apply_try`,
-//! `r3_place_pages`, `r3_slab_fmt`, `r3_pd_fmt`, `r3_pd_add`, `r3_note_flush_dir`
+//! `place_pages`, `slab_fmt`, `pd_fmt`, `pd_add`, `note_flush_dir`
 //! in `src/col/f2/l0/href_pg_ext.c`, backed by safe `sift_f2_l0::l0_wire`.
 
 use core::ffi::{c_char, c_int, c_void};

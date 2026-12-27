@@ -15,11 +15,9 @@ use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 
 use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMetaC, SiftScopeMonthTableC};
-use crate::f2::scope::common::{Datum, Oid, R3ScopeAggDesc, R3ScopeDimFilterDesc, R3ScopeSpecInfo};
+use crate::f2::scope::common::{Datum, Oid, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
-use crate::f2::scope::exec::lookup_prep::{
-    R3LookupGroupSpec, R3LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS,
-};
+use crate::f2::scope::exec::lookup_prep::{LookupGroupSpec, LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS};
 use crate::f2::scope::store::list_meas_exec::CSiftScopeListMeasures;
 use crate::shared::CScopeKeyGroup;
 use crate::shared::CScopeSpec;
@@ -350,12 +348,11 @@ pub struct CSiftF2ScopeCfg {
     pub run: *const c_void,
 }
 
-/// Direct Rust reader replacing `r3_pg_scope_spec_info`.
 ///
 /// # Safety
 /// `sp` must be null or a valid `CScopeSpec`; `sc` must be null or a valid `SiftF2Scope`.
-pub unsafe fn read_spec_info(sp_p: *const c_void, sc_p: *const c_void, out: &mut R3ScopeSpecInfo) {
-    *out = R3ScopeSpecInfo::default();
+pub unsafe fn read_spec_info(sp_p: *const c_void, sc_p: *const c_void, out: &mut ScopeSpecInfo) {
+    *out = ScopeSpecInfo::default();
     if sp_p.is_null() {
         return;
     }
@@ -418,7 +415,7 @@ pub fn spec_has_member_lookup(sp: &CScopeSpec) -> bool {
     }
     for lk in unsafe { sift_pg_base::guard::opt_slice(sp.lookups, sp.nlookups as usize) } {
         for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
-            if lk.keys[j].kind == sift_f2_agg::scope::r3_exec::SCOPE_LKEY_MEMBER {
+            if lk.keys[j].kind == sift_f2_agg::scope::merge_lookup::SCOPE_LKEY_MEMBER {
                 return true;
             }
         }
@@ -426,17 +423,16 @@ pub fn spec_has_member_lookup(sp: &CScopeSpec) -> bool {
     false
 }
 
-/// Direct Rust reader replacing `r3_pg_scope_agg_desc`.
 ///
 /// # Safety
 /// `sp_p` must be a valid `CScopeSpec` with `0 <= j < sp.naggs`.
 #[inline]
-pub unsafe fn read_agg_desc(sp_p: *const CScopeSpec, j: i32, out: &mut R3ScopeAggDesc) {
+pub unsafe fn read_agg_desc(sp_p: *const CScopeSpec, j: i32, out: &mut ScopeAggDesc) {
     // SAFETY: `sp_p` and `j` are valid.
     let sp = unsafe { &*sp_p };
     // SAFETY: `j < sp.naggs`.
     let a = unsafe { &*sp.agg.add(j as usize) };
-    *out = R3ScopeAggDesc {
+    *out = ScopeAggDesc {
         kind: a.kind,
         fclause: a.fclause,
         attno: a.arg.attno,
@@ -447,7 +443,6 @@ pub unsafe fn read_agg_desc(sp_p: *const CScopeSpec, j: i32, out: &mut R3ScopeAg
     };
 }
 
-/// Direct Rust reader replacing `r3_pg_scope_col_at`.
 ///
 /// # Safety
 /// `sp_p` must be a valid `CScopeSpec` with `0 <= i < sp.ncols`.
@@ -457,7 +452,6 @@ pub unsafe fn read_col_at(sp_p: *const CScopeSpec, i: i32) -> i32 {
     unsafe { *(*sp_p).col.add(i as usize) }
 }
 
-/// Direct Rust reader replacing `r3_pg_scope_dim_filter_desc`.
 ///
 /// # Safety
 /// `sp_p`, `sc_p`, `dx_p` must be valid pointers with `0 <= f < sp.ndim_filters`.
@@ -466,7 +460,7 @@ pub unsafe fn read_dim_filter_desc(
     sc_p: *const c_void,
     dx_p: *const CSiftScopeDimExec,
     f: i32,
-    out: &mut R3ScopeDimFilterDesc,
+    out: &mut ScopeDimFilterDesc,
 ) {
     const SDFLT_JOIN_KEYS: u8 = 4;
     // SAFETY: caller guarantees valid pointers.
@@ -483,7 +477,7 @@ pub unsafe fn read_dim_filter_desc(
     } else {
         (ptr::null(), 0)
     };
-    *out = R3ScopeDimFilterDesc {
+    *out = ScopeDimFilterDesc {
         dim: flt.dim,
         op: flt.op,
         neg: flt.neg != 0,
@@ -497,19 +491,18 @@ pub unsafe fn read_dim_filter_desc(
     };
 }
 
-/// Direct Rust reader replacing `r3_pg_lookup_join_spec`.
 ///
 /// # Safety
 /// `sp_p` must be valid with `0 <= k < sp.nlookups`.
-pub unsafe fn read_lookup_join_spec(sp_p: *const CScopeSpec, k: i32, out: &mut R3LookupJoinSpec) {
+pub unsafe fn read_lookup_join_spec(sp_p: *const CScopeSpec, k: i32, out: &mut LookupJoinSpec) {
     // SAFETY: `sp_p` and `k` are valid.
     let sp = unsafe { &*sp_p };
     let lk = unsafe { &*sp.lookups.add(k as usize) };
-    *out = R3LookupJoinSpec {
+    *out = LookupJoinSpec {
         nkeys: lk.nkeys,
         nout: lk.nout,
         left: lk.left,
-        ..R3LookupJoinSpec::default()
+        ..LookupJoinSpec::default()
     };
     for j in 0..(lk.nkeys.max(0) as usize).min(SCOPE_LOOKUP_MAX_KEYS) {
         out.key_kind[j] = lk.keys[j].kind;
@@ -518,15 +511,14 @@ pub unsafe fn read_lookup_join_spec(sp_p: *const CScopeSpec, k: i32, out: &mut R
     }
 }
 
-/// Direct Rust reader replacing `r3_pg_lookup_group_spec`.
 ///
 /// # Safety
 /// `sp_p` must be valid with `0 <= s < sp.nlookup_groups`.
-pub unsafe fn read_lookup_group_spec(sp_p: *const CScopeSpec, s: i32, out: &mut R3LookupGroupSpec) {
+pub unsafe fn read_lookup_group_spec(sp_p: *const CScopeSpec, s: i32, out: &mut LookupGroupSpec) {
     // SAFETY: `sp_p` and `s` are valid.
     let sp = unsafe { &*sp_p };
     let lg = unsafe { &*sp.lookup_groups.add(s as usize) };
-    *out = R3LookupGroupSpec {
+    *out = LookupGroupSpec {
         lookup: lg.lookup,
         attr: lg.attr,
         is_key: lg.is_key,

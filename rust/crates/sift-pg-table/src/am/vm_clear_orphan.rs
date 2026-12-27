@@ -12,7 +12,7 @@ use sift_shm::RelFileLocator;
 use sift_table_f2::vm::state::{VmClearTracker, vm_counts_stored, vm_merge_ranges, vm_orphan_hash};
 
 use crate::am::vm_recycle::CSiftVmClearRange;
-use crate::common::{R3_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
+use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
 use crate::f2::cache_util::{sift_rs_f2_vm_clear_pages, sift_rs_f2_vm_clear_stripes};
 use crate::f2::dml::sift_tbl_tid_written;
 use crate::host::sift_shm_tid_vm_changes;
@@ -47,7 +47,7 @@ use crate::pg_leaf::vm::{
 };
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
 
-/* ---- Plain Rust helpers (also used by `tests/flip4_table_f2_ffi.rs`) ---- */
+/* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
 
 /// # Safety
 /// `ranges` must point to `n` writable `CSiftVmClearRange` entries.
@@ -198,7 +198,7 @@ fn vm_can_clear(rel: *mut c_void) -> Result<bool, SiftError> {
         // SAFETY: reads relation name.
         let name = unsafe { cstr_str(sift_pg_tbl_rel_name(rel)) };
         return Err(raise_pg_err(
-            R3_ERR_OBJ_NOT_PREREQ,
+            TABLE_ERR_OBJ_NOT_PREREQ,
             &format!("sift_table \"{name}\" has a visibility map that this server cannot log"),
             None,
             Some("Add pg_sift to shared_preload_libraries to delete or update rows of this table."),

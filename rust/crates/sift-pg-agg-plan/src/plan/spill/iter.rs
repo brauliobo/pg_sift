@@ -299,7 +299,7 @@ impl RsGroupSpillIter {
             && !run.sort.is_null()
         {
             // SAFETY: `run.sort` is valid.
-            unsafe { sift_r3_bsort_end(run.sort) };
+            unsafe { sift_r3_bsort_end(run.sort.cast()) };
         }
     }
 

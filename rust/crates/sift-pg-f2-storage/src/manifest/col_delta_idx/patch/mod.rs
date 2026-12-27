@@ -19,7 +19,7 @@ use super::super::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter, sift_col_delta_patches_all,
     sift_col_delta_patches_of,
 };
-use super::super::{corrupt_index_err, r3_alloc, sift_r3_current_mcxt};
+use super::super::{corrupt_index_err, sift_r3_current_mcxt, try_alloc};
 use super::*;
 
 /* ---- view patching ---- */
@@ -27,7 +27,7 @@ use super::*;
 unsafe fn copy_buf<T>(src: *const T, n: usize, cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
     let bytes = n.max(1) * size_of::<T>();
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dst = unsafe { r3_alloc(cx, bytes, false, false)? };
+    let dst = unsafe { try_alloc(cx, bytes, false, false)? };
     if n > 0 {
         // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
         unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dst, n * size_of::<T>()) };
@@ -46,7 +46,7 @@ unsafe fn copy_view(v: &mut CColView, n: usize, cx: *mut HostMemCtx) -> Result<(
             v.tag = if !v.tag.is_null() {
                 copy_buf(v.tag, n, cx)?
             } else {
-                r3_alloc(cx, n.max(1), true, false)?
+                try_alloc(cx, n.max(1), true, false)?
             };
             if v.kind == SIFT_CELL_INT {
                 v.i = copy_buf(v.i, n, cx)?;
@@ -106,8 +106,8 @@ unsafe fn dict_to_strings(
     // SAFETY: allocates string pointer & length arrays in `cx` and materializes dictionary codes.
     unsafe {
         let s: *mut *const u8 =
-            r3_alloc(cx, n.max(1) * size_of::<*const u8>(), true, false)?.cast();
-        let slen: *mut u32 = r3_alloc(cx, n.max(1) * size_of::<u32>(), true, false)?.cast();
+            try_alloc(cx, n.max(1) * size_of::<*const u8>(), true, false)?.cast();
+        let slen: *mut u32 = try_alloc(cx, n.max(1) * size_of::<u32>(), true, false)?.cast();
         let dict = &*v.dict;
         let isnull = slice::from_raw_parts(v.isnull, n);
         let dcode = slice::from_raw_parts(v.dcode, n);
@@ -259,7 +259,7 @@ unsafe fn resize_elem_arr_inner(
 ) -> Result<*mut u8, SiftError> {
     let new_total = (total - old_cnt + new_cnt) as usize;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    let dst = unsafe { r3_alloc(cx, new_total.max(1) * esz, true, false)? };
+    let dst = unsafe { try_alloc(cx, new_total.max(1) * esz, true, false)? };
     if !src.is_null() {
         let src_b = src.cast::<u8>();
         if off > 0 {
@@ -488,11 +488,11 @@ unsafe fn patch_group_views(
                 if v.xpay.is_null() {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     v.xpay = unsafe {
-                        r3_alloc(cx, view_n.max(1) * size_of::<*const u8>(), true, false)?.cast()
+                        try_alloc(cx, view_n.max(1) * size_of::<*const u8>(), true, false)?.cast()
                     };
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     v.xplen = unsafe {
-                        r3_alloc(cx, view_n.max(1) * size_of::<u32>(), true, false)?.cast()
+                        try_alloc(cx, view_n.max(1) * size_of::<u32>(), true, false)?.cast()
                     };
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

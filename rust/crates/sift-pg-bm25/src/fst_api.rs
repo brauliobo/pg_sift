@@ -14,8 +14,7 @@ use crate::fst::{
     sift_rs_fst_scan_collect,
 };
 use crate::host::{
-    host_alloc_zero_checked, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree,
-    r3_host_spool_close, r3_host_spool_write,
+    host_alloc_zero_checked, pg_alloc, pg_mcxt_current, pg_pfree, pg_spool_close, pg_spool_write,
 };
 use crate::posblk::sift_rs_vec_u8_free;
 use crate::query_api::{check_bm25, check_r3};
@@ -44,7 +43,7 @@ pub struct CSiftFstBuilder {
     pub sw: *mut c_void,
 }
 
-use crate::host_ops::io_ops::{r3_pos_sr_read_try, r3_pos_sw_write_try};
+use crate::host_ops::io_ops::pos_sr_read_try;
 use crate::host_ops::sift_bm25_host_fst_block_cb_try;
 
 pub(crate) unsafe fn fst_flush_chunk_status(
@@ -59,9 +58,9 @@ pub(crate) unsafe fn fst_flush_chunk_status(
         sift_rs_fst_builder_take_chunk((*b).rs, &mut ptr_u8, &mut len, &mut cap);
         let st = if len > 0 && !ptr_u8.is_null() {
             if !(*b).sw.is_null() {
-                r3_pos_sw_write_try((*b).sw, ptr_u8, len, eb)
+                crate::host_ops::io_ops::seg_sw_write((*b).sw, ptr_u8.cast(), len, eb)
             } else {
-                r3_host_spool_write((*b).spool, ptr_u8.cast(), len, eb)
+                pg_spool_write((*b).spool, ptr_u8.cast(), len, eb)
             }
         } else {
             SiftStatus::Ok
@@ -78,7 +77,7 @@ pub(crate) unsafe fn fst_flush_chunk_status(
 pub unsafe fn sift_fst_builder_stream(sw: *mut c_void) -> *mut CSiftFstBuilder {
     // SAFETY: allocates zeroed `CSiftFstBuilder` in `CurrentMemoryContext`.
     unsafe {
-        let b = host_alloc_zero_checked::<CSiftFstBuilder>(r3_host_mcxt_current());
+        let b = host_alloc_zero_checked::<CSiftFstBuilder>(pg_mcxt_current());
         (*b).rs = sift_rs_fst_builder_new();
         (*b).sw = sw;
         b
@@ -133,10 +132,10 @@ pub(crate) unsafe extern "C" fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) 
     // SAFETY: closes spool if owned, drops Rust builder, frees C struct.
     unsafe {
         if !(*b).spool.is_null() {
-            r3_host_spool_close((*b).spool);
+            pg_spool_close((*b).spool);
         }
         sift_rs_fst_builder_drop((*b).rs);
-        r3_host_pfree(b.cast());
+        pg_pfree(b.cast());
     }
 }
 
@@ -152,7 +151,7 @@ pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
         let st = fst_flush_chunk_status(b, &mut eb);
         let bytes = sift_rs_fst_builder_written((*b).rs);
         sift_rs_fst_builder_drop((*b).rs);
-        r3_host_pfree(b.cast());
+        pg_pfree(b.cast());
         (st, bytes)
     };
     // SAFETY: zero live `Drop` locals.
@@ -189,12 +188,12 @@ pub(crate) unsafe fn sift_fst_open_stream(
     let mut eb = SiftErrBuf::zeroed();
     let alloc_len = (len as usize).max(1);
     // SAFETY: allocates huge buffer in `mcxt` and copies FST payload from `sr`.
-    let st = unsafe { r3_host_alloc(mcxt, alloc_len, false, true, &mut raw, &mut eb) };
+    let st = unsafe { pg_alloc(mcxt, alloc_len, false, true, &mut raw, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
     let buf = raw.cast::<u8>();
     // SAFETY: reads `len` bytes from `sr` at `off` into `buf` and unlocks `sr`.
-    let st2 = unsafe { r3_pos_sr_read_try(sr, off, buf, len as usize, &mut eb) };
+    let st2 = unsafe { pos_sr_read_try(sr, off, buf, len as usize, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st2, &eb) };
     // SAFETY: opens FST over `buf[..len]`.
@@ -245,7 +244,7 @@ pub unsafe fn sift_fst_scan_blocks(
     }
     if !blocks.is_null() {
         // SAFETY: `blocks` was allocated in `CurrentMemoryContext`.
-        unsafe { r3_host_pfree(blocks.cast()) };
+        unsafe { pg_pfree(blocks.cast()) };
     }
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(cb_st, &eb) };

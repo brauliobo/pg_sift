@@ -452,7 +452,7 @@ pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 sift_pg_base::host_table! {
 F2ScopeHost;
 rs_unsafe fn desc_part_gen(desc: *const c_void) -> u64;
-rs_unsafe fn flip7_mcxt_register_cb(cx: *mut HostMemCtx, cb: *mut PgMemCtxCallback, func: unsafe extern "C" fn(*mut c_void), arg: *mut c_void);
+rs_unsafe fn mcxt_register_cb(cx: *mut HostMemCtx, cb: *mut PgMemCtxCallback, func: unsafe extern "C" fn(*mut c_void), arg: *mut c_void);
 rs_unsafe fn sift_agg_pgexpr_item(s: *const CSiftAggSpec, d: *const CSiftAggDerive, out: *mut CSiftAggPgItem);
 c_safe fn sift_agg_preagg_fn_map(fn_id: u32) -> bool;
 c_safe fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool;

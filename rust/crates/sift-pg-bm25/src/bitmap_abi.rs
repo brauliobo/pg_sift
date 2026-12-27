@@ -443,7 +443,7 @@ pub(crate) fn cb_call_interrupts(
 ) -> Result<(), sift_host::SiftError> {
     if let Some(f) = cb {
         let mut eb = sift_abi::SiftErrBuf::default();
-        // SAFETY: `f` wraps `CHECK_FOR_INTERRUPTS` in `R3_TRY`.
+        // SAFETY: `f` wraps `CHECK_FOR_INTERRUPTS` in `PG_TRY`.
         cb_status_ok(unsafe { f(&mut eb) }, &eb)?;
     }
     Ok(())

@@ -51,7 +51,7 @@ fn empty_kll_golden_header_and_roundtrip() {
 
     // Exact SplitMix64 seeding check (matches C golden rng & flips for k=200, seed=0)
     assert_eq!(kll.rng_state(), 0x3c6e_f372_fe94_f8f2);
-    assert_eq!(kll.flips(), 0xa765_4391_24f7_d3d9);
+    assert_eq!(kll.parity_bits(), 0xa765_4391_24f7_d3d9);
 
     let blob = kll.encode();
     // Exact C golden bytes for empty KLL(k=200, seed=0)
@@ -116,7 +116,7 @@ fn golden_c_parity_single_level_compacted_and_sec_kll() {
     assert_eq!(blob500.len(), 1216);
     assert_eq!(k500.nlevels(), 4);
     assert_eq!(k500.size(), 144);
-    assert_eq!(k500.flips(), 0x27b0_f6e2_6c58_cf1a);
+    assert_eq!(k500.parity_bits(), 0x27b0_f6e2_6c58_cf1a);
     assert_eq!(
         &blob500[0..64],
         &[

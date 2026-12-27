@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
-use crate::core::misc_state::SiftKeyRangeC;
+
 use crate::core::{
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCChunkC, SiftCUnitViewC, SiftCZoneC, SiftColBatchC,
 };
@@ -652,7 +652,7 @@ pub(crate) unsafe fn pfree_try(p: *mut c_void, _err: *mut SiftErrBuf) -> SiftSta
 mod hooks;
 pub use hooks::*;
 pub(crate) use pg_filter::{
-    r3_c_filter_inline_text_pg_try, r3_c_filter_run_window_try, r3_c_load_memory_pg_try,
-    r3_c_load_stored_pg_try, r3_c_unit_group_pg_try,
+    filter_inline_text_pg_try, filter_run_window_try, load_memory_pg_try, load_stored_pg_try,
+    unit_group_pg_try,
 };
-pub(crate) use tid_visibility::{r3_c_filter_tids_pg_try, r3_c_vet_pg_try};
+pub(crate) use tid_visibility::{filter_tids_pg_try, vet_pg_try};

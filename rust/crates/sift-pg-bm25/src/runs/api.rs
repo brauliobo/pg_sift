@@ -5,15 +5,15 @@ use core::ffi::c_void;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::host::r3_raise_err;
+use crate::host::pg_raise_err;
 
 use super::{CBatch, CRunReader, sift_rs_r3_batch_flush, sift_rs_r3_runs_post_read};
 
 #[inline]
 unsafe fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: no Rust `Drop` values are live on this stack frame; `r3_raise_err` diverges.
-        unsafe { r3_raise_err(st, eb) };
+        // SAFETY: no Rust `Drop` values are live on this stack frame; `pg_raise_err` diverges.
+        unsafe { pg_raise_err(st, eb) };
     }
 }
 

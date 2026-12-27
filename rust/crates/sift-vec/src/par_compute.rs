@@ -1,6 +1,4 @@
 //! Safe compute-thread sizing, bitmap slicing, comparison, and projection-bound helpers.
-//!
-//! Backs `r3_apv_ffi::par_compute` and `agg_exec_f2_ffi::f2_proj_pred` with zero `unsafe`.
 
 use core::mem::size_of;
 

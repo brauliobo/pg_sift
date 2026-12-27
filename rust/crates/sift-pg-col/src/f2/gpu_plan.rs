@@ -4,7 +4,7 @@
 //! mask combination, zone range folding, width estimation, descriptor-table
 //! signature folding (`SiftVkTabKey`), granule chunk loading/unloading, and
 //! plan lifecycle live in Rust; PG pin/part/VM/col-delta/lazy-granule calls
-//! go through `SIFT_HOST_TRY`-guarded hooks in `src/col/f2/gpu/r3_gpu_pg.c`.
+//! go through `SIFT_HOST_TRY`-guarded hooks in `src/col/f2/gpu/gpu_pg.c`.
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -97,7 +97,7 @@ pub struct CSiftGpuPlan {
     pub priv_: *mut c_void,
 }
 
-/// Extracted `SiftGpuQuery` fields handed from `r3_gpu_pg.c`.
+/// Extracted `SiftGpuQuery` fields handed from `gpu_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3GpuQueryView {

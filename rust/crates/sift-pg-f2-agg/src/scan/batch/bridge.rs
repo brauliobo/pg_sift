@@ -29,7 +29,7 @@ use crate::scan::fill::scan_setup::col_def_value_lanes;
 use crate::source::pred::CColView;
 use crate::source::table_arms::{sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_zones};
 use crate::stats::card_mstats::card::CSiftPlanSnapshot;
-use sift_pg_agg_exec::compat::r3_aex_ffi::win_partsort::{CSiftAggBatch, CSiftAggSource};
+use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_exec::inset::CSiftAggInSet;
 use sift_pg_agg_exec::sip::sift_sip_probe_granule;

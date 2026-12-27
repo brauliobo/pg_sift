@@ -30,7 +30,7 @@ use crate::source::table_arms::{
     sift_r3_rs_f2agg_granule_tids_rows, sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_slab,
     sift_r3_rs_f2agg_vet,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::win_plan_ffi::CSiftTopNWinRow;
+use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::CSiftTopNWinRow;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView;
 use sift_pg_f2_storage::storage::common::pg_rs_call;

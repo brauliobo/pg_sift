@@ -11,15 +11,15 @@ use crate::abi::bm::sift_r3_si_init;
 use crate::c_host::sift_host_stringinfo_reset;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_realloc;
-use crate::flip5_agg_exec::sift_host_current_mcxt;
 use crate::wbuf::arena::{
     wbuf_arena_read_impl, wbuf_arena_rebuild_enter_impl, wbuf_arena_rebuild_exit_impl,
 };
 use crate::wbuf::core_wbuf::{wbuf_cursor_set, wbuf_rec_at_impl};
 use crate::wbuf::{
     ARENA_REBUILD_NO_SLOT, PageCursorC, RawRecC, RefRowC, SIFT_COLR_DELETED, SIFT_COLR_REF,
-    SIFT_COLR_XMIN, SiftCWbufReaderC, r3_b_ref_fetch_try, r3_b_ref_rebuild_gate_try, tid_cmp,
+    SIFT_COLR_XMIN, SiftCWbufReaderC, ref_fetch_try, ref_rebuild_gate_try, tid_cmp,
 };
+use sift_pg_agg_exec::sift_host_current_mcxt;
 
 unsafe fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
     let mut c = PageCursorC {
@@ -126,7 +126,7 @@ unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftErro
         let mut rebuilt: u64 = ord.len() as u64;
         let res = (|| -> Result<(), SiftError> {
             // SAFETY: optional test gate via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { r3_b_ref_rebuild_gate_try(eb) })?;
+            host_try(|eb| unsafe { ref_rebuild_gate_try(eb) })?;
             if state != ARENA_REBUILD_NO_SLOT {
                 // SAFETY: re-reads arena in case another backend rebuilt while we waited.
                 unsafe {
@@ -138,9 +138,7 @@ unsafe fn ref_page(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftErro
             }
             if !ord.is_empty() {
                 // SAFETY: fetches remaining tuples from heap via `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe {
-                    r3_b_ref_fetch_try(r, ord.as_ptr(), ord.len() as c_int, eb)
-                })?;
+                host_try(|eb| unsafe { ref_fetch_try(r, ord.as_ptr(), ord.len() as c_int, eb) })?;
             }
             Ok(())
         })();

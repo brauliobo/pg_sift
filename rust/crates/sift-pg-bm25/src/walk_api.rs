@@ -15,8 +15,8 @@ use crate::dict_api::CSiftDict;
 use crate::dict_read_api::{sift_dict_fst_bytes, sift_dict_scan};
 use crate::fielddl_api::{sift_seg_doc_field_dl, sift_seg_field_avgdl_ref, sift_seg_verify_fields};
 use crate::host::{
-    check_interrupts, host_alloc_arr_checked, host_mcxt_create_checked, r3_host_mcxt_current,
-    r3_host_mcxt_delete, r3_host_mcxt_reset, r3_host_mcxt_switch, r3_host_pfree,
+    check_interrupts, host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current,
+    pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_pfree,
 };
 use crate::livebounds_walk::{
     SiftDfClassStats, SiftPartStats, sift_rs_df_class, sift_rs_walk_account_df_class,
@@ -89,12 +89,10 @@ pub type SiftWalkVisitFn = Option<
 >;
 
 use crate::host_ops::io_ops::{
-    r3_host_analyzer_cfg_from_index, r3_host_walk_visit_try, r3_seg_corrupt_msg,
-    r3_seg_maint_budget,
+    pg_analyzer_cfg_from_index, pg_walk_visit_try, seg_corrupt_msg, seg_maint_budget,
 };
 pub(super) use crate::host_ops::io_ops::{
-    r3_host_live2_bounds_header, r3_host_live2_dead_all, r3_seg_live_copy, r3_seg_live2_dirty,
-    r3_seg_live2_header,
+    pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty, seg_live2_header,
 };
 
 #[inline]
@@ -130,7 +128,7 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
     // SAFETY: reports segment corruption error with zero live `Drop` locals.
     unsafe {
         checked_call(|eb| {
-            r3_seg_corrupt_msg(
+            seg_corrupt_msg(
                 (*seg).index,
                 (*seg).entry.seg_gen,
                 out.b.as_ptr().cast(),
@@ -300,7 +298,7 @@ unsafe extern "C" fn walk_term_cb(
     // SAFETY: walks and optionally verifies one dictionary term and all its postings.
     unsafe {
         let seg = (*w).seg;
-        let old = r3_host_mcxt_switch((*w).tcxt);
+        let old = pg_mcxt_switch((*w).tcxt);
         let mut shared: c_int = 0;
         let tbytes = core::slice::from_raw_parts(term.cast::<u8>(), len.max(0) as usize);
         let tstr = core::str::from_utf8(tbytes).unwrap_or("");
@@ -452,7 +450,7 @@ unsafe extern "C" fn walk_term_cb(
                 && first_b >= SIFT_FIELD_BASE
                 && first_b < SIFT_FIELD_BASE + (nf as u8);
             let bdl = if field_term {
-                host_alloc_arr_checked::<u16>(r3_host_mcxt_current(), k as usize, false, false)
+                host_alloc_arr_checked::<u16>(pg_mcxt_current(), k as usize, false, false)
             } else {
                 (*w).gdl
             };
@@ -544,12 +542,12 @@ unsafe extern "C" fn walk_term_cb(
                 }
             }
             if field_term {
-                r3_host_pfree(bdl.cast());
+                pg_pfree(bdl.cast());
             }
             prev = *(*w).tids.add((k - 1) as usize);
             if (*w).visit.is_some() {
                 check_r3(
-                    r3_host_walk_visit_try(
+                    pg_walk_visit_try(
                         (*w).visit,
                         (*w).arg,
                         term,
@@ -588,8 +586,8 @@ unsafe extern "C" fn walk_term_cb(
         sift_rs_walk_account_df_class(&raw mut (*(*w).st).cls[cls_i], n, info);
         (*(*w).st).nterms += 1;
         (*(*w).st).postings += u64::from(n);
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_reset((*w).tcxt);
+        pg_mcxt_switch(old);
+        pg_mcxt_reset((*w).tcxt);
         true
     }
 }
@@ -617,12 +615,12 @@ pub unsafe extern "C" fn sift_seg_walk(
         if !(*seg).index.is_null() {
             let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init();
             check_r3(
-                r3_host_analyzer_cfg_from_index((*seg).index, &mut cfg, &mut eb),
+                pg_analyzer_cfg_from_index((*seg).index, &mut cfg, &mut eb),
                 &eb,
             );
             stops = cfg.stemmer == SIFT_STEM_TS || cfg.nfields > 0;
         }
-        let cur = r3_host_mcxt_current();
+        let cur = pg_mcxt_current();
         let tcxt = host_mcxt_create_checked(cur, c"sift walk term", false);
         let mut w = Walk {
             seg,
@@ -646,8 +644,8 @@ pub unsafe extern "C" fn sift_seg_walk(
             sift_rs_r3_doccache_init(
                 &raw mut w.dc,
                 seg,
-                r3_host_mcxt_current(),
-                r3_seg_maint_budget() / 2,
+                pg_mcxt_current(),
+                seg_maint_budget() / 2,
                 ptr::null_mut(),
                 &mut eb,
             ),
@@ -708,6 +706,6 @@ pub unsafe extern "C" fn sift_seg_walk(
         if verify && (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
             verify_dead2(&mut w);
         }
-        r3_host_mcxt_delete(tcxt);
+        pg_mcxt_delete(tcxt);
     }
 }

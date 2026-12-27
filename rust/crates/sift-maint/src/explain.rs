@@ -1,4 +1,4 @@
-//! Pure-Rust EXPLAIN text-line and refusal formatter (`src/core/explain.c`, `r3_core_ffi/explain_json.rs`).
+//! Pure-Rust EXPLAIN text-line and refusal formatter.
 
 pub const EXPLAIN_XI_KEEP: i32 = 1;
 pub const EXPLAIN_XI_SUB: i32 = 2;

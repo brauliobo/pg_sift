@@ -1,6 +1,3 @@
-//! Generic PostgreSQL aggregate helpers, parallel eligibility, and raw float8
-//! percentile sorting comparator (`r3_agv_ffi::gen_agg`).
-
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int, c_void};
 

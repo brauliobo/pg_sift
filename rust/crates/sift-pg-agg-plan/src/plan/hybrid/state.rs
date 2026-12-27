@@ -16,8 +16,8 @@ use sift_pg_bm25::eval_abi::CSiftPageMatch;
 
 pub const SIFT_NHYBE: usize = 8;
 pub const SIFT_HYB_HOST_TABLE: u32 = 1;
-pub use sift_planner::r3_hybrid::SIFT_HYB_BM25_TO_COL;
-pub use sift_planner::r3_hybrid::SIFT_HYB_COL_TO_BM25;
+pub use sift_planner::hybrid_scan::SIFT_HYB_BM25_TO_COL;
+pub use sift_planner::hybrid_scan::SIFT_HYB_COL_TO_BM25;
 pub const SIFT_HYB_ADAPTIVE: u32 = 3;
 pub const SIFT_HYB_OR: u32 = 4;
 
@@ -637,7 +637,7 @@ pub fn hyb_start_or_tail(
         unsafe {
             if for_agg {
                 (*ptr).agg_it = it;
-                (*ptr).agg_pm_word = sift_planner::r3_hybrid::SIFT_OFFMASK_WORDS as c_int;
+                (*ptr).agg_pm_word = sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS as c_int;
             } else {
                 (*hyb_matches_ptr(ptr)).it = it as usize as *mut c_void;
             }

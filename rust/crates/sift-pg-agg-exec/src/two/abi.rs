@@ -1,5 +1,5 @@
 //! Shared C-ABI mirrors (`CTwoArm`, `CTwoDim`, `CTwoPlan`, `CTwoStateTail`) and
-//! thin PG leaf wrappers for Two-Level Aggregate (`r3_aex_ffi::two_*_api`).
+//! thin PG leaf wrappers for Two-Level Aggregate (`execution_kernels::two_*_api`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

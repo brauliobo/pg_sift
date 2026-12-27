@@ -408,7 +408,7 @@ unsafe fn f1_rekey_layout_impl(
         Ok(same)
     })();
     if !snap.is_null() {
-        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap) };
     }
     if !same_res? {
         return Ok(false);

@@ -8,7 +8,7 @@ use sift_table_am::cost::SIFT_TBL_COST_UNIT_US;
 use sift_table_f2::scan::tbl_f2_fetch_cost;
 use sift_table_f2::vacuum::tbl_vacuum_tid_limit;
 
-use crate::common::{R3_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
+use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
 use crate::f2::cache_util::{
     sift_rs_f2_orphan_batch_free, sift_rs_f2_orphan_batch_new, sift_rs_f2_orphan_batch_take,
 };
@@ -148,7 +148,12 @@ pub unsafe fn fold_col_deltas_res(
             } else {
                 "Retry once the transactions that updated or read the table have ended."
             };
-            return Err(raise_pg_err(R3_ERR_OBJ_NOT_PREREQ, &msg, None, Some(hint)));
+            return Err(raise_pg_err(
+                TABLE_ERR_OBJ_NOT_PREREQ,
+                &msg,
+                None,
+                Some(hint),
+            ));
         }
         Ok(())
     }

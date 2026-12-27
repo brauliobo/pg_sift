@@ -1,5 +1,5 @@
 //! Rust orchestration for Format 1 segment merge (`merge_segments_impl`) and TID merge inputs
-//! (`r3_tid_peek` / `TidInputs`), demolished from `src/host_pg/f1_pg_merge.c`.
+//! (`tid_peek` / `TidInputs`), demolished from `src/host_pg/f1_pg_merge.c`.
 
 use crate::common::host_out;
 use crate::leaf::helpers::create_context;

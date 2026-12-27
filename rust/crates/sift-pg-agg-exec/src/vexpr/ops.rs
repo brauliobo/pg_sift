@@ -1,5 +1,3 @@
-//! Pure register/vector helper kernels for `flip5_agg_exec/vexpr_eval.rs`.
-
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::ptr;

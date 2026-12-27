@@ -296,7 +296,7 @@ pub(crate) unsafe fn map_offer_dim_overlap(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_spec_nvec(
-    spec: *const sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec,
+    spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> usize {
     // SAFETY: `spec` and `spec.agg[0..naggs]` are valid.
     unsafe {
@@ -350,7 +350,7 @@ pub(crate) unsafe fn dim_keys_plain_slot_ok(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_preagg_preferred(
-    spec: *const sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec,
+    spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> u32 {
     if spec.is_null() {
         return 0;
@@ -371,9 +371,9 @@ pub(crate) unsafe fn map_preagg_preferred(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn map_key_bin(
-    spec: *const sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec,
+    spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
     key: core::ffi::c_int,
-) -> *const sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggBin {
+) -> *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggBin {
     // SAFETY: `spec` is valid.
     let sr = unsafe { &*spec };
     for b in 0..(sr.nbins.clamp(0, 32) as usize) {

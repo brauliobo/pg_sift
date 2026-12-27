@@ -1,5 +1,5 @@
 //! Thin FFI driver for in-memory and parallel introsort in `SiftBlockSort`,
-//! backed by `#![forbid(unsafe_code)]` `sift_planner::r3_sort_alg`.
+//! backed by `#![forbid(unsafe_code)]` `sift_planner::fallible_sort`.
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -8,10 +8,10 @@ use core::slice;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_planner::r3_order::{
+use sift_planner::fallible_sort::{fallible_introsort_stoppable, merge_sorted_slices};
+use sift_planner::sort_layout::{
     BSORT_LEN_MASK, BSORT_PAR_CHUNK, BSORT_PAR_MIN_ROWS, bsort_log2_depth, bsort_slice_range,
 };
-use sift_planner::r3_sort_alg::{fallible_introsort_stoppable, merge_sorted_slices};
 
 use crate::c_host::sift_host_check_interrupts;
 

@@ -9,9 +9,7 @@ use std::collections::BinaryHeap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_mem_sample, r3_host_repalloc,
-};
+use crate::host::{check_interrupts, pg_alloc, pg_mcxt_current, pg_mem_sample, pg_repalloc};
 
 use super::io::{attr_cols, io_put_attrs_rs, io_put_rs, io_varint_rs};
 use super::reader::reader_next_doc_rs;
@@ -31,8 +29,8 @@ pub(super) unsafe fn batch_flush_rs(
             } else {
                 ptr::null()
             };
-            status_ok(r3_runs_postw_add(
-                bt.pw,
+            status_ok(crate::postw_api::postw_add_status(
+                bt.pw.cast(),
                 bt.keys.as_ptr(),
                 bt.tf.as_ptr(),
                 bt.dl.as_ptr(),
@@ -42,7 +40,7 @@ pub(super) unsafe fn batch_flush_rs(
                 err,
             ))?;
             if bt.poslen >= bt.pos_limit / 4 {
-                r3_host_mem_sample();
+                pg_mem_sample();
             }
         }
     }
@@ -96,8 +94,8 @@ pub(super) unsafe fn batch_put_rs(
         if bt.haspos && bt.poslen + ulen > bt.pos_limit {
             batch_flush_rs(bt, err)?;
             if ulen > bt.pos_limit {
-                let st = r3_runs_postw_add(
-                    bt.pw,
+                let st = crate::postw_api::postw_add_status(
+                    bt.pw.cast(),
                     &raw const key,
                     &raw const tf,
                     &raw const dl,
@@ -123,16 +121,9 @@ pub(super) unsafe fn batch_put_rs(
                 bt.poscap = bt.pos_limit.min(want);
                 let mut nb: *mut c_void = ptr::null_mut();
                 status_ok(if bt.pos.is_null() {
-                    r3_host_alloc(
-                        r3_host_mcxt_current(),
-                        bt.poscap,
-                        false,
-                        true,
-                        &raw mut nb,
-                        err,
-                    )
+                    pg_alloc(pg_mcxt_current(), bt.poscap, false, true, &raw mut nb, err)
                 } else {
-                    r3_host_repalloc(bt.pos.cast(), bt.poscap, true, &raw mut nb, err)
+                    pg_repalloc(bt.pos.cast(), bt.poscap, true, &raw mut nb, err)
                 })?;
                 bt.pos = nb.cast();
             }
@@ -203,8 +194,8 @@ unsafe fn out_docs_rs(
         if !mo.sw.is_null() {
             let fdl_ptr = if nf > 0 { fdl.as_ptr() } else { ptr::null() };
             let attr_ptr = if layout != 0 { attrs } else { ptr::null() };
-            let st = r3_runs_segw_add_docs_attrs(
-                mo.sw,
+            let st = crate::writer::sift_rs_r3_segw_add_docs_attrs(
+                mo.sw.cast(),
                 keys.as_ptr(),
                 dl.as_ptr(),
                 fdl_ptr,
@@ -254,7 +245,7 @@ unsafe fn report_merge_docs_rs(
             if at >= home.merge_total {
                 at = home.merge_total - 1;
             }
-            status_ok(r3_runs_report_progress(cb, at, home.merge_total, err))?;
+            status_ok(runs_report_progress(cb, at, home.merge_total, err))?;
         }
     }
     Ok(())

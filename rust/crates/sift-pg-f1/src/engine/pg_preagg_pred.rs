@@ -21,8 +21,8 @@ use crate::engine::{
     SCV_CODE, SF1O_EQ, SF1O_NE, SF1P_CMP, sift_agg_vatt_is_held, sift_agg_vatt_is_member,
     sift_agg_vatt_is_type, sift_agg_vatt_leaf,
 };
+use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::host::sift_agg_spec_cubeable;
-use crate::r3_aex_ffi::agg_abi::CSiftAggSpec;
 use crate::root::pg_callbacks::{list_len, list_nth_ptr, palloc_cur, rel_meta_info};
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::store_ops::{sift_f1_att_leaf, sift_f1_reader_of};

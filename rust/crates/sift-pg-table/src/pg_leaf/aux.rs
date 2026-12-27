@@ -19,7 +19,9 @@ use sift_host::SiftError;
 
 use crate::am::ops_upgrade::{CR3MetaPeek, CR3RowState};
 use crate::cd::dir_cov_pg::CSiftExtent;
-use crate::common::{INVALID_BLOCK_NUMBER, R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
+use crate::common::{
+    INVALID_BLOCK_NUMBER, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
+};
 use crate::f2::ddl::sift_rs_tbl_f2_build_col_map;
 use crate::f2::defaults_paths::{CR3PathDefMeta, sift_rs_tbl_f2_paths_distinct};
 use crate::f2::vac_dml_scan::{

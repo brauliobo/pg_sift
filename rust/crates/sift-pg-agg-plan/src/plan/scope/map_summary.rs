@@ -230,14 +230,22 @@ fn eval_map_bin_filter_rec(
     if !plan.map_has_cuts || n.is_null() {
         return Ok(None);
     }
-    let (mut kind, mut val, mut strat, mut flip, mut args) = (0u8, 0.0, 0, false, ptr::null());
-    if !map_inspect_bin_node(p, &mut kind, &mut val, &mut strat, &mut flip, &mut args, n)? {
+    let (mut kind, mut val, mut strat, mut swapped, mut args) = (0u8, 0.0, 0, false, ptr::null());
+    if !map_inspect_bin_node(
+        p,
+        &mut kind,
+        &mut val,
+        &mut strat,
+        &mut swapped,
+        &mut args,
+        n,
+    )? {
         return Ok(None);
     }
     Ok(match kind {
         0 => Some(0),
         1 => Some(31),
-        2 => map_bin_cmp_mask(val, plan.map_cuts[0], plan.map_cuts[1], strat, flip),
+        2 => map_bin_cmp_mask(val, plan.map_cuts[0], plan.map_cuts[1], strat, swapped),
         3 | 4 => {
             let is_and = kind == 3;
             let mut acc = if is_and { 31 } else { 0 };

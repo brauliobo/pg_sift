@@ -21,7 +21,7 @@ pub(crate) unsafe extern "C" fn sift_crt_sr_page_block(
     lpage: u32,
     hint: *mut c_int,
 ) -> u32 {
-    // SAFETY: invoked by C ReadStream callbacks (`r3_stream_cb`, `r3_range_cb`, `r3_plan_cb`).
+    // SAFETY: invoked by C ReadStream callbacks (`stream_cb`, `range_cb`, `plan_cb`).
     unsafe { sift_rs_r3_sr_page_block(sr, lpage, hint) }
 }
 

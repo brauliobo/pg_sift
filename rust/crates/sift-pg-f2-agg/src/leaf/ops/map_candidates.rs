@@ -8,7 +8,7 @@ use crate::map::contract::CMapPartDict;
 use crate::preagg::core::abi::CSiftPreaggIndexSpec;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::leaf_bridge::{
     A_BMS_OP, A_ENV_GLOBALS, A_ERR_OP, A_EXPR_PRED, A_LIST_OP, A_NODE_UNPACK, A_REL_META,
@@ -285,10 +285,10 @@ unsafe fn map_cal_align_walk(
                     call_a(A_NODE_UNPACK, &mut a0, err);
                     call_a(A_NODE_UNPACK, &mut a1, err);
                 }
-                let flip = a1.s[0] == 1 && a0.s[0] == 2;
+                let swapped = a1.s[0] == 1 && a0.s[0] == 2;
                 let (v, c) = if a0.s[0] == 1 && a1.s[0] == 2 {
                     (Some(a0), Some(a1))
-                } else if flip {
+                } else if swapped {
                     (Some(a1), Some(a0))
                 } else {
                     (None, None)
@@ -304,7 +304,7 @@ unsafe fn map_cal_align_walk(
                     {
                         let mut oc = F2AggLeafArgs::default().ws_arr([9, nu.w[0]]);
                         unsafe { call_a(A_TYPE_OP, &mut oc, err) };
-                        let fid = if flip {
+                        let fid = if swapped {
                             match oc.w[0] {
                                 1090 => 1088,
                                 1088 => 1090,
@@ -467,7 +467,7 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str(
     }
     let ext = unsafe {
         &*sp.ext
-            .cast::<sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggExt>()
+            .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt>()
     };
     let mut ol = F2AggLeafArgs::default()
         .ws_arr([4])

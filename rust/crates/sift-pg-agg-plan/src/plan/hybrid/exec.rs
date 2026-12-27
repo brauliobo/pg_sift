@@ -11,7 +11,7 @@ use sift_abi::pg::{
     TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
-use sift_planner::r3_hybrid::{
+use sift_planner::hybrid_scan::{
     INVALID_BLOCK_NUMBER, hybrid_fold_partition_masks, hybrid_match_page_next, hybrid_row_cmp,
 };
 

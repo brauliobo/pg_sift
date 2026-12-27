@@ -1,5 +1,3 @@
-//! Shared `SIFT_HOST_TRY`-guarded PostgreSQL host callback plumbing for `r3_core_ffi`.
-
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{SiftErrBuf, SiftStatus};

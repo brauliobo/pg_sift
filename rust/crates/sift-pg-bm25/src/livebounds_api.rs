@@ -16,9 +16,8 @@ use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_scan;
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::host::{
-    check_interrupts, host_mcxt_create_checked, r3_host_alloc, r3_host_check_interrupts,
-    r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_reset,
-    r3_host_repalloc, rs_register_drop,
+    check_interrupts, host_mcxt_create_checked, pg_alloc, pg_check_interrupts, pg_mcxt_create,
+    pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_repalloc, rs_register_drop,
 };
 use crate::livebounds_walk::sift_rs_sb_dirty_blocks;
 use crate::liveness::{sift_rs_r3_live2, sift_rs_r3_live2_rows, sift_rs_r3_seg_page_mask_live};
@@ -62,29 +61,15 @@ pub struct CSiftLive2BoundsHdr {
 }
 
 #[cfg(not(feature = "host-embed"))]
-pub(super) use crate::host_ops::io_ops::r3_host_seg_index_nfields_pg;
+pub(super) use crate::host_ops::io_ops::pg_seg_index_nfields_pg;
 pub(super) use crate::host_ops::io_ops::{
-    r3_host_budget_check_label, r3_host_live2_dead_fields, r3_seg_corrupt_msg, r3_seg_maint_budget,
-    r3_seg_segcache_get, r3_seg_segcache_ready,
+    pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_maint_budget, segcache_get,
+    segcache_ready,
 };
 use crate::host_ops::io_ops::{
-    r3_host_live2_bounds_header, r3_host_live2_bounds_read, r3_seg_live_copy, r3_seg_live2_header,
-    r3_seg_sr_release, r3_seg_sr_unlock,
+    pg_live2_bounds_header, pg_live2_bounds_read, seg_live_copy, seg_live2_header, seg_sr_release,
+    seg_sr_unlock,
 };
-
-#[inline]
-unsafe fn r3_host_live2_set_bounds(
-    l: *const CSiftLive,
-    h: *const CSiftLive2HeaderData,
-    entries: *const SiftLive2BoundEntryC,
-    nout: u32,
-    ndead: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::host_ops::io_ops::r3_host_live2_set_bounds(l, h, entries.cast(), nout, ndead, err)
-    }
-}
 
 #[inline]
 pub(crate) unsafe fn seg_live_of(seg: *const CSiftSegment) -> CSiftLive {
@@ -152,7 +137,7 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
         if !(*l2).bounds_loaded {
             let l = seg_live_of(seg);
             let mut n: u32 = 0;
-            let st2 = r3_host_live2_bounds_read(
+            let st2 = pg_live2_bounds_read(
                 &l,
                 &raw const (*l2).h,
                 &raw mut (*l2).bounds,
@@ -251,7 +236,7 @@ unsafe fn sb_dirty_blocks_status(
         };
         if !pages_match {
             let msg = format!("The live rows of SB {sb} are not those of its pages.\0");
-            return r3_seg_corrupt_msg((*seg).index, (*seg).entry.seg_gen, msg.as_ptr().cast(), eb);
+            return seg_corrupt_msg((*seg).index, (*seg).entry.seg_gen, msg.as_ptr().cast(), eb);
         }
         let mut has_row = [false; SIFT_SB_PAGES];
         for (p, hr) in has_row.iter_mut().enumerate() {
@@ -298,7 +283,7 @@ unsafe extern "C" fn lb_read_dirty(
     let b = c.cast::<BoundScan>();
     // SAFETY: reads dirty bitmap slice from live2 run.
     unsafe {
-        r3_seg_live_copy(
+        seg_live_copy(
             &raw const (*b).live,
             live2_dirty_start(&(*b).h) + base,
             n,
@@ -322,7 +307,7 @@ unsafe extern "C" fn lb_sb_dirty(
 unsafe extern "C" fn lb_release_sr(c: *mut c_void) {
     let b = c.cast::<BoundScan>();
     // SAFETY: releases stream reader pins.
-    unsafe { r3_seg_sr_release(&raw mut (*(*b).seg).sr) };
+    unsafe { seg_sr_release(&raw mut (*(*b).seg).sr) };
 }
 
 unsafe extern "C" fn lb_peek_gid(
@@ -395,7 +380,7 @@ unsafe extern "C" fn lb_seek_docs(
     // SAFETY: seeks posting cursor and opens doc chunk for `gid`.
     unsafe {
         *g_out = sift_seek((*b).cur, gid);
-        r3_seg_sr_unlock(&raw mut (*(*b).seg).sr);
+        seg_sr_unlock(&raw mut (*(*b).seg).sr);
         if (*g_out).is_null() {
             *ok = false;
             return SiftStatus::Ok;
@@ -463,9 +448,9 @@ unsafe extern "C" fn lb_read_tf(
             });
             let mut nb: *mut c_void = ptr::null_mut();
             let st = if (*b).blk_tf.is_null() {
-                r3_host_alloc((*b).cx, ncap as usize, false, false, &mut nb, eb)
+                pg_alloc((*b).cx, ncap as usize, false, false, &mut nb, eb)
             } else {
-                r3_host_repalloc((*b).blk_tf.cast(), ncap as usize, false, &mut nb, eb)
+                pg_repalloc((*b).blk_tf.cast(), ncap as usize, false, &mut nb, eb)
             };
             if st != SiftStatus::Ok {
                 return st;
@@ -548,7 +533,7 @@ static LB_OPS: SiftLiveBoundsOps = SiftLiveBoundsOps {
     read_dirty: Some(lb_read_dirty),
     sb_dirty_blks: Some(lb_sb_dirty),
     release_sr: Some(lb_release_sr),
-    check_interrupts: Some(r3_host_check_interrupts),
+    check_interrupts: Some(pg_check_interrupts),
     peek_gid: Some(lb_peek_gid),
     lookup_disk: Some(lb_lookup_disk),
     seek_docs: Some(lb_seek_docs),
@@ -604,8 +589,8 @@ unsafe extern "C" fn bound_term_cb(
             field,
             &mut eb,
         );
-        r3_seg_sr_release(&raw mut (*(*bs).seg).sr);
-        r3_host_mcxt_reset((*bs).termcx);
+        seg_sr_release(&raw mut (*(*bs).seg).sr);
+        pg_mcxt_reset((*bs).termcx);
         check_r3(st, &eb);
         if let Err(ist) = check_interrupts(&mut eb) {
             check_r3(ist, &eb);
@@ -629,18 +614,17 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         let mut bh = CSiftLive2BoundsHdr::default();
         let mut has_bh = false;
         let mut eb = SiftErrBuf::zeroed();
-        check_r3(r3_seg_live2_header(&l, &mut h, &mut eb), &eb);
+        check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
         check_r3(
-            r3_host_live2_bounds_header(&l, &h, &mut bh, &mut has_bh, &mut eb),
+            pg_live2_bounds_header(&l, &h, &mut bh, &mut has_bh, &mut eb),
             &eb,
         );
         if !has_bh || bh.ndead == h.ndead {
             return;
         }
-        let cx =
-            host_mcxt_create_checked(r3_host_mcxt_current(), c"sift live bounds refresh", false);
+        let cx = host_mcxt_create_checked(pg_mcxt_current(), c"sift live bounds refresh", false);
         let mut termcx: *mut c_void = ptr::null_mut();
-        let st_tcx = r3_host_mcxt_create(
+        let st_tcx = pg_mcxt_create(
             cx,
             c"sift live bounds term".as_ptr(),
             false,
@@ -648,7 +632,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             &mut eb,
         );
         if st_tcx != SiftStatus::Ok {
-            r3_host_mcxt_delete(cx);
+            pg_mcxt_delete(cx);
             check_r3(st_tcx, &eb);
         }
         let mut dm: *mut CDocMap = ptr::null_mut();
@@ -702,7 +686,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             &mut eb,
         );
         if st_col != SiftStatus::Ok {
-            r3_host_mcxt_delete(cx);
+            pg_mcxt_delete(cx);
             check_r3(st_col, &eb);
         }
         rs_register_drop(cx, bs.sess.cast(), lb_drop_void);
@@ -721,7 +705,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         let mut entries: *mut SiftLive2BoundEntryC = ptr::null_mut();
         if nout > 0 {
             let mut eraw: *mut c_void = ptr::null_mut();
-            let st_e = r3_host_alloc(
+            let st_e = pg_alloc(
                 cx,
                 (nout as usize) * size_of::<SiftLive2BoundEntryC>(),
                 false,
@@ -730,17 +714,24 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
                 &mut eb,
             );
             if st_e != SiftStatus::Ok {
-                r3_host_mcxt_delete(cx);
+                pg_mcxt_delete(cx);
                 check_r3(st_e, &eb);
             }
             entries = eraw.cast::<SiftLive2BoundEntryC>();
             sift_rs_lb_drain(bs.sess, entries.cast());
         }
-        let st_set = r3_host_live2_set_bounds(&l, &h, entries, nout, h.ndead, &mut eb);
+        let st_set = crate::host_ops::io_ops::pg_live2_set_bounds(
+            &l,
+            &h,
+            entries.cast(),
+            nout,
+            h.ndead,
+            &mut eb,
+        );
         (*l2).bounds_loaded = false;
         (*l2).rok = false;
-        r3_seg_sr_release(&raw mut (*seg).sr);
-        r3_host_mcxt_delete(cx);
+        seg_sr_release(&raw mut (*seg).sr);
+        pg_mcxt_delete(cx);
         check_r3(st_set, &eb);
     }
 }

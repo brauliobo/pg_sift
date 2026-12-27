@@ -378,7 +378,7 @@ pub(crate) fn tv_l0_head_mut(tv: *mut u8) -> *mut u32 {
     unsafe { tv.add(28).cast() }
 }
 
-/// Returns last DSM failure reason directly from Rust `r3_csys_ffi::shm_dsmreg`.
+/// Returns last DSM failure reason.
 ///
 /// # Safety
 /// Safe in PostgreSQL backend context.

@@ -85,7 +85,7 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_find_msg_row(
     ptr::null()
 }
 
-/// Rust implementation of `d_order_arrays` + `r3_order_minor` formatting and minor calculation.
+/// Rust implementation of `d_order_arrays` + `order_minor` formatting and minor calculation.
 ///
 /// # Safety
 /// All pointers must be valid.

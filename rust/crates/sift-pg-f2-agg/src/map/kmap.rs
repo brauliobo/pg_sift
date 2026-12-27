@@ -19,8 +19,8 @@ use crate::preagg::live::CLiveGran;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_tail_ffi::sift_agg_ldim_keys_unique;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, CSiftAggDerive};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::abi::star::{

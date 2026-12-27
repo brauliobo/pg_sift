@@ -34,8 +34,8 @@ use crate::two::core::pg::{
 use crate::two::fill::derived::two_preagg_bind_granule;
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran::two_preagg_try_granule_rs;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use sift_pg_agg_exec::compat::r3_aex_ffi::c_bridges::CSiftTwoGranCov;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::c_bridges::CSiftTwoGranCov;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::scope::unnest::dict_map::{
     sift_f2_unnest_dict_close, sift_rs_unnest_dict_open,

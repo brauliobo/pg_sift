@@ -8,7 +8,7 @@ pub unsafe fn sift_rs_col_check_access(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to PG hook.
-    unsafe { r3_c_check_access_try(heap, flags, err) }
+    unsafe { check_access_try(heap, flags, err) }
 }
 
 /// # Safety
@@ -25,7 +25,7 @@ pub unsafe fn sift_rs_col_open_table(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to PG hook.
-    unsafe { r3_c_open_table_pg_try(rel, schema, dir, layouts, vis, heap_sbs, mcxt, out, err) }
+    unsafe { open_table_pg_try(rel, schema, dir, layouts, vis, heap_sbs, mcxt, out, err) }
 }
 
 /// # Safety
@@ -42,14 +42,14 @@ pub unsafe extern "C" fn sift_rs_col_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to PG hook.
-    unsafe { r3_c_open_pg_try(heap, index, snapshot, mcxt, flags, view, keys, out, err) }
+    unsafe { open_pg_try(heap, index, snapshot, mcxt, flags, view, keys, out, err) }
 }
 
 /// # Safety
 /// Pointers must be valid for the call.
 pub unsafe extern "C" fn sift_rs_col_close(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: Delegates to PG hook.
-    unsafe { r3_c_close_pg_try(src, err) }
+    unsafe { close_pg_try(src, err) }
 }
 
 /// # Safety
@@ -61,7 +61,7 @@ pub unsafe fn sift_col_unit_bytes(src: *const c_void) -> usize {
         let segs: *const ColCursorC = src_field(src, CS_OFF_SEG);
         let mut bytes = 0usize;
         for i in 0..nseg as usize {
-            bytes += r3_c_cseg_unit_bytes((*segs.add(i)).seg);
+            bytes += crate::seg::unitbuf::sift_cseg_unit_bytes((*segs.add(i)).seg.cast());
         }
         bytes
     }
@@ -78,9 +78,9 @@ pub unsafe fn sift_col_covers(src: *const c_void, keys: *const SiftKeyRangeC) ->
             return true;
         }
         !keys.is_null()
-            && r3_c_key_range_equal(
-                (src as *const u8).add(CS_OFF_KEYS) as *const SiftKeyRangeC,
-                keys,
+            && sift_pg_core::sys::root::range::sift_key_range_equal(
+                ((src as *const u8).add(CS_OFF_KEYS) as *const SiftKeyRangeC).cast(),
+                keys.cast(),
             )
     }
 }
@@ -155,7 +155,7 @@ pub unsafe fn sift_rs_col_rescan(
         *src_field_mut::<c_int>(src, CS_OFF_GPER) = 0;
         ptr::write_bytes(src_cnt(src), 0, 1);
         (*src_cnt(src)).segments = src_field::<c_int>(src, CS_OFF_NSEG) as u64;
-        r3_c_vis_reset_pages(src);
+        vis_reset_pages(src);
         *out = true;
         SiftStatus::Ok
     }
@@ -204,7 +204,7 @@ pub unsafe extern "C" fn sift_col_counters(src: *const c_void) -> *const SiftCol
     // SAFETY: `src` is valid.
     unsafe {
         let cnt = src_cnt(src as *mut c_void);
-        (*cnt).simd = r3_c_cpu_active();
+        (*cnt).simd = cpu_active();
         cnt
     }
 }
@@ -241,7 +241,7 @@ pub unsafe fn sift_rs_col_add_batches(
     unsafe {
         *src_field_mut::<*mut c_void>(src, CS_OFF_WTOK) = ptr::null_mut();
         *src_field_mut::<c_int>(src, CS_OFF_NWTOK) = -1;
-        let roots = !r3_c_test_no_roots();
+        let roots = !test_no_roots();
         for i in 0..nbatches as usize {
             if let Err(s) = scan_add_mem_status(src, *batches.add(i), false, 0, roots, err) {
                 return s;
@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
             for i in 0..npreds as usize {
                 let col = (*preds.add(i)).col;
                 if col < 0 || col >= ncols {
-                    return Err(r3_c_invariant_fail_try(
+                    return Err(invariant_fail_try(
                         c"sift_col: predicate column out of range".as_ptr(),
                         err,
                     ));
@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
                 ))?;
                 (*c).src = src;
                 if !ahead_kept.is_null() {
-                    r3_c_sr_ahead_attach((*c).seg, c);
+                    sr_ahead_attach((*c).seg, c);
                 }
             }
             if src_field::<bool>(src, CS_OFF_PTID_UNSORTED) {
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                 } else {
                     ocur as usize
                 });
-                check_status(r3_c_load_memory_pg_try(cu, mn, err))?;
+                check_status(load_memory_pg_try(cu, mn, err))?;
                 *src_field_mut::<c_int>(src, CS_OFF_OCUR) = ocur + 1;
                 (*src_cnt(src)).wbuf_rows += (*cu).v.nrows as u64;
             } else if src_field::<bool>(src, CS_OFF_SUPER)
@@ -420,9 +420,14 @@ pub unsafe extern "C" fn sift_rs_col_next(
                 (*src_cnt(src)).units += ((*cu).nsu - 1) as u64;
             } else {
                 let next_k = cursor_next_kept(best, u);
-                check_status(r3_c_load_stored_pg_try(cu, best, u, next_k, err))?;
+                check_status(load_stored_pg_try(cu, best, u, next_k, err))?;
                 let mut dirty = false;
-                check_status(r3_c_cseg_dirty_try((*best).seg, u, &mut dirty, err))?;
+                check_status(crate::seg::seg_core_exports::sift_rs_unit_dirty(
+                    (*best).seg.cast(),
+                    u,
+                    &mut dirty,
+                    err,
+                ))?;
                 if dirty {
                     (*src_cnt(src)).dirty_rows +=
                         (*seg_sbdir((*best).seg).add(u as usize)).nrows as u64;
@@ -439,7 +444,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
                     (*cu).nprow = (hi - lo) as u32;
                     (*cu).ppred = (*best).ppred;
                 } else if !(*best).ptidv.is_null() {
-                    let usb = r3_c_cseg_unit_sb((*best).seg, u);
+                    let usb = cseg_unit_sb((*best).seg, u);
                     let ptidv = core::slice::from_raw_parts((*best).ptidv, (*best).nptidv as usize);
                     let lo = ptidv.partition_point(|&k| ((k >> 16) as u32) / sb_pages() < usb);
                     let mut hi = lo;
@@ -454,12 +459,12 @@ pub unsafe extern "C" fn sift_rs_col_next(
             if !mem {
                 *src_field_mut::<bool>(src, CS_OFF_HSTALE) = true;
             }
-            r3_c_jitter();
+            jitter();
             if (*cu).nsu == 0 {
                 let schema: *const SiftColSchema = src_field(src, CS_OFF_SCHEMA);
                 if (*schema).ngroups > 0 {
                     let mut gp = ptr::null_mut();
-                    check_status(r3_b_palloc0_try(
+                    check_status(palloc0_try(
                         (*schema).ncols as usize * size_of::<ColGroupC>(),
                         &mut gp,
                         err,
@@ -556,9 +561,9 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
             } else if !(*cu).live.is_null() {
                 ptr::copy_nonoverlapping((*cu).live, (*sel).bits, (*sel).nwords as usize);
             } else {
-                check_status(r3_c_cseg_live_try((*cu).seg, (*cu).u, (*sel).bits, err))?;
+                check_status(cseg_live_try((*cu).seg, (*cu).u, (*sel).bits, err))?;
             }
-            (*sel).count = r3_c_bits_count((*sel).bits, (*sel).nwords);
+            (*sel).count = bits_count((*sel).bits, (*sel).nwords);
             Ok(())
         })();
         match res {
@@ -574,7 +579,7 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
 pub unsafe extern "C" fn sift_col_sel_count(sel: *mut SiftColSelC) -> u32 {
     // SAFETY: `sel` is valid.
     unsafe {
-        (*sel).count = r3_c_bits_count((*sel).bits, (*sel).nwords);
+        (*sel).count = bits_count((*sel).bits, (*sel).nwords);
         (*sel).count
     }
 }
@@ -584,5 +589,5 @@ pub unsafe extern "C" fn sift_col_sel_count(sel: *mut SiftColSelC) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_sel_idx(sel: *const SiftColSelC, idx: *mut u32) -> u32 {
     // SAFETY: `sel` and `idx` are valid.
-    unsafe { r3_c_bits_to_idx((*sel).bits, (*sel).nwords, 0, idx) }
+    unsafe { bits_to_idx((*sel).bits, (*sel).nwords, 0, idx) }
 }

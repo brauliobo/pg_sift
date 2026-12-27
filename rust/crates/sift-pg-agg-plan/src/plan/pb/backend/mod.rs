@@ -1,5 +1,5 @@
 //! Unified `ap_host` backend replacing `src/host_pg/plan_bridge_pg{,_cte,_ext,_jstar,_scope,_sift}.c`
-//! (5,352 C LOC) for `flip6_planner::pb`.
+//! (5,352 C LOC) for `planner::pb`.
 #![allow(dead_code)]
 
 #[cfg(feature = "host-pg")]

@@ -47,7 +47,7 @@ pub(super) unsafe fn du_drop_fetch_slot(fetch: *mut c_void, slot: *mut c_void) {
 }
 
 #[repr(C)]
-pub(super) struct R3UniqueKey {
+pub(super) struct UniqueKey {
     pub(super) n: c_int,
     pub(super) nulls_not_distinct: bool,
     pub(super) subtype: [u32; INDEX_MAX_KEYS],
@@ -61,48 +61,48 @@ pub(super) struct R3UniqueKey {
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(super) struct R3Row {
+pub(super) struct Row {
     pub(super) index: *mut c_void,
     pub(super) info: *mut c_void,
     pub(super) estate: *mut c_void,
 }
 
 #[repr(C)]
-pub(super) struct R3UniqueInsert {
-    pub(super) k: R3UniqueKey,
-    pub(super) row: R3Row,
+pub(super) struct UniqueInsert {
+    pub(super) k: UniqueKey,
+    pub(super) row: Row,
     pub(super) probe_cx: *mut c_void,
 }
 
 #[repr(C)]
 #[derive(Copy, Clone)]
-pub(super) struct R3PublishedProbe {
+pub(super) struct PublishedProbe {
     pub(super) parts: *const c_void,
     pub(super) range: CF2KeyRange,
     pub(super) version: u64,
     pub(super) scope_gen: u64,
 }
 
-const _: () = assert!(size_of::<R3PublishedProbe>() <= 24 * size_of::<u64>());
+const _: () = assert!(size_of::<PublishedProbe>() <= 24 * size_of::<u64>());
 
 #[repr(C)]
-pub(super) struct R3UniqueBuild {
+pub(super) struct UniqueBuild {
     pub(super) heap: *mut c_void,
     pub(super) index: *mut c_void,
-    pub(super) key: R3UniqueKey,
+    pub(super) key: UniqueKey,
     pub(super) desc: *mut c_void,
     pub(super) sort: *mut c_void,
     pub(super) put: *mut c_void,
 }
 
-struct R3SlabKey {
-    k: *mut R3UniqueKey,
-    row: *const R3Row,
+struct UniqueSlabKey {
+    k: *mut UniqueKey,
+    row: *const Row,
     err: *mut SiftErrBuf,
     status: SiftStatus,
 }
 
-struct R3PartTags {
+struct PartTags {
     tag: *mut u32,
     n: u32,
     cap: u32,
@@ -132,7 +132,7 @@ pub(super) unsafe fn index_meta(index: *mut c_void, k: i32) -> SiftF2DuReq {
     r
 }
 
-pub(super) unsafe fn key_init(k: &mut R3UniqueKey, index: *mut c_void) -> Result<(), SiftError> {
+pub(super) unsafe fn key_init(k: &mut UniqueKey, index: *mut c_void) -> Result<(), SiftError> {
     let m0 = unsafe { index_meta(index, -1) };
     let n = m0.i32s[1];
     k.n = n;
@@ -154,7 +154,7 @@ pub(super) unsafe fn key_init(k: &mut R3UniqueKey, index: *mut c_void) -> Result
     Ok(())
 }
 
-pub(super) unsafe fn key_has_null(k: &R3UniqueKey, isnull: *const bool) -> bool {
+pub(super) unsafe fn key_has_null(k: &UniqueKey, isnull: *const bool) -> bool {
     for i in 0..k.n as usize {
         if unsafe { *isnull.add(i) } {
             return true;
@@ -164,7 +164,7 @@ pub(super) unsafe fn key_has_null(k: &R3UniqueKey, isnull: *const bool) -> bool 
 }
 
 pub(super) unsafe fn key_equal(
-    k: &R3UniqueKey,
+    k: &UniqueKey,
     a: *const usize,
     an: *const bool,
     b: *const usize,
@@ -195,7 +195,7 @@ pub(super) unsafe fn key_equal(
 }
 
 pub(super) unsafe fn key_hash(
-    k: &R3UniqueKey,
+    k: &UniqueKey,
     values: *const usize,
     isnull: *const bool,
 ) -> Result<u32, SiftError> {
@@ -217,7 +217,7 @@ pub(super) unsafe fn key_hash(
 }
 
 pub(super) unsafe fn registry_key(
-    k: &R3UniqueKey,
+    k: &UniqueKey,
     index: *mut c_void,
     hash: u32,
     values: *const usize,
@@ -249,7 +249,7 @@ pub(super) unsafe fn registry_key(
 }
 
 unsafe fn row_key(
-    row: &R3Row,
+    row: &Row,
     slot: *mut c_void,
     values: *mut usize,
     isnull: *mut bool,
@@ -274,8 +274,8 @@ unsafe fn reset_estate(estate: *mut c_void) -> Result<(), SiftError> {
 }
 
 pub(super) unsafe fn row_has_key(
-    k: &R3UniqueKey,
-    row: &R3Row,
+    k: &UniqueKey,
+    row: &Row,
     slot: *mut c_void,
     values: *const usize,
     isnull: *const bool,
@@ -289,7 +289,7 @@ pub(super) unsafe fn row_has_key(
 }
 
 unsafe extern "C" fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
-    let s = unsafe { &mut *arg.cast::<R3SlabKey>() };
+    let s = unsafe { &mut *arg.cast::<UniqueSlabKey>() };
     if s.status != SiftStatus::Ok {
         return 0;
     }
@@ -323,7 +323,7 @@ unsafe extern "C" fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 
 }
 
 pub(super) unsafe fn eq_keys(
-    k: &R3UniqueKey,
+    k: &UniqueKey,
     values: *const usize,
     isnull: *const bool,
     keys_buf: *mut u8,
@@ -356,15 +356,15 @@ pub(super) unsafe fn eq_keys(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn warm_probe(
-    k: *mut R3UniqueKey,
-    row: *const R3Row,
+    k: *mut UniqueKey,
+    row: *const Row,
     heap: *mut c_void,
     rk: *const CUniqKey,
     values: *const usize,
     isnull: *const bool,
     allow_cover: bool,
     cx: *mut c_void,
-) -> Result<R3PublishedProbe, SiftError> {
+) -> Result<PublishedProbe, SiftError> {
     let mut keys_buf = [0u64; INDEX_MAX_KEYS * 10];
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(cx) };
@@ -392,7 +392,7 @@ pub(super) unsafe fn warm_probe(
     let plan = pr.p[1];
     let snap = unsafe { &*plan.cast::<CSiftPlanSnapshot>() };
     let mut eb = SiftErrBuf::zeroed();
-    let mut sk = R3SlabKey {
+    let mut sk = UniqueSlabKey {
         k,
         row,
         err: &mut eb,
@@ -417,7 +417,7 @@ pub(super) unsafe fn warm_probe(
     if sk.status != SiftStatus::Ok {
         return Err(crate::f2::storage::common::err_from_buf(sk.status, &eb));
     }
-    Ok(R3PublishedProbe {
+    Ok(PublishedProbe {
         parts,
         range,
         version: snap.manifest_version,
@@ -426,15 +426,15 @@ pub(super) unsafe fn warm_probe(
 }
 
 pub(super) unsafe fn published_plan(
-    k: *mut R3UniqueKey,
-    row: *const R3Row,
+    k: *mut UniqueKey,
+    row: *const Row,
     heap: *mut c_void,
     rk: *const CUniqKey,
-    probe: &R3PublishedProbe,
+    probe: &PublishedProbe,
     cx: *mut c_void,
 ) -> Result<*const c_void, SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let mut sk = R3SlabKey {
+    let mut sk = UniqueSlabKey {
         k,
         row,
         err: &mut eb,
@@ -675,7 +675,7 @@ pub unsafe fn sift_r3_uniq_plan_hydrated_get_try(
 }
 
 unsafe extern "C" fn part_tag_put_cb(arg: *mut c_void, fp: u64) -> bool {
-    let t = unsafe { &mut *arg.cast::<R3PartTags>() };
+    let t = unsafe { &mut *arg.cast::<PartTags>() };
     if t.n == t.cap {
         return false;
     }
@@ -718,7 +718,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
         let cx = cxr.p[1];
         let old = unsafe { sift_r3_mcxt_current() };
         unsafe { sift_r3_mcxt_switch(cx) };
-        let mut pt = R3PartTags {
+        let mut pt = PartTags {
             tag: tags_buf,
             n: 0,
             cap,

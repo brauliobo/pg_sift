@@ -5,13 +5,13 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::SAGG_COUNT_DISTINCT;
+use sift_f2_agg::scope::merge_lookup::SAGG_COUNT_DISTINCT;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_SKIP};
 
 use crate::f2::scope::common::{
-    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts, r3_pg_scope_agg_desc,
-    r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts, read_agg_desc,
+    read_spec_info, scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::dimension_filter::{
     sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
@@ -21,10 +21,9 @@ use crate::f2::scope::exec::lookup_dist::{
     resolve_all_lookups,
 };
 use crate::f2::scope::exec::lookup_prep::{
-    LookupAccum, LookupBucket, LookupState, R3LookupJoinSpec, SIFT_SCOPE_LAYOUT_MEAS,
-    r3_pg_lookup_emit_bucket, r3_pg_lookup_emit_zero, r3_pg_lookup_join_spec,
-    r3_pg_scope_bucket_ok, r3_pg_scope_ext_lookup_ptr, r3_pg_scope_is_scalar,
-    r3_pg_scope_read_member_cb, r3_pg_scope_set_fallback, r3_pg_scope_work_mem_half,
+    LookupAccum, LookupBucket, LookupJoinSpec, LookupState, SIFT_SCOPE_LAYOUT_MEAS,
+    pg_lookup_emit_bucket, pg_lookup_emit_zero, pg_scope_bucket_ok, pg_scope_ext_lookup_ptr,
+    pg_scope_read_member_cb, pg_scope_set_fallback, pg_scope_work_mem_half,
 };
 use crate::f2::scope::exec::map_each::{
     sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
@@ -36,7 +35,7 @@ use crate::shared::SiftScopeShapeC;
 impl LookupAccum {
     fn new(
         sp: *const c_void,
-        info: &R3ScopeSpecInfo,
+        info: &ScopeSpecInfo,
         ext: *const c_void,
         key: Datum,
         grain: u32,
@@ -46,14 +45,14 @@ impl LookupAccum {
             ptr::null()
         } else {
             // SAFETY: `ext` is non-null and valid.
-            unsafe { r3_pg_scope_ext_lookup_ptr(ext.cast()) }
+            unsafe { pg_scope_ext_lookup_ptr(ext.cast()) }
         };
         if ls_ptr.is_null() {
             *inexact = true;
             return None;
         }
         // SAFETY: reads work_mem/2.
-        let budget = unsafe { r3_pg_scope_work_mem_half() };
+        let budget = unsafe { pg_scope_work_mem_half() };
         let ngd = info.ngroup_dims.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;
         let naggs = info.naggs.max(0) as usize;
@@ -69,18 +68,18 @@ impl LookupAccum {
         let mut aggs_desc = Vec::with_capacity(naggs);
         let mut has_dist = false;
         for j in 0..naggs {
-            let mut ad = R3ScopeAggDesc::default();
+            let mut ad = ScopeAggDesc::default();
             // SAFETY: `j < naggs`.
-            unsafe { r3_pg_scope_agg_desc(sp, j as i32, &mut ad) };
+            unsafe { read_agg_desc(sp.cast(), j as i32, &mut ad) };
             has_dist |= ad.kind == SAGG_COUNT_DISTINCT;
             aggs_desc.push(ad);
         }
         let nlookups = info.nlookups.max(0) as usize;
         let mut lookup_specs = Vec::with_capacity(nlookups);
         for k in 0..nlookups {
-            let mut lk = R3LookupJoinSpec::default();
+            let mut lk = LookupJoinSpec::default();
             // SAFETY: `k < nlookups`.
-            unsafe { r3_pg_lookup_join_spec(sp, k as i32, &mut lk) };
+            unsafe { super::run::abi::read_lookup_join_spec(sp.cast(), k as i32, &mut lk) };
             lookup_specs.push(lk);
         }
         let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
@@ -129,7 +128,7 @@ impl LookupAccum {
     #[allow(clippy::too_many_arguments)]
     fn resolve_and_find_bucket(
         &mut self,
-        info: &R3ScopeSpecInfo,
+        info: &ScopeSpecInfo,
         ext: *const c_void,
         ls: &LookupState,
         sc: *mut c_void,
@@ -181,7 +180,7 @@ impl LookupAccum {
     fn accum_dim_slot(
         &mut self,
         sp: *const c_void,
-        info: &R3ScopeSpecInfo,
+        info: &ScopeSpecInfo,
         sc: *mut c_void,
         dx: *const c_void,
         ext: *const c_void,
@@ -271,7 +270,7 @@ impl LookupAccum {
     fn add_cube(
         &mut self,
         sp: *const c_void,
-        info: &R3ScopeSpecInfo,
+        info: &ScopeSpecInfo,
         sc: *mut c_void,
         dx: *const c_void,
         ext: *const c_void,
@@ -283,7 +282,7 @@ impl LookupAccum {
         err: *mut SiftErrBuf,
     ) -> Result<(), SiftStatus> {
         // SAFETY: `ext` is valid and `ext->lookup` is a live `LookupState *`.
-        let ls_ptr = unsafe { r3_pg_scope_ext_lookup_ptr(ext.cast()) };
+        let ls_ptr = unsafe { pg_scope_ext_lookup_ptr(ext.cast()) };
         if ls_ptr.is_null() {
             *inexact = true;
             return Ok(());
@@ -489,9 +488,9 @@ impl LookupAccum {
     ) -> SiftStatus {
         if self.buckets.is_empty() {
             // SAFETY: `sp` is valid.
-            if unsafe { r3_pg_scope_is_scalar(sp) } {
+            if unsafe { crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast()) } {
                 // SAFETY: emits zero row under `SIFT_HOST_TRY`.
-                return unsafe { r3_pg_lookup_emit_zero(sp.cast(), self.key, emit_fn, arg, err) };
+                return unsafe { pg_lookup_emit_zero(sp.cast(), self.key, emit_fn, arg, err) };
             }
             return SiftStatus::Ok;
         }
@@ -501,7 +500,7 @@ impl LookupAccum {
             }
             // SAFETY: emits lookup bucket row under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
-                r3_pg_lookup_emit_bucket(
+                pg_lookup_emit_bucket(
                     sp.cast(),
                     ext.cast(),
                     self.key,
@@ -559,9 +558,9 @@ pub unsafe fn sift_rs_scope_lookup_emit(
     inexact: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     let mut inex = false;
     let Some(mut acc) = LookupAccum::new(sp, &info, ext, key, grain, &mut inex) else {
         // SAFETY: `inexact` is writable.
@@ -600,7 +599,7 @@ pub unsafe fn sift_rs_scope_lookup_emit(
 
 struct MemberLookupCbCtx {
     sp: *const c_void,
-    info: R3ScopeSpecInfo,
+    info: ScopeSpecInfo,
     sc: *mut c_void,
     dx: *const c_void,
     ext: *const c_void,
@@ -625,11 +624,11 @@ unsafe extern "C" fn member_lookup_trampoline(
     }
     // SAFETY: `ctx.sp` is valid.
     let bucket_bad =
-        ctx.info.by_month && !unsafe { r3_pg_scope_bucket_ok(ctx.sp.cast(), ctx.grain, bucket) };
+        ctx.info.by_month && !unsafe { pg_scope_bucket_ok(ctx.sp.cast(), ctx.grain, bucket) };
     if bucket_bad {
         // SAFETY: sets fallback string and inexact flag.
         unsafe {
-            r3_pg_scope_set_fallback(
+            pg_scope_set_fallback(
                 ctx.fallback,
                 c"a bucket of the dates from 294277-01-01 on, which date_trunc raises on".as_ptr(),
             );
@@ -637,7 +636,7 @@ unsafe extern "C" fn member_lookup_trampoline(
         }
         return;
     }
-    // SAFETY: `ctx.acc` is live during `r3_pg_scope_read_member_cb`.
+    // SAFETY: `ctx.acc` is live during `pg_scope_read_member_cb`.
     let acc = unsafe { &mut *ctx.acc };
     // SAFETY: `ctx.inexact` is valid.
     let mut inex = unsafe { *ctx.inexact };
@@ -674,9 +673,9 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     let mut inex = false;
     let Some(mut acc) = LookupAccum::new(sp, &info, ext, kdatum, grain, &mut inex) else {
         // SAFETY: `inexact` and `ok_out` are writable.
@@ -703,7 +702,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
         let mut read_ok = false;
         // SAFETY: invokes `sift_f2_scope_read_member` under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
-            r3_pg_scope_read_member_cb(
+            pg_scope_read_member_cb(
                 sc,
                 sp.cast(),
                 grain,

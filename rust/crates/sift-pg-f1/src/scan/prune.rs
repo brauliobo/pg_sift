@@ -10,7 +10,7 @@ use sift_host::SiftError;
 
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{
-    col_nwords, r3_a_allocset_create, r3_a_cseg_zone_try, r3_a_ctest_make_try, sift_r3_mcxt_reset,
+    allocset_create, col_nwords, cseg_zone_try, ctest_make_try, sift_r3_mcxt_reset,
     sift_r3_mcxt_switch,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -26,9 +26,9 @@ use crate::scan::source::seg_test_impl;
 use crate::scan::{
     COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE, COL_TEST_NOT_SET, COL_TEST_RANGE,
     COL_TEST_SET, ColCursorC, PruneRangeC, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS,
-    SIFT_COLO_POINTS, SiftColZoneTestC, bit_set, bit_test, r3_c_cseg_gorder_count_try,
-    r3_c_cseg_gorder_grouped_by, r3_c_cseg_point_count, r3_c_cseg_prune_full_try,
-    r3_c_cseg_prune_sets_try, r3_c_cseg_set_kinds, r3_c_cseg_unit_lower_bound, r3_c_ctest_key,
+    SIFT_COLO_POINTS, SiftColZoneTestC, bit_set, bit_test, cseg_gorder_count_try,
+    cseg_gorder_grouped_by, cseg_point_count, cseg_prune_full_try, cseg_prune_sets_try,
+    cseg_set_kinds,
 };
 use crate::seg::SiftColSegmentC;
 use crate::store_ops::widescan::{sift_colw_is_wide_pred, sift_rs_colw_prune};
@@ -97,9 +97,9 @@ unsafe fn range_hint(
             let mut cnt = u32::MAX;
             // SAFETY: queries gorder count via `SIFT_HOST_TRY`.
             let col = unsafe { (*preds.add(i)).col };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_gorder_count_try`.
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_count_try`.
             host_try(|eb| unsafe {
-                r3_c_cseg_gorder_count_try(c.seg, col, false, rc.l[i], rc.h[i], &mut cnt, eb)
+                cseg_gorder_count_try(c.seg, col, false, rc.l[i], rc.h[i], &mut cnt, eb)
             })?;
             best = best.min(cnt);
         }
@@ -136,8 +136,8 @@ unsafe fn prune_groups(
             }
             // SAFETY: `preds[e]` is valid.
             let ecol = unsafe { (*preds.add(e)).col };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_gorder_grouped_by`.
-            if ecol == icol || !unsafe { r3_c_cseg_gorder_grouped_by(seg, icol, ecol) } {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_gorder_grouped_by`.
+            if ecol == icol || !unsafe { cseg_gorder_grouped_by(seg, icol, ecol) } {
                 continue;
             }
             // SAFETY: prunes grouped range TIDs.
@@ -169,7 +169,7 @@ unsafe fn make_test(
     // SAFETY: increments `tests_made` and compiles test via `SIFT_HOST_TRY`.
     unsafe {
         (*(src as *mut SiftColSourceC)).cnt.tests_made += 1;
-        host_try(|eb| r3_a_ctest_make_try(def, ptr::null_mut(), p, t, eb))?;
+        host_try(|eb| ctest_make_try(def, ptr::null_mut(), p, t, eb))?;
     }
     Ok(())
 }
@@ -284,7 +284,9 @@ unsafe fn prune_set_meets(
                 continue;
             }
             // SAFETY: filters `vals` by `sift_ctest_key`.
-            vals.retain(|&v| unsafe { r3_c_ctest_key(&u, v) });
+            vals.retain(|&v| unsafe {
+                crate::core::ctest::sift_ctest_key((&raw const u).cast(), v)
+            });
         }
         if vals.len() < t.nset as usize {
             t.kind = if vals.is_empty() {
@@ -301,7 +303,7 @@ unsafe fn prune_set_meets(
             t.fold_valid = false;
             // SAFETY: prunes segment units via `SIFT_HOST_TRY`.
             host_try(|eb| unsafe {
-                r3_c_cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true, eb)
+                cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true, eb)
             })?;
         }
     }
@@ -356,8 +358,8 @@ unsafe fn prune_preds(
                 if range[i]
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_colw_is_wide_pred`.
                     || unsafe { sift_colw_is_wide_pred(def, pi) }
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_point_count`.
-                    || unsafe { r3_c_cseg_point_count(seg, pi.col) } == 0
+                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_point_count`.
+                    || unsafe { cseg_point_count(seg, pi.col) } == 0
                 {
                     continue;
                 }
@@ -389,8 +391,8 @@ unsafe fn prune_preds(
             let pi = unsafe { &*preds.add(i) };
             // SAFETY: Caller guarantees raw pointer validity and FFI invariants.
             let def = unsafe { cols.add(pi.col as usize) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_point_count`.
-            let has_pt = !pr.top.is_null() && unsafe { r3_c_cseg_point_count(seg, pi.col) } > 0;
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_point_count`.
+            let has_pt = !pr.top.is_null() && unsafe { cseg_point_count(seg, pi.col) } > 0;
             if has_pt != (pass == 1) {
                 continue;
             }
@@ -432,11 +434,11 @@ unsafe fn prune_preds(
                     scan_prune_point_impl(src, seg, &mut *pr.top, i as c_int, pi.col, &t, keep)?
                 };
             if !pt_done {
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_c_cseg_set_kinds`.
-                late[i] = npreds > 1 && unsafe { r3_c_cseg_set_kinds(seg, pi.col) } != 0;
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_set_kinds`.
+                late[i] = npreds > 1 && unsafe { cseg_set_kinds(seg, pi.col) } != 0;
                 // SAFETY: prunes segment units via `SIFT_HOST_TRY`.
                 host_try(|eb| unsafe {
-                    r3_c_cseg_prune_full_try(
+                    cseg_prune_full_try(
                         seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, !late[i], eb,
                     )
                 })?;
@@ -474,7 +476,7 @@ unsafe fn prune_preds(
         }
         // SAFETY: prunes segment units with set summaries enabled.
         host_try(|eb| unsafe {
-            r3_c_cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true, eb)
+            cseg_prune_full_try(seg, pi.col, &t, keep, pr.ulo, pr.uhi, pr.setcut, true, eb)
         })?;
     }
     if !pr.top.is_null() {
@@ -522,7 +524,7 @@ unsafe fn prune_preds(
         if n > 1 && t.lo <= t.hi {
             // SAFETY: prunes set summaries on merged range via `SIFT_HOST_TRY`.
             host_try(|eb| unsafe {
-                r3_c_cseg_prune_sets_try(seg, icol, &t, keep, pr.ulo, pr.uhi, pr.setcut, eb)
+                cseg_prune_sets_try(seg, icol, &t, keep, pr.ulo, pr.uhi, pr.setcut, eb)
             })?;
         }
         if !pr.top.is_null() && !gdone[i] {

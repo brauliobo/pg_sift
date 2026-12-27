@@ -5,64 +5,27 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 
-use crate::f2::scope::common::{
-    Datum, Oid, R3ScopeAggDesc, R3ScopeDimFilterDesc, R3ScopeSpecInfo, ScopeAggAccC,
-};
-use crate::f2::scope::exec::dimension_filter::{R3DimGroupMeta, R3PkTableView};
+use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
+use crate::f2::scope::exec::dimension_filter::{DimGroupMeta, PkTableView};
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
 use crate::shared::CScopeSpec;
 use crate::shared::SiftScopeCubeAccC;
 use crate::shared::SiftScopeShapeC;
 
-use super::abi::{
-    CSiftScopeDimExec, CSiftScopeDimExt, read_agg_desc, read_col_at, read_dim_filter_desc,
-    read_spec_info, spec_is_scalar,
-};
+use super::abi::{CSiftScopeDimExec, CSiftScopeDimExt};
 use super::core_bridge::{bucket_ok, date_utc_bucket_safe, switch_cx};
 use super::dim_fetch::dim_input_datum;
 use super::exec_bridge::{add_row, emit_row, emit_row_ext};
 use super::pg_leaf::{
     PV_MAP_DIM, PV_MERGE_SORT, cmp2_c_coll, datum_copy, eq2_coll, f2s_pg_merge_op,
     f2s_pg_merge_sort_io, f2s_pg_phase_visit, hash1_coll, list_int_pair, pg_alloc, pg_mcxt_create,
-    pg_mcxt_delete, pg_mcxt_reset, pg_pfree, scope_view, scube_distinct, scube_dset_append,
-    scube_flatten_leaves, scube_free, scube_init, scube_merge,
+    pg_mcxt_delete, pg_mcxt_reset, scope_view, scube_distinct, scube_dset_append, scube_free,
+    scube_init, scube_merge,
 };
 use super::time_member::{key_months, read_non_month_grain};
 
-// ---- Shared metadata & utility replacements (no C call!) ----
-
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_spec_info(
-    sp: *const c_void,
-    sc: *const c_void,
-    out: *mut R3ScopeSpecInfo,
-) {
-    unsafe { read_spec_info(sp, sc, &mut *out) };
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_agg_desc(sp: *const c_void, j: i32, out: *mut R3ScopeAggDesc) {
-    unsafe { read_agg_desc(sp.cast(), j, &mut *out) };
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_col_at(sp: *const c_void, i: i32) -> i32 {
-    unsafe { read_col_at(sp.cast(), i) }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_dim_filter_desc(
-    sp: *const c_void,
-    sc: *const c_void,
-    dx: *const c_void,
-    f: i32,
-    out: *mut R3ScopeDimFilterDesc,
-) {
-    unsafe { read_dim_filter_desc(sp.cast(), sc, dx.cast(), f, &mut *out) };
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_fclause_info(
+pub(crate) unsafe fn pg_scope_fclause_info(
     ext: *const CSiftScopeDimExt,
     j: i32,
     code_out: *mut i64,
@@ -79,7 +42,7 @@ pub(crate) unsafe fn r3_pg_scope_fclause_info(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_join_filter_match(
+pub(crate) unsafe fn pg_scope_join_filter_match(
     sp_p: *const CScopeSpec,
     dx_p: *const CSiftScopeDimExec,
     ext_p: *const CSiftScopeDimExt,
@@ -103,41 +66,29 @@ pub(crate) unsafe fn r3_pg_scope_join_filter_match(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_phase_visit_map_dim() {
+pub(crate) unsafe fn pg_scope_phase_visit_map_dim() {
     unsafe { f2s_pg_phase_visit(PV_MAP_DIM) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_phase_visit_merge_sort() {
+pub(crate) unsafe fn pg_scope_phase_visit_merge_sort() {
     unsafe { f2s_pg_phase_visit(PV_MERGE_SORT) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_pfree(ptr: *mut c_void) {
-    unsafe { pg_pfree(ptr) };
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_is_scalar(sp: *const c_void) -> bool {
-    unsafe { spec_is_scalar(sp.cast()) }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_set_fallback(fb: *mut *const c_char, msg: *const c_char) {
+pub(crate) unsafe fn pg_scope_set_fallback(fb: *mut *const c_char, msg: *const c_char) {
     if !fb.is_null() {
         unsafe { *fb = msg };
     }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_work_mem_half() -> usize {
+pub(crate) unsafe fn pg_scope_work_mem_half() -> usize {
     unsafe { crate::c_host::sift_host_mem_budget_bytes(0, 1, 2) }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_ext_w_cur(
-    ext: *const CSiftScopeDimExt,
-) -> *const ScopeMonthWindowC {
+pub(crate) unsafe fn pg_scope_ext_w_cur(ext: *const CSiftScopeDimExt) -> *const ScopeMonthWindowC {
     if ext.is_null() {
         ptr::null()
     } else {
@@ -146,7 +97,7 @@ pub(crate) unsafe fn r3_pg_scope_ext_w_cur(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_ext_lookup_ptr(ext: *const CSiftScopeDimExt) -> *const c_void {
+pub(crate) unsafe fn pg_scope_ext_lookup_ptr(ext: *const CSiftScopeDimExt) -> *const c_void {
     if ext.is_null() {
         ptr::null()
     } else {
@@ -155,27 +106,22 @@ pub(crate) unsafe fn r3_pg_scope_ext_lookup_ptr(ext: *const CSiftScopeDimExt) ->
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_bucket_ok(sp: *const CScopeSpec, grain: u32, bucket: i32) -> bool {
+pub(crate) unsafe fn pg_scope_bucket_ok(sp: *const CScopeSpec, grain: u32, bucket: i32) -> bool {
     let mut eb = SiftErrBuf::uninit_header();
     unsafe { bucket_ok(&*sp, grain, bucket, eb.as_mut_ptr()) }.unwrap_or(false)
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
+pub(crate) unsafe fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
     let mut eb = SiftErrBuf::uninit_header();
     unsafe { date_utc_bucket_safe(grain, bucket, eb.as_mut_ptr()) }.unwrap_or(false)
 }
 
-pub(crate) use super::abi::flat_need as r3_pg_scope_flat_need;
+pub(crate) use super::abi::flat_need;
 
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_flatten_leaves(cube: *mut SiftScopeCubeAccC) {
-    unsafe { scube_flatten_leaves(cube) };
-}
+pub(crate) use super::pg_leaf::scube_none;
 
-pub(crate) use super::pg_leaf::scube_none as r3_pg_scope_scube_none;
-
-pub(crate) unsafe fn r3_pg_scope_scratch_enter(
+pub(crate) unsafe fn pg_scope_scratch_enter(
     name: *const c_char,
     cx_out: *mut *mut c_void,
     old_out: *mut *mut c_void,
@@ -194,12 +140,7 @@ pub(crate) unsafe fn r3_pg_scope_scratch_enter(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pg_scope_scratch_reset(cx: *mut c_void) {
-    unsafe { pg_mcxt_reset(cx) };
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pg_scope_scratch_leave(cx: *mut c_void, old: *mut c_void) {
+pub(crate) unsafe fn pg_scope_scratch_leave(cx: *mut c_void, old: *mut c_void) {
     unsafe {
         switch_cx(old);
         pg_mcxt_delete(cx);
@@ -208,7 +149,7 @@ pub(crate) unsafe fn r3_pg_scope_scratch_leave(cx: *mut c_void, old: *mut c_void
 
 // ---- Merge replacements ----
 
-pub(crate) unsafe fn r3_pg_merge_ctx_new(
+pub(crate) unsafe fn pg_merge_ctx_new(
     has_key: bool,
     key_type: Oid,
     key_len: *mut i16,
@@ -232,7 +173,7 @@ pub(crate) unsafe fn r3_pg_merge_ctx_new(
     }
 }
 
-pub(crate) unsafe fn r3_pg_merge_ctx_free(mut ptr: *mut c_void) {
+pub(crate) unsafe fn pg_merge_ctx_free(mut ptr: *mut c_void) {
     let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe {
         f2s_pg_merge_op(
@@ -268,7 +209,7 @@ unsafe fn merge_ctx_ptrs(mut ptr: *mut c_void) -> [*mut c_void; 3] {
     out
 }
 
-pub(crate) unsafe fn r3_pg_merge_copy_key(
+pub(crate) unsafe fn pg_merge_copy_key(
     ptr: *mut c_void,
     in_grp: bool,
     key: Datum,
@@ -293,7 +234,7 @@ pub(crate) unsafe fn r3_pg_merge_copy_key(
     }
 }
 
-pub(crate) unsafe fn r3_pg_merge_cmp_key(
+pub(crate) unsafe fn pg_merge_cmp_key(
     ptr: *mut c_void,
     a: Datum,
     b: Datum,
@@ -314,7 +255,7 @@ pub(crate) unsafe fn r3_pg_merge_cmp_key(
     }
 }
 
-pub(crate) unsafe fn r3_pg_merge_sort_begin(
+pub(crate) unsafe fn pg_merge_sort_begin(
     mut ptr: *mut c_void,
     has_key: bool,
     key_type: Oid,
@@ -335,7 +276,7 @@ pub(crate) unsafe fn r3_pg_merge_sort_begin(
     }
 }
 
-pub(crate) unsafe fn r3_pg_merge_sort_put(
+pub(crate) unsafe fn pg_merge_sort_put(
     ptr: *mut c_void,
     has_key: bool,
     mut key: Datum,
@@ -360,7 +301,7 @@ pub(crate) unsafe fn r3_pg_merge_sort_put(
     }
 }
 
-pub(crate) unsafe fn r3_pg_merge_sort_perform(
+pub(crate) unsafe fn pg_merge_sort_perform(
     mut ptr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -380,7 +321,7 @@ pub(crate) unsafe fn r3_pg_merge_sort_perform(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_merge_sort_next(
+pub(crate) unsafe fn pg_merge_sort_next(
     ptr: *mut c_void,
     has_key: bool,
     key_out: *mut Datum,
@@ -405,17 +346,17 @@ pub(crate) unsafe fn r3_pg_merge_sort_next(
     }
 }
 
-pub(crate) unsafe fn r3_pg_merge_reset_buf(ptr: *mut c_void) {
+pub(crate) unsafe fn pg_merge_reset_buf(ptr: *mut c_void) {
     let ps = unsafe { merge_ctx_ptrs(ptr) };
     unsafe { pg_mcxt_reset(ps[0]) };
 }
 
-pub(crate) unsafe fn r3_pg_merge_reset_grp(ptr: *mut c_void) {
+pub(crate) unsafe fn pg_merge_reset_grp(ptr: *mut c_void) {
     let ps = unsafe { merge_ctx_ptrs(ptr) };
     unsafe { pg_mcxt_reset(ps[1]) };
 }
 
-pub(crate) unsafe fn r3_pg_merge_scube_distinct(
+pub(crate) unsafe fn pg_merge_scube_distinct(
     cube: *const SiftScopeCubeAccC,
     d: u32,
     n_out: *mut u32,
@@ -431,7 +372,7 @@ pub(crate) unsafe fn r3_pg_merge_scube_distinct(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_pg_merge_scube_init(
+pub(crate) unsafe fn pg_merge_scube_init(
     dst: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
@@ -442,7 +383,7 @@ pub(crate) unsafe fn r3_pg_merge_scube_init(
     }
 }
 
-pub(crate) unsafe fn r3_pg_merge_scube_dset_append(
+pub(crate) unsafe fn pg_merge_scube_dset_append(
     dst: *mut SiftScopeCubeAccC,
     d: u32,
     ids: *const i64,
@@ -453,7 +394,7 @@ pub(crate) unsafe fn r3_pg_merge_scube_dset_append(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_pg_merge_scube_merge(
+pub(crate) unsafe fn pg_merge_scube_merge(
     dst: *mut SiftScopeCubeAccC,
     src: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
@@ -464,24 +405,25 @@ pub(crate) unsafe fn r3_pg_merge_scube_merge(
     }
 }
 
-#[inline]
-pub(crate) unsafe fn r3_pg_merge_scube_free(cube: *mut SiftScopeCubeAccC) {
-    unsafe { scube_free(cube) };
-}
-
-pub(crate) unsafe fn r3_pg_merge_emit_cb(
+pub(crate) unsafe fn pg_merge_emit_cb(
     emit_fn: *const c_void,
     arg: *mut c_void,
     key: Datum,
     month: i32,
-    cube: *const SiftScopeCubeAccC,
+    cube: &mut SiftScopeCubeAccC,
+    nkeys_out: *mut i64,
+    nkeys: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    if !nkeys_out.is_null() {
+        unsafe { *nkeys_out = nkeys };
+    }
     let res = if emit_fn as usize == 1 {
-        unsafe { add_row(arg, &*cube, key as i64, month, err) }
+        unsafe { add_row(arg, cube, key as i64, month, err) }
     } else {
-        unsafe { emit_row(arg, key, month, &*cube, err) }
+        unsafe { emit_row(arg, key, month, cube, err) }
     };
+    unsafe { scube_free(cube) };
     match res {
         Ok(()) => SiftStatus::Ok,
         Err(st) => st,
@@ -490,14 +432,14 @@ pub(crate) unsafe fn r3_pg_merge_emit_cb(
 
 // ---- `scope_run_ext` & `scope_read` & `scope_map_*` replacements ----
 
-pub(crate) unsafe fn r3_pg_scope_pk_table_view(
+pub(crate) unsafe fn pg_scope_pk_table_view(
     ext_p: *const CSiftScopeDimExt,
     j: i32,
-    out: *mut R3PkTableView,
+    out: *mut PkTableView,
 ) {
     let je = unsafe { &*(*ext_p).joins.add(j as usize) };
     unsafe {
-        *out = R3PkTableView {
+        *out = PkTableView {
             n_out: je.n_out,
             pk_mask: je.pk_mask,
             pk_used: je.pk_used,
@@ -508,12 +450,12 @@ pub(crate) unsafe fn r3_pg_scope_pk_table_view(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_dim_group_meta(
+pub(crate) unsafe fn pg_scope_dim_group_meta(
     sp_p: *const CScopeSpec,
     sc_p: *const c_void,
     ext_p: *const CSiftScopeDimExt,
     s: i32,
-    out: *mut R3DimGroupMeta,
+    out: *mut DimGroupMeta,
 ) {
     let sp = unsafe { &*sp_p };
     let dg = unsafe { &*sp.dim_groups.add(s as usize) };
@@ -532,7 +474,7 @@ pub(crate) unsafe fn r3_pg_scope_dim_group_meta(
         (0, true)
     };
     unsafe {
-        *out = R3DimGroupMeta {
+        *out = DimGroupMeta {
             dim: dg.dim,
             join: dg.join,
             attr: dg.attr,
@@ -545,7 +487,7 @@ pub(crate) unsafe fn r3_pg_scope_dim_group_meta(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_eval_derived_dim(
+pub(crate) unsafe fn pg_scope_eval_derived_dim(
     sc: *const c_void,
     ext: *const CSiftScopeDimExt,
     slot: i32,
@@ -573,7 +515,7 @@ pub(crate) unsafe fn r3_pg_scope_eval_derived_dim(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_dim_group_datum(
+pub(crate) unsafe fn pg_scope_dim_group_datum(
     sp_p: *const CScopeSpec,
     sc: *const c_void,
     s: i32,
@@ -595,7 +537,7 @@ pub(crate) unsafe fn r3_pg_scope_dim_group_datum(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_ext_group_hash(
+pub(crate) unsafe fn pg_scope_ext_group_hash(
     ext: *const CSiftScopeDimExt,
     s: i32,
     val: Datum,
@@ -612,7 +554,7 @@ pub(crate) unsafe fn r3_pg_scope_ext_group_hash(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_ext_group_eq(
+pub(crate) unsafe fn pg_scope_ext_group_eq(
     ext: *const CSiftScopeDimExt,
     s: i32,
     a: Datum,
@@ -631,7 +573,7 @@ pub(crate) unsafe fn r3_pg_scope_ext_group_eq(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_emit_row_ext(
+pub(crate) unsafe fn pg_scope_emit_row_ext(
     sp_p: *const CScopeSpec,
     sc: *const c_void,
     ext_p: *const CSiftScopeDimExt,
@@ -664,7 +606,7 @@ pub(crate) unsafe fn r3_pg_scope_emit_row_ext(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_read_non_month_grain(
+pub(crate) unsafe fn pg_scope_read_non_month_grain(
     sc: *mut c_void,
     sp_p: *const CScopeSpec,
     grain: u32,
@@ -708,7 +650,7 @@ pub(crate) unsafe fn r3_pg_scope_read_non_month_grain(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_key_months(
+pub(crate) unsafe fn pg_scope_key_months(
     sc: *mut c_void,
     root: *const c_void,
     key: i64,
@@ -767,7 +709,7 @@ pub unsafe fn eval_derived_dim(
         let d = inp.dim as usize;
         let dv = unsafe { *keys.add(dim_slot[d] as usize) };
         if u32::from(m.dim_desc[d].kind) == 1
-            && dv == sift_f2_agg::scope::r3_exec::SIFT_SCOPE_DIM_DICT_UNSEEN
+            && dv == sift_f2_agg::scope::merge_lookup::SIFT_SCOPE_DIM_DICT_UNSEEN
         {
             *inexact = true;
             return Ok((0, true));

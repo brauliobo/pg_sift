@@ -29,7 +29,7 @@ pub use sift_pg_base::abi::engine::plan::{
     RELOPT_OTHER_MEMBER_REL,
 };
 pub use sift_pg_f2_storage::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
-pub use sift_planner::r3_fuse::SAGG_E_EACH;
+pub use sift_planner::fusion_safety::SAGG_E_EACH;
 pub const ACCESS_SHARE_LOCK_LONG: i64 = crate::abi::consts::ACCESS_SHARE_LOCK as i64;
 pub const AGG_OP_NE: i32 = 6;
 pub const AGG_OP_NE_LONG: i64 = AGG_OP_NE as i64;

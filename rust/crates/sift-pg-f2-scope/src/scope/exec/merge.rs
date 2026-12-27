@@ -10,12 +10,12 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::{ScopeAggPlanItem, plan_scope_merge_shape};
+use sift_f2_agg::scope::merge_lookup::{ScopeAggPlanItem, plan_scope_merge_shape};
 use sift_f2_cube::shape::{SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 
 use crate::f2::scope::common::{
-    Datum, Oid, R3ScopeAggDesc, R3ScopeSpecInfo, r3_pg_scope_agg_desc,
-    r3_pg_scope_phase_visit_merge_sort, r3_pg_scope_spec_info,
+    Datum, Oid, ScopeAggDesc, ScopeSpecInfo, pg_scope_phase_visit_merge_sort, read_agg_desc,
+    read_spec_info,
 };
 use crate::shared::SiftScopeCubeAccC;
 use crate::shared::SiftScopeLeafAggC;
@@ -126,7 +126,7 @@ fn take_dset(
         let mut ptr_out: *const i64 = ptr::null();
         // SAFETY: C helper calls `sift_scube_distinct` under `SIFT_HOST_TRY`.
         crate::check_status(unsafe {
-            r3_pg_merge_scube_distinct(cube, src_d, &mut n_out, &mut ptr_out, err)
+            pg_merge_scube_distinct(cube, src_d, &mut n_out, &mut ptr_out, err)
         })?;
         (n_out, ptr_out)
     } else {
@@ -151,18 +151,12 @@ fn fill_cube_dsets(
         if overflow[d] {
             // SAFETY: C helper appends overflow sentinel under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
-                r3_pg_merge_scube_dset_append(dst, d as u32, ptr::null(), 1, err)
+                pg_merge_scube_dset_append(dst, d as u32, ptr::null(), 1, err)
             })?;
         } else if !ids[d].is_empty() {
             // SAFETY: `ids[d]` is a valid slice of `i64`.
             crate::check_status(unsafe {
-                r3_pg_merge_scube_dset_append(
-                    dst,
-                    d as u32,
-                    ids[d].as_ptr(),
-                    ids[d].len() as u32,
-                    err,
-                )
+                pg_merge_scube_dset_append(dst, d as u32, ids[d].as_ptr(), ids[d].len() as u32, err)
             })?;
         }
     }
@@ -173,18 +167,16 @@ fn fill_cube_dsets(
 ///
 /// # Safety
 /// `spec`, `out_merge`, and `err` must be valid pointers.
-pub(super) fn read_scope_agg_items(
-    spec: *const c_void,
-) -> (R3ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
-    let mut info = R3ScopeSpecInfo::default();
+pub(super) fn read_scope_agg_items(spec: *const c_void) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `spec` is a valid `ScopeSpec *`.
-    unsafe { r3_pg_scope_spec_info(spec, ptr::null(), &mut info) };
+    unsafe { read_spec_info(spec, ptr::null(), &mut info) };
     let naggs = info.naggs.max(0) as usize;
     let mut aggs = Vec::with_capacity(naggs);
     for i in 0..naggs {
-        let mut ad = R3ScopeAggDesc::default();
+        let mut ad = ScopeAggDesc::default();
         // SAFETY: `i < info.naggs`.
-        unsafe { r3_pg_scope_agg_desc(spec, i as i32, &mut ad) };
+        unsafe { read_agg_desc(spec.cast(), i as i32, &mut ad) };
         aggs.push(ScopeAggPlanItem {
             kind: ad.kind,
             fclause: ad.fclause,
@@ -220,7 +212,7 @@ pub unsafe fn sift_rs_scope_merge_begin(
     let mut pg_ctx: *mut c_void = ptr::null_mut();
     // SAFETY: C helper initializes PG contexts & type cache under `SIFT_HOST_TRY`.
     crate::try_status!(unsafe {
-        r3_pg_merge_ctx_new(
+        pg_merge_ctx_new(
             has_key,
             key_type,
             &mut key_len,
@@ -290,9 +282,9 @@ pub unsafe fn sift_rs_scope_merge_add(
     if c.row_count == 0 {
         return SiftStatus::Ok;
     }
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `spec` is valid.
-    unsafe { r3_pg_scope_spec_info(spec, ptr::null(), &mut info) };
+    unsafe { read_spec_info(spec, ptr::null(), &mut info) };
 
     let mut dset_ovf = [false; 2];
     let mut dset_ids: [Vec<i64>; 2] = [Vec::new(), Vec::new()];
@@ -342,9 +334,9 @@ pub unsafe fn sift_rs_scope_merge_add(
     let mut leaf = vec![SiftScopeLeafAggC::default(); nmeas.min(SIFT_SCOPE_LAYOUT_MEAS)];
     let naggs = info.naggs.max(0) as usize;
     for i in 0..naggs {
-        let mut ad = R3ScopeAggDesc::default();
+        let mut ad = ScopeAggDesc::default();
         // SAFETY: `i < naggs`.
-        unsafe { r3_pg_scope_agg_desc(spec, i as i32, &mut ad) };
+        unsafe { read_agg_desc(spec.cast(), i as i32, &mut ad) };
         if !ad.is_map
             && ad.kind != SAGG_COUNT_STAR
             && (ad.kind != SAGG_COUNT_DISTINCT || ad.fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
@@ -389,7 +381,7 @@ pub unsafe fn sift_rs_scope_merge_add(
         );
         // SAFETY: C helper writes tuple into tuplesort under `SIFT_HOST_TRY`.
         return unsafe {
-            r3_pg_merge_sort_put(
+            pg_merge_sort_put(
                 m.pg_ctx,
                 m.has_key,
                 key,
@@ -406,7 +398,7 @@ pub unsafe fn sift_rs_scope_merge_add(
     if m.has_key && !m.key_byval {
         // SAFETY: C helper copies datum into merge buffer context under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
-            r3_pg_merge_copy_key(
+            pg_merge_copy_key(
                 m.pg_ctx,
                 false,
                 key,
@@ -434,9 +426,9 @@ pub unsafe fn sift_rs_scope_merge_add(
 
     if m.used_bytes > m.budget {
         // SAFETY: phase counter visit does not throw.
-        unsafe { r3_pg_scope_phase_visit_merge_sort() };
+        unsafe { pg_scope_phase_visit_merge_sort() };
         // SAFETY: C helper creates PG tuplesort under `SIFT_HOST_TRY`.
-        crate::try_status!(unsafe { r3_pg_merge_sort_begin(m.pg_ctx, m.has_key, m.key_type, err) });
+        crate::try_status!(unsafe { pg_merge_sort_begin(m.pg_ctx, m.has_key, m.key_type, err) });
         m.spilled = true;
         let mut pay = Vec::new();
         for row in m.rows.drain(..) {
@@ -451,7 +443,7 @@ pub unsafe fn sift_rs_scope_merge_add(
             );
             // SAFETY: C helper inserts tuple into tuplesort under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
-                r3_pg_merge_sort_put(
+                pg_merge_sort_put(
                     m.pg_ctx,
                     m.has_key,
                     row.key,
@@ -464,7 +456,7 @@ pub unsafe fn sift_rs_scope_merge_add(
         }
         m.used_bytes = 0;
         // SAFETY: resets merge buffer MemoryContext (non-throwing).
-        unsafe { r3_pg_merge_reset_buf(m.pg_ctx) };
+        unsafe { pg_merge_reset_buf(m.pg_ctx) };
     }
     SiftStatus::Ok
 }
@@ -477,14 +469,14 @@ fn emit_spilled(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: C helper calls `tuplesort_performsort` under `SIFT_HOST_TRY`.
-    crate::try_status!(unsafe { r3_pg_merge_sort_perform(m.pg_ctx, err) });
+    crate::try_status!(unsafe { pg_merge_sort_perform(m.pg_ctx, err) });
     let nmeas = usize::from(m.shape.nmeas);
     let lbytes = nmeas * size_of::<SiftScopeLeafAggC>();
     let mut cur_key: Datum = 0;
     let mut cur_month: i32 = 0;
     let mut cur_nkeys: i64 = 0;
     let mut have = false;
-    // SAFETY: zero-initialized cube initialized via `r3_pg_merge_scube_init` before use.
+    // SAFETY: zero-initialized cube initialized via `pg_merge_scube_init` before use.
     let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
 
     loop {
@@ -495,7 +487,7 @@ fn emit_spilled(
         let mut got = false;
         // SAFETY: C helper fetches next tuple from tuplesort under `SIFT_HOST_TRY`.
         let st = unsafe {
-            r3_pg_merge_sort_next(
+            pg_merge_sort_next(
                 m.pg_ctx,
                 m.has_key,
                 &mut k,
@@ -509,7 +501,7 @@ fn emit_spilled(
         if st != SiftStatus::Ok {
             if have {
                 // SAFETY: frees active cube on error unwind.
-                unsafe { r3_pg_merge_scube_free(&mut cube) };
+                unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube) };
             }
             return st;
         }
@@ -530,11 +522,11 @@ fn emit_spilled(
         // SAFETY: zeroed cube initialized immediately below.
         let mut row_cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
         // SAFETY: initializes `row_cube` under `SIFT_HOST_TRY`.
-        let st = unsafe { r3_pg_merge_scube_init(&mut row_cube, m.shape, err) };
+        let st = unsafe { pg_merge_scube_init(&mut row_cube, m.shape, err) };
         if st != SiftStatus::Ok {
             if have {
                 // SAFETY: frees active cube.
-                unsafe { r3_pg_merge_scube_free(&mut cube) };
+                unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube) };
             }
             return st;
         }
@@ -556,14 +548,14 @@ fn emit_spilled(
             if hdr.dset_overflow[d] {
                 // SAFETY: appends overflow marker under `SIFT_HOST_TRY`.
                 let st = unsafe {
-                    r3_pg_merge_scube_dset_append(&mut row_cube, d as u32, ptr::null(), 1, err)
+                    pg_merge_scube_dset_append(&mut row_cube, d as u32, ptr::null(), 1, err)
                 };
                 if st != SiftStatus::Ok {
                     // SAFETY: cleanup on error.
                     unsafe {
-                        r3_pg_merge_scube_free(&mut row_cube);
+                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
                         if have {
-                            r3_pg_merge_scube_free(&mut cube);
+                            crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
                         }
                     }
                     return st;
@@ -580,7 +572,7 @@ fn emit_spilled(
                 }
                 // SAFETY: appends `tmp` under `SIFT_HOST_TRY`.
                 let st = unsafe {
-                    r3_pg_merge_scube_dset_append(
+                    pg_merge_scube_dset_append(
                         &mut row_cube,
                         d as u32,
                         tmp.as_ptr(),
@@ -591,9 +583,9 @@ fn emit_spilled(
                 if st != SiftStatus::Ok {
                     // SAFETY: cleanup on error.
                     unsafe {
-                        r3_pg_merge_scube_free(&mut row_cube);
+                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
                         if have {
-                            r3_pg_merge_scube_free(&mut cube);
+                            crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
                         }
                     }
                     return st;
@@ -608,12 +600,12 @@ fn emit_spilled(
             } else {
                 let mut cmp = 0i32;
                 // SAFETY: compares datums under `SIFT_HOST_TRY`.
-                let st = unsafe { r3_pg_merge_cmp_key(m.pg_ctx, cur_key, k, &mut cmp, err) };
+                let st = unsafe { pg_merge_cmp_key(m.pg_ctx, cur_key, k, &mut cmp, err) };
                 if st != SiftStatus::Ok {
                     // SAFETY: cleanup on error.
                     unsafe {
-                        r3_pg_merge_scube_free(&mut row_cube);
-                        r3_pg_merge_scube_free(&mut cube);
+                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube);
+                        crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube);
                     }
                     return st;
                 }
@@ -626,33 +618,28 @@ fn emit_spilled(
         if same {
             cur_nkeys += hdr.nkeys;
             // SAFETY: merges `row_cube` into `cube` under `SIFT_HOST_TRY`.
-            let st = unsafe { r3_pg_merge_scube_merge(&mut cube, &row_cube, err) };
+            let st = unsafe { pg_merge_scube_merge(&mut cube, &row_cube, err) };
             // SAFETY: frees temporary `row_cube`.
-            unsafe { r3_pg_merge_scube_free(&mut row_cube) };
+            unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube) };
             if st != SiftStatus::Ok {
                 // SAFETY: frees `cube`.
-                unsafe { r3_pg_merge_scube_free(&mut cube) };
+                unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube) };
                 return st;
             }
             continue;
         }
         if have {
-            if !nkeys_out.is_null() {
-                // SAFETY: `nkeys_out` is writable.
-                unsafe {
-                    *nkeys_out = cur_nkeys;
-                }
-            }
-            // SAFETY: invokes C emit callback under `SIFT_HOST_TRY`.
-            let st = unsafe { r3_pg_merge_emit_cb(emit_fn, arg, cur_key, cur_month, &cube, err) };
-            // SAFETY: frees finished group cube & resets group context.
+            let st = unsafe {
+                pg_merge_emit_cb(
+                    emit_fn, arg, cur_key, cur_month, &mut cube, nkeys_out, cur_nkeys, err,
+                )
+            };
             unsafe {
-                r3_pg_merge_scube_free(&mut cube);
-                r3_pg_merge_reset_grp(m.pg_ctx);
+                pg_merge_reset_grp(m.pg_ctx);
             }
             if st != SiftStatus::Ok {
                 // SAFETY: frees pending `row_cube`.
-                unsafe { r3_pg_merge_scube_free(&mut row_cube) };
+                unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube) };
                 return st;
             }
         }
@@ -660,11 +647,11 @@ fn emit_spilled(
             let mut dummy = 0usize;
             // SAFETY: copies datum into group context under `SIFT_HOST_TRY`.
             let st = unsafe {
-                r3_pg_merge_copy_key(m.pg_ctx, true, k, m.key_len, &mut cur_key, &mut dummy, err)
+                pg_merge_copy_key(m.pg_ctx, true, k, m.key_len, &mut cur_key, &mut dummy, err)
             };
             if st != SiftStatus::Ok {
                 // SAFETY: frees pending `row_cube`.
-                unsafe { r3_pg_merge_scube_free(&mut row_cube) };
+                unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut row_cube) };
                 return st;
             }
         } else {
@@ -677,16 +664,11 @@ fn emit_spilled(
     }
 
     if have {
-        if !nkeys_out.is_null() {
-            // SAFETY: `nkeys_out` is writable.
-            unsafe {
-                *nkeys_out = cur_nkeys;
-            }
-        }
-        // SAFETY: invokes C emit callback under `SIFT_HOST_TRY`.
-        let st = unsafe { r3_pg_merge_emit_cb(emit_fn, arg, cur_key, cur_month, &cube, err) };
-        // SAFETY: frees last group cube.
-        unsafe { r3_pg_merge_scube_free(&mut cube) };
+        let st = unsafe {
+            pg_merge_emit_cb(
+                emit_fn, arg, cur_key, cur_month, &mut cube, nkeys_out, cur_nkeys, err,
+            )
+        };
         crate::try_status!(st);
     }
     SiftStatus::Ok
@@ -698,10 +680,10 @@ fn build_row_cube(
     row: &MergeRow,
     err: *mut SiftErrBuf,
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
-    // SAFETY: initialized via `r3_pg_merge_scube_init`.
+    // SAFETY: initialized via `pg_merge_scube_init`.
     let mut cube: SiftScopeCubeAccC = unsafe { core::mem::zeroed() };
     // SAFETY: initializes `cube` under `SIFT_HOST_TRY`.
-    let st = unsafe { r3_pg_merge_scube_init(&mut cube, shape, err) };
+    let st = unsafe { pg_merge_scube_init(&mut cube, shape, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
@@ -720,7 +702,7 @@ fn build_row_cube(
         err,
     ) {
         // SAFETY: frees `cube`.
-        unsafe { r3_pg_merge_scube_free(&mut cube) };
+        unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube) };
         return Err(st);
     }
     Ok(cube)
@@ -751,7 +733,7 @@ fn emit_in_memory(
         if has_key {
             let mut c = 0i32;
             // SAFETY: C helper compares datums under `SIFT_HOST_TRY`.
-            let st = unsafe { r3_pg_merge_cmp_key(pg_ctx, a.key, b.key, &mut c, err) };
+            let st = unsafe { pg_merge_cmp_key(pg_ctx, a.key, b.key, &mut c, err) };
             if st != SiftStatus::Ok {
                 cmp_err = Some(st);
                 return Ordering::Equal;
@@ -786,10 +768,10 @@ fn emit_in_memory(
             } else {
                 let mut c = 0i32;
                 // SAFETY: compares datums under `SIFT_HOST_TRY`.
-                let st = unsafe { r3_pg_merge_cmp_key(pg_ctx, first.key, row.key, &mut c, err) };
+                let st = unsafe { pg_merge_cmp_key(pg_ctx, first.key, row.key, &mut c, err) };
                 if st != SiftStatus::Ok {
                     // SAFETY: frees `cube`.
-                    unsafe { r3_pg_merge_scube_free(&mut cube) };
+                    unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube) };
                     return st;
                 }
                 c == 0
@@ -803,30 +785,32 @@ fn emit_in_memory(
                 Ok(c) => c,
                 Err(st) => {
                     // SAFETY: frees `cube`.
-                    unsafe { r3_pg_merge_scube_free(&mut cube) };
+                    unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube) };
                     return st;
                 }
             };
             // SAFETY: merges `next` into `cube` under `SIFT_HOST_TRY`.
-            let st = unsafe { r3_pg_merge_scube_merge(&mut cube, &next, err) };
+            let st = unsafe { pg_merge_scube_merge(&mut cube, &next, err) };
             // SAFETY: frees `next`.
-            unsafe { r3_pg_merge_scube_free(&mut next) };
+            unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut next) };
             if st != SiftStatus::Ok {
                 // SAFETY: frees `cube`.
-                unsafe { r3_pg_merge_scube_free(&mut cube) };
+                unsafe { crate::f2::scope::exec::run::pg_leaf::scube_free(&mut cube) };
                 return st;
             }
         }
-        if !nkeys_out.is_null() {
-            // SAFETY: `nkeys_out` is writable.
-            unsafe {
-                *nkeys_out = nkeys;
-            }
-        }
-        // SAFETY: invokes C emit callback under `SIFT_HOST_TRY`.
-        let st = unsafe { r3_pg_merge_emit_cb(emit_fn, arg, first.key, first.month, &cube, err) };
-        // SAFETY: frees `cube`.
-        unsafe { r3_pg_merge_scube_free(&mut cube) };
+        let st = unsafe {
+            pg_merge_emit_cb(
+                emit_fn,
+                arg,
+                first.key,
+                first.month,
+                &mut cube,
+                nkeys_out,
+                nkeys,
+                err,
+            )
+        };
         crate::try_status!(st);
     }
     SiftStatus::Ok
@@ -854,7 +838,7 @@ pub unsafe fn sift_rs_scope_merge_emit_counted(
         emit_in_memory(&mut state, emit_fn, arg, nkeys_out, err)
     };
     // SAFETY: frees PG tuplesort/contexts cleanly regardless of status.
-    unsafe { r3_pg_merge_ctx_free(state.pg_ctx) };
+    unsafe { pg_merge_ctx_free(state.pg_ctx) };
     st
 }
 
@@ -869,5 +853,5 @@ pub unsafe fn sift_scope_merge_free(merge: *mut ScopeMergeState) {
     // SAFETY: takes ownership and frees PG context + Rust `ScopeMergeState`.
     let state = unsafe { Box::from_raw(merge) };
     // SAFETY: frees PG context cleanly (non-throwing cleanup).
-    unsafe { r3_pg_merge_ctx_free(state.pg_ctx) };
+    unsafe { pg_merge_ctx_free(state.pg_ctx) };
 }

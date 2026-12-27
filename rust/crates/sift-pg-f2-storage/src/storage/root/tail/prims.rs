@@ -264,7 +264,7 @@ pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let p = crate::f2::manifest::common::r3_alloc(cx.cast(), bytes, zero, false)?;
+            let p = crate::f2::manifest::common::try_alloc(cx.cast(), bytes, zero, false)?;
             *out = p.cast();
             Ok(())
         })

@@ -21,16 +21,13 @@ use crate::ffi_guard;
 use crate::scan::source::sift_col_sel_count;
 use crate::scan::{
     ColUnitC, SIFT_COLO_NOWBUF, SIFT_CUNIT_UNKNOWN, SIFT_CWBUF_LOOKUP_MAX, bit_set, bit_test,
-    r3_c_cseg_dirty_try, r3_c_cseg_point_stream_next_try, r3_c_cseg_unit_of_sb,
-    r3_c_cunit_find_rows_try, r3_c_rel_nblocks_try, r3_c_scope_columns_try, r3_c_scope_groups_try,
-    r3_c_scope_key_pairs_try, r3_c_scope_members_try,
+    cunit_find_rows_try, scope_columns_try, scope_groups_try, scope_key_pairs_try,
+    scope_members_try, sift_cpg_rel_nblocks,
 };
 use crate::seg::SiftColSegmentC;
 use crate::table::col::api::SiftColDef;
 use crate::wbuf::lookup::sift_rs_cwbuf_lookup;
-use crate::wbuf::{
-    SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, block_sb, key_block, r3_b_def_has_kinds,
-};
+use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, block_sb, def_has_kinds, key_block};
 
 // ---- point.c ----
 
@@ -81,8 +78,8 @@ pub unsafe fn sift_col_wbuf_lookup_ok(def: *const SiftColDef, p: *const SiftColP
         || d.lanes != 0
         || d.lane != 0
         || (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) != 0
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `r3_b_def_has_kinds`.
-        || unsafe { r3_b_def_has_kinds(def) }
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `def_has_kinds`.
+        || unsafe { def_has_kinds(def) }
     {
         return false;
     }
@@ -165,7 +162,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
         if !all.is_empty() {
             // SAFETY: queries heap relation blocks via `SIFT_HOST_TRY`.
             let nblocks: u32 = host_out(0, |output, err| unsafe {
-                r3_c_rel_nblocks_try(heap, output, err)
+                sift_cpg_rel_nblocks(heap, output, err)
             })?;
             all.retain(|tid| {
                 let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
@@ -237,7 +234,13 @@ pub(crate) unsafe fn sift_rs_col_point_next(
             let mut got = 0u32;
             // SAFETY: pulls next batch of keys from point stream via `SIFT_HOST_TRY`.
             let st = unsafe {
-                r3_c_cseg_point_stream_next_try(c.ps, buf.as_mut_ptr(), want, &mut got, &mut eb)
+                crate::seg::points_stream::sift_rs_cseg_point_stream_next(
+                    c.ps,
+                    buf.as_mut_ptr(),
+                    want,
+                    &mut got,
+                    &mut eb,
+                )
             };
             if !st.is_ok() {
                 // SAFETY: saves `pstream` before returning error.
@@ -251,7 +254,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                 if b != sb {
                     sb = b;
                     // SAFETY: queries unit of superblock.
-                    let u = unsafe { r3_c_cseg_unit_of_sb(seg, sb) };
+                    let u = unsafe { crate::seg::seg_core::sift_cseg_unit_of_sb(seg.cast(), sb) };
                     if u == SIFT_CUNIT_UNKNOWN {
                         // SAFETY: saves `pstream`.
                         unsafe { (*sp).pstream = pstream };
@@ -266,7 +269,14 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                     } else {
                         let mut dirty = false;
                         // SAFETY: queries liveness via `SIFT_HOST_TRY`.
-                        let st = unsafe { r3_c_cseg_dirty_try(seg, u, &mut dirty, &mut eb) };
+                        let st = unsafe {
+                            crate::seg::seg_core_exports::sift_rs_unit_dirty(
+                                seg.cast(),
+                                u,
+                                &mut dirty,
+                                &mut eb,
+                            )
+                        };
                         if !st.is_ok() {
                             // SAFETY: saves `pstream`.
                             unsafe { (*sp).pstream = pstream };
@@ -388,7 +398,7 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
         let mut rows = vec![0u32; (cu.nptid as usize).max(1)];
         // SAFETY: resolves TIDs to row ordinals via `SIFT_HOST_TRY`.
         let n = host_out(0u32, |output, err| unsafe {
-            r3_c_cunit_find_rows_try(
+            cunit_find_rows_try(
                 &cu.v,
                 cu.sb,
                 cu.ptid,
@@ -455,7 +465,7 @@ pub unsafe fn sift_rs_scope_columns(
     ffi_guard!(err, {
         crate::guard::host_try(|eb| {
             // SAFETY: delegates relcache inspection via `SIFT_HOST_TRY`.
-            unsafe { r3_c_scope_columns_try(index, key_name, kept, all, eb) }
+            unsafe { scope_columns_try(index, key_name, kept, all, eb) }
         })?;
         Ok(())
     })
@@ -481,7 +491,7 @@ pub unsafe fn sift_rs_scope_groups(
     ffi_guard!(err, {
         crate::guard::host_try(|eb| {
             // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-            unsafe { r3_c_scope_groups_try(heap, index, ord, km, snap, keys, nkeys, n, out, eb) }
+            unsafe { scope_groups_try(heap, index, ord, km, snap, keys, nkeys, n, out, eb) }
         })?;
         Ok(())
     })
@@ -507,9 +517,7 @@ pub unsafe fn sift_rs_scope_members(
     ffi_guard!(err, {
         crate::guard::host_try(|eb| {
             // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-            unsafe {
-                r3_c_scope_members_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb)
-            }
+            unsafe { scope_members_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb) }
         })?;
         Ok(())
     })
@@ -535,9 +543,7 @@ pub unsafe fn sift_rs_scope_key_pairs(
     ffi_guard!(err, {
         crate::guard::host_try(|eb| {
             // SAFETY: delegates PG btree/relation scan via `SIFT_HOST_TRY`.
-            unsafe {
-                r3_c_scope_key_pairs_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb)
-            }
+            unsafe { scope_key_pairs_try(heap, index, key_name, km, snap, keys, nkeys, n, out, eb) }
         })?;
         Ok(())
     })

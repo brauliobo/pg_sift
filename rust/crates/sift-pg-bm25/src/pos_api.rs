@@ -9,8 +9,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::SiftPosBuf;
 use crate::host::{
-    bm25_raise, r3_host_alloc, r3_host_mcxt_current, r3_host_spool_len, r3_host_spool_read,
-    r3_host_spool_rewind, r3_host_spool_write, r3_raise_err, rs_register_drop,
+    bm25_raise, pg_alloc, pg_mcxt_current, pg_raise_err, pg_spool_read, pg_spool_rewind,
+    pg_spool_write, rs_register_drop,
 };
 use crate::posblk_api::sift_posbuf_grow;
 use crate::posting_api::CSiftPostingCursor;
@@ -81,15 +81,15 @@ struct CursorView {
     mcxt: *mut c_void,
 }
 
-use crate::host_ops::io_ops::{r3_pos_sr_read_try, r3_pos_sw_write_try};
-use crate::host_ops::stats::r3_pos_on_ckpt_bytes;
+use crate::host_ops::io_ops::pos_sr_read_try;
+use crate::host_ops::stats::pos_on_ckpt_bytes;
 use crate::host_ops::{rs_drop_handle_now, rs_register_drop_handle};
 
 #[inline]
 pub(super) unsafe fn raise_r3_if_err(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: zero live `Drop` locals; `r3_raise_err` diverges.
-        unsafe { r3_raise_err(st, eb) };
+        // SAFETY: zero live `Drop` locals; `pg_raise_err` diverges.
+        unsafe { pg_raise_err(st, eb) };
     }
 }
 
@@ -145,7 +145,7 @@ unsafe extern "C" fn ks_sp_write(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { r3_host_spool_write((*c.cast::<KsCtx>()).sp, d.cast::<c_void>(), n, e) }
+    unsafe { pg_spool_write((*c.cast::<KsCtx>()).sp, d.cast::<c_void>(), n, e) }
 }
 
 unsafe extern "C" fn ks_sp_read(
@@ -155,17 +155,17 @@ unsafe extern "C" fn ks_sp_read(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { r3_host_spool_read((*c.cast::<KsCtx>()).sp, d.cast::<c_void>(), n, e) }
+    unsafe { pg_spool_read((*c.cast::<KsCtx>()).sp, d.cast::<c_void>(), n, e) }
 }
 
 unsafe extern "C" fn ks_sp_rewind(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { r3_host_spool_rewind((*c.cast::<KsCtx>()).sp, e) }
+    unsafe { pg_spool_rewind((*c.cast::<KsCtx>()).sp, e) }
 }
 
 unsafe extern "C" fn ks_sp_len(c: *mut c_void) -> u64 {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { r3_host_spool_len((*c.cast::<KsCtx>()).sp) }
+    unsafe { sift_pg_core::sys::runtime::spool::sift_spool_len((*c.cast::<KsCtx>()).sp) }
 }
 
 unsafe extern "C" fn ks_sw_write(
@@ -175,12 +175,12 @@ unsafe extern "C" fn ks_sw_write(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { r3_pos_sw_write_try((*c.cast::<KsCtx>()).sw, d, n, e) }
+    unsafe { crate::host_ops::io_ops::seg_sw_write((*c.cast::<KsCtx>()).sw, d.cast(), n, e) }
 }
 
 unsafe extern "C" fn ks_tf_rewind(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { r3_host_spool_rewind((*c.cast::<KsCtx>()).tf_restarts, e) }
+    unsafe { pg_spool_rewind((*c.cast::<KsCtx>()).tf_restarts, e) }
 }
 
 unsafe extern "C" fn ks_tf_read(
@@ -190,7 +190,7 @@ unsafe extern "C" fn ks_tf_read(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { r3_host_spool_read((*c.cast::<KsCtx>()).tf_restarts, d.cast::<c_void>(), n, e) }
+    unsafe { pg_spool_read((*c.cast::<KsCtx>()).tf_restarts, d.cast::<c_void>(), n, e) }
 }
 
 unsafe extern "C" fn ks_out_write(
@@ -200,7 +200,7 @@ unsafe extern "C" fn ks_out_write(
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `c` is a valid `KsCtx`.
-    unsafe { r3_host_spool_write((*c.cast::<KsCtx>()).out_restarts, d.cast::<c_void>(), n, e) }
+    unsafe { pg_spool_write((*c.cast::<KsCtx>()).out_restarts, d.cast::<c_void>(), n, e) }
 }
 
 static KS_OPS: SiftKeySpoolOps = SiftKeySpoolOps {
@@ -263,11 +263,8 @@ pub(crate) unsafe fn keyspool_read_status(
     if st == SiftStatus::Ok {
         unsafe {
             (*r).sp = (*ks).sp;
-            (*r).drop_handle = rs_register_drop_handle(
-                r3_host_mcxt_current(),
-                (*r).rs.cast::<c_void>(),
-                ks_drop_void,
-            );
+            (*r).drop_handle =
+                rs_register_drop_handle(pg_mcxt_current(), (*r).rs.cast::<c_void>(), ks_drop_void);
         }
     }
     st
@@ -383,12 +380,12 @@ unsafe extern "C" fn pos_read_try(
     // SAFETY: `ctx` is a valid `SiftPostingCursor`.
     let view = unsafe { read_cursor_view(ctx) };
     // SAFETY: reads `len` bytes from stream reader inside `BM25_TRY_RET`.
-    unsafe { r3_pos_sr_read_try(view.sr, view.posoff.wrapping_add(off), dst, len, err) }
+    unsafe { pos_sr_read_try(view.sr, view.posoff.wrapping_add(off), dst, len, err) }
 }
 
 static POS_IO_OPS: SiftPosIoOps = SiftPosIoOps {
     read_pos: Some(pos_read_try),
-    on_ckpt_bytes: Some(r3_pos_on_ckpt_bytes),
+    on_ckpt_bytes: Some(pos_on_ckpt_bytes),
 };
 
 unsafe extern "C" fn pos_cache_drop_void(p: *mut c_void) {
@@ -472,7 +469,7 @@ pub unsafe extern "C" fn sift_post_pos_reader(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates zeroed `CSiftPosReader` in `mcxt`.
     let st = unsafe {
-        r3_host_alloc(
+        pg_alloc(
             mcxt,
             size_of::<CSiftPosReader>(),
             true,

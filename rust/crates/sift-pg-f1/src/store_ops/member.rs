@@ -11,9 +11,8 @@ use sift_host::SiftError;
 use crate::abi::ws::{
     JSON_EXTRACT_INEXACT, JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SCL_OBJECT, SCL_SCALAR,
     SCV_CODE, SCV_F64, SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC,
-    r3_a_agg_json_exc_raise_try, r3_a_agg_json_exc_read_try, r3_a_agg_json_float_int,
-    r3_a_const_val, r3_a_f8_exact_int, r3_a_list_last_str, r3_a_list_length,
-    r3_a_list_path_prefix_eq_try, r3_a_member_payload_try, sift_r3_mcxt_switch,
+    agg_json_exc_raise_try, agg_json_exc_read_try, const_val, f8_exact_int, list_last_str,
+    list_length, list_path_prefix_eq_try, member_payload_try, sift_r3_mcxt_switch,
     sift_shred_held_int,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -164,8 +163,8 @@ pub unsafe fn sift_f1_num_match(f: f64, wanted: i64, match_out: *mut i64) -> boo
     let eq = f == (wanted as f64);
     // SAFETY: `match_out` is valid.
     unsafe { *match_out = i64::from(eq) };
-    // SAFETY: `r3_a_f8_exact_int` is infallible.
-    !eq || unsafe { r3_a_f8_exact_int(f) }
+    // SAFETY: `f8_exact_int` is infallible.
+    !eq || unsafe { f8_exact_int(f) }
 }
 
 /// Direct infallible C-ABI export of `sift_f1_put_f8_int`.
@@ -185,8 +184,9 @@ pub unsafe fn sift_f1_put_f8_int(
     has_raises: *mut bool,
 ) {
     let mut d: usize = 0;
-    // SAFETY: `r3_a_agg_json_float_int` is infallible pure conversion.
-    let kind = unsafe { r3_a_agg_json_float_int(typid, f, &mut d) };
+    // SAFETY: `agg_json_float_int` is infallible pure conversion.
+    let kind =
+        unsafe { crate::host::sift_agg_json_float_int(typid, f, (&raw mut d).cast()) as c_int };
     let w = (n >> 6) as usize;
     let bit = 1u64 << (n & 63);
     match kind {
@@ -225,9 +225,8 @@ pub unsafe fn sift_f1_num_match_payload(
 ) -> i64 {
     let mut num: i64 = 0;
     // SAFETY: `pay` has `len` bytes; `wanted` is a valid PG `Const*`.
-    let ok = unsafe {
-        sift_shred_held_int(pay, len, &mut num) && num == (r3_a_const_val(wanted) as i64)
-    };
+    let ok =
+        unsafe { sift_shred_held_int(pay, len, &mut num) && num == (const_val(wanted) as i64) };
     i64::from(ok)
 }
 
@@ -246,7 +245,7 @@ pub unsafe extern "C" fn sift_rs_f1_member_value_leaf(
         // SAFETY: `lay` and `path` are valid.
         let lay_ref = unsafe { &*lay };
         // SAFETY: `path` is a valid PG `List*`.
-        let plen = unsafe { r3_a_list_length(path) };
+        let plen = unsafe { list_length(path) };
         for g in 0..lay_ref.nleaves {
             // SAFETY: `lay_ref.leaf[g]` is valid.
             let l = unsafe { &*lay_ref.leaf.add(g as usize) };
@@ -258,12 +257,12 @@ pub unsafe extern "C" fn sift_rs_f1_member_value_leaf(
                 || l.attno != att
                 || l.parent >= 0
                 // SAFETY: `l.path` is a PG List or NIL.
-                || unsafe { r3_a_list_length(l.path) } != plen - 1
+                || unsafe { list_length(l.path) } != plen - 1
             {
                 continue;
             }
             // SAFETY: `path` and `l.path` are PG Lists.
-            let eq = unsafe { r3_a_list_path_prefix_eq_try(path, l.path) }?;
+            let eq = unsafe { list_path_prefix_eq_try(path, l.path) }?;
             if !eq {
                 continue;
             }
@@ -307,7 +306,7 @@ pub(crate) unsafe fn f1_member_new_impl(
         mr.leaf[1] = child_of(lay, group, b"key");
         mr.leaf[2] = value_leaf;
         mr.path = path;
-        mr.key = r3_a_list_last_str(path);
+        mr.key = list_last_str(path);
         mr.text = is_text;
         mr.typid = if is_text {
             TEXTOID
@@ -421,7 +420,7 @@ pub(crate) unsafe fn f1_member_put_impl(
             // SAFETY: `val.data`, `m.numeric_match`, `dst[n]`, `valid[nw]` are valid.
             unsafe {
                 let fv = *(val.data as *const f64).add(el as usize);
-                let wanted = r3_a_const_val(m.numeric_match) as i64;
+                let wanted = const_val(m.numeric_match) as i64;
                 if !sift_f1_num_match(fv, wanted, dst.add(n as usize)) {
                     m.poison[nw] |= bit;
                 }
@@ -501,7 +500,7 @@ unsafe fn fetch_member_payload(
     let mut pay: *const c_char = ptr::null();
     let mut plen: u32 = 0;
     // SAFETY: `doc`, `path`, `cx` are valid.
-    let found = unsafe { r3_a_member_payload_try(doc, path, cx, &mut pay, &mut plen) }?;
+    let found = unsafe { member_payload_try(doc, path, cx, &mut pay, &mut plen) }?;
     Ok(found.then_some((pay, plen)))
 }
 
@@ -549,8 +548,7 @@ pub unsafe extern "C" fn sift_rs_f1_member_doc(
             value: 0,
         };
         // SAFETY: `pay`, `cx`, `v`, `x` are valid.
-        let x =
-            unsafe { r3_a_agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx, &mut v) }?;
+        let x = unsafe { agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx, &mut v) }?;
         if x == JSON_EXTRACT_RAISES as c_int {
             // SAFETY: `raises` and `has_raises` are valid.
             unsafe {
@@ -594,7 +592,7 @@ pub unsafe extern "C" fn sift_rs_f1_member_raise(
         // SAFETY: `doc`, `mr.path`, `cx` are valid.
         if let Some((pay, plen)) = unsafe { fetch_member_payload(doc, mr.path, cx)? } {
             // SAFETY: raises via `SIFT_HOST_TRY`.
-            unsafe { r3_a_agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx) }?;
+            unsafe { agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx) }?;
         }
         Ok(())
     })

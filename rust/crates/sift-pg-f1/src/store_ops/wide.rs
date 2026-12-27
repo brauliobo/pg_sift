@@ -12,9 +12,9 @@ use sift_f1_col::wide_num::{
 use sift_host::SiftError;
 
 use crate::abi::ws::{
-    SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, r3_a_lanes_interval_try,
-    r3_a_numimg_digits, r3_a_numimg_to_text, r3_a_text_numeric_try, r3_a_w128_to_decimal,
-    sift_host_current_mcxt,
+    SIFT_COL_W128_TEXT, SIFT_NIMG_TEXT_MAX, SiftColVecC, SiftSrcWideC, lanes_interval_try,
+    sift_col_numimg_digits, sift_col_numimg_to_text, sift_host_current_mcxt, text_numeric_try,
+    w128_to_decimal,
 };
 use crate::common::corrupt_data_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -146,7 +146,7 @@ unsafe fn add_entry(
 
 unsafe fn text_numeric(txt: *const c_char, out: &mut [u8]) -> Result<u32, SiftError> {
     // SAFETY: `txt` is NUL-terminated; `out` has capacity `SIFT_NIMG_TEXT_MAX + 64`.
-    let len = unsafe { r3_a_text_numeric_try(txt, out.as_mut_ptr()) }?;
+    let len = unsafe { text_numeric_try(txt, out.as_mut_ptr()) }?;
     Ok(len)
 }
 
@@ -177,7 +177,7 @@ unsafe fn numeric_entry(
         let mut dig = [0u8; IMG_DIGITS_MAX];
         // SAFETY: `img_ptr` has `ilen` bytes; `dig` has `IMG_DIGITS_MAX` capacity.
         let kind = unsafe {
-            r3_a_numimg_digits(
+            sift_col_numimg_digits(
                 img_ptr,
                 ilen,
                 &mut neg,
@@ -192,7 +192,9 @@ unsafe fn numeric_entry(
             return Ok(len);
         }
         // SAFETY: `w.txt` was allocated with `SIFT_NIMG_TEXT_MAX` bytes.
-        let tlen = unsafe { r3_a_numimg_to_text(img_ptr, ilen, dscale, w.txt, SIFT_NIMG_TEXT_MAX) };
+        let tlen = unsafe {
+            sift_col_numimg_to_text(img_ptr, ilen, dscale, w.txt, SIFT_NIMG_TEXT_MAX as u32)
+        };
         if tlen == 0 {
             return Err(corrupt_data_err("sift_col: a numeric image is damaged"));
         }
@@ -208,7 +210,7 @@ unsafe fn numeric_entry(
     }
     let mut txt: [c_char; SIFT_COL_W128_TEXT] = [0; SIFT_COL_W128_TEXT];
     // SAFETY: `txt` holds `SIFT_COL_W128_TEXT` bytes.
-    unsafe { r3_a_w128_to_decimal(hi, lo, c_int::from(def.scale), txt.as_mut_ptr()) };
+    unsafe { w128_to_decimal(hi, lo, c_int::from(def.scale), txt.as_mut_ptr()) };
     // SAFETY: `txt` is NUL-terminated.
     unsafe { text_numeric(txt.as_ptr(), out) }
 }
@@ -311,7 +313,7 @@ pub(crate) unsafe fn srcwide_build_impl(
                 } else if !nan && interval {
                     // SAFETY: `lanes[0..3].i` have `n` entries; `scratch` >= 16 bytes.
                     unsafe {
-                        r3_a_lanes_interval_try(
+                        lanes_interval_try(
                             *lanes[0].i.add(i),
                             *lanes[1].i.add(i),
                             *lanes[2].i.add(i),

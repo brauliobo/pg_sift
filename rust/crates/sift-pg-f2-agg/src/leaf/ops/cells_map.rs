@@ -16,7 +16,7 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::scope::CSiftKeyDict;
 use crate::source::totals::CAggAcc;
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf_bridge::{
     A_STAT_PHASE, F2AggLeafArgs, call_a, call_b, pg_chunk_cx, pg_list_free, pg_list_len,

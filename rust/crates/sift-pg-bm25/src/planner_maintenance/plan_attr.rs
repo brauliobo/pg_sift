@@ -29,7 +29,7 @@ use super::plan_ast::{
 };
 use super::plan_match::rinfo_pushable;
 use crate::guard::opt_slice;
-use crate::host_ops::r3_host_pfree;
+use crate::host_ops::pg_pfree;
 
 use sift_pg_base::abi::consts::RELKIND_RELATION;
 use sift_pg_base::abi::engine::plan::IS_NULL;
@@ -229,7 +229,7 @@ fn qual_test(
                 }
                 if op == SIFT_AT_NOT_IN && any_null {
                     if !set_ptr.is_null() {
-                        unsafe { r3_host_pfree(set_ptr.cast()) };
+                        unsafe { pg_pfree(set_ptr.cast()) };
                     }
                     *tests = add_test(*tests, col, SIFT_AT_NOT_IN, 0, &[], -1)?;
                     return Ok(true);
@@ -239,7 +239,7 @@ fn qual_test(
                 }
                 let slice = unsafe { opt_slice(set_ptr, m as usize) };
                 let res = add_test(*tests, col, op, 0, slice, -1);
-                unsafe { r3_host_pfree(set_ptr.cast()) };
+                unsafe { pg_pfree(set_ptr.cast()) };
                 *tests = res?;
                 return Ok(true);
             }

@@ -19,9 +19,8 @@ use crate::guard::{opt_slice, run_ffi};
 
 use super::prims::{
     CJournalIdentity, CJrnlColRelCache, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE,
-    SIFT_JID_NOT_INTEGER, SIFT_JID_OK, rel_or_att_name,
-    sift_f2s3_jrnl_col_rel_get_try, sift_f2s3_jrnl_peek_pages_try,
-    sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
+    SIFT_JID_NOT_INTEGER, SIFT_JID_OK, rel_or_att_name, sift_f2s3_jrnl_col_rel_get_try,
+    sift_f2s3_jrnl_peek_pages_try, sift_f2s3_jrnl_sole_unique_cands_try, sift_f2s3_jrnl_visit,
 };
 
 pub(crate) unsafe fn peek_bound_att(index: *mut c_void) -> Result<i16, SiftError> {

@@ -37,7 +37,7 @@ use super::pg_io::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, PgXlog, pg_call_res, rel_nblocks,
     sift_f2_pg_note_block0_x, sift_f2_pg_rel_locator,
 };
-use crate::f2::manifest::{r3_alloc, sift_r3_current_mcxt, sift_r3_mcxt_mem_allocated};
+use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_mcxt_mem_allocated, try_alloc};
 use crate::f2::storage::tier::build_anchor::{
     sift_mf_anchor_evict, sift_mf_anchor_get, sift_mf_anchor_put,
 };
@@ -476,7 +476,7 @@ pub(crate) fn source_next_inner(
     let c = unsafe { &mut *cursor };
     let had_image = !c.image.is_null();
     if !had_image {
-        c.image = unsafe { r3_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)?.cast() };
+        c.image = unsafe { try_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)?.cast() };
     }
     let mut st = CRsSourceState {
         next: c.next,

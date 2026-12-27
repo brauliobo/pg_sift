@@ -65,7 +65,7 @@ pub mod xid_cache;
 /// Phase visit IDs forwarded to C `sift_phase_visit(...)` under `SIFT_TESTING`.
 #[repr(i32)]
 #[derive(Clone, Copy, Debug)]
-pub enum R3PhaseVisit {
+pub enum PhaseVisit {
     ReleaseGrant = 0,
     CacheTrackingSlot = 1,
     CacheReleaseContainerSlot = 2,

@@ -60,7 +60,7 @@ fn leaf_clustering_impl(
         }
     }
     let mut out = SiftLeafClustC::default();
-    // SAFETY: `sift_col_leaf_clustering` is a pure Rust function in `flip7_core_root::col_cluster`.
+    // SAFETY: `sift_col_leaf_clustering` is a pure Rust function.
     unsafe {
         crate::host::sift_col_leaf_clustering(
             za.as_mut_ptr().cast(),
@@ -214,7 +214,7 @@ unsafe fn col_f1_clustering_impl(
         let _ = unsafe { cseg_close_impl(seg) };
     }
     if !snap.is_null() {
-        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap) };
     }
     res
 }
@@ -348,14 +348,14 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut c_void) -> Result<*mut c_
             .b(2, true);
         let ar = unsafe { call3(4, &mut r_at) };
         if !snap.is_null() {
-            unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+            unsafe { crate::execution_kernels::sift_dir_free(snap) };
         }
         unsafe { mcxt_delete(cx) };
         ar?;
         r_at.p[1].cast()
     } else {
         if !snap.is_null() {
-            unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+            unsafe { crate::execution_kernels::sift_dir_free(snap) };
         }
         unsafe { mcxt_delete(cx) };
         ptr::null_mut()

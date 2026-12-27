@@ -1,6 +1,6 @@
 //! Pure-Rust stage flush orchestration replacing the 500-line C flush loop in
-//! `src/host_pg/f2_l0_pg_stage.c` (`r3_write_part`, `r3_flush_values`,
-//! `r3_flush_part`, `r3_flush_parts`, `r3_write_stage`, `sift_r3_sf_bulk_check_try`,
+//! `src/host_pg/f2_l0_pg_stage.c` (`write_part`, `flush_values`,
+//! `flush_part`, `flush_parts`, `write_stage`, `sift_r3_sf_bulk_check_try`,
 //! `sift_r3_sf_flush_rows_try`).
 
 use core::ffi::{c_int, c_void};

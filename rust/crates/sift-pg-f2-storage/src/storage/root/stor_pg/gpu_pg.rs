@@ -86,14 +86,14 @@ const Q_NZONE: usize = 224;
 const Q_ZONE: usize = 232;
 
 #[repr(C)]
-struct R3KeyPrune {
+struct KeyPrune {
     f: CSiftF2Rel,
     ks: CF2KeySet,
     plan: [u8; 1368],
 }
 
 #[repr(C)]
-struct R3HeapVm {
+struct HeapVm {
     heap: *mut c_void,
     vmbuf: c_int,
     mvcc: bool,
@@ -101,11 +101,11 @@ struct R3HeapVm {
 }
 
 #[repr(C)]
-struct R3PlanWalk {
+struct PlanWalk {
     q: *const u8,
     store: *mut c_void,
     view: *const c_void,
-    vm: R3HeapVm,
+    vm: HeapVm,
     has_vm: bool,
     att_bloom: u64,
     cur_pdel: *mut c_void,
@@ -270,8 +270,8 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
         let rel = unsafe { q_rel(q) };
         let store = store_open_impl(rel)?;
         let s0 = unsafe { stor_store_info(store.cast(), 0) };
-        let kp = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<R3KeyPrune>())? }
-            .cast::<R3KeyPrune>();
+        let kp = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<KeyPrune>())? }
+            .cast::<KeyPrune>();
         let mut fr = SiftF2StorReq::default()
             .with_i32s([7])
             .with_ptrs([store.cast(), unsafe { ptr::addr_of_mut!((*kp).f).cast() }]);
@@ -387,7 +387,7 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(
     unsafe { unit_to_status(res, err) }
 }
 
-unsafe fn heap_vm_clean(vm: &mut R3HeapVm, first: u32, last: u32) -> Result<bool, SiftError> {
+unsafe fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftError> {
     let mut b = first;
     while b <= last {
         let page_end = (u64::from(last)).min(
@@ -463,8 +463,8 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         let q = q_raw.cast::<u8>();
         let rel = unsafe { q_rel(q) };
         let snap = unsafe { q_snap(q) };
-        let w = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<R3PlanWalk>())? }
-            .cast::<R3PlanWalk>();
+        let w = unsafe { stor_mcxt_alloc_zero(plan_cx.cast(), size_of::<PlanWalk>())? }
+            .cast::<PlanWalk>();
         let store = store_open_impl(rel)?;
         let mut pr = SiftF2StorReq::default()
             .with_i32s([8, 0])
@@ -537,7 +537,7 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
         *has_l0_out = false;
         *has_cd_out = false;
     }
-    let w = unsafe { &mut *walk_p.cast::<R3PlanWalk>() };
+    let w = unsafe { &mut *walk_p.cast::<PlanWalk>() };
     let idx = part_idx as usize;
     let e = unsafe { plan_partitions(w.view).add(idx * SIZEOF_PARTITION_ENTRY) };
     let tv = unsafe { plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW) };
@@ -564,7 +564,7 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
 }
 
 pub unsafe fn sift_r3_gpu_plan_part_end(walk_p: *mut c_void) {
-    let w = unsafe { &mut *walk_p.cast::<R3PlanWalk>() };
+    let w = unsafe { &mut *walk_p.cast::<PlanWalk>() };
     if !w.cur_pdel.is_null() {
         unsafe { sift_pdel_idx_free(w.cur_pdel.cast()) };
         w.cur_pdel = ptr::null_mut();
@@ -583,8 +583,8 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
     skip_out: *mut bool,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let w = unsafe { &*walk_p.cast::<R3PlanWalk>() };
-    let kp = unsafe { &*kp_p.cast::<R3KeyPrune>() };
+    let w = unsafe { &*walk_p.cast::<PlanWalk>() };
+    let kp = unsafe { &*kp_p.cast::<KeyPrune>() };
     let d = unsafe {
         (*plan_partlists(w.view).add(part_idx as usize))
             .parts
@@ -622,7 +622,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(plan_cx.cast()) };
     let res = (|| -> Result<(), SiftError> {
-        let w = unsafe { &mut *walk_p.cast::<R3PlanWalk>() };
+        let w = unsafe { &mut *walk_p.cast::<PlanWalk>() };
         let q = w.q;
         let rel = unsafe { q_rel(q) };
         let idx = part_idx as usize;
@@ -843,7 +843,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
 }
 
 pub unsafe fn sift_r3_gpu_plan_walk_end(walk_p: *mut c_void) {
-    let w = unsafe { &mut *walk_p.cast::<R3PlanWalk>() };
+    let w = unsafe { &mut *walk_p.cast::<PlanWalk>() };
     if !w.cur_pdel.is_null() {
         unsafe { sift_pdel_idx_free(w.cur_pdel.cast()) };
         w.cur_pdel = ptr::null_mut();
@@ -870,7 +870,7 @@ pub unsafe fn sift_r3_gpu_part_spans(
     }
     let res = (|| -> Result<(), SiftError> {
         let rel = unsafe { q_rel(q_raw.cast()) };
-        let kp = unsafe { &*kp_p.cast::<R3KeyPrune>() };
+        let kp = unsafe { &*kp_p.cast::<KeyPrune>() };
         let mut sp = [0u8; 136];
         let n = unsafe {
             crate::f2::storage::part::prune::sift_f2_granule_spans(

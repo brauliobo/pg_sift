@@ -10,9 +10,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::SiftSegEntry;
 use crate::host::{
-    host_in_temp_mcxt, r3_host_alloc, r3_host_mcxt_create, r3_host_mcxt_current,
-    r3_host_mcxt_delete, r3_host_mcxt_switch, r3_host_pfree, r3_host_spool_budget,
-    r3_host_spool_close,
+    host_in_temp_mcxt, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch,
+    pg_pfree, pg_spool_budget, pg_spool_close,
 };
 use crate::query_api::check_r3;
 use crate::runs::io::io_varint_rs;
@@ -21,7 +20,7 @@ use crate::runs::{
     sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_runs_merge_readers,
     sift_rs_r3_runs_open_readers, sift_rs_r3_runs_shrink,
 };
-use crate::seg_abi::{CSiftScoreRef, r3_seg_maint_budget};
+use crate::seg_abi::{CSiftScoreRef, seg_maint_budget};
 use crate::seg_api::{
     sift_segw_attrs, sift_segw_begin, sift_segw_captured_attrs, sift_segw_fields, sift_segw_finish,
 };
@@ -59,18 +58,16 @@ pub struct CSiftRunPlan {
     pub live: c_int,
 }
 
-use crate::host_ops::eval_ops::r3_runs_report_progress;
+use crate::host_ops::eval_ops::runs_report_progress;
 use crate::host_ops::io_ops::{
-    r3_host_attr_src_try, r3_host_seg_postings_knob, r3_host_spool_arena_free,
-    r3_host_spool_limit_resident, r3_host_spool_open,
+    pg_attr_src_try, pg_seg_postings_knob, pg_spool_limit_resident, pg_spool_open,
 };
 pub(super) use crate::host_ops::io_ops::{
-    r3_host_spool_delete, r3_host_spool_resident, r3_host_spool_shared_named,
-    r3_host_spool_spilled, r3_runs_spool_export,
+    pg_spool_delete, pg_spool_shared_named, runs_spool_export,
 };
-use crate::host_ops::r3_host_chunk_mcxt;
+use crate::host_ops::pg_chunk_mcxt;
 #[cfg(feature = "testing")]
-pub(super) use crate::host_ops::r3_host_mcxt_allocated;
+pub(super) use crate::host_ops::pg_mcxt_allocated;
 
 #[inline]
 pub(super) fn merge_reader_bytes(budget: usize) -> usize {
@@ -100,13 +97,13 @@ pub unsafe fn runs_run_note_term(run: *mut CSiftRun, len: c_int, df: u64, posbyt
 
 pub fn sift_seg_postings(budget: usize) -> u64 {
     // SAFETY: reads test knob.
-    let knob = unsafe { r3_host_seg_postings_knob() };
+    let knob = unsafe { pg_seg_postings_knob() };
     sift_rs_seg_postings(budget, knob)
 }
 
 pub fn sift_merge_term_bytes(budget: usize) -> usize {
     // SAFETY: reads test knob.
-    let knob = unsafe { r3_host_seg_postings_knob() };
+    let knob = unsafe { pg_seg_postings_knob() };
     sift_rs_merge_term_bytes(budget, knob)
 }
 
@@ -144,7 +141,7 @@ pub unsafe fn run_new(
     let mut eb = SiftErrBuf::zeroed();
     let total = size_of::<CSiftRun>() + (nfields.max(0) as usize) * size_of::<u64>();
     // SAFETY: allocates zeroed `CSiftRun` with flexible `sum_fdl` array in `mcxt`.
-    let st = unsafe { r3_host_alloc(mcxt, total, true, false, &mut raw, &mut eb) };
+    let st = unsafe { pg_alloc(mcxt, total, true, false, &mut raw, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
     let run = raw.cast::<CSiftRun>();
@@ -179,7 +176,9 @@ pub unsafe fn run_new_home(mcxt: *mut c_void, home: *mut CRunHome, fields: c_int
             let reserved = (*home)
                 .resident_budget
                 .saturating_sub((*home).resident_used.min((*home).resident_budget));
-            (*run).resident_limit = reserved.max(r3_host_spool_arena_free((*home).arena));
+            (*run).resident_limit = reserved.max(
+                sift_pg_core::sys::runtime::spool::sift_spool_arena_free((*home).arena),
+            );
         }
         run
     }
@@ -195,18 +194,18 @@ pub(crate) unsafe fn run_open_write_status(
         let mut sp: *mut c_void = ptr::null_mut();
         if !(*run).fileset.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
-            crate::try_status!(r3_host_spool_shared_named(
+            crate::try_status!(pg_spool_shared_named(
                 (*run).arena,
                 (*run).fileset,
                 name.as_ptr().cast(),
                 &mut sp,
                 eb,
             ));
-            r3_host_spool_limit_resident(sp, (*run).resident_limit);
+            pg_spool_limit_resident(sp, (*run).resident_limit);
         } else {
-            let old = r3_host_mcxt_switch(r3_host_chunk_mcxt(run.cast()));
-            let st = r3_host_spool_budget(0, &mut sp, eb);
-            r3_host_mcxt_switch(old);
+            let old = pg_mcxt_switch(pg_chunk_mcxt(run.cast()));
+            let st = pg_spool_budget(0, &mut sp, eb);
+            pg_mcxt_switch(old);
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -235,7 +234,7 @@ pub(crate) unsafe fn run_open_read_status(
     unsafe {
         if (*run).spool.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
-            crate::try_status!(r3_host_spool_open(
+            crate::try_status!(pg_spool_open(
                 (*run).arena,
                 (*run).fileset,
                 name.as_ptr().cast(),
@@ -253,11 +252,11 @@ unsafe fn run_close_local(run: *mut CSiftRun) {
     // SAFETY: closes spool and deletes shared fileset entry if any.
     unsafe {
         if !(*run).spool.is_null() {
-            r3_host_spool_close((*run).spool);
+            pg_spool_close((*run).spool);
         }
         if !(*run).fileset.is_null() {
             let name = fmt_run_file_stack((*run).worker, (*run).id);
-            r3_host_spool_delete(
+            pg_spool_delete(
                 (*run).arena,
                 (*run).fileset,
                 name.as_ptr().cast(),
@@ -272,7 +271,7 @@ unsafe fn run_close_local(run: *mut CSiftRun) {
 pub unsafe fn runs_run_release(run: *mut CSiftRun) {
     // SAFETY: closes run's spool handle without deleting fileset backing.
     unsafe {
-        r3_host_spool_close((*run).spool);
+        pg_spool_close((*run).spool);
         (*run).spool = ptr::null_mut();
     }
 }
@@ -287,16 +286,16 @@ unsafe fn merge_to_run_status(
 ) -> SiftStatus {
     // SAFETY: merges `runs[..nruns]` into a single new `CSiftRun`.
     unsafe {
-        let out = run_new_home(r3_host_mcxt_current(), home, (**runs).nfields);
+        let out = run_new_home(pg_mcxt_current(), home, (**runs).nfields);
         let mut cxt: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_mcxt_create(
-            r3_host_mcxt_current(),
+        crate::try_status!(pg_mcxt_create(
+            pg_mcxt_current(),
             c"sift run merge".as_ptr(),
             true,
             &mut cxt,
             eb,
         ));
-        let old = r3_host_mcxt_switch(cxt);
+        let old = pg_mcxt_switch(cxt);
         let res = (|| -> SiftStatus {
             let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
             mo.run = out;
@@ -332,7 +331,7 @@ unsafe fn merge_to_run_status(
             if let Some(cb) = (*home).progress
                 && (*home).merge_total > 0
             {
-                crate::try_status!(r3_runs_report_progress(
+                crate::try_status!(runs_report_progress(
                     cb,
                     (*home).merge_done.min((*home).merge_total),
                     (*home).merge_total,
@@ -350,20 +349,21 @@ unsafe fn merge_to_run_status(
                     *out_fdl.add(f) += *r_fdl.add(f);
                 }
                 if (*home).resident_budget != 0 && (*r).worker == (*home).worker {
-                    (*home).resident_used = (*home)
-                        .resident_used
-                        .saturating_sub(r3_host_spool_resident((*r).storage));
+                    (*home).resident_used = (*home).resident_used.saturating_sub(
+                        sift_pg_core::sys::runtime::spool::sift_spool_resident((*r).storage),
+                    );
                 }
                 run_close_local(r);
-                r3_host_pfree(r.cast());
+                pg_pfree(r.cast());
             }
             if (*home).resident_budget != 0 {
-                (*home).resident_used += r3_host_spool_resident((*out).storage);
+                (*home).resident_used +=
+                    sift_pg_core::sys::runtime::spool::sift_spool_resident((*out).storage);
             }
             SiftStatus::Ok
         })();
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cxt);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cxt);
         if res == SiftStatus::Ok {
             *out_run = out;
         }
@@ -418,8 +418,8 @@ pub unsafe fn sift_shrink_work(
     // SAFETY: gathers run doc counts and delegates to Rust shrink-work estimator.
     unsafe {
         check_r3(
-            r3_host_alloc(
-                r3_host_mcxt_current(),
+            pg_alloc(
+                pg_mcxt_current(),
                 (nruns as usize) * size_of::<u64>(),
                 false,
                 false,
@@ -438,7 +438,7 @@ pub unsafe fn sift_shrink_work(
             target,
             sift_merge_fanin(budget),
         );
-        r3_host_pfree(docs_raw);
+        pg_pfree(docs_raw);
         work
     }
 }
@@ -492,7 +492,7 @@ pub unsafe fn runs_segw_begin(
         let sw = sift_segw_begin(wt, seg_gen, ref_p, mcxt, positions, budget);
         let mut attr_src: *mut c_void = ptr::null_mut();
         if attr_layout == 0 {
-            check_r3(r3_host_attr_src_try(wt, mcxt, &mut attr_src, &mut eb), &eb);
+            check_r3(pg_attr_src_try(wt, mcxt, &mut attr_src, &mut eb), &eb);
         }
         sift_segw_use_arena(sw, arena);
         if !attr_src.is_null() {
@@ -608,7 +608,7 @@ pub unsafe extern "C" fn sift_runs_write(
     // SAFETY: shrinks runs to fanin and writes segment.
     unsafe {
         let mut tmp = MaybeUninit::<CRunHome>::zeroed().assume_init();
-        let budget = r3_seg_maint_budget();
+        let budget = seg_maint_budget();
         nruns = sift_shrink_runs(runs, nruns, sift_merge_fanin(budget), budget, &mut tmp);
         sift_runs_write_tracked(
             runs,

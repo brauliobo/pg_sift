@@ -10,7 +10,7 @@ use crate::core::SiftCZoneC;
 use crate::core::ctest::SiftCTestC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC, SiftSrcZoneTestsC};
 use crate::core::store_card::SiftSrcLayoutC;
-use crate::table::col::api::{SiftArrImg, SiftColDef, SiftColSchema};
+use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColDictC;
 
 pub use crate::consts::{SIFT_COL_IDXPAD, SIFT_SRC_PAD};

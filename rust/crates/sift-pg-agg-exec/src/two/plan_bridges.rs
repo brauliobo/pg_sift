@@ -297,13 +297,13 @@ pub unsafe fn sift_rs_two_star_dims_compat(
 ///
 /// # Safety
 /// `name` must be NUL-terminated when non-null; `op_out` must be writable.
-pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, flip: bool, op_out: *mut u8) -> bool {
+pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: *mut u8) -> bool {
     if name.is_null() || op_out.is_null() {
         return false;
     }
     // SAFETY: `name` is a valid C string and `op_out` is writable.
     let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
-    let Some(op) = two_bin_op_of_name(bytes, flip) else {
+    let Some(op) = two_bin_op_of_name(bytes, swapped) else {
         return false;
     };
     // SAFETY: `op_out` is writable.

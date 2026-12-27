@@ -1,7 +1,3 @@
-//! Integration tests covering Flip 6 analytical planner, cost, refusal,
-//! rewrite scheduling, granule selection, scope bin-band, star push, and
-//! 3-valued truth algebra FFI exports (`flip6_planner`).
-
 use core::ffi::CStr;
 
 #[unsafe(no_mangle)]
@@ -63,7 +59,7 @@ fn default_cost_params() -> SiftRsPgCostParams {
 }
 
 #[test]
-fn flip6_cost_and_cardinality_ffi_parity() {
+fn cost_and_cardinality_ffi_parity() {
     let p = default_cost_params();
     let mut need = 0.0;
     // SAFETY: stack pointers are valid for the duration of the call.
@@ -169,7 +165,7 @@ fn flip6_cost_and_cardinality_ffi_parity() {
 }
 
 #[test]
-fn flip6_granule_sel_and_rules_ffi_parity() {
+fn granule_sel_and_rules_ffi_parity() {
     let live = [0b1011u64];
     let scope = [0b1111u64];
     let mut out_live = [0u64];
@@ -349,7 +345,7 @@ fn flip6_granule_sel_and_rules_ffi_parity() {
 }
 
 #[test]
-fn flip6_cte_gsets_scope_star_unnest_ffi_parity() {
+fn cte_gsets_scope_star_unnest_ffi_parity() {
     let mut a = SiftRsArithBound {
         max_abs: 0.0,
         min_nz: 0.0,

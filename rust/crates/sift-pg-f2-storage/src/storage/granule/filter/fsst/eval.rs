@@ -304,8 +304,6 @@ pub(crate) fn granule_filter_ex_impl(
     r
 }
 
-// ---- Throwing entrypoints (invoked via thin C trampolines in r3_granule_pg.c) ----
-
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dict_pred_prepare(

@@ -211,7 +211,7 @@ fn run_fb_slot(arg: *mut c_void, epq: bool) -> *mut c_void {
         Ok(())
     });
     if st != SiftStatus::Ok {
-        unsafe { crate::host::r3_raise_err(st, &eb) };
+        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
     out
 }

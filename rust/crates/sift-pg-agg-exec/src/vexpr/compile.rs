@@ -35,7 +35,7 @@ struct Comp<'a> {
 }
 
 #[inline]
-const fn flip_cmp(op: i32) -> i32 {
+const fn reverse_cmp(op: i32) -> i32 {
     match op {
         SCMP_LT => SCMP_GT,
         SCMP_LE => SCMP_GE,
@@ -479,7 +479,7 @@ impl Comp<'_> {
         // SAFETY: `x` and `y` are valid AST node pointers.
         if unsafe { (*x).kind == SVX_CONST && (*y).kind != SVX_CONST } {
             core::mem::swap(&mut x, &mut y);
-            cmp = flip_cmp(cmp);
+            cmp = reverse_cmp(cmp);
         }
         // SAFETY: computes type info for `x` and `y`.
         let (Some(tx), Some(ty)) = (unsafe { ti_of(x, 0) }, unsafe { ti_of(y, 0) }) else {

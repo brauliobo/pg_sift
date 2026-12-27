@@ -1,6 +1,5 @@
 //! Safe integer, date, timestamp, and interval range algebra (`#![forbid(unsafe_code)]`).
 //!
-//! Drained from `r3_agv_ffi/bounds.rs` (originally `src/agg/{int_bounds,date_bounds,date_bounds_ops}.c`).
 
 use sift_abi::pg::DATEOID;
 use sift_abi::pg::INT2OID;

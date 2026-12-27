@@ -1,6 +1,5 @@
 //! Safe vectorized predicate & bitmap evaluation primitives (`#![forbid(unsafe_code)]`).
 //!
-//! Drained from `flip5_agg_exec/filter_eval.rs`.
 
 use sift_simd::agg::f8_cmp;
 use sift_vec::VEC_WORDS;

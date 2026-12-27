@@ -157,9 +157,9 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_stats_get(reset: bool, out: *mut i64)
     }
 }
 
-pub(crate) use super::flip_rt::sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable;
+pub(crate) use super::prebuilt_refresh::sift_f2b_hook_prebuildable_run as sift_rs_f2b_prebuildable;
 
-pub(crate) use super::flip_rt::sift_f2b_hook_validate_one_run as sift_rs_f2b_validate_one;
+pub(crate) use super::prebuilt_refresh::sift_f2b_hook_validate_one_run as sift_rs_f2b_validate_one;
 
 /* ---- 2. lineage.c ---- */
 

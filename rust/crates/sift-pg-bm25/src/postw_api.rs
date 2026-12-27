@@ -7,13 +7,11 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::{
-    host_alloc_zero_checked, r3_host_alloc, r3_host_alloc_aligned, r3_host_check_interrupts,
-    r3_host_mcxt_switch, r3_host_pfree, r3_host_spool_budget, r3_host_spool_close,
-    r3_host_spool_write, r3_raise_err, rs_register_drop,
+    host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_mcxt_switch,
+    pg_pfree, pg_raise_err, pg_spool_budget, pg_spool_close, pg_spool_write, rs_register_drop,
 };
 use crate::host_ops::io_ops::{
-    r3_host_blob_max, r3_host_spool_spilled, r3_seg_spool_pool, r3_seg_sw_tell, r3_seg_sw_write,
-    r3_seg_sw_write_spool,
+    pg_blob_max, seg_spool_pool, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
 };
 use crate::host_ops::{call_op, call_op_ok};
 use crate::pos_api::{
@@ -62,17 +60,17 @@ struct TermSpoolHost {
 }
 
 unsafe extern "C" fn pw_blob_max(fmt64: bool) -> u64 {
-    unsafe { r3_host_blob_max(fmt64) }
+    unsafe { pg_blob_max(fmt64) }
 }
 
 unsafe extern "C" fn pw_sw_tell(c: *mut c_void) -> u64 {
-    unsafe { r3_seg_sw_tell((*c.cast::<CSiftPostingWriter>()).sw) }
+    unsafe { seg_sw_tell((*c.cast::<CSiftPostingWriter>()).sw) }
 }
 
 unsafe extern "C" fn pw_ks_spilled(c: *mut c_void) -> bool {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
-        r3_host_spool_spilled((*sp).keys.sp)
+        sift_pg_core::sys::runtime::spool::sift_spool_spilled((*sp).keys.sp)
     }
 }
 
@@ -82,7 +80,7 @@ unsafe extern "C" fn pw_sw_write(
     n: usize,
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { r3_seg_sw_write((*c.cast::<CSiftPostingWriter>()).sw, d.cast(), n, e) }
+    unsafe { seg_sw_write((*c.cast::<CSiftPostingWriter>()).sw, d.cast(), n, e) }
 }
 
 unsafe extern "C" fn pw_sw_write_spool(
@@ -107,7 +105,7 @@ unsafe extern "C" fn pw_sw_write_spool(
             )
             .0
         } else {
-            r3_seg_sw_write_spool((*w).sw, s, e)
+            seg_sw_write_spool((*w).sw, s, e)
         };
         if st == SiftStatus::Ok {
             (*sp).slot[slot as usize] = ptr::null_mut();
@@ -129,9 +127,9 @@ unsafe extern "C" fn pw_spool_init(
 ) -> SiftStatus {
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
-        let old = r3_host_mcxt_switch((*w).mcxt);
+        let old = pg_mcxt_switch((*w).mcxt);
         let mut raw: *mut c_void = ptr::null_mut();
-        let st = r3_host_alloc(
+        let st = pg_alloc(
             (*w).mcxt,
             size_of::<TermSpoolHost>(),
             true,
@@ -140,13 +138,13 @@ unsafe extern "C" fn pw_spool_init(
             e,
         );
         if st != SiftStatus::Ok {
-            r3_host_mcxt_switch(old);
+            pg_mcxt_switch(old);
             return st;
         }
         let sp = raw.cast::<TermSpoolHost>();
         (*sp).pool.budget = pool_budget;
         (*sp).keys.maxoff = 1;
-        let mut st = r3_host_spool_budget(keys_budget, &raw mut (*sp).keys.sp, e);
+        let mut st = pg_spool_budget(keys_budget, &raw mut (*sp).keys.sp, e);
         let mut pool_slots: Vec<usize> = vec![6, 7];
         if fmt11 {
             pool_slots.extend_from_slice(&[8, 9, 10]);
@@ -161,12 +159,12 @@ unsafe extern "C" fn pw_spool_init(
             if st != SiftStatus::Ok {
                 break;
             }
-            st = r3_seg_spool_pool(&raw mut (*sp).pool, &raw mut (*sp).slot[idx], e);
+            st = seg_spool_pool(&raw mut (*sp).pool, &raw mut (*sp).slot[idx], e);
         }
         if st == SiftStatus::Ok && haspos {
-            st = r3_host_spool_budget(pos_share, &raw mut (*sp).slot[4], e);
+            st = pg_spool_budget(pos_share, &raw mut (*sp).slot[4], e);
         }
-        r3_host_mcxt_switch(old);
+        pg_mcxt_switch(old);
         if st == SiftStatus::Ok {
             (*w).sp = raw;
         }
@@ -177,7 +175,7 @@ unsafe extern "C" fn pw_spool_init(
 unsafe extern "C" fn pw_spool_open(c: *mut c_void, slot: c_int, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
-        r3_seg_spool_pool(&raw mut (*sp).pool, &raw mut (*sp).slot[slot as usize], e)
+        seg_spool_pool(&raw mut (*sp).pool, &raw mut (*sp).slot[slot as usize], e)
     }
 }
 
@@ -190,7 +188,7 @@ unsafe extern "C" fn pw_spool_write(
 ) -> SiftStatus {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
-        r3_host_spool_write((*sp).slot[slot as usize], d.cast(), n, e)
+        pg_spool_write((*sp).slot[slot as usize], d.cast(), n, e)
     }
 }
 
@@ -198,7 +196,7 @@ unsafe extern "C" fn pw_spool_close(c: *mut c_void, slot: c_int) {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
         if !sp.is_null() && !(*sp).slot[slot as usize].is_null() {
-            r3_host_spool_close((*sp).slot[slot as usize]);
+            pg_spool_close((*sp).slot[slot as usize]);
             (*sp).slot[slot as usize] = ptr::null_mut();
         }
     }
@@ -208,7 +206,7 @@ unsafe extern "C" fn pw_spool_cleanup(c: *mut c_void) {
     unsafe {
         let w = c.cast::<CSiftPostingWriter>();
         if !(*w).sp.is_null() {
-            r3_host_pfree((*w).sp);
+            pg_pfree((*w).sp);
             (*w).sp = ptr::null_mut();
         }
     }
@@ -279,7 +277,7 @@ unsafe extern "C" fn pw_ks_close(c: *mut c_void) {
     unsafe {
         let sp = (*c.cast::<CSiftPostingWriter>()).sp.cast::<TermSpoolHost>();
         if !sp.is_null() && !(*sp).keys.sp.is_null() {
-            r3_host_spool_close((*sp).keys.sp);
+            pg_spool_close((*sp).keys.sp);
             (*sp).keys.sp = ptr::null_mut();
         }
     }
@@ -419,7 +417,7 @@ unsafe extern "C" fn pw_read_pos_src(
 
 static POSTW_HOST_OPS: SiftPostwHostOps = SiftPostwHostOps {
     blob_max: Some(pw_blob_max),
-    check_interrupts: Some(r3_host_check_interrupts),
+    check_interrupts: Some(pg_check_interrupts),
     sw_tell: Some(pw_sw_tell),
     sw_write: Some(pw_sw_write),
     sw_write_spool: Some(pw_sw_write_spool),
@@ -450,7 +448,7 @@ unsafe extern "C" fn postw_mem_alloc_cb(arg: *mut c_void, len: usize) -> *mut u8
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates SIMD-aligned padded blob in `arg` (`MemoryContext`).
     let st = unsafe {
-        r3_host_alloc_aligned(
+        pg_alloc_aligned(
             arg,
             len + SIFT_KERN_PAD,
             SIFT_SIMD_ALIGN,
@@ -614,8 +612,8 @@ unsafe extern "C" fn pw_drop_void(p: *mut c_void) {
 #[inline]
 unsafe fn pw_check(st: SiftStatus, eb: &SiftErrBuf) {
     if st != SiftStatus::Ok {
-        // SAFETY: no Rust `Drop` values are live on this stack frame; `r3_raise_err` diverges.
-        unsafe { r3_raise_err(st, eb) };
+        // SAFETY: no Rust `Drop` values are live on this stack frame; `pg_raise_err` diverges.
+        unsafe { pg_raise_err(st, eb) };
     }
 }
 

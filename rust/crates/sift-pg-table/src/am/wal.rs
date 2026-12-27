@@ -16,7 +16,7 @@ use sift_table_am::wal::{
 
 use crate::am::am_leaf::identity_tuple_rs;
 use crate::common::{
-    R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{Q_REL_NAME, Q_WAL_NEWLEN, Q_WAL_OLDLEN, heap_freetuple, tbl_q, tbl_q_cstr};
 use crate::ffi_guard;
@@ -243,7 +243,7 @@ pub unsafe fn check_publication_res(rel: *mut c_void) -> Result<bool, SiftError>
         if !RMGR_REGISTERED.load(Ordering::Relaxed) {
             let name = cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0));
             return Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!(
                     "sift_table table \"{name}\" is published and wal_level is \"logical\", but pg_sift is not in shared_preload_libraries"
                 ),

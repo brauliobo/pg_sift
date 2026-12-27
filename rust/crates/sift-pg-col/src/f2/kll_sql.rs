@@ -4,7 +4,7 @@
 //! All fraction validation, target-resolution orchestration, sketch vs exact
 //! routing, exact SQL query construction (`value_expr`), and sketch quantile
 //! extraction live in Rust; PG catalog/ACL/SPI/manifest-walk/visibility hooks
-//! live in `src/col/f2/kll/r3_kll_pg.c`.
+//! live in `src/col/f2/kll/kll_pg.c`.
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int};

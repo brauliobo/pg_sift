@@ -7,7 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
-use sift_planner::r3_order::{
+use sift_planner::sort_layout::{
     BSORT_INIT_ARENA, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK, bsort_merge_plan,
     bsort_should_prune_bound, maxalign,
 };

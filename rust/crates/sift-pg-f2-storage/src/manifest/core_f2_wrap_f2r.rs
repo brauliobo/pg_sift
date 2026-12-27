@@ -1,6 +1,3 @@
-//! Unified `pub(crate)` PG leaf wrappers for `f2_rt_{walk,bulk,io_meta,inspect}`
-//! and `r3_f2_fm_ffi`, backed by `sift_core_f2_pg_op` / `sift_core_f2_pg_query`.
-
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};

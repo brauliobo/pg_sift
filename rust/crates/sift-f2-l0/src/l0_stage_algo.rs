@@ -1,6 +1,3 @@
-//! Safe staged-write hash tables and subtransaction compaction algorithms
-//! (`r3_f2_gp_ffi/l0_ffi/{stage,stage_del,stage_part}.rs`).
-
 use crate::wire::{SIFT_BOUND_BYTES, fmix64};
 
 /// Fibonacci 64-bit hash multiplier matching `SIFT_FIB64`.

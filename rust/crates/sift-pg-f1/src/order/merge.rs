@@ -678,12 +678,7 @@ pub(crate) unsafe fn colk_merge_rs(
     crate::guard::host_try(|eb| {
         // SAFETY: creates child AllocSet under `cx`.
         unsafe {
-            crate::abi::ws::r3_a_allocset_create(
-                cx,
-                c"sift_col merge unit".as_ptr(),
-                &mut scratch,
-                eb,
-            )
+            crate::abi::ws::allocset_create(cx, c"sift_col merge unit".as_ptr(), &mut scratch, eb)
         }
     })?;
     let res = (|| -> Result<c_int, SiftError> {

@@ -78,8 +78,8 @@ pub unsafe fn alp_f8_from_keys_neon(a: &mut [i64]) {
     for block in blocks {
         // SAFETY: `block` is two readable `i64`s.
         let k = unsafe { vld1q_s64(block.as_ptr()) };
-        let flip = vshrq_n_u64::<1>(vcltzq_s64(k));
-        store_i64(block, veorq_u64(vreinterpretq_u64_s64(k), flip));
+        let xor_mask = vshrq_n_u64::<1>(vcltzq_s64(k));
+        store_i64(block, veorq_u64(vreinterpretq_u64_s64(k), xor_mask));
     }
     alp_f8_from_keys_scalar(rest);
 }

@@ -7,7 +7,7 @@ use std::ffi::CString;
 
 use sift_abi::SiftErrBuf;
 
-use crate::common::{R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf, raise_pg_err};
+use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf, raise_pg_err};
 
 use sift_pg_base::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_OTHER};
 #[allow(unused_imports)]
@@ -181,7 +181,7 @@ pub unsafe fn sift_rs_upgrade_table(
         // SAFETY: returns static NUL-terminated version string.
         let mver = unsafe { cstr_str(upg_module_version()) };
         return Err(raise_pg_err(
-            R3_ERR_FEATURE_NOT_SUPPORTED,
+            TABLE_ERR_FEATURE_NOT_SUPPORTED,
             &format!(
                 "sift_table \"{rname}\" has format major {}, which this build (pg_sift {mver}) does not upgrade",
                 peek.major

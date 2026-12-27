@@ -7,7 +7,7 @@ use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
-use crate::f2::scope::exec::map_each::R3EntMonthInfo;
+use crate::f2::scope::exec::map_each::EntMonthInfo;
 use crate::f2::scope::store::delta_serve::CSiftScopeQueryNeeds;
 use crate::shared::CScopeSpec;
 use crate::shared::SiftMeasMaskC;
@@ -23,7 +23,7 @@ use super::pg_leaf::{
 use super::time_member::read_ent_cube;
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_window_month_cube(
+pub(crate) unsafe fn pg_scope_window_month_cube(
     sc: *mut c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
@@ -46,7 +46,7 @@ pub(crate) unsafe fn r3_pg_scope_window_month_cube(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_add_row_cb(
+pub(crate) unsafe fn pg_scope_add_row_cb(
     _fn_p: *const c_void,
     arg: *mut c_void,
     cube: *const SiftScopeCubeAccC,
@@ -60,7 +60,7 @@ pub(crate) unsafe fn r3_pg_scope_add_row_cb(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_key_cube_all(
+pub(crate) unsafe fn pg_scope_key_cube_all(
     sc: *mut c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
@@ -84,9 +84,9 @@ pub(crate) unsafe fn r3_pg_scope_key_cube_all(
     }
 }
 
-pub(crate) use crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys as r3_pg_scope_added_keys;
+pub(crate) use crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys;
 
-pub(crate) unsafe fn r3_pg_scope_root_at_or_find(
+pub(crate) unsafe fn pg_scope_root_at_or_find(
     sc: *const c_void,
     by_idx: bool,
     arg: i64,
@@ -113,7 +113,7 @@ pub(crate) unsafe fn r3_pg_scope_root_at_or_find(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_read_cube_cb(
+pub(crate) unsafe fn pg_scope_read_cube_cb(
     sc: *mut c_void,
     root: *const c_void,
     key: i64,
@@ -136,24 +136,20 @@ pub(crate) unsafe fn r3_pg_scope_read_cube_cb(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_map_slot_lists_equal(
-    sp: *const CScopeSpec,
-    i: i32,
-    j: i32,
-) -> bool {
+pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: *const CScopeSpec, i: i32, j: i32) -> bool {
     let msv = unsafe { (*sp).map_slot_vals };
     unsafe { const_lists_equal(msv, i, j) }
 }
 
-pub(crate) unsafe fn r3_pg_scope_ent_month_info(sc: *const c_void, out: *mut R3EntMonthInfo) {
+pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const c_void, out: *mut EntMonthInfo) {
     if sc.is_null() {
-        unsafe { *out = R3EntMonthInfo::default() };
+        unsafe { *out = EntMonthInfo::default() };
         return;
     }
     let sv = unsafe { scope_view(sc) };
     let m = unsafe { &*sv.meta };
     unsafe {
-        *out = R3EntMonthInfo {
+        *out = EntMonthInfo {
             has_entity: !sv.parts.is_null(),
             has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
             has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
@@ -164,7 +160,7 @@ pub(crate) unsafe fn r3_pg_scope_ent_month_info(sc: *const c_void, out: *mut R3E
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_dset_ids(
+pub(crate) unsafe fn pg_scope_dset_ids(
     cube: *const SiftScopeCubeAccC,
     d: u32,
     nent: *mut u32,
@@ -181,7 +177,7 @@ pub(crate) unsafe fn r3_pg_scope_dset_ids(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_em_day_presence(
+pub(crate) unsafe fn pg_scope_em_day_presence(
     sc: *const c_void,
     id: i64,
     d_lo: i32,
@@ -220,7 +216,7 @@ pub(crate) unsafe fn r3_pg_scope_em_day_presence(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_em_month_presence(
+pub(crate) unsafe fn pg_scope_em_month_presence(
     sc: *const c_void,
     id: i64,
     mo_lo: i32,
@@ -254,7 +250,21 @@ pub(crate) unsafe fn r3_pg_scope_em_month_presence(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_emit_zero_map(
+pub(crate) unsafe fn emit_empty_map(
+    sp: *const CScopeSpec,
+    key: Datum,
+    emit_fn: *const c_void,
+    arg: *mut c_void,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    if unsafe { super::abi::spec_is_scalar(sp) } {
+        unsafe { pg_scope_emit_zero_map(sp, key, emit_fn, arg, err) }
+    } else {
+        SiftStatus::Ok
+    }
+}
+
+pub(crate) unsafe fn pg_scope_emit_zero_map(
     sp: *const CScopeSpec,
     key: Datum,
     _emit_fn: *const c_void,
@@ -268,7 +278,7 @@ pub(crate) unsafe fn r3_pg_scope_emit_zero_map(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_emit_map_each_group(
+pub(crate) unsafe fn pg_scope_emit_map_each_group(
     sc: *mut c_void,
     sp: *const CScopeSpec,
     w: *const ScopeMonthWindowC,
@@ -329,7 +339,7 @@ pub(crate) unsafe fn r3_pg_scope_emit_map_each_group(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_dim_filter_and_group_dims(
+pub(crate) unsafe fn pg_scope_dim_filter_and_group_dims(
     sp_p: *const CScopeSpec,
     fdims: *mut i32,
     gdims: *mut i32,
@@ -343,7 +353,7 @@ pub(crate) unsafe fn r3_pg_scope_dim_filter_and_group_dims(
     }
 }
 
-pub(crate) unsafe fn r3_pg_scope_prepare_gone(
+pub(crate) unsafe fn pg_scope_prepare_gone(
     sc: *mut c_void,
     span: ScopeSpanC,
     ok_out: *mut bool,
@@ -361,7 +371,7 @@ pub(crate) unsafe fn r3_pg_scope_prepare_gone(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_read_ent_cube_impl(
+pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
     sc: *mut c_void,
     sp: *const CScopeSpec,
     id: i64,
@@ -379,7 +389,7 @@ pub(crate) unsafe fn r3_pg_scope_read_ent_cube_impl(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_scope_emit_map_dim_bucket(
+pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
     sp_p: *const CScopeSpec,
     ext_p: *const CSiftScopeDimExt,
     shape: SiftScopeShapeC,

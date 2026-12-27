@@ -17,7 +17,7 @@ use super::progress::{
     sift_r3_host_prog_resource_count, sift_r3_host_spin_lock, sift_r3_host_spin_unlock,
     start_frame, transition_active,
 };
-use super::{R3PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_phase_visit};
+use super::{PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_phase_visit};
 
 pub use sift_pg_f2_scope::preagg::derived_plan_api::CRefreshTelemetry;
 
@@ -485,7 +485,7 @@ pub extern "C" fn sift_progress_build_count(done: u64, total: u64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_progress_build_unit() {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressBuildUnit as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressBuildUnit as i32) };
     with_active_build_checkpoint(|f| {
         let goal_v = f.row.goal.value;
         let samp = &mut f.row.participants[f.ordinal];
@@ -713,7 +713,7 @@ pub fn sift_progress_detach() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_progress_enter(rel: *mut c_void, phase: i32, inputs: *const c_void) {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressEnter as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressEnter as i32) };
     let Some(idx) = start_frame(rel, SIFT_JOB_NONE, phase) else {
         return;
     };
@@ -755,7 +755,7 @@ pub unsafe extern "C" fn sift_progress_enter(rel: *mut c_void, phase: i32, input
 fn record_value(id: i32, value: u64, reserved: CBoundValue) {
     // SAFETY: phase visit + reads `sift_resources[id].phase`.
     let res_phase = unsafe {
-        sift_r3_host_phase_visit(R3PhaseVisit::ProgressRecordValue as i32);
+        sift_r3_host_phase_visit(PhaseVisit::ProgressRecordValue as i32);
         sift_r3_host_prog_resource_phase(id)
     };
     let fire = PROG.with(|cell| {
@@ -810,7 +810,7 @@ pub fn sift_progress_reservation(id: i32, current: u64, reserved: u64) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_progress_finish(cx: *mut c_void) -> *mut CProgressRow {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressFinish as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressFinish as i32) };
     let idx_opt = PROG.with(|c| c.borrow().active_idx());
     release_frame(true);
     let Some(idx) = idx_opt else {

@@ -88,33 +88,33 @@ pub const fn number_cast_read(funcid: u32) -> u32 {
 
 /// Maps `numeric_*` comparison funcid to `SiftCmpOp` with optional flip (`numeric_cmp_op`).
 #[inline]
-pub const fn numeric_cmp_op(funcid: u32, flip: bool) -> Option<u32> {
+pub const fn numeric_cmp_op(funcid: u32, swapped: bool) -> Option<u32> {
     let op = match funcid {
         F_NUMERIC_EQ => SCMP_EQ,
         F_NUMERIC_NE => SCMP_NE,
         F_NUMERIC_LT => {
-            if flip {
+            if swapped {
                 SCMP_GT
             } else {
                 SCMP_LT
             }
         }
         F_NUMERIC_LE => {
-            if flip {
+            if swapped {
                 SCMP_GE
             } else {
                 SCMP_LE
             }
         }
         F_NUMERIC_GT => {
-            if flip {
+            if swapped {
                 SCMP_LT
             } else {
                 SCMP_GT
             }
         }
         F_NUMERIC_GE => {
-            if flip {
+            if swapped {
                 SCMP_LE
             } else {
                 SCMP_GE

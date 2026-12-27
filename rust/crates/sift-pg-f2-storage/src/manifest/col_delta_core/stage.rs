@@ -13,9 +13,9 @@ use crate::f2::manifest::col_delta_types::{
 use crate::ffi_guard;
 
 use super::super::{
-    SIFT_FIB64, err_from_buf_u32, internal_err, r3_alloc, r3_realloc, sift_r3_current_mcxt,
-    sift_r3_gen_mcxt_create_try, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_pfree,
-    sift_r3_top_xact_mcxt,
+    SIFT_FIB64, err_from_buf_u32, internal_err, sift_r3_current_mcxt, sift_r3_gen_mcxt_create_try,
+    sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_pfree, sift_r3_top_xact_mcxt, try_alloc,
+    try_realloc,
 };
 use super::*;
 
@@ -46,7 +46,7 @@ unsafe fn grow_open_hash_table<T: Copy>(
 ) -> Result<*mut T, SiftError> {
     // SAFETY: allocates zeroed table in TopTransactionContext and rehashes valid `old_ptr[0..old_cap]`.
     unsafe {
-        let p: *mut T = r3_alloc(
+        let p: *mut T = try_alloc(
             sift_r3_top_xact_mcxt(),
             (new_cap as usize) * size_of::<T>(),
             true,
@@ -229,10 +229,10 @@ unsafe fn stage_add_inner(
         let bytes = (st.cap as usize) * size_of::<CSiftStageColDelta>();
         st.items = if st.items.is_null() {
             // SAFETY: allocates in TopTransactionContext.
-            unsafe { r3_alloc(sift_r3_top_xact_mcxt(), bytes, false, false)?.cast() }
+            unsafe { try_alloc(sift_r3_top_xact_mcxt(), bytes, false, false)?.cast() }
         } else {
             // SAFETY: reallocates existing array.
-            unsafe { r3_realloc(st.items.cast(), bytes, false)?.cast() }
+            unsafe { try_realloc(st.items.cast(), bytes, false)?.cast() }
         };
     }
     // SAFETY: `st.n < st.cap`.
@@ -264,7 +264,7 @@ unsafe fn stage_add_inner(
         st.records = rcx;
     }
     // SAFETY: allocates record copy in `st.records`.
-    let rbuf = unsafe { r3_alloc(st.records, h.rec_bytes as usize, false, false)? };
+    let rbuf = unsafe { try_alloc(st.records, h.rec_bytes as usize, false, false)? };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
         ptr::copy_nonoverlapping(rec, rbuf, h.rec_bytes as usize);
@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_stage_by_part(
         let cap = (stage.n.max(1) as usize) * size_of::<c_int>();
         let ord: *mut c_int =
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { r3_alloc(sift_r3_current_mcxt(), cap, false, false)?.cast() };
+            unsafe { try_alloc(sift_r3_current_mcxt(), cap, false, false)?.cast() };
         let mut live = 0usize;
         let mut largest = 0u64;
         for i in 0..stage.n {

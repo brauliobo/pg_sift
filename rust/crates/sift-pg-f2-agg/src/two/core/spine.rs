@@ -12,9 +12,9 @@ use crate::common::{err_failed, err_status, finish_out, sift_host_pg_mcxt_delete
 use crate::preagg::dist::sift_agg_preagg_dim_filter_ok;
 use crate::preagg::elem_month::sift_agg_preagg_star_vec_type;
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggBin, CSiftAggSpec};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_tail_ffi::sift_agg_ldim_keys_unique;
-use sift_pg_agg_exec::compat::r3_aex_ffi::two_hash::{
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggBin, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_keys_unique;
+use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_two_hash_has_match, sift_two_hash_spilled,
 };
 use sift_pg_agg_exec::expr_str::CSiftAggCol;

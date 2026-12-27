@@ -7,8 +7,8 @@ use crate::plan::host::invoke;
 use core::ffi::c_void;
 
 use sift_abi::pg::{BOOLOID, INT8OID};
+use sift_cost::plan_cost::{topk_limit_plus_offset, topk_path_force_skip};
 use sift_cost::plan_tail::run_plan_tail_entry;
-use sift_cost::r3_plan_cost::{topk_limit_plus_offset, topk_path_force_skip};
 use sift_host::SiftError;
 
 use crate::hooks::sift_agg_forced;

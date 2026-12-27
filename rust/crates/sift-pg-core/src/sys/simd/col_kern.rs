@@ -84,7 +84,7 @@ pub struct SiftColKernels {
         a: *const i64,
         n: u32,
         c: u64,
-        flip: u64,
+        xor_mask: u64,
         bmin: u64,
         bmax: u64,
         bits: *mut u64,
@@ -107,8 +107,8 @@ pub(crate) const fn colk_tail(n: u32, w: u32) -> u64 {
 }
 
 #[inline(always)]
-pub(crate) const fn anc_one(key: i64, c: u64, flip: u64, bmin: u64, bmax: u64) -> bool {
-    let x = (key as u64) ^ flip;
+pub(crate) const fn anc_one(key: i64, c: u64, xor_mask: u64, bmin: u64, bmax: u64) -> bool {
+    let x = (key as u64) ^ xor_mask;
     let b = x & x.wrapping_neg();
     b >= bmin && b <= bmax && x == ((c & b.wrapping_neg()) << 1).wrapping_add(b)
 }
@@ -642,7 +642,7 @@ pub(crate) unsafe extern "C" fn colk_anc_match_sc(
     a: *const i64,
     n: u32,
     c: u64,
-    flip: u64,
+    xor_mask: u64,
     bmin: u64,
     bmax: u64,
     bits: *mut u64,
@@ -650,7 +650,7 @@ pub(crate) unsafe extern "C" fn colk_anc_match_sc(
     // SAFETY: a holds n inputs and bits has space for ceil(n/64) words.
     let values = unsafe { opt_slice(a, n as usize) };
     let out = unsafe { clear_mask(bits, values.len()) };
-    mark_ancestors(out, values, |&v| anc_one(v, c, flip, bmin, bmax));
+    mark_ancestors(out, values, |&v| anc_one(v, c, xor_mask, bmin, bmax));
 }
 
 pub(crate) unsafe extern "C" fn colk_anc_match32_sc(

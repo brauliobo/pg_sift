@@ -453,7 +453,7 @@ pub unsafe fn sift_rs_cdi_admit_plan(
         SIFT_COL_DELTA_MAX_COLS_PER_REC, SIFT_COL_DELTA_MAX_PAGES,
     };
 
-    // SAFETY: calls `r3_f2_fm_ffi` admission helpers on validated pointers.
+    // SAFETY: calls admission helpers on validated pointers.
     unsafe {
         let payload_bytes = if overflow || nchanged > SIFT_COL_DELTA_MAX_COLS_PER_REC as i32 {
             u32::MAX

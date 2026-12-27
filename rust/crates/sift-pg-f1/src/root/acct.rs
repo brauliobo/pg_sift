@@ -276,7 +276,7 @@ unsafe fn col_f1_sections_impl(
 
     if !snap.is_null() {
         // SAFETY: `snap` was returned by `dir_read_snap`.
-        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap) };
     }
     res
 }

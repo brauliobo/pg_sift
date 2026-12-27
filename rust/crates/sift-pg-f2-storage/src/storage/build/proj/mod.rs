@@ -64,7 +64,7 @@ use crate::pg::externs::sift_rs_owned_drop;
 
 /// Rust-owned projection cursor replacing `struct SiftProjCursor` (`src/col/f2/proj/scan.c`).
 #[derive(Debug)]
-pub struct R3ProjCursor {
+pub struct ProjCursor {
     read: *mut c_void,
     owned: *mut c_void,
     gcx: *mut c_void,
@@ -80,7 +80,7 @@ pub struct R3ProjCursor {
 unsafe extern "C" fn drop_proj_cursor_cb(ptr: *mut c_void) {
     if !ptr.is_null() {
         // SAFETY: `ptr` was allocated with `Box::into_raw` by `create_cursor_impl`.
-        let mut c = unsafe { Box::from_raw(ptr.cast::<R3ProjCursor>()) };
+        let mut c = unsafe { Box::from_raw(ptr.cast::<ProjCursor>()) };
         if !c.one.is_null() {
             // SAFETY: `c.one` is a live `SiftRowBuf`.
             unsafe { sift_r3_proj_rowbuf_free(c.one) };
@@ -97,7 +97,7 @@ fn create_cursor_impl(
     read_in: *mut c_void,
     spec: *const c_void,
     dead_only: bool,
-) -> Result<*mut R3ProjCursor, SiftError> {
+) -> Result<*mut ProjCursor, SiftError> {
     let mut read = ptr::null_mut();
     let mut owned = ptr::null_mut();
     let mut gcx = ptr::null_mut();
@@ -109,7 +109,7 @@ fn create_cursor_impl(
             rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut io, &mut ng,
         )
     }?;
-    let cur = Box::new(R3ProjCursor {
+    let cur = Box::new(ProjCursor {
         read,
         owned,
         gcx,
@@ -135,7 +135,7 @@ fn create_cursor_impl(
     Ok(raw)
 }
 
-fn load_next_impl(c: &mut R3ProjCursor) -> Result<bool, SiftError> {
+fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
     crate::guard::host_try(|eb| {
         // SAFETY: PG interrupt check inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_proj_check_interrupts_try(eb) }
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_proj_cursor_on(
     p_0: *mut c_void,
     p_1: *const c_void,
     p_2: bool,
-) -> *mut R3ProjCursor {
+) -> *mut ProjCursor {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(
@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_proj_cursor_on(
     read: *mut c_void,
     spec: *const c_void,
     dead_only: bool,
-    out: *mut *mut R3ProjCursor,
+    out: *mut *mut ProjCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
@@ -233,7 +233,7 @@ pub unsafe fn sift_rs_proj_cursor_open(
     part_id: u32,
     spec: *const c_void,
     dead_only: bool,
-    out: *mut *mut R3ProjCursor,
+    out: *mut *mut ProjCursor,
 ) -> Result<(), SiftError> {
     let cur = create_cursor_impl(rel, d, part_id, ptr::null_mut(), spec, dead_only)?;
     // SAFETY: `out` is null-checked by `write_opt`.
@@ -247,7 +247,7 @@ pub unsafe fn sift_rs_proj_cursor_open(
 /// Caller upholds C-ABI invariants for `sift_proj_cursor_seek`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_seek(
-    p_0: *mut R3ProjCursor,
+    p_0: *mut ProjCursor,
     p_1: *const c_void,
     p_2: *const c_void,
 ) -> bool {
@@ -260,14 +260,14 @@ pub unsafe extern "C" fn sift_proj_cursor_seek(
 }
 
 pub unsafe fn sift_rs_proj_cursor_seek(
-    c: *mut R3ProjCursor,
+    c: *mut ProjCursor,
     ks: *const c_void,
     plan: *const c_void,
     found_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `c` is a live `R3ProjCursor`.
+        // SAFETY: `c` is a live `ProjCursor`.
         let cur = unsafe { &mut *c };
         let mut spans_ptr: *mut [u32; 2] = ptr::null_mut();
         let mut nspans: c_int = 0;
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_proj_cursor_seek(
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_proj_cursor_progressive`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut R3ProjCursor) {
+pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut ProjCursor) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
@@ -320,11 +320,11 @@ pub unsafe extern "C" fn sift_proj_cursor_progressive(c: *mut R3ProjCursor) {
 }
 
 pub(crate) unsafe fn sift_rs_proj_cursor_progressive(
-    c: *mut R3ProjCursor,
+    c: *mut ProjCursor,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `c` is a live `R3ProjCursor`.
+        // SAFETY: `c` is a live `ProjCursor`.
         let cur = unsafe { &mut *c };
         crate::guard::host_try(|eb| {
             // SAFETY: verifies projection part spec has no arrays.
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_rs_proj_cursor_progressive(
 /// Caller upholds C-ABI invariants for `sift_proj_cursor_next`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_proj_cursor_next(
-    p_0: *mut R3ProjCursor,
+    p_0: *mut ProjCursor,
     p_1: *mut *const c_void,
     p_2: *mut c_int,
 ) -> bool {
@@ -354,14 +354,14 @@ pub unsafe extern "C" fn sift_proj_cursor_next(
 }
 
 pub unsafe fn sift_rs_proj_cursor_next(
-    c: *mut R3ProjCursor,
+    c: *mut ProjCursor,
     rows_out: *mut *const c_void,
     r_out: *mut c_int,
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        // SAFETY: `c` is a live `R3ProjCursor`.
+        // SAFETY: `c` is a live `ProjCursor`.
         let cur = unsafe { &mut *c };
         loop {
             while !cur.one.is_null() {
@@ -396,8 +396,8 @@ pub unsafe fn sift_rs_proj_cursor_next(
 }
 
 /// # Safety
-/// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe fn sift_proj_cursor_stats(c: *const R3ProjCursor, skipped: *mut u32, read: *mut u32) {
+/// `c` must be a valid `ProjCursor` pointer.
+pub unsafe fn sift_proj_cursor_stats(c: *const ProjCursor, skipped: *mut u32, read: *mut u32) {
     // SAFETY: pointers are null-checked.
     unsafe {
         let Some(cur) = c.as_ref() else {
@@ -409,8 +409,8 @@ pub unsafe fn sift_proj_cursor_stats(c: *const R3ProjCursor, skipped: *mut u32, 
 }
 
 /// # Safety
-/// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe fn sift_proj_cursor_window(c: *mut R3ProjCursor, lo: i64, hi: i64) {
+/// `c` must be a valid `ProjCursor` pointer.
+pub unsafe fn sift_proj_cursor_window(c: *mut ProjCursor, lo: i64, hi: i64) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.state.set_window(lo, hi);
@@ -418,8 +418,8 @@ pub unsafe fn sift_proj_cursor_window(c: *mut R3ProjCursor, lo: i64, hi: i64) {
 }
 
 /// # Safety
-/// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe fn sift_proj_cursor_reverse(c: *mut R3ProjCursor) {
+/// `c` must be a valid `ProjCursor` pointer.
+pub unsafe fn sift_proj_cursor_reverse(c: *mut ProjCursor) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.state.set_reverse();
@@ -427,8 +427,8 @@ pub unsafe fn sift_proj_cursor_reverse(c: *mut R3ProjCursor) {
 }
 
 /// # Safety
-/// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe fn sift_proj_cursor_columns(c: *mut R3ProjCursor, want: *const bool) {
+/// `c` must be a valid `ProjCursor` pointer.
+pub unsafe fn sift_proj_cursor_columns(c: *mut ProjCursor, want: *const bool) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.want = want;
@@ -436,8 +436,8 @@ pub unsafe fn sift_proj_cursor_columns(c: *mut R3ProjCursor, want: *const bool) 
 }
 
 /// # Safety
-/// `c` must be a valid `R3ProjCursor` pointer.
-pub unsafe fn sift_proj_cursor_remap(c: *mut R3ProjCursor, remap: *const c_void) {
+/// `c` must be a valid `ProjCursor` pointer.
+pub unsafe fn sift_proj_cursor_remap(c: *mut ProjCursor, remap: *const c_void) {
     // SAFETY: `c` is null-checked.
     if let Some(cur) = unsafe { c.as_mut() } {
         cur.remap = remap;
@@ -445,20 +445,20 @@ pub unsafe fn sift_proj_cursor_remap(c: *mut R3ProjCursor, remap: *const c_void)
 }
 
 /// # Safety
-/// `c` must be a valid `R3ProjCursor` pointer not used again after this call.
+/// `c` must be a valid `ProjCursor` pointer not used again after this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut R3ProjCursor) {
+pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
     if c.is_null() {
         return;
     }
-    // SAFETY: reads PG context handles before dropping `R3ProjCursor` exactly once.
+    // SAFETY: reads PG context handles before dropping `ProjCursor` exactly once.
     unsafe {
         let own_slot = (*c).own_slot;
         let owned = (*c).owned;
         let gcx = (*c).gcx;
         let io = (*c).io;
         if !own_slot.is_null() {
-            // `sift_r3_proj_unown` invokes `drop_proj_cursor_cb(c)` which frees `one` and drops `Box<R3ProjCursor>`.
+            // `sift_r3_proj_unown` invokes `drop_proj_cursor_cb(c)` which frees `one` and drops `Box<ProjCursor>`.
             sift_r3_proj_unown(own_slot);
         } else {
             drop_proj_cursor_cb(c.cast());

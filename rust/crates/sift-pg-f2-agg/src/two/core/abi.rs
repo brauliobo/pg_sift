@@ -15,7 +15,9 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use crate::source::totals::CAggAcc;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
+    CSiftAggExt, CSiftAggScanStats, CSiftAggSpec,
+};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
@@ -24,7 +26,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 
 use sift_abi::HostMemCtx;
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_abi::CSiftMemTracker;
+use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 
 pub use sift_pg_f2_scope::shared::TWO_MAX_KEYS;
 pub const TWO_MAX_COLS: usize = 256;

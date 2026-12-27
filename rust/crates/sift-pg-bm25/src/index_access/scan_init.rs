@@ -14,8 +14,8 @@ use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery};
 use crate::eval_api::{
     sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, sift_state_query, sift_state_query_any,
 };
-use crate::host::r3_host_mcxt_switch;
-use crate::host_ops::r3_pos_text_slice;
+use crate::host::pg_mcxt_switch;
+use crate::host_ops::pos_text_slice;
 use crate::index_access::guarded_status;
 use crate::index_access::host_doc::bm25a_leaf_doc;
 use crate::index_access::host_scan::{bm25a_leaf_cscan, bm25a_leaf_fb};
@@ -122,7 +122,7 @@ pub(crate) unsafe fn csc_bind_queries_inner(
             let q = if !ev.b[1] {
                 let t = pg_detoast_datum_packed(d as usize as *mut c_void);
                 let (mut p, mut l) = (ptr::null(), 0i32);
-                r3_pos_text_slice(t, &mut p, &mut l);
+                pos_text_slice(t, &mut p, &mut l);
                 sift_state_query(st, p, l)
             } else {
                 let mut aa = Bm25aCall::new([]).uints([d]);
@@ -255,7 +255,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                     MemoryContextDelete(h.kcx);
                 }
                 h.kcx = sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr());
-                let old = r3_host_mcxt_switch(h.kcx);
+                let old = pg_mcxt_switch(h.kcx);
                 let mut a = Bm25aCall::new([pg_handles]).ints([0]);
                 check_st(bm25a_leaf_fb(21, &mut a, &mut eb), &eb);
                 h.kfilter = ptr::null_mut();
@@ -273,7 +273,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 }
                 h.kcache_rs = kc.cast();
                 h.it = sift_iter_begin(h.plan);
-                let _ = r3_host_mcxt_switch(old);
+                let _ = pg_mcxt_switch(old);
             } else if op == 1 {
                 let kc = &mut *h.kcache_rs.cast::<RsKeyedPage>();
                 let pg = if h.kincluded {

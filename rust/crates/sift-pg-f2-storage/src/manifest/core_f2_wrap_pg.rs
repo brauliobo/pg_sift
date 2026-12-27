@@ -1,7 +1,3 @@
-//! Unified `pub(crate)` PG leaf wrappers for `pg_io`, `mf_io`, and `r3_f2_fm_ffi`,
-//! replacing 160+ per-op C `SIFT_HOST_TRY` functions with `sift_core_f2_pg_op` /
-//! `sift_core_f2_pg_query` and direct non-throwing PG/sift C symbols.
-
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};

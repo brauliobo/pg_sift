@@ -19,11 +19,11 @@ use sift_table_f2::col_delta::{
 };
 
 use crate::cd::dir_cov_pg::{
-    CSiftColDeltaDirEntry as R3DirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
+    CSiftColDeltaDirEntry as DirEntry, CSiftColDeltaPageReader, CSiftColDeltaPrune,
     sift_cddir_entry_of_page, sift_cddir_entry_wanted, sift_cddir_page_span,
 };
 use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
-use crate::cd::xlog::CSiftColDeltaAnchor as R3Anchor;
+use crate::cd::xlog::CSiftColDeltaAnchor as Anchor;
 use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::ffi_guard;
 use crate::host_helpers::{host_alloc, host_free};
@@ -283,13 +283,13 @@ impl WatchReadHost for PgWatchReadHost {
     ) -> Result<Option<Vec<WatchDirEntry>>, SiftError> {
         let mut dir_blks: *mut u32 = ptr::null_mut();
         let mut ndir: c_int = 0;
-        let mut ents: *mut R3DirEntry = ptr::null_mut();
+        let mut ents: *mut DirEntry = ptr::null_mut();
         let mut why: *const c_char = ptr::null();
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: calls `r3_tbl2_ffi::cd_dir_io::sift_rs_cddir_read_dir_chain` directly.
+        // SAFETY: calls `sift_rs_cddir_read_dir_chain` directly.
         let st = unsafe {
             sift_rs_cddir_read_dir_chain(
-                self.anchor.cast::<R3Anchor>(),
+                self.anchor.cast::<Anchor>(),
                 self.reader,
                 0,
                 &mut dir_blks,
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_watch_read_run(
     manifest_gen: u64,
     tail_blk: u32,
     anchor: *const CSiftColDeltaAnchor,
-    entries: *const R3DirEntry,
+    entries: *const DirEntry,
     w: *const CSiftColDeltaWatch,
     prune: *const CSiftColDeltaPrune,
     reader: *const CSiftColDeltaPageReader,

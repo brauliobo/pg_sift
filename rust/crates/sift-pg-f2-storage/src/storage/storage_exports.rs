@@ -1,4 +1,3 @@
-pub use super::codec as flip3;
 #[cfg(feature = "host-pg")]
 pub use crate::storage as f2d_storage_ffi;
 
@@ -37,11 +36,4 @@ pub mod part_l0 {
 #[cfg(feature = "host-pg")]
 pub mod pc {
     pub use crate::storage::common::pg_rs_call;
-}
-
-#[cfg(feature = "host-pg")]
-pub mod r3_f2_gp_ffi {
-    pub use crate::storage::granule::part as granule_part_ffi;
-    pub use crate::storage::l0::uniq as uniq_ffi;
-    pub use crate::storage::part::base as f2_part_ffi;
 }

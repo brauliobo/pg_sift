@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-use sift_maint::r3_core::{
+use sift_maint::step_policy::{
     RssTrimAction, capacity_blocker_message, decide_rss_trim, derived_trigger_name,
     format_rebuild_reasons, maint_pool_name, pacer_mode_name, worker_blocker_message,
 };

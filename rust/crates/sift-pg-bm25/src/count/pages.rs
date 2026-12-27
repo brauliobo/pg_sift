@@ -10,13 +10,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::eval_abi::{
-    CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, r3_eval_call_page_fn,
-    r3_eval_call_page_step, r3_eval_call_verify, r3_eval_count_gate, r3_eval_doc_pass,
-    r3_eval_vis_filter_page, r3_eval_vis_sb_mask,
+    CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, eval_call_page_fn, eval_call_page_step,
+    eval_call_verify, eval_count_gate, eval_doc_pass, eval_vis_filter_page, eval_vis_sb_mask,
 };
 use crate::host::{
-    check_interrupts, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_reset,
-    r3_host_mcxt_switch,
+    check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
 };
 use crate::iter::{
     filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
@@ -25,7 +23,7 @@ use crate::iter::{
 use crate::liveness::{seg_live_count_rs, sift_rs_r3_seg_live_mask, sift_rs_r3_seg_live_stable};
 use crate::seg_abi::{
     CItemPointerData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT,
-    SIFT_SEG_DIRTY, pc64, r3_seg_grp_count_mask, r3_seg_sr_release, sift_block_sb,
+    SIFT_SEG_DIRTY, pc64, seg_sr_release, sift_block_sb,
 };
 use crate::segment::seg_sb_dirty_rs;
 
@@ -70,7 +68,7 @@ unsafe fn allvisible(
     if sb != cc.sb {
         cc.sb = sb;
         // SAFETY: `cc.vis` is valid.
-        status_ok(unsafe { r3_eval_vis_sb_mask(cc.vis, sb, cc.allvis.as_mut_ptr(), err) })?;
+        status_ok(unsafe { eval_vis_sb_mask(cc.vis, sb, cc.allvis.as_mut_ptr(), err) })?;
     }
     Ok(cc.allvis)
 }
@@ -82,14 +80,14 @@ pub(super) unsafe fn visible_offsets(
     err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-    // SAFETY: forwarded to `allvisible` / `r3_eval_vis_filter_page`.
+    // SAFETY: forwarded to `allvisible` / `eval_vis_filter_page`.
     unsafe {
         let av = allvisible(cc, sift_block_sb(blk), err)?;
         if ((av[page / 64] >> (page % 64)) & 1) != 0 {
             return Ok(offmask_popcount(offmask));
         }
         let mut out = 0;
-        status_ok(r3_eval_vis_filter_page(
+        status_ok(eval_vis_filter_page(
             cc.vis,
             blk,
             offmask.as_mut_ptr(),
@@ -137,7 +135,7 @@ unsafe fn recheck_page(
                     &mut tid,
                     doc_needed,
                     err,
-                    |doc, ok_ref| r3_eval_doc_pass(cc.plan, doc, ok_ref, err),
+                    |doc, ok_ref| eval_doc_pass(cc.plan, doc, ok_ref, err),
                 )?;
                 if ok {
                     n += 1;
@@ -170,11 +168,11 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
 ) -> Result<bool, SiftStatus> {
     // SAFETY: switches into `tmpcx` and always restores/resets it.
     unsafe {
-        let old = r3_host_mcxt_switch(tmpcx);
+        let old = pg_mcxt_switch(tmpcx);
         let mut doc: *mut c_void = ptr::null_mut();
         let mut ok = false;
         let st = if let Some(vcb) = verify {
-            r3_eval_call_verify(vcb, arg, tid, doc_needed, &raw mut doc, &raw mut ok, err)
+            eval_call_verify(vcb, arg, tid, doc_needed, &raw mut doc, &raw mut ok, err)
         } else {
             SiftStatus::Ok
         };
@@ -183,8 +181,8 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
         } else {
             st
         };
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_reset(tmpcx);
+        pg_mcxt_switch(old);
+        pg_mcxt_reset(tmpcx);
         if st != SiftStatus::Ok {
             return Err(st);
         }
@@ -207,8 +205,7 @@ unsafe fn eval_pages_rs(
 ) -> Result<i64, SiftStatus> {
     // SAFETY: `plan` and `vis` are valid.
     unsafe {
-        let tmpcx =
-            crate::host::host_mcxt_create(r3_host_mcxt_current(), c"sift count", false, err)?;
+        let tmpcx = crate::host::host_mcxt_create(pg_mcxt_current(), c"sift count", false, err)?;
         let mut cc = CountCtx {
             plan,
             vis,
@@ -221,7 +218,7 @@ unsafe fn eval_pages_rs(
         let it = match iter_begin_rs(plan, false, err) {
             Ok(it) => it,
             Err(st) => {
-                r3_host_mcxt_delete(tmpcx);
+                pg_mcxt_delete(tmpcx);
                 return Err(st);
             }
         };
@@ -244,7 +241,7 @@ unsafe fn eval_pages_rs(
                 n += i64::from(left);
                 if let Some(scb) = step_fn {
                     let mut cont = false;
-                    status_ok(r3_eval_call_page_step(
+                    status_ok(eval_call_page_step(
                         scb,
                         fnarg,
                         pm.blk,
@@ -256,7 +253,7 @@ unsafe fn eval_pages_rs(
                         break;
                     }
                 } else if let Some(fcb) = page_fn {
-                    status_ok(r3_eval_call_page_fn(
+                    status_ok(eval_call_page_fn(
                         fcb,
                         fnarg,
                         pm.blk,
@@ -268,7 +265,7 @@ unsafe fn eval_pages_rs(
             Ok(())
         })();
         sift_iter_end(it);
-        r3_host_mcxt_delete(tmpcx);
+        pg_mcxt_delete(tmpcx);
         res?;
         (*plan).stats.verified = n;
         Ok(n)
@@ -309,7 +306,7 @@ unsafe fn count_group_rs(
         } else if dirty {
             seg_live_count_rs(&mut *seg, g, bulk.as_ptr(), err)? as i64
         } else {
-            i64::from(r3_seg_grp_count_mask(g, bulk.as_ptr()))
+            i64::from(crate::chunk::sift_grp_count_mask(g, bulk.as_ptr()) as u32)
         };
         if bulk != want {
             let mut off = g.off;
@@ -354,7 +351,7 @@ unsafe fn count_group_rs(
                 }
             }
         }
-        r3_seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&raw mut (*seg).sr);
         Ok(n)
     }
 }
@@ -398,7 +395,7 @@ unsafe fn count_visible_rs(
 ) -> Result<i64, SiftStatus> {
     // SAFETY: `plan` and `vis` are valid.
     unsafe {
-        r3_eval_count_gate();
+        eval_count_gate();
         let mut cc = CountCtx {
             plan,
             vis,
@@ -492,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_r3_eval_pages(
     unsafe {
         if range_copy {
             let mut range = *plan;
-            range.mcxt = r3_host_mcxt_current();
+            range.mcxt = pg_mcxt_current();
             match eval_pages_rs(
                 &raw mut range,
                 vis,

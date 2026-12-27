@@ -5,7 +5,7 @@ use core::ptr;
 
 use sift_abi::ffi::CRelFileLocator;
 
-use super::cb_sql::{r3_prog_exit_cb, r3_prog_subxact_cb, r3_prog_xact_cb};
+use super::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use super::pg_syms::{
     ACCESS_SHARE_LOCK, BufFileClose, CurrentResourceOwner, GetSessionUserId, GetUserId,
     MemoryContextAllocExtended, MemoryContextDelete, MemoryContextRegisterResetCallback,
@@ -29,7 +29,7 @@ std::thread_local! {
 }
 
 unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
-    // SAFETY: zeroes `R3Progress` (4096 + 256*2048 bytes) and initializes header/slot spinlocks and epoch.
+    // SAFETY: zeroes `Progress` (4096 + 256*2048 bytes) and initializes header/slot spinlocks and epoch.
     unsafe {
         ptr::write_bytes(ptr.cast::<u8>(), 0, PROGRESS_TOTAL);
         let now = super::sift_r3_host_now_us();
@@ -244,9 +244,9 @@ pub(super) unsafe fn prog_reg_hooks() -> u64 {
     unsafe {
         if !PROG_HOOKS_DONE.with(Cell::get) {
             PROG_HOOKS_DONE.with(|c| c.set(true));
-            super::shm_budget_host::sift_shm_register_before_exit(r3_prog_exit_cb, 0);
-            sift_xact_callback(Some(r3_prog_xact_cb), ptr::null_mut());
-            sift_subxact_callback(Some(r3_prog_subxact_cb), ptr::null_mut());
+            super::shm_budget_host::sift_shm_register_before_exit(prog_exit_cb, 0);
+            sift_xact_callback(Some(prog_xact_cb), ptr::null_mut());
+            sift_subxact_callback(Some(prog_subxact_cb), ptr::null_mut());
         }
         0
     }

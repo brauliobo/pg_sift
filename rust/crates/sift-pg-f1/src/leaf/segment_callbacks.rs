@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
 ) {
     match id {
         0 => {
-            // SAFETY: `r3_hook_end` ends conn fill then scope fill.
+            // SAFETY: `hook_end` ends conn fill then scope fill.
             unsafe {
                 crate::conn::pg_ops::sift_conn_fill_end(b.cast());
                 pg_rs_call(ptr::null_mut(), |eb| {
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
             }
         }
         1 => {
-            // SAFETY: `r3_conn_fill_batch_cb` dispatches to Rust conn fill batch.
+            // SAFETY: `conn_fill_batch_cb` dispatches to Rust conn fill batch.
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     crate::conn::pg_ops::conn_fill_batch_rs(a.cast(), b.cast(), eb)
@@ -134,7 +134,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
             }
         }
         2 => {
-            // SAFETY: `r3_conn_fill_end_cb` dispatches to Rust conn fill end.
+            // SAFETY: `conn_fill_end_cb` dispatches to Rust conn fill end.
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     crate::conn::pg_ops::conn_fill_end_rs(a.cast(), eb)
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
             }
         }
         3 => {
-            // SAFETY: `r3_unit_view_fill` calls `sift_rs_cseg_unit_fill`.
+            // SAFETY: `unit_view_fill` calls `sift_rs_cseg_unit_fill`.
             unsafe {
                 seg_rs_call(a.cast(), |eb| {
                     crate::seg::seg_core_exports::sift_rs_cseg_unit_fill(a.cast(), u0, u1, u2, eb)
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(
             }
         }
         _ => {
-            // SAFETY: `r3_probe_close` closes probe handle.
+            // SAFETY: `probe_close` closes probe handle.
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     crate::seg::probe::sift_rs_probe_close(a, eb)
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
     match id {
         0 => {
             let mut o: *mut SiftCDictC = ptr::null_mut();
-            // SAFETY: `r3_dict_load`.
+            // SAFETY: `dict_load`.
             unsafe {
                 seg_rs_call(a.cast(), |eb| {
                     crate::seg::dict_exports::sift_rs_dict_load(
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             o as usize as u64
         }
         1 => {
-            // SAFETY: `r3_look_find`.
+            // SAFETY: `look_find`.
             let rel = unsafe { (*(*a.cast::<DictLookC>()).seg).index };
             let mut o = -1i64;
             // SAFETY: zero live Drops across `pg_rs_call`.
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
         }
         _ => {
             let mut o = false;
-            // SAFETY: `r3_probe_key`.
+            // SAFETY: `probe_key`.
             unsafe {
                 pg_rs_call(ptr::null_mut(), |eb| {
                     crate::seg::probe::sift_rs_probe_key(a.cast_mut(), u0, c.cast(), &mut o, eb)

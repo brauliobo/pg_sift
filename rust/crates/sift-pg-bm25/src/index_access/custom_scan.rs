@@ -209,7 +209,7 @@ unsafe extern "C" fn scan_verify_cb(
         )
     };
     if st != SiftStatus::Ok {
-        unsafe { crate::host::r3_raise_err(st, &eb) };
+        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
     if ok {
         let p = tid_ptr.cast_mut().cast::<u16>();
@@ -550,7 +550,7 @@ unsafe extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {
         Ok(())
     });
     if st != SiftStatus::Ok {
-        unsafe { crate::host::r3_raise_err(st, &eb) };
+        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
     out
 }
@@ -564,7 +564,7 @@ unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
         Ok(())
     });
     if st != SiftStatus::Ok {
-        unsafe { crate::host::r3_raise_err(st, &eb) };
+        unsafe { crate::host::pg_raise_err(st, &eb) };
     }
     out
 }

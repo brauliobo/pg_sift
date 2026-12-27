@@ -1,7 +1,3 @@
-//! Safe Pass-1 worker summary observation, HLL cardinality estimation,
-//! reservoir sampling, fast string hashing, and shared dictionary lookup
-//! (`r3_f2_gp_ffi/p1_codecs_ffi/{summary,wire}.rs`).
-
 use crate::wire::fmix64;
 
 /// Number of 8-bit HyperLogLog registers (`P1_HLL_REGS`, stored in `[u64; 64]`).

@@ -10,9 +10,8 @@ use sift_abi::varint::unzigzag;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_lz4_bound, r3_host_lz4_supported,
-    r3_host_mcxt_current, r3_host_repalloc, r3_host_spool_budget, r3_host_spool_close,
-    r3_host_spool_len, r3_host_spool_read, r3_host_spool_rewind, r3_host_spool_write, set_err,
+    check_interrupts, pg_alloc, pg_lz4_bound, pg_lz4_supported, pg_mcxt_current, pg_repalloc,
+    pg_spool_budget, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write, set_err,
 };
 
 use super::io::{
@@ -30,7 +29,7 @@ pub(super) unsafe fn run_sample_rs(
     let at = io.off + (io.len as u64);
     // SAFETY: knob lookup and buffer manipulation within fixed stack array.
     unsafe {
-        let sample_bytes = r3_runs_test_sample_bytes();
+        let sample_bytes = runs_test_sample_bytes();
         if io.nsmp > 0 && at.saturating_sub(io.smp_at) < sample_bytes {
             return Ok(());
         }
@@ -39,7 +38,7 @@ pub(super) unsafe fn run_sample_rs(
         }
         if io.samples.is_null() {
             let mut sp: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_spool_budget(io.cap as usize, &raw mut sp, err))?;
+            status_ok(pg_spool_budget(io.cap as usize, &raw mut sp, err))?;
             io.samples = sp;
         }
         let mut record = [0u8; SIFT_MAX_TERM_BYTES + 30];
@@ -49,7 +48,7 @@ pub(super) unsafe fn run_sample_rs(
         p = put_varint(p.add(ulen), if io.lz4 { io.phys_off } else { at });
         p = put_varint(p, at);
         let nbytes = p.offset_from(record.as_ptr()) as usize;
-        status_ok(r3_host_spool_write(
+        status_ok(pg_spool_write(
             io.samples,
             record.as_ptr().cast(),
             nbytes,
@@ -87,7 +86,7 @@ pub unsafe extern "C" fn sift_rs_r3_run_finish(
 ) -> SiftStatus {
     // SAFETY: caller provides valid `run` and `io`.
     unsafe {
-        r3_runs_visit_finish();
+        runs_visit_finish();
         let io_ref = &mut *io;
         let run_ref = &mut *run;
         let end = io_ref.off + (io_ref.len as u64);
@@ -109,11 +108,11 @@ pub unsafe extern "C" fn sift_rs_r3_run_finish(
             return st;
         }
         if !io_ref.samples.is_null() {
-            let mut left = r3_host_spool_len(io_ref.samples);
-            crate::try_status!(r3_host_spool_rewind(io_ref.samples, err));
+            let mut left = sift_pg_core::sys::runtime::spool::sift_spool_len(io_ref.samples);
+            crate::try_status!(pg_spool_rewind(io_ref.samples, err));
             while left > 0 {
                 let n = left.min(io_ref.cap as u64) as usize;
-                let st = r3_host_spool_read(io_ref.samples, io_ref.buf.cast(), n, err);
+                let st = pg_spool_read(io_ref.samples, io_ref.buf.cast(), n, err);
                 crate::try_status!(st);
                 if let Err(st) = io_write_rs(io_ref, io_ref.buf, n, err) {
                     return st;
@@ -123,17 +122,17 @@ pub unsafe extern "C" fn sift_rs_r3_run_finish(
                     return st;
                 }
             }
-            r3_host_spool_close(io_ref.samples);
+            pg_spool_close(io_ref.samples);
         }
         if !run_ref.fileset.is_null() {
-            crate::try_status!(r3_runs_spool_export(
+            crate::try_status!(runs_spool_export(
                 run_ref.spool,
                 &raw mut run_ref.storage,
                 err
             ));
             run_ref.spool = ptr::null_mut();
         } else {
-            crate::try_status!(r3_host_spool_rewind(run_ref.spool, err));
+            crate::try_status!(pg_spool_rewind(run_ref.spool, err));
         }
     }
     SiftStatus::Ok
@@ -151,7 +150,7 @@ pub(super) unsafe fn reader_next_term_rs(
             let mut df: u64 = 0;
             let mut haspos = false;
             let mut ok = false;
-            status_ok(r3_runs_seg_cursor_term(
+            status_ok(runs_seg_cursor_term(
                 rd.sc,
                 &raw mut term,
                 &raw mut len,
@@ -222,8 +221,8 @@ pub(super) unsafe fn reader_next_doc_rs(
         if !rd.sc.is_null() {
             let mut fdl: *const u16 = ptr::null();
             let mut ok = false;
-            status_ok(r3_runs_seg_cursor_doc(
-                rd.sc,
+            status_ok(crate::livestream::sift_rs_r3_seg_cursor_doc(
+                rd.sc.cast(),
                 &raw mut rd.dkey,
                 &raw mut rd.ddl,
                 &raw mut fdl,
@@ -354,8 +353,8 @@ pub(super) unsafe fn post_next_rs(
         if !rd.sc.is_null() {
             let mut rec: *const u8 = ptr::null();
             let mut ok = false;
-            status_ok(r3_runs_seg_cursor_posting(
-                rd.sc,
+            status_ok(crate::livestream::sift_rs_r3_seg_cursor_posting(
+                rd.sc.cast(),
                 &raw mut rd.pkey,
                 &raw mut rd.ptf,
                 &raw mut rd.pdl,
@@ -427,7 +426,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
     unsafe {
         let nr = nruns.max(0) as usize;
         let mut raw_rd: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(
+        crate::try_status!(pg_alloc(
             ptr::null_mut(),
             nr.max(1) * size_of::<CRunReader>(),
             true,
@@ -438,7 +437,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
         let rd = raw_rd.cast::<CRunReader>();
         let mut compressed: *mut u8 = ptr::null_mut();
         let mut frame_max = 0u32;
-        let lz4_ok = r3_host_lz4_supported();
+        let lz4_ok = pg_lz4_supported();
         *positions = true;
         *ndocs = 0;
 
@@ -447,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
             r.idx = i as c_int;
             r.khi = u64::MAX;
             let mut sp: *mut c_void = ptr::null_mut();
-            let st = r3_runs_open_read(*runs.add(i), &raw mut sp, err);
+            let st = crate::runs::runs_api::run_open_read_status(*runs.add(i), &raw mut sp, err);
             crate::try_status!(st);
             r.io.spool = sp;
             if let Err(st) = io_seek_phys_rs(&mut r.io, 0, err) {
@@ -478,7 +477,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
                     r.io.lz4 = true;
                     r.io.cap = frame as c_int;
                     let mut b: *mut c_void = ptr::null_mut();
-                    crate::try_status!(r3_host_alloc(
+                    crate::try_status!(pg_alloc(
                         ptr::null_mut(),
                         frame as usize,
                         false,
@@ -489,19 +488,12 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
                     r.io.buf = b.cast();
                     if frame > frame_max {
                         frame_max = frame;
-                        let bound = r3_host_lz4_bound(frame_max as c_int).max(1) as usize;
+                        let bound = pg_lz4_bound(frame_max as c_int).max(1) as usize;
                         let mut nb: *mut c_void = ptr::null_mut();
                         crate::try_status!(if compressed.is_null() {
-                            r3_host_alloc(
-                                r3_host_mcxt_current(),
-                                bound,
-                                false,
-                                false,
-                                &raw mut nb,
-                                err,
-                            )
+                            pg_alloc(pg_mcxt_current(), bound, false, false, &raw mut nb, err)
                         } else {
-                            r3_host_repalloc(compressed.cast(), bound, false, &raw mut nb, err)
+                            pg_repalloc(compressed.cast(), bound, false, &raw mut nb, err)
                         });
                         compressed = nb.cast();
                     }
@@ -514,7 +506,7 @@ pub unsafe extern "C" fn sift_rs_r3_runs_open_readers(
             if !used_lz4 {
                 r.io.cap = reader_buf(budget, nruns);
                 let mut b: *mut c_void = ptr::null_mut();
-                crate::try_status!(r3_host_alloc(
+                crate::try_status!(pg_alloc(
                     ptr::null_mut(),
                     r.io.cap as usize,
                     false,

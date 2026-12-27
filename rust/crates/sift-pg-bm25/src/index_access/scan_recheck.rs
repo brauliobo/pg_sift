@@ -19,9 +19,9 @@ use crate::bm25_host::{sift_explain_begin, sift_explain_end, sift_explain_int};
 use crate::bm25_host::{sift_mem_budget_bytes, sift_mem_init_sub};
 use crate::eval::sift_plan_stats;
 use crate::eval_abi::CSiftPlanStats;
-use crate::host::{r3_host_mcxt_reset, r3_host_mcxt_switch};
-use crate::host_ops::eval_ops::r3_eval_vis_sb_mask;
-use crate::host_ops::r3_pos_text_slice;
+use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
+use crate::host_ops::eval_ops::eval_vis_sb_mask;
+use crate::host_ops::pos_text_slice;
 use crate::index_access::doc::sift_attr_array_set;
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
 use crate::index_access::guarded_status;
@@ -319,7 +319,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
             let hit = !key.is_null()
                 && sift_semi_cache_get(roid, att, key, snap, qcxt, &mut set, &mut nset);
             if !hit {
-                let old = r3_host_mcxt_switch(qcxt);
+                let old = pg_mcxt_switch(qcxt);
                 let dim = table_open(roid, ACCESS_SHARE_LOCK);
                 let ec = CreateExprContext(es);
                 let sl = table_slot_create(dim, ptr::null_mut());
@@ -367,7 +367,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                         set = buf;
                     }
                 }
-                let _ = r3_host_mcxt_switch(old);
+                let _ = pg_mcxt_switch(old);
                 if !key.is_null() {
                     sift_semi_cache_put(roid, att, key, snap, set, nset);
                 }
@@ -397,7 +397,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
                 return;
             }
             let (datum, cxt, idx_oid, is_any) = (a.u[0], a.p[1], a.u[1] as u32, a.b[1]);
-            let old = r3_host_mcxt_switch(cxt);
+            let old = pg_mcxt_switch(cxt);
             let mut cfg = SiftAnalyzerConfig::zeroed();
             let (mut k1, mut bv) = (SIFT_DEFAULT_K1, SIFT_DEFAULT_B);
             if idx_oid == 0 {
@@ -415,7 +415,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             let raw = if !is_any {
                 let t = pg_detoast_datum_packed(datum as usize as *mut c_void);
                 let (mut p, mut l) = (ptr::null(), 0i32);
-                r3_pos_text_slice(t, &mut p, &mut l);
+                pos_text_slice(t, &mut p, &mut l);
                 sift_query_parse(p, l)
             } else {
                 let mut aa = Bm25aCall::new([]).uints([datum]);
@@ -443,7 +443,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
                     if !*ns.add(j) {
                         let t = pg_detoast_datum_packed((*es.add(j)) as *mut c_void);
                         let (mut p, mut l) = (ptr::null(), 0i32);
-                        r3_pos_text_slice(t, &mut p, &mut l);
+                        pos_text_slice(t, &mut p, &mut l);
                         *src.add(m) = p;
                         *ln.add(m) = l;
                         m += 1;
@@ -469,7 +469,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             st_a.i[0] = -2;
             st_a.i[1] = i64::from(idx);
             check_st(bm25a_leaf_fb(25, &mut st_a, &mut eb), &eb);
-            let _ = r3_host_mcxt_switch(old);
+            let _ = pg_mcxt_switch(old);
         })
     }
 }
@@ -507,12 +507,12 @@ pub(crate) unsafe fn fb_scan_op_rs(
                 a.i = [3, i64::from(idx), 0, 0, 0, 0];
                 check_st(bm25a_leaf_fb(26, &mut a, &mut eb), &eb);
                 if a.b[1] {
-                    let old = r3_host_mcxt_switch(a.p[1]);
+                    let old = pg_mcxt_switch(a.p[1]);
                     let t = pg_detoast_datum_packed(a.u[0] as usize as *mut c_void);
                     let (mut dp, mut dl) = (ptr::null(), 0i32);
-                    r3_pos_text_slice(t, &mut dp, &mut dl);
+                    pos_text_slice(t, &mut dp, &mut dl);
                     *ptr_out = sift_doc_open(a.p[2].cast(), dp, dl).cast();
-                    let _ = r3_host_mcxt_switch(old);
+                    let _ = pg_mcxt_switch(old);
                 }
             } else if op == 5 || op == 7 || op == 8 {
                 let mut a = Bm25aCall::new([pg_handles]).ints([i64::from(op)]);
@@ -526,7 +526,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
                     if !rows.is_null() {
                         tuplestore_end(rows);
                     }
-                    r3_host_mcxt_reset(cxt);
+                    pg_mcxt_reset(cxt);
                     if op == 8 {
                         ExecDropSingleTupleTableSlot(rowslot);
                         MemoryContextDelete(cxt);
@@ -652,12 +652,12 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
                 let mut eb = SiftErrBuf::zeroed();
                 let mut ok = true;
                 if need_recheck {
-                    let old = r3_host_mcxt_switch(h.tmpcx);
+                    let old = pg_mcxt_switch(h.tmpcx);
                     let mut dcall = Bm25aCall::new([pg_handles]).ints([6]);
                     check_st(bm25a_leaf_cscan(20, &mut dcall, &mut eb), &eb);
                     ok = !dcall.p[1].is_null() && sift_plan_recheck(h.plan, dcall.p[1]);
-                    let _ = r3_host_mcxt_switch(old);
-                    r3_host_mcxt_reset(h.tmpcx);
+                    let _ = pg_mcxt_switch(old);
+                    pg_mcxt_reset(h.tmpcx);
                 }
                 if ok {
                     let mut q = Bm25aCall::new([pg_handles]).ints([0]);
@@ -734,7 +734,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
                 let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
                 if sb != *vm_sb_io {
                     *vm_sb_io = sb;
-                    check_st(r3_eval_vis_sb_mask(h.vis_ptr, sb, allvis, &mut eb), &eb);
+                    check_st(eval_vis_sb_mask(h.vis_ptr, sb, allvis, &mut eb), &eb);
                 }
                 (((*allvis.add(pg / 64) >> (pg % 64)) & 1) != 0)
                     || bm25a_csc_ranked_vis(pg_handles, &mut tid)

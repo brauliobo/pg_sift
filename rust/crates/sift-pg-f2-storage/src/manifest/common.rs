@@ -366,7 +366,7 @@ pub(crate) use super::fm_leaf::{
 pub(crate) use sift_pg_agg_exec::common::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 
 #[inline]
-pub(crate) unsafe fn r3_alloc(
+pub(crate) unsafe fn try_alloc(
     cx: *mut HostMemCtx,
     bytes: usize,
     zero: bool,
@@ -386,7 +386,7 @@ pub(crate) unsafe fn r3_alloc(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_realloc(
+pub(crate) unsafe fn try_realloc(
     ptr: *mut c_void,
     bytes: usize,
     huge: bool,

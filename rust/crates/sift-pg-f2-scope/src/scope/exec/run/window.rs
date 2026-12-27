@@ -11,7 +11,7 @@ use sift_f2_agg::scope::exec::{
     GRAIN_DAY, GRAIN_WEEK, bucket_end, bucket_start, check_date_utc_bucket_safe,
     eval_date_col_bound, eval_inf_bound, eval_tz_to_ts_dst, intersect_sorted_keys, sort_dedup_i64,
 };
-use sift_f2_agg::scope::r3_exec::fmix64;
+use sift_f2_agg::scope::merge_lookup::fmix64;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 

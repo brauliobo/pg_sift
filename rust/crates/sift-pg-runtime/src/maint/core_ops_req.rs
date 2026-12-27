@@ -1,5 +1,5 @@
 //! Rust replacement for `maint_core_pg.c`:
-//! Maintenance page locks, direct Rust host hooks for `r3_ajsp_ffi::maint_orch`,
+//! Maintenance page locks,
 //! segment switch/replace/promote, F1 backoff, index open, worker request & stay loop.
 
 use core::ffi::{CStr, c_char, c_int, c_void};

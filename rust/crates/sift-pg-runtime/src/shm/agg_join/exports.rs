@@ -117,7 +117,8 @@ pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<
     let keys = f64::from_bits(res[1]);
     // SAFETY: `p1[0]` is `&p->spec`.
     let cur_share = unsafe {
-        (&*pc_u64::<sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec>(p1[0])).key_share
+        (&*pc_u64::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>(p1[0]))
+            .key_share
     };
     if share < cur_share {
         jpg_in(152, p, share.to_bits(), 4, &[keys as i32 as i64 as u64])?;

@@ -15,9 +15,8 @@ use super::host::{check_interrupts, set_err};
 use super::kernels::{SiftTopK, sift_kern, sift_kern_topk_theta};
 use super::rank_abi::{
     CUnit, LeafBoundCur, RANK_SEED, RankSeg, Ranker, RkTerm, SIFT_POST_WINDOW, SIFT_RM_CONJUNCTIVE,
-    UnitStream, r3_rank_apply_live_bounds, r3_rank_par_nplanned, r3_rank_post_window_count,
-    r3_rank_post_window_max_bound, r3_rank_post_window_seek, r3_rank_stat_inc, r3_rank_visit_phase,
-    rank_group_bound, term_blk_bounds,
+    UnitStream, rank_apply_live_bounds, rank_group_bound, rank_par_nplanned, rank_post_window_seek,
+    rank_stat_inc, rank_visit_phase, term_blk_bounds,
 };
 use super::rank_bounds::{
     cand_iter_init_rs, cand_iter_next_rs, cand_sb_count_rs, leaf_bound_at_rs, unit_cmp_rs,
@@ -40,7 +39,7 @@ unsafe fn gb_lower(
     unsafe {
         if t.gb.is_null() {
             let mut out = 0u32;
-            status_ok(r3_rank_post_window_seek(
+            status_ok(rank_post_window_seek(
                 t.pc,
                 pos as u32,
                 target,
@@ -189,7 +188,7 @@ unsafe fn gb_seed_entry(
         let mut eff = [0u8; SIFT_BLKS_PER_SB];
         // SAFETY: `seg` and `blk_bound` are valid.
         if unsafe {
-            r3_rank_apply_live_bounds(seg, t.post_off, gid, blk_bound.as_ptr(), eff.as_mut_ptr())
+            rank_apply_live_bounds(seg, t.post_off, gid, blk_bound.as_ptr(), eff.as_mut_ptr())
         } {
             mb = max_blk_bound(&eff);
         }
@@ -315,7 +314,7 @@ unsafe fn unit_at(
 unsafe fn term_win_max_bound(t: &RkTerm, wi: u32) -> c_int {
     if t.gb.is_null() {
         // SAFETY: `t.pc` is valid.
-        return unsafe { r3_rank_post_window_max_bound(t.pc, wi) };
+        return unsafe { crate::posting_api::sift_post_window_max_bound(t.pc.cast(), wi) };
     }
     if (wi as usize) < t.win_max.len() {
         c_int::from(t.win_max[wi as usize])
@@ -371,7 +370,7 @@ unsafe fn lbcur_skip_windows(
     if skipped > 0 {
         c.cur_gid = min_g;
         // SAFETY: updates optional test stats.
-        unsafe { r3_rank_stat_inc(STAT_BMW_WINDOW_SKIPS, skipped) };
+        unsafe { rank_stat_inc(STAT_BMW_WINDOW_SKIPS, skipped) };
         return Ok(true);
     }
     Ok(false)
@@ -628,9 +627,10 @@ pub(crate) unsafe fn rank_seed_units_rs(
                     let ti = first + j;
                     let t = &r.seg[s].term[ti];
                     if t.gb.is_null() {
-                        let nwin = r3_rank_post_window_count(t.pc);
+                        let nwin = crate::posting_api::sift_post_window_count(t.pc.cast());
                         for wi in 0..nwin {
-                            let wm = r3_rank_post_window_max_bound(t.pc, wi);
+                            let wm =
+                                crate::posting_api::sift_post_window_max_bound(t.pc.cast(), wi);
                             if wm <= 0 {
                                 continue;
                             }
@@ -837,7 +837,7 @@ pub(crate) unsafe fn unit_stream_batch_rs(
 ) -> Result<Vec<CUnit>, SiftStatus> {
     // SAFETY: visits phase counter and reads `sift_kern_topk_theta`.
     unsafe {
-        r3_rank_visit_phase(PHASE_UNIT_STREAM_BATCH);
+        rank_visit_phase(PHASE_UNIT_STREAM_BATCH);
         let theta = sift_kern_topk_theta(tk);
         let mut batch = Vec::with_capacity(size);
         while batch.len() < size {
@@ -859,7 +859,7 @@ pub(crate) unsafe fn rank_par_seg_plan_rs(r: &Ranker) -> (i64, c_int) {
             return (0, 1);
         }
         let nplanned = if !r.par.is_null() {
-            r3_rank_par_nplanned(r.par)
+            rank_par_nplanned(r.par)
         } else {
             1
         };

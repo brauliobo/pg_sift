@@ -299,7 +299,7 @@ unsafe extern "C" fn cb_rows_within(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        // SAFETY: `sift_colk_rows_within` is a direct Rust function in `r3_f1_ct_ffi`.
+        // SAFETY: `sift_colk_rows_within` is a direct Rust function.
         let ok =
             unsafe { crate::store::eng::sift_colk_rows_within(seg.cast(), lo.cast(), hi.cast()) };
         // SAFETY: `ok_out` is non-null.
@@ -354,7 +354,7 @@ pub(super) unsafe fn vfy_step_store(sh: *mut c_void) -> Result<(), SiftError> {
     cv.ncut = r_rel.u32s[0] as c_int;
     cv.scope_leaf = r_rel.p[9].cast();
     cv.scope_cols = r_rel.p[10].cast();
-    // SAFETY: `sift_cbatch_create` is a direct Rust function in `flip2_f1::batch`.
+    // SAFETY: `sift_cbatch_create` is a direct Rust function in `f1::batch`.
     cv.batch = unsafe { crate::core::batch::sift_cbatch_create(info.cxt, cv.schema) };
     let mut r_v = SiftF1APgReq::sub(2).p(0, cv.index).b(0, true);
     // SAFETY: runs `sift_store_verify`.
@@ -513,7 +513,7 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
             )
         };
         // SAFETY: releases directory snapshot.
-        unsafe { crate::r3_aex_ffi::sift_dir_free(view) };
+        unsafe { crate::execution_kernels::sift_dir_free(view) };
         col_res
     })();
     let mut r_unlk = SiftF1APgReq::sub(9).p(0, cv.index).b(0, false);

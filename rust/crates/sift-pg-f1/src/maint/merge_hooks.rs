@@ -23,7 +23,7 @@ use crate::leaf::segment_callbacks::{
     sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
 };
 use crate::maint::maint_part_kb;
-use crate::maint::maintenance_hooks::{R3DirMutArg, R3RefillArg};
+use crate::maint::maintenance_hooks::{DirMutArg, RefillArg};
 use crate::maint::merge_driver::{
     sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_read_due_idx,
     sift_rs_maint_wbuf_share_due_idx,
@@ -414,7 +414,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_exec_op(
             let ic = crate::pg_value!(unsafe {
                 pg::raw::maint_inputs_read(cr.p[0], cr.p[3], cr.i[0], eb)
             });
-            let mut rf = R3RefillArg {
+            let mut rf = RefillArg {
                 old: ic.1.cast(),
                 nold: cr.i[0] as c_int,
                 neu: cr.p[4].cast(),
@@ -423,7 +423,7 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_exec_op(
                 nents: cr.i[2] as c_int,
                 mine: &stamps,
             };
-            let mut ma = R3DirMutArg {
+            let mut ma = DirMutArg {
                 kind: 2,
                 data: (&raw mut rf).cast(),
             };

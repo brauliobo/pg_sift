@@ -22,10 +22,9 @@ use super::wread::{wbuf_close, wbuf_next, wbuf_open};
 use crate::SiftSegEntry;
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::{r3_host_blob_max, r3_host_dict_max, r3_host_dir_segs};
+use crate::host_ops::io_ops::{pg_blob_max, pg_dict_max, pg_dir_segs};
 use crate::host_ops::{
-    r3_host_check_interrupts, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_switch,
-    r3_host_pfree,
+    pg_check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_pfree,
 };
 use crate::seg_abi::CSiftScoreRef;
 
@@ -72,7 +71,7 @@ pub(crate) fn unclaim(index: *mut c_void, seg_gen: u64) -> Result<(), SiftError>
 
 fn has_segment(snap: *const c_void, seg_gen: u64, kind: u8) -> bool {
     let mut n: c_int = 0;
-    let ptr = unsafe { r3_host_dir_segs(snap, &mut n) };
+    let ptr = unsafe { pg_dir_segs(snap, &mut n) };
     let segs = unsafe { opt_slice(ptr, n.max(0) as usize) };
     segs.iter().any(|s| s.seg_gen == seg_gen && s.kind == kind)
 }
@@ -108,7 +107,7 @@ fn sort_docs(
     seg: &SiftSegEntry,
     with_terms: bool,
 ) -> Result<(*mut c_void, bool), SiftError> {
-    let mcxt = unsafe { r3_host_mcxt_current() };
+    let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, seg, mcxt, None, ptr::null_mut())?;
     let sort = maintenance_ops::begin_sort()?;
     let mut doc = CSiftWbufDoc::zeroed();
@@ -179,8 +178,8 @@ pub(crate) fn promote_one_cb(
         Ok(())
     })();
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cx);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cx);
     }
     inner
 }
@@ -196,7 +195,7 @@ pub(crate) fn promote_next(
     let dr = maintenance_ops::read_dir(index)?;
     let snap = dr.snap;
     let mut n: c_int = 0;
-    let segs = unsafe { opt_slice(r3_host_dir_segs(snap, &mut n), n.max(0) as usize) }.to_vec();
+    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut n), n.max(0) as usize) }.to_vec();
     let mut r = SIFT_STEP_IDLE;
     let res = (|| -> Result<(), SiftError> {
         for s in segs {
@@ -268,8 +267,8 @@ fn forget_selection(sel: &mut MergeSel) -> Result<(), SiftError> {
 fn calc_merge_hard_cap(index: *mut c_void) -> Result<u64, SiftError> {
     let r = host::merge_limits(index)?;
     let f21 = r.wide;
-    let bmax = unsafe { r3_host_blob_max(f21) };
-    let dmax = unsafe { r3_host_dict_max(f21) };
+    let bmax = unsafe { pg_blob_max(f21) };
+    let dmax = unsafe { pg_dict_max(f21) };
     Ok(merge_hard_cap(
         f21,
         r.max_bytes,
@@ -287,7 +286,7 @@ pub(crate) fn report_exhaustion(index: *mut c_void) -> Result<(), SiftError> {
     let hard = calc_merge_hard_cap(index)?;
     let irred = unsafe { crate::caches_api::sift_merge_irreducible(snap, hard) };
     let mut nsegs: c_int = 0;
-    let _ = unsafe { r3_host_dir_segs(snap, &mut nsegs) };
+    let _ = unsafe { pg_dir_segs(snap, &mut nsegs) };
     maintenance_ops::free_dir(snap)?;
     if irred > 0 {
         maintenance_ops::exhausted(index, hard, i64::from(irred), i64::from(nsegs))?;
@@ -313,8 +312,7 @@ fn pick_merge(
     let counted = goal != SIFT_GOAL_ANY && !force;
     let vacuum = counted && goal == SIFT_GOAL_VACUUM;
     let mut nsegs: c_int = 0;
-    let segs_slice =
-        unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) };
+    let segs_slice = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) };
     let nimm = segs_slice
         .iter()
         .filter(|s| s.kind == SIFT_SEG_IMMUTABLE)
@@ -468,8 +466,8 @@ pub(crate) fn merge_segments_cb(
         Ok(())
     })();
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cx);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cx);
     }
     inner
 }
@@ -497,8 +495,8 @@ fn all_there(index: *mut c_void, sel: &MergeSel) -> Result<bool, SiftError> {
     let snap = r.snap;
     let mut all = sel.selection.is_null()
         || unsafe {
-            crate::host_ops::io_ops::r3_host_dir_version(snap)
-                == crate::host_ops::io_ops::r3_host_dir_version(sel.snap)
+            crate::host_ops::io_ops::pg_dir_version(snap)
+                == crate::host_ops::io_ops::pg_dir_version(sel.snap)
         };
     for i in 0..sel.n {
         all &= has_segment(snap, sel.seg[i].seg_gen, SIFT_SEG_IMMUTABLE);
@@ -515,16 +513,16 @@ fn merge_once(
     sel: &mut MergeSel,
 ) -> Result<i32, SiftError> {
     loop {
-        let parent = unsafe { r3_host_mcxt_current() };
+        let parent = unsafe { pg_mcxt_current() };
         #[cfg(feature = "testing")]
         let io_before = host::io_usage(core::ptr::null_mut());
-        host_status!(r3_host_check_interrupts)?;
+        host_status!(pg_check_interrupts)?;
         if !sel.selection.is_null() {
-            unsafe { r3_host_mcxt_switch(sel.selection) };
+            unsafe { pg_mcxt_switch(sel.selection) };
         }
         if !sel.snap.is_null() {
             let cur_ver = maintenance_ops::version(index)? as u32;
-            let snap_ver = unsafe { crate::host_ops::io_ops::r3_host_dir_version(sel.snap) };
+            let snap_ver = unsafe { crate::host_ops::io_ops::pg_dir_version(sel.snap) };
             if cur_ver != snap_ver {
                 forget_selection(sel)?;
             }
@@ -552,7 +550,7 @@ fn merge_once(
                 st.wal_bytes += (io_after.wal as i64) - (io_before.wal as i64);
             });
         }
-        unsafe { r3_host_mcxt_switch(parent) };
+        unsafe { pg_mcxt_switch(parent) };
         sel.n = pick_res?;
         if sel.n == 0 {
             if sel.busy == 0 {
@@ -628,8 +626,8 @@ pub(crate) fn merge_locked(index: *mut c_void, mut force: bool) -> Result<i32, S
         Ok(n)
     })();
     unsafe {
-        r3_host_mcxt_delete(cx);
-        r3_host_pfree(queue);
+        pg_mcxt_delete(cx);
+        pg_pfree(queue);
     }
     res
 }
@@ -648,7 +646,7 @@ pub(crate) fn merge_next(
     } else {
         init.queue
     };
-    let old = unsafe { r3_host_mcxt_switch(cx) };
+    let old = unsafe { pg_mcxt_switch(cx) };
     let mut sel = MergeSel {
         selection: ptr::null_mut(),
         n: 0,
@@ -677,9 +675,9 @@ pub(crate) fn merge_next(
         Ok(r)
     })();
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cx);
-        r3_host_pfree(init.queue);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cx);
+        pg_pfree(init.queue);
     }
     res
 }

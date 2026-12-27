@@ -25,7 +25,7 @@ use crate::f2::manifest::fsm_tree::{collect_held, release_quiet};
 use crate::f2::manifest::pg_io::sift_f2_pg_rel_locator;
 use crate::ffi_guard;
 
-use super::{INVALID_BLOCK_NUMBER, r3_alloc, r3_realloc, sift_r3_current_mcxt, sift_r3_pfree};
+use super::{INVALID_BLOCK_NUMBER, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
 
 const SIFT_UNCOMMITTED_EXT_INLINE: usize = 8;
 const SIFT_UNCOMMITTED_PART_INLINE: usize = 4;
@@ -220,7 +220,7 @@ unsafe fn reserve_inline_or_heap<T>(
     let bytes = (ncap as usize) * size_of::<T>();
     let nv: *mut T = if ptr::eq(*slot, inline_ptr) {
         // SAFETY: allocates heap copy in `cx`.
-        let p: *mut T = unsafe { r3_alloc(cx, bytes, false, false)?.cast() };
+        let p: *mut T = unsafe { try_alloc(cx, bytes, false, false)?.cast() };
         if cur > 0 {
             // SAFETY: non-overlapping copy from inline buffer to fresh heap buffer.
             unsafe { ptr::copy_nonoverlapping(*slot, p, cur as usize) };
@@ -228,7 +228,7 @@ unsafe fn reserve_inline_or_heap<T>(
         p
     } else {
         // SAFETY: grows existing heap allocation.
-        unsafe { r3_realloc((*slot).cast(), bytes, false)?.cast() }
+        unsafe { try_realloc((*slot).cast(), bytes, false)?.cast() }
     };
     *slot = nv;
     *cap = ncap;

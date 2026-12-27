@@ -23,7 +23,7 @@ use crate::f2::storage::build::du_pg::{
 };
 use crate::f2::storage::build::metadata_hooks::{sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init};
 use crate::f2::storage::build::proj::{
-    R3ProjCursor, sift_proj_cursor_columns, sift_proj_cursor_remap, sift_rs_proj_cursor_open,
+    ProjCursor, sift_proj_cursor_columns, sift_proj_cursor_remap, sift_rs_proj_cursor_open,
 };
 use crate::f2::storage::build::proj_scan::{
     sift_rs_proj_mark_read_columns, sift_rs_proj_window_rows,
@@ -87,7 +87,7 @@ pub struct SiftProjRead {
 use crate::f2::storage::build::metadata_hooks::CDvCursor;
 
 #[repr(C)]
-struct R3ProjIo {
+struct ProjIo {
     view: CGranuleView,
     dgc: CDvCursor,
 }
@@ -243,7 +243,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             unsafe { st_op_res(3, &mut rmr)? };
             remap = rmr.u64s[0] as usize as *mut c_void;
         }
-        let mut cur: *mut R3ProjCursor = ptr::null_mut();
+        let mut cur: *mut ProjCursor = ptr::null_mut();
         unsafe {
             sift_rs_proj_cursor_open(
                 base.rel,
@@ -520,7 +520,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
             let r = (|| -> Result<(), SiftError> {
                 let rd = unsafe { proj_read_open_inner(rel, d.cast(), part_id)? };
                 let gcx = unsafe { stor_mcxt_create(cx, c"sift proj granule".as_ptr(), 0)? };
-                let io = unsafe { stor_mcxt_alloc_zero(cx, size_of::<R3ProjIo>())? };
+                let io = unsafe { stor_mcxt_alloc_zero(cx, size_of::<ProjIo>())? };
                 unsafe {
                     *read_out = rd.cast();
                     *gcx_out = gcx;
@@ -533,7 +533,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
             r?;
         } else {
             let gcx = unsafe { stor_mcxt_create(cur, c"sift proj granule".as_ptr(), 0)? };
-            let io = scope_alloc(size_of::<R3ProjIo>(), true)?;
+            let io = scope_alloc(size_of::<ProjIo>(), true)?;
             unsafe {
                 *read_out = read_in;
                 *owned_out = ptr::null_mut();
@@ -621,7 +621,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
         let read = unsafe { &*read_ptr.cast::<SiftProjRead>() };
-        let io = unsafe { &mut *io_ptr.cast::<R3ProjIo>() };
+        let io = unsafe { &mut *io_ptr.cast::<ProjIo>() };
         let gd = unsafe { &*read.dir.add(g as usize) };
         unsafe { reset_mcxt(gcx) };
         let old = unsafe { sift_r3_mcxt_current() };
@@ -818,7 +818,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
     n_out: *mut c_int,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
-        let io = unsafe { &*io_ptr.cast::<R3ProjIo>() };
+        let io = unsafe { &*io_ptr.cast::<ProjIo>() };
         let spec = unsafe { &*spec_ptr.cast::<CPartSpec>() };
         let mut r0: c_int = 0;
         let mut r1: c_int = c_int::from(gn);
@@ -891,7 +891,7 @@ pub unsafe fn sift_r3_proj_load_window_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let io = unsafe { &*io_ptr.cast::<R3ProjIo>() };
+        let io = unsafe { &*io_ptr.cast::<ProjIo>() };
         let spec = unsafe { &*spec_ptr.cast::<CPartSpec>() };
         let rb = unsafe { rowbuf_new_in_cx(gcx, spec)? };
         if use_point {
@@ -922,7 +922,7 @@ pub unsafe fn sift_r3_proj_load_window_try(
 }
 
 pub unsafe fn sift_r3_proj_dv_dead(io_ptr: *mut c_void, row: u16, backward: bool) -> bool {
-    let io = unsafe { &mut *io_ptr.cast::<R3ProjIo>() };
+    let io = unsafe { &mut *io_ptr.cast::<ProjIo>() };
     let mut dead = false;
     if backward && !io.dgc.gran.is_null() {
         let _ = unsafe { sift_dv_find(io.dgc.gran.cast(), row, &mut dead) };

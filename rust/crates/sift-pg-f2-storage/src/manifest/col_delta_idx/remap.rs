@@ -13,8 +13,8 @@ use crate::ffi_guard;
 
 use super::super::col_delta_core::{CSiftColDeltaChain, CSiftColDeltaPageData};
 use super::super::{
-    SIFT_FIB64, page_get_used, r3_alloc, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree,
-    sift_tid_block_bit,
+    SIFT_FIB64, page_get_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree,
+    sift_tid_block_bit, try_alloc,
 };
 use super::*;
 
@@ -71,8 +71,8 @@ unsafe fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
     // SAFETY: allocates `parts` and `grans` summary arrays in CurrentMemoryContext and reads `m.slot[0..n]`.
     let (slots, parts, grans) = unsafe {
         let cx = sift_r3_current_mcxt();
-        m.parts = r3_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
-        m.grans = r3_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
+        m.parts = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
+        m.grans = try_alloc(cx, n * size_of::<CSiftCdSummary>(), false, false)?.cast();
         (
             slice::from_raw_parts(m.slot, n),
             slice::from_raw_parts_mut(m.parts, n),
@@ -108,8 +108,8 @@ unsafe fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
     // SAFETY: allocates zeroed hash tables and reads `m.by_new[0..n]`.
     let (slot_ht, new_ht, by_new) = unsafe {
         let cx = sift_r3_current_mcxt();
-        m.slot_ht = r3_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
-        m.new_ht = r3_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
+        m.slot_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
+        m.new_ht = try_alloc(cx, (cap as usize) * size_of::<u32>(), true, false)?.cast();
         (
             slice::from_raw_parts_mut(m.slot_ht, cap as usize),
             slice::from_raw_parts_mut(m.new_ht, cap as usize),
@@ -201,12 +201,12 @@ pub unsafe fn sift_rs_cd_remap_build(
         let cx = unsafe { sift_r3_current_mcxt() };
         let map_ptr: *mut CSiftCdRemapMap =
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { r3_alloc(cx, size_of::<CSiftCdRemapMap>(), true, false)?.cast() };
+            unsafe { try_alloc(cx, size_of::<CSiftCdRemapMap>(), true, false)?.cast() };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let map = unsafe { &mut *map_ptr };
         map.slot =
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { r3_alloc(cx, v.len() * size_of::<CSiftCdRemap>(), false, false)?.cast() };
+            unsafe { try_alloc(cx, v.len() * size_of::<CSiftCdRemap>(), false, false)?.cast() };
         let mut m = 0usize;
         for i in 0..v.len() {
             if i + 1 == v.len() || slot_cmp(&v[i], &v[i + 1]) != Ordering::Equal {
@@ -217,7 +217,7 @@ pub unsafe fn sift_rs_cd_remap_build(
         }
         map.n = m as c_int;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        map.by_new = unsafe { r3_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast() };
+        map.by_new = unsafe { try_alloc(cx, m * size_of::<CSiftCdRemap>(), false, false)?.cast() };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             ptr::copy_nonoverlapping(map.slot, map.by_new, m);

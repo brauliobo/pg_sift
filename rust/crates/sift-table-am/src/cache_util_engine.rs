@@ -62,7 +62,7 @@ impl F2RowIndex {
 }
 
 /// Tests whether `[tid_min, tid_max]` spans exactly `nrows` consecutive TIDs
-/// (`r3_holds_all_tids` in `cache_pg.c`).
+/// (`holds_all_tids` in `cache_pg.c`).
 #[must_use]
 pub const fn granule_holds_all_tids(tid_min: u64, tid_max: u64, nrows: u16) -> bool {
     let vn = tid_min >> 16;

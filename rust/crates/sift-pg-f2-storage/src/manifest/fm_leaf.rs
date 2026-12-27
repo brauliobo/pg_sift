@@ -1,7 +1,3 @@
-//! Unified `pub(crate)` PG leaf wrappers for `r3_f2_fm_ffi`, backed by
-//! `sift_core_f2_pg_op` / `sift_core_f2_pg_query` and direct Rust calls,
-//! replacing `src/host_pg/core_f2_fm_pg.c`.
-
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_int, c_void};
@@ -496,11 +492,11 @@ struct ExtWriteArg {
     ext: *const CSiftExtent,
 }
 
-unsafe extern "C" fn r3_ext_alloc_meta(rel: *mut c_void, arg: *mut c_void) -> u32 {
+unsafe extern "C" fn ext_alloc_meta(rel: *mut c_void, arg: *mut c_void) -> u32 {
     unsafe { sift_uncommitted_guard_alloc_meta(arg.cast(), rel) }
 }
 
-unsafe extern "C" fn r3_ext_fill_cb(
+unsafe extern "C" fn ext_fill_cb(
     img: *mut c_char,
     from: c_int,
     cnt: c_int,
@@ -522,7 +518,7 @@ struct ExtReadArg {
     pages: *mut u32,
 }
 
-unsafe extern "C" fn r3_ext_read_cb(
+unsafe extern "C" fn ext_read_cb(
     rel: *mut c_void,
     blk: u32,
     page: *mut u8,
@@ -559,9 +555,9 @@ pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
     let spec = CSiftChainSpec {
         n,
         cap,
-        alloc: r3_ext_alloc_meta,
+        alloc: ext_alloc_meta,
         alloc_arg: (&raw mut wa).cast::<c_void>(), // replaced below with guard
-        fill: r3_ext_fill_cb,
+        fill: ext_fill_cb,
         arg: (&raw mut wa).cast(),
     };
     let spec = CSiftChainSpec {
@@ -603,7 +599,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
         magic: SIFT_EXTLIST_MAGIC,
         generation: part_gen,
         part_id,
-        on_page: r3_ext_read_cb,
+        on_page: ext_read_cb,
         arg: (&raw mut ra).cast(),
         pages: ptr::null_mut(),
     };

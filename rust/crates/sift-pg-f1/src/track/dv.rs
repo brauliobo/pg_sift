@@ -355,7 +355,7 @@ impl SiftColDeadRs {
         }
         if !tmp_mcxt.is_null() {
             // SAFETY: deleting temporary memory context created at top of function.
-            unsafe { crate::r3_aex_ffi::sift_r3_mcxt_delete(tmp_mcxt) };
+            unsafe { crate::execution_kernels::sift_r3_mcxt_delete(tmp_mcxt) };
         }
         res
     }
@@ -415,7 +415,7 @@ pub unsafe fn sift_rs_col_dead_begin(
         crate::guard::host_try(|heb| {
             // SAFETY: creates PG MemoryContext for `col_dead_keys` tracking.
             unsafe {
-                let cur = crate::flip5_agg_exec::sift_host_current_mcxt();
+                let cur = sift_pg_agg_exec::sift_host_current_mcxt();
                 crate::abi::bm::sift_r3_mcxt_create(
                     cur,
                     c"sift dead addresses".as_ptr(),
@@ -558,7 +558,7 @@ pub unsafe fn sift_rs_col_dead_end(d: *mut SiftColDeadRs, eb: *mut SiftErrBuf) -
         let res = boxed.flush();
         if !boxed.cxt.is_null() {
             // SAFETY: deletes PG MemoryContext owned by `boxed`.
-            unsafe { crate::r3_aex_ffi::sift_r3_mcxt_delete(boxed.cxt) };
+            unsafe { crate::execution_kernels::sift_r3_mcxt_delete(boxed.cxt) };
         }
         res
     })

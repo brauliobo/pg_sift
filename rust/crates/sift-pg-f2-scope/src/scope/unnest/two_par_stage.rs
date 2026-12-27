@@ -9,8 +9,7 @@ use crate::f2::scope::common::check_interrupts;
 use crate::f2::scope::unnest::two_outer::STREAM_MAX_AGGS;
 use crate::f2::scope::unnest::two_par_fold::{
     ContKind, SIFT_VEC_WORDS, STREAM_PAR_OVERFLOW, SlotState, StreamParState, fold_batch,
-    r3_pg_two_outer_word, r3_pg_two_par_call_serial, r3_pg_two_par_emit_result,
-    r3_pg_two_par_pool_start, r3_pg_two_par_vec_width, vec_valid_at,
+    pg_two_par_call_serial, pg_two_par_emit_result, pg_two_par_pool_start, vec_valid_at,
 };
 use crate::shared::CSiftVec;
 
@@ -76,7 +75,7 @@ impl StreamParState {
             for r in &b.cont_result {
                 // SAFETY: invokes `emit_words` under `SIFT_HOST_TRY`.
                 crate::try_status!(unsafe {
-                    r3_pg_two_par_emit_result(
+                    pg_two_par_emit_result(
                         self.emit_cb,
                         self.emit_words_cb,
                         self.arg,
@@ -117,7 +116,7 @@ impl StreamParState {
                 if b.nresult[f] == STREAM_PAR_OVERFLOW {
                     // SAFETY: falls back to serial fold on leader under `SIFT_HOST_TRY`.
                     crate::try_status!(unsafe {
-                        r3_pg_two_par_call_serial(
+                        pg_two_par_call_serial(
                             self.serial_cb,
                             self.finish_fact_cb,
                             self.arg,
@@ -143,7 +142,7 @@ impl StreamParState {
                         let r = &b.result[base + i];
                         // SAFETY: invokes `emit` under `SIFT_HOST_TRY`.
                         crate::try_status!(unsafe {
-                            r3_pg_two_par_emit_result(
+                            pg_two_par_emit_result(
                                 self.emit_cb,
                                 self.emit_words_cb,
                                 self.arg,
@@ -293,7 +292,7 @@ impl StreamParState {
             let self_ptr = (&raw mut *self).cast::<c_void>();
             // SAFETY: starts backend thread pool under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
-                r3_pg_two_par_pool_start(
+                pg_two_par_pool_start(
                     self.threads as i32,
                     stream_work_cb,
                     stream_stop_cb,
@@ -349,7 +348,9 @@ impl StreamParState {
                 let sr = src.rows[ts + i];
                 if vec_valid_at(&src.keyvec[k], sr) {
                     // SAFETY: `src.keyvec[k]` is valid for `sr`.
-                    dst.key_data[k][i] = unsafe { r3_pg_two_outer_word(&src.keyvec[k], typid, sr) };
+                    dst.key_data[k][i] = unsafe {
+                        super::two_plan::spine::two_stream_word(&src.keyvec[k], typid, sr)
+                    };
                     dst.key_valid[k][i >> 6] |= 1u64 << (i & 63);
                 }
             }
@@ -478,7 +479,7 @@ impl StreamParState {
         for k in 0..(self.info.nkeys as usize) {
             // SAFETY: `keys[k]` is valid.
             let kv = unsafe { &**keys.add(k) };
-            let w = r3_pg_two_par_vec_width(kv.r#type);
+            let w = crate::host::sift_gather_width(kv.r#type);
             b.keyvec[k].r#type = kv.r#type;
             b.keyvec[k].all_valid = kv.all_valid;
             b.keyvec[k].len = nraw;
@@ -560,7 +561,8 @@ impl StreamParState {
                 let dr = base + i;
                 if vec_valid_at(kv, sr) {
                     // SAFETY: `kv` is valid at `sr`.
-                    b.key_data[k][dr] = unsafe { r3_pg_two_outer_word(kv, typid, sr) };
+                    b.key_data[k][dr] =
+                        unsafe { super::two_plan::spine::two_stream_word(kv, typid, sr) };
                     b.key_valid[k][dr >> 6] |= 1u64 << (dr & 63);
                 }
             }

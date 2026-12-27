@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_rs_f2_rowix_prev(ix: *const c_void, idx: c_int) ->
     unsafe { &*ix.cast::<F2RowIndex>() }.prev(idx)
 }
 
-/// Dense granule TID fast-path (`r3_holds_all_tids` + `mark_dense_vblock_seen` in `cache_pg.c`).
+/// Dense granule TID fast-path (`holds_all_tids` + `mark_dense_vblock_seen` in `cache_pg.c`).
 ///
 /// # Safety
 /// `seen` must point to `SIFT_TBL_OFFMASK_WORDS` writable `u64`s.

@@ -5,7 +5,7 @@ use sift_abi::pg::BLCKSZ;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::common::{R3_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err};
+use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, raise_pg_err};
 
 use crate::pg_leaf::am::{
     am_index_validate_try as sift_r3_am_index_validate_try, am_set_new_filelocator_try, dml_blcksz,
@@ -26,7 +26,7 @@ pub unsafe fn sift_rs_tbl_f2_relation_set_new_filelocator(
     let bs = dml_blcksz();
     if bs != (BLCKSZ as i32) {
         return Err(raise_pg_err(
-            R3_ERR_FEATURE_NOT_SUPPORTED,
+            TABLE_ERR_FEATURE_NOT_SUPPORTED,
             "sift_table needs BLCKSZ 8192",
             Some(&format!("This server has BLCKSZ {bs}.")),
             Some("Use a PostgreSQL build with the default 8 kB block size."),

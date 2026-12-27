@@ -4,7 +4,7 @@
 //! All granule selection, header range planning, page-span merging, gap
 //! coalescing, and threshold gating live in Rust; PG `PrefetchBuffer`,
 //! `sift_wide_prefetch_pages`, and `sift_part_read_ranges` go through tiny
-//! `SIFT_HOST_TRY`-guarded hooks in `src/col/f2/prefetch/r3_prefetch_pg.c`.
+//! `SIFT_HOST_TRY`-guarded hooks in `src/col/f2/prefetch/prefetch_pg.c`.
 
 use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
@@ -189,7 +189,7 @@ unsafe fn prefetch_spans_impl(
         dir,
         ng: info.ngranules,
     };
-    // SAFETY: `sift_pf_plan` is pure Rust in `flip5_agg_exec::f2_prefetch`.
+    // SAFETY: `sift_pf_plan` is pure Rust.
     let plan = unsafe {
         sift_pf_plan(
             dir_range_cb,

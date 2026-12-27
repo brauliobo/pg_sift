@@ -1,6 +1,3 @@
-//! Format 2 tail relocation host and C-ABI entrypoints
-//! (replaces `src/host_pg/f2_tail_pg.c` and `flip3_f2_storage/tail_relocate_ffi.rs`).
-
 pub mod collect;
 mod collect_scopes;
 pub mod move_ops;

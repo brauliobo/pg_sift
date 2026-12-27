@@ -3,7 +3,7 @@
 //! Orchestrates JSONB container walking, wide-object key lookup, numeric fast-float
 //! conversion, and native PostgreSQL array shredding in Rust; all PostgreSQL
 //! iterator/Numeric/Array API calls go through `SIFT_HOST_TRY`-guarded hooks in
-//! `src/col/shred/r3_shred_pg.c`.
+//! `src/col/shred/shred_pg.c`.
 
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};

@@ -192,7 +192,7 @@ unsafe fn par_filter_bm_ptr(sh: *mut c_void, lay: &Bm25ParLayout) -> *mut u64 {
     unsafe { sh.cast::<u8>().add(lay.filter_bm_off).cast() }
 }
 
-pub(crate) unsafe fn r3_par_slot_layout(offset_out: *mut usize, size_out: *mut usize) {
+pub(crate) unsafe fn par_slot_layout(offset_out: *mut usize, size_out: *mut usize) {
     let lay = unsafe { par_layout(ptr::null_mut()) };
     unsafe {
         *offset_out = lay.slot_off;
@@ -200,7 +200,7 @@ pub(crate) unsafe fn r3_par_slot_layout(offset_out: *mut usize, size_out: *mut u
     }
 }
 
-pub(crate) unsafe fn r3_par_init_raw(sh: *mut c_void, nworkers: c_int, nsb: u32, morsel: u32) {
+pub(crate) unsafe fn par_init_raw(sh: *mut c_void, nworkers: c_int, nsb: u32, morsel: u32) {
     let lay = unsafe { par_layout(sh) };
     let nslots = nworkers + 1;
     unsafe {
@@ -245,7 +245,7 @@ pub(crate) unsafe fn r3_par_init_raw(sh: *mut c_void, nworkers: c_int, nsb: u32,
     }
 }
 
-pub(crate) unsafe fn r3_par_reinit_free(sh: *mut c_void, area: *mut c_void) {
+pub(crate) unsafe fn par_reinit_free(sh: *mut c_void, area: *mut c_void) {
     let lay = unsafe { par_layout(sh) };
     let nslots = unsafe { (*sh.cast::<ParPlanHead>()).nslots };
     unsafe {
@@ -259,7 +259,7 @@ pub(crate) unsafe fn r3_par_reinit_free(sh: *mut c_void, area: *mut c_void) {
     }
 }
 
-pub(crate) unsafe fn r3_par_set_bind_try(
+pub(crate) unsafe fn par_set_bind_try(
     sh: *mut c_void,
     area: *mut c_void,
     data: *const c_void,
@@ -282,10 +282,7 @@ pub(crate) unsafe fn r3_par_set_bind_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_par_get_bind_raw(
-    par: *const CSiftPar,
-    len_out: *mut usize,
-) -> *const c_void {
+pub(crate) unsafe fn par_get_bind_raw(par: *const CSiftPar, len_out: *mut usize) -> *const c_void {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
@@ -295,7 +292,7 @@ pub(crate) unsafe fn r3_par_get_bind_raw(
     }
 }
 
-pub(crate) unsafe fn r3_par_attach_raw(par: *mut CSiftPar) -> c_int {
+pub(crate) unsafe fn par_attach_raw(par: *mut CSiftPar) -> c_int {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
@@ -315,16 +312,16 @@ pub(crate) unsafe fn r3_par_attach_raw(par: *mut CSiftPar) -> c_int {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_par_nslots(sh: *const c_void) -> c_int {
+pub(crate) unsafe fn par_nslots(sh: *const c_void) -> c_int {
     unsafe { (*sh.cast::<ParPlanHead>()).nslots }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_par_nplanned(sh: *const c_void) -> c_int {
+pub(crate) unsafe fn par_nplanned(sh: *const c_void) -> c_int {
     unsafe { (*sh.cast::<ParPlanHead>()).nplanned }
 }
 
-pub(crate) unsafe fn r3_par_range_ptrs(
+pub(crate) unsafe fn par_range_ptrs(
     sh: *mut c_void,
     next_out: *mut *const c_void,
     morsel_out: *mut u32,
@@ -339,7 +336,7 @@ pub(crate) unsafe fn r3_par_range_ptrs(
     }
 }
 
-pub(crate) unsafe fn r3_par_atomic_ptr(sh: *mut c_void, which: c_int) -> *const c_void {
+pub(crate) unsafe fn par_atomic_ptr(sh: *mut c_void, which: c_int) -> *const c_void {
     let lay = unsafe { par_layout(sh) };
     match which {
         0 => lay.next,
@@ -348,7 +345,7 @@ pub(crate) unsafe fn r3_par_atomic_ptr(sh: *mut c_void, which: c_int) -> *const 
     }
 }
 
-pub(crate) unsafe fn r3_par_theta_load(sh: *const c_void) -> f32 {
+pub(crate) unsafe fn par_theta_load(sh: *const c_void) -> f32 {
     let lay = unsafe { par_layout(sh.cast_mut()) };
     let c = unsafe {
         call_op_ok(50, 3, |c| {
@@ -359,7 +356,7 @@ pub(crate) unsafe fn r3_par_theta_load(sh: *const c_void) -> f32 {
     c.f[0] as f32
 }
 
-pub(crate) unsafe fn r3_par_theta_raise(sh: *mut c_void, theta: f32) {
+pub(crate) unsafe fn par_theta_raise(sh: *mut c_void, theta: f32) {
     let lay = unsafe { par_layout(sh) };
     let _ = unsafe {
         call_op_ok(50, 3, |c| {
@@ -370,7 +367,7 @@ pub(crate) unsafe fn r3_par_theta_raise(sh: *mut c_void, theta: f32) {
     };
 }
 
-pub(crate) unsafe fn r3_par_units_grow_try(
+pub(crate) unsafe fn par_units_grow_try(
     par: *mut CSiftPar,
     ncur: i64,
     ncap: i64,
@@ -406,7 +403,7 @@ pub(crate) unsafe fn r3_par_units_grow_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_par_units_publish_raw(par: *mut CSiftPar, nunit: i64) {
+pub(crate) unsafe fn par_units_publish_raw(par: *mut CSiftPar, nunit: i64) {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
@@ -416,10 +413,7 @@ pub(crate) unsafe fn r3_par_units_publish_raw(par: *mut CSiftPar, nunit: i64) {
     }
 }
 
-pub(crate) unsafe fn r3_par_units_attach_raw(
-    par: *mut CSiftPar,
-    nunit_out: *mut i64,
-) -> *mut c_void {
+pub(crate) unsafe fn par_units_attach_raw(par: *mut CSiftPar, nunit_out: *mut i64) -> *mut c_void {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
@@ -439,7 +433,7 @@ pub(crate) unsafe fn r3_par_units_attach_raw(
     }
 }
 
-pub(crate) unsafe fn r3_par_claim_wbuf_raw(par: *mut CSiftPar) -> bool {
+pub(crate) unsafe fn par_claim_wbuf_raw(par: *mut CSiftPar) -> bool {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
@@ -452,7 +446,7 @@ pub(crate) unsafe fn r3_par_claim_wbuf_raw(par: *mut CSiftPar) -> bool {
     }
 }
 
-pub(crate) unsafe fn r3_par_dsa_alloc_try(
+pub(crate) unsafe fn par_dsa_alloc_try(
     area: *mut c_void,
     bytes: usize,
     dp_out: *mut u64,
@@ -471,7 +465,7 @@ pub(crate) unsafe fn r3_par_dsa_alloc_try(
     }
 }
 
-pub(crate) unsafe fn r3_par_filter_publish_raw(par: *mut CSiftPar, dp: u64) {
+pub(crate) unsafe fn par_filter_publish_raw(par: *mut CSiftPar, dp: u64) {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
@@ -481,7 +475,7 @@ pub(crate) unsafe fn r3_par_filter_publish_raw(par: *mut CSiftPar, dp: u64) {
     }
 }
 
-pub(crate) unsafe fn r3_par_filter_wait_raw(par: *mut CSiftPar) -> *const c_void {
+pub(crate) unsafe fn par_filter_wait_raw(par: *mut CSiftPar) -> *const c_void {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
@@ -498,7 +492,7 @@ pub(crate) unsafe fn r3_par_filter_wait_raw(par: *mut CSiftPar) -> *const c_void
     }
 }
 
-pub(crate) unsafe fn r3_par_slot_publish_try(
+pub(crate) unsafe fn par_slot_publish_try(
     par: *mut CSiftPar,
     hits: *const CSiftParHit,
     n: i64,
@@ -522,7 +516,7 @@ pub(crate) unsafe fn r3_par_slot_publish_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_par_finish_raw(par: *mut CSiftPar, streaming: bool) -> bool {
+pub(crate) unsafe fn par_finish_raw(par: *mut CSiftPar, streaming: bool) -> bool {
     unsafe {
         let sh = (*par).sh;
         let lay = par_layout(sh);
@@ -542,14 +536,14 @@ pub(crate) unsafe fn r3_par_finish_raw(par: *mut CSiftPar, streaming: bool) -> b
     }
 }
 
-pub(crate) unsafe fn r3_par_nattached(sh: *const c_void) -> c_int {
+pub(crate) unsafe fn par_nattached(sh: *const c_void) -> c_int {
     unsafe {
         let lay = par_layout(sh.cast_mut());
         (*par_tail_ptr(sh.cast_mut(), &lay)).nattached
     }
 }
 
-pub(crate) unsafe fn r3_par_slot_info(
+pub(crate) unsafe fn par_slot_info(
     par: *const CSiftPar,
     idx: c_int,
     nhits_out: *mut i64,
@@ -570,7 +564,7 @@ pub(crate) unsafe fn r3_par_slot_info(
     }
 }
 
-pub(crate) unsafe fn r3_par_stream_alloc_slot_try(
+pub(crate) unsafe fn par_stream_alloc_slot_try(
     par: *mut CSiftPar,
     bytes: usize,
     addr_out: *mut *mut CSiftParHit,
@@ -589,7 +583,7 @@ pub(crate) unsafe fn r3_par_stream_alloc_slot_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_par_stream_is_done(sh: *mut c_void) -> bool {
+pub(crate) unsafe fn par_stream_is_done(sh: *mut c_void) -> bool {
     unsafe {
         let lay = par_layout(sh);
         spin_op(lay.mutex, 1);
@@ -599,7 +593,7 @@ pub(crate) unsafe fn r3_par_stream_is_done(sh: *mut c_void) -> bool {
     }
 }
 
-pub(crate) unsafe fn r3_par_stream_mark_eof(sh: *mut c_void, slot_idx: c_int) {
+pub(crate) unsafe fn par_stream_mark_eof(sh: *mut c_void, slot_idx: c_int) {
     unsafe {
         let lay = par_layout(sh);
         let slot = par_slot_ptr(sh, &lay, slot_idx);
@@ -611,11 +605,7 @@ pub(crate) unsafe fn r3_par_stream_mark_eof(sh: *mut c_void, slot_idx: c_int) {
     }
 }
 
-pub(crate) unsafe fn r3_par_stream_publish_chunk(
-    sh: *mut c_void,
-    slot_idx: c_int,
-    n: c_int,
-) -> bool {
+pub(crate) unsafe fn par_stream_publish_chunk(sh: *mut c_void, slot_idx: c_int, n: c_int) -> bool {
     unsafe {
         let lay = par_layout(sh);
         let tail = par_tail_ptr(sh, &lay);
@@ -636,7 +626,7 @@ pub(crate) unsafe fn r3_par_stream_publish_chunk(
     }
 }
 
-pub(crate) unsafe fn r3_par_stream_wait_consumed(sh: *mut c_void, slot_idx: c_int) {
+pub(crate) unsafe fn par_stream_wait_consumed(sh: *mut c_void, slot_idx: c_int) {
     unsafe {
         let lay = par_layout(sh);
         let tail = par_tail_ptr(sh, &lay);
@@ -655,7 +645,7 @@ pub(crate) unsafe fn r3_par_stream_wait_consumed(sh: *mut c_void, slot_idx: c_in
     }
 }
 
-pub(crate) unsafe fn r3_par_stream_consume_chunk(sh: *mut c_void, slot_idx: c_int) {
+pub(crate) unsafe fn par_stream_consume_chunk(sh: *mut c_void, slot_idx: c_int) {
     unsafe {
         let lay = par_layout(sh);
         let slot = par_slot_ptr(sh, &lay, slot_idx);
@@ -666,7 +656,7 @@ pub(crate) unsafe fn r3_par_stream_consume_chunk(sh: *mut c_void, slot_idx: c_in
     }
 }
 
-pub(crate) unsafe fn r3_par_stream_wait_ready(
+pub(crate) unsafe fn par_stream_wait_ready(
     par: *mut CSiftPar,
     slot_idx: c_int,
     buf_out: *mut *const CSiftParHit,
@@ -697,7 +687,7 @@ pub(crate) unsafe fn r3_par_stream_wait_ready(
     }
 }
 
-pub(crate) unsafe fn r3_par_stream_set_done(sh: *mut c_void) {
+pub(crate) unsafe fn par_stream_set_done(sh: *mut c_void) {
     unsafe {
         let lay = par_layout(sh);
         spin_op(lay.mutex, 1);
@@ -707,7 +697,7 @@ pub(crate) unsafe fn r3_par_stream_set_done(sh: *mut c_void) {
     }
 }
 
-pub(crate) unsafe fn r3_par_call_next_try(
+pub(crate) unsafe fn par_call_next_try(
     cb: SiftParNextCb,
     arg: *mut c_void,
     buf: *mut CSiftParHit,
@@ -722,7 +712,7 @@ pub(crate) unsafe fn r3_par_call_next_try(
     unsafe { host_try_out(n_out, err, || f(arg, buf, max)) }
 }
 
-pub(crate) unsafe fn r3_par_call_emit_try(
+pub(crate) unsafe fn par_call_emit_try(
     cb: SiftParEmitCb,
     arg: *mut c_void,
     hit: *const CSiftParHit,

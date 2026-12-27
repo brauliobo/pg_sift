@@ -1,5 +1,3 @@
-//! C-ABI `extern "C"` leaf imports for `r3_f2su_ffi::unnest_*` (thin `host_pg` & non-throwing C leaves).
-
 pub(crate) use crate::f2::scope::leaf::unnest_expr::{
     u_pg_doc_payload, u_pg_estate_open, u_pg_free_exec, u_pg_json_arr_len, u_pg_json_exc,
     u_pg_kexpr_open, u_pg_kexpr_var, u_pg_member_meta, u_pg_pgexpr_derive, u_pg_prep_in_estate,

@@ -24,7 +24,7 @@ use crate::host::{
 use sift_pg_base::abi::engine::CSiftVis;
 
 use super::{
-    INVALID_BLOCK_NUMBER, corrupt_err, r3_alloc, sift_r3_alloc_size_valid, sift_r3_current_mcxt,
+    INVALID_BLOCK_NUMBER, corrupt_err, sift_r3_alloc_size_valid, sift_r3_current_mcxt, try_alloc,
 };
 
 #[repr(C)]
@@ -188,13 +188,13 @@ pub unsafe fn sift_rs_extlist_read(
         let cx = unsafe { sift_r3_current_mcxt() };
         let ext_buf: *mut CSiftExtent =
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { r3_alloc(cx, count * size_of::<CSiftExtent>(), false, false)?.cast() };
+            unsafe { try_alloc(cx, count * size_of::<CSiftExtent>(), false, false)?.cast() };
         let pages_buf: *mut u32 = if pages.is_null() {
             ptr::null_mut()
         } else {
             let p: *mut u32 =
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { r3_alloc(cx, count * size_of::<u32>(), false, false)?.cast() };
+                unsafe { try_alloc(cx, count * size_of::<u32>(), false, false)?.cast() };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe { *pages = p };
             p

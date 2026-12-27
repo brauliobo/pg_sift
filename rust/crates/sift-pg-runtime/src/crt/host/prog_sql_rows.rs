@@ -6,7 +6,7 @@ use super::cache_prog::{
 use super::pg;
 use super::prog_sql_emit::{LegacyCtx, legacy_visit_cb};
 use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, set_pg_err};
-use crate::crt::R3PhaseVisit;
+use crate::crt::PhaseVisit;
 use crate::crt::progress::{CProgressHandle, PROGRESS_HISTORY, sift_progress_visit};
 #[cfg(feature = "testing")]
 use crate::crt::progress_ops::sift_progress_test_state;
@@ -24,7 +24,7 @@ pub(crate) unsafe extern "C" fn sift_crt_progress_rows(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: phase visit + SRF init + visit rows.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlRows as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32) };
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {

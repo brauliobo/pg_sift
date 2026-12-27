@@ -13,14 +13,14 @@ use crate::chunk::sift_grp_tids;
 use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_scan;
 use crate::host::{
-    host_alloc_arr_checked, host_mcxt_create_checked, r3_host_mcxt_current, r3_host_mcxt_delete,
-    r3_host_mcxt_reset, r3_host_pfree,
+    host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete,
+    pg_mcxt_reset, pg_pfree,
 };
 #[cfg(not(feature = "host-embed"))]
-use crate::livebounds_api::r3_host_seg_index_nfields_pg;
+use crate::livebounds_api::pg_seg_index_nfields_pg;
 use crate::livebounds_api::{
-    r3_host_budget_check_label, r3_host_live2_dead_fields, r3_seg_corrupt_msg, r3_seg_maint_budget,
-    r3_seg_segcache_get, r3_seg_segcache_ready, seg_live_of, seg_post_open_local,
+    pg_budget_check_label, pg_live2_dead_fields, seg_corrupt_msg, seg_live_of, seg_maint_budget,
+    seg_post_open_local, segcache_get, segcache_ready,
 };
 use crate::livebounds_walk::sift_rs_doc_rank;
 use crate::liveness::{sift_rs_r3_live2, sift_rs_r3_seg_live_totals, sift_rs_r3_seg_page_live};
@@ -61,7 +61,7 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
             if (*seg).fmt >= SIFT_SEGFMT_FIELDDL {
                 sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb)
             } else {
-                r3_host_seg_index_nfields_pg((*seg).index, &mut nf, &mut eb)
+                pg_seg_index_nfields_pg((*seg).index, &mut nf, &mut eb)
             }
         };
         // SAFETY: zero live `Drop` locals.
@@ -264,13 +264,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
             let mut dead = [0u64; SIFT_MAX_FIELDS];
             let mut ok = false;
             check_r3(
-                r3_host_live2_dead_fields(
-                    &l,
-                    &raw const (*l2).h,
-                    dead.as_mut_ptr(),
-                    &mut ok,
-                    &mut eb,
-                ),
+                pg_live2_dead_fields(&l, &raw const (*l2).h, dead.as_mut_ptr(), &mut ok, &mut eb),
                 &eb,
             );
             if ok {
@@ -291,7 +285,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
             let mut handle: *mut c_void = ptr::null_mut();
             let mut hit = false;
             check_r3(
-                r3_seg_segcache_get(
+                segcache_get(
                     seg,
                     SIFT_SEGCACHE_FIELDDEAD,
                     (*(*seg).hdr).ndocs - ndocs,
@@ -317,7 +311,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
                 );
                 check_r3(st, &eb);
                 if !handle.is_null() {
-                    r3_seg_segcache_ready(handle);
+                    segcache_ready(handle);
                 }
             }
             for f in 0..(nf as usize) {
@@ -388,7 +382,7 @@ unsafe extern "C" fn legacy_term_cb(
                         off + 1,
                         page
                     );
-                    let cst = r3_seg_corrupt_msg(
+                    let cst = seg_corrupt_msg(
                         (*(*lf).seg).index,
                         (*(*lf).seg).entry.seg_gen,
                         msg.as_ptr().cast(),
@@ -402,7 +396,7 @@ unsafe extern "C" fn legacy_term_cb(
                 *slot = (*slot).saturating_add(u16::from(*(*lf).tf.add(j)));
             }
         }
-        r3_host_mcxt_reset((*lf).cx);
+        pg_mcxt_reset((*lf).cx);
         true
     }
 }
@@ -420,9 +414,9 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
     // SAFETY: checks budget, allocates matrix in `mcxt`, scans field terms `[SIFT_FIELD_BASE, +nf)`.
     unsafe {
         let bytes = ((*(*seg).hdr).ndocs as usize) * (nf as usize) * size_of::<u16>();
-        let lim_kb = (r3_seg_maint_budget() / 1024) as c_int;
+        let lim_kb = (seg_maint_budget() / 1024) as c_int;
         check_r3(
-            r3_host_budget_check_label(
+            pg_budget_check_label(
                 bytes,
                 lim_kb,
                 c"the field lengths of a segment of an older format".as_ptr(),
@@ -431,7 +425,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
             ),
             &eb,
         );
-        let cur = r3_host_mcxt_current();
+        let cur = pg_mcxt_current();
         let dl_ptr = host_alloc_arr_checked::<u16>(
             mcxt,
             ((*(*seg).hdr).ndocs as usize) * (nf as usize),
@@ -461,9 +455,9 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
             Some(legacy_term_cb),
             (&raw mut lf).cast(),
         );
-        r3_host_mcxt_delete(cx);
-        r3_host_pfree(tids_ptr.cast());
-        r3_host_pfree(tf_ptr.cast());
+        pg_mcxt_delete(cx);
+        pg_pfree(tids_ptr.cast());
+        pg_pfree(tf_ptr.cast());
         lf.dl
     }
 }
@@ -584,7 +578,7 @@ pub(crate) unsafe extern "C" fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
     // SAFETY: reconstructs field dls from postings and verifies via `sift_rs_fdl_verify`.
     unsafe {
         check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
-        let want = sift_seg_legacy_field_dl(seg, nf, r3_host_mcxt_current());
+        let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current());
         let mut stored = [0u64; SIFT_MAX_FIELDS];
         check_r3(
             sift_rs_r3_seg_field_sums(seg, stored.as_mut_ptr(), &mut eb),
@@ -605,7 +599,7 @@ pub(crate) unsafe extern "C" fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
             (*(*dm).ft).ndocs_nz.as_ptr(),
             &mut eb,
         );
-        r3_host_pfree(want.cast());
+        pg_pfree(want.cast());
         check_r3(st, &eb);
     }
 }

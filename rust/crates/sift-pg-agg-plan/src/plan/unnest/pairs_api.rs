@@ -1,12 +1,12 @@
 //! Consolidated C-ABI FFI for `src/host_pg/agg_plan_unnest_pairs_host.c`
 //! month-column calendar caching and timestamp truncation, plus crate-internal
-//! batch/strview helpers used directly by Rust (`r3_aex_ffi`, `star_lazy_probe`).
+//! batch/strview helpers used directly by Rust (`execution_kernels`, `star_lazy_probe`).
 
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
 
-use sift_planner::r3_runtime::{calendar_date_to_ts, calendar_trunc, unnest_month_hash_slot};
+use sift_planner::runtime_layout::{calendar_date_to_ts, calendar_trunc, unnest_month_hash_slot};
 
 use crate::plan::common::SiftRsF6OpReq;
 use sift_abi::agg::{SVEC_I64, SVEC_STRVIEW};

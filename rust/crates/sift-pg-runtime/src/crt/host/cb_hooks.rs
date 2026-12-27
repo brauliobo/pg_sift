@@ -113,8 +113,8 @@ unsafe fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_index_retire_xact(ev: c_int, _arg: *mut c_void) {
-    // SAFETY: replicates `core_worker_par_ext.c:r3_index_retire_xact` in Rust using leaf primitives.
+pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {
+    // SAFETY: replicates `core_worker_par_ext.c:index_retire_xact` in Rust using leaf primitives.
     unsafe {
         let fxid = super::pg_syms::GetTopFullTransactionIdIfAny();
         let xid = (fxid & 0xFFFF_FFFF) as u32;
@@ -191,7 +191,7 @@ pub(crate) unsafe extern "C" fn r3_index_retire_xact(ev: c_int, _arg: *mut c_voi
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_forget_del_files(ev: c_int, _arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
     // SAFETY: drops or invalidates SHM manifest entries for pending SMGR deletes.
     unsafe {
         if ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE {
@@ -232,7 +232,7 @@ pub(crate) unsafe extern "C" fn r3_forget_del_files(ev: c_int, _arg: *mut c_void
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_forget_sub_files(
+pub(crate) unsafe extern "C" fn forget_sub_files(
     ev: c_int,
     sub: u32,
     parent: u32,
@@ -245,14 +245,14 @@ pub(crate) unsafe extern "C" fn r3_forget_sub_files(
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_object_access(
+pub(crate) unsafe extern "C" fn object_access(
     access: c_int,
     class_id: u32,
     object_id: u32,
     sub_id: c_int,
     arg: *mut c_void,
 ) {
-    // SAFETY: mirrors `core_worker_par_ext.c:r3_object_access` in Rust.
+    // SAFETY: mirrors `core_worker_par_ext.c:object_access` in Rust.
     unsafe {
         super::cache_prog::sift_r3_host_phase_visit(28);
         if let Some(f) = PREV_OA_HOOK.with(Cell::get) {
@@ -431,7 +431,7 @@ pub(crate) unsafe extern "C" fn r3_object_access(
 }
 
 pub(crate) unsafe fn index_retire_begin() {
-    // SAFETY: registers `r3_index_retire_xact` for the current statement.
-    sift_xact_keep_for_statement(Some(r3_index_retire_xact));
+    // SAFETY: registers `index_retire_xact` for the current statement.
+    sift_xact_keep_for_statement(Some(index_retire_xact));
     let _ = (IsTransactionState, get_rel_relkind);
 }

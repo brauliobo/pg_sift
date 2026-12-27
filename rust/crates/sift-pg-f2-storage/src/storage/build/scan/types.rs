@@ -1,6 +1,3 @@
-//! Shared C-ABI struct mirrors, constants, and PG leaf declarations for
-//! `r3_f2_gp_ffi::scan_ffi`.
-
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;

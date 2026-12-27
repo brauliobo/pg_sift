@@ -34,17 +34,17 @@ pub type BsortCmpFn =
     unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> i32;
 
 #[cfg(feature = "host-pg")]
+pub use crate::plan::order::bsort::sift_bsort_end as sift_r3_bsort_end;
+#[cfg(feature = "host-pg")]
 pub use crate::plan::spill::ht_pg::{
-    r3_bsort_begin_raw as sift_r3_bsort_begin_raw, r3_bsort_end as sift_r3_bsort_end,
-    r3_bsort_finish as sift_r3_bsort_finish, r3_bsort_next_raw as sift_r3_bsort_next_raw,
-    r3_bsort_put_raw as sift_r3_bsort_put_raw,
-    r3_buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof,
-    r3_buffile_seek_block as sift_r3_buffile_seek_block, r3_buffile_tell as sift_r3_buffile_tell,
-    r3_rec_distinct_count as sift_r3_rec_distinct_count, r3_rec_flush_ht as sift_r3_rec_flush_ht,
-    r3_rec_merge as sift_r3_rec_merge, r3_rec_merge_state as sift_r3_rec_merge_state,
-    r3_rec_table_init as sift_r3_rec_table_init, r3_shape_held as sift_r3_shape_held,
-    r3_shape_part_begin as sift_r3_shape_part_begin,
-    r3_spill_phase_visit as sift_r3_spill_phase_visit,
+    bsort_begin_raw as sift_r3_bsort_begin_raw, bsort_finish as sift_r3_bsort_finish,
+    bsort_next_raw as sift_r3_bsort_next_raw, bsort_put_raw as sift_r3_bsort_put_raw,
+    buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof,
+    buffile_seek_block as sift_r3_buffile_seek_block, buffile_tell as sift_r3_buffile_tell,
+    rec_distinct_count as sift_r3_rec_distinct_count, rec_flush_ht as sift_r3_rec_flush_ht,
+    rec_merge as sift_r3_rec_merge, rec_merge_state as sift_r3_rec_merge_state,
+    rec_table_init as sift_r3_rec_table_init, shape_held as sift_r3_shape_held,
+    shape_part_begin as sift_r3_shape_part_begin, spill_phase_visit as sift_r3_spill_phase_visit,
 };
 
 #[cfg(not(feature = "host-pg"))]
@@ -486,7 +486,7 @@ pub unsafe fn gspill_close_inner(sp: *mut c_void) {
         && !run.sort.is_null()
     {
         // SAFETY: `run.sort` is valid.
-        unsafe { sift_r3_bsort_end(run.sort) };
+        unsafe { sift_r3_bsort_end(run.sort.cast()) };
     }
     for sub in &mut s.open {
         if let Some(ss) = sub.as_mut() {

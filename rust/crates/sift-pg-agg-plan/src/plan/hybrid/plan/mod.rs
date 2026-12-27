@@ -20,7 +20,7 @@ use sift_ht::hybrid_plan::{
     HybIndexMeta, HybPlanHost, HybPtr, HybPushRes, HybRiInfo, HybScanChoiceOut, hyb_col_holds,
     hyb_key_set_cap, hyb_or_cols_readable, hyb_run_agg_paths, hyb_run_scan_pathlist,
 };
-use sift_planner::r3_hybrid::{
+use sift_planner::hybrid_scan::{
     hybrid_par_choose_strategy, hybrid_par_nworkers, hybrid_par_total_cost,
 };
 

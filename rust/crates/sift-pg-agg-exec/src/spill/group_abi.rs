@@ -3,7 +3,7 @@
 //! and group table reset/recycle logic.
 //!
 //! All potentially-throwing PostgreSQL and C spill callbacks run behind
-//! `SIFT_HOST_TRY` trampolines in `src/agg/exec/r3_aex_shells_w7.c` so zero
+//! `SIFT_HOST_TRY` trampolines in `src/agg/exec/aex_shells_w7.c` so zero
 //! `siglongjmp` unwinds ever cross a Rust stack frame.
 
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};

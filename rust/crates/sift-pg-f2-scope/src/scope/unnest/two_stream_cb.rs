@@ -17,8 +17,7 @@ use crate::f2::scope::unnest::two_par::{
     sift_two_stream_par_batches, sift_two_stream_par_close,
 };
 use crate::f2::scope::unnest::two_par_fold::{
-    CStreamParPlanInfo, SIFT_VEC_WORDS, r3_pg_two_par_accumulate, r3_pg_two_par_fold_partials,
-    r3_pg_two_par_plan_info,
+    CStreamParPlanInfo, SIFT_VEC_WORDS, pg_two_par_fold_partials, two_par_plan_info,
 };
 use crate::f2::scope::unnest::two_stream::{
     STREAM_INIT_CELLS, StreamArmCells, StreamCell, StreamFoldState, t_pg_explain, ts_can_add_inner,
@@ -122,15 +121,12 @@ unsafe extern "C" fn ts_serial_one_row(
             let j = m.trailing_zeros() as usize;
             m &= m - 1;
             let avg = ((f.info.averages >> j) & 1) != 0;
-            // SAFETY: pure `sift_two_stream_accumulate`.
-            if !unsafe {
-                r3_pg_two_par_accumulate(
-                    &mut f.arms[a].cells[c_idx].acc[j],
-                    avg,
-                    if avg { score[j] } else { 0.0 },
-                    f.info.max_rows,
-                )
-            } {
+            if !super::two_plan::spine::two_stream_accumulate_acc(
+                &mut f.arms[a].cells[c_idx].acc[j],
+                avg,
+                if avg { score[j] } else { 0.0 },
+                f.info.max_rows,
+            ) {
                 f.rejected = true;
                 return false;
             }
@@ -315,9 +311,9 @@ unsafe extern "C" fn ts_setup_par_cb(
             f.cell_bytes += obytes;
             let mut pinfo = CStreamParPlanInfo::default();
             // SAFETY: reads `outer_disjoint` from `op_ptr`.
-            unsafe { r3_pg_two_par_plan_info(f.plan, op_ptr, &mut pinfo) };
+            unsafe { two_par_plan_info(f.plan.cast(), op_ptr.cast(), &mut pinfo) };
             // SAFETY: marks fold partials under `SIFT_HOST_TRY`.
-            let st = unsafe { r3_pg_two_par_fold_partials(f.fold, pinfo.outer_disjoint, f.err) };
+            let st = unsafe { pg_two_par_fold_partials(f.fold, pinfo.outer_disjoint, f.err) };
             if st != SiftStatus::Ok {
                 f.cb_status = st;
                 return false;
@@ -401,7 +397,7 @@ unsafe extern "C" fn stream_scan_entry(
 ) -> SiftStatus {
     let mut info = CStreamParPlanInfo::default();
     // SAFETY: reads plan metadata.
-    unsafe { r3_pg_two_par_plan_info(plan, ptr::null(), &mut info) };
+    unsafe { two_par_plan_info(plan.cast(), ptr::null(), &mut info) };
     let narms = info.narms as usize;
     let init_bytes = (narms * STREAM_INIT_CELLS * size_of::<StreamCell>()) as u64;
     if init_bytes > info.hash_mem_bytes {

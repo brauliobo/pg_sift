@@ -106,7 +106,11 @@ pub(super) fn first_part(
     Err(err_msg("the relation has no part"))
 }
 
-fn flip_stream(rel: *mut c_void, part: *const CSiftPart, off: u64) -> Result<(), SiftError> {
+fn corrupt_stream_byte(
+    rel: *mut c_void,
+    part: *const CSiftPart,
+    off: u64,
+) -> Result<(), SiftError> {
     // SAFETY: `part` is a valid opened `CSiftPart`.
     let (is_packed, flags) = unsafe { ((*part).is_packed, (*part).hdr.flags) };
     if is_packed || (flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
@@ -124,7 +128,7 @@ fn flip_stream(rel: *mut c_void, part: *const CSiftPart, off: u64) -> Result<(),
     pin.finish(true, false, None, false)
 }
 
-fn flip_chunk(
+fn corrupt_chunk_byte(
     rel: *mut c_void,
     part: *const CSiftPart,
     col: i32,
@@ -147,7 +151,7 @@ fn flip_chunk(
     let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
         return Err(err_msg("missing SEC_GRANULES"));
     };
-    flip_stream(
+    corrupt_stream_byte(
         rel,
         part,
         gs.off + gd.data_off + u64::from(cref.off) + u64::from(off),
@@ -302,18 +306,18 @@ pub fn sql_check_flip(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let what = match target {
         0 => {
             let (_, _, p) = first_part(rel.raw())?;
-            flip_chunk(rel.raw(), p, col, off as u32)?
+            corrupt_chunk_byte(rel.raw(), p, col, off as u32)?
         }
         1 => {
             let p = first_derived_part(rel.raw(), false)?;
-            flip_chunk(rel.raw(), p, col, off as u32)?
+            corrupt_chunk_byte(rel.raw(), p, col, off as u32)?
         }
         2 => {
             let p = first_scope_part(rel.raw())?;
             let sec = part_section_rs(p, SEC_SCOPE_HDR)
                 .or_else(|| part_section_rs(p, SEC_SCOPE_ROOT))
                 .ok_or_else(|| err_msg("missing scope section"))?;
-            flip_stream(rel.raw(), p, sec.off + off as u64)?;
+            corrupt_stream_byte(rel.raw(), p, sec.off + off as u64)?;
             "ok".to_owned()
         }
         3 => {

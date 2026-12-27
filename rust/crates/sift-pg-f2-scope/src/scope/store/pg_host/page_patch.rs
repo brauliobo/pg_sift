@@ -1,6 +1,3 @@
-//! Rust orchestration replacing fast-flip WAL page patching, fused scope check,
-//! pck2 diff iterator, and pair-pages FileSet I/O from `f2_scope_pg_v3_leaf.c`.
-
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -83,7 +80,7 @@ pub(crate) struct BuildRangeOut {
 
 /* ---- Fast-Flip XLog Page Patching ---- */
 
-unsafe fn flip_page(
+unsafe fn open_patch_page(
     x: *mut c_void,
     x_n: &mut i32,
     rel: *mut c_void,
@@ -136,7 +133,7 @@ unsafe fn flip_page(
     SiftStatus::Ok
 }
 
-unsafe fn flip_expect_page(
+unsafe fn checked_patch_page(
     x: *mut c_void,
     x_n: &mut i32,
     rel: *mut c_void,
@@ -147,7 +144,7 @@ unsafe fn flip_expect_page(
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
     let mut orig: *mut c_void = ptr::null_mut();
     let mut wk: *mut c_void = ptr::null_mut();
-    crate::check_status(unsafe { flip_page(x, x_n, rel, blk, &mut orig, &mut wk, err) })?;
+    crate::check_status(unsafe { open_patch_page(x, x_n, rel, blk, &mut orig, &mut wk, err) })?;
     let _ = unsafe {
         {
             crate::check_status(super::pg_storage::sift_f2s_pg_page_expect(
@@ -164,7 +161,7 @@ unsafe fn flip_expect_page(
     Ok((orig, wk))
 }
 
-unsafe fn flip_patch_rng(
+unsafe fn patch_range(
     x: *mut c_void,
     x_n: &mut i32,
     rel: *mut c_void,
@@ -206,7 +203,7 @@ unsafe fn flip_patch_rng(
         };
         let blk = ba as u32;
         let (orig, wk) =
-            match unsafe { flip_expect_page(x, x_n, rel, part, blk, DATA_PAGE_TYPE, err) } {
+            match unsafe { checked_patch_page(x, x_n, rel, part, blk, DATA_PAGE_TYPE, err) } {
                 Ok(v) => v,
                 Err(st) => return st,
             };
@@ -281,7 +278,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
             let mut d1 = 0u32;
             let mut d2 = 0u32;
             crate::try_status!(unsafe {
-                flip_patch_rng(
+                patch_range(
                     x,
                     &mut x_n,
                     rel,
@@ -295,7 +292,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                 )
             });
             crate::try_status!(unsafe {
-                flip_patch_rng(
+                patch_range(
                     x,
                     &mut x_n,
                     rel,
@@ -319,7 +316,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
         let hblk = unsafe { (*pt).header_blk };
         let pgen = unsafe { (*pt).hdr.part_gen };
         let (orig, hp) =
-            match unsafe { flip_expect_page(x, &mut x_n, rel, pt, hblk, SIFT_PT_PARTHDR, err) } {
+            match unsafe { checked_patch_page(x, &mut x_n, rel, pt, hblk, SIFT_PT_PARTHDR, err) } {
                 Ok(v) => v,
                 Err(st) => return st,
             };

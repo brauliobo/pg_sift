@@ -1,6 +1,3 @@
-//! Pure-Rust tombstone-log sorting, merging, pruning, and galloping search algorithms
-//! (`src/core/f1/tomb/{tomb,iter}.c`, `r3_f1_ct_ffi/core_tomb.rs`).
-
 use sift_abi::pg::FROZEN_XID;
 pub const TOMB_LOCK_KIND: u16 = 3;
 

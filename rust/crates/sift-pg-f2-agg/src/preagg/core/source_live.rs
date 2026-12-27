@@ -34,7 +34,7 @@ use super::source_ledger::{
 use crate::abi_readers::part_hdr_dims;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::proj::host_store::sift_r3_rs_agg_host_base;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftDeltaStats;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_has_pending_row;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;

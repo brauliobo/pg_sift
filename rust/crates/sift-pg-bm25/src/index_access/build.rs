@@ -465,7 +465,7 @@ unsafe extern "C" fn table_scan_cb(
             err.write_to_buf(&mut eb);
             let st = err.status();
             drop(err);
-            unsafe { crate::host::r3_raise_err(st, &eb) };
+            unsafe { crate::host::pg_raise_err(st, &eb) };
         }
     }
 }

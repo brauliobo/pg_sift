@@ -30,8 +30,10 @@ use crate::engine::pg_topn::{
 };
 use crate::engine::pg_unnest_par::sift_f1_unnest_run;
 use crate::engine::{ELEM_UNNEST, SAGG_COUNT_STAR, SAGG_E_RECORDSET};
-use crate::r3_aex_ffi::agg_abi::{CSiftAggCall, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_aex_ffi::group_topk::CSiftAggTopKItem;
+use crate::execution_kernels::agg_abi::{
+    CSiftAggCall, CSiftAggExt, CSiftAggScanStats, CSiftAggSpec,
+};
+use crate::execution_kernels::group_topk::CSiftAggTopKItem;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, call3, call3_infallible, cur_mcxt, palloc_cur, pg_error,
     rel_meta_info, relation_close, table_close, table_open,

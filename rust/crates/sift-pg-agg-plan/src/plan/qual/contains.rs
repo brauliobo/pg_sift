@@ -698,13 +698,13 @@ pub fn null_test_folded(rel: u64, n: u64) -> Result<u64, SiftError> {
         3 => pg_op(4, arg, 0, 0),
         4 => {
             let cur = pg_op(15, arg, 0, 0)? & 0xff;
-            let flipped = if cur == IS_NULL_TEST {
+            let negated = if cur == IS_NULL_TEST {
                 IS_NOT_NULL_TEST
             } else {
                 IS_NULL_TEST
             };
             let inner = pg_op(4, pg_op(15, arg, 0, 1)?, 0, 0)?;
-            pg_make_node(5, [inner, flipped, 0, 0, 0, 0], 0)
+            pg_make_node(5, [inner, negated, 0, 0, 0, 0], 0)
         }
         _ => Ok(0),
     }

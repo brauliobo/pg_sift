@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Safe Format 1 version vector codecs (`src/col/f1/ver.c`) and XID stamp arithmetic
-//! (`src/col/f1/xstamp.c`), drained from `flip2_f1/{ver.rs,xstamp.rs}`.
+//! Format 1 version vector codecs and XID stamp arithmetic.
 
 use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_abi::pg::INVALID_XID;

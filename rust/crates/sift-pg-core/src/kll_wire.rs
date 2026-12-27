@@ -71,7 +71,7 @@ unsafe fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
     buf[16..24].copy_from_slice(&min_bits.to_le_bytes());
     buf[24..32].copy_from_slice(&max_bits.to_le_bytes());
     buf[32..40].copy_from_slice(&s.rng.to_le_bytes());
-    buf[40..48].copy_from_slice(&s.flips.to_le_bytes());
+    buf[40..48].copy_from_slice(&s.parity_bits.to_le_bytes());
     buf[48..52].copy_from_slice(&nitems.to_le_bytes());
 
     let mut item_off = pre;
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_kll_decode(
     let min = f64::from_bits(crate::guard::read_le_u64(bytes, 16));
     let max = f64::from_bits(crate::guard::read_le_u64(bytes, 24));
     let rng = crate::guard::read_le_u64(bytes, 32);
-    let flips = crate::guard::read_le_u64(bytes, 40);
+    let parity_bits = crate::guard::read_le_u64(bytes, 40);
     let nitems = u32::from_le_bytes([bytes[48], bytes[49], bytes[50], bytes[51]]);
     let pre = KLL_WIRE_HDR_LEN + kll_align8(2 * nlevels as u32) as usize;
     let cap = nitems + 32;
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_kll_decode(
                 min,
                 max,
                 rng,
-                flips,
+                parity_bits,
                 cap,
                 tcap: kll_total_cap(u32::from(k), nlevels),
                 tmp_cap: 0,

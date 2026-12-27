@@ -9,7 +9,7 @@ use core::ptr;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::{bin_band_agg_mask, bin_band_rows};
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_KEY_REL_GROUP, SCOPE_COL_LOOKUP, SCOPE_COL_MAP_KEY,
     SCOPE_COL_MEMBER, SCOPE_COL_MONTH, SCOPE_COL_PERIOD, scope_col_decode,
 };

@@ -20,11 +20,11 @@ use crate::bm25_host::{sift_lane_link, sift_lane_lock_tail};
 use crate::bm25_host::{sift_lane_refresh, sift_lane_seal_ex, sift_lane_verify};
 #[cfg(feature = "testing")]
 use crate::chunk::sift_grp_count;
-use crate::host::r3_host_mcxt_current;
+use crate::host::pg_mcxt_current;
 #[cfg(feature = "testing")]
-use crate::host::{check_interrupts, r3_host_alloc, r3_host_alloc_aligned};
-use crate::host_ops::live_ops::r3_host_analyzer_cfg_from_index;
-use crate::host_ops::r3_pos_text_slice;
+use crate::host::{check_interrupts, pg_alloc, pg_alloc_aligned};
+use crate::host_ops::live_ops::pg_analyzer_cfg_from_index;
+use crate::host_ops::pos_text_slice;
 use crate::index_access::doc::{
     sift_bm25_assemble_doc, sift_bm25_doc_keys, sift_bm25_keys_doc, sift_bm25_keys_unique,
 };
@@ -297,7 +297,7 @@ pub(super) fn prepare_insert(
                         index,
                         values.cast(),
                         isnull.cast(),
-                        r3_host_mcxt_current(),
+                        pg_mcxt_current(),
                     )
                     .is_null();
                 if !result.keyed {
@@ -314,10 +314,7 @@ pub(super) fn prepare_insert(
                 let hint = &mut *rd_amcache.cast::<RsWbufHint>();
                 let mut cfg = SiftAnalyzerConfig::zeroed();
                 let mut eb = SiftErrBuf::zeroed();
-                check_st(
-                    r3_host_analyzer_cfg_from_index(index, &mut cfg, &mut eb),
-                    &eb,
-                );
+                check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
                 let st_raw = MemoryContextAllocZero(ii_cxt, size_of::<RsInsertState>());
                 host::set_insert_cache(ii, st_raw);
                 let st = &mut *st_raw.cast::<RsInsertState>();
@@ -336,12 +333,7 @@ pub(super) fn prepare_insert(
                 amcache.cast()
             };
             let st = &mut *st_ptr;
-            let t = sift_bm25_keys_doc(
-                st.keys,
-                values.cast(),
-                isnull.cast(),
-                r3_host_mcxt_current(),
-            );
+            let t = sift_bm25_keys_doc(st.keys, values.cast(), isnull.cast(), pg_mcxt_current());
             if t.is_null() {
                 result.done = true;
                 result.keyed = true;
@@ -372,7 +364,7 @@ pub(super) fn prepare_insert(
             }
             let mut tp = ptr::null();
             let mut tlen: c_int = 0;
-            r3_pos_text_slice(t, &mut tp, &mut tlen);
+            pos_text_slice(t, &mut tp, &mut tlen);
             let mut terms: *mut SiftTermFreq = ptr::null_mut();
             let mut dl = 0u32;
             let mut n = sift_analyze_doc(st.analyzer.cast(), tp, tlen, &mut terms, &mut dl);
@@ -492,11 +484,11 @@ pub(super) fn blob_stats(fcinfo: *mut c_void) -> Result<BlobStats, SiftError> {
             info.codec_len = args.c as u64;
             info.nnib = args.d as u32;
             info.post_len = len as u64;
-            let mcxt = r3_host_mcxt_current();
+            let mcxt = pg_mcxt_current();
             let mut eb = SiftErrBuf::zeroed();
             let (mut blob_raw, mut tf_raw) = (ptr::null_mut(), ptr::null_mut());
             check_st(
-                r3_host_alloc_aligned(
+                pg_alloc_aligned(
                     mcxt,
                     len + SIFT_KERN_PAD,
                     SIFT_SIMD_ALIGN,
@@ -507,7 +499,7 @@ pub(super) fn blob_stats(fcinfo: *mut c_void) -> Result<BlobStats, SiftError> {
                 &eb,
             );
             check_st(
-                r3_host_alloc(
+                pg_alloc(
                     mcxt,
                     SIFT_GRP_MAXTIDS + SIFT_KERN_PAD,
                     false,

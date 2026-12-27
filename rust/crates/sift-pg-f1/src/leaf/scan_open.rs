@@ -1,4 +1,4 @@
-//! Rust PG leaf wrappers & scan/DV/HF/open orchestration replacing `r3_c_*`
+//! Rust PG leaf wrappers & scan/DV/HF/open orchestration
 //! from `f1_pg_scan.c` and `f1_pg_reader.c`.
 
 use crate::leaf::helpers::cpg_out;
@@ -14,13 +14,10 @@ use crate::abi::src::SiftColSourceC;
 use crate::col::pg_prim::{
     sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_xid_state,
 };
-use crate::core::chunk::sift_rs_cchunk_strs;
 use crate::core::chunk_dec::{
     sift_rs_cchunk_decode, sift_rs_cchunk_decode_codes, sift_rs_cchunk_decode_f8,
     sift_rs_cchunk_decode_sel, sift_rs_cchunk_decode_u32,
 };
-use crate::core::ctest::SiftCTestC;
-use crate::core::ctest_run::sift_rs_ctest_run;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::unit_read::{sift_rs_cunit_keys, sift_rs_cunit_row_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC, SiftColBatchC};
@@ -48,17 +45,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 
 use crate::leaf::scan_visibility::*;
 
-pub(crate) unsafe fn r3_c_cchunk_strs_try(
-    c: *const SiftCChunkC,
-    cx: *mut HostMemCtx,
-    off: *mut *mut u32,
-    bytes: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_cchunk_strs(c, cx, off, bytes, err) }
-}
-
-pub(crate) unsafe fn r3_c_cchunk_decode_try(
+pub(crate) unsafe fn cchunk_decode_try(
     c: *const SiftCChunkC,
     idx: *const u32,
     m: u32,
@@ -72,7 +59,7 @@ pub(crate) unsafe fn r3_c_cchunk_decode_try(
     }
 }
 
-pub(crate) unsafe fn r3_c_cchunk_decode_lane_try(
+pub(crate) unsafe fn cchunk_decode_lane_try(
     c: *const SiftCChunkC,
     lane: c_int,
     ndict: u32,
@@ -87,7 +74,7 @@ pub(crate) unsafe fn r3_c_cchunk_decode_lane_try(
     }
 }
 
-pub(crate) unsafe fn r3_c_ccodes_below_try(
+pub(crate) unsafe fn ccodes_below_try(
     codes: *const u32,
     m: u32,
     limit: u32,
@@ -96,7 +83,7 @@ pub(crate) unsafe fn r3_c_ccodes_below_try(
     unsafe { pg::raw::ccodes_below(codes.cast_mut().cast(), u64::from(m), u64::from(limit), err) }.0
 }
 
-pub(crate) unsafe fn r3_c_cdict_match_try(
+pub(crate) unsafe fn cdict_match_try(
     d: *mut SiftCDictC,
     op: c_int,
     c_val: *const SiftColValueC,
@@ -115,7 +102,7 @@ pub(crate) unsafe fn r3_c_cdict_match_try(
     .0
 }
 
-pub(crate) unsafe fn r3_c_sb_append_try(
+pub(crate) unsafe fn sb_append_try(
     cx: *mut HostMemCtx,
     buf: *mut *mut c_char,
     len: *mut usize,
@@ -167,7 +154,7 @@ pub(crate) unsafe fn r3_c_sb_append_try(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_c_cunit_keys_try(
+pub(crate) unsafe fn cunit_keys_try(
     v: *const SiftCUnitViewC,
     sb: u32,
     keys: *mut u64,
@@ -177,7 +164,7 @@ pub(crate) unsafe fn r3_c_cunit_keys_try(
     unsafe { sift_rs_cunit_keys(v, sb, keys, err) }
 }
 
-pub(crate) unsafe fn r3_c_cunit_row_keys_try(
+pub(crate) unsafe fn cunit_row_keys_try(
     v: *const SiftCUnitViewC,
     sb: u32,
     ords: *const u32,
@@ -189,17 +176,8 @@ pub(crate) unsafe fn r3_c_cunit_row_keys_try(
     unsafe { sift_rs_cunit_row_keys(v, sb, ords, n, keys, err) }
 }
 
-pub(crate) unsafe fn r3_c_ctest_run_try(
-    t: *const SiftCTestC,
-    c: *const SiftCChunkC,
-    bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_ctest_run(t.cast(), c, bits, err) }
-}
-
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_c_cgord_str_order_try(
+pub(crate) unsafe fn cgord_str_order_try(
     a: *const c_char,
     alen: u32,
     b: *const c_char,
@@ -222,7 +200,7 @@ pub(crate) unsafe fn r3_c_cgord_str_order_try(
     unsafe { cpg_out(call, out, |c| c as i64 as c_int) }
 }
 
-pub(crate) unsafe fn r3_c_cseg_decode_unit_leaves_try(
+pub(crate) unsafe fn cseg_decode_unit_leaves_try(
     seg: *mut c_void,
     u: u32,
     want: *const bool,
@@ -235,7 +213,7 @@ pub(crate) unsafe fn r3_c_cseg_decode_unit_leaves_try(
     .0
 }
 
-pub(crate) unsafe fn r3_c_cache_create_in_try(
+pub(crate) unsafe fn cache_create_in_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
     out: *mut *mut HostMemCtx,
@@ -247,11 +225,11 @@ pub(crate) unsafe fn r3_c_cache_create_in_try(
     unsafe { cpg_out(call, out, |c| c as usize as *mut HostMemCtx) }
 }
 
-pub(crate) unsafe fn r3_c_gkept_fail_hook_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn gkept_fail_hook_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::test_order_fail(err) }.0
 }
 
-pub(crate) unsafe fn r3_c_check_access_try(
+pub(crate) unsafe fn check_access_try(
     heap: *mut c_void,
     flags: u32,
     err: *mut SiftErrBuf,
@@ -362,7 +340,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                         sift_dv_or_bits(o.rec, bits);
                     }
                     sift_tomb_key_end(w.as_mut_ptr().cast());
-                    crate::r3_aex_ffi::sift_r3_mcxt_reset(o.walk_cx.cast());
+                    crate::execution_kernels::sift_r3_mcxt_reset(o.walk_cx.cast());
                     SiftStatus::Ok
                 });
             }
@@ -400,14 +378,14 @@ pub(crate) unsafe fn dv_unit_cb_rs(
     }
 }
 
-pub(crate) unsafe fn r3_c_dvec_open_try(src_p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn dvec_open_try(src_p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let src = unsafe { &mut *src_p.cast::<SiftColSourceC>() };
     let mut skip = src.hflog.is_null();
     if !skip {
         let mut ch = [0u8; 64];
 
         let dvecs = unsafe { pg::dvecs(src.hflog, ch.as_mut_ptr().cast()).0 };
-        skip = dvecs == 0 || unsafe { r3_c_hf_ignore_tombs() };
+        skip = dvecs == 0 || unsafe { hf_ignore_tombs() };
     }
     if skip {
         return SiftStatus::Ok;
@@ -485,7 +463,7 @@ pub(crate) unsafe fn r3_c_dvec_open_try(src_p: *mut c_void, err: *mut SiftErrBuf
     SiftStatus::Ok
 }
 
-pub(crate) unsafe fn r3_c_vis_filter_page_try(
+pub(crate) unsafe fn vis_filter_page_try(
     v: *const SiftColVisibilityC,
     blk: u32,
     om: *mut u64,
@@ -493,7 +471,7 @@ pub(crate) unsafe fn r3_c_vis_filter_page_try(
     unsafe { pg::filter_page(v.cast_mut().cast(), u64::from(blk), om.cast()) }.map(|_| ())
 }
 
-pub(crate) unsafe fn r3_c_vis_stream_try(
+pub(crate) unsafe fn vis_stream_try(
     v: *const SiftColVisibilityC,
     next: Option<unsafe extern "C" fn(*mut c_void) -> u32>,
     nextarg: *mut c_void,
@@ -511,7 +489,7 @@ pub(crate) unsafe fn r3_c_vis_stream_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_c_vis_counters_call(v: *const SiftColVisibilityC, hp: *mut i64) {
+pub(crate) unsafe fn vis_counters_call(v: *const SiftColVisibilityC, hp: *mut i64) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { pg::raw::counters(v.cast_mut().cast(), hp.cast(), &mut eb).0 };
 }
@@ -541,7 +519,7 @@ unsafe fn col_source_alloc_rs(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_c_open_table_pg_try(
+pub(crate) unsafe fn open_table_pg_try(
     rel: *mut c_void,
     schema: *const SiftColSchema,
     dir: *mut c_void,
@@ -617,7 +595,7 @@ pub(crate) unsafe fn r3_c_open_table_pg_try(
             if unsafe { (*(*seg_p).schema).hash } != shash {
                 unsafe { sift_cpg_mcxt_switch(old) };
                 return unsafe {
-                    r3_c_invariant_fail_try(
+                    invariant_fail_try(
                         c"sift_table: a segment holds another layout than its directory entry names".as_ptr(),
                         err,
                     )
@@ -639,7 +617,7 @@ pub(crate) unsafe fn r3_c_open_table_pg_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_c_open_pg_try(
+pub(crate) unsafe fn open_pg_try(
     heap: *mut c_void,
     index: *mut c_void,
     snapshot: *mut c_void,
@@ -727,12 +705,12 @@ pub(crate) unsafe fn r3_c_open_pg_try(
         if s != SiftStatus::Ok {
             return s;
         }
-        unsafe { r3_c_jitter() };
+        unsafe { jitter() };
         unsafe { pg::vis(src_ptr.cast()) };
         if !leader_end {
             for i in 0..(src.nseg.max(0) as usize) {
                 let seg = unsafe { &*(*src.seg.add(i)).seg.cast::<SiftColSegmentC>() };
-                if unsafe { r3_c_cseg_keyed((&raw const seg.entry).cast()) } && seg.nsb > 0 {
+                if unsafe { cseg_keyed((&raw const seg.entry).cast()) } && seg.nsb > 0 {
                     let last_id = unsafe { (*seg.sbdir.add((seg.nsb - 1) as usize)).id };
                     src.heap_sbs = src.heap_sbs.max(last_id + 1);
                 }
@@ -748,7 +726,7 @@ pub(crate) unsafe fn r3_c_open_pg_try(
     st
 }
 
-pub(crate) unsafe fn r3_c_close_pg_try(src_p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn close_pg_try(src_p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let src = unsafe { &mut *src_p.cast::<SiftColSourceC>() };
     for i in 0..(src.nseg.max(0) as usize) {
         let seg = unsafe { (*src.seg.add(i)).seg.cast::<SiftColSegmentC>() };
@@ -765,7 +743,7 @@ pub(crate) unsafe fn r3_c_close_pg_try(src_p: *mut c_void, err: *mut SiftErrBuf)
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn r3_c_paranoid_report(
+pub(crate) unsafe fn paranoid_report(
     src: *mut c_void,
     cu: *const crate::scan::ColUnitC,
     blk: u32,

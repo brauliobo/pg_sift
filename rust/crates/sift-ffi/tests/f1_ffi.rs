@@ -1,5 +1,3 @@
-//! Integration tests for Flip 2 Format 1 C-ABI entrypoints (`sift-ffi::flip2_f1`).
-
 use core::ptr;
 
 use sift_abi::SiftErrBuf;

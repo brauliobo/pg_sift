@@ -22,20 +22,20 @@ use crate::engine::pg_unnest::{
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::engine::unnest_exec::{UnBatchInfoC, UnTestMetaC};
 use crate::engine::{sift_agg_ext_stream, sift_agg_stream_joined};
-use crate::flip5_agg_exec::gather::sift_gather_width;
+use crate::execution_kernels::unnest_leaf_ffi::sift_agg_unnest_cardinality;
+use crate::execution_kernels::unnest_plan_ffi::sift_un_fn_late;
+use crate::execution_kernels::unnest_test::CSiftAggStreamIn;
 use crate::host::sift_agg_elem_col_vec;
 use crate::host::sift_agg_unnest_path_recheck_rows;
 use crate::host::sift_un_month_column;
 use crate::host::sift_unnest_count_bits;
-use crate::r3_aex_ffi::unnest_leaf_ffi::sift_agg_unnest_cardinality;
-use crate::r3_aex_ffi::unnest_plan_ffi::sift_un_fn_late;
-use crate::r3_aex_ffi::unnest_test::CSiftAggStreamIn;
 use crate::root::pg_callbacks::{
     call3, cur_mcxt, list_len, list_nth_ptr, mcxt_reset, mcxt_switch, palloc_cur,
 };
 use crate::store_ops::elem::sift_f1_source_units;
 use crate::store_ops::zone::sift_f1_spec_scan;
 use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_exec::{
     host::{sift_unnest_done, sift_unnest_expand},
     shared::plan_unnest_cursor::CSiftUnnestIn,

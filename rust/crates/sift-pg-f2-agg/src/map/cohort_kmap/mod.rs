@@ -26,7 +26,7 @@ use crate::two::core::pg::{
     sift_f2pg_two_rel_tuples, sift_f2pg_two_rstat_inc, sift_f2pg_two_stored_can_open,
     sift_f2pg_two_stored_candidates,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedLinkHeader;
 

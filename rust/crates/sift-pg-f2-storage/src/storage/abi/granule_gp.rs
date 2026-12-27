@@ -491,7 +491,6 @@ pub unsafe fn sift_fsst_decode(t: *const c_void, coded: *const u8, len: u32, out
     unsafe { crate::codec::sift_fsst_decode(t.cast(), coded, len, out) }
 }
 
-/// Bridges `sift_r3_mcxt_current` through the canonical `r3_f1_bm_ffi::abi` declaration.
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
@@ -501,7 +500,6 @@ pub unsafe fn sift_r3_mcxt_current() -> *mut c_void {
     unsafe { crate::host::sift_cpg_mcxt_current().cast() }
 }
 
-/// Bridges `sift_r3_mcxt_switch` through the canonical `r3_f1_bm_ffi::abi` declaration.
 ///
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.

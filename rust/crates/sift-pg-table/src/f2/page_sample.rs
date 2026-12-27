@@ -78,7 +78,7 @@ fn page_clear_rows(pg: &mut SiftTblF2PageRs) {
     }
 }
 
-/// Callback invoked from `r3_aux_pg.c` page visitor to append one visible row.
+/// Callback invoked from `aux_pg.c` page visitor to append one visible row.
 ///
 /// # Safety
 /// `pg_ptr` must be a valid `*mut SiftTblF2PageRs`.

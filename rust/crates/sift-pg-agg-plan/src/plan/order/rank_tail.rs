@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_planner::r3_order::{
+use sift_planner::sort_layout::{
     PackedRow, PackedRow128, RankKeyKind, maxalign, rank_encode_i32, rank_encode_i64,
     rank_encode_u64, rank_mask_byval, rank_should_demote,
 };
@@ -224,7 +224,7 @@ pub fn fallible_sort<T, F>(slice: &mut [T], cmp: &mut F) -> Result<(), SiftStatu
 where
     F: FnMut(&T, &T) -> Result<i32, SiftStatus>,
 {
-    sift_planner::r3_sort_alg::fallible_sort(slice, cmp)
+    sift_planner::fallible_sort::fallible_sort(slice, cmp)
 }
 
 /// Sorts `st.perm` by prefix keys `0..p` when `prefix_bits > 128`.

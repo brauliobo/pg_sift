@@ -2,7 +2,7 @@
 //!
 //! Pre-aggregated cell and distinct-cell folding into `SiftAggGroup`.
 //! All PG callbacks and potentially-throwing C helpers go through
-//! `SIFT_HOST_TRY` trampolines in `r3_aex_shells_w2.c`.
+//! `SIFT_HOST_TRY` trampolines in `aex_shells_w2.c`.
 
 use core::mem::size_of;
 use core::ptr;

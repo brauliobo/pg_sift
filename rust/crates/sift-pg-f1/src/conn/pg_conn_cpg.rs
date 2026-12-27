@@ -527,7 +527,7 @@ pub(super) unsafe fn cn_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         }
         16 => {
             if !c.p[0].is_null() {
-                unsafe { crate::r3_aex_ffi::sift_dir_free(c.p[0]) };
+                unsafe { crate::execution_kernels::sift_dir_free(c.p[0]) };
             }
         }
         17 => {

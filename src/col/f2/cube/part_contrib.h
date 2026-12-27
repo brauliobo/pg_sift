@@ -6,17 +6,6 @@
 #define SIFT_COL_CUBE_PART_CONTRIB_H
 
 #include "col/f2/cube/int.h"
-#include "core/memtrack.h"
-
-static inline void *
-sift_scope_grow_array(void *data, uint32 *cap, Size width, const char *what)
-{
-	const Size bytes = sift_alloc_grow(*cap * width, ((Size) *cap + 1) * width, what);
-
-	SIFT_REGROW_IN(CurrentMemoryContext, data, bytes);
-	*cap = bytes / width;
-	return data;
-}
 
 static inline bool
 sift_scope_is_native_v3(const SiftScopeMeta *m)

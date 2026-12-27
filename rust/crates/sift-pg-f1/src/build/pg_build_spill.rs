@@ -412,7 +412,7 @@ pub(super) unsafe fn colb_spill_start(b: &mut ColBuild) -> Result<bool, SiftErro
     Ok(true)
 }
 
-pub(super) unsafe fn r3_spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
+pub(super) unsafe fn spill_run(b: &mut ColBuild) -> Result<(), SiftError> {
     if unsafe { (*b.batch).nrows } == 0 {
         return Ok(());
     }
@@ -813,7 +813,7 @@ pub(super) unsafe fn colb_scope_say_rollup(index: *mut c_void) -> Result<(), Sif
         check_host_st(st, &eb)
     })();
     if !snap.is_null() {
-        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap) };
     }
     res
 }

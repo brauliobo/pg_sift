@@ -9,8 +9,10 @@ use sift_planner::join_empty_reads::{
 };
 use sift_planner::join_shape_plan::RelSet;
 
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
-use sift_pg_agg_exec::compat::r3_aex_ffi::unnest_leaf_ffi::{sift_agg_late_col, sift_agg_late_key};
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
+    sift_agg_late_col, sift_agg_late_key,
+};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_plan::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use sift_pg_agg_plan::plan::join::pg_leaf::{

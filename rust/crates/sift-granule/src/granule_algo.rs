@@ -1,5 +1,5 @@
 //! Safe granule bitmask, sorted-dictionary search/matching, array-layout prefix-sum,
-//! and string-dictionary encoding helpers (`r3_f2_gp_ffi/granule_*_ffi`).
+//! and string-dictionary encoding helpers.
 
 use core::cmp::Ordering;
 

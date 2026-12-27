@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_r3_scope_register_drop(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct call to `sift_host_mcxt_register_cb`.
-    unsafe { crate::r3_aex_ffi::sift_host_mcxt_register_cb(mcxt, drop_fn, state, err) }
+    unsafe { crate::execution_kernels::sift_host_mcxt_register_cb(mcxt, drop_fn, state, err) }
 }
 
 pub(crate) unsafe fn sift_r3_scope_snap_begin(

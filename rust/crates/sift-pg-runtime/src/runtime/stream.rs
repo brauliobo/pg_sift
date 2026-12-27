@@ -108,7 +108,7 @@ unsafe fn wt_write_page_impl(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     #[cfg(feature = "host-pg")]
-    // SAFETY: reserves and writes page via `r3_core_ffi` without longjmp.
+    // SAFETY: reserves and writes page without longjmp.
     unsafe {
         crate::crt::host::io_stream::wt_write_page_try(wt, page.cast::<c_char>(), out_blk, eb)
     }

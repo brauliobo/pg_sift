@@ -99,7 +99,7 @@ impl Analysis {
     }
 }
 
-const fn flipped(cmp: u32) -> u8 {
+const fn reverse_cmp(cmp: u32) -> u8 {
     match cmp {
         SIFT_VK_CMP_LT => SIFT_VK_CMP_GT as u8,
         SIFT_VK_CMP_GT => SIFT_VK_CMP_LT as u8,
@@ -128,7 +128,11 @@ fn cmp_column_const(an: &mut Analysis, op: &[u32], ty: u32, fl: u32, a: usize, b
     let idx = an.npred;
     an.pred_col[idx] = an.reg_col[col];
     an.pred_f64[idx] = an.reg_f64[col];
-    an.pred_op[idx] = if swap { flipped(op[3]) } else { op[3] as u8 };
+    an.pred_op[idx] = if swap {
+        reverse_cmp(op[3])
+    } else {
+        op[3] as u8
+    };
     an.pred_imm[idx] = imm;
     true
 }

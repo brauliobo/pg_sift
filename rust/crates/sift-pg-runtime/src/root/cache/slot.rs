@@ -11,7 +11,6 @@ use sift_abi::HostMemCtx;
 
 use crate::root::cache::lru::{
     DListNode, dlist_delete, dlist_head_node, dlist_is_empty, dlist_push_tail,
-    sift_flip7_cache_tick,
 };
 use crate::root::host_alloc_in;
 
@@ -35,11 +34,7 @@ struct SiftSlotPin {
     slot: *mut SiftCacheSlot,
 }
 
-use crate::crt::entry_pg_ops::{
-    flip7_cache_cx_bytes as sift_flip7_cache_cx_bytes,
-    flip7_cache_delete_context as sift_flip7_cache_delete_context,
-    flip7_mcxt_register_cb as sift_flip7_mcxt_register_cb,
-};
+use crate::crt::entry_pg_ops::mcxt_register_cb;
 
 #[inline]
 unsafe fn slot_at(c: &SiftPinCache, i: c_int) -> *mut SiftCacheSlot {
@@ -125,7 +120,7 @@ pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
     }
     if !slot.cx.is_null() {
         // SAFETY: deletes slot's owned memory context.
-        unsafe { sift_flip7_cache_delete_context(slot.cx) };
+        unsafe { crate::crt::cachebudget_ops::sift_cache_delete_context(slot.cx.cast()) };
     }
     // SAFETY: zeroes the entire slot entry of `cache.stride` bytes.
     unsafe { ptr::write_bytes(s.cast::<u8>(), 0, cache.stride) };
@@ -248,8 +243,9 @@ pub unsafe fn sift_pin_cache_bytes(ctx: *mut c_void) -> usize {
     for i in 0..cache.n {
         // SAFETY: `i < cache.n`.
         let cx = unsafe { (*slot_at(cache, i)).cx };
-        // SAFETY: `sift_flip7_cache_cx_bytes` handles null safely.
-        bytes = bytes.wrapping_add(unsafe { sift_flip7_cache_cx_bytes(cx) });
+        // SAFETY: `sift_cache_cx_bytes` handles null safely.
+        bytes = bytes
+            .wrapping_add(unsafe { crate::crt::cachebudget_evict::sift_cache_cx_bytes(cx.cast()) });
     }
     bytes
 }
@@ -307,7 +303,7 @@ pub unsafe extern "C" fn sift_pin_cache_touch(c: *mut SiftPinCache, s: *mut Sift
     }
     // SAFETY: `c` and `s` are valid.
     unsafe {
-        (*s).used = sift_flip7_cache_tick();
+        (*s).used = crate::crt::cachebudget_evict::sift_cache_tick();
         lru_move(
             ptr::addr_of_mut!((*c).lru),
             ptr::addr_of_mut!((*s).node),
@@ -336,7 +332,7 @@ pub unsafe fn sift_pin_cache_fill(
                 next: ptr::null_mut(),
             },
             cx,
-            used: sift_flip7_cache_tick(),
+            used: crate::crt::cachebudget_evict::sift_cache_tick(),
             pins: 0,
             in_use: true,
             stale: false,
@@ -366,7 +362,7 @@ pub(crate) unsafe fn sift_cache_pin_register(
     unsafe {
         (*pin).release = release;
         (*pin).arg = arg;
-        sift_flip7_mcxt_register_cb(reader, ptr::addr_of_mut!((*pin).cb), pin_gone, pin.cast());
+        mcxt_register_cb(reader, ptr::addr_of_mut!((*pin).cb), pin_gone, pin.cast());
     }
 }
 

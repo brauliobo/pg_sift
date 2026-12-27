@@ -19,7 +19,7 @@ use crate::scan::fill::pg_scan_host::{
     sift_pg_zones_or_and_ranges,
 };
 use crate::source::qual_dim::{sift_r3_rs_agg_range_test, sift_r3_rs_agg_time_bound_zones};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_core::sys::root::col::abi::SiftColWTest;

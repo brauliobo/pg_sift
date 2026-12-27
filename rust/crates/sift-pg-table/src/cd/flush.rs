@@ -7,7 +7,7 @@ use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::common::{R3_ERR_SERIALIZATION, cstr_str, err_from_buf, raise_pg_err};
+use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, err_from_buf, raise_pg_err};
 use crate::ffi_guard;
 use sift_pg_base::c_host::sift_host_check_interrupts;
 
@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                 // SAFETY: reads relation name.
                 let name = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
                 return Err(raise_pg_err(
-                    R3_ERR_SERIALIZATION,
+                    TABLE_ERR_SERIALIZATION_FAILURE,
                     &format!(
                         "sift: the partitions of \"{name}\" were merged {regroups} times while a transaction flushed its column deltas"
                     ),

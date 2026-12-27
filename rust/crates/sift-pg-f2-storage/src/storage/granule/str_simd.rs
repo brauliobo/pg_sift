@@ -713,8 +713,6 @@ pub(crate) fn cfstr_bits_live_in_impl(
     Ok(!o.unsure)
 }
 
-// ---- Throwing entrypoints (invoked via thin C trampolines in r3_granule_pg.c) ----
-
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_cfstr_memo_strs_in(

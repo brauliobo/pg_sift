@@ -1,6 +1,3 @@
-//! Pure-Rust per-backend LRU/budget state machine for segment dictionary/metadata cache
-//! (`src/col/dictcache.c`, `flip7_core_root/col_dictcache.rs`).
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Key identifying one cached segment/leaf/unit object.

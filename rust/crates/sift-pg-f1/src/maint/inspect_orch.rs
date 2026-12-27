@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     Ok(())
 }
 
-/// Rust helper for `r3_buf_share_due` (sums buffered rows across open/sealed wbufs).
+/// Rust helper for `buf_share_due` (sums buffered rows across open/sealed wbufs).
 ///
 /// # Safety
 /// All pointers must be valid.
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_emit(
 /// C-ABI extent row passed between `sift_store_extent_map` and Rust sorting/emission.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct R3ExtRowC {
+pub struct ExtRowC {
     pub what: *const c_char,
     pub seg_gen: u64,
     pub start: u32,
@@ -458,7 +458,7 @@ pub struct R3ExtRowC {
 /// `rows` must have `n` entries.
 pub(crate) unsafe fn sift_rs_maint_extents_emit(
     rsi: *mut c_void,
-    rows: *mut R3ExtRowC,
+    rows: *mut ExtRowC,
     n: c_int,
 ) -> Result<(), SiftError> {
     let nu = n.max(0) as usize;

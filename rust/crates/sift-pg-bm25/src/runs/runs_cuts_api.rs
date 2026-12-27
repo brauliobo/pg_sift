@@ -8,21 +8,20 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "testing")]
-use crate::host::r3_host_mcxt_current;
+use crate::host::pg_mcxt_current;
 #[cfg(feature = "testing")]
-use crate::host::r3_host_mem_sample;
+use crate::host::pg_mem_sample;
 use crate::host::{
-    check_interrupts, host_in_temp_mcxt, r3_host_alloc, r3_host_spool_budget, r3_host_spool_close,
-    r3_host_spool_len, r3_host_spool_read, r3_host_spool_rewind, r3_host_spool_seek,
-    r3_host_spool_write,
+    check_interrupts, host_in_temp_mcxt, pg_alloc, pg_spool_budget, pg_spool_close, pg_spool_read,
+    pg_spool_rewind, pg_spool_seek, pg_spool_write,
 };
 use crate::query_api::check_r3;
-use crate::runs::runs_api::{
-    CSiftRunPlan, r3_host_spool_delete, r3_host_spool_shared_named, r3_host_spool_spilled,
-    r3_runs_spool_export, run_open_read_status, runs_open_and_begin, runs_run_release,
-};
 #[cfg(feature = "testing")]
-use crate::runs::runs_api::{r3_host_mcxt_allocated, r3_host_spool_resident};
+use crate::runs::runs_api::pg_mcxt_allocated;
+use crate::runs::runs_api::{
+    CSiftRunPlan, pg_spool_delete, pg_spool_shared_named, run_open_read_status,
+    runs_open_and_begin, runs_run_release, runs_spool_export,
+};
 use crate::runs::{
     CMergeOut, CRunIO, CRunReader, CSiftRun, CSiftTermCut, sift_rs_r3_runs_cuts,
     sift_rs_r3_runs_merge_docs, sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_open_readers,
@@ -46,31 +45,29 @@ unsafe fn open_samples(
         crate::try_status!(run_open_read_status(run, &mut sp, eb));
         (*io).buf = win;
         (*io).cap = 2048;
-        crate::try_status!(r3_host_spool_seek(sp, (*run).trailer, eb));
-        if !r3_host_spool_spilled(sp) {
+        crate::try_status!(pg_spool_seek(sp, (*run).trailer, eb));
+        if !sift_pg_core::sys::runtime::spool::sift_spool_spilled(sp) {
             (*io).spool = sp;
             (*io).phys_off = (*run).trailer;
             return SiftStatus::Ok;
         }
         (*io).spool = pool;
-        (*io).phys_off = r3_host_spool_len(pool);
+        (*io).phys_off = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
         let mut left = (*run).storage.len - (*run).trailer;
         while left > 0 {
             let n = (left as usize).min(2048);
-            crate::try_status!(r3_host_spool_read(sp, win.cast(), n, eb));
-            crate::try_status!(r3_host_spool_write(pool, win.cast(), n, eb));
+            crate::try_status!(pg_spool_read(sp, win.cast(), n, eb));
+            crate::try_status!(pg_spool_write(pool, win.cast(), n, eb));
             left -= n as u64;
             if let Err(ist) = check_interrupts(eb) {
                 return ist;
             }
         }
-        (*io).slice_end = r3_host_spool_len(pool);
+        (*io).slice_end = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
         #[cfg(feature = "testing")]
         {
-            (*plan).peak = (*plan)
-                .peak
-                .max(r3_host_mcxt_allocated(r3_host_mcxt_current()));
-            r3_host_mem_sample();
+            (*plan).peak = (*plan).peak.max(pg_mcxt_allocated(pg_mcxt_current()));
+            pg_mem_sample();
         }
         runs_run_release(run);
         SiftStatus::Ok
@@ -100,7 +97,7 @@ pub unsafe fn sift_runs_cuts(
             let mut samples: u64 = 0;
             let mut comparisons: u64 = 0;
             let res = (|| -> SiftStatus {
-                crate::try_status!(r3_host_alloc(
+                crate::try_status!(pg_alloc(
                     cxt,
                     (nruns as usize) * size_of::<CRunIO>(),
                     true,
@@ -108,7 +105,7 @@ pub unsafe fn sift_runs_cuts(
                     &mut ios_raw,
                     &mut eb,
                 ));
-                crate::try_status!(r3_host_alloc(
+                crate::try_status!(pg_alloc(
                     cxt,
                     (nruns as usize) * 2048,
                     false,
@@ -116,8 +113,8 @@ pub unsafe fn sift_runs_cuts(
                     &mut wins_raw,
                     &mut eb,
                 ));
-                crate::try_status!(r3_host_spool_budget(2 * BLCKSZ, &mut pool, &mut eb));
-                crate::try_status!(r3_host_spool_shared_named(
+                crate::try_status!(pg_spool_budget(2 * BLCKSZ, &mut pool, &mut eb));
+                crate::try_status!(pg_spool_shared_named(
                     (**runs).arena,
                     (**runs).fileset,
                     name,
@@ -136,7 +133,7 @@ pub unsafe fn sift_runs_cuts(
                         &mut eb,
                     ));
                 }
-                crate::try_status!(r3_host_spool_rewind(pool, &mut eb));
+                crate::try_status!(pg_spool_rewind(pool, &mut eb));
                 crate::try_status!(sift_rs_r3_runs_cuts(
                     ios,
                     nruns,
@@ -155,9 +152,9 @@ pub unsafe fn sift_runs_cuts(
                     (*plan).samples = samples;
                     (*plan).comparisons = comparisons;
                     (*plan).live = live;
-                    (*plan).copied = r3_host_spool_len(pool);
-                    let mp = r3_host_mcxt_allocated(cxt) + size_of::<CSiftTermCut>();
-                    r3_host_mem_sample();
+                    (*plan).copied = sift_pg_core::sys::runtime::spool::sift_spool_len(pool);
+                    let mp = pg_mcxt_allocated(cxt) + size_of::<CSiftTermCut>();
+                    pg_mem_sample();
                     mp
                 };
                 for i in 0..(nruns as usize) {
@@ -184,21 +181,19 @@ pub unsafe fn sift_runs_cuts(
                         runs_run_release(r);
                     }
                 }
-                r3_host_spool_close(pool);
-                crate::try_status!(r3_runs_spool_export(
-                    offsets,
-                    &raw mut (*plan).starts,
-                    &mut eb
-                ));
+                pg_spool_close(pool);
+                crate::try_status!(runs_spool_export(offsets, &raw mut (*plan).starts, &mut eb));
                 if ncuts == 0 {
-                    r3_host_spool_delete((**runs).arena, (**runs).fileset, name, (*plan).starts);
+                    pg_spool_delete((**runs).arena, (**runs).fileset, name, (*plan).starts);
                 }
                 #[cfg(feature = "testing")]
                 {
-                    (*plan).peak = (*plan)
-                        .peak
-                        .max(merge_peak + r3_host_spool_resident((*plan).starts))
-                        + size_of::<CSiftRunPlan>();
+                    (*plan).peak = (*plan).peak.max(
+                        merge_peak
+                            + sift_pg_core::sys::runtime::spool::sift_spool_resident(
+                                (*plan).starts,
+                            ),
+                    ) + size_of::<CSiftRunPlan>();
                 }
                 SiftStatus::Ok
             })();

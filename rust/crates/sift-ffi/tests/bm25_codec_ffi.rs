@@ -1,5 +1,3 @@
-//! Integration tests for BM25 FFI entrypoints (`sift-ffi/src/flip1_bm25/`).
-
 use core::ptr;
 
 #[unsafe(no_mangle)]

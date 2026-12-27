@@ -354,8 +354,6 @@ pub unsafe fn sift_chunk_payload(col: *const CColIn, n: c_int) -> u64 {
     total
 }
 
-// ---- Throwing entrypoints (invoked via thin C trampolines in r3_granule_pg.c) ----
-
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub(crate) unsafe fn sift_r3_dict_enc_adopt(

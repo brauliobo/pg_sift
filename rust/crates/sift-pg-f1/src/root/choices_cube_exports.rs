@@ -105,7 +105,7 @@ pub(crate) unsafe extern "C" fn sift_rs_ch_filter_point_tid(
     unsafe { write_cstr(&shown, out, cap) }
 }
 
-/// Selects global-order format minor (`pg_choices.c:r3_order_minor`).
+/// Selects global-order format minor (`pg_choices.c:order_minor`).
 pub(crate) fn sift_rs_ch_order_minor(
     has_seek: bool,
     has_perm: bool,

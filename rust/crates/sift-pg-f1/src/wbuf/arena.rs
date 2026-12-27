@@ -8,19 +8,16 @@ use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::ws::r3_a_rel_oid;
 use crate::c_host::sift_host_stringinfo_append;
 use crate::common::err_from_buf;
 use crate::ffi_guard;
 use crate::wbuf::{
     ARENA_FULL, ARENA_GONE, ARENA_NOT_STORED, ARENA_REBUILD_NO_SLOT, ARENA_REBUILD_OWN,
-    ARENA_REBUILD_WAITED, ARENA_STORED, RefRowC, StringInfoDataC, r3_b_arena_cv_broadcast,
-    r3_b_arena_cv_cancel, r3_b_arena_cv_prepare, r3_b_arena_cv_sleep_try, r3_b_arena_gc_seal_try,
-    r3_b_arena_get_try, r3_b_arena_register_exit, r3_b_arena_seg_map_try, r3_b_arena_seg_unmap,
-    r3_b_arena_slot_alive_try, r3_b_arena_spin_acquire, r3_b_arena_spin_release,
-    r3_b_db_exists_try, r3_b_dsm_why, r3_b_my_database_id, r3_b_my_proc_number, r3_b_now_ts,
-    r3_b_rel_locator, r3_b_rel_uses_local_bufs, r3_b_shm_log_grow_refused, r3_b_stmt_start_ts,
-    r3_b_ts_diff_exceeds,
+    ARENA_REBUILD_WAITED, ARENA_STORED, RefRowC, StringInfoDataC, arena_cv_broadcast,
+    arena_cv_prepare, arena_cv_sleep_try, arena_gc_seal_try, arena_get_try, arena_register_exit,
+    arena_seg_map_try, arena_seg_unmap, arena_slot_alive_try, arena_spin_acquire,
+    arena_spin_release, db_exists_try, my_database_id, my_proc_number, rel_locator,
+    rel_uses_local_bufs, shm_log_grow_refused, ts_diff_exceeds,
 };
 
 pub const ARENA_SLOTS: usize = 256;
@@ -133,7 +130,7 @@ unsafe fn arena_get() -> Result<*mut ArenaC, SiftError> {
         return Ok(cached);
     }
     // SAFETY: attaches/initializes shared arena DSM via `SIFT_HOST_TRY`.
-    let ptr_out = unsafe { r3_b_arena_get_try() }?;
+    let ptr_out = unsafe { arena_get_try() }?;
     let a = ptr_out as *mut ArenaC;
     if !a.is_null() {
         ALOCAL.with(|c| c.borrow_mut().arena = a);
@@ -147,7 +144,7 @@ unsafe fn seg_map(idx: c_int) -> Result<*mut u8, SiftError> {
         return Ok(cur);
     }
     // SAFETY: maps shared DSM segment via `SIFT_HOST_TRY`.
-    let ptr_out = unsafe { r3_b_arena_seg_map_try(idx) }?;
+    let ptr_out = unsafe { arena_seg_map_try(idx) }?;
     if !ptr_out.is_null() {
         ALOCAL.with(|c| c.borrow_mut().segmem[idx as usize] = ptr_out);
     }
@@ -156,16 +153,16 @@ unsafe fn seg_map(idx: c_int) -> Result<*mut u8, SiftError> {
 
 unsafe fn seg_unmap(idx: c_int) {
     // SAFETY: unmaps DSM segment.
-    unsafe { r3_b_arena_seg_unmap(idx) };
+    unsafe { arena_seg_unmap(idx) };
     ALOCAL.with(|c| c.borrow_mut().segmem[idx as usize] = ptr::null_mut());
 }
 
 unsafe fn arena_unmap_surplus(a: *mut ArenaC) {
     // SAFETY: acquires/releases arena spinlock around reading `a->nsegs`.
     let n = unsafe {
-        r3_b_arena_spin_acquire(a.cast());
+        arena_spin_acquire(a.cast());
         let n = (*a).nsegs;
-        r3_b_arena_spin_release(a.cast());
+        arena_spin_release(a.cast());
         n
     };
     loop {
@@ -228,12 +225,12 @@ fn drop_last_segment(a: &mut ArenaC) {
 unsafe fn arena_trim(a: *mut ArenaC) {
     // SAFETY: acquires/releases spinlock while trimming idle trailing segments.
     unsafe {
-        r3_b_arena_spin_acquire(a.cast());
+        arena_spin_acquire(a.cast());
         let aref = &mut *a;
         while aref.nsegs > 0 && last_segment_idle(aref) {
             drop_last_segment(aref);
         }
-        r3_b_arena_spin_release(a.cast());
+        arena_spin_release(a.cast());
         arena_unmap_surplus(a);
     }
 }
@@ -246,20 +243,20 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
         (st.nmapped, st.grow_refused_at)
     });
     // SAFETY: queries current timestamp.
-    let now = unsafe { r3_b_now_ts() };
+    let now = unsafe { crate::col::pg_prim::sift_cpg_now_ts() };
     // SAFETY: checks timestamp difference.
     let retry_ok =
-        refused_at == 0 || unsafe { r3_b_ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS) };
+        refused_at == 0 || unsafe { ts_diff_exceeds(refused_at, now, ARENA_GROW_RETRY_MS) };
     // SAFETY: acquires/releases spinlock.
     let (n, grow) = unsafe {
-        r3_b_arena_spin_acquire(a.cast());
+        arena_spin_acquire(a.cast());
         let aref = &mut *a;
         let n = aref.nsegs;
         let g = aref.want_grow && (n as usize) < ARENA_SEGS && retry_ok;
         if !g {
             aref.want_grow = false;
         }
-        r3_b_arena_spin_release(a.cast());
+        arena_spin_release(a.cast());
         (n, g)
     };
     let mut cur_mapped = mapped;
@@ -267,7 +264,7 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
         // SAFETY: maps existing segment `cur_mapped`.
         if unsafe { seg_map(cur_mapped)? }.is_null() {
             // SAFETY: reads `sift_dsm_why()`.
-            let why = unsafe { CStr::from_ptr(r3_b_dsm_why()).to_string_lossy() };
+            let why = unsafe { CStr::from_ptr(crate::host::sift_dsm_why()).to_string_lossy() };
             return Err(limit_err(format!("sift: {why}")));
         }
         cur_mapped += 1;
@@ -280,15 +277,15 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
     if unsafe { seg_map(n)? }.is_null() {
         if refused_at == 0 {
             // SAFETY: logs once per backend.
-            unsafe { r3_b_shm_log_grow_refused() };
+            unsafe { shm_log_grow_refused() };
         }
         // SAFETY: records refusal timestamp and clears `want_grow`.
         unsafe {
-            let ts = r3_b_now_ts();
+            let ts = crate::col::pg_prim::sift_cpg_now_ts();
             ALOCAL.with(|c| c.borrow_mut().grow_refused_at = ts);
-            r3_b_arena_spin_acquire(a.cast());
+            arena_spin_acquire(a.cast());
             (*a).want_grow = false;
-            r3_b_arena_spin_release(a.cast());
+            arena_spin_release(a.cast());
         }
         return Ok(cur_mapped > mapped);
     }
@@ -298,7 +295,7 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
     });
     // SAFETY: publishes newly created segment under spinlock.
     let release = unsafe {
-        r3_b_arena_spin_acquire(a.cast());
+        arena_spin_acquire(a.cast());
         let aref = &mut *a;
         let rel = aref.nsegs != n;
         if !rel {
@@ -312,7 +309,7 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
             aref.nsegs += 1;
         }
         aref.want_grow = false;
-        r3_b_arena_spin_release(a.cast());
+        arena_spin_release(a.cast());
         rel
     };
     if release {
@@ -482,18 +479,18 @@ unsafe fn slot_enter(
         let nmapped = ALOCAL.with(|c| c.borrow().nmapped);
         // SAFETY: acquires spinlock; returns holding spinlock when `Some(si)`.
         unsafe {
-            r3_b_arena_spin_acquire(a.cast());
+            arena_spin_acquire(a.cast());
             let aref = &mut *a;
             if aref.nsegs <= nmapped {
                 if let Some(si) = slot_find(aref, indexoid, loc, seg_gen, create) {
                     return Ok(Some(si));
                 }
                 if !aref.want_grow {
-                    r3_b_arena_spin_release(a.cast());
+                    arena_spin_release(a.cast());
                     return Ok(None);
                 }
             }
-            r3_b_arena_spin_release(a.cast());
+            arena_spin_release(a.cast());
         }
         // SAFETY: syncs/grows segments outside spinlock.
         if !unsafe { arena_sync(a)? } {
@@ -624,9 +621,9 @@ unsafe fn slot_room(a: &mut ArenaC, si: usize, need: usize) -> Option<usize> {
 unsafe fn not_stored(a: *mut ArenaC) -> c_int {
     // SAFETY: increments `rows_not_stored` under spinlock.
     unsafe {
-        r3_b_arena_spin_acquire(a.cast());
+        arena_spin_acquire(a.cast());
         (*a).rows_not_stored += 1;
-        r3_b_arena_spin_release(a.cast());
+        arena_spin_release(a.cast());
     }
     ARENA_NOT_STORED
 }

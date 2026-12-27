@@ -1,5 +1,3 @@
-//! Plan query/load/unload/free C-ABI exports for `r3_col_ffi::gpu_plan`.
-
 use crate::guard::host_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

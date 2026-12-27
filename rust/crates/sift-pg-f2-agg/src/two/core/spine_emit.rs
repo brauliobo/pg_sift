@@ -20,8 +20,8 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_tail_ffi::sift_agg_rdim_shift_interval;
-use sift_pg_agg_exec::compat::r3_aex_ffi::two_hash::{
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
+use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_rs_two_hash_collect, sift_rs_two_hash_probe,
 };
 use sift_pg_agg_exec::ht::sift_hash_bytes;

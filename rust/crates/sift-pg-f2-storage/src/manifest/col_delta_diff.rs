@@ -16,7 +16,7 @@ use crate::f2::manifest::col_delta_types::{
 };
 
 use super::col_delta_idx::CSiftColSchema;
-use super::r3_alloc;
+use super::try_alloc;
 
 const SIFT_F2_DIFF_MAX_LEAVES: usize = 9;
 use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     break;
                 }
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let buf = unsafe { r3_alloc(out_cx, len as usize, false, false)? };
+                let buf = unsafe { try_alloc(out_cx, len as usize, false, false)? };
                 // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
                 unsafe { ptr::copy_nonoverlapping(tmp.as_ptr(), buf, len as usize) };
                 let idx = gr.nchanged as usize;
@@ -464,7 +464,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
         {
             let slen = out.leaves.cell[i].slen as usize;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let dst = unsafe { r3_alloc(out_cx, slen.max(1), false, false)? };
+            let dst = unsafe { try_alloc(out_cx, slen.max(1), false, false)? };
             if slen > 0 {
                 // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
                 unsafe { ptr::copy_nonoverlapping(out.leaves.cell[i].s.cast::<u8>(), dst, slen) };

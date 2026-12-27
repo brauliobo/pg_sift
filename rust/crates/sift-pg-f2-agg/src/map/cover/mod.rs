@@ -38,7 +38,7 @@ use combine::{
     bind_payload_cb_rs, date_classify_rs, fold_raw_span_rs, open_month_day_recs_rs,
     sift_pg_map_stored_elem_record, sift_preagg_stored_scan, stored_is_month_for_leaf_rs,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_cells::sift_agg_group_takes_cells;
+use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
 

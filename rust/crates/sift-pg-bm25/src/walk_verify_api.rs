@@ -8,7 +8,7 @@ use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use crate::bmw128::sift_live2_bounds_checksum;
-use crate::host::{host_alloc_arr_checked, r3_host_mcxt_current, r3_host_pfree};
+use crate::host::{host_alloc_arr_checked, pg_mcxt_current, pg_pfree};
 use crate::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
 use crate::livebounds_walk::{
     SiftLive2BoundEntry, sift_rs_verify_live2_bounds, sift_rs_verify_live2_page,
@@ -23,9 +23,8 @@ use crate::segment::{
     sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
 };
 use crate::walk_api::{
-    CSiftLiveHeaderData, Walk, dl_row_of, r3_host_live2_bounds_header, r3_host_live2_dead_all,
-    r3_seg_live_copy, r3_seg_live2_dirty, r3_seg_live2_header, typealign8, walk_corrupt,
-    walk_corrupt_fmt,
+    CSiftLiveHeaderData, Walk, dl_row_of, pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy,
+    seg_live2_dirty, seg_live2_header, typealign8, walk_corrupt, walk_corrupt_fmt,
 };
 use crate::walk_post::sift_rs_walk_verify_live_legacy;
 use sift_pg_core::bm25_simd::SiftGrp;
@@ -44,7 +43,7 @@ pub(super) unsafe fn verify_live(w: *mut Walk) {
         let llen = (h.ndocs as usize).div_ceil(8);
         let mut lh = CSiftLiveHeaderData::default();
         check_r3(
-            r3_seg_live_copy(
+            seg_live_copy(
                 &l,
                 0,
                 size_of::<CSiftLiveHeaderData>(),
@@ -75,11 +74,11 @@ pub(super) unsafe fn verify_live(w: *mut Walk) {
                 ),
             );
         }
-        let cur = r3_host_mcxt_current();
+        let cur = pg_mcxt_current();
         let d_raw = host_alloc_arr_checked::<u8>(cur, dlen, false, false).cast::<c_void>();
         let l_raw = host_alloc_arr_checked::<u8>(cur, llen, false, false).cast::<c_void>();
         check_r3(
-            r3_seg_live_copy(
+            seg_live_copy(
                 &l,
                 size_of::<CSiftLiveHeaderData>() as u64,
                 dlen,
@@ -90,7 +89,7 @@ pub(super) unsafe fn verify_live(w: *mut Walk) {
         );
         let live_start = typealign8((size_of::<CSiftLiveHeaderData>() as u64) + (dlen as u64));
         check_r3(
-            r3_seg_live_copy(&l, live_start, llen, l_raw.cast(), &mut eb),
+            seg_live_copy(&l, live_start, llen, l_raw.cast(), &mut eb),
             &eb,
         );
         let mut live: u64 = 0;
@@ -108,8 +107,8 @@ pub(super) unsafe fn verify_live(w: *mut Walk) {
             dirty_flag,
             &mut live,
         );
-        r3_host_pfree(d_raw);
-        r3_host_pfree(l_raw);
+        pg_pfree(d_raw);
+        pg_pfree(l_raw);
         if rc == 2 {
             walk_corrupt(seg, "Liveness bits are set past the last doc.");
         }
@@ -134,13 +133,13 @@ pub(super) unsafe fn verify_live2(w: *mut Walk) {
         let seg = (*w).seg;
         let l = seg_live_of(seg);
         let mut h = CSiftLive2HeaderData::default();
-        check_r3(r3_seg_live2_header(&l, &mut h, &mut eb), &eb);
+        check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
         let mut dm: *mut CDocMap = ptr::null_mut();
         check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
         let dbytes = (h.nsb as usize).div_ceil(8);
-        let dirty = host_alloc_arr_checked::<u8>(r3_host_mcxt_current(), dbytes, false, false);
+        let dirty = host_alloc_arr_checked::<u8>(pg_mcxt_current(), dbytes, false, false);
         let dirty_raw = dirty.cast::<c_void>();
-        check_r3(r3_seg_live2_dirty(&l, &h, dirty, &mut eb), &eb);
+        check_r3(seg_live2_dirty(&l, &h, dirty, &mut eb), &eb);
         let mut anydirty = false;
         for i in 0..dbytes {
             anydirty |= *dirty.add(i) != 0;
@@ -230,12 +229,12 @@ pub(super) unsafe fn verify_live2(w: *mut Walk) {
                 ),
             );
         }
-        r3_host_pfree(dirty_raw);
+        pg_pfree(dirty_raw);
 
         let mut bh = CSiftLive2BoundsHdr::default();
         let mut has_bh = false;
         check_r3(
-            r3_host_live2_bounds_header(&l, &h, &mut bh, &mut has_bh, &mut eb),
+            pg_live2_bounds_header(&l, &h, &mut bh, &mut has_bh, &mut eb),
             &eb,
         );
         if has_bh && bh.nentries > 0 {
@@ -243,14 +242,14 @@ pub(super) unsafe fn verify_live2(w: *mut Walk) {
                 + (size_of::<CSiftLive2BoundsHdr>() as u64);
             let n = bh.nentries.min(SIFT_LIVE2_BOUNDS_MAX);
             let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(
-                r3_host_mcxt_current(),
+                pg_mcxt_current(),
                 n as usize,
                 false,
                 false,
             );
             let eraw = entries.cast::<c_void>();
             check_r3(
-                r3_seg_live_copy(
+                seg_live_copy(
                     &l,
                     off,
                     (n as usize) * size_of::<SiftLive2BoundEntry>(),
@@ -260,7 +259,7 @@ pub(super) unsafe fn verify_live2(w: *mut Walk) {
                 &eb,
             );
             if sift_live2_bounds_checksum(entries.cast(), bh.nentries) != bh.checksum {
-                r3_host_pfree(eraw);
+                pg_pfree(eraw);
                 walk_corrupt_fmt(
                     seg,
                     format_args!(
@@ -292,10 +291,10 @@ pub(super) unsafe fn verify_live2(w: *mut Walk) {
                 let nn = msg.len().min(sbuf.len() - 1);
                 sbuf[..nn].copy_from_slice(&msg.as_bytes()[..nn]);
                 drop(msg);
-                r3_host_pfree(eraw);
+                pg_pfree(eraw);
                 walk_corrupt(seg, core::str::from_utf8_unchecked(&sbuf[..nn]));
             }
-            r3_host_pfree(eraw);
+            pg_pfree(eraw);
         }
     }
 }
@@ -307,10 +306,10 @@ pub(super) unsafe fn verify_dead2(w: *mut Walk) {
         let seg = (*w).seg;
         let l = seg_live_of(seg);
         let mut h = CSiftLive2HeaderData::default();
-        check_r3(r3_seg_live2_header(&l, &mut h, &mut eb), &eb);
+        check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
         if h.tbl_ndead == h.ndead {
             let nslots = h.nslots.max(1) as usize;
-            let cur = r3_host_mcxt_current();
+            let cur = pg_mcxt_current();
             let have = host_alloc_arr_checked::<u32>(cur, nslots, false, false);
             let want = host_alloc_arr_checked::<u32>(cur, nslots, false, false);
             let have_raw = have.cast::<c_void>();
@@ -325,12 +324,12 @@ pub(super) unsafe fn verify_dead2(w: *mut Walk) {
                     ),
                 );
             }
-            check_r3(r3_host_live2_dead_all(&l, &h, have, &mut eb), &eb);
+            check_r3(pg_live2_dead_all(&l, &h, have, &mut eb), &eb);
             check_r3(sift_rs_r3_count_dead(seg, &h, want, &mut eb), &eb);
             for i in 0..(h.nslots as usize) {
                 if *have.add(i) != *want.add(i) {
-                    r3_host_pfree(have_raw);
-                    r3_host_pfree(want_raw);
+                    pg_pfree(have_raw);
+                    pg_pfree(want_raw);
                     walk_corrupt_fmt(
                         seg,
                         format_args!(
@@ -341,8 +340,8 @@ pub(super) unsafe fn verify_dead2(w: *mut Walk) {
                     );
                 }
             }
-            r3_host_pfree(have_raw);
-            r3_host_pfree(want_raw);
+            pg_pfree(have_raw);
+            pg_pfree(want_raw);
         }
     }
 }

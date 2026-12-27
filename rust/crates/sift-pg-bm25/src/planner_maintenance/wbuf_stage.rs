@@ -52,7 +52,7 @@ fn flush_stage_slot(index: *mut c_void, s: &mut WbufStageSlot) -> Result<bool, S
     let rslice = unsafe { opt_slice(recs_ptr, total) };
     let (take_bytes, take_docs, take_dl) = wbuf_stage_take(rslice, broom);
     let sh_bloom = unsafe { (*pdata.cast::<WbufPageHdr>()).bloom };
-    let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
+    let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
     if take_bytes > 0 {
         let rem = total - take_bytes;
         let ed = host::edit_page(u64::from(hint.format), i64::from(buf))?;
@@ -160,7 +160,7 @@ fn flush_slot_by_idx(idx: usize) -> Result<(), SiftError> {
     };
     let open = write_buffer_ops::open_relation(u64::from(s.relid))?;
     if !open.is_null() {
-        let cur_loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(open) };
+        let cur_loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(open) };
         let res = if cur_loc.spc_oid == s.locator.spc_oid
             && cur_loc.db_oid == s.locator.db_oid
             && cur_loc.rel_number == s.locator.rel_number
@@ -386,7 +386,7 @@ pub(crate) fn aminsert(
     let stmt_docs = prep.docs as u32;
     let mut deferred_seals = prep.seals as u8;
     let unique_ret = prep.unique != 0;
-    let loc = unsafe { *crate::host_ops::io_ops::r3_host_rel_locator(index) };
+    let loc = unsafe { *crate::host_ops::io_ops::pg_rel_locator(index) };
     let crossed = if keyed || !stage_ok {
         wbuf_append(index, tid, terms, dl, fdl)?
     } else {

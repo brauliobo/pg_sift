@@ -1,5 +1,5 @@
 //! Rust replacement for `maint_inspect_host.c`:
-//! Direct Rust host hooks for `r3_ajsp_ffi::maint_inspect`, all 8 maintenance
+//! Maintenance
 //! inspection SQL functions (`sift_maint_queue`, `sift_maint_pacer`,
 //! `sift_maint_worker_blocker_sql`, `sift_maint_blocker`, `sift_rel_observability`,
 //! `sift_runtime_capabilities`, `sift_maint_rss`, `sift_maint_history`),
@@ -81,8 +81,6 @@ const OBS_TYPES: [u32; 11] = [
     INT8OID,
     INT8OID,
 ];
-
-/* ---- Direct Rust host hooks for `r3_ajsp_ffi::maint_inspect` ---- */
 
 pub unsafe fn host_obs_view(m: *mut c_void, out: *mut CMaintObsView) {
     let p = fetch_shmem_ptrs(m);

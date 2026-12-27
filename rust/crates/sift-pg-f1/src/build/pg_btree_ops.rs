@@ -272,7 +272,6 @@ pub(crate) unsafe fn colb_btree_best(
                         // Fetch attbyval/attlen for attribute 0 via `f1_pg_index_scan.c`? Let's get via `pg_type` or `TupleDescAttr`:
                         // Wait: `f1_pg_root_hooks.c` op 1 gives `indcollation`, let's check `attbyval`/`attlen` via `sift_col_rel` or add 2 fields to `f1_pg_root_hooks.c` op 4!
                         // Wait: `f1_pg_root_hooks.c` op 4 currently returns `atttypid`, `attcollation`, `attnotnull`, `det`, `attname`.
-                        // Let's check `r3_d_ord_tuples` (`f1_pg_index_scan.c` op 0, k=2, m=1) — it takes `TupleDesc`, while `op 3` takes `Relation`!
                         // Even better: in `f1_pg_root_hooks.c` op 4, `r->i32[3] = a->attlen; r->b[3] = a->attbyval;` (2 lines, still < 1000 LOC!).
                         let (attlen, attbyval) = (rdesc.i32s[3], rdesc.b[3]);
                         let step = (tuples / 256).max(1);

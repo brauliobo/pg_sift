@@ -10,12 +10,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::SiftTermInfo;
 use sift_pg_core::bm25_simd::SiftGrp;
 
-use crate::host::{r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete};
+use crate::host::{pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete};
 use crate::seg_abi::{
     CLive2, CSiftDocChunk, CSiftLive2HeaderData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, pc64, r3_seg_cur_next, r3_seg_dict_lookup,
-    r3_seg_live_cursor_new, r3_seg_live2_header, r3_seg_post_cursor, r3_seg_post_open,
-    r3_seg_sr_release, seg_live_of, sift_block_sb, sift_key_block,
+    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, pc64, seg_cur_next, seg_live_of, seg_live2_header,
+    seg_post_open, seg_sr_release, sift_block_sb, sift_key_block,
 };
 use crate::segment::{docmap_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
 
@@ -116,8 +115,8 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_cursor(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates cursor struct creation to `r3_seg_live_cursor_new`.
-    unsafe { r3_seg_live_cursor_new(seg, cx, out, err) }
+    // SAFETY: delegates cursor struct creation to `seg_live_cursor_new`.
+    unsafe { crate::seg_live_api::seg_live_cursor_new_rs(seg, cx, out, err) }
 }
 
 /// # Safety
@@ -212,7 +211,14 @@ pub unsafe extern "C" fn sift_rs_r3_seg_lookup(
     unsafe {
         let s = &mut *seg;
         let mut found = false;
-        let st = r3_seg_dict_lookup(s.dict, term, len, info, &raw mut found, err);
+        let st = crate::dict_read_api::dict_lookup_status(
+            s.dict.cast(),
+            term.cast(),
+            len,
+            info,
+            &raw mut found,
+            err,
+        );
         crate::try_status!(st);
         if !found {
             *out = false;
@@ -264,7 +270,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_stable(
         }
         let l = seg_live_of(s);
         let mut h = CSiftLive2HeaderData::default();
-        let st = r3_seg_live2_header(&raw const l, &raw mut h, err);
+        let st = seg_live2_header(&raw const l, &raw mut h, err);
         crate::try_status!(st);
         let kept = match live2_rs(s, err) {
             Ok(l2) => (*l2).h,
@@ -375,25 +381,25 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
             return SiftStatus::Ok;
         }
         let mut cx: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_mcxt_create(
-            r3_host_mcxt_current(),
+        crate::try_status!(pg_mcxt_create(
+            pg_mcxt_current(),
             c"sift term live".as_ptr(),
             true,
             &raw mut cx,
             err,
         ));
         let mut pc: *mut c_void = ptr::null_mut();
-        let st = r3_seg_post_open(s, info, cx, false, &raw mut pc, err);
+        let st = seg_post_open(s, info, cx, false, &raw mut pc, err);
         if st != SiftStatus::Ok {
-            r3_host_mcxt_delete(cx);
+            pg_mcxt_delete(cx);
             return st;
         }
-        let cur = r3_seg_post_cursor(pc);
+        let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
         let mut live = false;
         let res = (|| -> Result<(), SiftStatus> {
             while !live {
                 let mut g_ptr: *const SiftGrp = ptr::null();
-                status_ok(r3_seg_cur_next(cur, &raw mut g_ptr, err))?;
+                status_ok(seg_cur_next(cur, &raw mut g_ptr, err))?;
                 if g_ptr.is_null() {
                     break;
                 }
@@ -425,8 +431,8 @@ pub unsafe extern "C" fn sift_rs_r3_seg_term_live(
             }
             Ok(())
         })();
-        r3_seg_sr_release(&raw mut s.sr);
-        r3_host_mcxt_delete(cx);
+        seg_sr_release(&raw mut s.sr);
+        pg_mcxt_delete(cx);
         if let Err(st) = res {
             return st;
         }
@@ -475,7 +481,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_rank(
             }
             Ok(())
         })();
-        r3_seg_sr_release(&raw mut s.sr);
+        seg_sr_release(&raw mut s.sr);
         if let Err(st) = res {
             return st;
         }

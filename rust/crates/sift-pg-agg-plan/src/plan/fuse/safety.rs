@@ -12,7 +12,7 @@ use sift_ht::fuse_safety::{
     FuseSpecSummary, fuse_cursor_exec_check, fuse_run_arm_ok, fuse_run_const_params,
     fuse_run_plan_paths, fuse_run_probe_spec_may_raise, fuse_run_spec_may_raise,
 };
-use sift_planner::r3_fuse::{fuse_sort_op_safe, jsonb_col_raising_read};
+use sift_planner::fusion_safety::{fuse_sort_op_safe, jsonb_col_raising_read};
 
 use crate::ffi_guard;
 use crate::guard::opt_slice;

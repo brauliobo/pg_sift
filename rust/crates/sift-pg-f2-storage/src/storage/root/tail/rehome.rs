@@ -1,6 +1,3 @@
-//! Format 2 metadata slab rehoming host (replaces `src/host_pg/f2_tail_pg_rehome.c`
-//! and `flip3_f2_storage/tail_rehome_ffi.rs`).
-
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;

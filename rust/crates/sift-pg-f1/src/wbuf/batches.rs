@@ -18,8 +18,8 @@ use crate::common::{pg_free, pg_realloc};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
 use crate::core::xstamp::SiftXWaitC;
+use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
 use crate::ffi_guard;
-use crate::r3_aex_ffi::{sift_cache_delete_context, sift_host_mcxt_register_cb};
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::read::{
     wbuf_decode_row_impl, wbuf_keys_plan_impl, wbuf_load_heads_impl, wbuf_open_impl,
@@ -28,13 +28,11 @@ use crate::wbuf::read::{
 use crate::wbuf::{
     INVALID_XID, RawRecC, SIFT_COL_FORMAT_WBUFKEY, SIFT_LANES, SiftCWbufKeysC, SiftCWbufReaderC,
     SiftCWbufTokenC, SiftSegEntryC, SiftWbufSetStatsC, WbufLaneC, XST_ABORTED, XST_COMMITTED,
-    XST_NONE, XST_OPEN, block_sb, key_block, key_from_tid, r3_b_allocset_cache_try,
-    r3_b_cache_commit_try, r3_b_cache_create_context_try, r3_b_cache_register_sets,
-    r3_b_cache_tick, r3_b_cbatch_add_try, r3_b_cbatch_create_try, r3_b_cbatch_mark_dead_try,
-    r3_b_cbatch_reset_try, r3_b_cwbuf_decoded_note, r3_b_gen_context_create_try,
-    r3_b_mcxt_mem_allocated, r3_b_mcxt_set_parent, r3_b_page_lsn, r3_b_read_wbuf_page_try,
-    r3_b_rel_locator, r3_b_rel_needs_wal, r3_b_wbuf_xst_forget, r3_b_xwait_note, wbuf_xst_of,
-    xid_advance, xid_follows, xid_follows_or_eq,
+    XST_NONE, XST_OPEN, allocset_cache_try, block_sb, cache_commit_try, cache_create_context_try,
+    cache_register_sets, cbatch_add_try, cbatch_create_try, cbatch_mark_dead_try, cbatch_reset_try,
+    gen_context_create_try, key_block, key_from_tid, mcxt_mem_allocated, page_lsn,
+    read_wbuf_page_try, rel_locator, rel_needs_wal, wbuf_xst_of, xid_advance, xid_follows,
+    xid_follows_or_eq,
 };
 
 const SET_XOPEN: usize = 16;
@@ -43,7 +41,7 @@ const KEY_READS: usize = 4;
 const WRITTEN_SLOTS: usize = 4;
 
 #[cfg(feature = "host-pg")]
-use crate::leaf::write_buffer_hooks::r3_b_written_ring_slot;
+use crate::leaf::write_buffer_hooks::written_ring_slot;
 
 #[derive(Copy, Clone)]
 struct Held {
@@ -189,7 +187,7 @@ pub extern "C" fn sift_cwbuf_key_reads_reset() {
 pub(crate) unsafe fn wbuf_note_written_impl(index: *mut c_void, seg_gen: u64) {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { r3_b_rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index, &mut loc) };
     let w = WrittenEntry {
         db: loc.db_oid,
         rel: loc.rel_number,
@@ -203,7 +201,7 @@ pub(crate) unsafe fn wbuf_note_written_impl(index: *mut c_void, seg_gen: u64) {
         #[cfg(feature = "host-pg")]
         let slot = {
             // SAFETY: returns a slot in `0..WRITTEN_SLOTS` via `SIFT_RING_SLOT(written_ring, 4)`.
-            unsafe { r3_b_written_ring_slot() as usize }
+            unsafe { written_ring_slot() as usize }
         };
         #[cfg(not(feature = "host-pg"))]
         let slot = {
@@ -222,7 +220,7 @@ unsafe fn stamp_same(
     st: &PageStampC,
 ) -> Result<bool, SiftError> {
     // SAFETY: reads page LSN and WAL flag.
-    if unsafe { r3_b_page_lsn(page) == st.lsn && r3_b_rel_needs_wal(index) } {
+    if unsafe { page_lsn(page) == st.lsn && rel_needs_wal(index) } {
         return Ok(true);
     }
     // SAFETY: counts dead records on page.
@@ -296,7 +294,7 @@ unsafe extern "C" fn stamp_page_cb(arg: *mut c_void, blk: u32, page: *mut u8, us
     // SAFETY: `arg` is a valid `StampListC*`.
     unsafe {
         let sl = &mut *(arg as *mut StampListC);
-        let lsn = r3_b_page_lsn(page);
+        let lsn = page_lsn(page);
         if sl.n > 0 {
             let last = &mut *sl.p.add((sl.n - 1) as usize);
             if last.blk == blk {
@@ -344,10 +342,9 @@ unsafe fn fresh_read(
     lane: &mut [WbufLaneC; SIFT_LANES],
     stamp: Option<&mut [StampListC; SIFT_LANES]>,
 ) -> Result<Fresh, SiftError> {
-    // SAFETY: clears per-read xid cache.
-    unsafe { r3_b_wbuf_xst_forget() };
+    crate::core::misc_state::wbuf_xst_forget();
     // SAFETY: creates GenerationContext in CurrentMemoryContext.
-    let arena = unsafe { r3_b_gen_context_create_try(c"sift col write buffer records".as_ptr()) }?;
+    let arena = unsafe { gen_context_create_try(c"sift col write buffer records".as_ptr()) }?;
     let mut f = Fresh {
         arena,
         bytes: 0,
@@ -474,8 +471,7 @@ fn set_note(s: &mut BatchSetC, h: &Held) {
 }
 
 unsafe fn set_stamp(s: &mut BatchSetC) -> u32 {
-    // SAFETY: clears xid cache before checking open xids.
-    unsafe { r3_b_wbuf_xst_forget() };
+    crate::core::misc_state::wbuf_xst_forget();
     let i = 0usize;
     while i < (s.nopen as usize) && !s.xbad {
         let x = s.xopen[i];
@@ -546,10 +542,10 @@ unsafe fn set_fill(
         } else {
             // SAFETY: creates batch in `s.cx`.
             let bp: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| unsafe {
-                r3_b_cbatch_create_try(s.cx, s.schema, output, err)
+                cbatch_create_try(s.cx, s.schema, output, err)
             })?;
             // SAFETY: resets batch for `sb`.
-            unsafe { r3_b_cbatch_reset_try(bp, sb) }?;
+            unsafe { cbatch_reset_try(bp, sb) }?;
             if s.n == s.cap {
                 let new_cap = if s.cap > 0 { 2 * s.cap } else { 8 };
                 let bytes = (new_cap as usize) * size_of::<*mut SiftColBatchC>();
@@ -587,7 +583,7 @@ unsafe fn set_fill(
         unsafe { wbuf_decode_row_impl(r, &rec, &mut row)? };
         crate::guard::host_try(|eb| {
             // SAFETY: appends row to batch via `SIFT_HOST_TRY`.
-            unsafe { r3_b_cbatch_add_try(b, &row, eb) }
+            unsafe { cbatch_add_try(b, &row, eb) }
         })?;
     }
     Ok(true)
@@ -601,7 +597,9 @@ unsafe fn fresh_stamp(f: &Fresh, w: &mut SiftXWaitC) {
         // SAFETY: `w` is valid.
         let bad = (h.xst != XST_COMMITTED && h.xst != XST_OPEN)
             || (h.xst == XST_OPEN
-                && !unsafe { r3_b_xwait_note((w as *mut SiftXWaitC).cast(), h.xmin) });
+                && !unsafe {
+                    crate::core::xstamp::sift_xwait_note((w as *mut SiftXWaitC).cast(), h.xmin)
+                });
         if bad {
             w.top = INVALID_XID;
             return;

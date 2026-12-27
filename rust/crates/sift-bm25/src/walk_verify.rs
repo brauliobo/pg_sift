@@ -1,8 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Safe segment walk, liveness verification, live-bound candidate heap, and
-//! field-dl verification logic drained from `src/bm25/bridge/{walk.c,livebounds_fielddl.c}`
-//! and `rust/crates/sift-ffi/src/flip1_bm25/livebounds_walk.rs`.
+//! field-length verification.
 
 use crate::varint::align4;
 use core::cmp::Ordering;

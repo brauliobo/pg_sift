@@ -16,8 +16,8 @@ use crate::SiftSegEntry;
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host_ops::{
-    r3_host_alloc, r3_host_check_interrupts, r3_host_mcxt_current, r3_host_pfree,
-    rs_drop_handle_now, rs_register_drop_handle,
+    pg_alloc, pg_check_interrupts, pg_mcxt_current, pg_pfree, rs_drop_handle_now,
+    rs_register_drop_handle,
 };
 
 use crate::consts::{
@@ -173,7 +173,7 @@ impl WbufPageHost for WbufPageState {
                     [0; SIFT_MAX_FIELDS],
                 ));
             }
-            host_status!(r3_host_check_interrupts)?;
+            host_status!(pg_check_interrupts)?;
         }
     }
 
@@ -195,7 +195,7 @@ pub(crate) fn wbuf_open(
     filter_arg: *mut c_void,
 ) -> Result<*mut RsPgWbufReader, SiftError> {
     let mut page_raw: *mut c_void = ptr::null_mut();
-    host_status!(r3_host_alloc, mcxt, BLCKSZ, false, false, &mut page_raw)?;
+    host_status!(pg_alloc, mcxt, BLCKSZ, false, false, &mut page_raw)?;
     let r_box = Box::new(RsPgWbufReader {
         st: WbufPageState {
             index,
@@ -225,7 +225,7 @@ pub(crate) fn wbuf_open(
         Err(e) => {
             unsafe {
                 drop(Box::from_raw(r_ptr));
-                r3_host_pfree(page_raw);
+                pg_pfree(page_raw);
             }
             return Err(e);
         }
@@ -246,8 +246,8 @@ pub(crate) unsafe fn wbuf_close(r: *mut RsPgWbufReader) {
         let lane_it = (*r).st.lane_it;
         let handle = (*r).drop_handle;
         rs_drop_handle_now(handle);
-        r3_host_pfree(page.cast());
-        r3_host_pfree(lane_it);
+        pg_pfree(page.cast());
+        pg_pfree(lane_it);
     }
 }
 
@@ -359,7 +359,7 @@ pub(crate) unsafe fn wbuf_skipped_fields(r: &RsPgWbufReader, ndocs_io: *mut u64,
 }
 
 pub(crate) fn wbuf_has_docs(index: *mut c_void, entry: &SiftSegEntry) -> Result<bool, SiftError> {
-    let mcxt = unsafe { r3_host_mcxt_current() };
+    let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
     let mut doc = CSiftWbufDoc::zeroed();
     let res = wbuf_next(unsafe { &mut *r }, &mut doc);
@@ -399,7 +399,7 @@ pub(crate) fn wbuf_bulkdelete(
     cbstate: *mut c_void,
     stats: *mut c_void,
 ) -> Result<i64, SiftError> {
-    let mcxt = unsafe { r3_host_mcxt_current() };
+    let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
     let res = host::lane_delete(
         index,
@@ -441,7 +441,7 @@ pub(crate) fn verify_page_cb(
 }
 
 pub(crate) fn wbuf_verify(index: *mut c_void, entry: &SiftSegEntry) -> Result<u64, SiftError> {
-    let mcxt = unsafe { r3_host_mcxt_current() };
+    let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
     let res = write_buffer_ops::verify_lane(
         index,
@@ -463,7 +463,7 @@ pub(crate) fn wbuf_walk_totals(
 ) -> Result<(u64, u64), SiftError> {
     #[cfg(feature = "testing")]
     TEST_WBUF_WALKS.with(|c| c.set(c.get() + 1));
-    let mcxt = unsafe { r3_host_mcxt_current() };
+    let mcxt = unsafe { pg_mcxt_current() };
     let r = wbuf_open(index, entry, mcxt, Some(no_page_filter), ptr::null_mut())?;
     let mut doc = CSiftWbufDoc::zeroed();
     let res = (|| -> Result<(u64, u64), SiftError> {

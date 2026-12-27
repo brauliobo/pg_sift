@@ -57,7 +57,7 @@ fwd_neon!(colk_int_stats_neon, colk_int_stats_sc, (a: *const i64, n: u32, mn: *m
 fwd_neon!(colk_gather_stats_neon, colk_gather_stats_sc, (a: *const i64, idx: *const u32, n: u32, sum: *mut i64, mn: *mut i64, mx: *mut i64));
 fwd_neon!(colk_expand_parents_neon, colk_expand_parents_sc, (end: *const u32, np: u32, parent: *mut u32));
 fwd_neon!(colk_str_contains_neon, colk_str_contains_sc, (out: *mut u64, bytes: *const c_char, off: *const u32, n: u32, needle: *const c_char, m: u32, fold: bool));
-fwd_neon!(colk_anc_match_neon, colk_anc_match_sc, (a: *const i64, n: u32, c: u64, flip: u64, bmin: u64, bmax: u64, bits: *mut u64));
+fwd_neon!(colk_anc_match_neon, colk_anc_match_sc, (a: *const i64, n: u32, c: u64, xor_mask: u64, bmin: u64, bmax: u64, bits: *mut u64));
 fwd_neon!(colk_anc_match32_neon, colk_anc_match32_sc, (a: *const u32, n: u32, base: u32, c: u32, bmin: u32, bmax: u32, bits: *mut u64));
 
 #[inline(never)]

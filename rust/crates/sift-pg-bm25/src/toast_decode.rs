@@ -2,7 +2,7 @@
 //!
 //! Streaming PGLZ and LZ4 TOAST decoder for BM25 index builds. Both a fallible
 //! zero-`longjmp` C-ABI entrypoint (`sift_rs_r3_toast_decode`, used by
-//! `src/bm25/build/text.c` via `R3_TRY` callbacks) and an infallible C-ABI
+//! `src/bm25/build/text.c` via `PG_TRY` callbacks) and an infallible C-ABI
 //! entrypoint (`sift_toast_decode`, for in-memory callers and unit tests) are
 //! exported.
 
@@ -13,7 +13,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 const TOAST_PGLZ_COMPRESSION_ID: c_int = 0;
 
-pub type R3ToastReadFn = unsafe extern "C" fn(
+pub type ToastReadFn = unsafe extern "C" fn(
     arg: *mut c_void,
     dst: *mut u8,
     len: c_int,
@@ -21,7 +21,7 @@ pub type R3ToastReadFn = unsafe extern "C" fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 
-pub type R3ToastWriteFn = unsafe extern "C" fn(
+pub type ToastWriteFn = unsafe extern "C" fn(
     arg: *mut c_void,
     src: *const u8,
     len: c_int,

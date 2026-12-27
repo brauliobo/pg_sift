@@ -3,7 +3,7 @@
 use core::ffi::{c_int, c_void};
 use core::slice;
 
-pub use sift_plan_ir::r3_qual::{
+pub use sift_plan_ir::scan_quals::{
     bq_apply_bool_mask, bq_clause_stage, bq_input_pos, bq_plan_stage, bq_propagate_step_mask,
     qual_eval_null_test, qual_like_exact_check, qual_narrow_i64_to_i32, qual_private_strategy,
     qual_promote_op_ok, qual_promote_saop_ok, source_take_rows_mask,

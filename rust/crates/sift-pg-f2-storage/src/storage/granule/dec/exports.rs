@@ -62,8 +62,6 @@ pub unsafe fn sift_str_own_free(own: *mut CStrOwn) {
     }
 }
 
-// ---- Throwing entrypoints (invoked via thin C trampolines in r3_granule_pg.c) ----
-
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_chunk_open(

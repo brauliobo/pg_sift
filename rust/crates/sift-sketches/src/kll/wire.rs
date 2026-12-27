@@ -51,7 +51,7 @@ impl Kll {
         buf[16..24].copy_from_slice(&min_bits.to_le_bytes());
         buf[24..32].copy_from_slice(&max_bits.to_le_bytes());
         buf[32..40].copy_from_slice(&self.rng.to_le_bytes());
-        buf[40..48].copy_from_slice(&self.flips.to_le_bytes());
+        buf[40..48].copy_from_slice(&self.parity_bits.to_le_bytes());
         buf[48..52].copy_from_slice(&nitems.to_le_bytes());
 
         let mut item_off = pre;
@@ -109,7 +109,7 @@ impl Kll {
             min: hdr.min,
             max: hdr.max,
             rng: hdr.rng,
-            flips: hdr.flips,
+            parity_bits: hdr.parity_bits,
             tcap: total_cap(u32::from(hdr.k), hdr.nlevels),
             levels,
         })
@@ -123,7 +123,7 @@ struct WireHdr {
     min: f64,
     max: f64,
     rng: u64,
-    flips: u64,
+    parity_bits: u64,
     items_off: usize,
 }
 
@@ -152,7 +152,7 @@ fn parse_wire(blob: &[u8]) -> Result<WireHdr, SiftError> {
     let min_bits = le64(16);
     let max_bits = le64(24);
     let rng = le64(32);
-    let flips = le64(40);
+    let parity_bits = le64(40);
     let nitems = u32_at(blob, 48);
     let stored_crc = u32_at(blob, 52);
 
@@ -232,7 +232,7 @@ fn parse_wire(blob: &[u8]) -> Result<WireHdr, SiftError> {
         min,
         max,
         rng,
-        flips,
+        parity_bits,
         items_off: pre,
     })
 }

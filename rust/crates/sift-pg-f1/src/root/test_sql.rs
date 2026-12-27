@@ -22,7 +22,7 @@ use crate::core::SiftCZoneC;
 use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::root::verify_orch::SiftDirPartC;
-use crate::scan::r3_c_cseg_unit_of_block;
+use crate::scan::cseg_unit_of_block;
 use crate::seg::SiftColSegmentC;
 use crate::seg::dict_search_exports::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
 use crate::seg::gorder_core_exports::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         )?;
                     }
                     5 => {
-                        let u = unsafe { r3_c_cseg_unit_of_block(seg.cast(), arg_i64 as u32) };
+                        let u = unsafe { cseg_unit_of_block(seg.cast(), arg_i64 as u32) };
                         let keyed = (sg.entry.flags & SIFT_SEG_KEYED) != 0
                             || sg.entry.format == SIFT_COL_FORMAT_KEYED;
                         let kname = if u == u32::MAX {

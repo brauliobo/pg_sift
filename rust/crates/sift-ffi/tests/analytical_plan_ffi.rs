@@ -1,14 +1,11 @@
-//! Unit and integration tests for F2 Agg Plan Core, Fuse, Qual, Hybrid,
-//! Order & JSONB-Safety Rust crates (`sift-plan-ir`, `sift-cost`, `sift-planner`, `sift-ffi`).
-
 use core::cmp::Ordering;
 
-use sift_cost::r3_plan_cost::{
+use sift_cost::plan_cost::{
     SIFT_ROWS_DERIVED, SIFT_ROWS_STAR, SIFT_ROWS_TEXT, SIFT_ROWS_TOTALS, part_prune_start_share,
     rows_index_walk_cost, rows_limit_skip_check, rows_served_asks, topk_limit_plus_offset,
     topk_path_force_skip,
 };
-use sift_plan_ir::r3_qual::{
+use sift_plan_ir::scan_quals::{
     BT_EQUAL, BT_GREATER, BT_LESS, COL_STRAT_LIKE, COL_STRAT_NE, COL_STRAT_NOT_LIKE, OID_DATE,
     OID_NUMERIC, OID_TIMESTAMP, SAGG_C_F64, SAGG_C_TEXT, SIFT_BQ_PG, SIFT_BQ_PGX, SIFT_BQ_STEP,
     SIFT_BQ_TEXT, SIFT_BQ_VX, SIFT_LIKE_CONTAINS, bq_apply_bool_mask, bq_clause_stage,
@@ -16,7 +13,12 @@ use sift_plan_ir::r3_qual::{
     qual_like_exact_check, qual_narrow_i64_to_i32, qual_private_strategy, qual_promote_op_ok,
     qual_promote_saop_ok, source_take_rows_mask,
 };
-use sift_planner::r3_fuse::{
+use sift_planner::analytical_plan::{
+    DimCteUse, PG_CATALOG_NAMESPACE, SIFT_ADAPTIVE_LARGE, SIFT_ADAPTIVE_NONE, SIFT_ADAPTIVE_SMALL,
+    adaptive_branch_from_alias, dim_cte_keep_shared, dim_cte_use_merge, invert_int_key_type,
+    is_pg_count_agg, lineage_exact_key_type, part_prune_outcome,
+};
+use sift_planner::fusion_safety::{
     OID_BOOL, OID_FLOAT8, OID_JSONB, OID_TEXT, SAGG_AVG, SAGG_E_EACH, SAGG_E_RECORDSET,
     SAGG_E_UNNEST, SAGG_STDDEV_POP, SAGG_SUM, SAGG_V_CAST, SAGG_V_TEXT, SIFT_FUSE_PATHS_DONE,
     SIFT_FUSE_PATHS_EXACT_OK, SIFT_FUSE_PATHS_F8_BOUNDED, SIFT_FUSE_PATHS_FAIL,
@@ -24,7 +26,7 @@ use sift_planner::r3_fuse::{
     fuse_pack_path_flags, fuse_probe_flags_safe, fuse_safe_pct_directarg, fuse_sort_op_safe,
     jsonb_col_raising_read,
 };
-use sift_planner::r3_hybrid::{
+use sift_planner::hybrid_scan::{
     HybridStringVerdict, INVALID_BLOCK_NUMBER, OID_INT4, OID_INT8, OID_UUID, OID_VARCHAR,
     SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE, SIFT_COLOP_EQ,
     SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_ICONTAINS, SIFT_COLOP_IEQ, SIFT_COLOP_IPREFIX,
@@ -37,18 +39,13 @@ use sift_planner::r3_hybrid::{
     hybrid_point_type, hybrid_row_cmp, hybrid_runtime_route_decide, hybrid_type_usable,
     hybrid_vals_proj_bytes,
 };
-use sift_planner::r3_order::{
+use sift_planner::sort_layout::{
     BSORT_MAX_BUDGET, BSORT_MIN_BUDGET, PackedRow, PackedRow128, bsort_bytes_cmp_slices,
     bsort_bytes_prefix_k0, bsort_clamp_budget, bsort_log2_depth, bsort_merge_plan,
     bsort_should_prune_bound, bsort_slice_range, maxalign, maxalign_down, rank_bit_width_u32,
     rank_bit_width_u64, rank_encode_i32, rank_encode_i64, rank_encode_u64, rank_hash_bytes,
     rank_hash_u64, rank_lsd_radix_sort_64, rank_lsd_radix_sort_128, rank_mask_byval,
     rank_pack64_push, rank_pack128_push, rank_should_demote,
-};
-use sift_planner::r3_plan_core::{
-    DimCteUse, PG_CATALOG_NAMESPACE, SIFT_ADAPTIVE_LARGE, SIFT_ADAPTIVE_NONE, SIFT_ADAPTIVE_SMALL,
-    adaptive_branch_from_alias, dim_cte_keep_shared, dim_cte_use_merge, invert_int_key_type,
-    is_pg_count_agg, lineage_exact_key_type, part_prune_outcome,
 };
 
 #[test]

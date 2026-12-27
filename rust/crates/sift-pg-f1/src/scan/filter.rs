@@ -11,9 +11,7 @@ use sift_abi::col::{
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::abi::ws::{
-    SiftColSelC, SiftColUnitC, r3_a_ctest_make_try, sift_r3_mcxt_switch as r3_b_mcxt_switch,
-};
+use crate::abi::ws::{SiftColSelC, SiftColUnitC, ctest_make_try, sift_r3_mcxt_switch};
 use crate::core::SiftCChunkC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::point_scope::sift_rs_col_point_sel;
@@ -23,24 +21,22 @@ use crate::scan::unit::col_nwords;
 use crate::scan::unit::{unit_chunk_impl, unit_chunk_raw_impl, unit_dict_impl, unit_inline_impl};
 use crate::scan::{
     COL_TEST_IS_NULL, COL_TEST_RANGE, CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_SCHEMA, CSEG_OFF_ENTRY,
-    ColUnitC, SiftColCountersC, SiftColGroupPredC, alloc_in_try as r3_b_alloc_in_try,
-    alloc_zero_in_try as r3_b_alloc_zero_in_try, bit_clear, bit_test, check_status,
-    palloc_try as r3_b_palloc_try, palloc0_try as r3_b_palloc0_try, pfree_try as r3_b_pfree_try,
-    r3_c_bits_count, r3_c_cchunk_tag_bits, r3_c_ctest_make_strs, r3_c_ctest_run_try,
-    r3_c_filter_run_window_try, r3_c_filter_tids_pg_try, r3_c_pred_is_bound,
-    r3_c_tidbridge_probe_sb, r3_c_unit_group_pg_try, r3_c_vet_pg_try, set_ones,
+    ColUnitC, SiftColCountersC, SiftColGroupPredC, alloc_in_try, alloc_zero_in_try, bit_clear,
+    bit_test, bits_count, check_status, filter_run_window_try, filter_tids_pg_try, palloc_try,
+    palloc0_try, pfree_try, pred_is_bound, set_ones, tidbridge_probe_sb, unit_group_pg_try,
+    vet_pg_try,
 };
 use crate::store_ops::widescan::{sift_colw_is_wide_pred, sift_rs_colw_filter};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftCDictC;
-use crate::wbuf::{SiftSegEntryC, r3_b_cbatch_kinds_exact as r3_a_cbatch_kinds_exact};
+use crate::wbuf::SiftSegEntryC;
 
 use crate::consts::SIFT_COL_FORMAT_KINDS;
 use sift_abi::col::{SIFT_COLOP_EQ, SIFT_COLOP_ISNULL, SIFT_COLOP_NOTNULL};
 const TYPES_VALS: u32 =
     (1u32 << SIFT_COLTAG_STRING) | (1u32 << SIFT_COLTAG_NUMBER) | (1u32 << SIFT_COLTAG_BOOLEAN);
 
-use crate::leaf::scan_visibility::{r3_c_damage_corrupt_try, r3_c_invariant_fail_try};
+use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
 
 #[inline]
 unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersC {
@@ -72,7 +68,7 @@ pub(crate) unsafe fn make_test_impl(
     // SAFETY: Pointers are valid.
     unsafe {
         (*src_cnt(src)).tests_made += 1;
-        check_status(r3_a_ctest_make_try(def, dict as *mut c_void, p, t, err))
+        check_status(ctest_make_try(def, dict as *mut c_void, p, t, err))
     }
 }
 
@@ -93,11 +89,11 @@ unsafe fn chunk_filter_impl(
         let nulltest =
             ((*p).op as u32) == SIFT_COLOP_ISNULL || ((*p).op as u32) == SIFT_COLOP_NOTNULL;
         let inl = !nulltest && unit_inline_impl(cu, (*p).col, err)?;
-        let old = r3_b_mcxt_switch(src_field(src, CS_OFF_ARENA));
+        let old = sift_r3_mcxt_switch(src_field(src, CS_OFF_ARENA));
         let body = (|| -> Result<bool, SiftStatus> {
             let mut t = core::mem::zeroed::<SiftCTestC>();
             if inl {
-                r3_c_ctest_make_strs(p, &mut t);
+                crate::core::ctest::sift_ctest_make_strs(p.cast(), (&raw mut t).cast());
             } else if !(*cu).seg.is_null() && !nulltest && (*def).store == SIFT_COLS_STR {
                 seg_test_status(src, (*cu).seg, def, p, &mut t, err)?;
             } else {
@@ -120,7 +116,7 @@ unsafe fn chunk_filter_impl(
                 }
             } else {
                 if c.n != (*sel).n {
-                    return Err(r3_c_damage_corrupt_try(
+                    return Err(damage_corrupt_try(
                         c"chunk value count mismatch".as_ptr(),
                         err,
                     ));
@@ -128,7 +124,7 @@ unsafe fn chunk_filter_impl(
                 let mut save: *mut u64 = ptr::null_mut();
                 if !c.ovf.is_null() {
                     let mut sp = ptr::null_mut();
-                    check_status(r3_b_palloc_try(
+                    check_status(palloc_try(
                         (*sel).nwords as usize * size_of::<u64>(),
                         &mut sp,
                         err,
@@ -146,7 +142,7 @@ unsafe fn chunk_filter_impl(
                         if t2.kind == COL_TEST_RANGE {
                             m.lo = t.lo.max(t2.lo);
                             m.hi = t.hi.min(t2.hi);
-                            check_status(r3_c_filter_run_window_try(
+                            check_status(filter_run_window_try(
                                 cu,
                                 (*p).col,
                                 &m,
@@ -158,7 +154,7 @@ unsafe fn chunk_filter_impl(
                             *merged = window;
                         }
                     } else if ((*p).op as u32) == SIFT_COLOP_EQ {
-                        check_status(r3_c_filter_run_window_try(
+                        check_status(filter_run_window_try(
                             cu,
                             (*p).col,
                             &m,
@@ -170,7 +166,12 @@ unsafe fn chunk_filter_impl(
                     }
                 }
                 if !window {
-                    check_status(r3_c_ctest_run_try(&t, &c, (*sel).bits, err))?;
+                    check_status(crate::core::ctest_run::sift_rs_ctest_run(
+                        (&raw const t).cast(),
+                        &c,
+                        (*sel).bits,
+                        err,
+                    ))?;
                 }
                 if !c.ovf.is_null() {
                     let nw = (*sel).n.div_ceil(64);
@@ -183,10 +184,10 @@ unsafe fn chunk_filter_impl(
                 }
                 (*src_cnt(src)).bytes_decoded += c.paylen as u64;
             }
-            (*sel).count = r3_c_bits_count((*sel).bits, (*sel).nwords);
+            (*sel).count = bits_count((*sel).bits, (*sel).nwords);
             Ok((*sel).count > 0)
         })();
-        r3_b_mcxt_switch(old);
+        sift_r3_mcxt_switch(old);
         body
     }
 }
@@ -210,7 +211,7 @@ pub(crate) unsafe fn filter_impl(
             let pi = &*preds.add(i as usize);
             let def = (*schema).cols.add(pi.col as usize);
             if (*def).parent >= 0 {
-                return Err(r3_c_invariant_fail_try(
+                return Err(invariant_fail_try(
                     c"sift_col: element column requires group filters".as_ptr(),
                     err,
                 ));
@@ -225,11 +226,11 @@ pub(crate) unsafe fn filter_impl(
             }
             let mut other = ptr::null();
             let mut j = i + 1;
-            if r3_c_pred_is_bound(pi) {
+            if pred_is_bound(pi) {
                 let lim = npreds.min(64);
                 while j < lim {
                     let pj = &*preds.add(j as usize);
-                    if pj.col == pi.col && r3_c_pred_is_bound(pj) {
+                    if pj.col == pi.col && pred_is_bound(pj) {
                         other = pj as *const SiftColPredC;
                         break;
                     }
@@ -252,7 +253,7 @@ unsafe fn unit_kinds(cu: *const ColUnitC) -> bool {
     // SAFETY: `cu` is valid.
     unsafe {
         if (*cu).seg.is_null() {
-            r3_a_cbatch_kinds_exact((*cu).batch)
+            crate::core::batch_copy::sift_cbatch_kinds_exact((*cu).batch.cast())
         } else {
             let ent = &*(((*cu).seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC);
             u16::from(ent.format) >= SIFT_COL_FORMAT_KINDS
@@ -272,13 +273,13 @@ unsafe fn types_known(
     unsafe {
         let nw = (*c).n.div_ceil(64);
         let mut tp = ptr::null_mut();
-        check_status(r3_b_palloc_try(
+        check_status(palloc_try(
             (nw as usize).max(1) * size_of::<u64>(),
             &mut tp,
             err,
         ))?;
         let tagged = tp as *mut u64;
-        r3_c_cchunk_tag_bits(c, SIFT_COLTAG_UNKNOWN, tagged);
+        crate::core::chunk::sift_cchunk_tag_bits(c.cast(), SIFT_COLTAG_UNKNOWN, tagged);
         let mut unknown = 0u64;
         let mut nulls_in = 0u64;
         let mut vals_in = 0u64;
@@ -307,7 +308,7 @@ unsafe fn types_known(
             nulls_in |= nul & !ovf & inc;
             vals_in |= !nul & inc;
         }
-        let _ = r3_b_pfree_try(tp, err);
+        let _ = pfree_try(tp, err);
         if unit_kinds(cu) {
             return Ok(unknown == 0);
         }
@@ -364,7 +365,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_points(
             return sift_rs_col_filter(unit, preds, npreds, sel, out, err);
         }
         let mut rp = ptr::null_mut();
-        crate::try_status!(r3_b_alloc_in_try(
+        crate::try_status!(alloc_in_try(
             src_field((*unit).src, CS_OFF_ARENA),
             npreds.max(1) as usize * size_of::<SiftColPredC>(),
             &mut rp,
@@ -430,7 +431,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
         if (*(*schema).cols.add(col as usize)).parent >= 0 {
-            return r3_c_invariant_fail_try(
+            return invariant_fail_try(
                 c"sift_col: element column types not read per row".as_ptr(),
                 err,
             );
@@ -439,10 +440,10 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
         let bytes = ((*sel).nwords as usize).max(1) * size_of::<u64>();
         let mut kp = ptr::null_mut();
         let mut tp = ptr::null_mut();
-        crate::try_status!(r3_b_palloc0_try(bytes, &mut kp, err));
-        let st2 = r3_b_palloc_try(bytes, &mut tp, err);
+        crate::try_status!(palloc0_try(bytes, &mut kp, err));
+        let st2 = palloc_try(bytes, &mut tp, err);
         if st2 != SiftStatus::Ok {
-            let _ = r3_b_pfree_try(kp, err);
+            let _ = pfree_try(kp, err);
             return st2;
         }
         let keep = kp as *mut u64;
@@ -461,20 +462,24 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
                 }
             } else {
                 if c.n != (*sel).n {
-                    return Err(r3_c_damage_corrupt_try(
+                    return Err(damage_corrupt_try(
                         c"chunk value count mismatch".as_ptr(),
                         err,
                     ));
                 }
                 for tag in SIFT_COLTAG_STRING..=SIFT_COLTAG_MAX {
-                    r3_c_cchunk_tag_bits(&c, tag, tagged);
+                    crate::core::chunk::sift_cchunk_tag_bits((&raw const c).cast(), tag, tagged);
                     if ((tagmask >> tag) & 1) != 0 {
                         for w in 0..nw as usize {
                             *keep.add(w) |= *tagged.add(w);
                         }
                     }
                 }
-                r3_c_cchunk_tag_bits(&c, SIFT_COLTAG_JNULL, tagged);
+                crate::core::chunk::sift_cchunk_tag_bits(
+                    (&raw const c).cast(),
+                    SIFT_COLTAG_JNULL,
+                    tagged,
+                );
                 let has_def = ((tagmask >> deftag) & 1) != 0;
                 let has_none = ((tagmask >> SIFT_COLTAG_NONE) & 1) != 0;
                 for w in 0..nw as usize {
@@ -505,11 +510,11 @@ pub(crate) unsafe extern "C" fn sift_rs_col_filter_types(
             for w in 0..(*sel).nwords as usize {
                 *(*sel).bits.add(w) &= *keep.add(w);
             }
-            (*sel).count = r3_c_bits_count((*sel).bits, (*sel).nwords);
+            (*sel).count = bits_count((*sel).bits, (*sel).nwords);
             Ok((*sel).count > 0)
         })();
-        let _ = r3_b_pfree_try(tp, err);
-        let _ = r3_b_pfree_try(kp, err);
+        let _ = pfree_try(tp, err);
+        let _ = pfree_try(kp, err);
         match body {
             Ok(v) => {
                 *out = v;
@@ -546,7 +551,7 @@ pub(crate) unsafe extern "C" fn sift_rs_col_ovf_bits(
                     return SiftStatus::Ok;
                 }
                 if c.n != (*unit).nrows {
-                    return r3_c_damage_corrupt_try(c"chunk value count mismatch".as_ptr(), err);
+                    return damage_corrupt_try(c"chunk value count mismatch".as_ptr(), err);
                 }
                 ptr::copy_nonoverlapping(c.ovf, bits, c.n.div_ceil(64) as usize);
                 *out = true;
@@ -572,13 +577,13 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
         let res = (|| -> Result<bool, SiftStatus> {
             let g = (*cu).grp.add((*gp).group as usize);
             if !(*g).ready {
-                check_status(r3_c_unit_group_pg_try(cu, (*gp).group, err))?;
+                check_status(unit_group_pg_try(cu, (*gp).group, err))?;
             }
             let mut el = core::mem::zeroed::<SiftColSelC>();
             sel_alloc_impl((*cu).src, (*g).nelems, &mut el, err)?;
             set_ones(el.bits, (*g).nelems);
             let mut up = ptr::null_mut();
-            check_status(r3_b_alloc_zero_in_try(
+            check_status(alloc_zero_in_try(
                 src_field((*cu).src, CS_OFF_ARENA),
                 el.nwords as usize * size_of::<u64>(),
                 &mut up,
@@ -589,7 +594,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
             for i in 0..(*gp).npreds {
                 let pi = (*gp).preds.add(i as usize);
                 if (*(*schema).cols.add((*pi).col as usize)).parent as c_int != (*gp).group {
-                    return Err(r3_c_invariant_fail_try(
+                    return Err(invariant_fail_try(
                         c"sift_col: leaf is not an element of group".as_ptr(),
                         err,
                     ));
@@ -615,7 +620,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
                     x &= x - 1;
                 }
             }
-            (*sel).count = r3_c_bits_count((*sel).bits, (*sel).nwords);
+            (*sel).count = bits_count((*sel).bits, (*sel).nwords);
             Ok((*sel).count > 0)
         })();
         match res {
@@ -638,7 +643,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_tids(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to PG hook.
-    unsafe { r3_c_filter_tids_pg_try((*unit).priv_ptr as *mut ColUnitC, filter, sel, out, err) }
+    unsafe { filter_tids_pg_try((*unit).priv_ptr as *mut ColUnitC, filter, sel, out, err) }
 }
 
 /// # Safety
@@ -650,7 +655,7 @@ pub unsafe extern "C" fn sift_rs_col_vet(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to PG hook.
-    unsafe { r3_c_vet_pg_try(unit, sel, out, err) }
+    unsafe { vet_pg_try(unit, sel, out, err) }
 }
 
 /// # Safety
@@ -663,6 +668,6 @@ pub unsafe extern "C" fn sift_col_unit_bridge_may(
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let cu = (*unit).priv_ptr as *const ColUnitC;
-        (*cu).v.keyed || r3_c_tidbridge_probe_sb(bridge, (*cu).sb)
+        (*cu).v.keyed || tidbridge_probe_sb(bridge, (*cu).sb)
     }
 }

@@ -585,12 +585,12 @@ pub unsafe extern "C" fn sift_rs_f6_plan_cached_probe_cost(
 pub unsafe extern "C" fn sift_rs_f6_card_real_pred_bound(
     c: f64,
     op_code: u8,
-    flipped: bool,
+    swapped: bool,
     adj_op_out: *mut u8,
     bound_out: *mut i64,
-    flipped_out: *mut bool,
+    swapped_out: *mut bool,
 ) -> bool {
-    let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, flipped) else {
+    let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, swapped) else {
         return false;
     };
     // SAFETY: output pointers are null-checked before writing.
@@ -602,7 +602,7 @@ pub unsafe extern "C" fn sift_rs_f6_card_real_pred_bound(
         *b = bound;
     }
     // SAFETY: output pointers are null-checked before writing.
-    if let Some(f) = unsafe { flipped_out.as_mut() } {
+    if let Some(f) = unsafe { swapped_out.as_mut() } {
         *f = keep_flip;
     }
     true

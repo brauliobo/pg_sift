@@ -12,7 +12,7 @@ use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggCall;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_f2_scope::preagg::derived_abi::{SiftConnStamp, SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;

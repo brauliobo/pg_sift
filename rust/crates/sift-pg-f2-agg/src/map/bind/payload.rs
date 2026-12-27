@@ -35,7 +35,7 @@ use crate::preagg::elem::dicts::{sift_agg_preagg_dim_dicts, sift_agg_preagg_rebi
 use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::scope::sift_agg_preagg_scope_bind;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 

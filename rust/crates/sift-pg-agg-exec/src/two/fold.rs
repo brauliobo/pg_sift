@@ -4,7 +4,7 @@
 //!
 //! All potentially-throwing PG operations (`ExecEvalExpr`, `datumCopy`,
 //! `sift_agg_group_*`, `ExecProcNode`, `MemoryContext*`) run behind
-//! `SIFT_HOST_TRY` trampolines in `src/agg/exec/r3_aex_shells_w7b.c`.
+//! `SIFT_HOST_TRY` trampolines in `src/agg/exec/aex_shells_w7b.c`.
 
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::group::abi::CSiftAggGroup;

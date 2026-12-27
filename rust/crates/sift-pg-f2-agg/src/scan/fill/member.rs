@@ -24,7 +24,7 @@ use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
 use crate::common::{err_failed, err_status, host_alloc_in, host_realloc_ptr};
 use crate::scan::batch::dict_code_rust;
 use crate::source::pred::CColView;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggScanStats;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_f2_storage::storage::common::pg_rs_call;

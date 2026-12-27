@@ -1,6 +1,3 @@
-//! Flip 2 Format 1 live cutover C-ABI bridge (`src/col/f1/**`, `src/col/f1_engine/**`,
-//! `src/core/f1/**`, `src/table/f1/**`, `src/col/keystore/**`).
-//!
 //! All pure codecs, validation, wire parsing/encoding, preaggregates, segment
 //! readers/writers, core storage, keystore, and table-f1 engines run in Rust
 //! with zero `longjmp` across Rust frames.

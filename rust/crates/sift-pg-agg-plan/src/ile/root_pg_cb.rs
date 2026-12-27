@@ -1,7 +1,3 @@
-//! Rust implementation of `agg_exec_lat_keys.c` (lateral outer column extraction,
-//! key-column remapping/lifting, subquery RTE building, gated probes, and the
-//! `ile_root_pg_cb` backend for `r3_apv_ffi::ast_bridge`).
-
 use core::ffi::{c_char, c_void};
 
 use sift_abi::pg::{JSONBOID, TEXTOID};

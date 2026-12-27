@@ -21,19 +21,18 @@ use crate::c_host::{
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use super::eval_abi::{
-    r3_eval_dict_scan_matcher, r3_eval_matcher_bounds, r3_eval_postw_mem_add,
-    r3_eval_postw_mem_begin, r3_eval_postw_mem_end, r3_eval_prefix_budget, r3_eval_prefix_stat,
+    eval_dict_scan_matcher, eval_postw_mem_add, eval_postw_mem_begin, eval_prefix_budget,
+    eval_prefix_stat,
 };
 use super::host::{
-    check_interrupts, r3_host_check_stack, r3_host_mcxt_create, r3_host_mcxt_current,
-    r3_host_mcxt_delete, r3_host_mcxt_reset, set_err,
+    check_interrupts, pg_check_stack, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete,
+    pg_mcxt_reset, set_err,
 };
 use super::liveness::sift_rs_r3_seg_key_live;
 use super::seg_abi::{
     CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE, SIFT_KERN_PAD,
-    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_TERM_INLINE, r3_seg_cur_next, r3_seg_cur_seek,
-    r3_seg_grp_count, r3_seg_grp_tids, r3_seg_post_cursor, r3_seg_post_group_tf, r3_seg_post_open,
-    r3_seg_sr_release, r3_seg_sr_unlock, sift_field_term, sift_key_block,
+    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_TERM_INLINE, seg_cur_next, seg_cur_seek, seg_post_group_tf,
+    seg_post_open, seg_sr_release, seg_sr_unlock, sift_field_term, sift_key_block,
 };
 use super::segment::{
     seg_block_field_dl_rs, seg_corrupt, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs,
@@ -218,7 +217,7 @@ unsafe fn spill_close_all(parts: &mut [SpillPart]) {
 unsafe fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftStatus> {
     // SAFETY: calls stat helper and `spill_write`.
     unsafe {
-        r3_eval_prefix_stat(STAT_PEAK, u.total);
+        eval_prefix_stat(STAT_PEAK, u.total);
         let (mut parts, w) = spill_init(u.from, u.to);
         let mut buf = [SpillRec::default(); SPILL_IO_CAP];
         let old = core::mem::take(&mut u.sb);
@@ -279,7 +278,7 @@ unsafe fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), Si
             return Ok(());
         }
         let mut pc: *mut c_void = ptr::null_mut();
-        status_ok(r3_seg_post_open(
+        status_ok(seg_post_open(
             u.seg,
             info,
             u.tcxt,
@@ -287,13 +286,13 @@ unsafe fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), Si
             &raw mut pc,
             u.err,
         ))?;
-        r3_seg_sr_unlock(&raw mut (*u.seg).sr);
-        let cur = r3_seg_post_cursor(pc);
+        seg_sr_unlock(&raw mut (*u.seg).sr);
+        let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
         let mut g_ptr: *const SiftGrp = ptr::null();
-        status_ok(r3_seg_cur_seek(cur, u.from, &raw mut g_ptr, u.err))?;
+        status_ok(seg_cur_seek(cur, u.from, &raw mut g_ptr, u.err))?;
         while !g_ptr.is_null() && (*g_ptr).gid <= u.to {
             let g = &*g_ptr;
-            let n = u64::from(r3_seg_grp_count(g));
+            let n = u64::from(crate::chunk::sift_grp_count(g) as u32);
             check_interrupts(u.err)?;
             if !u.spilled && !u.direct() && (u.total + n) * 4 > u.budget {
                 union_spill_start(u)?;
@@ -303,9 +302,9 @@ unsafe fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), Si
                 u.tids.resize(need, 0);
                 u.tf.resize(need + SIFT_KERN_PAD, 0);
             }
-            let k = r3_seg_grp_tids(g, ptr::null(), u.tids.as_mut_ptr()) as usize;
+            let k = crate::chunk::sift_grp_tids(g, ptr::null(), u.tids.as_mut_ptr()) as usize;
             if u.scoring {
-                status_ok(r3_seg_post_group_tf(pc, u.tf.as_mut_ptr(), u.err))?;
+                status_ok(seg_post_group_tf(pc, u.tf.as_mut_ptr(), u.err))?;
             }
             if u.spilled {
                 u.check_key(g.gid, 1)?;
@@ -332,9 +331,9 @@ unsafe fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), Si
                     u.add_posting(g.gid, key, tf)?;
                 }
             }
-            status_ok(r3_seg_cur_next(cur, &raw mut g_ptr, u.err))?;
+            status_ok(seg_cur_next(cur, &raw mut g_ptr, u.err))?;
         }
-        r3_host_mcxt_reset(u.tcxt);
+        pg_mcxt_reset(u.tcxt);
     }
     Ok(())
 }
@@ -500,7 +499,7 @@ unsafe fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
             u.dl[..n].fill(0);
         }
         if u.w.is_null() {
-            status_ok(r3_eval_postw_mem_begin(
+            status_ok(eval_postw_mem_begin(
                 u.rf,
                 u.cx,
                 u.field - 1,
@@ -508,7 +507,7 @@ unsafe fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
                 u.err,
             ))?;
         }
-        status_ok(r3_eval_postw_mem_add(
+        status_ok(eval_postw_mem_add(
             u.w,
             u.keys.as_ptr(),
             u.mtf.as_ptr(),
@@ -547,7 +546,7 @@ unsafe fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Resul
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
     // SAFETY: checks stack depth and manipulates temp BufFiles safely.
     unsafe {
-        let st = r3_host_check_stack(u.err);
+        let st = pg_check_stack(u.err);
         if st != SiftStatus::Ok {
             spill_close_all(&mut parts);
             return Err(st);
@@ -614,8 +613,8 @@ unsafe fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Resul
                 u.from = sp.lo;
                 u.to = sp.hi;
                 u.total = 0;
-                r3_eval_prefix_stat(STAT_PASSES, 1);
-                r3_eval_prefix_stat(STAT_WINDOWS, 1);
+                eval_prefix_stat(STAT_PASSES, 1);
+                eval_prefix_stat(STAT_WINDOWS, 1);
                 unsafe fn drain_spill(
                     sp: &mut SpillPart,
                     buf: &mut [SpillRec],
@@ -646,7 +645,7 @@ unsafe fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Resul
                 if sp.lo == sp.hi && rem * 4 > u.budget {
                     let (h_lo, h_hi) = ((*(*u.seg).hdr).sb_lo, (*(*u.seg).hdr).sb_hi);
                     if h_lo != h_hi {
-                        r3_eval_prefix_stat(STAT_DIRECT, 1);
+                        eval_prefix_stat(STAT_DIRECT, 1);
                     }
                     drain_spill(sp, &mut buf, rem, u.err, |rec| {
                         u.acc_max(rec.val >> 8, (rec.val & 0xFF) as u8);
@@ -656,7 +655,7 @@ unsafe fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Resul
                     drain_spill(sp, &mut buf, rem, u.err, |rec| {
                         u.gather(rec.gid, rec.val);
                     })?;
-                    r3_eval_prefix_stat(STAT_PEAK, u.total);
+                    eval_prefix_stat(STAT_PEAK, u.total);
                     for gid in sp.lo..=sp.hi {
                         union_emit(u, gid)?;
                     }
@@ -690,17 +689,17 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
     // SAFETY: caller provides valid pointers; child contexts are always deleted on exit.
     unsafe {
         let mut cx: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_mcxt_create(
-            r3_host_mcxt_current(),
+        crate::try_status!(pg_mcxt_create(
+            pg_mcxt_current(),
             c"sift prefix union".as_ptr(),
             false,
             &raw mut cx,
             err,
         ));
         let mut tcxt: *mut c_void = ptr::null_mut();
-        let st = r3_host_mcxt_create(cx, c"sift prefix term".as_ptr(), false, &raw mut tcxt, err);
+        let st = pg_mcxt_create(cx, c"sift prefix term".as_ptr(), false, &raw mut tcxt, err);
         if st != SiftStatus::Ok {
-            r3_host_mcxt_delete(cx);
+            pg_mcxt_delete(cx);
             return st;
         }
         ptr::write_bytes(info, 0, 1);
@@ -708,11 +707,17 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
         let mut hi: *const u8 = ptr::null();
         let mut lolen = 0;
         let mut hilen = 0;
-        r3_eval_matcher_bounds(m, &raw mut lo, &raw mut lolen, &raw mut hi, &raw mut hilen);
+        crate::dict_read_api::sift_matcher_bounds(
+            m.cast(),
+            (&raw mut lo).cast(),
+            &raw mut lolen,
+            (&raw mut hi).cast(),
+            &raw mut hilen,
+        );
         let mut nfields = 0;
         let st = sift_rs_r3_seg_nfields(seg, &raw mut nfields, err);
         if st != SiftStatus::Ok {
-            r3_host_mcxt_delete(cx);
+            pg_mcxt_delete(cx);
             return st;
         }
         let field = if lolen > 0 && sift_field_term(*lo, nfields.max(0) as usize) {
@@ -734,7 +739,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
             w: ptr::null_mut(),
             field,
             rf,
-            budget: r3_eval_prefix_budget(),
+            budget: eval_prefix_budget(),
             from: sb_lo,
             to: sb_hi,
             acc: Vec::new(),
@@ -752,11 +757,11 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
             status: SiftStatus::Ok,
         };
         let res = (|| -> Result<*const u8, SiftStatus> {
-            r3_eval_prefix_stat(STAT_PASSES, 1);
-            r3_eval_prefix_stat(STAT_DICT_SCANS, 1);
+            eval_prefix_stat(STAT_PASSES, 1);
+            eval_prefix_stat(STAT_DICT_SCANS, 1);
             let st =
-                r3_eval_dict_scan_matcher((*seg).dict, m, union_term_cb, (&raw mut u).cast(), err);
-            r3_seg_sr_release(&raw mut (*seg).sr);
+                eval_dict_scan_matcher((*seg).dict, m, union_term_cb, (&raw mut u).cast(), err);
+            seg_sr_release(&raw mut (*seg).sr);
             if u.status != SiftStatus::Ok {
                 return Err(u.status);
             }
@@ -764,7 +769,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
                 return Err(st);
             }
             if !u.direct() && !u.spilled {
-                r3_eval_prefix_stat(STAT_PEAK, u.total);
+                eval_prefix_stat(STAT_PEAK, u.total);
             }
             if u.spilled {
                 let parts = core::mem::take(&mut u.parts);
@@ -778,7 +783,13 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
             }
             let mut blob: *const u8 = ptr::null();
             if u.any {
-                status_ok(r3_eval_postw_mem_end(u.w, info, mcxt, &raw mut blob, err))?;
+                status_ok(crate::postw_api::postw_end_term_mem_status(
+                    u.w.cast(),
+                    info,
+                    mcxt,
+                    &raw mut blob,
+                    err,
+                ))?;
             }
             (*info).ldf = (*info).df;
             (*info).slot = -1;
@@ -791,7 +802,7 @@ pub unsafe extern "C" fn sift_rs_r3_prefix_union_build(
             Ok(blob)
         })();
         spill_close_all(&mut u.parts);
-        r3_host_mcxt_delete(cx);
+        pg_mcxt_delete(cx);
         match res {
             Ok(blob) => {
                 *out_blob = blob;

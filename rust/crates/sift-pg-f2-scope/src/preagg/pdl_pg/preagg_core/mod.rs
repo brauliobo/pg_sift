@@ -216,7 +216,7 @@ pub(super) fn parse_cond_binop(
         return Ok(false);
     }
     let mut sleaf = -1i32;
-    let mut flipped = false;
+    let mut swapped = false;
     let mut leaf = resolve_cond_leaf(lhs, ctx, &mut sleaf)?;
     let cnode = if leaf >= 0 {
         if ctx.is_raw {
@@ -227,7 +227,7 @@ pub(super) fn parse_cond_binop(
     } else {
         leaf = resolve_cond_leaf(rhs, ctx, &mut sleaf)?;
         if leaf >= 0 {
-            flipped = true;
+            swapped = true;
             if ctx.is_raw {
                 lhs
             } else {
@@ -250,7 +250,7 @@ pub(super) fn parse_cond_binop(
     let col = unsafe { &*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize) };
     let mut t = unsafe { core::mem::zeroed::<SiftPreaggCondTermC>() };
     t.leaf = leaf as u16;
-    t.op = unsafe { sift_preagg_cond_op(opname, flipped) };
+    t.op = unsafe { sift_preagg_cond_op(opname, swapped) };
     if !unsafe { sift_preagg_cond_value(&mut t, col.store, col.col_type, &lit) } {
         return Ok(false);
     }

@@ -41,7 +41,7 @@ use crate::two::core::pg::{
 };
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran::two_preagg_try_granule_rs;
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_abi::CSiftMemTracker;
+use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 

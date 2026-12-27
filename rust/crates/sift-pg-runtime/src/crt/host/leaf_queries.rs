@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
 use sift_abi::ffi::CRelFileLocator;
 
-use super::cb_sql::{r3_comb_lead_exit_cb, r3_lease_fill_exit_cb, r3_shm_budget_xact_cb};
+use super::cb_sql::{comb_lead_exit_cb, lease_fill_exit_cb, shm_budget_xact_cb};
 use super::pg_syms::{
     LWLockConditionalAcquire, LWLockInitialize, MemoryContextDelete, MyProcNumber,
     before_shmem_exit, dsa_detach, dsa_get_total_size, hash_bytes, shm_layouts, sift_dsm_try,
@@ -608,7 +608,7 @@ pub(super) unsafe fn shm_comb_reg_exit() -> u64 {
     unsafe {
         if !COMB_EXIT_REG.with(Cell::get) {
             COMB_EXIT_REG.with(|c| c.set(true));
-            super::shm_budget_host::sift_shm_register_before_exit(r3_comb_lead_exit_cb, 0);
+            super::shm_budget_host::sift_shm_register_before_exit(comb_lead_exit_cb, 0);
         }
         0
     }
@@ -665,13 +665,6 @@ pub(super) unsafe fn shm_ret_ovf_attach(p0: *const c_void, i0: i64) -> u64 {
         } else {
             0
         }
-    }
-}
-
-pub(super) unsafe fn shm_ret_init(p0: *const c_void, i0: i64) -> u64 {
-    unsafe {
-        init_retired_pools(p0.cast_mut(), i0 as c_int);
-        0
     }
 }
 
@@ -758,7 +751,7 @@ pub(super) unsafe fn shm_lease_fill_exit() -> u64 {
     unsafe {
         if !LEASE_FILL_REG.with(Cell::get) {
             LEASE_FILL_REG.with(|c| c.set(true));
-            super::shm_budget_host::sift_shm_register_before_exit(r3_lease_fill_exit_cb, 0);
+            super::shm_budget_host::sift_shm_register_before_exit(lease_fill_exit_cb, 0);
         }
         0
     }
@@ -884,7 +877,7 @@ pub(super) unsafe fn shm_exit_after_conn(i0: i64) -> u64 {
 pub(super) unsafe fn shm_budget_reg_xact() -> u64 {
     if !BUDGET_XACT_REG.with(Cell::get) {
         BUDGET_XACT_REG.with(|c| c.set(true));
-        sift_xact_callback(Some(r3_shm_budget_xact_cb), ptr::null_mut());
+        sift_xact_callback(Some(shm_budget_xact_cb), ptr::null_mut());
     }
     0
 }

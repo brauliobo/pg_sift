@@ -10,7 +10,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_host::SiftError;
-use sift_planner::r3_plan_core::{
+use sift_planner::analytical_plan::{
     single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm,
 };
 use sift_vec::cte_plan_ops::plan_core::{
@@ -120,7 +120,7 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
         } else {
             (pbits & 1) != 0
         };
-    use sift_planner::r3_plan_core::FormatLackCode;
+    use sift_planner::analytical_plan::FormatLackCode;
     match single_format_lacks(
         ho,
         hz,

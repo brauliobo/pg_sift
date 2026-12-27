@@ -24,11 +24,11 @@ fn score_order(score: f32) -> u32 {
 
 #[inline]
 fn order_to_score(order: u32) -> f32 {
-    let flipped = !order;
-    let bits = if (flipped & 0x8000_0000) != 0 {
-        flipped & 0x7FFF_FFFF
+    let inverted = !order;
+    let bits = if (inverted & 0x8000_0000) != 0 {
+        inverted & 0x7FFF_FFFF
     } else {
-        !flipped
+        !inverted
     };
     f32::from_bits(bits)
 }

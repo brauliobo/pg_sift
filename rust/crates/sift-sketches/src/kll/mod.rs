@@ -12,7 +12,7 @@
 //!     - `[16..24]`: `min` (`f64`, `0` bits when `n == 0`)
 //!     - `[24..32]`: `max` (`f64`, `0` bits when `n == 0`)
 //!     - `[32..40]`: `rng` (`u64`)
-//!     - `[40..48]`: `flips` (`u64`)
+//!     - `[40..48]`: `parity_bits` (`u64`)
 //!     - `[48..52]`: `nitems` (`u32`)
 //!     - `[52..56]`: CRC32C (`0x82F6_3B78`, initial `!0`, final `!`, computed with `[52..56]` zeroed)
 //!   - `level_cnt[nlevels]` (`u16` LE each), zero-padded to 8 bytes.
@@ -174,7 +174,7 @@ pub struct Kll {
     pub(super) min: f64,
     pub(super) max: f64,
     pub(super) rng: u64,
-    pub(super) flips: u64,
+    pub(super) parity_bits: u64,
     pub(super) tcap: u32,
     pub(super) levels: Vec<Vec<f64>>,
 }
@@ -182,7 +182,7 @@ pub struct Kll {
 impl Default for Kll {
     fn default() -> Self {
         let mut rng = KLL_SEED ^ u64::from(KLL_K_DEFAULT);
-        let flips = splitmix64_next(&mut rng);
+        let parity_bits = splitmix64_next(&mut rng);
         Self {
             k: KLL_K_DEFAULT,
             l0_sorted: true,
@@ -190,7 +190,7 @@ impl Default for Kll {
             min: 0.0,
             max: 0.0,
             rng,
-            flips,
+            parity_bits,
             tcap: total_cap(u32::from(KLL_K_DEFAULT), 1),
             levels: vec![Vec::new()],
         }
@@ -211,7 +211,7 @@ impl Kll {
             return Err(invalid_param("KLL k must be between 64 and 1024"));
         }
         let mut rng = KLL_SEED ^ seed ^ u64::from(k);
-        let flips = splitmix64_next(&mut rng);
+        let parity_bits = splitmix64_next(&mut rng);
         Ok(Self {
             k,
             l0_sorted: true,
@@ -219,7 +219,7 @@ impl Kll {
             min: 0.0,
             max: 0.0,
             rng,
-            flips,
+            parity_bits,
             tcap: total_cap(u32::from(k), 1),
             levels: vec![Vec::new()],
         })
@@ -261,8 +261,8 @@ impl Kll {
     }
 
     /// Current compaction parity bitmask (for wire parity inspection).
-    pub fn flips(&self) -> u64 {
-        self.flips
+    pub fn parity_bits(&self) -> u64 {
+        self.parity_bits
     }
 
     /// Total number of retained items across all levels (matching `sift_kll_size`).
@@ -334,8 +334,8 @@ impl Kll {
     }
 
     fn compact_level(&mut self, h: usize) {
-        let par = ((self.flips >> h) & 1) as usize;
-        self.flips ^= 1u64 << h;
+        let par = ((self.parity_bits >> h) & 1) as usize;
+        self.parity_bits ^= 1u64 << h;
         if h == 0 && !self.l0_sorted {
             self.levels[0].sort_unstable_by(f64::total_cmp);
         }

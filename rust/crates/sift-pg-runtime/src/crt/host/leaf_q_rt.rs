@@ -7,8 +7,8 @@ use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
 
 use super::cb_sql::{
-    index_retire_begin, r3_hor_subxact_cb, r3_hor_xact_cb, r3_par_members_exit_cb, r3_syscache_cb,
-    r3_worker_exit_cb,
+    hor_subxact_cb, hor_xact_cb, index_retire_begin, par_members_exit_cb, syscache_cb,
+    worker_exit_cb,
 };
 use super::pg_syms::{
     BarrierAttach, BarrierDetach, BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback,
@@ -120,7 +120,7 @@ unsafe fn walk_sift_ctxs(
 /// Caller must pass pointers and arguments valid for `op`.
 #[inline]
 
-unsafe extern "C" fn r3_maint_errctx_cb(arg: *mut c_void) {
+unsafe extern "C" fn maint_errctx_cb(arg: *mut c_void) {
     unsafe {
         let name = super::memory_transactions::sift_errctx_name(arg as usize as u32);
         pg::sift_crt_pg_worker_context(name.cast());
@@ -393,8 +393,8 @@ pub(super) unsafe fn vac_cond_excl(p0: *const c_void) -> u64 {
 pub(super) unsafe fn reg_hor_cbs() -> u64 {
     if !HOR_CBS_DONE.with(Cell::get) {
         HOR_CBS_DONE.with(|c| c.set(true));
-        sift_xact_callback(Some(r3_hor_xact_cb), ptr::null_mut());
-        sift_subxact_callback(Some(r3_hor_subxact_cb), ptr::null_mut());
+        sift_xact_callback(Some(hor_xact_cb), ptr::null_mut());
+        sift_subxact_callback(Some(hor_subxact_cb), ptr::null_mut());
     }
     0
 }
@@ -577,7 +577,7 @@ pub(super) unsafe fn wrk_lease_ms() -> u64 {
 
 pub(super) unsafe fn wrk_reg_held_exit() -> u64 {
     unsafe {
-        super::shm_budget_host::sift_shm_register_before_exit(r3_worker_exit_cb, 0);
+        super::shm_budget_host::sift_shm_register_before_exit(worker_exit_cb, 0);
         0
     }
 }
@@ -590,7 +590,7 @@ pub(super) unsafe fn wrk_queue_enter_io() -> u64 {
 
 pub(super) unsafe fn par_reg_exit() -> u64 {
     unsafe {
-        super::shm_budget_host::sift_shm_register_before_exit(r3_par_members_exit_cb, 0);
+        super::shm_budget_host::sift_shm_register_before_exit(par_members_exit_cb, 0);
         0
     }
 }
@@ -679,7 +679,7 @@ pub(super) unsafe fn terminate_workers(p0: *const c_void, wait: bool) -> u64 {
 
 pub(super) unsafe fn reg_syscache_cb(i0: i64) -> u64 {
     unsafe {
-        CacheRegisterSyscacheCallback(i0 as c_int, r3_syscache_cb, 0);
+        CacheRegisterSyscacheCallback(i0 as c_int, syscache_cb, 0);
         0
     }
 }
@@ -765,7 +765,7 @@ pub(super) unsafe fn maint_ctx_push(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let ec = p0.cast_mut().cast::<*mut c_void>();
         *ec.add(0) = error_context_stack;
-        *ec.add(1) = r3_maint_errctx_cb as *mut c_void;
+        *ec.add(1) = maint_errctx_cb as *mut c_void;
         *ec.add(2) = i0 as usize as *mut c_void;
         error_context_stack = p0.cast_mut();
         0

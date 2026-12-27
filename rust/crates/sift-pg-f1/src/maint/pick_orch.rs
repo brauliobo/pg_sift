@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
     Ok(())
 }
 
-/// Rust implementation of `r3_all_part` (checks if all `sel[0..n)` are recorded in partitions).
+/// Rust implementation of `all_part` (checks if all `sel[0..n)` are recorded in partitions).
 ///
 /// # Safety
 /// `sel[0..n]`, `ents`, `parts[0..np]` must be valid.

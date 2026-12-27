@@ -26,12 +26,9 @@ use crate::bm25_host::{sift_par_end, sift_par_stop, sift_par_wait, sift_worker_o
 use crate::bm25_host::{sift_recycle, sift_store_new_gen};
 use crate::caches_api::{sift_merge_pick, sift_merge_pick_dead};
 use crate::fielddl_api::sift_seg_index_nfields;
-use crate::host::{
-    check_interrupts, r3_host_mcxt_current, r3_host_mcxt_switch, r3_host_mem_sample,
-    r3_host_repalloc,
-};
-use crate::host_ops::eval_ops::r3_eval_dir_k1_b;
-use crate::host_ops::live_ops::{r3_host_analyzer_cfg_from_index, r3_host_dir_segs};
+use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_switch, pg_mem_sample, pg_repalloc};
+use crate::host_ops::eval_ops::eval_dir_k1_b;
+use crate::host_ops::live_ops::{pg_analyzer_cfg_from_index, pg_dir_segs};
 use crate::index_access::build_ranges::{
     ranges_close_impl, ranges_publish_impl, ranges_stitch_impl,
 };
@@ -96,14 +93,14 @@ pub(super) unsafe extern "C" fn merge_budget_for_cb(n: c_int) -> usize {
 }
 
 unsafe fn runlist_add(h: &mut HealCtx, r: *mut CSiftRun) {
-    // SAFETY: grows `h.run` in PG memory context via `r3_host_repalloc`.
+    // SAFETY: grows `h.run` in PG memory context via `pg_repalloc`.
     unsafe {
         if h.n == h.max {
             h.max *= 2;
             let mut eb = SiftErrBuf::zeroed();
             let mut ptr_io = h.run.cast();
             check_st(
-                r3_host_repalloc(
+                pg_repalloc(
                     ptr_io,
                     (h.max as usize) * size_of::<*mut CSiftRun>(),
                     false,
@@ -198,10 +195,7 @@ unsafe fn inv_create_for(
         sift_inv_f21(inv, sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT));
         let mut cfg = SiftAnalyzerConfig::zeroed();
         let mut eb = SiftErrBuf::zeroed();
-        check_st(
-            r3_host_analyzer_cfg_from_index(index, &mut cfg, &mut eb),
-            &eb,
-        );
+        check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
         if cfg.nfields > 0 {
             sift_inv_fields(inv, c_int::from(cfg.nfields));
         }
@@ -224,7 +218,7 @@ pub(super) fn read_dir(index: *mut c_void) -> Result<ReadDir, SiftError> {
     pg_try(|| unsafe {
         let snap = sift_dir_read(index).cast::<c_void>();
         let (mut k1, mut b) = (0.0f32, 0.0f32);
-        r3_eval_dir_k1_b(snap, &mut k1, &mut b);
+        eval_dir_k1_b(snap, &mut k1, &mut b);
         ReadDir {
             snap,
             k1: f64::from(k1),
@@ -271,7 +265,7 @@ pub(super) fn finish_step(
             index_close(index, ROW_EXCLUSIVE_LOCK);
         }
         mem_assert_within_opt(tracker);
-        let _ = r3_host_mcxt_switch(previous);
+        let _ = pg_mcxt_switch(previous);
         MemoryContextDelete(context);
         CommitTransactionCommand();
     })
@@ -324,7 +318,7 @@ pub(super) fn segment_cuts(
 ) -> Result<SegmentCuts, SiftError> {
     let mut result: SegmentCuts = Default::default();
     pg_try(|| unsafe {
-        let old = r3_host_mcxt_switch(index);
+        let old = pg_mcxt_switch(index);
         let segs = segments.cast::<*mut CSiftSegment>();
         let cuts = palloc0((MAX_RANGES - 1) * size_of::<CSiftTermCut>()).cast::<CSiftTermCut>();
         result.count = i64::from(sift_segs_cuts(
@@ -334,7 +328,7 @@ pub(super) fn segment_cuts(
             ranges as c_int,
             cuts,
         ));
-        let _ = r3_host_mcxt_switch(old);
+        let _ = pg_mcxt_switch(old);
         result.cuts = cuts.cast();
         result.fields = sift_seg_index_nfields((*segs).cast()) > 0;
     })?;
@@ -390,7 +384,7 @@ pub(super) fn run_ranges(
             drop(e);
             check_st(st, &eb);
         }
-        r3_host_mem_sample();
+        pg_mem_sample();
     })
 }
 
@@ -451,12 +445,7 @@ pub(super) fn finish_promotion(
         };
         let mut h = HealCtx {
             dt: docs,
-            inv: inv_create_for(
-                index,
-                bud,
-                r3_host_mcxt_current(),
-                !docs.is_null() || positions,
-            ),
+            inv: inv_create_for(index, bud, pg_mcxt_current(), !docs.is_null() || positions),
             run: palloc0(size_of::<*mut CSiftRun>()).cast(),
             n: 0,
             max: 1,
@@ -473,12 +462,9 @@ pub(super) fn finish_promotion(
         let mut pfx_an = ptr::null_mut();
         if positions || docs.is_null() {
             let mut cfg = SiftAnalyzerConfig::zeroed();
-            check_st(
-                r3_host_analyzer_cfg_from_index(index, &mut cfg, &mut eb),
-                &eb,
-            );
+            check_st(pg_analyzer_cfg_from_index(index, &mut cfg, &mut eb), &eb);
             if cfg.prefix_len > 0 {
-                pfx_an = sift_analyzer_create(&cfg, r3_host_mcxt_current());
+                pfx_an = sift_analyzer_create(&cfg, pg_mcxt_current());
             }
         }
         loop {
@@ -750,7 +736,7 @@ pub(super) fn exclude(
             sift_merge_exclude(q, pos as c_int);
         } else {
             let mut nsegs = 0;
-            let segs = r3_host_dir_segs(snap, &mut nsegs).cast_mut();
+            let segs = pg_dir_segs(snap, &mut nsegs).cast_mut();
             for j in 0..(nsegs.max(0) as usize) {
                 if (*segs.add(j)).seg_gen == generation {
                     (*segs.add(j)).kind = SIFT_SEG_WBUF_SEALED;
@@ -779,7 +765,7 @@ pub(super) fn selection(separate: bool) -> Result<Selection, SiftError> {
             c"sift merge step".as_ptr()
         };
         Selection {
-            context: sift_mem_allocset_create(r3_host_mcxt_current(), name),
+            context: sift_mem_allocset_create(pg_mcxt_current(), name),
             queue: palloc0(size_of::<SiftMergeQueue>()),
         }
     })

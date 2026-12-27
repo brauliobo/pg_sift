@@ -21,7 +21,7 @@ use sift_abi::pg::USECS_PER_SEC;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::{
-    R3PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit,
+    PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit,
     sift_r3_host_xact_touch,
 };
 use crate::abi::consts::{
@@ -293,7 +293,7 @@ pub unsafe extern "C" fn sift_mem_init_sub(
 unsafe extern "C" fn release_grant_cb(arg: *mut c_void) {
     // SAFETY: phase visit + `arg` points to `CMemGrant`.
     unsafe {
-        sift_r3_host_phase_visit(R3PhaseVisit::ReleaseGrant as i32);
+        sift_r3_host_phase_visit(PhaseVisit::ReleaseGrant as i32);
         let grant = &mut *arg.cast::<CMemGrant>();
         sift_shm_mem_release(grant.held);
         grant.held = 0;

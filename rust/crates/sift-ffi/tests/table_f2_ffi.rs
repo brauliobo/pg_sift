@@ -1,5 +1,3 @@
-//! Flip 4 live C-ABI FFI integration tests covering `flip4_table_f2::*`.
-
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU32;
@@ -168,7 +166,7 @@ unsafe extern "C" fn test_xid_precedes(a: u32, b: u32) -> bool {
 }
 
 #[test]
-fn flip4_lock_spec_touched_spill_and_mxid() {
+fn lock_spec_touched_spill_and_mxid() {
     let loc = RelFileLocator::new(1663, 10, 42);
     let key = RowLockKey::new(loc, (3u64 << 16) | 7);
     let mut entry = RowLockEntry::for_key(key);
@@ -332,7 +330,7 @@ fn flip4_lock_spec_touched_spill_and_mxid() {
 }
 
 #[test]
-fn flip4_col_delta_epq_watch_cov_fold_and_foreign() {
+fn col_delta_epq_watch_cov_fold_and_foreign() {
     let loc = RelFileLocator::new(1663, 10, 99);
     sift_rs_epq_reset_xact();
     let seen = CSiftColDeltaLast {
@@ -487,7 +485,7 @@ fn flip4_col_delta_epq_watch_cov_fold_and_foreign() {
 }
 
 #[test]
-fn flip4_vm_vac_col_am_wal_and_utility() {
+fn vm_vac_col_am_wal_and_utility() {
     let loc = RelFileLocator::new(1663, 10, 77);
     // VM recycle pool
     let mut pool = CSiftVblkRelPool {

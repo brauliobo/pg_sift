@@ -34,5 +34,3 @@ pub use matcher::*;
 pub use memo_selection::*;
 pub use plan::*;
 pub use spec::*;
-
-pub use scan_routing as r3_runtime;

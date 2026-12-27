@@ -44,8 +44,8 @@ use super::pg_io::{
     sift_f2_pg_recovery,
 };
 use crate::c_host::CAbiHost;
-use crate::f2::manifest::r3_alloc;
 use crate::f2::manifest::tail_xlog::CSiftXlPartTailSet;
+use crate::f2::manifest::try_alloc;
 use crate::guard::host_try;
 
 fn serialization_err(msg: String, hint: &str) -> SiftError {
@@ -572,7 +572,7 @@ fn plan_tails_inner(
         if !plan_needs_hydration(&pv, match_cb, arg)? {
             let alloc_n = pv.nparts.max(1) as usize;
             let tails: *mut CSiftPartTailView = unsafe {
-                r3_alloc(mcxt, alloc_n * size_of::<CSiftPartTailView>(), true, false)?.cast()
+                try_alloc(mcxt, alloc_n * size_of::<CSiftPartTailView>(), true, false)?.cast()
             };
             read_plan_tails(rel, &pv, mcxt, mode, match_cb, arg, tails)?;
             return Ok(tails);
@@ -610,7 +610,7 @@ fn plan_tails_inner(
     let pv = plan_view(*plan_p);
     let alloc_n = pv.nparts.max(1) as usize;
     let tails: *mut CSiftPartTailView =
-        unsafe { r3_alloc(mcxt, alloc_n * size_of::<CSiftPartTailView>(), true, false)?.cast() };
+        unsafe { try_alloc(mcxt, alloc_n * size_of::<CSiftPartTailView>(), true, false)?.cast() };
     read_plan_tails(rel, &pv, mcxt, mode, match_cb, arg, tails)?;
     Ok(tails)
 }

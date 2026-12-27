@@ -159,7 +159,7 @@ unsafe extern "C" fn s3_async_pop_c(
     popped
 }
 
-static R3_S3_OPS: CTierBackendOps = CTierBackendOps {
+static S3_OPS: CTierBackendOps = CTierBackendOps {
     put: Some(s3_put_c),
     head: Some(s3_head_c),
     get: Some(s3_get_c),
@@ -176,5 +176,5 @@ static R3_S3_OPS: CTierBackendOps = CTierBackendOps {
 
 /// Returns the static S3/R2 backend operations vtable (`sift_r3_s3_ops`).
 pub(crate) fn sift_r3_s3_ops() -> *const CTierBackendOps {
-    &R3_S3_OPS
+    &S3_OPS
 }

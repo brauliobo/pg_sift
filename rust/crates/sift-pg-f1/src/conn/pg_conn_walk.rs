@@ -29,9 +29,9 @@ use crate::conn::{
     sift_rs_conn_vouches,
 };
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
+use crate::execution_kernels::sift_host_mcxt_register_cb;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::host::{sift_keymap_hold, sift_keymap_member_hash, sift_keymap_release};
-use crate::r3_aex_ffi::sift_host_mcxt_register_cb;
 use crate::root::pg_callbacks::{
     call3_infallible, cur_mcxt, mcxt_create, mcxt_delete, rel_meta_info, xid_op,
 };

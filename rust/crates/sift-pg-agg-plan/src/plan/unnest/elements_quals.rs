@@ -111,13 +111,13 @@ unsafe fn each_numeric_qual(
         let r = list_nth(op_node.ptrs[0], 1)?;
         let ln = node_inspect(l)?;
         let rn = node_inspect(r)?;
-        let flip = ln.tag == TAG_CONST && rn.tag != TAG_CONST;
-        let (lhs, cn) = if flip { (r, ln) } else { (l, rn) };
+        let swapped = ln.tag == TAG_CONST && rn.tag != TAG_CONST;
+        let (lhs, cn) = if swapped { (r, ln) } else { (l, rn) };
         let mut cmp = 0u32;
         if cn.tag != TAG_CONST
             || cn.i32s[2] != 0
             || cn.u32s[0] != NUMERICOID
-            || !sift_rs_un_numeric_cmp_op(get_opcode(op_node.u32s[0])?, flip, &mut cmp)
+            || !sift_rs_un_numeric_cmp_op(get_opcode(op_node.u32s[0])?, swapped, &mut cmp)
         {
             return Ok(ptr::null_mut());
         }

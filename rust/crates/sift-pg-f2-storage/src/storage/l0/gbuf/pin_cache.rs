@@ -106,14 +106,14 @@ unsafe fn delete_pin_cx(pin_addr: usize) {
 }
 
 /// # Safety
-/// Called by `sift_cache_register` (`r3_pin_kind.oldest`).
+/// Called by `sift_cache_register` (`pin_kind.oldest`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_oldest(_ctx: *mut c_void) -> u64 {
     PIN_CACHE.with(|c| c.borrow_mut().oldest_tick())
 }
 
 /// # Safety
-/// Called by `sift_cache_register` (`r3_pin_kind.evict_one`).
+/// Called by `sift_cache_register` (`pin_kind.evict_one`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_evict_one(_ctx: *mut c_void) -> bool {
     let victim = PIN_CACHE.with(|c| c.borrow_mut().evict_one());
@@ -144,14 +144,14 @@ fn invalidate_rel_impl(relid: u32) {
 }
 
 /// # Safety
-/// Called by `sift_cache_register` (`r3_pin_kind.evict_all`).
+/// Called by `sift_cache_register` (`pin_kind.evict_all`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_evict_all(_ctx: *mut c_void) {
     invalidate_rel_impl(0);
 }
 
 /// # Safety
-/// Relcache invalidation callback (`r3_gbuf_invalidate`).
+/// Relcache invalidation callback (`gbuf_invalidate`).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
     if hashvalue == 0 {
@@ -427,7 +427,7 @@ pub unsafe extern "C" fn sift_r3_pin_open(
 
         let mut pins_cx: *mut c_void = ptr::null_mut();
         crate::guard::host_try_uninit(|eb| {
-            // SAFETY: lazily registers cache & invalidator and returns `r3_pins.cx`.
+            // SAFETY: lazily registers cache & invalidator and returns `pins.cx`.
             unsafe { sift_r3_gb_pin_cache_cx_try(&mut pins_cx, eb) }
         })?;
         // SAFETY: computes lookup key from valid `rel`, `store`, `d`.

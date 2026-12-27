@@ -47,7 +47,7 @@ use crate::abi::SIFT_BUDGET_WORK_MEM;
 use crate::abi::consts::SIFT_F2_KLL_DIRTY_PPM;
 use crate::f2::consts::SIFT_FORMAT2_MAJOR;
 
-/* ---- SQL entrypoint replacing `r3_approx_quantile` ---- */
+/* ---- SQL entrypoint replacing `approx_quantile` ---- */
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut c_void, scalar: bool) -> usize {

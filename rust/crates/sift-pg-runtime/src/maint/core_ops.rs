@@ -1,5 +1,5 @@
 //! Rust replacement for `maint_core_pg.c`:
-//! Maintenance page locks, direct Rust host hooks for `r3_ajsp_ffi::maint_orch`,
+//! Maintenance page locks,
 //! segment switch/replace/promote, F1 backoff, index open, worker request & stay loop.
 
 use core::cell::Cell;
@@ -123,8 +123,6 @@ pub unsafe extern "C" fn sift_maint_unlock(index: *mut c_void) {
     // SAFETY: `index` is valid.
     unsafe { maint_unlock_mode(index, EXCLUSIVE_LOCK) }
 }
-
-/* ---- Direct Rust host hooks for `r3_ajsp_ffi::maint_orch` & `maint_orch_ext` ---- */
 
 pub unsafe fn host_mops_is_index_try(
     ops: *const c_void,

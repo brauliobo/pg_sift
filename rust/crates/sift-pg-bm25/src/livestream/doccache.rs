@@ -11,12 +11,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use sift_pg_core::bm25_simd::SiftGrp;
 
-use crate::host::r3_host_alloc;
+use crate::host::pg_alloc;
 use crate::liveness::seg_live_rows_rs;
 use crate::seg_abi::{
     CDocCache, CDocMap, CDocSet, CSBDocSlots, CSBDocs, CSiftDocChunk, CSiftSegment,
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, dl_code_bits, dl_row_bytes,
-    r3_seg_note_stream_docs, sift_key_block,
+    seg_note_stream_docs, sift_key_block,
 };
 use crate::segment::{indexed_rs, seg_corrupt, seg_docs_rs, sift_seg_release_sb};
 
@@ -122,7 +122,7 @@ unsafe fn sbdocs_room(
         if set.used.saturating_add(align8(size)) > set.budget {
             doccache_release(dc);
             let mut p: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(dc.mcxt, size, false, false, &raw mut p, err))?;
+            status_ok(pg_alloc(dc.mcxt, size, false, false, &raw mut p, err))?;
             dc.spare = p.cast();
             return Ok(dc.spare);
         }
@@ -130,14 +130,7 @@ unsafe fn sbdocs_room(
             set.share.add(set.used).cast()
         } else {
             let mut p: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
-                set.entries,
-                size,
-                false,
-                false,
-                &raw mut p,
-                err,
-            ))?;
+            status_ok(pg_alloc(set.entries, size, false, false, &raw mut p, err))?;
             p.cast()
         };
         set.used += align8(size);
@@ -161,7 +154,7 @@ unsafe fn sbdocs_build(
                 err,
             ));
         }
-        r3_seg_note_stream_docs(ch.ndocs);
+        seg_note_stream_docs(ch.ndocs);
         ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
         let dm = &*indexed_rs(seg, &ch, err)?;
         let bits = dl_code_bits(dm.dlcode);
@@ -287,7 +280,7 @@ pub(super) unsafe fn docset_init_rs(
     unsafe {
         if use_share {
             let mut p: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
+            status_ok(pg_alloc(
                 mcxt,
                 budget.max(used),
                 false,

@@ -35,7 +35,7 @@ use super::host::{
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dim;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::meta::{
     SiftPreaggCubeMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost,
 };

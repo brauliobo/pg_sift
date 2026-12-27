@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
             change |= unsafe { lowered(meta, entities, mr, s).1 };
         }
         // SAFETY: `dir` is a valid snapshot returned by `sift_r3_dir_read_full`.
-        unsafe { crate::r3_aex_ffi::sift_dir_free(dir) };
+        unsafe { crate::execution_kernels::sift_dir_free(dir) };
         if change {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_dir_update_lower`.
             unsafe { sift_r3_scope_dir_update_lower(index, mine) }?;

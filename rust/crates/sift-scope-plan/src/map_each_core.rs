@@ -82,7 +82,13 @@ pub fn const_to_double_exact(typid: u32, is_null: bool, raw_i64: i64, raw_f64: f
 /// Computes the 5-bit score-bin mask for a comparison against `cuts = [cut0, cut1]`
 /// (`map_each.c::sift_agg_scope_map_bin_filter`).
 #[inline]
-pub fn map_bin_cmp_mask(v: f64, cut0: f64, cut1: f64, mut strat: i32, flip: bool) -> Option<i32> {
+pub fn map_bin_cmp_mask(
+    v: f64,
+    cut0: f64,
+    cut1: f64,
+    mut strat: i32,
+    swapped: bool,
+) -> Option<i32> {
     let ci = if v == cut0 {
         0
     } else if v == cut1 {
@@ -93,7 +99,7 @@ pub fn map_bin_cmp_mask(v: f64, cut0: f64, cut1: f64, mut strat: i32, flip: bool
     if strat == 0 {
         return None;
     }
-    if flip && strat != BT_EQUAL && strat != AGG_OP_NE {
+    if swapped && strat != BT_EQUAL && strat != AGG_OP_NE {
         strat = BT_GREATER + BT_LESS - strat;
     }
     let mask = match strat {

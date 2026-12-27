@@ -7,7 +7,7 @@ use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::common::{
-    R3_ERR_DEPENDENT_OBJECTS, R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
+    TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err,
 };
 use crate::ffi_guard;
 
@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
     let extra = unsafe { cstr_str(opt_or_what_p) };
     match err_kind {
         1 => Err(raise_pg_err(
-            R3_ERR_DEPENDENT_OBJECTS,
+            TABLE_ERR_DEPENDENT_OBJECTS,
             &format!(
                 "cannot drop column \"{col}\" of table \"{rname}\": the option {extra} names it"
             ),
@@ -162,7 +162,7 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
             )),
         )),
         2 => Err(raise_pg_err(
-            R3_ERR_DEPENDENT_OBJECTS,
+            TABLE_ERR_DEPENDENT_OBJECTS,
             &format!("cannot {extra} column \"{col}\" of table \"{rname}\": its TTL names it"),
             None,
             Some(&format!(
@@ -176,7 +176,7 @@ pub unsafe fn sift_rs_tbl_f2_ddl_before(
             let qcol = unsafe { cstr_str(qcol_p) };
             let suffix = if is_str { " || ''" } else { " + 0" };
             Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!(
                     "cannot change the type of column \"{col}\" of sift_table \"{rname}\" to {tname} without rewriting it"
                 ),

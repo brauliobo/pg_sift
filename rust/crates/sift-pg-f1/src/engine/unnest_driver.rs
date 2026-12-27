@@ -25,8 +25,8 @@ use crate::engine::cube_sinks::{
 };
 use crate::engine::preagg_orch::{AggAccC, SiftF1PredC, SiftStrViewC};
 use crate::engine::unnest_orch::{sift_rs_eng_un_cube_bind, sift_rs_eng_un_cube_run_tuples};
+use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::guard::host_try;
-use crate::r3_aex_ffi::agg_abi::CSiftAggPipe;
 
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
 const SIFT_F1_ZONE_READ: c_int = -2;

@@ -9,7 +9,7 @@ use std::collections::BinaryHeap;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::host::{check_interrupts, r3_host_pfree};
+use crate::host::{check_interrupts, pg_pfree};
 
 use super::io::{batch_pos_limit, io_put_rs, io_varint_rs};
 use super::merge_docs::{batch_flush_rs, batch_put_rs, put_run_posting_rs, runs_merge_docs_rs};
@@ -29,7 +29,7 @@ unsafe fn out_begin_term_rs(
     unsafe {
         if !mo.sw.is_null() {
             let mut pw: *mut c_void = ptr::null_mut();
-            status_ok(r3_runs_segw_begin_term(
+            status_ok(runs_segw_begin_term(
                 mo.sw,
                 term.as_ptr(),
                 term.len() as c_int,
@@ -118,7 +118,7 @@ unsafe fn merge_posting_rs(
             }
         } else {
             batch_flush_rs(bt, err)?;
-            status_ok(r3_runs_postw_add_source(
+            status_ok(runs_postw_add_source(
                 bt.pw,
                 r.pkey,
                 r.ptf,
@@ -311,9 +311,14 @@ unsafe fn runs_merge_terms_rs(
                 if wrote {
                     batch_flush_rs(&mut bt, err)?;
                     if !mo.sw.is_null() {
-                        status_ok(r3_runs_segw_end_term(mo.sw, err))?;
+                        status_ok(crate::writer::sift_rs_r3_segw_end_term(mo.sw.cast(), err))?;
                     } else {
-                        r3_runs_note_term(mo.run, tlen as c_int, df, bt.termpos);
+                        crate::runs::runs_api::runs_run_note_term(
+                            mo.run,
+                            tlen as c_int,
+                            df,
+                            bt.termpos,
+                        );
                     }
                 }
                 for &r in &cur {
@@ -323,7 +328,7 @@ unsafe fn runs_merge_terms_rs(
                     }
                 }
                 nterms = nterms.wrapping_add(1);
-                let tm_st = r3_runs_test_merge_term(nterms, df, err);
+                let tm_st = runs_test_merge_term(nterms, df, err);
                 if tm_st != SiftStatus::Ok {
                     return Err(tm_st);
                 }
@@ -335,7 +340,7 @@ unsafe fn runs_merge_terms_rs(
         })();
 
         if !bt.pos.is_null() {
-            r3_host_pfree(bt.pos.cast());
+            pg_pfree(bt.pos.cast());
         }
         let _ = slice::from_raw_parts(rd, nr);
         res

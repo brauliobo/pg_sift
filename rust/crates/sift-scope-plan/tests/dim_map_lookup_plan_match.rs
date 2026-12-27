@@ -210,7 +210,7 @@ fn dim_map_lookup_cores() {
         None
     );
     assert_eq!(map_bin_cmp_mask(3.0, 3.0, 7.0, 3, false), Some(0x02));
-    assert_eq!(map_bin_cmp_mask(7.0, 3.0, 7.0, 5, true), Some(0x07)); // flipped > becomes <
+    assert_eq!(map_bin_cmp_mask(7.0, 3.0, 7.0, 5, true), Some(0x07)); // swapped > becomes <
 
     let prep = prepare_map_slots(&[
         MapMeasCand {

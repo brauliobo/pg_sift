@@ -1,6 +1,5 @@
 //! Shared `SiftF2AsPgReq` request struct, C leaf dispatch imports (`sift_f2as_pg_op`
-//! and the PostgreSQL leaves), pointer-offset helpers, and C->Rust callback router
-//! for `r3_f2as_ffi`.
+//! and the PostgreSQL leaves), pointer-offset helpers, and C->Rust callback router.
 
 use core::ffi::{c_int, c_void};
 use core::ptr;

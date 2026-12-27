@@ -123,7 +123,7 @@ pub unsafe fn sift_rs_del_combine_recs(
 }
 
 /// # Safety
-/// Allocates and fills unresolved waiting delete records (`r3_unresolved_waiting`).
+/// Allocates and fills unresolved waiting delete records (`unresolved_waiting`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     recs: *const CPendDelRec,
@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
 }
 
 /// # Safety
-/// Opens part + granule dir + existing DV image and locates delete marks (`r3_locate_part_dels`).
+/// Opens part + granule dir + existing DV image and locates delete marks (`locate_part_dels`).
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_del_locate_part(
     rel: *mut c_void,

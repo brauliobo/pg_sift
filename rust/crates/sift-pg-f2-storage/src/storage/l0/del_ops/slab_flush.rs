@@ -1,5 +1,5 @@
-//! Live C-ABI cutover replacing `sift_r3_del_slab_flush_try`, `r3_slab_tids`,
-//! `r3_settled_deletes`, `sift_r3_del_l0_slab_due_try`, `r3_slab_grace_cb`, and
+//! Live C-ABI cutover replacing `sift_r3_del_slab_flush_try`, `slab_tids`,
+//! `settled_deletes`, `sift_r3_del_l0_slab_due_try`, `slab_grace_cb`, and
 //! `sift_r3_del_next_forced_blocker_try` in `src/col/f2/del/ops_pg.c`, backed by
 //! safe `#![forbid(unsafe_code)]` `sift_f2_l0::del_route`.
 

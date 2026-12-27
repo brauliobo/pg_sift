@@ -1,6 +1,5 @@
 //! Safe dense chunked touched-row table, O(1) open-addressed `u32` hash index,
-//! per-subtransaction doubly-linked lists, and spill-trigger state machine
-//! (`src/table/f2/lock/touched.c` / `flip4_table_f2/lock_touched.rs`).
+//! per-subtransaction doubly-linked lists, and spill-trigger state machine.
 //!
 //! Parameterized over [`TouchedStorage`] so the FFI layer can back chunks and
 //! hash-index arrays directly in PostgreSQL's `sift_rowlock_txn_cx()` with exact

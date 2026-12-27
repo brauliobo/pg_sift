@@ -35,9 +35,9 @@ use crate::engine::{
     SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_PREFIX,
     SIFT_LIKE_CONTAINS, SIFT_LIKE_EQUAL,
 };
+use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
 use crate::host::sift_agg_class;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
-use crate::r3_aex_ffi::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
 use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, mcxt_switch, palloc_cur};
 use crate::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::shred::sift_like_parse;

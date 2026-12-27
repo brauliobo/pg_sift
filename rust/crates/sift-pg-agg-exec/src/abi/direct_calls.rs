@@ -1,4 +1,4 @@
-//! Direct crate-internal Rust calls into `r3_aex_ffi` / `agg1_exec_ffi` for `agg_pwt_ffi`.
+//! Direct crate-internal Rust calls into `execution_kernels` / `agg1_exec_ffi` for `agg_pwt_ffi`.
 //! Replaces C `SIFT_RS_CALL` bounce wrappers from retired `agg_exec_leaf_api.c`.
 
 use core::ffi::c_int;

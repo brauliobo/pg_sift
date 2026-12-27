@@ -1,6 +1,4 @@
 //! Safe spill partitioning, memory accounting, and record header/order helpers.
-//!
-//! Backs `r3_apv_ffi::{ht_spill, ht_spill_iter}` with zero `unsafe`.
 
 use core::cmp::Ordering;
 use sift_abi::hash::SIFT_FIB64;

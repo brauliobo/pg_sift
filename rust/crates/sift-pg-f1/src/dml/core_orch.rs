@@ -37,7 +37,7 @@ use crate::host::sift_cache_delete_context;
 use crate::host::{sift_cache_tick, sift_cache_used_in_xact};
 use crate::pg::externs::{sift_r3_host_rel_name, sift_r3_host_rel_oid};
 use crate::table::common::{
-    R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err, rs_out,
+    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err, rs_out,
     tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::api_dml_scan::item_ptr_bound_pack;
@@ -259,7 +259,7 @@ pub(super) fn tbl_rel_impl(rel: *mut c_void) -> Result<*mut c_void, SiftError> {
         // SAFETY: returns valid NUL-terminated relation name.
         let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
         return Err(raise_pg_err(
-            R3_ERR_FEATURE_NOT_SUPPORTED,
+            TABLE_ERR_FEATURE_NOT_SUPPORTED,
             &format!(
                 "sift_table \"{rname}\" is a table of Format {}.0, which this function does not read",
                 io.u32_0
@@ -493,7 +493,7 @@ pub unsafe fn sift_tbl_vers_build(
             }))
             .cast::<c_void>();
             let mut eb = SiftErrBuf::zeroed();
-            let reg_st = crate::r3_aex_ffi::sift_host_mcxt_register_cb(
+            let reg_st = crate::execution_kernels::sift_host_mcxt_register_cb(
                 cxt.cast(),
                 f1_vers_drop_cb,
                 boxed,
@@ -729,7 +729,7 @@ pub(super) fn tomb_claim_rs(
             // SAFETY: reads relation name.
             let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
             return Err(raise_pg_err(
-                R3_ERR_LOCK_NOT_AVAILABLE,
+                TABLE_ERR_LOCK_NOT_AVAILABLE,
                 &format!("could not obtain lock on row in relation \"{rname}\""),
                 None,
                 None,

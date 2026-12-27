@@ -1,5 +1,5 @@
 //! Rust JSONB document walker for `sift.suggest_paths` (replacing C `walk_container` /
-//! `walk_value` / `skip_container` / `suggest_doc` in `flip7_col_suggest_hooks.c`).
+//! `walk_value` / `skip_container` / `suggest_doc` in `col_suggest_hooks.c`).
 
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;

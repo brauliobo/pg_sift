@@ -536,8 +536,6 @@ pub unsafe fn sift_array_layout_runs(
     nruns
 }
 
-// ---- Throwing entrypoints (invoked via thin C trampolines in r3_granule_pg.c) ----
-
 /// # Safety
 /// `v`, `cur`, `err` must be valid per the C-ABI contract.
 pub unsafe fn sift_r3_vec_cursor_open(

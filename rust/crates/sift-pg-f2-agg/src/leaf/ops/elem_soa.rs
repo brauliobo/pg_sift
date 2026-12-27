@@ -19,7 +19,7 @@ use crate::source::pred::CColView;
 use crate::source::totals::CAggAcc;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
 use crate::two::star_read::CSiftPreaggReadSpec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf_bridge::{

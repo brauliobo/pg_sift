@@ -14,8 +14,7 @@ use crate::abi::ws::{
     SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_ARR_TEXT, SIFT_F1_MAX_ELEM_COLS, SIFT_SRC_DICT_ENTRY,
     SIFT_SRC_JT_NONE, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVEC_F64, SVEC_I64, SVEC_STRVIEW,
     SiftAggBatchC, SiftArrayLayoutC, SiftF1ElemBatchC, SiftF1ElemSpecC, SiftSrcDictC, SiftSrcUnitC,
-    SiftSrcVecC, SiftStrViewC, col_nwords, r3_a_arr_img_next, r3_a_arr_img_open,
-    r3_a_rd_filter_types_try, r3_a_unnest_float_int,
+    SiftSrcVecC, SiftStrViewC, col_nwords, rd_filter_types_try,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
@@ -268,7 +267,7 @@ pub(crate) unsafe fn f1_elems_unit_impl(
     let mut known = false;
     // SAFETY: `rd`, `src`, `unit`, `absent`, `known` are valid.
     unsafe {
-        r3_a_rd_filter_types_try(
+        rd_filter_types_try(
             rd,
             src,
             unit,
@@ -323,7 +322,11 @@ unsafe fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bo
         // SAFETY: `v.isnull` and `v.data` cover `[from, to)`.
         unsafe {
             if (v.isnull.is_null() || *v.isnull.add(e as usize) == 0)
-                && !r3_a_unnest_float_int(c_int::from(bits), *fdata.add(e as usize), &mut dummy)
+                && !crate::host::sift_unnest_float_int(
+                    c_int::from(bits),
+                    *fdata.add(e as usize),
+                    &mut dummy,
+                )
             {
                 return true;
             }
@@ -410,7 +413,7 @@ unsafe fn put_value(
             } else {
                 // SAFETY: `data` holds `i64` entries.
                 unsafe {
-                    let _ = r3_a_unnest_float_int(
+                    let _ = crate::host::sift_unnest_float_int(
                         c_int::from(e.spec.child_int_bits[c]),
                         fv,
                         (data as *mut i64).add(dst as usize),
@@ -453,7 +456,7 @@ unsafe fn image_open(
     // SAFETY: `head.ovf` is null or valid for `o`.
     let not_ovf = head.ovf.is_null() || !unsafe { bit_at(head.ovf, o) };
     // SAFETY: `a`, `p` are valid.
-    Ok(not_ovf && unsafe { r3_a_arr_img_open(a, e.spec.image, p, len) })
+    Ok(not_ovf && unsafe { crate::table::col::api::sift_arr_img_open(a, e.spec.image, p, len) })
 }
 
 unsafe fn put_image(
@@ -469,7 +472,9 @@ unsafe fn put_image(
         let mut elen: u32 = 0;
         let mut v: i64 = 0;
         // SAFETY: `a` is initialized.
-        let step = unsafe { r3_a_arr_img_next(a, &mut ep, &mut elen, &mut v) };
+        let step = unsafe {
+            crate::table::col::api::sift_arr_img_next(a, &mut ep, &mut elen, &mut v) as c_int
+        };
         if step <= ARRAY_ITER_END {
             return Ok(step == ARRAY_ITER_END);
         }

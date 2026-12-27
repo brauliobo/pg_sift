@@ -12,8 +12,8 @@ use sift_table_am::dispatch::{
 };
 
 use crate::common::{
-    R3_ERR_INVALID_PARAM, R3_ERR_OBJ_NOT_PREREQ, R3_ERR_PROGRAM_LIMIT_EXCEEDED,
-    R3_ERR_TOO_MANY_COLUMNS, cstr_bytes, cstr_str, pg_strdup_in, raise_pg_err,
+    TABLE_ERR_INVALID_PARAM, TABLE_ERR_OBJ_NOT_PREREQ, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
+    TABLE_ERR_TOO_MANY_COLUMNS, cstr_bytes, cstr_str, pg_strdup_in, raise_pg_err,
 };
 use sift_pg_base::c_host::{sift_host_free, sift_host_hash_bytes, sift_host_limit_get};
 
@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
         // SAFETY: `bad_text` is a static NUL-terminated status text.
         let stxt = unsafe { cstr_str(bad_text) };
         return Err(raise_pg_err(
-            R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!(
                 "the default of column {bad_att} of sift_table \"{rname}\" cannot be kept in its parts: {stxt}"
             ),
@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_tbl_f2_defaults_attach(
         // SAFETY: returns valid NUL-terminated relation name.
         let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
         return Err(raise_pg_err(
-            R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!("the defaults of sift_table \"{rname}\" are larger than a part keeps"),
             None,
             Some(
@@ -138,7 +138,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_distinct(
             // SAFETY: `slice[i].path` is NUL-terminated.
             let pstr = unsafe { cstr_str(slice[i].path) };
             Err(raise_pg_err(
-                R3_ERR_INVALID_PARAM,
+                TABLE_ERR_INVALID_PARAM,
                 &format!(
                     "the path \"{pstr}\" of column \"{col_name}\" of table \"{rname}\" cannot be told apart from the column"
                 ),
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_distinct(
             // SAFETY: `path` fields are NUL-terminated.
             let (pa, pb) = unsafe { (cstr_str(slice[a].path), cstr_str(slice[b].path)) };
             Err(raise_pg_err(
-                R3_ERR_INVALID_PARAM,
+                TABLE_ERR_INVALID_PARAM,
                 &format!(
                     "the paths \"{pa}\" and \"{pb}\" of column \"{col_name}\" of table \"{rname}\" cannot be told apart"
                 ),
@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_tbl_f2_check_ncols(
         // SAFETY: returns valid NUL-terminated relation name.
         let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
         return Err(raise_pg_err(
-            R3_ERR_TOO_MANY_COLUMNS,
+            TABLE_ERR_TOO_MANY_COLUMNS,
             &format!(
                 "table \"{rname}\" has {ncols} columns, the most a sift_table keeps is {limit}"
             ),
@@ -281,7 +281,7 @@ fn validate_paths_spec(rel: *mut c_void, paths: *const c_char) -> Result<(), sif
         // SAFETY: returns valid NUL-terminated relation name.
         let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
         return Err(raise_pg_err(
-            R3_ERR_TOO_MANY_COLUMNS,
+            TABLE_ERR_TOO_MANY_COLUMNS,
             &format!(
                 "table \"{rname}\" has {total} columns, the most a sift_table keeps is {max_cols}"
             ),
@@ -333,7 +333,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_check_opt(
         // SAFETY: returns relation name.
         let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
         return Err(raise_pg_err(
-            R3_ERR_OBJ_NOT_PREREQ,
+            TABLE_ERR_OBJ_NOT_PREREQ,
             &format!(
                 "cannot set option \"paths\" on sift_table \"{rname}\" while sift.table_paths has declarations for it"
             ),

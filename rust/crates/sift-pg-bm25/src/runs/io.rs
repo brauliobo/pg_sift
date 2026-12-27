@@ -10,9 +10,8 @@ use sift_abi::varint::zigzag;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::{
-    r3_host_alloc, r3_host_lz4_bound, r3_host_lz4_compress, r3_host_lz4_decompress,
-    r3_host_lz4_supported, r3_host_spool_len, r3_host_spool_read, r3_host_spool_seek,
-    r3_host_spool_write, set_err,
+    pg_alloc, pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_read,
+    pg_spool_seek, pg_spool_write, set_err,
 };
 
 use super::*;
@@ -54,15 +53,15 @@ pub fn sift_merge_fanin(budget: usize) -> c_int {
     let mut reader = size_of::<CRunReader>() + BLCKSZ;
     // SAFETY: pure feature/knob query helpers.
     unsafe {
-        if r3_host_lz4_supported() {
-            let bound = r3_host_lz4_bound(IO_BUF as c_int).max(0) as usize;
+        if pg_lz4_supported() {
+            let bound = pg_lz4_bound(IO_BUF as c_int).max(0) as usize;
             available -= available.min(bound);
             reader += IO_BUF;
         } else {
             reader += BLCKSZ;
         }
         let normal = MAX_MERGE_FANIN.min(available / reader);
-        let knob = r3_runs_test_fanin();
+        let knob = runs_test_fanin();
         let chosen = if knob > 0 { knob as usize } else { normal };
         chosen.max(2) as c_int
     }
@@ -90,7 +89,7 @@ pub(super) unsafe fn io_write_rs(
         return Ok(());
     }
     // SAFETY: `io.spool` is a valid `SiftSpool`; `src` has `bytes` readable bytes.
-    status_ok(unsafe { r3_host_spool_write(io.spool, src.cast(), bytes, err) })?;
+    status_ok(unsafe { pg_spool_write(io.spool, src.cast(), bytes, err) })?;
     io.phys_off += bytes as u64;
     Ok(())
 }
@@ -102,12 +101,12 @@ pub(super) unsafe fn io_read_rs(
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
     // SAFETY: `io.spool` is valid.
-    let total = unsafe { r3_host_spool_len(io.spool) };
+    let total = unsafe { sift_pg_core::sys::runtime::spool::sift_spool_len(io.spool) };
     let rem = total.saturating_sub(io.phys_off) as usize;
     let got = bytes.min(rem);
     if got > 0 {
         // SAFETY: `dst` has at least `got` writable bytes.
-        status_ok(unsafe { r3_host_spool_read(io.spool, dst.cast(), got, err) })?;
+        status_ok(unsafe { pg_spool_read(io.spool, dst.cast(), got, err) })?;
         io.phys_off += got as u64;
     }
     Ok(got)
@@ -138,9 +137,9 @@ pub(super) unsafe fn io_flush_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Resul
     let raw_len = io.len as usize;
     // SAFETY: `io.buf` holds `raw_len` bytes; `io.cbuf` holds `lz4_bound(io.cap)` when `io.lz4`.
     unsafe {
-        if io.lz4 && r3_host_lz4_supported() {
-            let bound = r3_host_lz4_bound(io.cap);
-            let clen = r3_host_lz4_compress(io.buf, io.cbuf, io.len, bound);
+        if io.lz4 && pg_lz4_supported() {
+            let bound = pg_lz4_bound(io.cap);
+            let clen = pg_lz4_compress(io.buf, io.cbuf, io.len, bound);
             let hdr: [u32; 2] = if clen > 0 && clen < io.len {
                 [raw_len as u32, clen as u32]
             } else {
@@ -230,7 +229,7 @@ pub(super) unsafe fn io_seek_phys_rs(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     // SAFETY: `io.spool` is valid.
-    status_ok(unsafe { r3_host_spool_seek(io.spool, phys_off, err) })?;
+    status_ok(unsafe { pg_spool_seek(io.spool, phys_off, err) })?;
     io.pos = 0;
     io.len = 0;
     io.phys_off = phys_off;
@@ -240,7 +239,7 @@ pub(super) unsafe fn io_seek_phys_rs(
 pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result<u8, SiftStatus> {
     // SAFETY: `io.buf` and `io.cbuf` are valid per `io.cap` and `io.lz4`.
     unsafe {
-        if io.lz4 && r3_host_lz4_supported() {
+        if io.lz4 && pg_lz4_supported() {
             let mut hdr = [0u32; 2];
             let got = io_read_rs(io, hdr.as_mut_ptr().cast(), size_of::<[u32; 2]>(), err)?;
             if got != size_of::<[u32; 2]>() || hdr[0] == 0 || hdr[0] > io.cap as u32 {
@@ -253,7 +252,7 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Resu
             if hdr[1] == 0 {
                 io_read_exact_rs(io, io.buf, hdr[0] as usize, err)?;
             } else {
-                let bound = r3_host_lz4_bound(io.cap).max(0) as u32;
+                let bound = pg_lz4_bound(io.cap).max(0) as u32;
                 if hdr[1] > bound {
                     return Err(set_err(
                         err,
@@ -262,7 +261,7 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Resu
                     ));
                 }
                 io_read_exact_rs(io, io.cbuf, hdr[1] as usize, err)?;
-                let dec = r3_host_lz4_decompress(io.cbuf, io.buf, hdr[1] as c_int, hdr[0] as c_int);
+                let dec = pg_lz4_decompress(io.cbuf, io.buf, hdr[1] as c_int, hdr[0] as c_int);
                 if dec != hdr[0] as c_int {
                     return Err(set_err(
                         err,
@@ -276,7 +275,7 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Resu
             return Ok(*io.buf);
         }
         if io.slice_end != 0 {
-            status_ok(r3_host_spool_seek(io.spool, io.phys_off, err))?;
+            status_ok(pg_spool_seek(io.spool, io.phys_off, err))?;
             let want = (io.cap as u64).min(io.slice_end.saturating_sub(io.phys_off)) as usize;
             io.len = io_read_rs(io, io.buf, want, err)? as c_int;
         } else {
@@ -342,15 +341,19 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
         let io_ref = &mut *io;
         let run_ref = &mut *run;
         if !run_ref.fileset.is_null() {
-            run_ref.resident_limit = r3_runs_limit_resident(run_ref.resident_limit);
+            run_ref.resident_limit = runs_limit_resident(run_ref.resident_limit);
         }
         let mut sp: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_runs_open_write(run, &raw mut sp, err));
+        crate::try_status!(crate::runs::runs_api::run_open_write_status(
+            run,
+            &raw mut sp,
+            err
+        ));
         io_ref.spool = sp;
         let cap = IO_BUF.min(BLCKSZ.max(budget / 16));
         io_ref.cap = cap as c_int;
         let mut buf: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(
+        crate::try_status!(pg_alloc(
             ptr::null_mut(),
             cap,
             false,
@@ -359,12 +362,12 @@ pub unsafe extern "C" fn sift_rs_r3_io_init_write(
             err
         ));
         io_ref.buf = buf.cast();
-        if r3_host_lz4_supported() {
+        if pg_lz4_supported() {
             let hdr: [u32; 2] = [RUN_LZ4_MAGIC, io_ref.cap as u32];
             io_ref.lz4 = true;
-            let bound = r3_host_lz4_bound(io_ref.cap).max(1) as usize;
+            let bound = pg_lz4_bound(io_ref.cap).max(1) as usize;
             let mut cbuf: *mut c_void = ptr::null_mut();
-            let st = r3_host_alloc(ptr::null_mut(), bound, false, false, &raw mut cbuf, err);
+            let st = pg_alloc(ptr::null_mut(), bound, false, false, &raw mut cbuf, err);
             crate::try_status!(st);
             io_ref.cbuf = cbuf.cast();
             if let Err(st) = io_write_rs(io_ref, hdr.as_ptr().cast(), size_of::<[u32; 2]>(), err) {

@@ -5,7 +5,7 @@ use core::ptr;
 use core::slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_planner::r3_order::RANK_MAX_KEYS;
+use sift_planner::sort_layout::RANK_MAX_KEYS;
 
 use super::bsort::sift_bsort_end;
 use super::bsort_cursor::sift_rs_bsort_get_slot;

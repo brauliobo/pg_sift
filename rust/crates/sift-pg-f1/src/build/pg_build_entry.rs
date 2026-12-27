@@ -18,7 +18,7 @@ use crate::build::pg_build_ops::{
 };
 use crate::build::pg_build_run::serial_build;
 #[cfg(feature = "testing")]
-use crate::build::pg_choices_par::r3_peak_begin;
+use crate::build::pg_choices_par::peak_begin;
 use crate::build::pg_choices_par::sift_colp_build_impl;
 use crate::col::pg_prim::CpgCall;
 use crate::col::scope::decl::sift_rs_scope_resolve;
@@ -109,7 +109,7 @@ pub(super) unsafe fn bld_op(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             #[cfg(feature = "testing")]
             {
                 crate::build::sift_test_col_merge_slices.store(0, Ordering::Relaxed);
-                unsafe { r3_peak_begin() };
+                unsafe { peak_begin() };
             }
             let mut chosen = false;
             unsafe {

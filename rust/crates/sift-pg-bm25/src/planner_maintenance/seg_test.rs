@@ -17,9 +17,9 @@ use crate::SiftTermInfo;
 use crate::blob::sift_blob_check;
 use crate::consts::{PG_BLCKSZ_U64, SIFT_MAX_OFFSET, SIFT_TERM_INLINE, SIFT_TERM_POS};
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::r3_host_dir_segs;
-use crate::host_ops::seg_ops::r3_seg_sr_read;
-use crate::host_ops::{r3_host_mcxt_reset, r3_host_mcxt_switch};
+use crate::host_ops::io_ops::pg_dir_segs;
+use crate::host_ops::seg_ops::seg_sr_read;
+use crate::host_ops::{pg_mcxt_reset, pg_mcxt_switch};
 use crate::liveness::sift_rs_r3_seg_lookup;
 use crate::seg_abi::{CSiftAttrBlock, CSiftDocChunk, SIFT_BLK_PAGES, SIFT_SB_PAGES};
 use crate::segment::{
@@ -108,7 +108,7 @@ pub(crate) fn sql_test_postings(fcinfo: *mut c_void) -> Result<(), SiftError> {
             if let Some(err) = po.err {
                 return Err(err);
             }
-            unsafe { r3_host_mcxt_reset(cxt) };
+            unsafe { pg_mcxt_reset(cxt) };
         }
         Ok(())
     })
@@ -122,7 +122,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let old = unsafe { r3_host_mcxt_switch(cxt) };
+            let old = unsafe { pg_mcxt_switch(cxt) };
             let mut st = unsafe { MaybeUninit::<CSiftSegStats>::zeroed().assume_init() };
             let mut live_npages = 0u32;
             let wr = open_seg_rs(index, e, cxt, false).and_then(|seg| {
@@ -131,7 +131,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
                 unsafe { sift_seg_close(seg) };
                 r
             });
-            unsafe { r3_host_mcxt_switch(old) };
+            unsafe { pg_mcxt_switch(old) };
             wr?;
             let p = st.parts;
             let live = u64::from(live_npages) * PG_BLCKSZ_U64;
@@ -189,7 +189,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut c_void) -> Result<(), SiftErro
                     &[false, false, false, true],
                 )?;
             }
-            unsafe { r3_host_mcxt_reset(cxt) };
+            unsafe { pg_mcxt_reset(cxt) };
         }
         Ok(())
     })
@@ -204,7 +204,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let old = unsafe { r3_host_mcxt_switch(cxt) };
+            let old = unsafe { pg_mcxt_switch(cxt) };
             let sr = open_seg_rs(index, e, cxt, false).and_then(|seg| {
                 let mut nc = 0i32;
                 let r = (|| -> Result<(), SiftError> {
@@ -266,14 +266,14 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
                                         val as u64,
                                     ];
                                     let nulls = [false, false, false, false, false, st != 0];
-                                    unsafe { r3_host_mcxt_switch(old) };
+                                    unsafe { pg_mcxt_switch(old) };
                                     let er = pg_emit_row(
                                         fcinfo,
                                         &SQL_TEST_ATTR_DUMP_KINDS,
                                         &vals,
                                         &nulls,
                                     );
-                                    unsafe { r3_host_mcxt_switch(cxt) };
+                                    unsafe { pg_mcxt_switch(cxt) };
                                     er?;
                                 }
                             }
@@ -285,9 +285,9 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut c_void) -> Result<(), SiftError> {
                 unsafe { sift_seg_close(seg) };
                 r
             });
-            unsafe { r3_host_mcxt_switch(old) };
+            unsafe { pg_mcxt_switch(old) };
             sr?;
-            unsafe { r3_host_mcxt_reset(cxt) };
+            unsafe { pg_mcxt_reset(cxt) };
         }
         Ok(())
     })
@@ -360,8 +360,8 @@ pub(crate) fn sql_test_blob_op(
         let arg = host::text_arg(fcinfo)?;
         let term = unsafe { opt_slice(arg.data.cast::<u8>(), arg.len as usize) }.to_vec();
         let mut nsegs: c_int = 0;
-        let segs = unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }
-            .to_vec();
+        let segs =
+            unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
         let res = (|| -> Result<Option<u64>, SiftError> {
             for e in &segs {
                 if e.kind != SIFT_SEG_IMMUTABLE {
@@ -391,7 +391,7 @@ pub(crate) fn sql_test_blob_op(
                 let len = (info.post_len - pos_sub) as usize;
                 let mut raw = vec![0u8; len.max(1)];
                 let gr = host_status!(
-                    r3_seg_sr_read,
+                    seg_sr_read,
                     &raw mut (*seg).sr,
                     info.post_off,
                     len,

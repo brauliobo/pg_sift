@@ -146,7 +146,7 @@ pub(crate) unsafe fn try_bytes_put_raw(
     src: *const u8,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: appends raw bytes directly via `flip5_agg_exec::distinct_key::sift_bytes_put_rs` or `leaf_op`.
+    // SAFETY: appends raw bytes directly via `sift_agg_exec::distinct_key::sift_bytes_put_rs` or `leaf_op`.
     unsafe {
         crate::distinct::key::append(
             &mut *k.cast(),
@@ -447,7 +447,7 @@ unsafe fn try_value_visit_one(
     slot: u32,
     k: *const u8,
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: mirrors `r3_value_visit_cb` directly in Rust.
+    // SAFETY: mirrors `value_visit_cb` directly in Rust.
     unsafe {
         let agg_idx = *(*g).dagg.add(slot as usize) as usize;
         let a = (*(*g).spec).agg.add(agg_idx);

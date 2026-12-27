@@ -84,26 +84,6 @@ use crate::leaf::{
     sift_r3_topk_cand_keys, sift_r3_topk_having, sift_r3_topk_run_init_pg, sift_r3_topk_tmp_release,
 };
 
-/// Callback invoked by `sift_gtopk_wants` for lazy candidate evaluation (`cand_lazy`).
-///
-/// # Safety
-/// `ctx` must point to a valid `Cand`, `isnull` must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_topk_cand_lazy_cb(
-    ctx: *mut c_void,
-    item: i32,
-    isnull: *mut bool,
-    val_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: materializes only the requested sort column of `Cand`.
-    unsafe {
-        let c = &mut *ctx.cast::<Cand>();
-        let pos = (*(*c.g).spec).topk_item[item as usize].pos as usize;
-        status(c.value(pos).map(|pair| (*val_out, *isnull) = pair), err)
-    }
-}
-
 impl Cand {
     unsafe fn keys(&mut self, want: u32) -> Result<(), SiftError> {
         // SAFETY: The candidate's slot and output buffers belong to the same group.

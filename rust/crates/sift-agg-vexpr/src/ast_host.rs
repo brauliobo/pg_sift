@@ -155,7 +155,6 @@ pub struct RteInfo {
 }
 
 /// Shared safe trait over PostgreSQL AST/List/Bitmapset/Planner queries.
-/// Concrete PG implementation lives in `sift_ffi::r3_apv_ffi::ast_bridge`.
 pub trait PgAstHost {
     type Err;
 

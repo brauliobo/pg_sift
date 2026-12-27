@@ -19,7 +19,7 @@ use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
 use crate::two::core::spine::{two_preagg_find_month_leaf, two_preagg_joins_ok};
 use crate::two::fold::par_batch::two_preagg_batch_init;
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::unnest_leaf_ffi::sift_agg_month_unit_stride;
+use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::sift_agg_month_unit_stride;
 use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
@@ -368,7 +368,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
     if elem_gleaf < 0
         || !crate::preagg::elem::dicts::sift_agg_preagg_fn_ok(elem_fn as u32)
         || !unsafe {
-            sift_pg_agg_exec::compat::r3_aex_ffi::group_cells::sift_agg_group_takes_cells(
+            sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells(
                 outer_group.cast(),
             )
         }

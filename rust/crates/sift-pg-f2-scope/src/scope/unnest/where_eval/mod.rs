@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::sorted_has_i64;
+use sift_f2_agg::scope::merge_lookup::sorted_has_i64;
 
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::pre_vet_add;

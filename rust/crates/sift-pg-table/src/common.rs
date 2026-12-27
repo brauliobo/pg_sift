@@ -180,8 +180,6 @@ pub const LOCK_WAIT_BLOCK: c_int = 0;
 #[cfg(feature = "host-pg")]
 pub const LOCK_WAIT_SKIP: c_int = 1;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_SERIALIZATION: c_int = 9;
-#[cfg(feature = "host-pg")]
 pub const SIFT_CDDIR_CHAIN_MASK: u16 = 1;
 #[cfg(feature = "host-pg")]
 pub const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452;
@@ -227,39 +225,39 @@ pub use sift_pg_base::abi::consts_shared::TM_UPDATED;
 
 /// Well-known SQLSTATE tags understood by `sift_r3_raise_err_try`.
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_INTERNAL: c_int = 0;
+pub const TABLE_ERR_INTERNAL: c_int = 0;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_INVALID_PARAM: c_int = 1;
+pub const TABLE_ERR_INVALID_PARAM: c_int = 1;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_FEATURE_NOT_SUPPORTED: c_int = 2;
+pub const TABLE_ERR_FEATURE_NOT_SUPPORTED: c_int = 2;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_PROGRAM_LIMIT_EXCEEDED: c_int = 3;
+pub const TABLE_ERR_PROGRAM_LIMIT_EXCEEDED: c_int = 3;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_LOCK_NOT_AVAILABLE: c_int = 4;
+pub const TABLE_ERR_LOCK_NOT_AVAILABLE: c_int = 4;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_UNDEFINED_COLUMN: c_int = 5;
+pub const TABLE_ERR_UNDEFINED_COLUMN: c_int = 5;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_UNDEFINED_OBJECT: c_int = 6;
+pub const TABLE_ERR_UNDEFINED_OBJECT: c_int = 6;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_EVENT_TRIGGER_PROTOCOL: c_int = 7;
+pub const TABLE_ERR_EVENT_TRIGGER_PROTOCOL: c_int = 7;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_WRONG_OBJECT_TYPE: c_int = 8;
+pub const TABLE_ERR_WRONG_OBJECT_TYPE: c_int = 8;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_SERIALIZATION_FAILURE: c_int = 9;
+pub const TABLE_ERR_SERIALIZATION_FAILURE: c_int = 9;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_TOO_MANY_COLUMNS: c_int = 10;
+pub const TABLE_ERR_TOO_MANY_COLUMNS: c_int = 10;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_OBJ_NOT_PREREQ: c_int = 11;
+pub const TABLE_ERR_OBJ_NOT_PREREQ: c_int = 11;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_DEPENDENT_OBJECTS: c_int = 12;
+pub const TABLE_ERR_DEPENDENT_OBJECTS: c_int = 12;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_DUPLICATE_COLUMN: c_int = 13;
+pub const TABLE_ERR_DUPLICATE_COLUMN: c_int = 13;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_DATATYPE_MISMATCH: c_int = 14;
+pub const TABLE_ERR_DATATYPE_MISMATCH: c_int = 14;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_DATA_CORRUPTED: c_int = 15;
+pub const TABLE_ERR_DATA_CORRUPTED: c_int = 15;
 #[cfg(feature = "host-pg")]
-pub const R3_ERR_UNDEFINED_TABLE: c_int = 16;
+pub const TABLE_ERR_UNDEFINED_TABLE: c_int = 16;
 
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
@@ -384,7 +382,7 @@ pub fn matching_keys<'a, K: Copy + 'a, V: 'a>(
 #[cfg(feature = "host-pg")]
 pub fn unsupported_format_major_err(kind: &str, major: u16, ver: &str, hint: &str) -> SiftError {
     raise_pg_err(
-        R3_ERR_FEATURE_NOT_SUPPORTED,
+        TABLE_ERR_FEATURE_NOT_SUPPORTED,
         &format!("{kind} has no engine for format major {major} in pg_sift {ver}"),
         None,
         Some(hint),

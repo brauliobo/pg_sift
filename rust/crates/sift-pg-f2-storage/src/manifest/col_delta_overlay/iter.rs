@@ -11,8 +11,8 @@ use crate::ffi_guard;
 
 use super::super::col_delta_core::cd_att_bit;
 use super::super::{
-    err_from_buf_u32, internal_err, r3_alloc, sift_r3_mcxt_delete, sift_r3_mcxt_mem_allocated,
-    sift_r3_mcxt_set_parent, sift_r3_pfree,
+    err_from_buf_u32, internal_err, sift_r3_mcxt_delete, sift_r3_mcxt_mem_allocated,
+    sift_r3_mcxt_set_parent, sift_r3_pfree, try_alloc,
 };
 use super::map::{first_not_before, iter_init, part_map_ref, patch_next};
 use super::*;
@@ -321,7 +321,7 @@ unsafe fn apply_cell(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     if p.tag != 0 && unsafe { (*cells.tagp).is_null() } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let tags = unsafe { r3_alloc(cells.cx, cells.nrows as usize, true, false)? };
+        let tags = unsafe { try_alloc(cells.cx, cells.nrows as usize, true, false)? };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { *cells.tagp = tags };
     }
@@ -349,7 +349,7 @@ unsafe fn apply_cell(
         } else {
             let len = p.vlen as usize;
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let dst = unsafe { r3_alloc(cells.cx, len + 1, false, false)? };
+            let dst = unsafe { try_alloc(cells.cx, len + 1, false, false)? };
             if len > 0 {
                 // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
                 unsafe { ptr::copy_nonoverlapping(p.val_bits as usize as *const u8, dst, len) };

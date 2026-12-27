@@ -1,5 +1,5 @@
 //! Portable C-ABI FFI runtime for `src/col/codec/codec.h` and `sift_shred_spec_parse*`
-//! (replaces `src/col/codec/ffi_bridge.c`), delegating directly to `flip3_f2_storage`.
+//! (replaces `src/col/codec/ffi_bridge.c`), delegating directly to `f2_storage`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;

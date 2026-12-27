@@ -9,8 +9,8 @@ use sift_host::SiftError;
 use crate::abi::src::SiftF1SrcC;
 use crate::abi::ws::{
     SCV_I32, SCV_I64, SIFT_SRC_MAX_BOUNDS, SIFT_SRC_MAX_SETS, SSN_ISNULL, SiftF1RangeC,
-    SiftF1ScanC, SiftSrcBoundC, r3_a_col_set_bound, r3_a_rd_begin_try, r3_a_rd_nsb_try,
-    r3_a_srcfold_bounds_try, r3_a_srcfold_range_try, sift_srcfold_nranges, sift_srcfold_nsets,
+    SiftF1ScanC, SiftSrcBoundC, rd_begin_try, rd_nsb_try, sift_col_set_bound, sift_srcfold_nranges,
+    sift_srcfold_nsets, srcfold_bounds_try, srcfold_range_try,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -88,7 +88,7 @@ unsafe fn set_entry(
         // SAFETY: zero-init `SiftSrcBoundC` array.
         let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = unsafe { core::mem::zeroed() };
         // SAFETY: `quals`, `bd`, `nb` are valid.
-        let nb = unsafe { r3_a_srcfold_range_try(quals, set, i, bd.as_mut_ptr()) }?;
+        let nb = unsafe { srcfold_range_try(quals, set, i, bd.as_mut_ptr()) }?;
         // SAFETY: allocates in `CurrentMemoryContext`.
         let ands = unsafe {
             pg_alloc(
@@ -183,7 +183,7 @@ unsafe fn bind_bound(s: *mut SiftF1SrcC, scan: &SiftF1ScanC) {
         {
             // SAFETY: `s->src` is a valid `SiftF1Idx*`.
             unsafe {
-                r3_a_col_set_bound(sift_f1_idx_colsource((*s).src), l.id, scan.bound.cast());
+                sift_col_set_bound(sift_f1_idx_colsource((*s).src), l.id, scan.bound.cast());
             }
             return;
         }
@@ -205,7 +205,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
         )
     };
     // SAFETY: `rd`, `src`, `nsb` are valid.
-    let nsb = unsafe { r3_a_rd_nsb_try(rd, src) }?;
+    let nsb = unsafe { rd_nsb_try(rd, src) }?;
     let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
     // SAFETY: allocates in `CurrentMemoryContext`.
     let prune =
@@ -218,7 +218,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
     let mut nb: c_int = 0;
     if !quals.is_null() {
         // SAFETY: `quals`, `bound`, `nb` are valid.
-        nb = unsafe { r3_a_srcfold_bounds_try(quals, bound.as_mut_ptr()) }?;
+        nb = unsafe { srcfold_bounds_try(quals, bound.as_mut_ptr()) }?;
     }
     let mut np: c_int = 0;
     for b in bound.iter().take(nb.max(0) as usize) {
@@ -266,7 +266,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
         (r.sb_lo, r.sb_hi.min(nsb))
     };
     // SAFETY: `rd`, `src`, `prune` are valid.
-    unsafe { r3_a_rd_begin_try(rd, src, sb_lo, sb_hi, prune, np) }
+    unsafe { rd_begin_try(rd, src, sb_lo, sb_hi, prune, np) }
 }
 
 pub(crate) unsafe fn f1_source_range_impl(
@@ -294,10 +294,10 @@ pub(crate) unsafe fn f1_source_range_impl(
         )));
     }
     // SAFETY: `rd`, `src`, `nsb` are valid.
-    let nsb = unsafe { r3_a_rd_nsb_try(rd, src) }?;
+    let nsb = unsafe { rd_nsb_try(rd, src) }?;
     // SAFETY: `rd`, `src`, `prune` are valid.
     // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-    unsafe { r3_a_rd_begin_try(rd, src, range.sb_lo, range.sb_hi.min(nsb), prune, nprune) }
+    unsafe { rd_begin_try(rd, src, range.sb_lo, range.sb_hi.min(nsb), prune, nprune) }
 }
 
 /// C-ABI FFI entrypoint.

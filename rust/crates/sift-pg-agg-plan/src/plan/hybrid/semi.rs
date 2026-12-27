@@ -7,7 +7,7 @@ use sift_abi::pg::INT8OID;
 use sift_col_am::hybrid_quals::HybridQualsHost;
 use sift_col_am::hybrid_semi::SemiPlanHost;
 use sift_host::SiftError;
-use sift_planner::r3_hybrid::{hybrid_filter_type, hybrid_type_usable};
+use sift_planner::hybrid_scan::{hybrid_filter_type, hybrid_type_usable};
 
 use crate::guard::opt_slice;
 use crate::hooks::{pg_bool, pg_children, pg_i64, pg_op, pg_slice};

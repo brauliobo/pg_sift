@@ -3,7 +3,7 @@
 //! Safe bitmap/selection/run-window filtering and rollup/caps aggregation helpers
 //! drained from `src/col/f1/scan/pg2.c` and `src/col/f1/rollup.c`.
 
-/// Combines match/nulls/ovf bitmaps into `bits` in place (`scan/pg2.c:r3_c_filter_inline_text_pg_try`).
+/// Combines match/nulls/ovf bitmaps into `bits` in place (`scan/pg2.c:filter_inline_text_pg_try`).
 pub fn combine_contains_mask(
     bits: &mut [u64],
     matched: &[u64],
@@ -23,7 +23,7 @@ pub fn combine_contains_mask(
     }
 }
 
-/// Initializes a live-row bitmap for an in-memory unit, clearing dead rows (`scan/pg2.c:r3_c_load_memory_pg_try`).
+/// Initializes a live-row bitmap for an in-memory unit, clearing dead rows (`scan/pg2.c:load_memory_pg_try`).
 pub fn init_memory_live_bits(live: &mut [u64], nrows: u32, dead: &[u64]) {
     let full = (nrows / 64) as usize;
     let rem = nrows % 64;
@@ -39,7 +39,7 @@ pub fn init_memory_live_bits(live: &mut [u64], nrows: u32, dead: &[u64]) {
 }
 
 /// Intersects `sel_bits` with row ordinals `ords`, writing the kept bits back into `sel_bits`
-/// (`scan/pg2.c:r3_c_filter_run_window_try`).
+/// (`scan/pg2.c:filter_run_window_try`).
 pub fn intersect_sel_with_ords(sel_bits: &mut [u64], ords: &[u32]) {
     let mut keep = vec![0u64; sel_bits.len()];
     for &r in ords {

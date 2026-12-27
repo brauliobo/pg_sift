@@ -1,6 +1,3 @@
-//! Format 2 scan costing and native-order matching
-//! (replaces `src/host_pg/f2_root_pg_cost.c` and `flip3_f2_storage/cost_tail_ffi.rs`).
-
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;

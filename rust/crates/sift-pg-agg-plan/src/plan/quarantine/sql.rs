@@ -7,11 +7,8 @@ use crate::plan::quarantine::orch::{
     shm_view_zero, sift_quar_publish, sift_quar_reap, with_shm_lock,
 };
 use crate::plan::quarantine::pg_entry::{
-    quar_host_db_exists_try as sift_quar_host_db_exists_try,
-    quar_host_file_current_try as sift_quar_host_file_current_try,
-    quar_host_has_top_xid as sift_quar_host_has_top_xid,
-    quar_host_spill_live_try as sift_quar_host_spill_live_try,
-    quar_host_view as sift_quar_host_view, sift_quar_local, sift_quar_table,
+    quar_host_db_exists_try, quar_host_file_current_try, quar_host_has_top_xid,
+    quar_host_spill_live_try, quar_host_view, sift_quar_local, sift_quar_table,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -19,7 +16,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_quarantine::orch::should_retry_rows_after_reap;
 
-use sift_quarantine::r3_sql::rel_file_matches;
+use sift_quarantine::inspection::rel_file_matches;
 use sift_quarantine::shm_ops::{audit_active_slice, collect_rows_slices};
 use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
 
@@ -248,7 +245,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
                 let mut cur = false;
                 host_try(|eb| {
                     // SAFETY: checks whether entry file still matches catalog.
-                    unsafe { sift_quar_host_file_current_try(&ent, &mut cur, eb) }
+                    unsafe { quar_host_file_current_try(&ent, &mut cur, eb) }
                 })?;
                 if cur {
                     copy_sl[live] = ent;
@@ -261,7 +258,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
                 let mut exists = false;
                 host_try(|eb| {
                     // SAFETY: checks whether foreign database still exists.
-                    unsafe { sift_quar_host_db_exists_try(f.file.db, &mut exists, eb) }
+                    unsafe { quar_host_db_exists_try(f.file.db, &mut exists, eb) }
                 })?;
                 if !exists {
                     gone.push(*f);
@@ -271,7 +268,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
                 let mut is_live = false;
                 host_try(|eb| {
                     // SAFETY: checks whether spilled relfile still exists.
-                    unsafe { sift_quar_host_spill_live_try(k, &mut is_live, eb) }
+                    unsafe { quar_host_spill_live_try(k, &mut is_live, eb) }
                 })?;
                 if !is_live {
                     gone.push(CQuarEntry {
@@ -282,7 +279,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
                 }
             }
             let mut reaped = false;
-            let has_xid = sift_quar_host_has_top_xid();
+            let has_xid = quar_host_has_top_xid();
             if !gone.is_empty() && !has_xid {
                 // SAFETY: reaps stale entries from `q` and local table.
                 unsafe { sift_quar_reap(q, gone.as_ptr(), gone.len() as c_int) };
@@ -297,13 +294,13 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             // SAFETY: reads atomic overflowed counter.
             let mut v = unsafe { shm_view_zero() };
             // SAFETY: fills view pointers.
-            unsafe { sift_quar_host_view(q, &mut v) };
+            unsafe { quar_host_view(q, &mut v) };
             // SAFETY: reads atomic overflow counter.
             unsafe { (*v.overflowed.cast::<AtomicU32>()).load(Ordering::Relaxed) }
         } else {
             0
         };
-        let has_xid = sift_quar_host_has_top_xid();
+        let has_xid = quar_host_has_top_xid();
         if should_retry_rows_after_reap(!q.is_null(), reaped, has_xid, overflowed) {
             // SAFETY: re-publishes overflowed entries.
             unsafe { sift_quar_publish(q) };

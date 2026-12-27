@@ -8,20 +8,19 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::host::{r3_host_alloc, r3_host_mcxt_switch, r3_host_spool_budget, set_err};
+use crate::host::{pg_alloc, pg_mcxt_switch, pg_spool_budget, set_err};
 use crate::seg_abi::{
     CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, SIFT_ATTR_MAXCOLS, SIFT_AV_NULL,
     SIFT_AV_VALUE, SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_SB_PAGES,
     SIFT_SEGFMT_ATTR, SIFT_SEGFMT_FIELDDL, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_LIVEROWS,
-    r3_seg_spool_pool, r3_seg_sw_begin, r3_seg_test_segfmt, r3_seg_wt_bm25_f21, sift_block_sb,
-    sift_key_block,
+    seg_spool_pool, seg_sw_begin, seg_test_segfmt, seg_wt_bm25_f21, sift_block_sb, sift_key_block,
 };
 
 use super::attrs::{attr_spool, report_write, slot_bytes, take_attr, write_segfmt};
 use super::sb::{finish_docs_rs, flush_sb, reserve_slots};
 use super::{CSiftSegmentWriter, OFFMASK_BYTES};
 
-/* ---- Fallible C-ABI entrypoints (wrapped by 3-line C trampolines in r3_seg.c) ---- */
+/* ---- Fallible C-ABI entrypoints (wrapped by 3-line C trampolines in seg.c) ---- */
 
 /// # Safety
 /// Caller provides valid `wt`, `rf`, `mcxt`, `out_w`.
@@ -35,34 +34,27 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin(
     out_w: *mut *mut CSiftSegmentWriter,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: host callbacks wrap fallible PG/SQLite calls in `R3_TRY`.
+    // SAFETY: host callbacks wrap fallible PG/SQLite calls in `PG_TRY`.
     unsafe {
-        let old = r3_host_mcxt_switch(mcxt);
+        let old = pg_mcxt_switch(mcxt);
         let res = (|| -> Result<*mut CSiftSegmentWriter, SiftStatus> {
             let raw =
                 crate::host::host_alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false, err)?;
             let w = &mut *raw;
             w.wt = wt;
             w.seg_gen = seg_gen;
-            w.fmt = write_segfmt(r3_seg_wt_bm25_f21(wt));
+            w.fmt = write_segfmt(seg_wt_bm25_f21(wt));
             w.mcxt = mcxt;
             w.rf = *rf;
             w.positions = positions;
             w.pool.budget = budget / 4;
-            status_ok(r3_seg_sw_begin(wt, seg_gen, &raw mut w.sw, err))?;
+            status_ok(seg_sw_begin(wt, seg_gen, &raw mut w.sw, err))?;
             let mut om: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
-                mcxt,
-                OFFMASK_BYTES,
-                true,
-                false,
-                &raw mut om,
-                err,
-            ))?;
+            status_ok(pg_alloc(mcxt, OFFMASK_BYTES, true, false, &raw mut om, err))?;
             w.offmask = om.cast();
             w.slotcap = SIFT_MAX_OFFSET as u32;
             let mut dl: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
+            status_ok(pg_alloc(
                 mcxt,
                 (w.slotcap as usize) * size_of::<u16>(),
                 true,
@@ -72,17 +64,17 @@ pub unsafe extern "C" fn sift_rs_r3_segw_begin(
             ))?;
             w.dl = dl.cast();
             w.pool.used = OFFMASK_BYTES + slot_bytes(w, w.slotcap);
-            status_ok(r3_seg_spool_pool(&raw mut w.pool, &raw mut w.sbdir, err))?;
+            status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.sbdir, err))?;
             if w.fmt >= SIFT_SEGFMT_LIVEROWS {
                 let live_budget = w.pool.budget / 16;
                 w.pool.budget -= live_budget;
-                status_ok(r3_host_spool_budget(live_budget, &raw mut w.liverows, err))?;
-                status_ok(r3_seg_spool_pool(&raw mut w.pool, &raw mut w.reg, err))?;
+                status_ok(pg_spool_budget(live_budget, &raw mut w.liverows, err))?;
+                status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.reg, err))?;
             }
             w.termlen = -1;
             Ok(raw.cast())
         })();
-        r3_host_mcxt_switch(old);
+        pg_mcxt_switch(old);
         match res {
             Ok(p) => {
                 *out_w = p;
@@ -103,7 +95,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_fields(
     // SAFETY: caller provides valid `w`.
     unsafe {
         let w = &mut *w;
-        let old = r3_host_mcxt_switch(w.mcxt);
+        let old = pg_mcxt_switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
             if w.ndocs != 0 || nfields <= 0 || (nfields as usize) > SIFT_MAX_FIELDS {
                 return Err(set_err(
@@ -112,7 +104,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_fields(
                     "sift: field lengths after the first doc or invalid field count",
                 ));
             }
-            let knob = r3_seg_test_segfmt();
+            let knob = seg_test_segfmt();
             if knob > 0 && (knob as u8) < SIFT_SEGFMT_FIELDDL {
                 return Ok(());
             }
@@ -123,11 +115,11 @@ pub unsafe extern "C" fn sift_rs_r3_segw_fields(
             }
             let bytes = (nfields as usize) * (w.slotcap as usize) * size_of::<u16>();
             let mut fdl: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(w.mcxt, bytes, true, false, &raw mut fdl, err))?;
+            status_ok(pg_alloc(w.mcxt, bytes, true, false, &raw mut fdl, err))?;
             w.fdl = fdl.cast();
             w.pool.used += bytes;
-            status_ok(r3_seg_spool_pool(&raw mut w.pool, &raw mut w.frecs, err))?;
-            status_ok(r3_seg_spool_pool(&raw mut w.pool, &raw mut w.fdir, err))?;
+            status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.frecs, err))?;
+            status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.fdir, err))?;
             w.ft = CSiftFieldDlTrailer {
                 magic: SIFT_FIELDDL_MAGIC,
                 nfields: nfields as u32,
@@ -135,7 +127,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_fields(
             };
             Ok(())
         })();
-        r3_host_mcxt_switch(old);
+        pg_mcxt_switch(old);
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }
@@ -151,7 +143,7 @@ pub unsafe extern "C" fn sift_rs_r3_segw_attrs(
     unsafe {
         let w = &mut *w;
         let s = &*src;
-        let old = r3_host_mcxt_switch(w.mcxt);
+        let old = pg_mcxt_switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
             if w.ndocs != 0 || s.ncols <= 0 || (s.ncols as usize) > SIFT_ATTR_MAXCOLS {
                 return Err(set_err(
@@ -165,9 +157,9 @@ pub unsafe extern "C" fn sift_rs_r3_segw_attrs(
             for c in 0..(s.ncols as usize) {
                 w.arecs[c] = attr_spool(w, err)?;
             }
-            status_ok(r3_seg_spool_pool(&raw mut w.pool, &raw mut w.adir, err))
+            status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.adir, err))
         })();
-        r3_host_mcxt_switch(old);
+        pg_mcxt_switch(old);
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }

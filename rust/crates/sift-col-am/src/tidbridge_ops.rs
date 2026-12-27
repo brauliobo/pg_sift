@@ -1,6 +1,3 @@
-//! Pure-Rust Roaring-style superblock/page TID bridge probe and indexing algorithms
-//! (`src/core/tidbridge.c`, `flip7_core_root/tidbridge_probe.rs`).
-
 pub const TIDB_OFFMASK_WORDS: usize = 8;
 pub const TIDB_MAX_OFFSET: usize = TIDB_OFFMASK_WORDS * 64;
 pub const TIDP_ARRAY: u8 = 0;

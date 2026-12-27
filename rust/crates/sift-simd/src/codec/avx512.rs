@@ -86,8 +86,8 @@ pub unsafe fn alp_f8_from_keys_avx512(a: &mut [i64]) {
     let (blocks, rest) = a.as_chunks_mut::<8>();
     for block in blocks {
         let k = load512(block);
-        let flip = _mm512_srli_epi64::<1>(_mm512_srai_epi64::<63>(k));
-        store512(block, _mm512_xor_si512(k, flip));
+        let xor_mask = _mm512_srli_epi64::<1>(_mm512_srai_epi64::<63>(k));
+        store512(block, _mm512_xor_si512(k, xor_mask));
     }
     alp_f8_from_keys_scalar(rest);
 }

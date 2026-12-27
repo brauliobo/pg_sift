@@ -13,7 +13,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use std::collections::{HashMap, HashSet};
 
 pub(crate) use super::memtrack::CMemContextCallback;
-use super::{R3PhaseVisit, sift_r3_host_phase_visit};
+use super::{PhaseVisit, sift_r3_host_phase_visit};
 use crate::f1::scan::check_status;
 pub(crate) use crate::pg::externs::{
     sift_r3_host_cache_create_child, sift_r3_host_mcxt_allocated, sift_r3_host_mcxt_chunk_ctx,
@@ -184,7 +184,7 @@ impl CacheState {
 
     pub(crate) fn container_lookup(&self, cx: *mut c_void) -> *mut CContainerSlot {
         // SAFETY: phase visit hook.
-        unsafe { sift_r3_host_phase_visit(R3PhaseVisit::CacheContainerLookup as i32) };
+        unsafe { sift_r3_host_phase_visit(PhaseVisit::CacheContainerLookup as i32) };
         if cx.is_null() {
             return core::ptr::null_mut();
         }
@@ -208,7 +208,7 @@ impl CacheState {
         // SAFETY: step & phase visit hook.
         unsafe {
             sift_r3_host_cache_step_lookup();
-            sift_r3_host_phase_visit(R3PhaseVisit::CacheFindAnyTrackedEntry as i32);
+            sift_r3_host_phase_visit(PhaseVisit::CacheFindAnyTrackedEntry as i32);
         }
         if cx.is_null() {
             return core::ptr::null_mut();
@@ -282,7 +282,7 @@ const fn tracking_slot_size() -> usize {
 
 pub(crate) fn alloc_tracking_slot(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::CacheTrackingSlot as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::CacheTrackingSlot as i32) };
     let size = tracking_slot_size();
     let mut track_cx = CACHE.with(|c| c.borrow().track_cx);
     if track_cx.is_null() {
@@ -336,7 +336,7 @@ pub(crate) fn free_container(c: *mut CContainerSlot) {
 fn unlink_container(s: &mut CacheState, c: *mut CContainerSlot) {
     // SAFETY: phase visit hook + `c` is a live `CContainerSlot`.
     let (cx, reset_cx) = unsafe {
-        sift_r3_host_phase_visit(R3PhaseVisit::CacheReleaseContainerSlot as i32);
+        sift_r3_host_phase_visit(PhaseVisit::CacheReleaseContainerSlot as i32);
         ((*c).cx, (*c).reset_cx)
     };
     for key in [cx, reset_cx] {
@@ -481,7 +481,7 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
 fn mark_children(s: &mut CacheState, parent: *mut c_void) {
     // SAFETY: phase visit + walks `parent->firstchild` chain.
     unsafe {
-        sift_r3_host_phase_visit(R3PhaseVisit::CacheMarkChildren as i32);
+        sift_r3_host_phase_visit(PhaseVisit::CacheMarkChildren as i32);
         let mut ch = sift_r3_host_mcxt_firstchild(parent);
         while !ch.is_null() {
             let c = s.container_lookup(ch);
@@ -533,7 +533,7 @@ pub(crate) fn resolve_resets() {
         let mut s = cell.borrow_mut();
         // SAFETY: phase visit + resolves all pending container & entry resets.
         unsafe {
-            sift_r3_host_phase_visit(R3PhaseVisit::CacheResolvePendingResets as i32);
+            sift_r3_host_phase_visit(PhaseVisit::CacheResolvePendingResets as i32);
             s.has_pending_resets = false;
             if s.inline_containers[0].pending_reset {
                 let top = s.inline_containers[0].parent_cx;
@@ -604,7 +604,7 @@ pub(crate) fn register_container(
     err: *mut SiftErrBuf,
 ) -> Result<*mut CContainerSlot, SiftStatus> {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::CacheRegisterContainer as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::CacheRegisterContainer as i32) };
     resolve_resets();
 
     let existing = CACHE.with(|c| c.borrow().find_container_raw(cx));

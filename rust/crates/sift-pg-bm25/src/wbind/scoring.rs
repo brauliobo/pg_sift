@@ -9,11 +9,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSharedBind, CSharedHit, CSiftIndexState, CSiftPlan, CTopTerms,
-    CWbufTermEnt, r3_eval_bind_field_params, r3_eval_dir_bytes, r3_eval_dir_read,
-    r3_eval_index_k1_b, r3_eval_mtab_count, r3_eval_mtab_dump, r3_eval_state_open_dir,
-    r3_eval_wide_memo_store, r3_eval_wide_memo_warm,
+    CWbufTermEnt, eval_dir_bytes, eval_dir_read, eval_index_k1_b, eval_mtab_count, eval_mtab_dump,
 };
-use crate::host::{r3_host_alloc, r3_host_pfree};
+use crate::host::{pg_alloc, pg_pfree};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_idf, sift_kern_term_weight};
 use crate::tail::{
     tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs,
@@ -64,12 +62,12 @@ unsafe fn weigh_leaf(
                 tail_wide_blended_df_rs(p, l, None, None, err)?
             } else {
                 let mut warm_df = 0.0f64;
-                if r3_eval_wide_memo_warm(p, l, &raw mut warm_df) {
+                if crate::wmemo_prefix_api::sift_wide_memo_warm(p, l, &raw mut warm_df) {
                     warm_df
                 } else {
                     let mut nterms = 0u64;
                     let df = tail_weigh_top_rs(p, l, &mut tt, Some(&mut nterms), err)?;
-                    r3_eval_wide_memo_store(p, l, df, l.all_mb, nterms);
+                    crate::wmemo_prefix_api::sift_wide_memo_store(p, l, df, l.all_mb, nterms);
                     df
                 }
             }
@@ -78,10 +76,10 @@ unsafe fn weigh_leaf(
             for s in 0..(p.nsegs as usize) {
                 seg_n += *l.nterms.add(s) as usize;
             }
-            let wb_n = r3_eval_mtab_count(l.mtab).max(0) as usize;
+            let wb_n = eval_mtab_count(l.mtab).max(0) as usize;
             let total = (seg_n + wb_n).max(1);
             let mut raw_a: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
+            status_ok(pg_alloc(
                 p.mcxt,
                 total * size_of::<*mut CLeafTerm>(),
                 false,
@@ -192,14 +190,14 @@ pub(crate) unsafe fn bind_scoring_rs(
     unsafe {
         let mut k1 = 0.0f32;
         let mut b = 0.0f32;
-        r3_eval_index_k1_b((*p.st).index, &raw mut k1, &raw mut b);
+        eval_index_k1_b((*p.st).index, &raw mut k1, &raw mut b);
         let avgdl = if p.stats.avgdl > 0.0 {
             p.stats.avgdl as f32
         } else {
             1.0f32
         };
         sift_kern_bm25_init(&raw mut p.bm, k1, b, avgdl);
-        r3_eval_bind_field_params(p, k1, b);
+        crate::eval_api::bind_field_params(p, k1, b);
         for i in 0..(p.nleaves as usize) {
             if (*p.leaves.add(i)).scoring {
                 weigh_leaf(p, i, err)?;
@@ -332,7 +330,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_export(
     unsafe {
         let plan = &*p;
         let dir = (*plan.st).dir;
-        let dir_len = r3_eval_dir_bytes(dir);
+        let dir_len = eval_dir_bytes(dir);
         let h = CSharedBind {
             dir_len,
             seg_ndocs: plan.seg_ndocs,
@@ -349,11 +347,11 @@ pub unsafe extern "C" fn sift_rs_r3_plan_export(
         let mut total =
             size_of::<CSharedBind>() + dir_len + (plan.nmhit as usize) * size_of::<CSharedHit>();
         for i in 0..(plan.nleaves as usize) {
-            let n = r3_eval_mtab_count((*plan.leaves.add(i)).mtab).max(0) as usize;
+            let n = eval_mtab_count((*plan.leaves.add(i)).mtab).max(0) as usize;
             total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
         }
         let mut raw: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(
+        crate::try_status!(pg_alloc(
             ptr::null_mut(),
             total,
             false,
@@ -378,12 +376,12 @@ pub unsafe extern "C" fn sift_rs_r3_plan_export(
         }
         for i in 0..(plan.nleaves as usize) {
             let mtab = (*plan.leaves.add(i)).mtab;
-            let n = r3_eval_mtab_count(mtab).max(0);
+            let n = eval_mtab_count(mtab).max(0);
             ptr::copy_nonoverlapping((&raw const n).cast(), at, size_of::<i32>());
             at = at.add(size_of::<i32>());
             if n > 0 {
                 let mut tmp = vec![core::mem::zeroed::<CWbufTermEnt>(); n as usize];
-                let got = r3_eval_mtab_dump(mtab, tmp.as_mut_ptr(), n) as usize;
+                let got = eval_mtab_dump(mtab, tmp.as_mut_ptr(), n) as usize;
                 ptr::copy_nonoverlapping(
                     tmp.as_ptr().cast::<u8>(),
                     at,
@@ -408,12 +406,12 @@ pub unsafe extern "C" fn sift_rs_r3_dir_export(
 ) -> SiftStatus {
     // SAFETY: `dir` is valid.
     unsafe {
-        let dir_len = r3_eval_dir_bytes(dir);
+        let dir_len = eval_dir_bytes(dir);
         let mut h = core::mem::zeroed::<CSharedBind>();
         h.dir_len = dir_len;
         let total = size_of::<CSharedBind>() + dir_len;
         let mut raw: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(
+        crate::try_status!(pg_alloc(
             ptr::null_mut(),
             total,
             false,
@@ -441,9 +439,9 @@ pub unsafe extern "C" fn sift_rs_r3_index_dir_export(
     // SAFETY: reads directory, exports it, frees temp dir.
     unsafe {
         let mut dir: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_eval_dir_read(index, &raw mut dir, err));
+        crate::try_status!(eval_dir_read(index, &raw mut dir, err));
         let st = sift_rs_r3_dir_export(dir, len_out, out, err);
-        r3_host_pfree(dir);
+        pg_pfree(dir);
         st
     }
 }
@@ -457,13 +455,13 @@ pub unsafe extern "C" fn sift_rs_r3_state_open_shared(
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: delegates to `r3_eval_state_open_dir`.
+    // SAFETY: delegates to `eval_state_open_dir`.
     unsafe {
         let dir = if shared.is_null() {
             ptr::null()
         } else {
             sift_shared_dir(shared)
         };
-        r3_eval_state_open_dir(index, mcxt, dir, out, err)
+        crate::host_ops::eval_ops::eval_state_open_dir_raw(index, mcxt, dir, out, err)
     }
 }

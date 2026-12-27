@@ -15,7 +15,9 @@ use sift_abi::pg::{BOOLOID, FLOAT4OID, INT8OID, NUMERICOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::sort_dedup_i64;
 use sift_f2_agg::scope::exec_ext::month_is_whole;
-use sift_f2_agg::scope::r3_exec::{SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT};
+use sift_f2_agg::scope::merge_lookup::{
+    SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT,
+};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{
     SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP,

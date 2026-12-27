@@ -368,7 +368,7 @@ pub const fn analyze_block_granule_range(total: u64, blk: u32, nblocks: u32) -> 
     (lo, hi)
 }
 
-/// Filters `tids` matching virtual block `vb` and optional `want_offs` (`r3_pg_visit_cb` in `aux_pg_ext.c`).
+/// Filters `tids` matching virtual block `vb` and optional `want_offs` (`pg_visit_cb` in `aux_pg_ext.c`).
 #[must_use]
 pub fn filter_vblock_granule_rows(
     tids: &[u64],

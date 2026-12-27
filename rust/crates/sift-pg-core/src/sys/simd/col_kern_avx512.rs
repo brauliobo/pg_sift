@@ -530,7 +530,7 @@ unsafe extern "C" fn colk_anc_match_avx512(
     a: *const i64,
     n: u32,
     c: u64,
-    flip: u64,
+    xor_mask: u64,
     bmin: u64,
     bmax: u64,
     bits: *mut u64,
@@ -539,7 +539,7 @@ unsafe extern "C" fn colk_anc_match_avx512(
     unsafe {
         let (vc, vf, vmin, vmax) = (
             _mm512_set1_epi64(c as i64),
-            _mm512_set1_epi64(flip as i64),
+            _mm512_set1_epi64(xor_mask as i64),
             _mm512_set1_epi64(bmin as i64),
             _mm512_set1_epi64(bmax as i64),
         );
@@ -562,7 +562,7 @@ unsafe extern "C" fn colk_anc_match_avx512(
             i += 8;
         }
         for idx in i..n {
-            if anc_one(*a.add(idx as usize), c, flip, bmin, bmax) {
+            if anc_one(*a.add(idx as usize), c, xor_mask, bmin, bmax) {
                 *bits.add((idx >> 6) as usize) |= 1u64 << (idx & 63);
             }
         }

@@ -12,26 +12,24 @@ use super::*;
 
 #[allow(unused_imports)]
 pub(crate) use crate::host_ops::io_ops::{
-    r3_seg_bad_format_err, r3_seg_bump_dead_windows, r3_seg_call_attr_close,
-    r3_seg_call_attr_fetch, r3_seg_call_bulkdelete_cb, r3_seg_call_progress, r3_seg_call_read_term,
-    r3_seg_corrupt_hdr, r3_seg_corrupt_msg, r3_seg_docdir_get, r3_seg_docdir_ready,
-    r3_seg_live_clear, r3_seg_live_copy, r3_seg_live_dirty, r3_seg_live_ndead, r3_seg_live_write,
-    r3_seg_live2_clear, r3_seg_live2_dead, r3_seg_live2_dirty, r3_seg_live2_header,
-    r3_seg_live2_region, r3_seg_live2_set_dead, r3_seg_live2_write, r3_seg_maint_budget,
-    r3_seg_mark_dirty, r3_seg_note_docdir_read, r3_seg_read_header, r3_seg_segcache_get,
-    r3_seg_segcache_has, r3_seg_segcache_ready, r3_seg_sink_docs, r3_seg_sink_postings,
-    r3_seg_sink_term, r3_seg_spool_pool, r3_seg_spool_shared, r3_seg_sr_init, r3_seg_sr_read,
-    r3_seg_sr_release, r3_seg_sr_unlock, r3_seg_sw_begin, r3_seg_sw_finish, r3_seg_sw_tell,
-    r3_seg_sw_write, r3_seg_sw_write_spool, r3_seg_test_segfmt, r3_seg_wt_bm25_f21,
-    r3_seg_wt_write_seghdr,
+    seg_bad_format_err, seg_bump_dead_windows, seg_call_attr_close, seg_call_attr_fetch,
+    seg_call_bulkdelete_cb, seg_call_progress, seg_call_read_term, seg_corrupt_hdr,
+    seg_corrupt_msg, seg_docdir_get, seg_docdir_ready, seg_live_clear, seg_live_copy,
+    seg_live_dirty, seg_live_ndead, seg_live_write, seg_live2_clear, seg_live2_dead,
+    seg_live2_dirty, seg_live2_header, seg_live2_region, seg_live2_set_dead, seg_live2_write,
+    seg_maint_budget, seg_mark_dirty, seg_note_docdir_read, seg_read_header, seg_sink_docs,
+    seg_sink_postings, seg_sink_term, seg_spool_pool, seg_spool_shared, seg_sr_init, seg_sr_read,
+    seg_sr_release, seg_sr_unlock, seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write,
+    seg_sw_write_spool, seg_test_segfmt, seg_wt_bm25_f21, seg_wt_write_seghdr, segcache_get,
+    segcache_has, segcache_ready,
 };
 #[allow(unused_imports)]
-pub(crate) use crate::host_ops::stats::r3_seg_note_stream_docs;
+pub(crate) use crate::host_ops::stats::seg_note_stream_docs;
 
 /* ---- Direct Rust-to-Rust BM25 calls replacing former `seg_host.c` bounces ---- */
 
 #[inline]
-pub unsafe fn r3_seg_chunk_encode(
+pub unsafe fn seg_chunk_encode(
     pm: *const u64,
     om: *const u64,
     out_buf: *mut u8,
@@ -45,7 +43,7 @@ pub unsafe fn r3_seg_chunk_encode(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn r3_seg_chunk_inspect(
+pub unsafe fn seg_chunk_inspect(
     chunk: *const u8,
     chunk_len: u32,
     out_count: *mut u32,
@@ -71,7 +69,7 @@ pub unsafe fn r3_seg_chunk_inspect(
 }
 
 #[inline]
-pub unsafe fn r3_seg_postw_open(
+pub unsafe fn seg_postw_open(
     sw: *mut c_void,
     rf: *const CSiftScoreRef,
     mcxt: *mut c_void,
@@ -104,17 +102,7 @@ pub unsafe fn r3_seg_postw_open(
 }
 
 #[inline]
-pub unsafe fn r3_seg_postw_end_term(
-    pw: *mut c_void,
-    info: *mut SiftTermInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust posting writer end_term.
-    unsafe { crate::postw_api::postw_end_term_status(pw.cast(), info, err) }
-}
-
-#[inline]
-pub unsafe fn r3_seg_postw_emit_term(
+pub unsafe fn seg_postw_emit_term(
     pw: *mut c_void,
     cb: unsafe extern "C" fn(*mut c_void, *const SiftTermInfo),
     arg: *mut c_void,
@@ -143,7 +131,7 @@ pub unsafe fn r3_seg_postw_emit_term(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn r3_seg_dictw_begin(
+pub unsafe fn seg_dictw_begin(
     sw: *mut c_void,
     packed: bool,
     posblk: bool,
@@ -176,19 +164,7 @@ pub unsafe fn r3_seg_dictw_begin(
 }
 
 #[inline]
-pub unsafe fn r3_seg_dictw_add(
-    dw: *mut c_void,
-    term: *const u8,
-    len: c_int,
-    info: *const SiftTermInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust dict writer add.
-    unsafe { crate::dict_api::dict_add_status(dw.cast(), term.cast(), len, info, err) }
-}
-
-#[inline]
-pub unsafe fn r3_seg_dictw_adopt_fst(
+pub unsafe fn seg_dictw_adopt_fst(
     dw: *mut c_void,
     sp: *mut c_void,
     estimate: u64,
@@ -200,19 +176,8 @@ pub unsafe fn r3_seg_dictw_adopt_fst(
 }
 
 #[inline]
-pub unsafe fn r3_seg_dictw_finish(
-    dw: *mut c_void,
-    nslots: &mut u32,
-    hdr: *mut CSiftSegHeaderData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust dict writer finish.
-    unsafe { crate::dict_api::dict_writer_finish_status(dw.cast(), hdr, nslots, err) }
-}
-
-#[inline]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn r3_seg_dict_open(
+pub unsafe fn seg_dict_open(
     sr: *mut CSiftStreamReader,
     hdr: *const CSiftSegHeaderData,
     f21: bool,
@@ -240,22 +205,7 @@ pub unsafe fn r3_seg_dict_open(
 }
 
 #[inline]
-pub unsafe fn r3_seg_dict_lookup(
-    dict: *mut c_void,
-    term: *const u8,
-    len: c_int,
-    info: *mut SiftTermInfo,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust dict lookup.
-    unsafe {
-        crate::dict_read_api::dict_lookup_status(dict.cast(), term.cast(), len, info, out_ok, err)
-    }
-}
-
-#[inline]
-pub unsafe fn r3_seg_dict_scan(
+pub unsafe fn seg_dict_scan(
     dict: *mut c_void,
     cb: unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo) -> bool,
     arg: *mut c_void,
@@ -278,7 +228,7 @@ pub unsafe fn r3_seg_dict_scan(
 }
 
 #[inline]
-pub unsafe fn r3_seg_dict_iter_new(
+pub unsafe fn seg_dict_iter_new(
     dict: *mut c_void,
     lo: *const u8,
     lolen: c_int,
@@ -305,7 +255,7 @@ pub unsafe fn r3_seg_dict_iter_new(
 }
 
 #[inline]
-pub unsafe fn r3_seg_dict_iter_next(
+pub unsafe fn seg_dict_iter_next(
     it: *mut c_void,
     term: *mut *const u8,
     len: *mut c_int,
@@ -331,7 +281,7 @@ pub unsafe fn r3_seg_dict_iter_next(
 }
 
 #[inline]
-pub unsafe fn r3_seg_refresh_bounds(
+pub unsafe fn seg_refresh_bounds(
     seg: *mut CSiftSegment,
     rf: *const CSiftScoreRef,
     _err: *mut SiftErrBuf,
@@ -343,7 +293,7 @@ pub unsafe fn r3_seg_refresh_bounds(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn r3_seg_doc_field_dl(
+pub unsafe fn seg_doc_field_dl(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     page: c_int,
@@ -363,7 +313,7 @@ pub unsafe fn r3_seg_doc_field_dl(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn r3_seg_doc_fields(
+pub unsafe fn seg_doc_fields(
     seg: *mut CSiftSegment,
     dc: *const CSiftDocChunk,
     page: c_int,
@@ -379,7 +329,7 @@ pub unsafe fn r3_seg_doc_fields(
 }
 
 #[inline]
-pub unsafe fn r3_seg_index_nfields(
+pub unsafe fn seg_index_nfields(
     seg: *mut CSiftSegment,
     out: *mut c_int,
     _err: *mut SiftErrBuf,
@@ -390,7 +340,7 @@ pub unsafe fn r3_seg_index_nfields(
 }
 
 #[inline]
-pub unsafe fn r3_seg_legacy_field_dl(
+pub unsafe fn seg_legacy_field_dl(
     seg: *mut CSiftSegment,
     nf: c_int,
     mcxt: *mut c_void,
@@ -403,7 +353,7 @@ pub unsafe fn r3_seg_legacy_field_dl(
 }
 
 #[inline]
-pub unsafe fn r3_seg_post_open(
+pub unsafe fn seg_post_open(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
     mcxt: *mut c_void,
@@ -424,19 +374,7 @@ pub unsafe fn r3_seg_post_open(
 }
 
 #[inline]
-pub unsafe fn r3_seg_post_cursor(pc: *mut c_void) -> *mut c_void {
-    // SAFETY: direct Rust post_cursor.
-    unsafe { crate::posting_api::sift_post_cursor(pc.cast()).cast() }
-}
-
-#[inline]
-pub unsafe fn r3_seg_post_rewind(pc: *mut c_void) {
-    // SAFETY: direct Rust post_rewind.
-    unsafe { crate::posting_tf_api::sift_post_rewind(pc.cast()) };
-}
-
-#[inline]
-pub unsafe fn r3_seg_post_group_tf(
+pub unsafe fn seg_post_group_tf(
     pc: *mut c_void,
     dst: *mut u8,
     _err: *mut SiftErrBuf,
@@ -447,7 +385,7 @@ pub unsafe fn r3_seg_post_group_tf(
 }
 
 #[inline]
-pub unsafe fn r3_seg_post_pos_reader(
+pub unsafe fn seg_post_pos_reader(
     pc: *mut c_void,
     mcxt: *mut c_void,
     out: *mut *mut c_void,
@@ -459,7 +397,7 @@ pub unsafe fn r3_seg_post_pos_reader(
 }
 
 #[inline]
-pub unsafe fn r3_seg_post_pos_next(
+pub unsafe fn seg_post_pos_next(
     pr: *mut c_void,
     len: *mut u32,
     out: *mut *const u8,
@@ -471,7 +409,7 @@ pub unsafe fn r3_seg_post_pos_next(
 }
 
 #[inline]
-pub unsafe fn r3_seg_post_pos_record(
+pub unsafe fn seg_post_pos_record(
     pr: *mut c_void,
     rank: u32,
     len: *mut u32,
@@ -484,7 +422,7 @@ pub unsafe fn r3_seg_post_pos_record(
 }
 
 #[inline]
-pub unsafe fn r3_seg_cur_next(
+pub unsafe fn seg_cur_next(
     cur: *mut c_void,
     out: *mut *const SiftGrp,
     _err: *mut SiftErrBuf,
@@ -495,7 +433,7 @@ pub unsafe fn r3_seg_cur_next(
 }
 
 #[inline]
-pub unsafe fn r3_seg_cur_peek_gid(
+pub unsafe fn seg_cur_peek_gid(
     cur: *mut c_void,
     target: u32,
     out: *mut u32,
@@ -507,7 +445,7 @@ pub unsafe fn r3_seg_cur_peek_gid(
 }
 
 #[inline]
-pub unsafe fn r3_seg_cur_seek(
+pub unsafe fn seg_cur_seek(
     cur: *mut c_void,
     target: u32,
     out: *mut *const SiftGrp,
@@ -516,45 +454,4 @@ pub unsafe fn r3_seg_cur_seek(
     // SAFETY: direct Rust cur_seek.
     unsafe { *out = crate::bitmap_api::cur_seek(cur.cast(), target) };
     SiftStatus::Ok
-}
-
-#[inline]
-pub unsafe fn r3_seg_live_cursor_new(
-    seg: *mut CSiftSegment,
-    cx: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust `LiveCur` allocation.
-    unsafe { crate::seg_live_api::seg_live_cursor_new_rs(seg, cx, out, err) }
-}
-
-#[inline]
-pub unsafe fn r3_seg_postw_field(pw: *mut c_void, field: c_int) {
-    // SAFETY: caller upholds `sift_postw_field` contract.
-    unsafe { crate::postw_api::sift_postw_field(pw.cast(), field) }
-}
-
-#[inline]
-pub unsafe fn r3_seg_grp_and_count(a: *const SiftGrp, b: *const SiftGrp) -> u32 {
-    // SAFETY: caller upholds `sift_grp_and_count` contract.
-    unsafe { crate::chunk::sift_grp_and_count(a.cast(), b.cast()) as u32 }
-}
-
-#[inline]
-pub unsafe fn r3_seg_grp_count(g: *const SiftGrp) -> u32 {
-    // SAFETY: caller upholds `sift_grp_count` contract.
-    unsafe { crate::chunk::sift_grp_count(g.cast()) as u32 }
-}
-
-#[inline]
-pub unsafe fn r3_seg_grp_count_mask(g: *const SiftGrp, mask: *const u64) -> u32 {
-    // SAFETY: caller upholds `sift_grp_count_mask` contract.
-    unsafe { crate::chunk::sift_grp_count_mask(g.cast(), mask) as u32 }
-}
-
-#[inline]
-pub unsafe fn r3_seg_grp_tids(g: *const SiftGrp, mask: *const u64, out: *mut u64) -> u32 {
-    // SAFETY: caller upholds `sift_grp_tids` contract.
-    unsafe { crate::chunk::sift_grp_tids(g.cast(), mask, out) }
 }

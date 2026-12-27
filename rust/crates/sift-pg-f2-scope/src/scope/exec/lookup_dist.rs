@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY,
     SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
     ScopeAggAccState, fmix64, mix_hash_component,
@@ -13,13 +13,12 @@ use sift_f2_agg::scope::r3_exec::{
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 
 use crate::f2::scope::common::{
-    Datum, R3ScopeAggDesc, R3ScopeSpecInfo, ScopeAggAccC, ci128_to_i128, scope_rec_size,
-    scope_rec_view,
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, ci128_to_i128, scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::lookup_prep::{
-    LookupAccum, LookupBucket, LookupState, R3LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS,
-    r3_pg_lookup_dict_text, r3_pg_lookup_group_eq, r3_pg_lookup_group_hash,
-    r3_pg_scope_ext_lookup_ptr, r3_pg_scope_ext_w_cur, table_tuple_eq, table_tuple_hash,
+    LookupAccum, LookupBucket, LookupJoinSpec, LookupState, SCOPE_LOOKUP_MAX_KEYS,
+    pg_lookup_dict_text, pg_lookup_group_eq, pg_lookup_group_hash, pg_scope_ext_lookup_ptr,
+    pg_scope_ext_w_cur, table_tuple_eq, table_tuple_hash,
 };
 use crate::f2::scope::exec::map_each::sift_f2_scope_ent_dim_view;
 use crate::shared::SiftScopeCubeAccC;
@@ -29,7 +28,7 @@ use crate::shared::SiftScopeGroupMC;
 fn probe_lookup_table(
     ls: &LookupState,
     k: usize,
-    lk: &R3LookupJoinSpec,
+    lk: &LookupJoinSpec,
     sc: *const c_void,
     dim_keys: *const i64,
     dim_slot: *const i32,
@@ -69,7 +68,7 @@ fn probe_lookup_table(
                 let mut found = false;
                 // SAFETY: converts scope dict entry to text datum under `SIFT_HOST_TRY`.
                 crate::check_status(unsafe {
-                    r3_pg_lookup_dict_text(sc, dv as u32, &mut td, &mut found, err)
+                    pg_lookup_dict_text(sc, dv as u32, &mut td, &mut found, err)
                 })?;
                 if !found {
                     return Ok(None);
@@ -92,7 +91,7 @@ fn probe_lookup_table(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_all_lookups(
     ls: &LookupState,
-    lookup_specs: &[R3LookupJoinSpec],
+    lookup_specs: &[LookupJoinSpec],
     sc: *const c_void,
     dim_keys: *const i64,
     dim_slot: *const i32,
@@ -144,7 +143,7 @@ pub(crate) fn resolve_all_lookups(
 
 #[allow(clippy::too_many_arguments)]
 fn lookup_bucket_hash(
-    info: &R3ScopeSpecInfo,
+    info: &ScopeSpecInfo,
     ext: *const c_void,
     ls: &LookupState,
     map_grp: i32,
@@ -181,7 +180,7 @@ fn lookup_bucket_hash(
             let mut hv = 0u32;
             // SAFETY: hashes lookup group datum under `SIFT_HOST_TRY`.
             crate::check_status(unsafe {
-                r3_pg_lookup_group_hash(ls.pg_ctx.cast(), i as i32, lvals[i], &mut hv, err)
+                pg_lookup_group_hash(ls.pg_ctx.cast(), i as i32, lvals[i], &mut hv, err)
             })?;
             hv
         };
@@ -196,7 +195,7 @@ fn lookup_bucket_hash(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn find_or_add_bucket(
-    info: &R3ScopeSpecInfo,
+    info: &ScopeSpecInfo,
     ext: *const c_void,
     ls: &LookupState,
     acc: &mut LookupAccum,
@@ -246,7 +245,7 @@ pub(crate) fn find_or_add_bucket(
                     let mut eq = false;
                     // SAFETY: compares lookup group datums under `SIFT_HOST_TRY`.
                     crate::check_status(unsafe {
-                        r3_pg_lookup_group_eq(
+                        pg_lookup_group_eq(
                             ls.pg_ctx.cast(),
                             i as i32,
                             b.lvals[i],
@@ -323,7 +322,7 @@ pub(crate) fn find_or_add_bucket(
 }
 
 pub(crate) fn lookup_dim_slots_ok(
-    specs: &[R3LookupJoinSpec],
+    specs: &[LookupJoinSpec],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
 ) -> bool {
     for lk in specs {
@@ -341,8 +340,8 @@ pub(crate) fn lookup_dim_slots_ok(
 }
 
 pub(crate) fn accumulate_cube_slot(
-    info: &R3ScopeSpecInfo,
-    aggs_desc: &[R3ScopeAggDesc],
+    info: &ScopeSpecInfo,
+    aggs_desc: &[ScopeAggDesc],
     cube: &SiftScopeCubeAccC,
     attno: i32,
     member_seq: i32,
@@ -403,7 +402,7 @@ pub(crate) fn accumulate_cube_slot(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn accumulate_dim_member_dist(
     sp: *const c_void,
-    aggs_desc: &[R3ScopeAggDesc],
+    aggs_desc: &[ScopeAggDesc],
     sc: *const c_void,
     dx: *const c_void,
     ext: *const c_void,
@@ -455,7 +454,7 @@ impl LookupAccum {
     pub(crate) fn count_distinct(
         &mut self,
         sp: *const c_void,
-        info: &R3ScopeSpecInfo,
+        info: &ScopeSpecInfo,
         sc: *mut c_void,
         dx: *const c_void,
         ext: *const c_void,
@@ -466,9 +465,9 @@ impl LookupAccum {
         err: *mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
         // SAFETY: `ext` is valid.
-        let ls = unsafe { &*r3_pg_scope_ext_lookup_ptr(ext.cast()).cast::<LookupState>() };
+        let ls = unsafe { &*pg_scope_ext_lookup_ptr(ext.cast()).cast::<LookupState>() };
         // SAFETY: `ext` is valid.
-        let w_cur = unsafe { r3_pg_scope_ext_w_cur(ext.cast()) };
+        let w_cur = unsafe { pg_scope_ext_w_cur(ext.cast()) };
         let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
             sp, sc, w_cur, grain, bucket, cube, err,
         )?

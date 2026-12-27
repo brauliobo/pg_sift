@@ -16,7 +16,7 @@ use crate::ffi_guard;
 use super::super::{
     INVALID_BLOCK_NUMBER, err_from_buf, internal_err, page_get_used, page_init_part,
     page_layout_ok, page_opaque_flags, page_opaque_type, page_seal, page_set_used, page_sum_ok,
-    r3_alloc, r3_realloc, sift_r3_current_mcxt, sift_r3_pfree,
+    sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
 };
 use super::*;
 
@@ -45,10 +45,10 @@ pub unsafe extern "C" fn sift_rs_col_delta_batch_add(
             batch.cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
             batch.bytes = if batch.bytes.is_null() {
                 // SAFETY: allocates in CurrentMemoryContext via SIFT_HOST_TRY.
-                unsafe { r3_alloc(sift_r3_current_mcxt(), batch.cap as usize, false, false)? }
+                unsafe { try_alloc(sift_r3_current_mcxt(), batch.cap as usize, false, false)? }
             } else {
                 // SAFETY: reallocates existing PG chunk via SIFT_HOST_TRY.
-                unsafe { r3_realloc(batch.bytes.cast(), batch.cap as usize, false)? }
+                unsafe { try_realloc(batch.bytes.cast(), batch.cap as usize, false)? }
             };
         }
         // SAFETY: `batch.bytes` has room for `h.rec_bytes` at `batch.nbytes`.
@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_col_delta_batch_split(
         }
         // SAFETY: allocates prefix copy in CurrentMemoryContext.
         let copy =
-            unsafe { r3_alloc(sift_r3_current_mcxt(), prefix.nbytes as usize, false, false)? };
+            unsafe { try_alloc(sift_r3_current_mcxt(), prefix.nbytes as usize, false, false)? };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             ptr::copy_nonoverlapping(prefix.bytes, copy, prefix.nbytes as usize);
@@ -607,9 +607,9 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
             // SAFETY: allocates in CurrentMemoryContext.
             let cx = unsafe { sift_r3_current_mcxt() };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            chain.arena = unsafe { r3_alloc(cx, n * BLCKSZ, false, false)? };
+            chain.arena = unsafe { try_alloc(cx, n * BLCKSZ, false, false)? };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            chain.blks = unsafe { r3_alloc(cx, n * size_of::<u32>(), false, false)?.cast() };
+            chain.blks = unsafe { try_alloc(cx, n * size_of::<u32>(), false, false)?.cast() };
             let mut blk = anc.delta_head_blkno;
             let mut w: *const c_char = ptr::null();
             let mut i = n;

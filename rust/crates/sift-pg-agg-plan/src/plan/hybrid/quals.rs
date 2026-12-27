@@ -12,7 +12,7 @@ use sift_abi::col::{
 use sift_abi::pg::INT4OID;
 use sift_host::SiftError;
 use sift_ht::hybrid_plan::{HYB_OID_INT4ARRAY, HYB_OID_INT8ARRAY};
-use sift_planner::r3_hybrid::{hybrid_btree_op, hybrid_key_set_scale};
+use sift_planner::hybrid_scan::{hybrid_btree_op, hybrid_key_set_scale};
 
 use crate::guard::opt_slice;
 use crate::hooks::{pg_children, pg_op, pg_slice};

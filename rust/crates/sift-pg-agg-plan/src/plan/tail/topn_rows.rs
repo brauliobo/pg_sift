@@ -9,8 +9,8 @@ use crate::plan::host::invoke;
 use core::ffi::c_void;
 use core::ptr;
 
+use sift_cost::plan_cost::{rows_index_walk_cost, rows_limit_skip_check, rows_served_asks};
 use sift_cost::plan_tail::run_plan_tail_entry;
-use sift_cost::r3_plan_cost::{rows_index_walk_cost, rows_limit_skip_check, rows_served_asks};
 use sift_host::SiftError;
 
 use crate::hooks::sift_agg_proj_sort_offered;

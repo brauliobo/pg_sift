@@ -8,11 +8,10 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{
-    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, r3_a_col_rel_first_att,
-    r3_a_f1_idx_reader_ptr, r3_a_f1_tbl_reader_ptr, r3_a_par_end_try, r3_a_par_morsel_begin_try,
-    r3_a_par_morsel_try, r3_a_par_unmatched_try, r3_a_rd_begin_try, r3_a_rd_close_try,
-    r3_a_rd_has_zone, r3_a_rd_next_try, r3_a_rd_nsb_try, r3_a_rd_open_try, r3_a_rd_view_export_try,
-    r3_a_rd_view_size, r3_a_rd_zone_try,
+    SiftF1ScanC, SiftParPlanC, SiftSrcUnitC, SiftSrcZoneC, SiftUnitZoneC, col_rel_first_att,
+    f1_idx_reader_ptr, f1_tbl_reader_ptr, par_end_try, par_morsel_begin_try, par_morsel_try,
+    par_unmatched_try, rd_begin_try, rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try,
+    rd_open_try, rd_view_export_try, rd_view_size, rd_zone_try,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -121,19 +120,19 @@ pub(crate) unsafe fn f1_par_plan_impl(
     // SAFETY: static reader vtable pointer.
     let rd = unsafe {
         if index.is_null() {
-            r3_a_f1_tbl_reader_ptr()
+            f1_tbl_reader_ptr()
         } else {
-            r3_a_f1_idx_reader_ptr()
+            f1_idx_reader_ptr()
         }
     };
     // SAFETY: `rd`, `heap`, `index`, `snap`, `cx` are valid.
     let src: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        r3_a_rd_open_try(rd, heap, index, snap, cx, ptr::null(), output, err)
+        rd_open_try(rd, heap, index, snap, cx, ptr::null(), output, err)
     })?;
     // SAFETY: `rd`, `src` are valid.
-    let nsb = unsafe { r3_a_rd_nsb_try(rd, src) }?;
+    let nsb = unsafe { rd_nsb_try(rd, src) }?;
     // SAFETY: `rd`, `src` are valid.
-    let bytes = unsafe { r3_a_rd_view_size(rd, src) };
+    let bytes = unsafe { rd_view_size(rd, src) };
     // SAFETY: allocates in CurrentMemoryContext.
     let rref = unsafe { pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)? }
         as *mut CSiftParPartHdr;
@@ -146,7 +145,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
     out.nrefs = c_int::from(nsb != 0);
     if nsb == 0 {
         // SAFETY: `rd`, `src` are valid.
-        unsafe { r3_a_rd_close_try(rd, src) }?;
+        unsafe { rd_close_try(rd, src) }?;
         return Ok(());
     }
     let nstaged = bytes.div_ceil(size_of::<u64>()) as u32;
@@ -158,10 +157,10 @@ pub(crate) unsafe fn f1_par_plan_impl(
             as *mut u64;
     if bytes > 0 {
         // SAFETY: `rd`, `src`, `out.staged_dead` are valid.
-        unsafe { r3_a_rd_view_export_try(rd, src, out.staged_dead.cast()) }?;
+        unsafe { rd_view_export_try(rd, src, out.staged_dead.cast()) }?;
     }
     // SAFETY: `rd`, `src` are valid.
-    unsafe { r3_a_rd_close_try(rd, src) }
+    unsafe { rd_close_try(rd, src) }
 }
 
 /// C-ABI FFI entrypoint.
@@ -210,9 +209,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_morsel_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates fold/cube creation via `SIFT_HOST_TRY`.
-    unsafe {
-        crate::guard::run_host_try(err, |eb| r3_a_par_morsel_begin_try(scan, view, nview, eb))
-    }
+    unsafe { crate::guard::run_host_try(err, |eb| par_morsel_begin_try(scan, view, nview, eb)) }
 }
 
 /// C-ABI FFI entrypoint.
@@ -227,7 +224,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_morsel(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates fold drain via `SIFT_HOST_TRY`.
-    unsafe { crate::guard::run_host_try(err, |eb| r3_a_par_morsel_try(scan, into, first, n, eb)) }
+    unsafe { crate::guard::run_host_try(err, |eb| par_morsel_try(scan, into, first, n, eb)) }
 }
 
 /// C-ABI FFI entrypoint.
@@ -250,9 +247,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_zones(
         // SAFETY: static reader pointer.
         let rd = unsafe {
             if s.index.is_null() {
-                r3_a_f1_tbl_reader_ptr()
+                f1_tbl_reader_ptr()
             } else {
-                r3_a_f1_idx_reader_ptr()
+                f1_idx_reader_ptr()
             }
         };
         // SAFETY: `s.index` is null or valid Relation.
@@ -260,10 +257,10 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_zones(
             -1
         } else {
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { r3_a_col_rel_first_att(s.index, attno) }
+            unsafe { col_rel_first_att(s.index, attno) }
         };
         // SAFETY: `rd` is valid.
-        if !unsafe { r3_a_rd_has_zone(rd) } || leaf < 0 {
+        if !unsafe { rd_has_zone(rd) } || leaf < 0 {
             // SAFETY: `ok_out` is valid.
             unsafe { *ok_out = false };
             return Ok(());
@@ -275,7 +272,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_zones(
         };
         // SAFETY: `rd`, `s` fields are valid.
         let src: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-            r3_a_rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view, output, err)
+            rd_open_try(rd, s.heap, s.index, s.snap, s.cx, view, output, err)
         })?;
         let ngran = if pl.nrefs > 0 {
             // SAFETY: `pl.refs` points to `CSiftParPartHdr`.
@@ -290,12 +287,12 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_zones(
             *uz = unsafe { core::mem::zeroed() };
             uz.exact = true;
             // SAFETY: `rd`, `src` are valid.
-            unsafe { r3_a_rd_begin_try(rd, src, sb, sb + 1, ptr::null(), 0) }?;
+            unsafe { rd_begin_try(rd, src, sb, sb + 1, ptr::null(), 0) }?;
             loop {
                 // SAFETY: zero-init `SiftSrcUnitC`.
                 let mut unit: SiftSrcUnitC = unsafe { core::mem::zeroed() };
                 // SAFETY: `rd`, `src`, `unit`, `has` are valid.
-                let has = unsafe { r3_a_rd_next_try(rd, src, &mut unit) }?;
+                let has = unsafe { rd_next_try(rd, src, &mut unit) }?;
                 if !has {
                     break;
                 }
@@ -303,7 +300,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_zones(
                 let mut z: SiftSrcZoneC = unsafe { core::mem::zeroed() };
                 crate::guard::host_try(|eb| {
                     // SAFETY: `rd`, `src`, `unit`, `z` are valid.
-                    unsafe { r3_a_rd_zone_try(rd, src, &unit, leaf, &mut z, eb) }
+                    unsafe { rd_zone_try(rd, src, &unit, leaf, &mut z, eb) }
                 })?;
                 uz.exact &= !z.inexact;
                 if z.nvals > z.nnull {
@@ -321,7 +318,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_zones(
             uz.vals = uz.rows > uz.nnull;
         }
         // SAFETY: `rd`, `src` are valid.
-        unsafe { r3_a_rd_close_try(rd, src) }?;
+        unsafe { rd_close_try(rd, src) }?;
         // SAFETY: `ok_out` is valid.
         unsafe { *ok_out = true };
         Ok(())
@@ -337,7 +334,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_unmatched(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates unmatched flush via `SIFT_HOST_TRY`.
-    unsafe { crate::guard::run_host_try(err, |eb| r3_a_par_unmatched_try(scan, eb)) }
+    unsafe { crate::guard::run_host_try(err, |eb| par_unmatched_try(scan, eb)) }
 }
 
 /// C-ABI FFI entrypoint.
@@ -349,5 +346,5 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_par_end(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates cleanup via `SIFT_HOST_TRY`.
-    unsafe { crate::guard::run_host_try(err, |eb| r3_a_par_end_try(scan, eb)) }
+    unsafe { crate::guard::run_host_try(err, |eb| par_end_try(scan, eb)) }
 }

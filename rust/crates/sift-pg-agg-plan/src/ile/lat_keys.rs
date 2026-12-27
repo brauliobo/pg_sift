@@ -1,7 +1,3 @@
-//! Rust implementation of `agg_exec_lat_keys.c` (lateral outer column extraction,
-//! key-column remapping/lifting, subquery RTE building, gated probes, and the
-//! `ile_root_pg_cb` backend for `r3_apv_ffi::ast_bridge`).
-
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -301,8 +297,6 @@ pub fn gated_probe_impl(
     )?
     .cast_const())
 }
-
-/* ---- Rust implementation of `sift_agg_root_pg_cb` (called by `r3_apv_ffi::ast_bridge`) ---- */
 
 pub fn classify_expr_kind(n: *const c_void) -> Result<u64, SiftError> {
     if n.is_null() {
@@ -727,7 +721,6 @@ pub fn keys_order_apply(
     Ok(())
 }
 
-/// Rust implementation of `sift_agg_root_pg_cb` invoked directly by `r3_apv_ffi::ast_bridge`.
 pub use super::root_pg_cb::ile_root_pg_cb;
 use crate::abi::consts::PARAM_EXTERN;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_VALUES};

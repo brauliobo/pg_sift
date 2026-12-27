@@ -8,7 +8,7 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::r3_exec::{
+use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_KEY_REL_GROUP, SCOPE_COL_MEMBER,
     SCOPE_COL_MONTH, SCOPE_COL_PERIOD, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL,
     SIFT_SDIM_DICT, ScopeAggAccState, eval_dim_fclause_cell, eval_dim_filter_cell, fmix64,
@@ -50,9 +50,9 @@ fn match_dim_cell_check_inex(
 }
 
 use crate::f2::scope::common::{
-    Datum, R3ScopeAggDesc, R3ScopeDimFilterDesc, R3ScopeSpecInfo, ScopeAggAccC, check_interrupts,
-    r3_pg_scope_col_at, r3_pg_scope_dim_filter_desc, r3_pg_scope_fclause_info,
-    r3_pg_scope_join_filter_match, r3_pg_scope_spec_info, scope_rec_size, scope_rec_view,
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo, check_interrupts,
+    pg_scope_fclause_info, pg_scope_join_filter_match, read_dim_filter_desc, read_spec_info,
+    scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::core::sift_f2_scope_dim_set_match;
 use crate::shared::SiftScopeCubeAccC;
@@ -63,7 +63,7 @@ use crate::shared::SiftScopeShapeC;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct R3PkTableView {
+pub struct PkTableView {
     pub n_out: i32,
     pub pk_mask: u32,
     pub pk_used: *const u8,
@@ -74,7 +74,7 @@ pub struct R3PkTableView {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct R3DimGroupMeta {
+pub struct DimGroupMeta {
     pub dim: i32,
     pub join: i32,
     pub attr: i32,
@@ -103,9 +103,9 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
     if ext.is_null() {
         return false;
     }
-    let mut v = R3PkTableView::default();
+    let mut v = PkTableView::default();
     // SAFETY: `ext` is valid and `join_idx` is in bounds.
-    unsafe { r3_pg_scope_pk_table_view(ext.cast(), join_idx, &mut v) };
+    unsafe { pg_scope_pk_table_view(ext.cast(), join_idx, &mut v) };
     if v.pk_used.is_null() || v.pk_keys.is_null() {
         return false;
     }
@@ -142,11 +142,11 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
     dim_slot: *const i32,
     inexact: *mut bool,
 ) -> bool {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     for f in 0..info.ndim_filters {
-        let mut flt = R3ScopeDimFilterDesc {
+        let mut flt = ScopeDimFilterDesc {
             dim: 0,
             op: 0,
             neg: false,
@@ -159,7 +159,7 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
             set_ptr: ptr::null(),
         };
         // SAFETY: `f < info.ndim_filters`.
-        unsafe { r3_pg_scope_dim_filter_desc(sp, sc, dx, f, &mut flt) };
+        unsafe { read_dim_filter_desc(sp.cast(), sc, dx.cast(), f, &mut flt) };
         // SAFETY: `dim_slot[flt.dim]` is a valid index into `keys`.
         let slot = unsafe { *dim_slot.add(flt.dim as usize) } as usize;
         // SAFETY: `keys[slot]` is valid.
@@ -214,9 +214,9 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
     dim_slot: *const i32,
     inexact: *mut bool,
 ) -> bool {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
     // SAFETY: `dim_slot` holds `SIFT_SCOPE_DIMS_CAP` entries.
     unsafe {
@@ -229,7 +229,7 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
     let mut fc_missing = false;
     if !ext.is_null() {
         // SAFETY: `ext` is valid and `j` is in bounds.
-        unsafe { r3_pg_scope_fclause_info(ext.cast(), j, &mut fc_code, &mut fc_missing) };
+        unsafe { pg_scope_fclause_info(ext.cast(), j, &mut fc_code, &mut fc_missing) };
     }
     match eval_dim_fclause_cell(
         fc,
@@ -241,9 +241,7 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
         fc_missing,
         |idx, v| {
             // SAFETY: non-throwing lookup on `join_filter_refs[idx]`.
-            unsafe {
-                r3_pg_scope_join_filter_match(sp.cast(), dx.cast(), ext.cast(), idx as i32, v)
-            }
+            unsafe { pg_scope_join_filter_match(sp.cast(), dx.cast(), ext.cast(), idx as i32, v) }
         },
     ) {
         None => {
@@ -273,13 +271,13 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     for s in 0..info.ngroup_dims {
-        let mut gm = R3DimGroupMeta::default();
+        let mut gm = DimGroupMeta::default();
         // SAFETY: `s < info.ngroup_dims`.
-        unsafe { r3_pg_scope_dim_group_meta(sp.cast(), sc, ext.cast(), s, &mut gm) };
+        unsafe { pg_scope_dim_group_meta(sp.cast(), sc, ext.cast(), s, &mut gm) };
         // SAFETY: `dim_slot[gm.dim]` is a valid key index.
         let slot = unsafe { *dim_slot.add(gm.dim as usize) } as usize;
         // SAFETY: `keys[slot]` is valid.
@@ -289,7 +287,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
         if gm.join == -2 {
             // SAFETY: evaluates derived dim expression under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
-                r3_pg_scope_eval_derived_dim(
+                pg_scope_eval_derived_dim(
                     sc,
                     ext.cast(),
                     s,
@@ -320,7 +318,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
             }
             // SAFETY: converts dim group datum under `SIFT_HOST_TRY`.
             crate::try_status!(unsafe {
-                r3_pg_scope_dim_group_datum(sp.cast(), sc, s, dv, &mut val, &mut isnull, err)
+                pg_scope_dim_group_datum(sp.cast(), sc, s, dv, &mut val, &mut isnull, err)
             });
         } else {
             let attr_idx = gm.attr - 2;
@@ -360,7 +358,7 @@ pub(crate) fn ext_accumulate_aggs(
     sc: *const c_void,
     dx: *const c_void,
     ext: *const c_void,
-    aggs_desc: &[R3ScopeAggDesc],
+    aggs_desc: &[ScopeAggDesc],
     shape: SiftScopeShapeC,
     keys: *const i64,
     dim_slot: *const i32,
@@ -505,9 +503,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
     inexact: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut info = R3ScopeSpecInfo::default();
+    let mut info = ScopeSpecInfo::default();
     // SAFETY: `sp` and `sc` are valid.
-    unsafe { r3_pg_scope_spec_info(sp, sc, &mut info) };
+    unsafe { read_spec_info(sp, sc, &mut info) };
     if info.map_each {
         // SAFETY: delegates to Rust map_dim_emit.
         return unsafe {
@@ -529,7 +527,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             let zero_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
             // SAFETY: emits zero row via C hook under `SIFT_HOST_TRY`.
             return unsafe {
-                r3_pg_scope_emit_row_ext(
+                pg_scope_emit_row_ext(
                     sp.cast(),
                     sc,
                     ext.cast(),
@@ -619,7 +617,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         if single_has_rows || is_scalar_no_dim {
             // SAFETY: emits row via C hook under `SIFT_HOST_TRY`.
             return unsafe {
-                r3_pg_scope_emit_row_ext(
+                pg_scope_emit_row_ext(
                     sp.cast(),
                     sc,
                     ext.cast(),
@@ -644,9 +642,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
     let ngd = info.ngroup_dims as usize;
     let mut gmetas = Vec::with_capacity(ngd);
     for s in 0..ngd {
-        let mut gm = R3DimGroupMeta::default();
+        let mut gm = DimGroupMeta::default();
         // SAFETY: `s < ngd`.
-        unsafe { r3_pg_scope_dim_group_meta(sp.cast(), sc, ext.cast(), s as i32, &mut gm) };
+        unsafe { pg_scope_dim_group_meta(sp.cast(), sc, ext.cast(), s as i32, &mut gm) };
         gmetas.push(gm);
     }
 
@@ -781,7 +779,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         };
         // SAFETY: emits row via C hook under `SIFT_HOST_TRY`.
         crate::try_status!(unsafe {
-            r3_pg_scope_emit_row_ext(
+            pg_scope_emit_row_ext(
                 sp.cast(),
                 sc,
                 ext.cast(),
@@ -808,7 +806,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         SCOPE_COL_KEY_REL_GROUP,
         SCOPE_COL_PERIOD,
         scope_col_decode,
-        r3_pg_scope_col_at,
         SIFT_SDIM_DICT,
         SAGG_COUNT_DISTINCT,
     );

@@ -10,6 +10,7 @@ pub mod dim;
 pub mod expr;
 pub mod fuse;
 pub mod group;
+#[cfg(feature = "host-pg")]
 pub mod host;
 pub mod hybrid;
 pub mod ir;

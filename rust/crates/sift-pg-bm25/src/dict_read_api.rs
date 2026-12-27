@@ -11,7 +11,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::dict_api::{
     CSiftDict, CSiftDictIter, CSiftTermMatcher, DR_OPS, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY,
     SQ_REGEX, SiftDictSampleFn, SiftDictSkipFn, SiftDictVisitFn, di_drop_void, dr_drop_void,
-    r3_host_dict_stat, rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try,
+    pg_dict_stat, rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try,
     sift_bm25_host_dict_skip_try, sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
     tm_drop_void,
 };
@@ -22,7 +22,7 @@ use crate::dict_driver::{
     sift_rs_tm_strip,
 };
 use crate::fst_api::{CSiftFstHeader, sift_fst_open_stream, sift_fst_scan_blocks};
-use crate::host::{host_alloc_typed, r3_host_mcxt_current, r3_host_pfree, rs_register_drop};
+use crate::host::{host_alloc_typed, pg_mcxt_current, pg_pfree, rs_register_drop};
 use crate::query_api::{check_r3, sift_query_leaf_dead_prefix, sift_query_leaf_match};
 use crate::seg_abi::{CSiftSegHeaderData, CSiftStreamReader};
 use crate::{SiftQNode, SiftTermInfo};
@@ -164,7 +164,7 @@ pub(crate) unsafe extern "C" fn sift_dict_iter_close(it: *mut CSiftDictIter) {
     // SAFETY: drops Rust iter and frees `it`.
     unsafe {
         rs_drop_handle_now((*it).drop_handle);
-        r3_host_pfree(it.cast());
+        pg_pfree(it.cast());
     }
 }
 
@@ -291,8 +291,7 @@ pub(crate) unsafe fn sift_dict_scan_skipping(
     let mut eb = SiftErrBuf::zeroed();
     let mut it: *mut CSiftDictIter = ptr::null_mut();
     // SAFETY: opens iterator in `CurrentMemoryContext`.
-    let st =
-        unsafe { dict_iter_open_status(d, lo, lolen, r3_host_mcxt_current(), &mut it, &mut eb) };
+    let st = unsafe { dict_iter_open_status(d, lo, lolen, pg_mcxt_current(), &mut it, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
     let mut term: *const c_char = ptr::null();
@@ -406,7 +405,7 @@ pub(crate) unsafe fn matcher_create_status(
 ) -> SiftStatus {
     // SAFETY: allocates zeroed `CSiftTermMatcher` in `CurrentMemoryContext`.
     let m = match unsafe {
-        host_alloc_typed::<CSiftTermMatcher>(r3_host_mcxt_current(), 1, true, false, eb)
+        host_alloc_typed::<CSiftTermMatcher>(pg_mcxt_current(), 1, true, false, eb)
     } {
         Ok(p) => p,
         Err(st) => return st,
@@ -441,12 +440,12 @@ pub(crate) unsafe fn matcher_create_status(
             eb,
         );
         if !owned_pfx.is_null() {
-            r3_host_pfree(owned_pfx.cast());
+            pg_pfree(owned_pfx.cast());
         }
         if st2 != SiftStatus::Ok {
             return st2;
         }
-        rs_register_drop(r3_host_mcxt_current(), (*m).rs.cast(), tm_drop_void);
+        rs_register_drop(pg_mcxt_current(), (*m).rs.cast(), tm_drop_void);
         *out = m;
     }
     SiftStatus::Ok
@@ -679,7 +678,7 @@ pub(crate) unsafe extern "C" fn sift_dict_scan_matcher(
                 check_r3(ctx.err_st, &ctx.eb);
             }
             if handled {
-                r3_host_dict_stat(3, 1);
+                pg_dict_stat(3, 1);
                 return;
             }
         }

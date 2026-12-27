@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Safe galloping search, page-hit matching, and block-address index builders
-//! for Format 1 keyed units (`src/col/f1/unit_find.c` / `flip2_f1/unit_find.rs`).
+//! for Format 1 keyed units.
 
 /// Threshold factor for switching from linear merge to galloping bisect per page.
 pub const FIND_ROWS_BISECT: usize = 4;

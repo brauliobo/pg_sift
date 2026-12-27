@@ -15,8 +15,7 @@ use crate::bitmap_api::{
 use crate::bmw128::sift_post_bmw128_ub_scan;
 use crate::chunk::sift_grp_count;
 use crate::host::{
-    host_alloc_arr_checked, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
-    sift_codec_corrupt,
+    host_alloc_arr_checked, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, sift_codec_corrupt,
 };
 use crate::kernels::sift_kern;
 use crate::pos_driver::RsPosCache;
@@ -31,9 +30,9 @@ use crate::posting::{
 };
 use crate::posting_api::{
     BOUNDS_CACHE_MIN_NG, CSiftPostingCursor, PS_OPS, SIFT_GS_ALL_TF1, SIFT_SEGCACHE_BOUNDS,
-    SIFT_SPAN_MIN_DF, SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, cursor_from_cur, post_group_peek,
-    post_group_read, post_locate, r3_cur_seek_ext_try, r3_host_post_phase, r3_host_post_stat,
-    r3_host_segcache_get_sr, r3_seg_segcache_ready, raise_corrupt_blob,
+    SIFT_SPAN_MIN_DF, SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, cur_seek_ext_try, cursor_from_cur,
+    pg_post_phase, pg_post_stat, pg_segcache_get_sr, post_group_peek, post_group_read, post_locate,
+    raise_corrupt_blob, segcache_ready,
 };
 use crate::query_api::check_r3;
 use crate::walk_post::{sift_rs_post_bmw128_ub_params, sift_rs_post_bounds_span_plan};
@@ -152,12 +151,12 @@ unsafe extern "C" fn c_ls_seek_try(
     out: *mut *const SiftGrp,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: swaps `cur->seek` temporarily or calls `c->ls_seek` via `r3_cur_seek_ext_try`.
+    // SAFETY: swaps `cur->seek` temporarily or calls `c->ls_seek` via `cur_seek_ext_try`.
     unsafe {
         let c = cursor_from_cur(cur);
         let saved = (*cur).seek;
         (*cur).seek = (*c).ls_seek;
-        let st = r3_cur_seek_ext_try(cur, target, out, eb);
+        let st = cur_seek_ext_try(cur, target, out, eb);
         (*cur).seek = saved;
         st
     }
@@ -255,17 +254,17 @@ unsafe fn fill_uniform_bounds_free(c: *mut CSiftPostingCursor, gids: *mut u32, l
         let mut braw: *mut c_void = ptr::null_mut();
         let bytes = (cnt.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
         let mut eb = SiftErrBuf::zeroed();
-        let st = r3_host_alloc((*c).mcxt, bytes, false, true, &mut braw, &mut eb);
+        let st = pg_alloc((*c).mcxt, bytes, false, true, &mut braw, &mut eb);
         if st != SiftStatus::Ok {
             if !gids.is_null() {
-                r3_host_pfree(gids.cast());
+                pg_pfree(gids.cast());
             }
             check_r3(st, &eb);
         }
         (*c).bounds = braw.cast::<CGroupBounds>();
         sift_rs_post_fill_uniform_bounds((*c).bounds, gids, lo, cnt, (*c).info.max_bound);
         if !gids.is_null() {
-            r3_host_pfree(gids.cast());
+            pg_pfree(gids.cast());
         }
     }
 }
@@ -281,7 +280,7 @@ pub unsafe extern "C" fn sift_post_bounds(
 ) -> *const CGroupBounds {
     // SAFETY: `c` and `n` are valid.
     unsafe {
-        r3_host_post_phase(6);
+        pg_post_phase(6);
         if !(*c).stream.is_null() && !sift_rs_ps_is_list((*c).stream) {
             *n = (*c).ng as c_int;
             return ptr::null();
@@ -302,12 +301,12 @@ pub unsafe extern "C" fn sift_post_bounds(
                     let bytes = (cap as usize) * core::mem::size_of::<u32>();
                     let mut nb: *mut c_void = ptr::null_mut();
                     let st = if gids.is_null() {
-                        r3_host_alloc(r3_host_mcxt_current(), bytes, false, true, &mut nb, &mut eb)
+                        pg_alloc(pg_mcxt_current(), bytes, false, true, &mut nb, &mut eb)
                     } else {
-                        r3_host_repalloc(gids.cast(), bytes, true, &mut nb, &mut eb)
+                        pg_repalloc(gids.cast(), bytes, true, &mut nb, &mut eb)
                     };
                     if st != SiftStatus::Ok {
-                        r3_host_pfree(gids.cast());
+                        pg_pfree(gids.cast());
                         check_r3(st, &eb);
                     }
                     gids = nb.cast::<u32>();
@@ -327,7 +326,7 @@ pub unsafe extern "C" fn sift_post_bounds(
             let kept = !(*c).sr.is_null() && !(*c).uncached && (*c).ng >= BOUNDS_CACHE_MIN_NG;
             if kept {
                 let mut hit = false;
-                let st = r3_host_segcache_get_sr(
+                let st = pg_segcache_get_sr(
                     (*c).sr,
                     SIFT_SEGCACHE_BOUNDS,
                     (*c).info.post_off,
@@ -348,15 +347,15 @@ pub unsafe extern "C" fn sift_post_bounds(
                 (*c).bounds = obj.cast::<CGroupBounds>();
             } else {
                 let mut braw: *mut c_void = ptr::null_mut();
-                let st = r3_host_alloc((*c).mcxt, bytes, false, true, &mut braw, &mut eb);
+                let st = pg_alloc((*c).mcxt, bytes, false, true, &mut braw, &mut eb);
                 check_r3(st, &eb);
                 (*c).bounds = braw.cast::<CGroupBounds>();
             }
-            r3_host_post_phase(3);
+            pg_post_phase(3);
             let keys_ptr = (*c).blob.add(12).cast::<u32>();
             sift_rs_post_expand_bounds((*c).bounds, keys_ptr, (*c).gs, (*c).blkrows, (*c).ng);
             if !handle.is_null() {
-                r3_seg_segcache_ready(handle);
+                segcache_ready(handle);
             }
             (*c).nbounds = (*c).ng as c_int;
         } else if (*c).bounds.is_null() {
@@ -375,7 +374,7 @@ pub unsafe extern "C" fn sift_post_bounds(
             if mode > 0 {
                 fill_uniform_bounds_free(c, ptr::null_mut(), lo, cnt as u32);
             } else {
-                let gid = host_alloc_arr_checked::<u32>(r3_host_mcxt_current(), cnt, false, true);
+                let gid = host_alloc_arr_checked::<u32>(pg_mcxt_current(), cnt, false, true);
                 let got = sift_cur_gids(&raw mut (*c).cur, gid);
                 fill_uniform_bounds_free(c, gid, 0, got);
             }
@@ -520,8 +519,8 @@ unsafe fn decode_tf_and_note(
     // SAFETY: validates TF stream bounds, records stats, and invokes SIMD TF decode kernel.
     unsafe {
         tf_check_bounds(c, *pos, cnt);
-        r3_host_post_stat(stat_kind, 1);
-        r3_host_post_stat(12, u64::from(cnt));
+        pg_post_stat(stat_kind, 1);
+        pg_post_stat(12, u64::from(cnt));
         let k = &*sift_kern.load(Ordering::Relaxed);
         (k.tf_decode)(
             tf,
@@ -657,14 +656,12 @@ pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
     }
 }
 
-/// Direct Rust-to-Rust helper replacing `r3_pos_cursor_poslen` (`flip1_bm25/pos_api.rs`).
 #[inline]
 pub(crate) unsafe fn pos_cursor_poslen(c: *const CSiftPostingCursor) -> u64 {
     // SAFETY: `c` is valid.
     unsafe { (*c).poslen }
 }
 
-/// Direct Rust-to-Rust helper replacing `r3_pos_cursor_view` (`flip1_bm25/pos_api.rs`).
 #[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn pos_cursor_view(

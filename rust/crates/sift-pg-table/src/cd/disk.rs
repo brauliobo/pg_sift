@@ -211,7 +211,7 @@ impl PgDiskDirHost {
 impl DiskDirHost for PgDiskDirHost {
     fn index_pages(&mut self, head_blk: u32, n: usize) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: delegates directly to `r3_tbl2_ffi::cd_point::sift_rs_col_delta_index_pages`.
+        // SAFETY: delegates directly to `sift_rs_col_delta_index_pages`.
         let st = unsafe {
             sift_rs_col_delta_index_pages(self.rel, self.part_id, head_blk, n as c_int, &mut eb)
         };
@@ -367,7 +367,7 @@ impl DiskDirHost for PgDiskDirHost {
         let mut ncov = 0u32;
         let mut tk: c_int = 1;
         let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: delegates directly to `r3_tbl2_ffi::cd_dir_io::sift_rs_cddir_cov_chunk_take` and frees temp buffer.
+        // SAFETY: delegates directly to `sift_rs_cddir_cov_chunk_take` and frees temp buffer.
         let st = unsafe {
             let (blks, parts) = (self.blks.add(at), self.parts.add(at));
             let s = sift_rs_cddir_cov_chunk_take(

@@ -7,7 +7,7 @@ use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use sift_host::SiftError;
-use sift_planner::r3_hybrid::{
+use sift_planner::hybrid_scan::{
     HybridStringVerdict, SIFT_OFFMASK_WORDS, hybrid_array_output_type, hybrid_ascii_lower,
     hybrid_classify_string_lit, hybrid_has_non_ascii, hybrid_has_upper_or_high,
     hybrid_match_page_next, hybrid_point_type, hybrid_table_output_type, hybrid_type_usable,
@@ -394,7 +394,7 @@ pub unsafe fn hybrid_eval_string_core(
             crate::hooks::sift_like_parse(dst.cast::<u8>(), len, dst.cast::<u8>(), &mut litlen)
         }) as u32
     } else {
-        sift_planner::r3_hybrid::SIFT_LIKE_EQUAL
+        sift_planner::hybrid_scan::SIFT_LIKE_EQUAL
     };
     let lit_slice = if litlen == 0 {
         &[]

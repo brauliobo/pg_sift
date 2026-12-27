@@ -57,7 +57,7 @@ pub(crate) fn xid_precedes(a: u32, b: u32) -> bool {
 
 #[inline]
 fn xid_state(xid: u32) -> u32 {
-    // SAFETY: `sift_xid_state` is a direct Rust function in `r3_f1_ct_ffi`.
+    // SAFETY: `sift_xid_state` is a direct Rust function.
     unsafe { crate::tomb::entry::sift_xid_state(xid) }
 }
 
@@ -287,7 +287,7 @@ unsafe fn refresh_dir_slot(
     }
     if !cur.is_null() {
         unsafe {
-            crate::r3_aex_ffi::sift_dir_free(cur);
+            crate::execution_kernels::sift_dir_free(cur);
             *dir_slot = ptr::null_mut();
         }
     }
@@ -352,7 +352,7 @@ fn log_ent_prepare(index: *mut c_void) -> Result<u32, SiftError> {
         }
     }
 
-    let cur_cx = unsafe { crate::flip5_agg_exec::sift_host_current_mcxt() };
+    let cur_cx = unsafe { sift_pg_agg_exec::sift_host_current_mcxt() };
     let need_pin = with_log_state(|st| {
         st.entries
             .get(&relid)
@@ -585,7 +585,7 @@ pub(crate) unsafe fn maint_bulkdelete_tomb_impl(
     unsafe { tl_vacuum_exec_rs(index, log, cb, cb_state, stats) }
 }
 
-/* ---- Rust-internal wrappers still used by `r3_col_ffi::test_f1_sql_b_exec` ---- */
+/* ---- Rust-internal wrappers still used by `col_ffi::test_f1_sql_b_exec` ---- */
 
 pub unsafe fn sift_rs_col_log(
     index: *mut c_void,

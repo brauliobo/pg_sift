@@ -1,4 +1,4 @@
-//! Portable Rust wrappers over `r3_host_try` and `sift_bm25_host_op` for spool, LZ4,
+//! Portable Rust wrappers over `pg_try` and `sift_bm25_host_op` for spool, LZ4,
 //! cursor/walk callbacks, and knobs/phase visits.
 
 use core::ffi::{c_char, c_int, c_void};
@@ -13,21 +13,15 @@ use crate::{SiftCur, SiftSegEntry, SiftTermInfo};
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use sift_pg_core::sys::runtime::spool::{
-    sift_spool_arena_free, sift_spool_budget, sift_spool_close, sift_spool_delete,
-    sift_spool_export, sift_spool_len, sift_spool_limit_resident, sift_spool_open, sift_spool_pool,
-    sift_spool_read, sift_spool_resident, sift_spool_rewind, sift_spool_seek, sift_spool_shared,
-    sift_spool_spilled, sift_spool_write,
+    sift_spool_budget, sift_spool_close, sift_spool_delete, sift_spool_export,
+    sift_spool_limit_resident, sift_spool_open, sift_spool_pool, sift_spool_read,
+    sift_spool_rewind, sift_spool_seek, sift_spool_shared, sift_spool_write,
 };
 
-/* ---- Spool (direct C calls under r3_host_try) & LZ4 (op 21) ---- */
+/* ---- Spool (direct C calls under pg_try) & LZ4 (op 21) ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_len(s: *const c_void) -> u64 {
-    unsafe { sift_spool_len(s) }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_host_spool_budget(
+pub(crate) unsafe fn pg_spool_budget(
     bytes: usize,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -36,7 +30,7 @@ pub(crate) unsafe fn r3_host_spool_budget(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_write(
+pub(crate) unsafe fn pg_spool_write(
     s: *mut c_void,
     src: *const c_void,
     bytes: usize,
@@ -46,7 +40,7 @@ pub(crate) unsafe fn r3_host_spool_write(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_read(
+pub(crate) unsafe fn pg_spool_read(
     s: *mut c_void,
     dst: *mut c_void,
     bytes: usize,
@@ -56,21 +50,17 @@ pub(crate) unsafe fn r3_host_spool_read(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_seek(
-    s: *mut c_void,
-    off: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn pg_spool_seek(s: *mut c_void, off: u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { host_try_void(err, || sift_spool_seek(s, off)) }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_rewind(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn pg_spool_rewind(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { host_try_void(err, || sift_spool_rewind(s)) }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_close(s: *mut c_void) {
+pub(crate) unsafe fn pg_spool_close(s: *mut c_void) {
     if !s.is_null() {
         let mut eb = SiftErrBuf::zeroed();
         let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_close(s)) };
@@ -78,12 +68,7 @@ pub(crate) unsafe fn r3_host_spool_close(s: *mut c_void) {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_arena_free(arena: *mut c_void) -> usize {
-    unsafe { sift_spool_arena_free(arena) }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_host_spool_shared_named(
+pub(crate) unsafe fn pg_spool_shared_named(
     arena: *mut c_void,
     fileset: *mut c_void,
     name: *const c_char,
@@ -94,13 +79,13 @@ pub(crate) unsafe fn r3_host_spool_shared_named(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_limit_resident(sp: *mut c_void, limit: usize) {
+pub(crate) unsafe fn pg_spool_limit_resident(sp: *mut c_void, limit: usize) {
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_limit_resident(sp, limit)) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_open(
+pub(crate) unsafe fn pg_spool_open(
     arena: *mut c_void,
     fileset: *mut c_void,
     name: *const c_char,
@@ -112,7 +97,7 @@ pub(crate) unsafe fn r3_host_spool_open(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_delete(
+pub(crate) unsafe fn pg_spool_delete(
     arena: *mut c_void,
     fileset: *mut c_void,
     name: *const c_char,
@@ -127,17 +112,7 @@ pub(crate) unsafe fn r3_host_spool_delete(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_spool_spilled(sp: *const c_void) -> bool {
-    unsafe { sift_spool_spilled(sp) }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_host_spool_resident(storage: CSiftSpoolRef) -> usize {
-    sift_spool_resident(storage)
-}
-
-#[inline]
-pub(crate) unsafe fn r3_seg_spool_pool(
+pub(crate) unsafe fn seg_spool_pool(
     pool: *mut CSiftSpoolPool,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
@@ -146,16 +121,16 @@ pub(crate) unsafe fn r3_seg_spool_pool(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_spool_shared(
+pub(crate) unsafe fn seg_spool_shared(
     arena: *mut c_void,
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { r3_host_spool_shared_named(arena, ptr::null_mut(), ptr::null(), out, err) }
+    unsafe { pg_spool_shared_named(arena, ptr::null_mut(), ptr::null(), out, err) }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_runs_spool_export(
+pub(crate) unsafe fn runs_spool_export(
     sp: *mut c_void,
     out: *mut CSiftSpoolRef,
     err: *mut SiftErrBuf,
@@ -164,17 +139,17 @@ pub(crate) unsafe fn r3_runs_spool_export(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_lz4_supported() -> bool {
+pub(crate) unsafe fn pg_lz4_supported() -> bool {
     unsafe { call_op_ok(21, 0, |_| {}) }.b[0]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_lz4_bound(n: c_int) -> c_int {
+pub(crate) unsafe fn pg_lz4_bound(n: c_int) -> c_int {
     unsafe { call_op_ok(21, 1, |c| c.i[1] = i64::from(n)) }.i[1] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_lz4_compress(
+pub(crate) unsafe fn pg_lz4_compress(
     src: *const u8,
     dst: *mut u8,
     src_len: c_int,
@@ -192,7 +167,7 @@ pub(crate) unsafe fn r3_host_lz4_compress(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_lz4_decompress(
+pub(crate) unsafe fn pg_lz4_decompress(
     src: *const u8,
     dst: *mut u8,
     comp_len: c_int,
@@ -209,10 +184,10 @@ pub(crate) unsafe fn r3_host_lz4_decompress(
     .i[3] as c_int
 }
 
-/* ---- Cursor, pos, walk callbacks (direct under r3_host_try) ---- */
+/* ---- Cursor, pos, walk callbacks (direct under pg_try) ---- */
 
 #[inline]
-pub(crate) unsafe extern "C" fn r3_cur_seek_ext_try(
+pub(crate) unsafe extern "C" fn cur_seek_ext_try(
     c: *mut SiftCur,
     target: u32,
     out: *mut *const SiftGrp,
@@ -227,7 +202,7 @@ pub(crate) unsafe extern "C" fn r3_cur_seek_ext_try(
 }
 
 #[inline]
-pub(crate) unsafe extern "C" fn r3_cur_locate_try(
+pub(crate) unsafe extern "C" fn cur_locate_try(
     c: *mut SiftCur,
     start: u32,
     target: u32,
@@ -243,7 +218,7 @@ pub(crate) unsafe extern "C" fn r3_cur_locate_try(
 }
 
 #[inline]
-pub(crate) unsafe extern "C" fn r3_cur_group_read_try(
+pub(crate) unsafe extern "C" fn cur_group_read_try(
     c: *mut SiftCur,
     off: u64,
     len: u32,
@@ -259,7 +234,7 @@ pub(crate) unsafe extern "C" fn r3_cur_group_read_try(
 }
 
 #[inline]
-pub(crate) unsafe extern "C" fn r3_cur_group_peek_try(
+pub(crate) unsafe extern "C" fn cur_group_peek_try(
     c: *const SiftCur,
     off: u64,
     out: *mut u8,
@@ -276,7 +251,7 @@ pub(crate) unsafe extern "C" fn r3_cur_group_peek_try(
 
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_host_walk_visit_try(
+pub(crate) unsafe fn pg_walk_visit_try(
     cb: Option<
         unsafe extern "C" fn(
             *mut c_void,
@@ -306,7 +281,7 @@ pub(crate) unsafe fn r3_host_walk_visit_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_call_mostly_dead_try(
+pub(crate) unsafe fn pg_call_mostly_dead_try(
     cb: unsafe extern "C" fn(*mut c_void, *const SiftSegEntry) -> bool,
     index: *mut c_void,
     e: *const SiftSegEntry,
@@ -317,75 +292,65 @@ pub(crate) unsafe fn r3_host_call_mostly_dead_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_pos_sw_write_try(
-    sw: *mut c_void,
-    d: *const u8,
-    n: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { r3_seg_sw_write(sw, d.cast(), n, err) }
-}
-
-#[inline]
-pub(crate) unsafe fn r3_pos_sr_read_try(
+pub(crate) unsafe fn pos_sr_read_try(
     sr: *mut c_void,
     off: u64,
     dst: *mut u8,
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { r3_seg_sr_read(sr.cast(), off, len, dst.cast(), err) }
+    unsafe { seg_sr_read(sr.cast(), off, len, dst.cast(), err) }
 }
 
 /* ---- Knobs & phase visits (op 23) ---- */
 
 #[inline]
-pub(crate) unsafe fn r3_host_dict_max(fmt64: bool) -> u64 {
+pub(crate) unsafe fn pg_dict_max(fmt64: bool) -> u64 {
     unsafe { call_op_ok(23, 0, |c| c.b[0] = fmt64) }.u[0]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_blob_max(fmt64: bool) -> u64 {
+pub(crate) unsafe fn pg_blob_max(fmt64: bool) -> u64 {
     unsafe { call_op_ok(23, 0, |c| c.b[0] = fmt64) }.u[1]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_inv_run_docs_limit() -> u32 {
+pub(crate) unsafe fn pg_inv_run_docs_limit() -> u32 {
     unsafe { call_op_ok(23, 0, |_| {}) }.u[2] as u32
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_maint_budget() -> usize {
+pub(crate) unsafe fn seg_maint_budget() -> usize {
     unsafe { call_op_ok(23, 0, |_| {}) }.u[5] as usize
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_inv_pool_max() -> u32 {
+pub(crate) unsafe fn pg_inv_pool_max() -> u32 {
     unsafe { call_op_ok(23, 1, |_| {}) }.i[1] as u32
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_seg_postings_knob() -> c_int {
+pub(crate) unsafe fn pg_seg_postings_knob() -> c_int {
     unsafe { call_op_ok(23, 1, |_| {}) }.i[2] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_test_segfmt() -> c_int {
+pub(crate) unsafe fn seg_test_segfmt() -> c_int {
     unsafe { call_op_ok(23, 1, |_| {}) }.i[3] as c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_block_tf_check_on() -> bool {
+pub(crate) unsafe fn pg_block_tf_check_on() -> bool {
     unsafe { call_op_ok(23, 1, |_| {}) }.b[0]
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_bump_dead_windows() {
+pub(crate) unsafe fn seg_bump_dead_windows() {
     let _ = unsafe { call_op_ok(23, 2, |c| c.i[1] = 2) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_seg_note_docdir_read(bytes: usize) {
+pub(crate) unsafe fn seg_note_docdir_read(bytes: usize) {
     let _ = unsafe {
         call_op_ok(23, 2, |c| {
             c.i[1] = 3;
@@ -405,14 +370,14 @@ pub(crate) unsafe fn host_phase_visit(idx: u64) {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_post_phase(code: c_int) {
+pub(crate) unsafe fn pg_post_phase(code: c_int) {
     if (0..=6).contains(&code) {
         unsafe { host_phase_visit(code as u64) };
     }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_host_merge_phase(kind: c_int) {
+pub(crate) unsafe fn pg_merge_phase(kind: c_int) {
     let idx = match kind {
         0 => 10,
         1 => 11,

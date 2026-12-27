@@ -233,7 +233,7 @@ pub fn gather_1key_dim_matches(
 }
 
 /// Computes `need_elem0_sv` and `fact_need[0..ncols]` from flattened slot references
-/// (`pg_dict_map.c:r3_pg_dm_open_impl`).
+/// (`pg_dict_map.c:pg_dm_open_impl`).
 #[allow(clippy::too_many_arguments)]
 pub fn compute_dict_map_needs(
     ncols: usize,
@@ -279,7 +279,7 @@ pub fn compute_dict_map_needs(
     need_elem0_sv
 }
 
-/// Computes the byte budget required for one granule dictionary in `r3_pg_dm_use_dict_impl`.
+/// Computes the byte budget required for one granule dictionary in `pg_dm_use_dict_impl`.
 pub fn compute_dict_use_budget(
     dict_n: u32,
     strview_sz: u64,

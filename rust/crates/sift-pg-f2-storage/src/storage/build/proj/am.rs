@@ -13,7 +13,7 @@ use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
 
 use super::{
-    R3ProjCursor, sift_proj_cursor_close, sift_r3_proj_rowbuf_free, sift_rs_proj_cursor_next,
+    ProjCursor, sift_proj_cursor_close, sift_r3_proj_rowbuf_free, sift_rs_proj_cursor_next,
 };
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::common::{err_from_buf, raw_slice, scope_free, write_opt};
@@ -393,10 +393,10 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let mut r: c_int = 0;
                 let mut has = false;
                 let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: advances Rust-owned `R3ProjCursor`.
+                // SAFETY: advances Rust-owned `ProjCursor`.
                 let st = unsafe {
                     sift_rs_proj_cursor_next(
-                        cursor.cast::<R3ProjCursor>(),
+                        cursor.cast::<ProjCursor>(),
                         &mut src_rb,
                         &mut r,
                         &mut has,
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 })?;
             }
             // SAFETY: closes cursor after reading all rows.
-            unsafe { sift_proj_cursor_close(cursor.cast::<R3ProjCursor>()) };
+            unsafe { sift_proj_cursor_close(cursor.cast::<ProjCursor>()) };
             cursor = ptr::null_mut();
 
             if !runs.is_empty() {
@@ -553,7 +553,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
 
         if !cursor.is_null() {
             // SAFETY: closes cursor on error path.
-            unsafe { sift_proj_cursor_close(cursor.cast::<R3ProjCursor>()) };
+            unsafe { sift_proj_cursor_close(cursor.cast::<ProjCursor>()) };
         }
         if !rows.is_null() {
             // SAFETY: frees final `rows`.

@@ -24,7 +24,7 @@ unsafe fn gkept_current(
             }
         }
         if same {
-            r3_c_gkept_stat_bump(0);
+            gkept_stat_bump(0);
             return Ok(k);
         }
         if (*k).refs == 0 && gkept_extend(src, k, err)? {
@@ -39,7 +39,7 @@ unsafe fn gkept_keep(k: *mut GOrdKept, err: *mut SiftErrBuf) -> Result<(), SiftS
     // SAFETY: `k` is valid.
     unsafe {
         let parent = gkept_context(err)?;
-        r3_b_mcxt_set_parent((*k).cx, parent);
+        crate::leaf::write_buffer_hooks::MemoryContextSetParent((*k).cx.cast(), parent.cast());
         for slot in &GKEPT {
             let e = slot.load(Ordering::Relaxed);
             if !e.is_null()
@@ -89,15 +89,10 @@ unsafe fn gkept_new(
     // SAFETY: Pointers are valid.
     unsafe {
         let mut kp = ptr::null_mut();
-        check_status(r3_b_alloc_zero_in_try(
-            cx,
-            size_of::<GOrdKept>(),
-            &mut kp,
-            err,
-        ))?;
+        check_status(alloc_zero_in_try(cx, size_of::<GOrdKept>(), &mut kp, err))?;
         let k = kp as *mut GOrdKept;
         let mut loc = CRelFileLocator::default();
-        r3_c_rel_locator_from_src(src, &mut loc);
+        rel_locator_from_src(src, &mut loc);
         (*k).cx = cx;
         (*k).db = loc.db_oid;
         (*k).rel = loc.rel_number;
@@ -123,7 +118,7 @@ unsafe fn gkept_store(
 ) -> Result<(), SiftStatus> {
     // SAFETY: `src` and `cx` are valid.
     unsafe {
-        if !gkept_named(src) || r3_b_mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
+        if !gkept_named(src) || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
             return Ok(());
         }
         let g = *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v);
@@ -154,7 +149,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
             return ptr::null_mut();
         }
         let mut loc = CRelFileLocator::default();
-        r3_c_rel_locator_from_src(src, &mut loc);
+        rel_locator_from_src(src, &mut loc);
         let want = core::slice::from_raw_parts(tok, n as usize);
         for slot in &GKEPT {
             let k = slot.load(Ordering::Relaxed);
@@ -190,7 +185,7 @@ pub(crate) unsafe fn gkept_store_free_impl(
     // SAFETY: Pointers are valid.
     unsafe {
         let gfmem = src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GFMEM);
-        if r3_b_mcxt_mem_allocated(cx) as usize > GKEPT_BYTES
+        if mcxt_mem_allocated(cx) as usize > GKEPT_BYTES
             || !src_field::<*const c_void>(src, CS_OFF_DVOV).is_null()
         {
             *gfmem.add(v as usize) = g;
@@ -199,7 +194,7 @@ pub(crate) unsafe fn gkept_store_free_impl(
         let k = gkept_new(src, cx, g, leaf, gleaf, gval, 0, err)?;
         (*k).nfree = n;
         let mut fp = ptr::null_mut();
-        check_status(r3_b_alloc_in_try(
+        check_status(alloc_in_try(
             cx,
             n as usize * size_of::<GFreeTokC>(),
             &mut fp,
@@ -231,7 +226,7 @@ unsafe fn gdirect_same(src: *const c_void, leaf: c_int, gleaf: c_int) -> bool {
     let mut loc = CRelFileLocator::default();
     // SAFETY: `src` and `loc` are valid pointers.
     let tok = unsafe {
-        r3_c_rel_locator_from_src(src, &mut loc);
+        rel_locator_from_src(src, &mut loc);
         gdirect_tok(src)
     };
     let gd = GDIRECT.with(Cell::get);
@@ -248,7 +243,7 @@ unsafe fn gdirect_count(src: *const c_void, leaf: c_int, gleaf: c_int) {
         let mut loc = CRelFileLocator::default();
         // SAFETY: `src` and `loc` are valid pointers.
         let tok = unsafe {
-            r3_c_rel_locator_from_src(src, &mut loc);
+            rel_locator_from_src(src, &mut loc);
             gdirect_tok(src)
         };
         GDIRECT.with(|g| {
@@ -298,8 +293,8 @@ unsafe fn gpart_build(
     unsafe {
         let n = gord_mem_rows_impl(src) as usize;
         let mut cx = ptr::null_mut();
-        check_status(r3_c_cache_create_in_try(
-            r3_c_current_mcxt(),
+        check_status(cache_create_in_try(
+            sift_host_current_mcxt(),
             c"sift cache write buffer groups".as_ptr(),
             &mut cx,
             err,
@@ -319,7 +314,7 @@ unsafe fn gpart_build(
                 cn.cast::<c_void>(),
             );
             let mut loc = CRelFileLocator::default();
-            r3_c_rel_locator_from_src(src, &mut loc);
+            rel_locator_from_src(src, &mut loc);
             (*p).cx = cx;
             (*p).db = loc.db_oid;
             (*p).rel = loc.rel_number;
@@ -337,7 +332,7 @@ unsafe fn gpart_build(
                 let v = b.col.add(leaf as usize);
                 let gv = b.col.add(gleaf as usize);
                 for r in 0..b.nrows {
-                    if r3_c_cbatch_dead(b, r) {
+                    if cbatch_dead(b, r) {
                         *row.add(at) = u32::MAX;
                         at += 1;
                         continue;
@@ -411,9 +406,9 @@ unsafe fn gpart_build(
                     }
                 }
             }
-            let _ = r3_b_pfree_try(rowp, err);
-            let _ = r3_b_pfree_try(cvp, err);
-            let _ = r3_b_pfree_try(cnp, err);
+            let _ = pfree_try(rowp, err);
+            let _ = pfree_try(cvp, err);
+            let _ = pfree_try(cnp, err);
             let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
             let tok = crate::common::alloc_in_typed::<SiftCWbufTokenC>(cx, nwtok as usize, err)?;
             (*p).ntok = nwtok;
@@ -454,7 +449,7 @@ unsafe fn gpart_get(
         }
         let p = GPART.load(Ordering::Relaxed);
         let mut loc = CRelFileLocator::default();
-        r3_c_rel_locator_from_src(src, &mut loc);
+        rel_locator_from_src(src, &mut loc);
         let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
         let wtok: *const SiftCWbufTokenC = src_field(src, CS_OFF_WTOK);
         if !p.is_null()
@@ -471,7 +466,7 @@ unsafe fn gpart_get(
                 nwtok as usize * size_of::<SiftCWbufTokenC>(),
             )
         {
-            (*p).used = r3_b_cache_tick();
+            (*p).used = crate::host::sift_cache_tick();
             return Ok(p);
         }
         if !gdirect_same(src, leaf, gleaf)
@@ -484,7 +479,7 @@ unsafe fn gpart_get(
         let np = gpart_build(src, leaf, gleaf, err)?;
         GPART.store(np, Ordering::Relaxed);
         if !np.is_null() {
-            (*np).used = r3_b_cache_tick();
+            (*np).used = crate::host::sift_cache_tick();
         }
         Ok(np)
     }
@@ -521,7 +516,7 @@ unsafe fn gord_mem_part(
         }
         let mem = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn, err)?;
         *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v) = mem;
-        let _ = r3_b_pfree_try(pnp, err);
+        let _ = pfree_try(pnp, err);
         Ok(())
     }
 }
@@ -541,8 +536,8 @@ pub(crate) unsafe fn gord_mem_impl(
         let vi = v as usize;
         let gmem = src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM);
         let g = *gmem.add(vi);
-        let non_c = collid != 0 && !r3_c_collate_is_c(collid);
-        if gord_mem_rows_impl(src) > r3_c_cgord_mem_cap(non_c, rows) {
+        let non_c = collid != 0 && !collate_is_c(collid);
+        if gord_mem_rows_impl(src) > cgord_mem_cap(non_c, rows) {
             *gmem.add(vi) = ptr::null_mut();
             return Ok(false);
         }
@@ -557,7 +552,7 @@ pub(crate) unsafe fn gord_mem_impl(
         let k = gkept_current(src, leaf, gleaf, gval, collid, err)?;
         if !k.is_null() {
             *gmem.add(vi) = gkept_use_impl(src, k, err)?;
-            if r3_b_mcxt_mem_allocated((*k).cx) as usize > GKEPT_BYTES {
+            if mcxt_mem_allocated((*k).cx) as usize > GKEPT_BYTES {
                 gkept_drop(k, err)?;
             }
             return Ok(true);
@@ -568,7 +563,7 @@ pub(crate) unsafe fn gord_mem_impl(
         }
         let gcx = gorder_cx_impl(src, err)?;
         let mut cx = ptr::null_mut();
-        check_status(r3_b_allocset_create_try(
+        check_status(allocset_create(
             gcx,
             c"sift cache write buffer order".as_ptr(),
             &mut cx,
@@ -592,7 +587,7 @@ pub(crate) unsafe fn gord_mem_impl(
             sift_r3_mcxt_delete(cx);
             return Ok(false);
         }
-        r3_c_gkept_stat_bump(2);
+        gkept_stat_bump(2);
         if gleaf >= 0 && gkept_named(src) {
             gdirect_count(src, leaf, gleaf);
         }

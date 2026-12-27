@@ -108,7 +108,8 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
             }
             let es = if !b0.is_null() {
                 let sp = unsafe {
-                    &*b0.cast::<sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec>()
+                    &*b0.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>(
+                    )
                 };
                 if !sp.exec.is_null() {
                     let ps = unsafe { *sp.exec.cast::<*mut c_void>() };

@@ -13,8 +13,8 @@ use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
 
 use crate::common::{
-    R3_ERR_EVENT_TRIGGER_PROTOCOL, R3_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in, raise_pg_err,
-    sift_pg_xid_follows, sift_pg_xid_precedes,
+    TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_UNDEFINED_TABLE, cstr_str, pg_alloc_in,
+    raise_pg_err, sift_pg_xid_follows, sift_pg_xid_precedes,
 };
 use crate::f2::leaf::{
     TransactionIdDidAbort, TransactionIdDidCommit, TransactionIdIsCurrentTransactionId,
@@ -409,7 +409,7 @@ pub fn log_option(name: *mut c_void, value: *mut c_void, relid: u64) -> Result<(
 
 pub fn missing_options() -> Result<(), SiftError> {
     Err(raise_pg_err(
-        R3_ERR_UNDEFINED_TABLE,
+        TABLE_ERR_UNDEFINED_TABLE,
         "sift.table_option_values does not exist",
         None,
         Some("Run ALTER EXTENSION pg_sift UPDATE."),
@@ -777,7 +777,7 @@ pub fn ddl_event(fc: *mut c_void) -> Result<DdlEvent, SiftError> {
         };
         if !ev.ok {
             return Err(raise_pg_err(
-                R3_ERR_EVENT_TRIGGER_PROTOCOL,
+                TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
                 "not fired by the event trigger manager",
                 None,
                 None,

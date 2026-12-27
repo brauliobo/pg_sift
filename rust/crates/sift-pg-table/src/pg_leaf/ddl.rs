@@ -16,7 +16,7 @@ use crate::am::router::sift_tbl_forget_catalogs;
 use crate::am::utility_pg::sift_tbl_rewrite_source;
 use crate::am::vac_helpers::fold_col_deltas_res;
 use crate::am::wal::check_publication_res;
-use crate::common::{INVALID_BLOCK_NUMBER, R3_ERR_INVALID_PARAM, cstr_str, raise_pg_err};
+use crate::common::{INVALID_BLOCK_NUMBER, TABLE_ERR_INVALID_PARAM, cstr_str, raise_pg_err};
 use crate::f2::ddl::sift_rs_tbl_f2_schema_identities;
 use crate::f2::defaults_paths::{
     sift_rs_tbl_f2_add_path_leaves, sift_rs_tbl_f2_check_ncols, sift_rs_tbl_f2_declared_paths,
@@ -322,7 +322,7 @@ fn ddl_define_from(rel: *mut c_void, st_p: *mut c_void, prid: u32) -> Result<(),
         let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
         let bmsg = unsafe { cstr_str(bad) };
         return Err(raise_pg_err(
-            R3_ERR_INVALID_PARAM,
+            TABLE_ERR_INVALID_PARAM,
             &format!("option preagg of table \"{rname}\" is not valid: {bmsg}"),
             None,
             None,

@@ -24,7 +24,7 @@ use sift_shm::RelFileLocator;
 pub use crate::hooks::sift_errctx_scope;
 use crate::hooks::sift_rs_qset_add;
 use crate::hooks::{
-    core_ereport, core_limits, core_op, core_op_err, flip7_cache_create_context, sift_catalog,
+    cache_create_context, core_ereport, core_limits, core_op, core_op_err, sift_catalog,
 };
 use crate::hooks::{core_tranche_new, core_tranche_register, sift_tranche_shared};
 use crate::hooks::{
@@ -283,7 +283,7 @@ unsafe fn qset_map(q: &mut CSiftQSet, create: bool) {
     }
     let mut cx = QSET_MIRROR_CX.get();
     if cx.is_null() {
-        cx = unsafe { flip7_cache_create_context(c"sift cache quarantine mirror".as_ptr()).cast() };
+        cx = unsafe { cache_create_context(c"sift cache quarantine mirror".as_ptr()).cast() };
         QSET_MIRROR_CX.set(cx);
     }
     let mut mine = ptr::null_mut();

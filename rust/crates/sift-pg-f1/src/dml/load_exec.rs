@@ -44,7 +44,7 @@ use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
 use crate::seg_write::types::sift_colw_full;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
-use crate::table::common::{R3_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_err, tbl_pg_void};
+use crate::table::common::{TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, cstr_str, raise_pg_err, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, tbl_q, tbl_q_cstr};
 
 const LOAD_ROOM_TRIES: c_int = 8;
@@ -169,7 +169,7 @@ fn load_publish_all_rs(
             let _ = active_unlock(rel);
             let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
             return Err(raise_pg_err(
-                R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+                TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
                 &format!("sift_table \"{rname}\" has {nsegs2} segments"),
                 Some(
                     "The groups of a load cannot be merged as fast as it writes them: rows of running transactions are in the way.",
@@ -358,7 +358,7 @@ fn load_reserve_run_rs(
         let _ = active_unlock(rel);
         let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
         return Err(raise_pg_err(
-            R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!("sift_table \"{rname}\" exhausted its TIDs"),
             None,
             Some("Run VACUUM FULL on the table."),

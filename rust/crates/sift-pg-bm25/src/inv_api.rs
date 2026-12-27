@@ -8,10 +8,10 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 #[cfg(feature = "host-pg")]
-use crate::host::r3_host_pfree;
+use crate::host::pg_pfree;
 use crate::host::{
-    host_alloc_zero_checked, r3_host_alloc, r3_host_check_interrupts, r3_host_mcxt_create,
-    r3_host_mcxt_delete, r3_host_mcxt_switch,
+    host_alloc_zero_checked, pg_alloc, pg_check_interrupts, pg_mcxt_create, pg_mcxt_delete,
+    pg_mcxt_switch,
 };
 #[cfg(not(feature = "host-embed"))]
 use crate::inv::sift_rs_inv_build_space;
@@ -59,12 +59,12 @@ pub struct CSiftInvBuf {
 }
 
 use crate::host_ops::io_ops::{
-    r3_host_attr_src_try, r3_host_blob_max, r3_host_dict_max, r3_host_inv_pool_max,
-    r3_host_inv_run_docs_limit, r3_host_seg_postings_knob,
+    pg_attr_src_try, pg_blob_max, pg_dict_max, pg_inv_pool_max, pg_inv_run_docs_limit,
+    pg_seg_postings_knob,
 };
 #[cfg(feature = "host-pg")]
 use crate::host_ops::rs_drop_handle_now;
-use crate::host_ops::{r3_host_inv_check_reserve, rs_register_drop_handle};
+use crate::host_ops::{pg_inv_check_reserve, rs_register_drop_handle};
 
 #[inline]
 fn tid_to_key(tid: *const CItemPointerData) -> u64 {
@@ -79,7 +79,7 @@ fn tid_to_key(tid: *const CItemPointerData) -> u64 {
 #[inline]
 fn seg_postings_for(budget: usize) -> u64 {
     // SAFETY: reads testing knob and delegates to Rust sizing logic.
-    let knob = unsafe { r3_host_seg_postings_knob() };
+    let knob = unsafe { pg_seg_postings_knob() };
     sift_pg_core::sys::shm::bm25_runs::sift_rs_seg_postings(budget, knob)
 }
 
@@ -97,7 +97,7 @@ unsafe extern "C" fn inv_check_reserve_cb(
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
     // SAFETY: delegates to host PG reserve check (no-op on embedded hosts).
-    unsafe { r3_host_inv_check_reserve((*b).parent, build_limit, bytes, rs_live, eb) }
+    unsafe { pg_inv_check_reserve((*b).parent, build_limit, bytes, rs_live, eb) }
 }
 
 unsafe extern "C" fn inv_segw_add_docs_cb(
@@ -209,7 +209,7 @@ unsafe extern "C" fn inv_run_put_cb(
 
 static INV_HOST_OPS: SiftInvHostOps = SiftInvHostOps {
     check_reserve: Some(inv_check_reserve_cb),
-    check_interrupts: Some(r3_host_check_interrupts),
+    check_interrupts: Some(pg_check_interrupts),
     segw_add_docs: Some(inv_segw_add_docs_cb),
     segw_begin_term: Some(inv_segw_begin_term_cb),
     segw_put_postings: Some(inv_segw_put_postings_cb),
@@ -221,7 +221,7 @@ static INV_HOST_OPS: SiftInvHostOps = SiftInvHostOps {
 #[inline]
 fn pool_max() -> u32 {
     // SAFETY: reads test knob or returns `POOL_MAX_BLOCKS`.
-    let k = unsafe { r3_host_inv_pool_max() };
+    let k = unsafe { pg_inv_pool_max() };
     if k > 0 { k } else { POOL_MAX_BLOCKS }
 }
 
@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_inv_create(
             budget,
             positions,
             seg_postings_for(budget.min(2usize << 30)),
-            r3_host_blob_max(false),
+            pg_blob_max(false),
             pool_max(),
         );
         (*b).drop_handle = rs_register_drop_handle(mcxt, (*b).rs.cast(), ib_drop_void);
@@ -262,7 +262,7 @@ pub(crate) unsafe fn sift_inv_free(b: *mut CSiftInvBuf) {
     unsafe {
         rs_drop_handle_now((*b).drop_handle);
         (*b).rs = ptr::null_mut();
-        r3_host_pfree(b.cast());
+        pg_pfree(b.cast());
     }
 }
 
@@ -274,12 +274,7 @@ pub unsafe fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
     // SAFETY: delegates to Rust inv driver.
     unsafe {
         let budget = sift_rs_ib_stat((*b).rs, 2);
-        sift_rs_ib_f21(
-            (*b).rs,
-            f21,
-            seg_postings_for(budget),
-            r3_host_blob_max(f21),
-        );
+        sift_rs_ib_f21((*b).rs, f21, seg_postings_for(budget), pg_blob_max(f21));
     }
 }
 
@@ -344,8 +339,8 @@ pub unsafe extern "C" fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
         sift_rs_ib_full(
             (*b).rs,
             pool_max(),
-            r3_host_inv_run_docs_limit(),
-            r3_host_dict_max(f21),
+            pg_inv_run_docs_limit(),
+            pg_dict_max(f21),
         )
     }
 }
@@ -475,8 +470,8 @@ unsafe fn inv_add_common(
             nulls,
             resolve_first,
             pool_max(),
-            r3_host_inv_run_docs_limit(),
-            r3_host_dict_max(f21),
+            pg_inv_run_docs_limit(),
+            pg_dict_max(f21),
             &mut full,
             &mut eb,
         )
@@ -533,7 +528,7 @@ unsafe fn inv_write_tracked_inner(
     let mut cxt: *mut c_void = ptr::null_mut();
     // SAFETY: creates temporary memory context under `b->parent`.
     crate::try_status!(unsafe {
-        r3_host_mcxt_create(
+        pg_mcxt_create(
             (*b).parent,
             c"sift segment write".as_ptr(),
             false,
@@ -542,7 +537,7 @@ unsafe fn inv_write_tracked_inner(
         )
     });
     // SAFETY: switches into `cxt` and restores + deletes on every exit path.
-    let old = unsafe { r3_host_mcxt_switch(cxt) };
+    let old = unsafe { pg_mcxt_switch(cxt) };
     // SAFETY: writes buffered inverted data into a new segment inside `cxt`.
     let res = unsafe {
         let budget = sift_rs_ib_stat((*b).rs, 2);
@@ -556,7 +551,7 @@ unsafe fn inv_write_tracked_inner(
         } else {
             let mut attr_src: *mut c_void = ptr::null_mut();
             let st2 = if layout == 0 {
-                r3_host_attr_src_try(wt, cxt, &mut attr_src, eb)
+                pg_attr_src_try(wt, cxt, &mut attr_src, eb)
             } else {
                 SiftStatus::Ok
             };
@@ -564,7 +559,7 @@ unsafe fn inv_write_tracked_inner(
                 st2
             } else {
                 let mut bt_raw: *mut c_void = ptr::null_mut();
-                let st3 = r3_host_alloc(
+                let st3 = pg_alloc(
                     cxt,
                     core::mem::size_of::<CBatch>(),
                     true,
@@ -604,8 +599,8 @@ unsafe fn inv_write_tracked_inner(
     };
     // SAFETY: restores caller's memory context and deletes `cxt`.
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cxt);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cxt);
     }
     res
 }
@@ -654,13 +649,12 @@ unsafe fn spill_to_inner(
 ) -> SiftStatus {
     let mut cx: *mut c_void = ptr::null_mut();
     // SAFETY: creates temporary spill context under `b->parent`.
-    let st =
-        unsafe { r3_host_mcxt_create((*b).parent, c"sift inv spill".as_ptr(), false, &mut cx, eb) };
+    let st = unsafe { pg_mcxt_create((*b).parent, c"sift inv spill".as_ptr(), false, &mut cx, eb) };
     if st != SiftStatus::Ok {
         return st;
     }
     // SAFETY: switches into `cx` and restores + deletes on every exit path.
-    let old = unsafe { r3_host_mcxt_switch(cx) };
+    let old = unsafe { pg_mcxt_switch(cx) };
     // SAFETY: spills buffered inverted data to run inside `cx`.
     let res = unsafe {
         let mut io = MaybeUninit::<CRunIO>::zeroed().assume_init();
@@ -698,8 +692,8 @@ unsafe fn spill_to_inner(
     };
     // SAFETY: restores caller's memory context and deletes `cx`.
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_delete(cx);
+        pg_mcxt_switch(old);
+        pg_mcxt_delete(cx);
     }
     res
 }

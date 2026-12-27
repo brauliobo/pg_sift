@@ -1,7 +1,6 @@
 //! Safe hash/probe helpers for worker `SiftKeyTab` and single-string `SiftCompact` tables
 //! (`#![forbid(unsafe_code)]`).
 //!
-//! Drained from `flip5_agg_exec/{par_keytab,group_str}.rs`.
 
 use sift_ht::hash::{du64_mix, hash_lenpfx, hash1};
 

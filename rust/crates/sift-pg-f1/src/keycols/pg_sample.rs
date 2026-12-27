@@ -7,19 +7,19 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::keycols::cube::{ArrCandResC, CubeCandC, RowsPairC};
+use crate::keycols::cube::{
+    ArrCandResC, CUBE_STRETCH_BLOCKS, CUBE_STRETCHES, CubeCandC, RowsPairC,
+};
 
 use sift_pg_base::pg::frame::pg_rs_call;
 
-const R3_CUBE_STRETCHES: usize = 8;
-const R3_CUBE_STRETCH_BLOCKS: u32 = 256;
-const R3_CUBE_SET_SLOTS: usize = 1024;
-const R3_ROWS_CAP: usize = 1 << 16;
-const R3_ROWS_CELLS_LIM: u32 = 4096;
-const R3_ROWS_SLOTS: usize = 4 * (R3_ROWS_CELLS_LIM as usize);
-const R3_ARR_SET_BITS: u32 = 19;
-const R3_ARR_SAMPLE_ROWS: usize = 4096;
-const R3_ARR_SAMPLE_ELEMS: u64 = 200_000;
+const CUBE_SET_SLOTS: usize = 1024;
+const ROWS_CAP: usize = 1 << 16;
+const ROWS_CELLS_LIM: u32 = 4096;
+const ROWS_SLOTS: usize = 4 * (ROWS_CELLS_LIM as usize);
+const ARR_SET_BITS: u32 = 19;
+const ARR_SAMPLE_ROWS: usize = 4096;
+const ARR_SAMPLE_ELEMS: u64 = 200_000;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 
 unsafe fn sample_row_mcxt(
@@ -53,7 +53,7 @@ unsafe fn open_heap_stretch(
     err: *mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
     let start = ((s as u64) * u64::from(nblocks) / (nst as u64)) as u32;
-    let len = R3_CUBE_STRETCH_BLOCKS.min(nblocks / (nst as u32));
+    let len = CUBE_STRETCH_BLOCKS.min(nblocks / (nst as u32));
     let (st, sc) = unsafe {
         pg::raw::heap_scan_begin(
             heap,
@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
     if st != SiftStatus::Ok {
         return st;
     }
-    let nst = R3_CUBE_STRETCHES.min(nblocks.div_ceil(R3_CUBE_STRETCH_BLOCKS) as usize);
+    let nst = CUBE_STRETCHES.min(nblocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize);
     // SAFETY: valid out pointer.
     unsafe { *nst_out = nst as c_int };
     if nst == 0 || n <= 0 {
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
     let lc = unsafe { pg::cube_group_limit() };
     let lim = lc as u32;
     let nu = n as usize;
-    let mut sets = vec![0u64; nu * R3_CUBE_SET_SLOTS];
+    let mut sets = vec![0u64; nu * CUBE_SET_SLOTS];
     let mut seen = vec![0u32; nu];
     let row_cx = match unsafe { sample_row_mcxt(c"sift cube ranking row", true, err) } {
         Ok(cx) => cx,
@@ -145,8 +145,8 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                 };
                 unsafe {
                     crate::root::scan_sample_exports::sift_rs_kc_cube_set_insert(
-                        sets.as_mut_ptr().add(i * R3_CUBE_SET_SLOTS),
-                        R3_CUBE_SET_SLOTS as u32,
+                        sets.as_mut_ptr().add(i * CUBE_SET_SLOTS),
+                        CUBE_SET_SLOTS as u32,
                         &mut seen[i],
                         h,
                     );
@@ -195,8 +195,8 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
         return st;
     }
     let mu = m as usize;
-    let mut keys = vec![vec![0u64; R3_ROWS_CAP]; mu];
-    let mut tab = vec![0u64; R3_ROWS_SLOTS];
+    let mut keys = vec![vec![0u64; ROWS_CAP]; mu];
+    let mut tab = vec![0u64; ROWS_SLOTS];
     let row_cx = match unsafe { sample_row_mcxt(c"sift rows rollup row", true, err) } {
         Ok(cx) => cx,
         Err(st) => return st,
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
             }
         };
         let mut rows = 0usize;
-        while rows < R3_ROWS_CAP {
+        while rows < ROWS_CAP {
             let (st, nc) = unsafe { pg::raw::heap_scan_next(scan, slot, err) };
             out_st = st;
             if st != SiftStatus::Ok || nc == 0 {
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
         if out_st != SiftStatus::Ok {
             break;
         }
-        let limit = (rows as u32 / 10).min(R3_ROWS_CELLS_LIM);
+        let limit = (rows as u32 / 10).min(ROWS_CELLS_LIM);
         for x in 0..mu {
             for y in (x + 1)..mu {
                 let mut cells = 0u32;
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                         rows as u32,
                         limit,
                         tab.as_mut_ptr(),
-                        R3_ROWS_SLOTS as u32,
+                        ROWS_SLOTS as u32,
                         &mut cells,
                     )
                 } {
@@ -287,7 +287,7 @@ unsafe extern "C" fn arr_el_add_cb(arg: *mut c_void, h: u64) {
         let ctx = &*arg.cast::<ArrSetCtx>();
         let _ = crate::root::scan_sample_exports::sift_rs_kc_arr_set_add(
             ctx.slot,
-            1u64 << R3_ARR_SET_BITS,
+            1u64 << ARR_SET_BITS,
             ctx.n,
             h,
         );
@@ -321,7 +321,7 @@ unsafe fn sample_arr_row(
                 i64::from(cr.hatt),
                 arr_el_add_cb as *mut c_void,
                 (&raw const cr.distinct_els).cast_mut().cast(),
-                R3_ARR_SAMPLE_ELEMS,
+                ARR_SAMPLE_ELEMS,
                 (&raw mut el_ctx).cast(),
                 byvals[k],
                 err,
@@ -339,7 +339,7 @@ unsafe fn sample_arr_row(
             unsafe {
                 let _ = crate::root::scan_sample_exports::sift_rs_kc_arr_set_add(
                     arrs[k].as_mut_ptr(),
-                    1u64 << R3_ARR_SET_BITS,
+                    1u64 << ARR_SET_BITS,
                     &mut cr.distinct_arrs,
                     c.2,
                 );
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
     if st != SiftStatus::Ok {
         return st;
     }
-    let nst = R3_CUBE_STRETCHES.min(nblocks.div_ceil(R3_CUBE_STRETCH_BLOCKS) as usize);
+    let nst = CUBE_STRETCHES.min(nblocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize);
     let mut arrs = Vec::<Vec<u64>>::new();
     let mut els = Vec::<Vec<u64>>::new();
     let mut byvals = Vec::<bool>::new();
@@ -410,8 +410,8 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
             };
         }
         byvals.push(ac.3);
-        arrs.push(vec![0u64; 1usize << R3_ARR_SET_BITS]);
-        els.push(vec![0u64; 1usize << R3_ARR_SET_BITS]);
+        arrs.push(vec![0u64; 1usize << ARR_SET_BITS]);
+        els.push(vec![0u64; 1usize << ARR_SET_BITS]);
     }
     // SAFETY: valid out pointer.
     unsafe { *n_out = arrs.len() as c_int };
@@ -436,7 +436,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                 out_st = st;
             } else {
                 let slot = slc;
-                let rows = sample_nrows.min(R3_ARR_SAMPLE_ROWS);
+                let rows = sample_nrows.min(ARR_SAMPLE_ROWS);
                 for r in 0..rows {
                     let idx = r as u64 * sample_nrows as u64 / rows as u64;
                     let (st, _) = unsafe { pg::raw::slot_store(sample.cast_mut(), idx, slot, err) };
@@ -465,7 +465,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
                     break;
                 }
             };
-            for _ in 0..(R3_ARR_SAMPLE_ROWS / nst) {
+            for _ in 0..(ARR_SAMPLE_ROWS / nst) {
                 let (st, nc) = unsafe { pg::raw::heap_scan_next(scan, slot, err) };
                 out_st = st;
                 if st != SiftStatus::Ok || nc == 0 {

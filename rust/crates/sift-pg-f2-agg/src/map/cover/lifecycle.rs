@@ -25,7 +25,7 @@ use crate::map::emit::{
 use crate::map_helpers::map_spec_nvec;
 use crate::preagg::elem_month::plan::sift_agg_preagg_star_vec_type;
 use crate::source::totals::CAggAcc;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 

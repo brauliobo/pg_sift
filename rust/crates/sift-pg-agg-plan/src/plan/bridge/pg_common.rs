@@ -210,7 +210,7 @@ pub unsafe fn sift_agg_class(typid: u32) -> c_int {
 
 #[inline]
 pub unsafe fn sift_hash_budget() -> u64 {
-    // SAFETY: delegates to existing Rust `r3_aex_ffi` hash-budget query.
+    // SAFETY: delegates to existing Rust `execution_kernels` hash-budget query.
     unsafe { crate::hooks::sift_r3_dist_hash_budget() }
 }
 

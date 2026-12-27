@@ -665,7 +665,7 @@ pub unsafe fn scope_open_summary(
     } else {
         0
     };
-    let (measures, want_dim_bins) = sift_f2_agg::scope::r3_exec::plan_scope_open_measures(
+    let (measures, want_dim_bins) = sift_f2_agg::scope::merge_lookup::plan_scope_open_measures(
         info.map_each,
         &info.map_slots[..nmap],
         info.nbin_bands,

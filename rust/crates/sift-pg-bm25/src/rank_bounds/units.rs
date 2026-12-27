@@ -11,17 +11,16 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::eval_abi::{
     CEvalNode, CSiftFilter, CSiftPlan, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOT, EN_OR,
-    r3_eval_leaf_ub_weight,
+    eval_leaf_ub_weight,
 };
 use crate::host::check_interrupts;
 use crate::kernels::sift_kern;
 use crate::rank_abi::{
-    CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, r3_rank_bridge_probe_sb,
-    r3_rank_filter_sb, r3_rank_par_units_grow, r3_rank_post_bounds, r3_rank_post_window_seek,
-    rank_group_bound, term_blk_bounds,
+    CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound,
+    rank_par_units_grow, rank_post_bounds, rank_post_window_seek, term_blk_bounds,
 };
 use crate::seg_abi::{
-    SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, r3_seg_sr_release,
+    SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release,
 };
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -227,7 +226,7 @@ pub(crate) unsafe fn term_bound_find_rs(
             l
         } else {
             let mut out = 0u32;
-            status_ok(r3_rank_post_window_seek(t.pc, 0, gid, &raw mut out, err))?;
+            status_ok(rank_post_window_seek(t.pc, 0, gid, &raw mut out, err))?;
             out as c_int
         };
         if lo >= t.ngb {
@@ -332,13 +331,14 @@ pub(crate) unsafe fn unit_make_rs(
 ) -> Option<CUnit> {
     // SAFETY: `p.filter`, `p.bridge`, and `p.root` are valid.
     unsafe {
-        let fs = if !p.filter.is_null() {
-            r3_rank_filter_sb(p.filter, gid)
+        let fs: *const crate::eval_abi::CSiftFilterSB = if !p.filter.is_null() {
+            sift_pg_core::sys::root::filter::sift_filter_sb(p.filter.cast(), gid).cast()
         } else {
             ptr::null()
         };
-        let bsb = if !p.bridge.is_null() {
-            r3_rank_bridge_probe_sb(p.bridge, gid)
+        let bsb: *const crate::eval_abi::CSiftTidBridgeSB = if !p.bridge.is_null() {
+            sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(p.bridge.cast(), gid)
+                .cast()
         } else {
             ptr::null()
         };
@@ -407,9 +407,9 @@ unsafe fn leaf_bounds_list(
         if nt == 1 {
             let mut n = 0;
             let mut g: *const CSiftGroupBounds = ptr::null();
-            status_ok(r3_rank_post_bounds(*pcs, &raw mut n, &raw mut g, err))?;
+            status_ok(rank_post_bounds(*pcs, &raw mut n, &raw mut g, err))?;
             let mut wt = 0.0f32;
-            status_ok(r3_eval_leaf_ub_weight(
+            status_ok(eval_leaf_ub_weight(
                 p,
                 l,
                 rs.s as c_int,
@@ -442,14 +442,14 @@ unsafe fn leaf_bounds_list(
         let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nt);
         for i in 0..nt {
             let mut n = 0;
-            status_ok(r3_rank_post_bounds(
+            status_ok(rank_post_bounds(
                 *pcs.add(i),
                 &raw mut n,
                 &raw mut gbs[i],
                 err,
             ))?;
             cnts[i] = n.max(0) as usize;
-            status_ok(r3_eval_leaf_ub_weight(
+            status_ok(eval_leaf_ub_weight(
                 p,
                 l,
                 rs.s as c_int,
@@ -612,13 +612,13 @@ pub(crate) unsafe fn rank_materialize_units_rs(
                     }
                 }
             }
-            r3_seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
         }
         if !r.par.is_null() {
             let n = collected.len() as i64;
             if n > 0 {
                 let mut ptr_out: *mut CUnit = ptr::null_mut();
-                status_ok(r3_rank_par_units_grow(r.par, 0, n, &raw mut ptr_out, err))?;
+                status_ok(rank_par_units_grow(r.par, 0, n, &raw mut ptr_out, err))?;
                 sift_pg_base::guard::write_slice(ptr_out, collected.as_ref());
                 r.unit_ptr = ptr_out;
             } else {

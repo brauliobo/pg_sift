@@ -90,7 +90,7 @@ impl KeySpoolHost for KsAdapter {
             msg: "missing spool_write".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C spool write in `R3_TRY`.
+        // SAFETY: `cb` wraps C spool write in `PG_TRY`.
         let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -103,7 +103,7 @@ impl KeySpoolHost for KsAdapter {
             msg: "missing spool_read".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C spool read in `R3_TRY`.
+        // SAFETY: `cb` wraps C spool read in `PG_TRY`.
         let st = unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -134,7 +134,7 @@ impl KeySpoolHost for KsAdapter {
     fn tf_restarts_read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
         let cb = self.ops.tf_read.ok_or_else(|| cb_missing("tf_read"))?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C spool read in `R3_TRY`.
+        // SAFETY: `cb` wraps C spool read in `PG_TRY`.
         cb_status_ok(
             unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut eb) },
             &eb,
@@ -146,7 +146,7 @@ impl KeySpoolHost for KsAdapter {
             msg: "missing out_write".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C spool write in `R3_TRY`.
+        // SAFETY: `cb` wraps C spool write in `PG_TRY`.
         let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -166,7 +166,7 @@ impl PosIoHost for PosAdapter {
             msg: "missing read_pos".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C `pos_read` in `R3_TRY`.
+        // SAFETY: `cb` wraps C `pos_read` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, off, dst.as_mut_ptr(), dst.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -516,7 +516,7 @@ pub unsafe fn sift_rs_phrase_filter_group(
         let res = filter_phrase_group(gr.pages, gr.w as usize, src, dst, |page, off| {
             let mut ok = false;
             let mut eb = SiftErrBuf::default();
-            // SAFETY: `cb` wraps C phrase match in `R3_TRY`.
+            // SAFETY: `cb` wraps C phrase match in `PG_TRY`.
             let st = unsafe { cb(pred_arg, page, off, &mut ok, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
@@ -579,7 +579,7 @@ pub unsafe fn sift_rs_phrase_match_eval(
             let mut ptr: *const u32 = core::ptr::null();
             let mut len = 0u32;
             let mut eb = SiftErrBuf::default();
-            // SAFETY: `cb` loads positions for `leaf_idx` in `R3_TRY`.
+            // SAFETY: `cb` loads positions for `leaf_idx` in `PG_TRY`.
             let st = unsafe { cb(ctx, leaf_idx, &mut ptr, &mut len, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));

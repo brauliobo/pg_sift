@@ -98,7 +98,7 @@ unsafe fn walk_folded_trail_recs(
                 left -= 1;
                 let mut strip = false;
                 let mut fx = 0u64;
-                // SAFETY: classifies record via `r3_tbl2_ffi::cd_compact`.
+                // SAFETY: classifies record during compaction.
                 let cls =
                     unsafe { sift_col_delta_pass_class(pass, rec_ptr, seq, &mut strip, &mut fx) };
                 if cls == SIFT_CDC_FOLD {

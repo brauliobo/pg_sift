@@ -151,7 +151,7 @@ pub(crate) unsafe fn cseg_unit_room_impl(
         crate::guard::host_try(|eb| {
             // SAFETY: registers reset callback on `seg.mcxt`.
             unsafe {
-                crate::r3_aex_ffi::sift_host_mcxt_register_cb(
+                crate::execution_kernels::sift_host_mcxt_register_cb(
                     (*seg).mcxt,
                     sift_rs_unit_release_cb,
                     pv.cast(),

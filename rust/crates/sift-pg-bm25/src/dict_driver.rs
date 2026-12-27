@@ -139,7 +139,7 @@ impl DictReadHost for ReadHostAdapter {
             .read_stream
             .ok_or_else(|| cb_missing("read_stream"))?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_sr_get` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_sr_get` in `PG_TRY`.
         cb_status_ok(
             unsafe { cb(self.ctx, off, dst.as_mut_ptr(), dst.len(), &mut eb) },
             &eb,
@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_rs_dr_samples(
         let mut host = ReadHostAdapter { ctx, ops: ops_v };
         dr.samples(&mut host, max_samples.max(1) as usize, |t, post, cnt| {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: `cb` wraps C sample visitor in `R3_TRY`.
+            // SAFETY: `cb` wraps C sample visitor in `PG_TRY`.
             let st = unsafe {
                 cb(
                     visit_arg,
@@ -521,7 +521,7 @@ pub unsafe extern "C" fn sift_rs_dr_visit_block(
             |t| {
                 let mut ok = false;
                 let mut eb = SiftErrBuf::default();
-                // SAFETY: `mcb` wraps C matcher in `R3_TRY`.
+                // SAFETY: `mcb` wraps C matcher in `PG_TRY`.
                 let st = unsafe {
                     mcb(
                         cb_arg,
@@ -540,7 +540,7 @@ pub unsafe extern "C" fn sift_rs_dr_visit_block(
                 let info = entry_to_c(entry, blk_buf);
                 let mut keep = true;
                 let mut eb = SiftErrBuf::default();
-                // SAFETY: `vcb` wraps C visitor in `R3_TRY`.
+                // SAFETY: `vcb` wraps C visitor in `PG_TRY`.
                 let st = unsafe {
                     vcb(
                         cb_arg,
@@ -655,7 +655,7 @@ pub unsafe extern "C" fn sift_rs_di_next(
                     let mut next_len: c_int = 0;
                     let mut did_skip = false;
                     let mut eb = SiftErrBuf::default();
-                    // SAFETY: `scb` wraps C skip callback in `R3_TRY`.
+                    // SAFETY: `scb` wraps C skip callback in `PG_TRY`.
                     let st = unsafe {
                         scb(
                             skip_arg,

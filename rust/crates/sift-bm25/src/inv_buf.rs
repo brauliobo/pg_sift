@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Safe inverted-buffer engine drained from `src/bm25/bridge/inv.c` and
-//! `rust/crates/sift-ffi/src/flip1_bm25/inv.rs`.
+//! Inverted-buffer engine.
 //!
 //! Manages open-addressed term resolution, rehashing, memory-admission planning,
 //! capacity pre-planning, slice-pool posting encoding/decoding, prefix8 sorting,

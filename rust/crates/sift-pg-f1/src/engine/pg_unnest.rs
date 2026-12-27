@@ -28,9 +28,11 @@ pub(super) use crate::engine::{
     sift_agg_col_input_attno, sift_agg_col_is_flag, sift_agg_unnest_cardinality_input,
     sift_agg_vatt_col, sift_agg_vatt_is_json,
 };
+use crate::execution_kernels::agg_abi::{
+    CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem,
+};
+use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
 use crate::host::sift_agg_class;
-use crate::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem};
-use crate::r3_aex_ffi::unnest_plan_ffi::CSiftUnEmit;
 use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, pg_error, rel_meta_info};
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
@@ -38,7 +40,7 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use super::INNER_VARNO;
 pub(super) use super::{UNNEST_EXISTS, UNNEST_GROUPS, UNNEST_JOIN};
 pub(super) use crate::abi::ws::SIFT_F1_MAX_ELEM_COLS;
-pub(super) use crate::r3_aex_ffi::agg_abi::{
+pub(super) use crate::execution_kernels::agg_abi::{
     SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
 };
 pub(super) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};

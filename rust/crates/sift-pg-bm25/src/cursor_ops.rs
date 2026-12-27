@@ -68,7 +68,7 @@ fn cstr_to_static(p: *const c_char) -> &'static str {
     if p.is_null() {
         return "corrupt posting data";
     }
-    // SAFETY: `p` is a static C string literal returned by `flip1_bm25` decoders.
+    // SAFETY: `p` is a static C string literal returned by `bm25` decoders.
     unsafe { CStr::from_ptr(p) }
         .to_str()
         .unwrap_or("corrupt posting data")
@@ -119,7 +119,7 @@ impl FfiCurHost {
             .ops
             .locate_try
             .ok_or(HostErr::Corrupt("missing locate_try"))?;
-        // SAFETY: `cb` wraps `c->gr.locate` in `R3_TRY` and writes `idx`/`eb`.
+        // SAFETY: `cb` wraps `c->gr.locate` in `PG_TRY` and writes `idx`/`eb`.
         let st = unsafe { cb(c, start, target, &mut idx, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(HostErr::Host(SiftError::from_err_buf(st, &eb)));
@@ -225,7 +225,7 @@ impl CurHost for FfiCurHost {
                 .ops
                 .group_read_try
                 .ok_or(HostErr::Corrupt("missing group_read_try"))?;
-            // SAFETY: `cb` wraps `c->group_read` in `R3_TRY`.
+            // SAFETY: `cb` wraps `c->group_read` in `PG_TRY`.
             let rc = unsafe { cb(c, lo, len, &mut ptr_out, &mut eb) };
             if rc != SiftStatus::Ok {
                 return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
@@ -291,7 +291,7 @@ impl CurHost for FfiCurHost {
                 .ops
                 .group_peek_try
                 .ok_or(HostErr::Corrupt("missing group_peek_try"))?;
-            // SAFETY: `cb` wraps `c->group_peek` in `R3_TRY` and writes 32 bytes.
+            // SAFETY: `cb` wraps `c->group_peek` in `PG_TRY` and writes 32 bytes.
             let rc = unsafe { cb(c, off, pages.as_mut_ptr().cast::<u8>(), &mut eb) };
             if rc != SiftStatus::Ok {
                 return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
@@ -326,7 +326,7 @@ impl CurHost for FfiCurHost {
             .ops
             .seek_ext_try
             .ok_or(HostErr::Corrupt("missing seek_ext_try"))?;
-        // SAFETY: `cb` wraps custom `c->seek` in `R3_TRY`.
+        // SAFETY: `cb` wraps custom `c->seek` in `PG_TRY`.
         let rc = unsafe { cb(c, target, &mut g, &mut eb) };
         if rc != SiftStatus::Ok {
             return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));

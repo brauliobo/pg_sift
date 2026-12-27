@@ -613,7 +613,7 @@ pub(crate) unsafe fn wide_batch_upsert(
     n: u16,
     slots: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    // SAFETY: reserves space in `ht` via Rust `flip5_agg_exec::ht`.
+    // SAFETY: reserves space in `ht` via Rust `sift_agg_exec::ht`.
     unsafe { reserve_batch(&mut *ht, u32::from(n)) }?;
     // SAFETY: `wb` is valid.
     let b = unsafe { &*wb };

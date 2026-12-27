@@ -1,5 +1,3 @@
-//! Shared PG leaf `extern "C"` declarations and C-ABI helpers for `r3_f2as_ffi`.
-
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;

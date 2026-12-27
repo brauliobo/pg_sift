@@ -25,11 +25,10 @@ use crate::wbuf::read::{
 };
 use crate::wbuf::{
     INVALID_XID, RawRecC, SIFT_COL_FORMAT_KINDS, SIFT_LANES, SiftCWbufReaderC, SiftSegEntryC,
-    WbufLaneC, XST_ABORTED, XST_COMMITTED, XST_OPEN, block_sb, key_block, key_from_tid,
-    r3_b_cbatch_add_try, r3_b_cbatch_create_try, r3_b_cbatch_kinds_exact, r3_b_cbatch_reset_try,
-    r3_b_tuplesort_begin_try, r3_b_tuplesort_end_try, r3_b_tuplesort_get_try,
-    r3_b_tuplesort_put_try, r3_b_tuplesort_rescan_try, r3_b_tuplesort_sort_try,
-    r3_b_wbuf_xst_forget, r3_b_xwait_note, wbuf_xst_of, xid_follows,
+    WbufLaneC, XST_ABORTED, XST_COMMITTED, XST_OPEN, block_sb, cbatch_add_try, cbatch_create_try,
+    cbatch_reset_try, key_block, key_from_tid, tuplesort_begin_try, tuplesort_end_try,
+    tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try, wbuf_xst_of,
+    xid_follows,
 };
 
 const REC_SEQ: usize = size_of::<u64>();
@@ -75,7 +74,7 @@ unsafe fn note_inserter(s: &mut SiftCWbufStreamC, xmin: u32, st: u8) {
     // SAFETY: `s.xwait` is valid.
     let bad = (st != XST_COMMITTED && st != XST_OPEN)
         || (st == XST_OPEN
-            && !unsafe { r3_b_xwait_note((&mut s.xwait as *mut SiftXWaitC).cast(), xmin) });
+            && !unsafe { crate::core::xstamp::sift_xwait_note((&raw mut s.xwait).cast(), xmin) });
     if bad {
         s.xbad = true;
         s.xwait.top = INVALID_XID;
@@ -92,7 +91,7 @@ unsafe fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<(*mut u8, usize)>
         let mut len: usize = 0;
         // SAFETY: reads next bytea payload from tuplesort via `SIFT_HOST_TRY`.
         let got = host_out(false, |output, err| unsafe {
-            r3_b_tuplesort_get_try(s.ts, &mut p, &mut len, output, err)
+            tuplesort_get_try(s.ts, &mut p, &mut len, output, err)
         })?;
         if !got {
             return Ok(None);
@@ -117,7 +116,7 @@ unsafe fn stream_rewind_impl(s: &mut SiftCWbufStreamC) -> Result<(), SiftError> 
     s.ahead_len = 0;
     s.have_prev = false;
     // SAFETY: rescans tuplesort via `SIFT_HOST_TRY`.
-    unsafe { r3_b_tuplesort_rescan_try(s.ts) }
+    unsafe { tuplesort_rescan_try(s.ts) }
 }
 
 unsafe fn stream_next_impl(
@@ -141,7 +140,7 @@ unsafe fn stream_next_impl(
     let sb = unsafe { rec_sb(first_p) };
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: resets batch `b` for `sb` via `SIFT_HOST_TRY`.
-    unsafe { r3_b_cbatch_reset_try(b, sb) }?;
+    unsafe { cbatch_reset_try(b, sb) }?;
     while let Some((rec_p, rec_len)) = cur {
         // SAFETY: `rec_p` holds valid key header.
         if unsafe { rec_sb(rec_p) } != sb {
@@ -164,7 +163,7 @@ unsafe fn stream_next_impl(
         // SAFETY: decodes row payload.
         unsafe { wbuf_decode_row_impl(&mut *s.r, &raw, &mut row)? };
         // SAFETY: appends row to batch via `SIFT_HOST_TRY`.
-        let st = unsafe { r3_b_cbatch_add_try(b, &row, &mut eb) };
+        let st = unsafe { cbatch_add_try(b, &row, &mut eb) };
         // SAFETY: frees temporary datum copy regardless of error.
         unsafe { pg_free(rec_p.cast()) };
         if !st.is_ok() {
@@ -268,7 +267,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
             let work_kb = (budget / 2048).max(64) as c_int;
             crate::guard::host_try(|eb| {
                 // SAFETY: initializes tuplesort via `SIFT_HOST_TRY`.
-                unsafe { r3_b_tuplesort_begin_try(work_kb, &mut s.ts, eb) }
+                unsafe { tuplesort_begin_try(work_kb, &mut s.ts, eb) }
             })?;
             s.xwait.top = INVALID_XID;
 
@@ -279,7 +278,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
             }; SIFT_LANES];
             // SAFETY: resets xid status cache and loads heads.
             unsafe {
-                r3_b_wbuf_xst_forget();
+                crate::core::misc_state::wbuf_xst_forget();
                 wbuf_load_heads_impl(&mut *s.r)?;
             }
             let mut rec_buf = Vec::<u8>::with_capacity(256);
@@ -315,12 +314,12 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                                 rec.len,
                             ));
                         }
-                        r3_b_tuplesort_put_try(s.ts, rec_buf.as_ptr(), rec_buf.len())
+                        tuplesort_put_try(s.ts, rec_buf.as_ptr(), rec_buf.len())
                     })?;
                 }
             }
             // SAFETY: performs sort via `SIFT_HOST_TRY`.
-            unsafe { r3_b_tuplesort_sort_try(s.ts) }?;
+            unsafe { tuplesort_sort_try(s.ts) }?;
 
             // stream_count
             let mut sb = 0u32;
@@ -343,12 +342,13 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
             if u16::from(unsafe { (*s.r).entry.format }) < SIFT_COL_FORMAT_KINDS && s.rows > 0 {
                 // SAFETY: creates temporary batch in `s.cx`.
                 let b: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| unsafe {
-                    r3_b_cbatch_create_try(s.cx, (*s.r).schema, output, err)
+                    cbatch_create_try(s.cx, (*s.r).schema, output, err)
                 })?;
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `stream_next_impl`.
                 while unsafe { stream_next_impl(s, b)? } {
                     // SAFETY: pure batch inspection.
-                    s.kinds_exact &= unsafe { r3_b_cbatch_kinds_exact(b) };
+                    s.kinds_exact &=
+                        unsafe { crate::core::batch_copy::sift_cbatch_kinds_exact(b.cast()) };
                 }
                 // SAFETY: rewinds tuplesort.
                 unsafe { stream_rewind_impl(s)? };
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
     for i in 0..nb {
         // SAFETY: creates batch in `mcxt`.
         let b: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| unsafe {
-            r3_b_cbatch_create_try(mcxt, (*sref.r).schema, output, err)
+            cbatch_create_try(mcxt, (*sref.r).schema, output, err)
         })?;
         // SAFETY: `arr[i]` is valid.
         unsafe { *arr.add(i) = b };
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_cwbuf_stream_close(
         let (ts, cx) = unsafe { ((*s).ts, (*s).cx) };
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: ends tuplesort via `SIFT_HOST_TRY`.
-        let st = unsafe { r3_b_tuplesort_end_try(ts, &mut eb) };
+        let st = unsafe { tuplesort_end_try(ts, &mut eb) };
         // SAFETY: deletes stream context.
         unsafe { sift_r3_mcxt_delete(cx) };
         if !st.is_ok() {

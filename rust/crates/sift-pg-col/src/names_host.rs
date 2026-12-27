@@ -56,8 +56,6 @@ unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
     }
 }
 
-// ---- flip7_core_root/col_names*.rs host wrappers ----
-
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
     let mut out = ident;
     let mut eb = SiftErrBuf::default();

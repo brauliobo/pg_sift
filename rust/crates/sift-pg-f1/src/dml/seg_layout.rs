@@ -36,8 +36,9 @@ use crate::table::am::router::sift_tbl_is_f2;
 use crate::table::am::wal::{sift_tbl_decoded, sift_tbl_published};
 use crate::table::col::runs::sift_crun_leaf_ok;
 use crate::table::common::{
-    INVALID_OID, R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_INVALID_PARAM, R3_ERR_PROGRAM_LIMIT_EXCEEDED,
-    R3_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_void,
+    INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM,
+    TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in,
+    raise_pg_err, tbl_pg_void,
 };
 use crate::table::f2::leaf::{
     Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, list_free,
@@ -286,7 +287,7 @@ pub(crate) fn layout_build_rs(
             ""
         };
         return Err(raise_pg_err(
-            R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!("a sift_table holds at most {} columns", lim - 1),
             Some(&format!(
                 "Table \"{rname}\" has {}{extra_msg}.",
@@ -351,7 +352,7 @@ pub(crate) fn layout_policy_rs(
         let sp_s = unsafe { cstr_str(spec) };
         let err_s = unsafe { cstr_str(err) };
         return Err(raise_pg_err(
-            R3_ERR_INVALID_PARAM,
+            TABLE_ERR_INVALID_PARAM,
             &format!("invalid compression option \"{sp_s}\": {err_s}"),
             None,
             None,
@@ -556,7 +557,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut c_void) {
                 if attno <= 0 || (typid != JSONBOID && !arr_ok) {
                     let rname = cstr_str(tbl_q_cstr(Q_REL_NAME, r, ptr::null(), 0));
                     return Err(raise_pg_err(
-                        R3_ERR_UNDEFINED_COLUMN,
+                        TABLE_ERR_UNDEFINED_COLUMN,
                         &format!("\"{col_s}\" is not a jsonb column of \"{rname}\""),
                         None,
                         None,
@@ -574,7 +575,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut c_void) {
                         for i in 1..=natts {
                             if (shred_leaf_count(ad.cast(), i) > 0) != (i as i16 == attno) {
                                 return Err(raise_pg_err(
-                                    R3_ERR_INVALID_PARAM,
+                                    TABLE_ERR_INVALID_PARAM,
                                     &format!(
                                         "the paths of \"{col_s}\" must all start with that column's name"
                                     ),
@@ -642,7 +643,7 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut c_void) {
                     let _ = crate::table::f2::pg::close_relation(r, 0);
                     if is_ours {
                         return Err(raise_pg_err(
-                            R3_ERR_FEATURE_NOT_SUPPORTED,
+                            TABLE_ERR_FEATURE_NOT_SUPPORTED,
                             &format!("pg_repack cannot rewrite the sift_table \"{rname}\""),
                             Some(
                                 "pg_repack copies the rows into a heap table and swaps the files, which would destroy the column segments.",

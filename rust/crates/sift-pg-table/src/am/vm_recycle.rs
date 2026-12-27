@@ -27,7 +27,7 @@ use crate::pg_leaf::vm::{
     vmr_register_invalidators, vmr_rel_loc_temp,
 };
 
-/* ---- Plain Rust helpers (also used by `tests/flip4_table_f2_ffi.rs`) ---- */
+/* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
 
 /// # Safety
 /// `loc` must be null or valid.

@@ -1,5 +1,3 @@
-//! Apply, remove, swap, reindex-pair, and swap-origin C-ABI exports for `r3_col_ffi::track_hear`.
-
 use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -204,7 +202,7 @@ pub unsafe fn sift_rs_col_hear_defer_swap(
     })
 }
 
-/// Invoked from PG `XactCallback` in `r3_col_pg.c` on PRE_COMMIT / ABORT.
+/// Invoked from PG `XactCallback` in `col_pg.c` on PRE_COMMIT / ABORT.
 ///
 /// # Safety
 /// `err` writable.

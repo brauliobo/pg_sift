@@ -21,8 +21,9 @@ use crate::am::opts_orch::{
     sift_tbl_set_option_rs,
 };
 use crate::common::{
-    INVALID_OID, R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_INVALID_PARAM, R3_ERR_UNDEFINED_COLUMN,
-    cstr_str, pg_alloc_in, pg_strdup_in, raise_pg_err, tbl_pg_val, tbl_pg_void,
+    INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM,
+    TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, pg_strdup_in, raise_pg_err, tbl_pg_val,
+    tbl_pg_void,
 };
 use crate::f2::api_aux::{sift_tbl_f2_paths_changed, sift_tbl_f2_paths_check_opt};
 use crate::f2::ddl::sift_rs_tbl_f2_define_leaves;
@@ -87,7 +88,7 @@ fn validate_scope_opt(
                 crate::f2::leaf_fast::attribute(0, rel, fk.as_ptr().cast_mut().cast(), true)?;
             if info.number <= 0 || info.usable == 0 {
                 return Err(raise_pg_err(
-                    R3_ERR_UNDEFINED_COLUMN,
+                    TABLE_ERR_UNDEFINED_COLUMN,
                     &format!(
                         "scope of table \"{rname}\" names the column \"{}\", which it does not have",
                         d.fk
@@ -756,7 +757,7 @@ pub unsafe extern "C" fn sift_tbl_f2_apply_key_order(rel: *mut c_void, store: *m
             if !parsed.syntax.is_null() {
                 let err = cstr_str(parsed.syntax.cast());
                 return Err(raise_pg_err(
-                    R3_ERR_INVALID_PARAM,
+                    TABLE_ERR_INVALID_PARAM,
                     &format!("invalid value for key_order: \"{spec}\""),
                     Some(err),
                     None,
@@ -783,7 +784,7 @@ fn check_key_order_items(
         let col = unsafe { cstr_str(item.name) };
         if att > 0 && is_virtual {
             return Err(raise_pg_err(
-                R3_ERR_FEATURE_NOT_SUPPORTED,
+                TABLE_ERR_FEATURE_NOT_SUPPORTED,
                 &format!(
                     "key_order names the column \"{col}\", a virtual generated column, which table \"{rname}\" does not store"
                 ),
@@ -798,7 +799,7 @@ fn check_key_order_items(
         };
         if missing {
             return Err(raise_pg_err(
-                R3_ERR_UNDEFINED_COLUMN,
+                TABLE_ERR_UNDEFINED_COLUMN,
                 &format!(
                     "key_order names the column \"{col}\", which table \"{rname}\" does not have"
                 ),

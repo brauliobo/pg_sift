@@ -6,13 +6,13 @@ use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_maint::r3_core::{
-    BackendRelHold, BackendRelHoldTable, DrainHoldStack, REL_HELD_MAX, StepLockWatch,
-    classify_pg_step_error, kind_backoff_ms, step_uses_row_exclusive_lock,
-};
 use sift_maint::step_acct::{
     META_FAILURES_MASK, StayLoopPolicy, StepAccountant, classify_unconnected, eval_request_worker,
     f1_in_kind_backoff, f1_retry_at_us, maint_blocker_slug, page_write_cost, switch_segments,
+};
+use sift_maint::step_policy::{
+    BackendRelHold, BackendRelHoldTable, DrainHoldStack, REL_HELD_MAX, StepLockWatch,
+    classify_pg_step_error, kind_backoff_ms, step_uses_row_exclusive_lock,
 };
 
 use crate::guard::opt_slice;

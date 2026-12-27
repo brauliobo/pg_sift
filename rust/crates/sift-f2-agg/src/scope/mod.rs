@@ -116,5 +116,4 @@ pub fn run_scope_monthly_slices(
     })
 }
 
-pub use merge_lookup as r3_exec;
 pub use window_membership as exec_ext;

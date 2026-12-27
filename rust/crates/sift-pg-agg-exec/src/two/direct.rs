@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(
 /* ---- 5. sift_two_hash_unique_for_exprs ---- */
 
 #[repr(C)]
-struct R3TwoHashPgHead {
+struct TwoHashPgHead {
     _cell_key: *mut c_void,
     _spine_key: *mut c_void,
     _eq: *mut c_void,
@@ -501,7 +501,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
             if h.unique_keys {
                 return Ok(true);
             }
-            let ectx = (*h.pg_keys.cast::<R3TwoHashPgHead>()).econtext;
+            let ectx = (*h.pg_keys.cast::<TwoHashPgHead>()).econtext;
             let tmp_cx = mcxt_create_small(h.cx, c"sift spine unique")?;
             let old = mcxt_switch(h.eval_cx);
             let res = (|| -> Result<bool, SiftError> {

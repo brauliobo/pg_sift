@@ -10,7 +10,7 @@ use core::slice;
 
 use sift_abi::pg::{NUMERICOID, TEXTOID, UUIDOID, VARCHAROID, VARHDRSZ};
 use sift_host::SiftError;
-use sift_planner::r3_hybrid::SIFT_OFFMASK_WORDS;
+use sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS;
 
 use crate::guard::opt_slice;
 use crate::hooks::pg_op;

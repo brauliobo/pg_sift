@@ -717,8 +717,8 @@ pub fn sift_rs_un_date_is_month_start(d: i32) -> bool {
 ///
 /// # Safety
 /// `op_out` must be writable.
-pub unsafe fn sift_rs_un_numeric_cmp_op(fid: u32, flip: bool, op_out: *mut u32) -> bool {
-    let Some(op) = numeric_cmp_op(fid, flip) else {
+pub unsafe fn sift_rs_un_numeric_cmp_op(fid: u32, swapped: bool, op_out: *mut u32) -> bool {
+    let Some(op) = numeric_cmp_op(fid, swapped) else {
         return false;
     };
     if !op_out.is_null() {

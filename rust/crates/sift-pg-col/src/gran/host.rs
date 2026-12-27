@@ -132,8 +132,6 @@ pub unsafe fn sift_f2d_gran_col_range_span(image: *const u64, lo: *mut i64, hi: 
     unsafe { crate::host::sys::sift_col_range_span(image as usize, lo, hi) }
 }
 
-/* ---- r3_f2_gp_ffi::granule_abi host wrappers ---- */
-
 #[inline]
 pub unsafe fn sift_r3_part_buf_append(
     b: *mut CPartBuf,

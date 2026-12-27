@@ -1,4 +1,4 @@
-//! Rust orchestration for Format 1 write-buffer PG hooks (`r3_b_*`, replacing `f1_pg_wbuf.c`).
+//! Rust orchestration for Format 1 write-buffer PG hooks.
 
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
@@ -16,13 +16,11 @@ use crate::lane::lane::sift_rs_f1_lane_refresh;
 use crate::leaf::segment_callbacks::sift_r3_dir_segs_raw_ptr;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
-use crate::tomb::journal::{sift_rs_f1_lane_iter_init, sift_rs_f1_lane_iter_next};
-use crate::wbuf::SiftSegEntryC;
 use crate::wbuf::arena::{ArenaC, sift_rs_wbuf_arena_put};
 use crate::wbuf::core_wbuf::{sift_rs_cwbuf_invalidate_plans, sift_rs_wbuf_encode_row};
 use crate::wbuf::{
     ARENA_GONE, RefRowC, SIFT_COL_FORMAT_REFBUF, SIFT_COLR_CONT, SiftCWbufHintC, SiftCWbufReaderC,
-    SiftLaneIterC, WbufKeyC, wbuf_hs, wbuf_room,
+    WbufKeyC, wbuf_hs, wbuf_room,
 };
 
 pub use crate::abi::consts::ACCESS_SHARE_LOCK;
@@ -112,36 +110,36 @@ pub(crate) unsafe fn wbuf_arena_init_cb_rs(ptr_in: *mut c_void, slots_max: c_int
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_write_buffer_limit_kb(index: *mut c_void) -> u64 {
+pub(crate) unsafe fn write_buffer_limit_kb(index: *mut c_void) -> u64 {
     unsafe { pg::write_buffer_limit(index) }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_wbuf_key_leaf_pg(index: *mut c_void) -> c_int {
+pub(crate) unsafe fn wbuf_key_leaf_pg(index: *mut c_void) -> c_int {
     unsafe { pg::write_buffer_key(index) as i64 as c_int }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_rel_locator(index: *const c_void, loc: *mut CRelFileLocator) {
+pub(crate) unsafe fn rel_locator(index: *const c_void, loc: *mut CRelFileLocator) {
     let _ = unsafe { pg::relation_locator(loc.cast(), index.cast_mut()) };
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_rel_tablespace(index: *const c_void) -> u32 {
+pub(crate) unsafe fn rel_tablespace(index: *const c_void) -> u32 {
     unsafe { pg::reltablespace(index.cast_mut()) as u32 }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_rel_needs_wal(index: *const c_void) -> bool {
+pub(crate) unsafe fn rel_needs_wal(index: *const c_void) -> bool {
     unsafe { pg::relation_needs_wal(index.cast_mut()) != 0 }
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_rel_uses_local_bufs(index: *const c_void) -> bool {
+pub(crate) unsafe fn rel_uses_local_bufs(index: *const c_void) -> bool {
     unsafe { pg::relation_uses_local_buffers(index.cast_mut()) != 0 }
 }
 
-pub(crate) unsafe fn r3_b_rel_schema_and_hint(
+pub(crate) unsafe fn rel_schema_and_hint(
     index: *mut c_void,
     schema_out: *mut *const SiftColSchema,
     hint_out: *mut SiftCWbufHintC,
@@ -155,15 +153,15 @@ pub(crate) unsafe fn r3_b_rel_schema_and_hint(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_rel_set_hint(index: *mut c_void, hint: *const SiftCWbufHintC) {
+pub(crate) unsafe fn rel_set_hint(index: *mut c_void, hint: *const SiftCWbufHintC) {
     unsafe { pg::set_buffer_hint(index, hint.cast_mut().cast()) };
 }
 
-pub(crate) unsafe fn r3_b_invalidate_plans_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn invalidate_plans_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::cache_invalidate_relcache_by_relid(u64::from(heapoid), err).0 }
 }
 
-pub(crate) unsafe fn r3_b_flag_overflow_try(
+pub(crate) unsafe fn flag_overflow_try(
     index: *mut c_void,
     seg_gen: u64,
     mask: u32,
@@ -212,7 +210,7 @@ pub(crate) unsafe fn r3_b_flag_overflow_try(
     res
 }
 
-pub(crate) unsafe fn r3_b_flag_ref_try(
+pub(crate) unsafe fn flag_ref_try(
     index: *mut c_void,
     seg_gen: u64,
     err: *mut SiftErrBuf,
@@ -237,7 +235,7 @@ pub(crate) unsafe fn r3_b_flag_ref_try(
     res
 }
 
-pub(crate) unsafe fn r3_b_lane_refresh_try(
+pub(crate) unsafe fn lane_refresh_try(
     index: *mut c_void,
     schema_hash: u32,
     hs: usize,
@@ -253,7 +251,7 @@ pub(crate) unsafe fn r3_b_lane_refresh_try(
             c"column definitions".as_ptr(),
             hs,
             format,
-            if crate::leaf::scan_visibility::r3_c_test_no_roots() {
+            if crate::leaf::scan_visibility::test_no_roots() {
                 0
             } else {
                 WBUF_SEG_ROOTS_NOW
@@ -268,7 +266,7 @@ pub(crate) unsafe fn r3_b_lane_refresh_try(
     }
 }
 
-pub(crate) unsafe fn r3_b_lane_lock_tail_try(
+pub(crate) unsafe fn lane_lock_tail_try(
     index: *mut c_void,
     seg_gen: u64,
     tails: *const u32,
@@ -287,7 +285,7 @@ pub(crate) unsafe fn r3_b_lane_lock_tail_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_b_write_row_try(
+pub(crate) unsafe fn write_row_try(
     index: *mut c_void,
     h: *const SiftCWbufHintC,
     lane: c_int,
@@ -310,7 +308,7 @@ pub(crate) unsafe fn r3_b_write_row_try(
     let recsize = (SIFT_COL_REC_HEAD_BYTES + len + 3) & !3;
     loop {
         let rem = len - done;
-        let room = unsafe { r3_b_pend_page_room(cur_buf) };
+        let room = unsafe { pend_page_room(cur_buf) };
         let avail = room & !3;
         let n = if avail > SIFT_COL_REC_HEAD_BYTES {
             rem.min(avail - SIFT_COL_REC_HEAD_BYTES)
@@ -385,12 +383,12 @@ pub(crate) unsafe fn r3_b_write_row_try(
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_pend_page_room(buf: c_int) -> usize {
+pub(crate) unsafe fn pend_page_room(buf: c_int) -> usize {
     unsafe { pg::lane_room(i64::from(buf)) as usize }
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_b_pend_write_batch_try(
+pub(crate) unsafe fn pend_write_batch_try(
     index: *mut c_void,
     buf: c_int,
     hs: usize,
@@ -420,27 +418,8 @@ pub(crate) unsafe fn r3_b_pend_write_batch_try(
     Ok(c as u32)
 }
 
-pub(crate) unsafe fn r3_b_lane_iter_init_try(
-    it: *mut SiftLaneIterC,
-    index: *mut c_void,
-    entry: *const SiftSegEntryC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_f1_lane_iter_init(it.cast(), index, entry.cast(), err) }
-}
-
-pub(crate) unsafe fn r3_b_lane_iter_next_try(
-    it: *mut SiftLaneIterC,
-    page: *mut u8,
-    hs: usize,
-    has_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_f1_lane_iter_next(it.cast(), page, hs, has_out, err) }
-}
-
 #[inline]
-pub(crate) unsafe fn r3_b_def_has_kinds(def: *const SiftColDef) -> bool {
+pub(crate) unsafe fn def_has_kinds(def: *const SiftColDef) -> bool {
     let d = unsafe { &*def };
     d.store != 5
         && !d.path.is_null()
@@ -450,7 +429,7 @@ pub(crate) unsafe fn r3_b_def_has_kinds(def: *const SiftColDef) -> bool {
 }
 
 #[inline]
-pub(crate) unsafe fn r3_b_col_tag_valid(v: *const SiftColValueC) -> bool {
+pub(crate) unsafe fn col_tag_valid(v: *const SiftColValueC) -> bool {
     let vr = unsafe { &*v };
     vr.tag == 8
         || vr.tag == 0
@@ -463,7 +442,7 @@ pub(crate) unsafe fn r3_b_col_tag_valid(v: *const SiftColValueC) -> bool {
         }
 }
 
-pub(crate) unsafe fn r3_b_ref_fetch_try(
+pub(crate) unsafe fn ref_fetch_try(
     r: *mut SiftCWbufReaderC,
     ord: *const *mut RefRowC,
     n: c_int,
@@ -555,7 +534,7 @@ pub(crate) unsafe fn r3_b_ref_fetch_try(
     if res != SiftStatus::Ok { res } else { cst }
 }
 
-pub(crate) unsafe fn r3_b_ref_rebuild_gate_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn ref_rebuild_gate_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::test_gate(err).0 }
 }
 

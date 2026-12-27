@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Safe slice-based Format 1 chunk payload codecs (`istr_split`, `bitmap_count`,
-//! FOR full/selective decoding) drained from `flip2_f1/chunk.rs`.
+//! FOR full/selective decoding).
 
 /// Splits an inline string chunk payload into `(prefix_blob, string_list)`.
 #[inline]

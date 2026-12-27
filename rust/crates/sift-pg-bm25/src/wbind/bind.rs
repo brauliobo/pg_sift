@@ -9,12 +9,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CPhraseCheck, CSharedBind, CSharedHit, CSiftPlan, CSiftWbufDoc, CWbufHit,
-    CWbufTermEnt, CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, SIFT_TIDPROBE_NO,
-    r3_eval_dir_seg, r3_eval_matcher_match, r3_eval_mtab_inc, r3_eval_tidbridge_probe_tid,
-    r3_eval_wbuf_bloom_has, r3_eval_wbuf_finish, r3_eval_wbuf_has_field_totals, r3_eval_wbuf_next,
-    r3_eval_wbuf_open, sift_key_from_tid,
+    CWbufTermEnt, CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, SIFT_TIDPROBE_NO, eval_dir_seg,
+    eval_matcher_match, eval_mtab_inc, eval_tidbridge_probe_tid, eval_wbuf_bloom_has,
+    eval_wbuf_finish, eval_wbuf_has_field_totals, eval_wbuf_next, eval_wbuf_open,
+    sift_key_from_tid,
 };
-use crate::host::{check_interrupts, r3_host_alloc, r3_host_pfree, set_err};
+use crate::host::{check_interrupts, pg_alloc, pg_pfree, set_err};
 use crate::seg_abi::SIFT_MAX_TERM_BYTES;
 
 const SIFT_MAX_TF: u32 = 255;
@@ -42,7 +42,7 @@ unsafe fn node_may_match(
         match node.kind {
             EN_LEAF => {
                 let l = &*p.leaves.add(node.leaf as usize);
-                !l.m.is_null() || l.gram || r3_eval_wbuf_bloom_has(bloom, nwords, l.hash)
+                !l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash)
             }
             EN_NOT | EN_ALL => true,
             EN_AND => eval_bool_children(node, true, |ch| {
@@ -87,7 +87,7 @@ unsafe fn ensure_mtab_ent(
         kbuf[..key.len()].copy_from_slice(key);
         // SAFETY: updates `lf.mtab` in `mcxt`.
         status_ok(unsafe {
-            r3_eval_mtab_inc(&raw mut lf.mtab, mcxt, kbuf.as_ptr(), 0, false, slot, err)
+            eval_mtab_inc(&raw mut lf.mtab, mcxt, kbuf.as_ptr(), 0, false, slot, err)
         })?;
     }
     // SAFETY: `*slot` was initialized or already non-null.
@@ -109,8 +109,7 @@ unsafe extern "C" fn wbuf_scored_ok_cb(arg: *mut c_void, bloom: *const u64, nwor
         let p = &*arg.cast::<CSiftPlan>();
         for i in 0..(p.nleaves as usize) {
             let l = &*p.leaves.add(i);
-            if l.scoring
-                && (!l.m.is_null() || l.gram || r3_eval_wbuf_bloom_has(bloom, nwords, l.hash))
+            if l.scoring && (!l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash))
             {
                 return true;
             }
@@ -373,10 +372,10 @@ pub(crate) unsafe fn bind_wbuf_rs(
             if p.capped {
                 break;
             }
-            let entry = r3_eval_dir_seg(dir, *p.wbufno.add(wi));
-            let use_filter = !(fields && !r3_eval_wbuf_has_field_totals(entry));
+            let entry = eval_dir_seg(dir, *p.wbufno.add(wi));
+            let use_filter = !(fields && !eval_wbuf_has_field_totals(entry));
             let mut reader: *mut c_void = ptr::null_mut();
-            status_ok(r3_eval_wbuf_open(
+            status_ok(eval_wbuf_open(
                 index,
                 entry,
                 p.mcxt,
@@ -390,7 +389,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
             let scan_res = (|| -> Result<(), SiftStatus> {
                 loop {
                     let mut ok = false;
-                    status_ok(r3_eval_wbuf_next(reader, &raw mut doc, &raw mut ok, err))?;
+                    status_ok(eval_wbuf_next(reader, &raw mut doc, &raw mut ok, err))?;
                     if !ok {
                         break;
                     }
@@ -411,7 +410,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                     }
                     let key = sift_key_from_tid(doc.tid);
                     let cand = p.bridge.is_null()
-                        || r3_eval_tidbridge_probe_tid(p.bridge, key) != SIFT_TIDPROBE_NO;
+                        || eval_tidbridge_probe_tid(p.bridge, key) != SIFT_TIDPROBE_NO;
                     if cand || p.scoring {
                         hit.fill(false);
                         if p.nphr > 0 {
@@ -456,7 +455,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                                     continue;
                                 }
                                 let mut matched = false;
-                                status_ok(r3_eval_matcher_match(
+                                status_ok(eval_matcher_match(
                                     lf.m,
                                     tptr,
                                     tlen as c_int,
@@ -470,7 +469,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                                 if counts {
                                     let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
                                     kbuf[..tlen].copy_from_slice(tslice);
-                                    status_ok(r3_eval_mtab_inc(
+                                    status_ok(eval_mtab_inc(
                                         &raw mut lf.mtab,
                                         p.mcxt,
                                         kbuf.as_ptr(),
@@ -561,7 +560,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                             + nf * size_of::<u16>()
                             + nt * (size_of::<i32>() + 1);
                         let mut raw_t: *mut c_void = ptr::null_mut();
-                        status_ok(r3_host_alloc(p.mcxt, sz, false, false, &raw mut raw_t, err))?;
+                        status_ok(pg_alloc(p.mcxt, sz, false, false, &raw mut raw_t, err))?;
                         let r = raw_t.cast::<CWbufTfs>();
                         let leaf_dst = r.add(1).cast::<i32>();
                         let fdl_dst = leaf_dst.add(nt).cast::<u16>();
@@ -597,7 +596,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
             })();
             let mut rn = 0u64;
             let mut rsum = 0u64;
-            let st_fin = r3_eval_wbuf_finish(
+            let st_fin = eval_wbuf_finish(
                 reader,
                 !p.no_reads,
                 fields,
@@ -625,7 +624,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
                 } else {
                     hits[k - 1].needs_heap |= hits[j].needs_heap;
                     if !hits[j].tfs.is_null() {
-                        r3_host_pfree(hits[j].tfs.cast());
+                        pg_pfree(hits[j].tfs.cast());
                     }
                 }
             }
@@ -633,7 +632,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
         }
         if !hits.is_empty() {
             let mut raw_h: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
+            status_ok(pg_alloc(
                 p.mcxt,
                 hits.len() * size_of::<CWbufHit>(),
                 false,
@@ -673,7 +672,7 @@ pub(crate) unsafe fn import_wbuf_rs(
         p.wbuf_fsum = h.wbuf_fsum;
         p.nmhit = h.nmhit;
         let mut raw_h: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_alloc(
+        status_ok(pg_alloc(
             p.mcxt,
             (h.nmhit.max(1) as usize) * size_of::<CWbufHit>(),
             false,
@@ -700,7 +699,7 @@ pub(crate) unsafe fn import_wbuf_rs(
             for _ in 0..n {
                 let ent = ptr::read_unaligned(at.cast::<CWbufTermEnt>());
                 at = at.add(size_of::<CWbufTermEnt>());
-                status_ok(r3_eval_mtab_inc(
+                status_ok(eval_mtab_inc(
                     &raw mut lf.mtab,
                     p.mcxt,
                     ent.term.as_ptr(),

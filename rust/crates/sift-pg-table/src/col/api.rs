@@ -80,7 +80,7 @@ use sift_pg_base::abi::consts_shared::SIFT_SCOPE_MAX;
 ///
 /// Advances `*pp` to the stop delimiter (or NUL) and returns a `palloc`'d
 /// NUL-terminated identifier. On syntax error (unclosed quote or trailing tokens),
-/// populates `err` with `ERR_INVALID_PARAM` and returns null.
+/// populates `err` with `TABLE_ERR_INVALID_PARAM` and returns null.
 ///
 /// # Safety
 /// `pp` must point to a valid NUL-terminated C string pointer; `stops` must be a

@@ -33,8 +33,8 @@ use super::{
 use crate::common::{err_failed, err_status, host_alloc_in};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggExt, CSiftAggSpec};
-use sift_pg_agg_exec::compat::r3_aex_ffi::topn_rows::sift_agg_rows_code_key;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_code_key;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, CSiftAggDerive};
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInCol;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_dim_slot, sift_agg_vec_col};

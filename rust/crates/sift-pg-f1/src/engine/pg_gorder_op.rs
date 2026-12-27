@@ -24,9 +24,9 @@ use crate::engine::pg_gorder::{
     pin_values, ucol_add, walk_shape_init,
 };
 use crate::engine::{sift_rs_eng_int_bound_narrow, sift_rs_eng_strat_range};
-use crate::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use crate::r3_aex_ffi::group_topk::CSiftAggTopKItem;
-use crate::r3_aex_ffi::topn_rows::sift_agg_rows_bound;
+use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use crate::execution_kernels::group_topk::CSiftAggTopKItem;
+use crate::execution_kernels::topn_rows::sift_agg_rows_bound;
 use crate::root::pg_callbacks::{
     call3, call3_infallible, cur_mcxt, list_len, list_nth_ptr, mcxt_reset, mcxt_switch, palloc_cur,
     rel_meta_info,

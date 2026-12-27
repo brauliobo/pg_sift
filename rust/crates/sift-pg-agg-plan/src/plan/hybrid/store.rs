@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_cost::hybrid_cost::{HybridDir, HybridEst, HybridHost, hybrid_pick};
 use sift_host::SiftError;
-use sift_planner::r3_hybrid::{hybrid_key_set_scale, hybrid_runtime_route_decide};
+use sift_planner::hybrid_scan::{hybrid_key_set_scale, hybrid_runtime_route_decide};
 
 use crate::hooks::pg_op;
 use crate::plan::s1::host::{S1Io, s1_exec, s1_exec_6, s1_exec_q};

@@ -18,15 +18,12 @@ use crate::scan::unit::{
 };
 use crate::scan::{
     CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_SCHEMA, ColGroupC, ColUnitC, SIFT_COLENC_ISTR,
-    SiftColCountersC, alloc_in_try as r3_b_alloc_in_try,
-    alloc_zero_in_try as r3_b_alloc_zero_in_try, bit_set, bit_test, check_status,
-    palloc_try as r3_b_palloc_try, pfree_try as r3_b_pfree_try, r3_c_bits_to_flags,
-    r3_c_bits_to_idx, r3_c_cchunk_decode_lane_try, r3_c_cchunk_decode_try, r3_c_cchunk_strs_try,
-    r3_c_ccodes_below_try, r3_c_cdict_find, r3_c_cdict_match_try, r3_c_cdict_view,
-    r3_c_cseg_dict_get_try, r3_c_cseg_dict_inplace, r3_c_cseg_dict_lazy, r3_c_cseg_dict_search_try,
-    r3_c_cseg_dict_view_lazy_try, r3_c_cunit_find_rows_try, r3_c_cunit_keys_try,
-    r3_c_cunit_page_sparse_len, r3_c_cunit_row_keys_try, r3_c_filter_inline_text_pg_try,
-    r3_c_read_fail_hook_try, r3_c_unit_group_pg_try, set_ones,
+    SiftColCountersC, alloc_in_try, alloc_zero_in_try, bit_set, bit_test, bits_to_flags,
+    bits_to_idx, cchunk_decode_lane_try, cchunk_decode_try, ccodes_below_try, cdict_match_try,
+    check_status, cseg_dict_get_try, cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try,
+    cseg_dict_view_lazy_try, cunit_find_rows_try, cunit_keys_try, cunit_row_keys_try,
+    filter_inline_text_pg_try, palloc_try, pfree_try, read_fail_hook_try, set_ones,
+    unit_group_pg_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
@@ -39,9 +36,7 @@ use sift_abi::col::SIFT_COLOP_EQ;
 
 static EMPTY_CSTR: [u8; 1] = [0];
 
-use crate::leaf::scan_visibility::{
-    r3_c_damage_corrupt_try, r3_c_invariant_fail_try, r3_c_sb_append_try,
-};
+use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try, sb_append_try};
 
 #[inline]
 unsafe fn src_cnt(src: *mut c_void) -> *mut SiftColCountersC {
@@ -68,7 +63,7 @@ unsafe fn gather_bits(
     // SAFETY: `src` and `idx` cover `m` entries.
     unsafe {
         let mut p = ptr::null_mut();
-        check_status(r3_b_alloc_zero_in_try(
+        check_status(alloc_zero_in_try(
             cx,
             col_nwords(m) * size_of::<u64>(),
             &mut p,
@@ -97,7 +92,7 @@ unsafe fn read_strs(
     // SAFETY: `vec` is valid.
     unsafe {
         let mut vo_p = ptr::null_mut();
-        check_status(r3_b_alloc_zero_in_try(
+        check_status(alloc_zero_in_try(
             arena,
             (m as usize + 1) * size_of::<u64>(),
             &mut vo_p,
@@ -111,7 +106,9 @@ unsafe fn read_strs(
         }
         let mut off = ptr::null_mut();
         let mut bytes = ptr::null_mut();
-        check_status(r3_c_cchunk_strs_try(c, arena, &mut off, &mut bytes, err))?;
+        check_status(crate::core::chunk::sift_rs_cchunk_strs(
+            c, arena, &mut off, &mut bytes, err,
+        ))?;
         for k in 0..m as usize {
             let len = if !idx.is_null() {
                 let r = *idx.add(k) as usize;
@@ -126,7 +123,7 @@ unsafe fn read_strs(
             return Ok(());
         }
         let mut dst_p = ptr::null_mut();
-        check_status(r3_b_alloc_in_try(
+        check_status(alloc_in_try(
             arena,
             *vo.add(m as usize) as usize + 1,
             &mut dst_p,
@@ -165,7 +162,7 @@ unsafe fn read_positions(
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
         let def = &*(*schema).cols.add(col as usize);
         let mut keys_p = ptr::null_mut();
-        check_status(r3_b_alloc_zero_in_try(
+        check_status(alloc_zero_in_try(
             arena,
             (m as usize + SIFT_COL_PAD / 8) * size_of::<i64>(),
             &mut keys_p,
@@ -176,10 +173,10 @@ unsafe fn read_positions(
         let present = unit_chunk_sel_impl(cu, col, idx, m, &mut c, err)?;
         (*vec).store = def.store as c_int;
         (*vec).n = m;
-        check_status(r3_c_read_fail_hook_try(col, err))?;
+        check_status(read_fail_hook_try(col, err))?;
         if !present {
             let mut nulls_p = ptr::null_mut();
-            check_status(r3_b_alloc_zero_in_try(
+            check_status(alloc_zero_in_try(
                 arena,
                 col_nwords(m) * size_of::<u64>(),
                 &mut nulls_p,
@@ -189,12 +186,12 @@ unsafe fn read_positions(
             (*vec).nulls = nulls_p as *const u64;
         } else {
             if c.n != total {
-                return Err(r3_c_damage_corrupt_try(
+                return Err(damage_corrupt_try(
                     c"chunk value count mismatch".as_ptr(),
                     err,
                 ));
             }
-            check_status(r3_c_cchunk_decode_try(&c, idx, m, keys, err))?;
+            check_status(cchunk_decode_try(&c, idx, m, keys, err))?;
             (*src_cnt((*cu).src)).bytes_decoded += c.paylen as u64;
             (*vec).nulls = if c.nulls.is_null() {
                 ptr::null()
@@ -230,7 +227,7 @@ unsafe fn read_positions(
                     let d = crate::common::alloc_in_typed::<SiftColDictC>(arena, 1, err)?;
                     let mut lazy_ok = false;
                     if (*cu).dict_lazy && !(*cu).seg.is_null() && !unit_inline_impl(cu, col, err)? {
-                        check_status(r3_c_cseg_dict_view_lazy_try(
+                        check_status(cseg_dict_view_lazy_try(
                             (*cu).seg,
                             col,
                             d,
@@ -248,9 +245,13 @@ unsafe fn read_positions(
                         } else {
                             unit_dict_impl(cu, col, err)?
                         };
-                        r3_c_cdict_view(raw_d, dict_id_impl(cu, col), d);
+                        crate::table::col::dict::sift_cdict_view(
+                            raw_d.cast(),
+                            dict_id_impl(cu, col),
+                            d.cast(),
+                        );
                     }
-                    check_status(r3_c_ccodes_below_try(codes, m, (*d).n + 1, err))?;
+                    check_status(ccodes_below_try(codes, m, (*d).n + 1, err))?;
                     (*vec).dict = d;
                 }
             }
@@ -263,7 +264,7 @@ unsafe fn read_positions(
                 err,
             )?,
             _ => {
-                return Err(r3_c_invariant_fail_try(
+                return Err(invariant_fail_try(
                     c"sift_col: storage class cannot be read yet".as_ptr(),
                     err,
                 ));
@@ -293,18 +294,18 @@ unsafe fn sel_positions(
             sc.count = (*sel).count;
             let bbytes = (*sel).nwords as usize * size_of::<u64>();
             let mut bp = ptr::null_mut();
-            check_status(r3_b_alloc_in_try(arena, bbytes, &mut bp, err))?;
+            check_status(alloc_in_try(arena, bbytes, &mut bp, err))?;
             ptr::copy_nonoverlapping((*sel).bits as *const u8, bp as *mut u8, bbytes);
             sc.bits = bp as *mut u64;
             let mut ip = ptr::null_mut();
-            check_status(r3_b_alloc_in_try(
+            check_status(alloc_in_try(
                 arena,
                 ((*sel).count as usize + SIFT_COL_IDXPAD) * size_of::<u32>(),
                 &mut ip,
                 err,
             ))?;
             sc.idx = ip as *mut u32;
-            r3_c_bits_to_idx((*sel).bits, (*sel).nwords, 0, sc.idx);
+            bits_to_idx((*sel).bits, (*sel).nwords, 0, sc.idx);
         }
         Ok(sc.idx)
     }
@@ -354,7 +355,7 @@ unsafe fn ensure_group(
     unsafe {
         let g = (*cu).grp.add(group as usize);
         if !(*g).ready {
-            check_status(r3_c_unit_group_pg_try(cu, group, err))?;
+            check_status(unit_group_pg_try(cu, group, err))?;
         }
         Ok(g)
     }
@@ -465,14 +466,14 @@ unsafe fn unit_keys_impl(cu: *mut ColUnitC, err: *mut SiftErrBuf) -> Result<*mut
     unsafe {
         if (*cu).keys.is_null() {
             let mut p = ptr::null_mut();
-            check_status(r3_b_alloc_in_try(
+            check_status(alloc_in_try(
                 src_field((*cu).src, CS_OFF_ARENA),
                 ((*cu).v.nrows as usize + 1) * size_of::<u64>(),
                 &mut p,
                 err,
             ))?;
             (*cu).keys = p as *mut u64;
-            check_status(r3_c_cunit_keys_try(&(*cu).v, (*cu).sb, (*cu).keys, err))?;
+            check_status(cunit_keys_try(&(*cu).v, (*cu).sb, (*cu).keys, err))?;
         }
         Ok((*cu).keys)
     }
@@ -490,7 +491,7 @@ unsafe fn read_strs_inplace(
     // SAFETY: `cu`, `idx`, `vec` are valid.
     unsafe {
         let mut ord_p = ptr::null_mut();
-        check_status(r3_b_palloc_try(
+        check_status(palloc_try(
             (m as usize).max(1) * size_of::<u64>(),
             &mut ord_p,
             err,
@@ -508,7 +509,7 @@ unsafe fn read_strs_inplace(
             }
             core::slice::from_raw_parts_mut(order, n).sort_unstable();
             let mut off_p = ptr::null_mut();
-            check_status(r3_b_alloc_in_try(
+            check_status(alloc_in_try(
                 cx,
                 (n + 1) * size_of::<u32>(),
                 &mut off_p,
@@ -525,7 +526,7 @@ unsafe fn read_strs_inplace(
                 if i == 0 || (cur >> 32) != (*order.add(i - 1) >> 32) {
                     let mut slen = 0u32;
                     let mut s = ptr::null();
-                    check_status(r3_c_cseg_dict_get_try(
+                    check_status(cseg_dict_get_try(
                         (*cu).seg,
                         col,
                         (cur >> 32) as u32,
@@ -536,7 +537,7 @@ unsafe fn read_strs_inplace(
                     ))?;
                     *off.add(d as usize) = sb_len as u32;
                     d += 1;
-                    check_status(r3_c_sb_append_try(
+                    check_status(sb_append_try(
                         cx,
                         &mut sb_buf,
                         &mut sb_len,
@@ -560,7 +561,7 @@ unsafe fn read_strs_inplace(
             (*vec).dict = dict;
             Ok(())
         })();
-        let _ = r3_b_pfree_try(ord_p, err);
+        let _ = pfree_try(ord_p, err);
         body
     }
 }

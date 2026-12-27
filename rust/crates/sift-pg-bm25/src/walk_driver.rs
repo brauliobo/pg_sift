@@ -42,7 +42,7 @@ fn call_page_mask_flag(
     let f = cb.ok_or_else(|| cb_missing(name))?;
     let mut flag = false;
     let mut eb = SiftErrBuf::default();
-    // SAFETY: `f` wraps a zero-longjmp page-mask query callback in `R3_TRY`.
+    // SAFETY: `f` wraps a zero-longjmp page-mask query callback in `PG_TRY`.
     let st = unsafe { f(ctx, page, mask.as_mut_ptr(), &mut flag, &mut eb) };
     cb_status_ok(st, &eb)?;
     Ok(flag)
@@ -160,7 +160,7 @@ impl LiveBoundsHost for LbAdapter {
         })?;
         let mut sb = 0u32;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps C `docref` in `R3_TRY`.
+        // SAFETY: `cb` wraps C `docref` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, i, &mut sb, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -173,7 +173,7 @@ impl LiveBoundsHost for LbAdapter {
             msg: "missing read_dirty".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_live_copy` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_live_copy` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, base, dst.as_mut_ptr(), dst.len(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -187,7 +187,7 @@ impl LiveBoundsHost for LbAdapter {
         })?;
         let mut blks = 0u32;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sb_dirty_blocks` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sb_dirty_blocks` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, i, &mut blks, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -205,7 +205,7 @@ impl LiveBoundsHost for LbAdapter {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.check_interrupts {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: `cb` wraps `CHECK_FOR_INTERRUPTS` in `R3_TRY`.
+            // SAFETY: `cb` wraps `CHECK_FOR_INTERRUPTS` in `PG_TRY`.
             let st = unsafe { cb(&mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
@@ -220,7 +220,7 @@ impl LiveBoundsHost for LbAdapter {
         })?;
         let mut pg = u32::MAX;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_cur_peek_gid` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_cur_peek_gid` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, target_sb, &mut pg, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -239,7 +239,7 @@ impl LiveBoundsHost for LbAdapter {
         })?;
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `lookup_disk_bounds` in `R3_TRY`.
+        // SAFETY: `cb` wraps `lookup_disk_bounds` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, gid, wpos, out.as_mut_ptr(), &mut ok, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -254,7 +254,7 @@ impl LiveBoundsHost for LbAdapter {
         let mut g: *const SiftGrp = core::ptr::null();
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_seek` + `sift_seg_docs` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_seek` + `sift_seg_docs` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, gid, &mut g, &mut ok, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -289,7 +289,7 @@ impl LiveBoundsHost for LbAdapter {
             .ok_or_else(|| cb_missing("group_all_tf1"))?;
         let mut all1 = false;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_post_group_all_tf1` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_post_group_all_tf1` in `PG_TRY`.
         cb_status_ok(unsafe { cb(self.ctx, &mut all1, &mut eb) }, &eb)?;
         Ok(all1)
     }
@@ -299,7 +299,7 @@ impl LiveBoundsHost for LbAdapter {
             msg: "missing read_block_tf".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_post_block_tf` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_post_block_tf` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, base, cnt, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -312,7 +312,7 @@ impl LiveBoundsHost for LbAdapter {
             msg: "missing load_block_dl".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_seg_block_(field_)dl` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_seg_block_(field_)dl` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, b, live_pages, field, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -363,7 +363,7 @@ impl FieldDlHost for FdlAdapter {
         let mut dirty = false;
         let mut found = false;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_seg_docs_next` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_seg_docs_next` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, sb, &mut cur_sb, &mut dirty, &mut found, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -378,7 +378,7 @@ impl FieldDlHost for FdlAdapter {
     fn page_live(&mut self, p: i32, out: &mut [u64; 8]) -> Result<(), SiftError> {
         let cb = self.ops.page_live.ok_or_else(|| cb_missing("page_live"))?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_seg_page_live` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_seg_page_live` in `PG_TRY`.
         cb_status_ok(unsafe { cb(self.ctx, p, out.as_mut_ptr(), &mut eb) }, &eb)
     }
 
@@ -388,7 +388,7 @@ impl FieldDlHost for FdlAdapter {
             .load_block_fdl
             .ok_or_else(|| cb_missing("load_block_fdl"))?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_seg_block_field_dl` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_seg_block_field_dl` in `PG_TRY`.
         cb_status_ok(unsafe { cb(self.ctx, b, want, f, &mut eb) }, &eb)
     }
 
@@ -410,7 +410,7 @@ impl FieldDlHost for FdlAdapter {
         })?;
         let mut rank = 0u64;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `doc_rank_call` in `R3_TRY`.
+        // SAFETY: `cb` wraps `doc_rank_call` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, p, off, &mut rank, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));
@@ -423,7 +423,7 @@ impl FieldDlHost for FdlAdapter {
             msg: "missing doc_fields".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `cb` wraps `sift_seg_doc_fields` in `R3_TRY`.
+        // SAFETY: `cb` wraps `sift_seg_doc_fields` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, p, off, out.as_mut_ptr(), &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));

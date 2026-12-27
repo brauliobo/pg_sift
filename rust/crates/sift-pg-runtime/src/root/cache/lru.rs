@@ -12,11 +12,7 @@ pub(super) const HASH_ENTER: c_int = 1;
 pub(super) const HASH_REMOVE: c_int = 2;
 
 pub(super) use crate::crt::entry_pg_ops::{
-    flip7_cache_create_context as sift_flip7_cache_create_context,
-    flip7_cache_destroy_hash as sift_flip7_cache_destroy_hash,
-    flip7_cache_register as sift_flip7_cache_register, flip7_cache_tick as sift_flip7_cache_tick,
-    flip7_cache_used_in_xact as sift_flip7_cache_used_in_xact,
-    flip7_hash_create as sift_flip7_hash_create, flip7_hash_search as sift_flip7_hash_search,
+    cache_create_context, cache_destroy_hash, hash_create, hash_search,
 };
 
 #[inline]
@@ -102,8 +98,8 @@ unsafe fn lru_victim(c: &mut SiftCacheLru) -> *mut c_void {
     let entry = unsafe { entry_of(c, head_node) };
     // SAFETY: `entry` is a valid cache entry.
     let used = unsafe { (*node_of(c, entry)).used };
-    // SAFETY: `sift_flip7_cache_used_in_xact` is infallible.
-    if c.hold_in_xact && sift_flip7_cache_used_in_xact(used) {
+    // SAFETY: `cache_used_in_xact` is infallible.
+    if c.hold_in_xact && crate::crt::cachebudget_evict::sift_cache_used_in_xact(used) {
         ptr::null_mut()
     } else {
         entry
@@ -126,8 +122,8 @@ pub unsafe extern "C" fn sift_cache_lru_find(
     if c.htab.is_null() {
         ptr::null_mut()
     } else {
-        // SAFETY: `sift_flip7_hash_search` wraps `hash_search` in `PG_TRY`.
-        unsafe { sift_flip7_hash_search(c.htab, key, HASH_FIND, ptr::null_mut()) }
+        // SAFETY: `hash_search` wraps `hash_search` in `PG_TRY`.
+        unsafe { hash_search(c.htab, key, HASH_FIND, ptr::null_mut()) }
     }
 }
 
@@ -146,9 +142,9 @@ pub unsafe extern "C" fn sift_cache_lru_touch(c: *mut SiftCacheLru, entry: *mut 
     }
     // SAFETY: `entry` belongs to `c`.
     let n = unsafe { node_of(c, entry) };
-    // SAFETY: `sift_flip7_cache_tick` is infallible and `n` is linked in `c.lru`.
+    // SAFETY: `cache_tick` is infallible and `n` is linked in `c.lru`.
     unsafe {
-        (*n).used = sift_flip7_cache_tick();
+        (*n).used = crate::crt::cachebudget_evict::sift_cache_tick();
         dlist_move_tail(&mut c.lru, ptr::addr_of_mut!((*n).lru));
     }
 }
@@ -164,12 +160,12 @@ pub unsafe extern "C" fn sift_cache_lru_context(c: *mut SiftCacheLru) -> *mut Ho
         return ptr::null_mut();
     };
     if c.cx.is_null() {
-        // SAFETY: `sift_flip7_cache_create_context` wraps context creation in `PG_TRY`.
-        c.cx = unsafe { sift_flip7_cache_create_context(c.name) };
+        // SAFETY: `cache_create_context` wraps context creation in `PG_TRY`.
+        c.cx = unsafe { cache_create_context(c.name) };
         // SAFETY: initializes empty circular list and registers cache kind.
         unsafe {
             dlist_init(&mut c.lru);
-            sift_flip7_cache_register(c.kind);
+            crate::crt::cachebudget_evict::sift_cache_register(c.kind.cast());
         }
     }
     c.cx
@@ -196,15 +192,15 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
         } else {
             c.htab_name
         };
-        // SAFETY: `sift_flip7_hash_create` wraps `hash_create` in `PG_TRY`.
-        c.htab = unsafe { sift_flip7_hash_create(hname, 16, c.keysize, c.entrysize, hcxt) };
+        // SAFETY: `hash_create` wraps `hash_create` in `PG_TRY`.
+        c.htab = unsafe { hash_create(hname, 16, c.keysize, c.entrysize, hcxt) };
         if c.htab.is_null() {
             return ptr::null_mut();
         }
     }
     let mut found = false;
-    // SAFETY: `sift_flip7_hash_search` wraps `hash_search` in `PG_TRY`.
-    let entry = unsafe { sift_flip7_hash_search(c.htab, key, HASH_ENTER, &mut found) };
+    // SAFETY: `hash_search` wraps `hash_search` in `PG_TRY`.
+    let entry = unsafe { hash_search(c.htab, key, HASH_ENTER, &mut found) };
     if entry.is_null() {
         return ptr::null_mut();
     }
@@ -230,7 +226,7 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
     unsafe {
         let n = node_of(c, entry);
         dlist_push_tail(&mut c.lru, ptr::addr_of_mut!((*n).lru));
-        (*n).used = sift_flip7_cache_tick();
+        (*n).used = crate::crt::cachebudget_evict::sift_cache_tick();
     }
     entry
 }
@@ -255,9 +251,9 @@ pub unsafe extern "C" fn sift_cache_lru_remove(c: *mut SiftCacheLru, entry: *mut
     // SAFETY: unlinks `entry` and removes it from `c.htab`.
     unsafe {
         dlist_delete(ptr::addr_of_mut!((*node_of(c, entry)).lru));
-        sift_flip7_hash_search(c.htab, entry, HASH_REMOVE, ptr::null_mut());
+        hash_search(c.htab, entry, HASH_REMOVE, ptr::null_mut());
         if dlist_is_empty(&c.lru) {
-            sift_flip7_cache_destroy_hash(c.htab);
+            cache_destroy_hash(c.htab);
             c.htab = ptr::null_mut();
         }
     }

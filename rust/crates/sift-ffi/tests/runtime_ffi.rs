@@ -1,19 +1,16 @@
-//! Unit and C-ABI tests for F2 `r3_ajsp_ffi` and pure-Rust runtime modules in
-//! `sift-maint`, `sift-quarantine`, `sift-planner`, and `sift-scope-plan`.
-
-use sift_maint::r3_core::{
+use sift_maint::step_policy::{
     BackendRelHold, BackendRelHoldTable, DrainHoldStack, RssTrimAction, StepLockWatch,
     capacity_blocker_message, classify_pg_step_error, decide_rss_trim, derived_trigger_name,
     format_rebuild_reasons, kind_backoff_ms, maint_pool_name, pacer_mode_name, pg_sqlstate,
     step_uses_row_exclusive_lock, worker_blocker_message,
 };
 use sift_maint::types::{MaintMode, SkipReason, StepOutcome};
-use sift_planner::r3_runtime::{
+use sift_planner::runtime_layout::{
     found_shape_eligible, is_int_key_oid, lazy_grow_exceeds_budget, lazy_range_can_extend,
     lazy_should_reset_budget, unnest_month_hash_slot,
 };
-use sift_quarantine::r3_sql::{rel_file_matches, summarize_active};
-use sift_scope_plan::r3_runtime::{
+use sift_quarantine::inspection::{rel_file_matches, summarize_active};
+use sift_scope_plan::scan_routing::{
     ScopeWeightMode, classify_scope_weight_mode, hop_journal_attrs, join_i64_hi_lo,
     journal_rank_score, scope_parallel_body_cost, sort_dedup_i64, split_i64_hi_lo,
 };

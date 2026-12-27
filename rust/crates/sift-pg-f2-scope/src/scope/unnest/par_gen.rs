@@ -1,5 +1,5 @@
 //! Rust-owned `unnest/par_gen` (plan builder, pure thread-safe worker fill, and leader fold —
-//! zero PG calls in worker fill, zero `r3_pg_par_*` hooks!).
+//! zero PG calls in worker fill, zero `pg_par_*` hooks!).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

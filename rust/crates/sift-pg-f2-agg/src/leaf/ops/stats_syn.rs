@@ -12,7 +12,7 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::patch::{CPatchCheckView, CRepatchView};
 use crate::stats::card_shm::{CCardShmKey, CCardShmViewExport, CCardShmViewImport};
 use sift_abi::ffi::CSiftCardZone;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::leaf_bridge::{
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     if a0.b[0] {
         let ext = unsafe {
             &*sp.ext
-                .cast::<sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggExt>()
+                .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt>()
         };
         for dim in 0..ext.ndims as usize {
             for k in 0..ext.dim[dim].nkeys as usize {

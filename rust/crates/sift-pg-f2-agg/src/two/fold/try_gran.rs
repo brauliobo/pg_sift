@@ -38,10 +38,10 @@ use crate::two::core::spine::{
 };
 use crate::two::shared::cache::{two_preagg_dist_cap, two_preagg_month_matches};
 use sift_pg_agg_exec::CSiftBatchSel;
-use sift_pg_agg_exec::compat::r3_aex_ffi::group_cells::{
+use sift_pg_agg_exec::compat::execution_kernels::group_cells::{
     sift_rs_cells_dist_update, sift_rs_cells_update,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::two_hash::{
+use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_rs_two_hash_next, sift_two_hash_slot_at,
 };
 use sift_pg_agg_exec::gather::sift_gather_width;

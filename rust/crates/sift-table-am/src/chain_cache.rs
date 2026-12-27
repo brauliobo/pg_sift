@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! Safe LRU + memoization state machine for Format 2 pending-delete and
-//! column-delta log chain caches (`r3_tbl2_ffi::tbl_chain_cache`).
+//! column-delta log chain caches.
 
 use std::collections::{HashMap, VecDeque};
 

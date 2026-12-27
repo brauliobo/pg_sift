@@ -13,7 +13,7 @@ use crate::scan::zones::CSiftColPrune;
 use crate::sink::image::{CPullImageView, CSiftStrCell};
 use crate::source::totals::CAggAcc;
 use crate::two::star_read::CTwoStarReadView;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggScanStats;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue, SiftZone};

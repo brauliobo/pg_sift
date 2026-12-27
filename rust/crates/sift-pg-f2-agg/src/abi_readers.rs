@@ -403,7 +403,7 @@ pub(crate) unsafe fn spec_count_star_simple(
     constant_groups_out: *mut bool,
 ) -> bool {
     use sift_abi::agg::SAGG_COUNT_STAR;
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is a valid `SiftAggSpec`.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     // SAFETY: `constant_groups_out` is writable.
@@ -427,7 +427,7 @@ pub(crate) unsafe fn totals_spec_header(
     naggs_out: *mut core::ffi::c_int,
     constant_groups_out: *mut bool,
 ) -> bool {
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     // SAFETY: outputs are valid.
@@ -458,7 +458,7 @@ pub(crate) unsafe fn totals_spec_agg(
     j: core::ffi::c_int,
     out: *mut totals::CTotalsAggInfo,
 ) {
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` and `j` are in bounds.
     let a = unsafe { &*(*spec_p.cast::<CSiftAggSpec>()).agg.add(j as usize) };
     // SAFETY: `out` is writable.
@@ -484,7 +484,7 @@ pub(crate) unsafe fn totals_spec_agg(
 #[inline]
 pub(crate) unsafe fn colstat_spec_info(spec_p: *const c_void, out: *mut colstat::CColstatSpecInfo) {
     use sift_abi::agg::SAGG_COUNT_STAR;
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     let plain = s.naggs > 0
@@ -525,7 +525,7 @@ pub(crate) unsafe fn colstat_agg_info(
     j: core::ffi::c_int,
     out: *mut colstat::CColstatAggInfo,
 ) {
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` and `j` are in bounds.
     let a = unsafe { &*(*spec_p.cast::<CSiftAggSpec>()).agg.add(j as usize) };
     // SAFETY: `out` is writable.
@@ -556,7 +556,7 @@ pub(crate) unsafe fn fcol_spec_counts(
     nfilters: *mut core::ffi::c_int,
     ndims: *mut core::ffi::c_int,
 ) {
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     // SAFETY: output pointers are valid; `s.ext` is null-checked.
@@ -578,7 +578,7 @@ pub(crate) unsafe fn fcol_at(
     c: core::ffi::c_int,
     out: *mut filter::CFcolInfo,
 ) {
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` and `c` are in bounds.
     let fc = unsafe { &(*spec_p.cast::<CSiftAggSpec>()).fcol[c as usize] };
     // SAFETY: `out` is writable.
@@ -610,7 +610,7 @@ pub(crate) unsafe fn cells_call_info(
     is_float_out: *mut bool,
 ) {
     use sift_abi::agg::SAGG_C_F64;
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggCall;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
     // SAFETY: `a_p` is valid.
     let a = unsafe { &*a_p.cast::<CSiftAggCall>() };
     // SAFETY: outputs are writable.
@@ -633,7 +633,7 @@ pub(crate) unsafe fn cells_star_key_info(
     dim_out: *mut core::ffi::c_int,
     slot_out: *mut core::ffi::c_int,
 ) {
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `SiftAggPreagg.spec` is at offset 0 of `SiftAggPreagg`.
     let spec = unsafe { *pa_p.cast::<*const CSiftAggSpec>() };
     // SAFETY: `i < spec.nkeys`.
@@ -653,7 +653,7 @@ pub(crate) unsafe fn cells_star_key_info(
 #[inline]
 pub(crate) unsafe fn map_counts(spec_p: *const c_void, rows: u64, acc: *mut totals::CAggAcc) {
     use sift_abi::agg::SAGG_COUNT_STAR;
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     for j in 0..(s.naggs.max(0) as usize) {
@@ -672,7 +672,7 @@ pub(crate) unsafe fn map_counts(spec_p: *const c_void, rows: u64, acc: *mut tota
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn scope_scale_all(spec_p: *const c_void, acc_p: *mut c_void, mult: u32) -> bool {
     use sift_abi::agg::SAGG_COUNT_DISTINCT;
-    use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     // SAFETY: `spec_p` is valid.
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     let accs = acc_p.cast::<totals::CAggAcc>();

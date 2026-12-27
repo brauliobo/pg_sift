@@ -53,10 +53,10 @@ const fn value_code(kind: CondValKind) -> u8 {
 ///
 /// # Safety
 /// `name` is null or NUL-terminated.
-pub(crate) unsafe fn sift_preagg_cond_op(name: *const c_char, flipped: bool) -> u8 {
+pub(crate) unsafe fn sift_preagg_cond_op(name: *const c_char, swapped: bool) -> u8 {
     // SAFETY: a non-null `name` is a NUL-terminated string.
     let name = (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) });
-    name.and_then(|n| comparison(n.to_bytes(), flipped))
+    name.and_then(|n| comparison(n.to_bytes(), swapped))
         .map_or(0, op_code)
 }
 

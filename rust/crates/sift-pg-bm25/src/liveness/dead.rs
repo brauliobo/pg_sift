@@ -12,17 +12,14 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::SiftTermInfo;
 use sift_pg_core::bm25_simd::SiftGrp;
 
-use crate::host::{
-    check_interrupts, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_reset,
-};
+use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset};
 use crate::seg_abi::{
     CItemPointerData, CSiftDocChunk, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData,
     CSiftLive2RegionData, CSiftScoreRef, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, live2_dirty_start, r3_seg_bump_dead_windows,
-    r3_seg_call_bulkdelete_cb, r3_seg_cur_peek_gid, r3_seg_cur_seek, r3_seg_dict_scan,
-    r3_seg_doc_field_dl, r3_seg_grp_and_count, r3_seg_live_copy, r3_seg_live_ndead,
-    r3_seg_live2_header, r3_seg_live2_set_dead, r3_seg_maint_budget, r3_seg_post_cursor,
-    r3_seg_post_open, r3_seg_refresh_bounds, r3_seg_sr_release, r3_seg_sr_unlock, seg_live_of,
+    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, live2_dirty_start, seg_bump_dead_windows,
+    seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_dict_scan, seg_doc_field_dl,
+    seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header, seg_live2_set_dead,
+    seg_maint_budget, seg_post_open, seg_refresh_bounds, seg_sr_release, seg_sr_unlock,
     sift_block_sb, sift_key_block,
 };
 use crate::segment::{
@@ -83,18 +80,18 @@ unsafe extern "C" fn dead_term_cb(
         let mut n = 0u32;
         if !ds.groups.is_empty() {
             let mut pc: *mut c_void = ptr::null_mut();
-            let st = r3_seg_post_open(seg, info, ds.termcx, false, &raw mut pc, ds.err);
+            let st = seg_post_open(seg, info, ds.termcx, false, &raw mut pc, ds.err);
             if st != SiftStatus::Ok {
                 ds.status = st;
                 return false;
             }
-            let cur = r3_seg_post_cursor(pc);
+            let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
             let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
             let mut i = 0usize;
             while i < ds.groups.len() {
                 let dsb = ds.groups[i].sb;
                 let mut pg = 0u32;
-                let st = r3_seg_cur_peek_gid(cur, dsb, &raw mut pg, ds.err);
+                let st = seg_cur_peek_gid(cur, dsb, &raw mut pg, ds.err);
                 if st != SiftStatus::Ok {
                     ds.status = st;
                     return false;
@@ -112,13 +109,16 @@ unsafe extern "C" fn dead_term_cb(
                 }
                 if pg == dsb {
                     let mut g: *const SiftGrp = ptr::null();
-                    let st = r3_seg_cur_seek(cur, pg, &raw mut g, ds.err);
+                    let st = seg_cur_seek(cur, pg, &raw mut g, ds.err);
                     if st != SiftStatus::Ok {
                         ds.status = st;
                         return false;
                     }
-                    r3_seg_sr_unlock(&raw mut seg.sr);
-                    n += r3_seg_grp_and_count(g, &raw const ds.groups[i].rows);
+                    seg_sr_unlock(&raw mut seg.sr);
+                    n += crate::chunk::sift_grp_and_count(
+                        g.cast(),
+                        (&raw const ds.groups[i].rows).cast(),
+                    ) as u32;
                     i += 1;
                 } else {
                     let tail = &ds.groups[i + 1..];
@@ -126,7 +126,7 @@ unsafe extern "C" fn dead_term_cb(
                 }
             }
         }
-        r3_seg_sr_release(&raw mut seg.sr);
+        seg_sr_release(&raw mut seg.sr);
         if ds.has_prev {
             n += ds.prev_counts[ds.slot as usize];
         }
@@ -137,7 +137,7 @@ unsafe extern "C" fn dead_term_cb(
             return false;
         }
         ds.slot += 1;
-        r3_host_mcxt_reset(ds.termcx);
+        pg_mcxt_reset(ds.termcx);
         if let Err(st) = check_interrupts(ds.err) {
             ds.status = st;
             return false;
@@ -153,7 +153,7 @@ unsafe fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftSta
     // SAFETY: `ds.seg` is valid and `dead_term_cb` never longjmps.
     unsafe {
         let seg = &mut *ds.seg;
-        let st = r3_seg_dict_scan(
+        let st = seg_dict_scan(
             seg.dict,
             dead_term_cb,
             (ds as *mut DeadScanCtx).cast(),
@@ -180,7 +180,7 @@ unsafe fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftSta
             ds.has_prev = false;
         }
         if !ds.groups.is_empty() {
-            r3_seg_bump_dead_windows();
+            seg_bump_dead_windows();
         }
     }
     Ok(())
@@ -197,21 +197,17 @@ unsafe fn scan_dead_rs(
     unsafe {
         let l = seg_live_of(seg);
         let dm = &mut *docmap_rs(seg, err)?;
-        let cx = crate::host::host_mcxt_create(
-            r3_host_mcxt_current(),
-            c"sift dead postings",
-            false,
-            err,
-        )?;
+        let cx =
+            crate::host::host_mcxt_create(pg_mcxt_current(), c"sift dead postings", false, err)?;
         let termcx = match crate::host::host_mcxt_create(cx, c"sift dead postings term", false, err)
         {
             Ok(t) => t,
             Err(st) => {
-                r3_host_mcxt_delete(cx);
+                pg_mcxt_delete(cx);
                 return Err(st);
             }
         };
-        let budget = r3_seg_maint_budget() / 2;
+        let budget = seg_maint_budget() / 2;
         let mut ds = DeadScanCtx {
             seg,
             termcx,
@@ -239,7 +235,7 @@ unsafe fn scan_dead_rs(
                 let base = (byte / (BLCKSZ as u32)) * (BLCKSZ as u32);
                 if base != dirty_page {
                     let nbytes = (BLCKSZ as u32).min(h.nsb.div_ceil(8) - base) as usize;
-                    status_ok(r3_seg_live_copy(
+                    status_ok(seg_live_copy(
                         &raw const l,
                         live2_dirty_start(h) + u64::from(base),
                         nbytes,
@@ -299,15 +295,15 @@ unsafe fn scan_dead_rs(
                 ds.groups.push(DeadGroup { sb, rows: g, buf });
                 // Re-point `rows.off` after push only if Vec moved? No: `buf` heap pointer is stable!
                 let _ = ds.groups.last().map(|dg| dg.buf.as_ptr());
-                r3_seg_sr_release(&raw mut seg.sr);
+                seg_sr_release(&raw mut seg.sr);
                 check_interrupts(err)?;
             }
             dead_window_rs(&mut ds, true)?;
             (*live2_rs(seg, err)?).rok = false;
-            r3_seg_sr_release(&raw mut seg.sr);
+            seg_sr_release(&raw mut seg.sr);
             Ok(())
         })();
-        r3_host_mcxt_delete(cx);
+        pg_mcxt_delete(cx);
         res
     }
 }
@@ -377,7 +373,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_delete_key(
             ));
             for f in 0..(nfields as usize) {
                 let mut fdl_v = 0u16;
-                crate::try_status!(r3_seg_doc_field_dl(
+                crate::try_status!(seg_doc_field_dl(
                     s,
                     &raw const dc,
                     page as c_int,
@@ -464,7 +460,7 @@ unsafe fn write_dead_count(
         let n = (slot % cap) + 1;
         w.counts[(n - 1) as usize] = count;
         if n == cap || slot + 1 == w.header.nslots {
-            status_ok(r3_seg_live2_set_dead(
+            status_ok(seg_live2_set_dead(
                 &raw const w.live,
                 &raw const w.header,
                 slot + 1 - n,
@@ -490,10 +486,10 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
         if s.fmt < SIFT_SEGFMT_LIVEROWS {
             return SiftStatus::Ok;
         }
-        crate::try_status!(r3_seg_refresh_bounds(s, rf, err));
+        crate::try_status!(seg_refresh_bounds(s, rf, err));
         let l = seg_live_of(s);
         let mut h = CSiftLive2HeaderData::default();
-        let st = r3_seg_live2_header(&raw const l, &raw mut h, err);
+        let st = seg_live2_header(&raw const l, &raw mut h, err);
         crate::try_status!(st);
         if h.tbl_ndead == h.ndead {
             return SiftStatus::Ok;
@@ -510,7 +506,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
             return st;
         }
         if h.nslots == 0 {
-            crate::try_status!(r3_seg_live2_set_dead(
+            crate::try_status!(seg_live2_set_dead(
                 &raw const l,
                 &raw const h,
                 0,
@@ -519,7 +515,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
                 err
             ));
         }
-        r3_seg_sr_release(&raw mut s.sr);
+        seg_sr_release(&raw mut s.sr);
     }
     SiftStatus::Ok
 }
@@ -590,7 +586,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                                     (o + 1) as u16,
                                 );
                                 let mut is_dead = false;
-                                status_ok(r3_seg_call_bulkdelete_cb(
+                                status_ok(seg_call_bulkdelete_cb(
                                     cb,
                                     &raw mut tid,
                                     cbstate,
@@ -604,7 +600,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                                     sums.dl += u64::from(*dl.add(o));
                                     for f in 0..(nfields as usize) {
                                         let mut fv = 0u16;
-                                        status_ok(r3_seg_doc_field_dl(
+                                        status_ok(seg_doc_field_dl(
                                             s,
                                             &raw const dc,
                                             p as c_int,
@@ -649,7 +645,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                                         (wd * 64 + m.trailing_zeros() as usize + 1) as u16,
                                     );
                                     let mut is_dead = false;
-                                    status_ok(r3_seg_call_bulkdelete_cb(
+                                    status_ok(seg_call_bulkdelete_cb(
                                         cb,
                                         &raw mut tid,
                                         cbstate,
@@ -677,7 +673,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
             }
             Ok(())
         })();
-        r3_seg_sr_release(&raw mut s.sr);
+        seg_sr_release(&raw mut s.sr);
         if let Err(st) = res {
             return st;
         }
@@ -703,7 +699,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_docs(
         }
         let l = seg_live_of(s);
         let mut ndead = 0u64;
-        crate::try_status!(r3_seg_live_ndead(&raw const l, &raw mut ndead, err));
+        crate::try_status!(seg_live_ndead(&raw const l, &raw mut ndead, err));
         *out = (*s.hdr).ndocs - ndead;
     }
     SiftStatus::Ok

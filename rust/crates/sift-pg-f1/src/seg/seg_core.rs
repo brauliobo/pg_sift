@@ -89,9 +89,9 @@ pub(crate) unsafe fn seg_read_stream_impl(
     #[cfg(feature = "testing")]
     // SAFETY: testing flip hook.
     unsafe {
-        let flip = sift_test_seg_flip_at;
-        if flip != u64::MAX && flip >= off && (flip - off) < (len as u64) {
-            *dst.add((flip - off) as usize) ^= sift_test_seg_flip_mask;
+        let corrupt_at = sift_test_seg_flip_at;
+        if corrupt_at != u64::MAX && corrupt_at >= off && (corrupt_at - off) < (len as u64) {
+            *dst.add((corrupt_at - off) as usize) ^= sift_test_seg_flip_mask;
         }
     }
     Ok(())

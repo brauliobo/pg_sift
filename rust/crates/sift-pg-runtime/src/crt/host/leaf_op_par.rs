@@ -7,10 +7,9 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use super::cb_sql::{
-    PREV_GUARD_START, PREV_OA_HOOK, index_retire_begin, r3_cache_assign_cb, r3_cache_reclaim_cb,
-    r3_cache_xact_cb, r3_entry_finish, r3_entry_start, r3_forget_del_files, r3_forget_sub_files,
-    r3_guard_exec_start, r3_index_retire_xact, r3_object_access, r3_per_node, r3_per_plan,
-    r3_subxact_entry, r3_xact_entry,
+    PREV_GUARD_START, PREV_OA_HOOK, cache_assign_cb, cache_reclaim_cb, cache_xact_cb, entry_finish,
+    entry_start, forget_del_files, forget_sub_files, guard_exec_start, index_retire_begin,
+    index_retire_xact, object_access, per_node, per_plan, subxact_entry, xact_entry,
 };
 use super::pg_syms::{
     ACCESS_EXCLUSIVE_LOCK, ACCESS_SHARE_LOCK, CParCommonHead, CSiftParLeader, CSiftParWorker,
@@ -45,7 +44,7 @@ struct CR3ParLeader {
     pushed_active: bool,
 }
 
-unsafe extern "C" fn r3_plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
+unsafe extern "C" fn plain_rel_inval(_arg: usize, _cacheid: i32, _hashvalue: u32) {
     crate::crt::dispatch::sift_dispatch_invalidate();
 }
 
@@ -540,8 +539,8 @@ pub(super) unsafe fn par_wrk_end(a_p0: *mut c_void, err: *mut SiftErrBuf) -> Sif
 pub(super) unsafe fn init_cache() {
     unsafe {
         // `sift_cache_budget_define_gucs`
-        sift_xact_callback(Some(r3_cache_xact_cb), ptr::null_mut());
-        super::shm_budget_host::sift_shm_register_cache_reclaim(Some(r3_cache_reclaim_cb));
+        sift_xact_callback(Some(cache_xact_cb), ptr::null_mut());
+        super::shm_budget_host::sift_shm_register_cache_reclaim(Some(cache_reclaim_cb));
         let chk = pg::sift_crt_pg_cache_check() as usize as *mut c_void;
         DefineCustomIntVariable(
                     c"sift.backend_cache_kb".as_ptr(),
@@ -554,7 +553,7 @@ pub(super) unsafe fn init_cache() {
                     PGC_SUSET,
                     GUC_UNIT_KB,
                     chk,
-                    r3_cache_assign_cb as *mut c_void,
+                    cache_assign_cb as *mut c_void,
                     ptr::null_mut(),
                 );
     }
@@ -563,7 +562,7 @@ pub(super) unsafe fn init_cache() {
 pub(super) unsafe fn init_explain() {
     unsafe {
         // `sift_explain_init` (PG 18+, no-op on PG 17 via C leaf)
-        sift_r3_pg_explain_init(r3_per_plan, r3_per_node);
+        sift_r3_pg_explain_init(per_plan, per_node);
     }
 }
 
@@ -595,7 +594,7 @@ pub(super) unsafe fn init_build_guard() {
             PGC_S_OVERRIDE,
         );
         PREV_GUARD_START.with(|c| c.set(ExecutorStart_hook));
-        ExecutorStart_hook = Some(r3_guard_exec_start);
+        ExecutorStart_hook = Some(guard_exec_start);
     }
 }
 
@@ -622,7 +621,7 @@ pub(super) unsafe fn init_census() {
         ExecutorRun_hook = pg::sift_crt_pg_census_run() as usize as *mut c_void;
         super::pg_syms::sift_r3_census_prev_util = ProcessUtility_hook;
         ProcessUtility_hook = pg::sift_crt_pg_census_util() as usize as *mut c_void;
-        on_proc_exit(super::cb_sql::r3_census_exit_cb, 0);
+        on_proc_exit(super::cb_sql::census_exit_cb, 0);
     }
 }
 
@@ -646,7 +645,7 @@ pub(super) unsafe fn init_limits() {
             PGC_USERSET,
             GUC_NOT_IN_SAMPLE,
             chk,
-            super::cb_sql::r3_limits_assign_cb as *mut c_void,
+            super::cb_sql::limits_assign_cb as *mut c_void,
             ptr::null_mut(),
         );
     }
@@ -683,8 +682,8 @@ pub(super) unsafe fn init_begin_dispatch() {
         sift_r3_before_hooks.start = ExecutorStart_hook;
         sift_r3_before_hooks.run = ExecutorRun_hook;
         sift_r3_before_hooks.finish = ExecutorFinish_hook;
-        RegisterXactCallback(r3_xact_entry, ptr::null_mut());
-        RegisterSubXactCallback(r3_subxact_entry, ptr::null_mut());
+        RegisterXactCallback(xact_entry, ptr::null_mut());
+        RegisterSubXactCallback(subxact_entry, ptr::null_mut());
     }
 }
 
@@ -746,20 +745,20 @@ pub(super) unsafe fn init_end_dispatch() {
             take_ptr(slot, before, saved, q);
         }
         sift_r3_pg_rel_info_hook_sync(true);
-        swap_hook!(ExecutorStart_hook, start, r3_entry_start);
-        swap_hook!(ExecutorFinish_hook, finish, r3_entry_finish);
+        swap_hook!(ExecutorStart_hook, start, entry_start);
+        swap_hook!(ExecutorFinish_hook, finish, entry_finish);
         crate::crt::dispatch::sift_syscache_register(
             crate::table::pg_leaf::dispatch::pg_off::get(
                 crate::table::pg_leaf::dispatch::pg_off::SC_RELOID,
             ) as i32,
-            Some(r3_plain_rel_inval),
+            Some(plain_rel_inval),
             0,
         );
         crate::crt::dispatch::sift_syscache_register(
             crate::table::pg_leaf::dispatch::pg_off::get(
                 crate::table::pg_leaf::dispatch::pg_off::SC_INDEXRELID,
             ) as i32,
-            Some(r3_plain_rel_inval),
+            Some(plain_rel_inval),
             0,
         );
     }
@@ -783,13 +782,13 @@ pub(super) unsafe fn init_ops() {
                     ptr::null_mut(),
                 );
         PREV_OA_HOOK.with(|c| c.set(object_access_hook));
-        object_access_hook = Some(r3_object_access);
-        sift_xact_callback(Some(r3_index_retire_xact), ptr::null_mut());
+        object_access_hook = Some(object_access);
+        sift_xact_callback(Some(index_retire_xact), ptr::null_mut());
         if IsTransactionState() {
             index_retire_begin();
         }
-        sift_xact_callback(Some(r3_forget_del_files), ptr::null_mut());
-        sift_subxact_callback(Some(r3_forget_sub_files), ptr::null_mut());
+        sift_xact_callback(Some(forget_del_files), ptr::null_mut());
+        sift_subxact_callback(Some(forget_sub_files), ptr::null_mut());
         sift_col_track_init();
         sift_keystore_init();
     }
@@ -823,7 +822,7 @@ pub(super) unsafe fn init_shm_budget() {
                     PGC_SUSET,
                     GUC_UNIT_KB,
                     ptr::null_mut(),
-                    super::cb_sql::r3_shm_max_mem_assign_cb as *mut c_void,
+                    super::cb_sql::shm_max_mem_assign_cb as *mut c_void,
                     ptr::null_mut(),
                 );
         #[cfg(feature = "testing")]

@@ -9,7 +9,7 @@ use sift_table_am::dispatch::{
 };
 
 use crate::common::{
-    INVALID_OID, R3_ERR_WRONG_OBJECT_TYPE, cstr_str, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr,
+    INVALID_OID, TABLE_ERR_WRONG_OBJECT_TYPE, cstr_str, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr,
     tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q_cstr};
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_tbl_require(rel: *mut c_void) {
             if !sift_tbl_is_table(rel) {
                 let name = cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0));
                 return Err(raise_pg_err(
-                    R3_ERR_WRONG_OBJECT_TYPE,
+                    TABLE_ERR_WRONG_OBJECT_TYPE,
                     &format!("\"{name}\" is not a sift_table"),
                     None,
                     None,

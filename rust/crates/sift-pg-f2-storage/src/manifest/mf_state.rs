@@ -21,7 +21,7 @@ use super::mf_io::*;
 use super::pg_io::{
     BUFFER_LOCK_SHARE, CSiftRetire, PgBuf, sift_f2_pg_page_expect_try, sift_f2_pg_rel_name,
 };
-use crate::f2::manifest::{r3_alloc, r3_realloc, sift_r3_current_mcxt, sift_r3_pfree};
+use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
 use crate::guard::host_try;
 
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
@@ -418,7 +418,7 @@ pub fn write_pages_inner(rel: *mut c_void, blks: &[u32], imgs: &[u8]) -> Result<
 
 pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, SiftError> {
     let bytes = items.len().max(1) * size_of::<T>();
-    let p: *mut T = unsafe { r3_alloc(sift_r3_current_mcxt(), bytes, false, huge)?.cast() };
+    let p: *mut T = unsafe { try_alloc(sift_r3_current_mcxt(), bytes, false, huge)?.cast() };
     unsafe { sift_pg_base::guard::write_slice(p, items.as_ref()) };
     Ok(p)
 }
@@ -434,9 +434,9 @@ pub(crate) unsafe fn sift_mf_blk_add(b: *mut CBlkVec, blk: u32) {
             let nmax = (v.max * 2).max(16);
             let bytes = (nmax as usize) * size_of::<u32>();
             let p: *mut u32 = if v.v.is_null() {
-                unsafe { r3_alloc(sift_r3_current_mcxt(), bytes, false, false)?.cast() }
+                unsafe { try_alloc(sift_r3_current_mcxt(), bytes, false, false)?.cast() }
             } else {
-                unsafe { r3_realloc(v.v.cast(), bytes, false)?.cast() }
+                unsafe { try_realloc(v.v.cast(), bytes, false)?.cast() }
             };
             v.v = p;
             v.max = nmax;

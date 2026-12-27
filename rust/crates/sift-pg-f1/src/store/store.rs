@@ -466,7 +466,7 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
 /// Validates a metapage payload (`check_meta`).
 ///
 /// # Safety
-/// Called via `SIFT_RS_CALL` from `r3_core_store_pg.c` after `sift_store_check_page`.
+/// Called via `SIFT_RS_CALL` from `core_store_pg.c` after `sift_store_check_page`.
 pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
     index: *mut c_void,
     page: *const u8,
@@ -516,7 +516,7 @@ pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
 /// Validates a directory page payload (`check_dir`).
 ///
 /// # Safety
-/// Called via `SIFT_RS_CALL` from `r3_core_store_pg.c` after `sift_store_check_page`.
+/// Called via `SIFT_RS_CALL` from `core_store_pg.c` after `sift_store_check_page`.
 pub unsafe extern "C" fn sift_rs_f1_check_dir_payload(
     index: *mut c_void,
     page: *const u8,

@@ -15,16 +15,14 @@ use crate::abi::ws::{
     SIFT_SRCZONE_MAX, SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftColZoneC, SiftF1IdxC,
     SiftSrcBufC, SiftSrcDictC, SiftSrcHistC, SiftSrcLeafBufC, SiftSrcPresenceC, SiftSrcRollupC,
     SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC,
-    r3_a_allocset_create, r3_a_col_begin_zones_try, r3_a_col_close_try, r3_a_col_counters,
-    r3_a_col_def, r3_a_col_heap_sbs, r3_a_col_lane_n_try, r3_a_col_maint_tick_try,
-    r3_a_col_next_try, r3_a_col_open_try, r3_a_col_row_tids_try, r3_a_col_scan_note_try,
-    r3_a_col_super, r3_a_col_unit_bridge_may_try, r3_a_col_unit_dict_match_try,
-    r3_a_col_unit_except_try, r3_a_col_unit_filter_inline_text_try, r3_a_col_unit_hll_try,
-    r3_a_col_unit_keeps_except_try, r3_a_col_unit_lazy_dict, r3_a_col_unit_seg_count_try,
-    r3_a_col_unit_seg_elems_try, r3_a_col_unit_seg_range_try, r3_a_col_unit_split_try,
-    r3_a_col_view_export_try, r3_a_col_view_size, r3_a_col_zone_try, r3_a_def_value_lanes,
-    r3_a_rel_oid, r3_a_srczone_preds_try, r3_a_unit_stored, sift_r3_mcxt_reset,
-    sift_r3_mcxt_switch,
+    allocset_create, col_maint_tick_try, col_scan_note_try, col_unit_bridge_may_try,
+    col_unit_split_try, col_view_export_try, def_value_lanes, sift_col_heap_sbs, sift_col_super,
+    sift_col_unit_lazy_dict, sift_col_unit_stored, sift_col_view_size, sift_r3_mcxt_reset,
+    sift_r3_mcxt_switch, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_lane_n,
+    sift_rs_col_next, sift_rs_col_open, sift_rs_col_row_tids, sift_rs_col_unit_dict_match,
+    sift_rs_col_unit_except, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_hll,
+    sift_rs_col_unit_keeps_except, sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems,
+    sift_rs_col_unit_seg_range, sift_rs_col_zone, srczone_preds_try,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::pg_realloc;
@@ -68,8 +66,8 @@ pub unsafe extern "C" fn sift_f1_idx_colsource(impl_ptr: *mut c_void) -> *mut c_
 /// # Safety
 /// `src` and `out` must be valid pointers.
 pub unsafe fn sift_f1_units_pruned(src: *const c_void, out: *mut SiftAggGranCountsC) {
-    // SAFETY: `r3_a_col_counters` returns a valid `SiftColCountersC*`.
-    let c = unsafe { &*r3_a_col_counters(src) };
+    // SAFETY: `col_counters` returns a valid `SiftColCountersC*`.
+    let c = unsafe { &*crate::scan::source::ops::sift_col_counters(src) };
     // SAFETY: `out` is valid writable memory.
     let o = unsafe { &mut *out };
     o.pruned_zone += c.units_pruned - c.units_set;
@@ -96,7 +94,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_source_layout(
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
 pub unsafe extern "C" fn sift_rs_f1_idx_view_size(impl_ptr: *mut c_void) -> usize {
     // SAFETY: `impl_ptr` is valid.
-    unsafe { r3_a_col_view_size((*(impl_ptr as *mut SiftF1IdxC)).cs) }
+    unsafe { sift_col_view_size((*(impl_ptr as *mut SiftF1IdxC)).cs) }
 }
 
 /// Direct infallible C-ABI export for `SiftF1ReaderOps.nsb`.
@@ -105,7 +103,7 @@ pub unsafe extern "C" fn sift_rs_f1_idx_view_size(impl_ptr: *mut c_void) -> usiz
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
 pub unsafe extern "C" fn sift_rs_f1_idx_nsb(impl_ptr: *mut c_void) -> u32 {
     // SAFETY: `impl_ptr` is valid.
-    unsafe { r3_a_col_heap_sbs((*(impl_ptr as *mut SiftF1IdxC)).cs) }
+    unsafe { sift_col_heap_sbs((*(impl_ptr as *mut SiftF1IdxC)).cs) }
 }
 
 /// Direct infallible C-ABI export for `SiftF1ReaderOps.select`.
@@ -148,7 +146,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_pruned(
 /// `impl_ptr` must be a valid `SiftF1Idx*`.
 pub unsafe extern "C" fn sift_rs_f1_idx_super(impl_ptr: *mut c_void, on: bool) {
     // SAFETY: `impl_ptr` is valid.
-    unsafe { r3_a_col_super((*(impl_ptr as *mut SiftF1IdxC)).cs, on) };
+    unsafe { sift_col_super((*(impl_ptr as *mut SiftF1IdxC)).cs, on) };
 }
 
 /// Direct infallible C-ABI export for `SiftF1ReaderOps.unit_seg`.
@@ -164,7 +162,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
     // SAFETY: `impl_ptr` is valid.
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
-        if r3_a_unit_stored(&r.unit, &mut seg, &mut u) {
+        if sift_col_unit_stored(&r.unit, &mut seg, &mut u) {
             seg
         } else {
             ptr::null()
@@ -196,7 +194,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
         crate::guard::host_try(|eb| {
             // SAFETY: `heap`, `index`, `snapshot`, `mcxt`, `rref.cs` are valid.
             unsafe {
-                r3_a_col_open_try(
+                sift_rs_col_open(
                     heap,
                     index,
                     snapshot,
@@ -211,7 +209,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
         })?;
         crate::guard::host_try(|eb| {
             // SAFETY: `index`, `rref.cs` are valid.
-            unsafe { r3_a_col_scan_note_try(index, rref.cs, eb) }
+            unsafe { col_scan_note_try(index, rref.cs, eb) }
         })?;
         // SAFETY: `index` is valid.
         let lay = unsafe { f1_idx_layout_impl(index)? };
@@ -230,7 +228,11 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
             rref.wide = alloc_leaf_array::<SiftSrcWideC>(nleaves)?;
             rref.wgen = alloc_leaf_array::<u64>(nleaves)?;
             rref.ugen = 1;
-            sift_srcsel_init(&mut rref.sel, mcxt, r3_a_rel_oid(heap));
+            sift_srcsel_init(
+                &mut rref.sel,
+                mcxt,
+                crate::col::pg_prim::sift_cpg_rel_oid(heap),
+            );
         }
         Ok(())
     })();
@@ -275,9 +277,7 @@ pub unsafe fn sift_rs_f1_idx_view_export(
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: `impl_ptr` and `buf` are valid.
-        host_try(|eb| unsafe {
-            r3_a_col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf, eb)
-        })
+        host_try(|eb| unsafe { col_view_export_try((*(impl_ptr as *mut SiftF1IdxC)).cs, buf, eb) })
     })
 }
 
@@ -290,15 +290,15 @@ pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut c_void, err: *mut SiftErrBuf) 
         // SAFETY: `impl_ptr` is valid.
         let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
         // SAFETY: `r.cs` is valid.
-        let dirty_rows = unsafe { (*r3_a_col_counters(r.cs)).dirty_rows };
+        let dirty_rows = unsafe { (*crate::scan::source::ops::sift_col_counters(r.cs)).dirty_rows };
         // SAFETY: `r.index` is valid.
-        let indexoid = unsafe { r3_a_rel_oid(r.index) };
+        let indexoid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(r.index) };
         crate::guard::host_try(|eb| {
             // SAFETY: `r.cs` is valid.
-            unsafe { r3_a_col_close_try(r.cs, eb) }
+            unsafe { sift_rs_col_close(r.cs, eb) }
         })?;
         // SAFETY: `indexoid` is valid.
-        unsafe { r3_a_col_maint_tick_try(indexoid, dirty_rows as i64) }
+        unsafe { col_maint_tick_try(indexoid, dirty_rows as i64) }
     })
 }
 
@@ -320,14 +320,13 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_begin(
         // SAFETY: zero-init predicate array.
         let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = unsafe { core::mem::zeroed() };
         // SAFETY: `r.zones`, `r.cxt`, `prune`, `preds`, `n` are valid.
-        let n = unsafe {
-            r3_a_srczone_preds_try(&mut r.zones, r.cxt, prune, nprune, preds.as_mut_ptr())
-        }?;
+        let n =
+            unsafe { srczone_preds_try(&mut r.zones, r.cxt, prune, nprune, preds.as_mut_ptr()) }?;
         if r.elems.is_null() {
             crate::guard::host_try(|eb| {
                 // SAFETY: `r.cs`, `preds`, `r.zones.zone` are valid.
                 unsafe {
-                    r3_a_col_begin_zones_try(
+                    sift_rs_col_begin_zones(
                         r.cs,
                         preds.as_ptr(),
                         n,
@@ -362,7 +361,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_begin(
             }
             *r.zbuf.add(nz) = *r.elems;
             host_try(|eb| {
-                r3_a_col_begin_zones_try(
+                sift_rs_col_begin_zones(
                     r.cs,
                     preds.as_ptr(),
                     n,
@@ -395,7 +394,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_next(
         let nrow: u32 = loop {
             // SAFETY: `r.cs`, `r.unit`, `got` are valid.
             let got = host_out(false, |output, err| unsafe {
-                r3_a_col_next_try(r.cs, &mut r.unit, output, err)
+                sift_rs_col_next(r.cs, &mut r.unit, output, err)
             })?;
             if !got {
                 // SAFETY: `out` is valid.
@@ -508,12 +507,12 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_tids(
             }
             // SAFETY: `r.unit`, `ords`, `tids` are valid.
             host_try(|eb| unsafe {
-                r3_a_col_row_tids_try(&r.unit, ords.as_ptr(), cnt as u32, tids, eb)
+                sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids, eb)
             })?;
         } else {
             crate::guard::host_try(|eb| {
                 // SAFETY: `r.unit`, `rows`, `tids` are valid.
-                unsafe { r3_a_col_row_tids_try(&r.unit, rows, cnt as u32, tids, eb) }
+                unsafe { sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids, eb) }
             })?;
         }
         Ok(())
@@ -527,9 +526,9 @@ unsafe fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWid
     // SAFETY: `r.wgen[idx]` is valid.
     if unsafe { *r.wgen.add(idx) } != r.ugen {
         // SAFETY: `r.cs` is valid.
-        let def = unsafe { r3_a_col_def(r.cs, leaf) };
+        let def = unsafe { crate::scan::source::ops::sift_col_def(r.cs, leaf).cast() };
         // SAFETY: `def` is valid.
-        let nlanes = unsafe { r3_a_def_value_lanes(def) } as usize;
+        let nlanes = unsafe { def_value_lanes(def) } as usize;
         // SAFETY: zero-init `SiftColVecC` array.
         let mut v: [SiftColVecC; SIFT_COL_MAX_LANES as usize] = unsafe { core::mem::zeroed() };
         for (k, vk) in v.iter_mut().take(nlanes).enumerate() {

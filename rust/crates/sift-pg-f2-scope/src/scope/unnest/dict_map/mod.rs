@@ -1,7 +1,7 @@
 //! Rust-owned `UnDictMapState` (`dict_map.c` + `dict_emit.c`).
 //!
 //! Owns the dictionary-level derivation and LEFT JOIN mapping cache directly in Rust
-//! (`Box<UnDictMapState>` stored in `CUnRun.dict_map`), eliminating all `r3_pg_dm_*` hooks
+//! (`Box<UnDictMapState>` stored in `CUnRun.dict_map`), eliminating all `pg_dm_*` hooks
 //! and obsolete `sift_rs_udm_*` / `sift_f2_unnest_dict_{reset,drv_active,dim_1key,dim_2key}` exports.
 
 pub mod emit;

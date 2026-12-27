@@ -1,5 +1,3 @@
-//! Helper functions for `r3_tbl2_ffi::col_am_preds` (numeric, LIKE, narrowing, xtime).
-
 pub use crate::host::sift_col_wbuf_lookup_ok;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;

@@ -413,7 +413,7 @@ pub(crate) unsafe fn relops_alter_check_rs(index: *mut c_void) -> Result<(), Sif
             }
             Ok(())
         })();
-        unsafe { crate::r3_aex_ffi::sift_dir_free(snap) };
+        unsafe { crate::execution_kernels::sift_dir_free(snap) };
         res
     } else {
         let mut r_ar = SiftF1APgReq::sub(4).p(0, index);

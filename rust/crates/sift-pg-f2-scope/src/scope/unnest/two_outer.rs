@@ -9,7 +9,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_agg::unnest::r3_exec::{
+use sift_f2_agg::unnest::parallel_streams::{
     apply_two_cov_dates, outer_distinct_hash, outer_key_hash_words, words_equal_mask,
 };
 

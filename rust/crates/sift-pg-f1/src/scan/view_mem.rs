@@ -24,8 +24,8 @@ use crate::ffi_guard;
 use crate::scan::source::scan_add_mem_impl;
 use crate::scan::unit::col_hf_deleted_impl;
 use crate::scan::{
-    COLO_TABLE, SIFT_COLO_NOWBUF, r3_c_dir_bytes, r3_c_dir_copy_try, r3_c_dir_read_try,
-    r3_c_dvec_open_try, r3_c_rel_nblocks_try, r3_c_tomb_deleted_offsets_try,
+    COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dir_copy_try, dir_read_try, dvec_open_try,
+    sift_cpg_rel_nblocks, tomb_deleted_offsets_try,
 };
 use crate::wbuf::batches::sift_rs_cwbuf_batches_keys;
 use crate::wbuf::core_wbuf::sift_cwbuf_key_leaf;
@@ -99,7 +99,7 @@ pub(crate) unsafe fn scan_view_load_impl(
             (*vh, vh.add(1).cast::<c_void>())
         };
         // SAFETY: copies `SiftDirSnapshot` via `SIFT_HOST_TRY`.
-        let dir_copy = unsafe { r3_c_dir_copy_try(dir_src) }?;
+        let dir_copy = unsafe { dir_copy_try(dir_src) }?;
         // SAFETY: `sp` points to a valid `SiftColSource`.
         unsafe {
             (*sp).dir = dir_copy.cast::<SiftDirSnapshotC>();
@@ -113,12 +113,12 @@ pub(crate) unsafe fn scan_view_load_impl(
     let _ = unsafe { cwbuf_flush_impl(index)? };
     // SAFETY: reads heap block count via `SIFT_HOST_TRY`.
     let nblocks: u32 = host_out(0, |output, err| unsafe {
-        r3_c_rel_nblocks_try(heap, output, err)
+        sift_cpg_rel_nblocks(heap, output, err)
     })?;
     let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
     // SAFETY: reads directory snapshot via `SIFT_HOST_TRY`.
     let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
-        r3_c_dir_read_try(index, scope, keys, output, err)
+        dir_read_try(index, scope, keys, output, err)
     })?;
     let heap_sbs = if nblocks == 0 {
         0
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_col_view_size(src: *const c_void) -> usize {
     // SAFETY: `src` points to a valid `SiftColSource`.
     unsafe {
         let dir = (*(src as *const SiftColSourceC)).dir.cast::<c_void>();
-        COLVIEW_DIR_OFF + r3_c_dir_bytes(dir)
+        COLVIEW_DIR_OFF + dir_bytes(dir)
     }
 }
 
@@ -178,7 +178,7 @@ pub unsafe fn sift_col_view_export(src: *const c_void, buf: *mut c_void) {
     unsafe {
         let sp = &*(src as *const SiftColSourceC);
         let dir = sp.dir.cast::<c_void>();
-        let bytes = r3_c_dir_bytes(dir);
+        let bytes = dir_bytes(dir);
         let hdr = buf as *mut ColViewHdrC;
         *hdr = ColViewHdrC {
             heap_sbs: sp.heap_sbs,
@@ -595,7 +595,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
     };
     // SAFETY: queries `sift_tomb_deleted_offsets` via `SIFT_HOST_TRY`.
     let ok = host_out(false, |output, err| unsafe {
-        r3_c_tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output, err)
+        tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output, err)
     })?;
     if !b.is_null() {
         // SAFETY: caches result in `b`.
@@ -618,6 +618,6 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
 pub unsafe fn sift_rs_col_dv_open(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: opens deletion record overlay via `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { r3_c_dvec_open_try(src, eb) })
+        host_try(|eb| unsafe { dvec_open_try(src, eb) })
     })
 }

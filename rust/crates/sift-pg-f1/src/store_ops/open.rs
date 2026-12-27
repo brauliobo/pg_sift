@@ -12,9 +12,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_close(
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: closes delta reader, PG resources, relation, and deletes context.
-        unsafe { r3_a_delta_close_try(base) }?;
+        unsafe { delta_close_try(base) }?;
         // SAFETY: cleans up PG slots/estate/rels/cx via `SIFT_HOST_TRY`.
-        unsafe { r3_a_f1_close_pg_try(base) }
+        unsafe { f1_close_pg_try(base) }
     })
 }
 
@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             // SAFETY: opens table reader via `SIFT_HOST_TRY`.
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
             host_try(|eb| unsafe {
-                r3_a_rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view, out, eb)
+                rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view, out, eb)
             })?;
             return Ok(());
         }
@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         if !quals.is_null() && range.is_null() {
             // SAFETY: extracts bounds via `SIFT_HOST_TRY`.
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            nbound = unsafe { r3_a_srcfold_bounds_try(quals, bounds.as_mut_ptr()) }?;
+            nbound = unsafe { srcfold_bounds_try(quals, bounds.as_mut_ptr()) }?;
         }
         // SAFETY: zero-init `SiftKeyRangeC`.
         let mut keys: SiftKeyRangeC = unsafe { core::mem::zeroed() };
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             crate::guard::host_try(|eb| {
                 // SAFETY: builds key range via `SIFT_HOST_TRY`.
                 unsafe {
-                    r3_a_open_reader_key_range_try(
+                    open_reader_key_range_try(
                         rels.rel,
                         bounds.as_ptr(),
                         nbound,
@@ -273,7 +273,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
         }
         if (col_type as u32) == SVEC_DATUM {
             // SAFETY: queries `getBaseType` via `SIFT_HOST_TRY`.
-            let base_ty = unsafe { r3_a_get_base_type_try(typid) }?;
+            let base_ty = unsafe { get_base_type_try(typid) }?;
             if base_ty == JSONBOID {
                 // bind_doc
                 let holds = attno >= 1
@@ -290,7 +290,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 let mut tl = 0i16;
                 let mut tbv = false;
                 // SAFETY: queries `get_typlenbyval` via `SIFT_HOST_TRY`.
-                unsafe { r3_a_get_typlenbyval_try(JSONBOID, &mut tl, &mut tbv) }?;
+                unsafe { get_typlenbyval_try(JSONBOID, &mut tl, &mut tbv) }?;
                 // SAFETY: updates `in.col[i]`, `typlen`, `typbyval`, `doc_col`, `doc_att`.
                 unsafe {
                     (*sp).r#in.col[i].typid = JSONBOID;
@@ -331,7 +331,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                 // SAFETY: zero-init `SiftSrcStatsC`.
                 let mut st_src: SiftSrcStatsC = unsafe { core::mem::zeroed() };
                 // SAFETY: reads stats via `SIFT_HOST_TRY`.
-                unsafe { r3_a_rd_stats_try(rd, rels.rel, &mut st_src) }?;
+                unsafe { rd_stats_try(rd, rels.rel, &mut st_src) }?;
                 // SAFETY: writes `jrootless[i]`.
                 unsafe {
                     let lid = (*jl).id as usize;
@@ -371,7 +371,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
         if l.is_null() {
             if attno_found(attno) >= 0 {
                 // SAFETY: resolves connected found leaf via `SIFT_HOST_TRY`.
-                l = unsafe { r3_a_f1_found_leaf_try(rels.rel, lay, attno) }?;
+                l = unsafe { f1_found_leaf_try(rels.rel, lay, attno) }?;
             } else {
                 // SAFETY: resolves standard input leaf.
                 l = unsafe { input_leaf(sp, att, vec_class(col_type))? };
@@ -391,7 +391,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
             let mut tl = 0i16;
             let mut tbv = false;
             // SAFETY: queries `get_typlenbyval` via `SIFT_HOST_TRY`.
-            unsafe { r3_a_get_typlenbyval_try(t, &mut tl, &mut tbv) }?;
+            unsafe { get_typlenbyval_try(t, &mut tl, &mut tbv) }?;
             // SAFETY: writes `in.col[i].typid`, `typlen[i]`, `typbyval[i]`.
             unsafe {
                 (*sp).r#in.col[i].typid = t;
@@ -513,7 +513,7 @@ pub(crate) unsafe fn f1_source_open_impl(
     };
     // SAFETY: creates child AllocSet under `parent`.
     let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-        r3_a_allocset_create(parent, c"sift f1 source".as_ptr(), output, err)
+        allocset_create(parent, c"sift f1 source".as_ptr(), output, err)
     })?;
     // SAFETY: allocates `SiftF1Src` zeroed in `cx`.
     let s = unsafe { pg_alloc(cx, size_of::<SiftF1SrcC>(), 8, true)? };
@@ -525,11 +525,11 @@ pub(crate) unsafe fn f1_source_open_impl(
         let mut batch_cx: *mut HostMemCtx = ptr::null_mut();
         crate::guard::host_try(|eb| {
             // SAFETY: creates unit and batch child contexts.
-            unsafe { r3_a_allocset_create(cx, c"sift f1 source unit".as_ptr(), &mut unit_cx, eb) }
+            unsafe { allocset_create(cx, c"sift f1 source unit".as_ptr(), &mut unit_cx, eb) }
         })?;
         crate::guard::host_try(|eb| {
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-            unsafe { r3_a_allocset_create(cx, c"sift f1 source batch".as_ptr(), &mut batch_cx, eb) }
+            unsafe { allocset_create(cx, c"sift f1 source batch".as_ptr(), &mut batch_cx, eb) }
         })?;
         // SAFETY: `sp` points to a freshly allocated `SiftF1Src`; `in_ptr` is a valid `SiftAggInput`.
         let (indexoid, is_table) = unsafe {
@@ -553,25 +553,25 @@ pub(crate) unsafe fn f1_source_open_impl(
             heap: ptr::null_mut(),
         };
         // SAFETY: opens F1 relation via `SIFT_HOST_TRY`.
-        unsafe { r3_a_f1_rel_open_try(indexoid, is_table, &mut rels) }?;
+        unsafe { f1_rel_open_try(indexoid, is_table, &mut rels) }?;
         let rd = sift_f1_reader_of(is_table);
         let target_rel = if is_table { rels.heap } else { rels.rel };
         // SAFETY: writes `rels` and `rd`, and fetches layout.
         unsafe {
             (*sp).rels = rels;
             (*sp).rd = rd;
-            let lay = r3_a_rd_layout_try(rd, target_rel)?;
+            let lay = rd_layout_try(rd, target_rel)?;
             (*sp).lay = lay;
         }
         // SAFETY: initializes bridge, binds columns/elems, dups quals, opens delta, binds PG state, prunes.
         unsafe {
-            r3_a_src_open_pre_try(s, scan.bridge)?;
+            src_open_pre_try(s, scan.bridge)?;
             bind_columns(sp)?;
             bind_elems(sp, scan.elem, scan.nelem)?;
-            r3_a_src_open_mid_try(s, quals)?;
+            src_open_mid_try(s, quals)?;
             (*sp).delta.snapshot = snap;
             (*sp).delta.source = s;
-            r3_a_delta_open_try(s, scan.range)?;
+            delta_open_try(s, scan.range)?;
             let view = if scan.range.is_null() {
                 ptr::null()
             } else {
@@ -580,14 +580,14 @@ pub(crate) unsafe fn f1_source_open_impl(
             (*sp).view = view;
             let src = (*sp).src;
             if !scan.cube.is_null() {
-                r3_a_rd_super(rd, src, true);
+                rd_super(rd, src, true);
             }
-            r3_a_src_open_post_try(s, scan)?;
+            src_open_post_try(s, scan)?;
             if !scan.keep.is_null() {
-                r3_a_rd_select(rd, src, scan.keep);
+                rd_select(rd, src, scan.keep);
             }
             if !scan.elems.is_null() {
-                r3_a_rd_elems(rd, src, scan.elems);
+                rd_elems(rd, src, scan.elems);
             }
             f1_src_prune_begin_impl(s, scan)?;
         }
@@ -597,7 +597,7 @@ pub(crate) unsafe fn f1_source_open_impl(
     unsafe { sift_r3_mcxt_switch(old) };
     res?;
     // SAFETY: initializes `s->base` function pointers.
-    unsafe { r3_a_f1_init_source_base(s) };
+    unsafe { f1_init_source_base(s) };
     Ok(s)
 }
 
@@ -648,7 +648,7 @@ pub unsafe extern "C" fn sift_rs_f1_open(
         let mut cx: *mut HostMemCtx = ptr::null_mut();
         let mut snap: *mut c_void = ptr::null_mut();
         // SAFETY: extracts `es_query_cxt` and `es_snapshot`.
-        unsafe { r3_a_f1_open_estate(estate, &mut cx, &mut snap) };
+        unsafe { f1_open_estate(estate, &mut cx, &mut snap) };
         // SAFETY: opens source.
         let s = unsafe { f1_source_open_impl(cx, snap, in_ptr, quals, ptr::null())? };
         // SAFETY: `out` is valid.

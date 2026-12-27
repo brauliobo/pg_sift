@@ -14,9 +14,7 @@ use super::progress::{
     CBoundValue, CProgressRow, CProgressSample, IO_COUNT, IO_TEMP_BLKS_WRITTEN, PROGRESS_OVERFLOW,
     PROGRESS_PARTICIPANTS, SIFT_JOB_NONE, sift_r3_host_prog_phase_count,
 };
-use super::{
-    R3PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_now_us, sift_r3_host_phase_visit,
-};
+use super::{PhaseVisit, copy_cstr, cstr_or_empty, sift_r3_host_now_us, sift_r3_host_phase_visit};
 
 const REBUILD_REASON_NAMES: [&str; 8] = [
     "new_part",
@@ -46,7 +44,7 @@ fn merge_counter(loss: &mut i32, v: &mut u64, add: u64) {
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_progress_sum(r: *const CProgressRow) -> CProgressSample {
     // SAFETY: phase visit + `r` is a valid `CProgressRow`.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlSum as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSum as i32) };
     // SAFETY: `r` is valid.
     let row = unsafe { &*r };
     let mut sum = row.participants[0];

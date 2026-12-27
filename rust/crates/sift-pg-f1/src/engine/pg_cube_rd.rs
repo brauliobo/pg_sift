@@ -14,8 +14,8 @@ use crate::engine::SCV_CODE;
 use crate::engine::cube_abi::{SiftF1UnitSinkC, SiftSrcPresenceC, SiftSrcRollupNeedC};
 use crate::engine::pg_cal_key::SiftSrcFoldArgsC;
 use crate::engine::preagg_orch::{AggAccC, SiftSrcHistC, SiftSrcRollupC, SiftSrcUnitAggC};
+use crate::execution_kernels::agg_abi::CSiftAggScanStats;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
-use crate::r3_aex_ffi::agg_abi::CSiftAggScanStats;
 use crate::root::rel_cache_api::col_pre_stats_impl;
 use crate::root::scan_sample_exports::SiftRollupCoverDescC;
 

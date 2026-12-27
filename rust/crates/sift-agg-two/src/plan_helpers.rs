@@ -194,8 +194,8 @@ pub fn two_arm_raw_cost(cp_total_cost: f64, cp_rows: f64, cpu_tuple_cost: f64) -
 }
 
 /// Maps comparison operator name to `SiftTwoBinOp`, optionally flipped (`two_bin_op_of`).
-pub fn two_bin_op_of_name(name: &[u8], flip: bool) -> Option<u8> {
-    let (op, flipped) = match name {
+pub fn two_bin_op_of_name(name: &[u8], swapped: bool) -> Option<u8> {
+    let (op, reversed_op) = match name {
         b"<" => (STWO_BOP_LT, STWO_BOP_GT),
         b"<=" => (STWO_BOP_LE, STWO_BOP_GE),
         b"=" => (STWO_BOP_EQ, STWO_BOP_EQ),
@@ -204,7 +204,7 @@ pub fn two_bin_op_of_name(name: &[u8], flip: bool) -> Option<u8> {
         b"<>" => (STWO_BOP_NE, STWO_BOP_NE),
         _ => return None,
     };
-    Some(if flip { flipped } else { op })
+    Some(if swapped { reversed_op } else { op })
 }
 
 /// Computes `mapping_entity_dim`: returns the unique dim index in `dims` referenced by

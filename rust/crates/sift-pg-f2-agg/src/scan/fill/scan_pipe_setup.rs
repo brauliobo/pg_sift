@@ -18,7 +18,7 @@ use super::scan_setup::{
 };
 use super::{CAggDerived, CAggScan, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::common::{err_failed, host_alloc_in};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggPipe;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe;
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, sift_vx_out_init_sized};
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;

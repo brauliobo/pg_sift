@@ -394,7 +394,7 @@ pub(crate) unsafe extern "C" fn pred_keys_cb(
         *null_out = false;
         let mut found = false;
         // `SiftColPred` has `int col` at offset 0 and stride `sizeof(SiftColPred)` = 48? Let's verify!
-        // Note: `SiftColPredC` is defined in `flip2_f1::ctest::SiftColPredC`!
+
         let pred_sz = size_of::<crate::core::ctest::SiftColPredC>();
         for i in 0..pk.npreds.max(0) as usize {
             let p = pk

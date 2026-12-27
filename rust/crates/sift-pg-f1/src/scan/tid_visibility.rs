@@ -1,4 +1,4 @@
-//! Direct Rust implementations of `r3_c_filter_tids_pg_try` and `r3_c_vet_pg_try`
+//! Direct Rust implementations of `filter_tids_pg_try` and `vet_pg_try`
 //! (replacing `f1_pg_scan_ext.c` TID filtering and visibility vetting loops).
 
 use crate::common::host_out;
@@ -32,7 +32,7 @@ use crate::scan::unit::seg::{
 use crate::scan::{
     COL_MARK_ROW_PRICE, CS_OFF_ARENA, CS_OFF_CNT, CS_OFF_HFLOG, CS_OFF_INDEX, CS_OFF_VISIBILITY,
     ColUnitC, SIFT_BLK_PAGES, SIFT_CKEYED_BATCH, SiftColCountersC, SiftColVisibilityC, bit_clear,
-    bit_set, bit_test, r3_c_col_marks_note, r3_c_jitter,
+    bit_set, bit_test, jitter, sift_col_marks_note,
 };
 use sift_pg_core::sys::root::filter::{
     SiftFilter, SiftFilterSB, sift_filter_block, sift_filter_sb,
@@ -41,9 +41,9 @@ use sift_pg_core::sys::root::filter::{
 use crate::consts::MAX_HEAP_TUPLES_PER_PAGE;
 
 #[cfg(feature = "testing")]
-use crate::leaf::scan_visibility::r3_c_paranoid_report;
+use crate::leaf::scan_visibility::paranoid_report;
 use crate::leaf::scan_visibility::{
-    r3_c_hf_taken_add, r3_c_vis_counters_call, r3_c_vis_filter_page_try, r3_c_vis_stream_try,
+    hf_taken_add, vis_counters_call, vis_filter_page_try, vis_stream_try,
 };
 
 #[cfg(feature = "testing")]
@@ -108,11 +108,10 @@ fn sel_next(bits: *const u64, nw: u32, from: u32) -> u32 {
     w * 64 + m.trailing_zeros()
 }
 
-/// Direct Rust replacement for `r3_c_filter_tids_pg_try`.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe fn r3_c_filter_tids_pg_try(
+pub(crate) unsafe fn filter_tids_pg_try(
     cu: *mut ColUnitC,
     filter_p: *const c_void,
     sel: *mut SiftColSelC,
@@ -353,11 +352,10 @@ unsafe extern "C" fn vet_stream_next(arg: *mut c_void) -> u32 {
     }
 }
 
-/// Direct Rust replacement for `r3_c_vet_pg_try`.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe fn r3_c_vet_pg_try(
+pub(crate) unsafe fn vet_pg_try(
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,
     out_b: *mut bool,
@@ -379,7 +377,7 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
         } else {
             host_try(|eb| unsafe { sift_rs_unit_allvisible(cu, &mut av, eb) })?;
         }
-        unsafe { r3_c_jitter() };
+        unsafe { jitter() };
         #[cfg(feature = "testing")]
         let paranoid = unsafe { sift_test_col_paranoid };
         #[cfg(not(feature = "testing"))]
@@ -397,7 +395,7 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
             let hflog = unsafe { *cs_ptr::<*const u64>(src, CS_OFF_HFLOG) };
             let hf_gen = unsafe { *hflog };
             unsafe {
-                r3_c_col_marks_note(
+                sift_col_marks_note(
                     index,
                     hf_gen,
                     (f64::from(sift_col_sel_count(sel)) * COL_MARK_ROW_PRICE) as u64,
@@ -448,7 +446,7 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
             npages += 1;
             if npages == 8 && !hf && !vis.stream.is_null() {
                 unsafe {
-                    r3_c_vis_stream_try(
+                    vis_stream_try(
                         vis,
                         Some(vet_stream_next),
                         (&raw mut ahead).cast(),
@@ -498,9 +496,9 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
             }
             if hf_ok {
                 cnt.rows_log += n;
-                unsafe { r3_c_hf_taken_add(n as i64) };
+                unsafe { hf_taken_add(n as i64) };
             } else {
-                unsafe { r3_c_vis_filter_page_try(vis, blk, offmask.as_mut_ptr()) }?;
+                unsafe { vis_filter_page_try(vis, blk, offmask.as_mut_ptr()) }?;
             }
             let mut q = sel_next(sr.bits, sr.nwords, lo);
             while q < hi {
@@ -521,7 +519,7 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
                             && !av.is_null()
                             && unsafe { bit_test(av, bidx) }
                         {
-                            unsafe { r3_c_paranoid_report(src, cu, blk, off as u16) };
+                            unsafe { paranoid_report(src, cu, blk, off as u16) };
                             q = sel_next(sr.bits, sr.nwords, q + 1);
                             continue;
                         }
@@ -532,11 +530,11 @@ pub(crate) unsafe fn r3_c_vet_pg_try(
             }
         }
         if streamed {
-            unsafe { r3_c_vis_stream_try(vis, None, ptr::null_mut(), false) }?;
+            unsafe { vis_stream_try(vis, None, ptr::null_mut(), false) }?;
         }
         if !vis.counters.is_null() {
             let mut pages = 0i64;
-            unsafe { r3_c_vis_counters_call(vis, &mut pages) };
+            unsafe { vis_counters_call(vis, &mut pages) };
             unsafe {
                 (*cs_ptr::<SiftColCountersC>(src, CS_OFF_CNT)).heap_pages += pages as u64;
             }

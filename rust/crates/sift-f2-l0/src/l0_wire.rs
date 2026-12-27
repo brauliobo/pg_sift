@@ -542,7 +542,7 @@ pub fn slab_page_lsn(page: &[u8; BLCKSZ]) -> u64 {
 }
 
 /// Validates an L0 slab page (opaque type/part_id, magic, checksum, and optional
-/// minimum payload size) and returns its decoded summary (`r3_check_slab`).
+/// minimum payload size) and returns its decoded summary (`check_slab`).
 pub fn inspect_slab_page(
     page: &[u8; BLCKSZ],
     blk: u32,
@@ -622,7 +622,7 @@ pub fn inspect_href_page_tids(
     ))
 }
 
-/// Accumulates one L0 slab page into a chain stamp (`r3_tb_page` / `sift_l0_slab_stamp`).
+/// Accumulates one L0 slab page into a chain stamp (`tb_page` / `sift_l0_slab_stamp`).
 #[inline]
 pub fn slab_stamp_accumulate(
     lsn: &mut u64,
@@ -675,7 +675,7 @@ pub fn raw_page_reset_body(pg: &mut [u8; BLCKSZ]) {
     pg[12..14].copy_from_slice(&24u16.to_le_bytes());
 }
 
-/// Formats an open sharded batch slab page (`r3_slab_fmt` in `l0/href_pg_ext.c`).
+/// Formats an open sharded batch slab page (`slab_fmt` in `l0/href_pg_ext.c`).
 pub fn shard_slab_format_raw(pg: &mut [u8; BLCKSZ], prev: u32, chain_pages: u16, chain_rows: u32) {
     raw_page_reset_body(pg);
     let lower = (24 + SIFT_L0_SLAB_HDR_SIZE) as u16;
@@ -696,7 +696,7 @@ pub fn shard_slab_format_raw(pg: &mut [u8; BLCKSZ], prev: u32, chain_pages: u16,
 }
 
 /// Appends one pre-encoded batch record `rec` to an open sharded slab page
-/// (`r3_place_pages` non-href branch).
+/// (`place_pages` non-href branch).
 pub fn shard_slab_add_batch_raw(pg: &mut [u8; BLCKSZ], rec: &[u8], fxid: u64) {
     let lower = usize::from(u16::from_le_bytes([pg[12], pg[13]]));
     if lower + rec.len() > BLCKSZ || rec.len() < 8 {
@@ -721,7 +721,7 @@ pub fn shard_slab_add_batch_raw(pg: &mut [u8; BLCKSZ], rec: &[u8], fxid: u64) {
     }
 }
 
-/// Formats an open sharded pending-delete page (`r3_pd_fmt` in `l0/href_pg_ext.c`).
+/// Formats an open sharded pending-delete page (`pd_fmt` in `l0/href_pg_ext.c`).
 pub fn shard_pd_format_raw(pg: &mut [u8; BLCKSZ], prev: u32, chain_pages: u16) {
     use crate::pend_del::{
         SIFT_PEND_DEL_HDR_SIZE, SIFT_PEND_DEL_MAGIC, SIFT_PEND_DEL_PLAIN, SIFT_PEND_DEL_REV,
@@ -745,7 +745,7 @@ pub fn shard_pd_format_raw(pg: &mut [u8; BLCKSZ], prev: u32, chain_pages: u16) {
 }
 
 /// Appends raw 16-byte `SiftPendDelRec` entries to an open sharded pending-delete
-/// page and widens `min_xid`/`max_xid` (`r3_pd_add`).
+/// page and widens `min_xid`/`max_xid` (`pd_add`).
 pub fn shard_pd_add_raw(
     pg: &mut [u8; BLCKSZ],
     dels_raw: &[u8],
@@ -790,7 +790,7 @@ pub fn shard_pd_add_raw(
     pg[48..56].copy_from_slice(&hi.to_le_bytes());
 }
 
-/// Computes desired flush state (`SIFT_L0_FLUSH_*`) from directory totals (`r3_note_flush_dir`).
+/// Computes desired flush state (`SIFT_L0_FLUSH_*`) from directory totals (`note_flush_dir`).
 #[inline]
 pub fn shard_dir_flush_want(
     nshards: usize,
@@ -863,7 +863,7 @@ pub const fn part_desc_f21_flags(hdr_version: u16, fmt21_flags: u32) -> u32 {
     out
 }
 
-/// Effective soft/hard row and page ceilings for heap-ref L0 chains (`r3_href_eff_limits`).
+/// Effective soft/hard row and page ceilings for heap-ref L0 chains (`href_eff_limits`).
 #[inline]
 pub const fn href_eff_limits(flush_rows_lim: u32) -> (u32, u32, u32) {
     const SLAB_FLUSH_DEFAULT: u32 = 4096;
@@ -892,7 +892,7 @@ pub fn slab_page_is_href(page: &[u8; BLCKSZ]) -> bool {
     }
 }
 
-/// Checks whether a heap-ref L0 tail page can accept `n` more refs (`r3_href_page_takes`).
+/// Checks whether a heap-ref L0 tail page can accept `n` more refs (`href_page_takes`).
 #[inline]
 pub fn href_page_takes(page: &[u8; BLCKSZ], n: u32, in_place: bool, flush_rows_lim: u32) -> bool {
     const MICRO_MIN: u32 = 256;

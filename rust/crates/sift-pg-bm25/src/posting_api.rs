@@ -18,8 +18,8 @@ use crate::query_api::{check_r3, copy_c_field};
 use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::host::{
-    host_alloc_zero_checked, r3_host_alloc, r3_host_alloc_aligned, r3_host_check_interrupts,
-    rs_register_drop, sift_codec_corrupt,
+    host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_check_interrupts, rs_register_drop,
+    sift_codec_corrupt,
 };
 use crate::kernels::sift_kern;
 use crate::pos_driver::RsPosCache;
@@ -90,13 +90,11 @@ pub struct CSiftPostingCursor {
 }
 
 pub(super) use crate::host_ops::io_ops::{
-    r3_cur_seek_ext_try, r3_host_post_phase, r3_host_segcache_get_sr, r3_seg_segcache_ready,
+    cur_seek_ext_try, pg_post_phase, pg_segcache_get_sr, segcache_ready,
 };
-use crate::host_ops::io_ops::{
-    r3_host_segcache_can_keep, r3_host_segcache_has, r3_seg_sr_read, r3_seg_sr_unlock,
-};
-use crate::host_ops::r3_host_mem_chunk_space;
-pub(super) use crate::host_ops::stats::r3_host_post_stat;
+use crate::host_ops::io_ops::{pg_segcache_can_keep, seg_sr_read, seg_sr_unlock};
+use crate::host_ops::pg_mem_chunk_space;
+pub(super) use crate::host_ops::stats::pg_post_stat;
 
 #[inline]
 fn blob_keep_min() -> usize {
@@ -155,7 +153,7 @@ unsafe fn post_stream_preferred(info: *const SiftTermInfo, len: usize) -> bool {
             (*info).df,
             len,
             blob_keep_min(),
-            r3_host_segcache_can_keep(len + SIFT_KERN_PAD),
+            pg_segcache_can_keep(len + SIFT_KERN_PAD),
         )
     }
 }
@@ -195,7 +193,12 @@ pub(crate) unsafe extern "C" fn sift_post_blob_cached(
     unsafe {
         sift_post_blob_range(info, &mut off, &mut len)
             && (len as usize) >= blob_keep_min()
-            && r3_host_segcache_has(sr, SIFT_SEGCACHE_BLOB, off, (len as usize) + SIFT_KERN_PAD)
+            && crate::host_ops::io_ops::segcache_has(
+                sr,
+                SIFT_SEGCACHE_BLOB,
+                off,
+                (len as usize) + SIFT_KERN_PAD,
+            )
     }
 }
 
@@ -204,14 +207,13 @@ unsafe fn cursor_buf_alloc(mcxt: *mut c_void, info: *const SiftTermInfo) -> *mut
     let size = unsafe { sift_rs_post_cursor_buf_size((*info).flags, (*info).df) };
     // SAFETY: testing stats.
     unsafe {
-        r3_host_post_stat(0, 1);
-        r3_host_post_stat(1, size as u64);
+        pg_post_stat(0, 1);
+        pg_post_stat(1, size as u64);
     }
     let mut raw: *mut c_void = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: allocates aligned buffer.
-    let st =
-        unsafe { r3_host_alloc_aligned(mcxt, size, SIFT_SIMD_ALIGN, false, &mut raw, &mut eb) };
+    let st = unsafe { pg_alloc_aligned(mcxt, size, SIFT_SIMD_ALIGN, false, &mut raw, &mut eb) };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
     raw.cast::<u8>()
@@ -226,9 +228,9 @@ unsafe fn post_read_status(
 ) -> SiftStatus {
     // SAFETY: reads `bytes` from `sr` into `out` and unlocks `sr`.
     unsafe {
-        let st = r3_seg_sr_read(sr, off, bytes, out.cast(), eb);
+        let st = seg_sr_read(sr, off, bytes, out.cast(), eb);
         if st == SiftStatus::Ok {
-            r3_seg_sr_unlock(sr);
+            seg_sr_unlock(sr);
         }
         st
     }
@@ -250,46 +252,46 @@ unsafe extern "C" fn ps_read_cb(
 
 unsafe extern "C" fn ps_on_phase_cb(code: c_int) {
     // SAFETY: delegates to host phase visit.
-    unsafe { r3_host_post_phase(code) };
+    unsafe { pg_post_phase(code) };
 }
 
 unsafe extern "C" fn ps_on_meta_bytes_cb(n: usize) {
     // SAFETY: testing stat.
-    unsafe { r3_host_post_stat(5, n as u64) };
+    unsafe { pg_post_stat(5, n as u64) };
 }
 
 unsafe extern "C" fn ps_on_meta_decoded_cb(n: u32) {
     // SAFETY: testing stat.
-    unsafe { r3_host_post_stat(6, u64::from(n)) };
+    unsafe { pg_post_stat(6, u64::from(n)) };
 }
 
 unsafe extern "C" fn ps_on_resident_groups_cb(n: u32) {
     // SAFETY: testing stat.
-    unsafe { r3_host_post_stat(7, u64::from(n)) };
+    unsafe { pg_post_stat(7, u64::from(n)) };
 }
 
 unsafe extern "C" fn ps_on_stream_group_cb() {
     // SAFETY: testing stat.
-    unsafe { r3_host_post_stat(8, 1) };
+    unsafe { pg_post_stat(8, 1) };
 }
 
 unsafe extern "C" fn ps_on_stream_bytes_cb(ctx: *mut c_void, rs_bytes: usize) {
     let c = ctx.cast::<CSiftPostingCursor>();
     // SAFETY: computes total cursor resident bytes for testing stat.
     unsafe {
-        let bytes = r3_host_mem_chunk_space(c.cast())
-            + r3_host_mem_chunk_space((*c).curbuf.cast())
+        let bytes = pg_mem_chunk_space(c.cast())
+            + pg_mem_chunk_space((*c).curbuf.cast())
             + rs_bytes
             + SIFT_POST_WINDOW as usize * SIFT_BLKS_PER_SB;
-        r3_host_post_stat(9, bytes as u64);
+        pg_post_stat(9, bytes as u64);
     }
 }
 
 unsafe extern "C" fn ps_on_tf_decode_cb(is_block: bool, cnt: u32) {
     // SAFETY: testing stats.
     unsafe {
-        r3_host_post_stat(if is_block { 10 } else { 11 }, 1);
-        r3_host_post_stat(12, u64::from(cnt));
+        pg_post_stat(if is_block { 10 } else { 11 }, 1);
+        pg_post_stat(12, u64::from(cnt));
     }
 }
 
@@ -321,7 +323,7 @@ unsafe extern "C" fn ps_bmw128_scan_cb(
 
 pub(super) static PS_OPS: SiftPostStreamOps = SiftPostStreamOps {
     read_bytes: Some(ps_read_cb),
-    check_interrupts: Some(r3_host_check_interrupts),
+    check_interrupts: Some(pg_check_interrupts),
     on_phase: Some(ps_on_phase_cb),
     on_meta_bytes: Some(ps_on_meta_bytes_cb),
     on_meta_decoded: Some(ps_on_meta_decoded_cb),
@@ -366,7 +368,7 @@ unsafe fn post_attach(
             if ((*info).flags & SIFT_TERM_POS) != 0 {
                 (*c).poslen = (*info).pos_len;
                 let mut praw: *mut c_void = ptr::null_mut();
-                let pst = r3_host_alloc(
+                let pst = pg_alloc(
                     mcxt,
                     (*info).pos_len as usize,
                     false,
@@ -454,7 +456,7 @@ unsafe fn post_open_mode(
             let mut kept = false;
             if mode != PostOpenMode::Cached || len < blob_keep_min() {
                 let mut braw: *mut c_void = ptr::null_mut();
-                let st = r3_host_alloc_aligned(
+                let st = pg_alloc_aligned(
                     mcxt,
                     len + SIFT_KERN_PAD,
                     SIFT_SIMD_ALIGN,
@@ -466,7 +468,7 @@ unsafe fn post_open_mode(
                 blob = braw.cast::<u8>();
             } else {
                 let mut obj: *mut c_void = ptr::null_mut();
-                let st = r3_host_segcache_get_sr(
+                let st = pg_segcache_get_sr(
                     sr,
                     SIFT_SEGCACHE_BLOB,
                     (*info).post_off,
@@ -481,10 +483,10 @@ unsafe fn post_open_mode(
                 blob = obj.cast::<u8>();
             }
             if kept {
-                r3_host_post_stat(2, 1);
+                pg_post_stat(2, 1);
             } else {
-                r3_host_post_stat(3, 1);
-                r3_host_post_stat(4, (len + SIFT_KERN_PAD) as u64);
+                pg_post_stat(3, 1);
+                pg_post_stat(4, (len + SIFT_KERN_PAD) as u64);
                 let rst = post_read_status(sr, (*info).post_off, len, blob, &mut eb);
                 check_r3(rst, &eb);
                 ptr::write_bytes(blob.add(len), 0, SIFT_KERN_PAD);
@@ -493,7 +495,7 @@ unsafe fn post_open_mode(
         let c = post_attach(info, mcxt, blob, sr, mode == PostOpenMode::Verified);
         (*c).uncached = mode == PostOpenMode::Uncached;
         if !handle.is_null() {
-            r3_seg_segcache_ready(handle);
+            segcache_ready(handle);
         }
         c
     }
@@ -727,7 +729,7 @@ pub unsafe fn sift_post_open_stream(
         }
         let mut raw: *mut c_void = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
-        let st = r3_host_alloc(
+        let st = pg_alloc(
             mcxt,
             core::mem::size_of::<CSiftPostingCursor>(),
             true,
@@ -781,7 +783,7 @@ pub(crate) unsafe extern "C" fn sift_post_clone(
     // SAFETY: allocates clone struct in `mcxt`.
     unsafe {
         checked_call(|eb| {
-            r3_host_alloc(
+            pg_alloc(
                 mcxt,
                 core::mem::size_of::<CSiftPostingCursor>(),
                 false,

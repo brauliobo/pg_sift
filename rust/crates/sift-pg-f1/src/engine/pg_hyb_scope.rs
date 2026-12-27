@@ -433,7 +433,9 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_batch(
     b.col = vecs.cast();
     b.mask = mask;
     b.tag = tags;
-    unsafe { (*stats.cast::<crate::r3_aex_ffi::agg_abi::CSiftAggScanStats>()).rows += n as u64 };
+    unsafe {
+        (*stats.cast::<crate::execution_kernels::agg_abi::CSiftAggScanStats>()).rows += n as u64
+    };
     let mut r = SiftF1APgReq::sub(0)
         .i(1, 3)
         .i(2, 2)

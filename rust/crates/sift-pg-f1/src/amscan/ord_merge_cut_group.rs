@@ -10,7 +10,7 @@ use crate::amscan::ord_merge::{cur_addr_ok, cur_at_impl, gbuf_read};
 use crate::amscan::{
     GBUF_OFF_ADDR, GBUF_OFF_AT, GBUF_OFF_COMPACT, GBUF_OFF_KEY, OrdMergeCurC, SIFT_CGORD_STR_MAX,
     SIFT_GORD_CHECK, SIFT_GORD_EXACT, SIFT_GORD_UNKNOWN, SiftOrdMergeC, SiftOrdPendC,
-    r3_d_cgord_str_order_try, r3_d_gdead_stat_add, r3_d_noskip_enabled,
+    cgord_str_order_try, gdead_stat_add, noskip_enabled,
 };
 use crate::c_host::sift_host_limit_get;
 use crate::scan::gorder::{
@@ -572,7 +572,7 @@ unsafe fn text_skip(
                         let x = *ord.add(j - 1) as usize;
                         let y = *ord.add(j) as usize;
                         let mut cmp = 0;
-                        check_status(r3_d_cgord_str_order_try(
+                        check_status(cgord_str_order_try(
                             cand.add(x * SIFT_CGORD_STR_MAX) as *const c_char,
                             *clen.add(x),
                             cand.add(y * SIFT_CGORD_STR_MAX) as *const c_char,
@@ -678,7 +678,7 @@ pub unsafe extern "C" fn sift_rs_ordm_skip(
     // SAFETY: Caller supplies valid pointers.
     unsafe {
         let res = (|| -> Result<u32, SiftStatus> {
-            if r3_d_noskip_enabled()
+            if noskip_enabled()
                 || (*g).started
                 || (*g).ends
                 || !(*g).in_arr.is_null()
@@ -818,7 +818,7 @@ pub unsafe extern "C" fn sift_rs_ordm_skip(
                         (*c).vs += d;
                     }
                     (*c).sk = d;
-                    r3_d_gdead_stat_add(d as u64);
+                    gdead_stat_add(d as u64);
                 }
                 Ok(total)
             })();

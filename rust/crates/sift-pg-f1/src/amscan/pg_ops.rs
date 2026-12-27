@@ -145,7 +145,7 @@ pub(super) unsafe fn col_rel_scan_info(
     ))
 }
 
-pub(crate) unsafe fn r3_d_gbuf_register() {
+pub(crate) unsafe fn gbuf_register() {
     // SAFETY: registers `f1a1_gbuf_kind` with cache budget.
     unsafe {
         {
@@ -154,7 +154,7 @@ pub(crate) unsafe fn r3_d_gbuf_register() {
     };
 }
 
-pub(crate) unsafe fn r3_d_ordm_register_release_try(
+pub(crate) unsafe fn ordm_register_release_try(
     cxt: *mut HostMemCtx,
     g: *mut SiftOrdMergeC,
     err: *mut SiftErrBuf,
@@ -171,15 +171,15 @@ pub(crate) unsafe fn r3_d_ordm_register_release_try(
     )
 }
 
-pub(crate) unsafe fn r3_d_noskip_enabled() -> bool {
+pub(crate) unsafe fn noskip_enabled() -> bool {
     unsafe { pg::no_skip() }
 }
 
-pub(crate) unsafe fn r3_d_gdead_stat_add(delta: u64) {
+pub(crate) unsafe fn gdead_stat_add(delta: u64) {
     let _ = unsafe { pg::count_dead(delta) };
 }
 
-pub(crate) unsafe fn r3_d_cgord_str_order_try(
+pub(crate) unsafe fn cgord_str_order_try(
     a: *const c_char,
     alen: u32,
     b: *const c_char,
@@ -194,7 +194,7 @@ pub(crate) unsafe fn r3_d_cgord_str_order_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_d_ord_tuples_pg_try(
+pub(crate) unsafe fn ord_tuples_pg_try(
     scan: *mut c_void,
     pair: bool,
     out_type: *mut u32,
@@ -260,7 +260,7 @@ pub(crate) unsafe fn r3_d_ord_tuples_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_ord_open_heap_first_pg_try(
+pub(crate) unsafe fn ord_open_heap_first_pg_try(
     scan: *mut c_void,
     so: *mut ColScanOpaqueC,
     err: *mut SiftErrBuf,
@@ -311,7 +311,7 @@ pub(super) unsafe fn ensure_fetch_impl(so: *mut ColScanOpaqueC) -> Result<(), Si
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_d_ord_heap_key_pg_try(
+pub(crate) unsafe fn ord_heap_key_pg_try(
     scan: *mut c_void,
     so: *mut ColScanOpaqueC,
     pair: bool,
@@ -376,12 +376,12 @@ pub(crate) unsafe fn r3_d_ord_heap_key_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_ord_work_mem_kb() -> usize {
+pub(crate) unsafe fn ord_work_mem_kb() -> usize {
     let r = unsafe { pg::col_am_oid() }.unwrap_or_default();
     r.0 as usize
 }
 
-pub(crate) unsafe fn r3_d_ord_spill_visit() {
+pub(crate) unsafe fn ord_spill_visit() {
     // SAFETY: records spill phase visit.
     unsafe {
         {
@@ -391,7 +391,7 @@ pub(crate) unsafe fn r3_d_ord_spill_visit() {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_d_ord_sort_begin_pg_try(
+pub(crate) unsafe fn ord_sort_begin_pg_try(
     cxt: *mut HostMemCtx,
     desc: bool,
     pair: bool,
@@ -418,7 +418,7 @@ pub(crate) unsafe fn r3_d_ord_sort_begin_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_ord_sort_put_pg_try(
+pub(crate) unsafe fn ord_sort_put_pg_try(
     sort: *mut c_void,
     sput: *mut c_void,
     g: i64,
@@ -434,7 +434,7 @@ pub(crate) unsafe fn r3_d_ord_sort_put_pg_try(
     )
 }
 
-pub(crate) unsafe fn r3_d_ord_sort_perform_pg_try(
+pub(crate) unsafe fn ord_sort_perform_pg_try(
     sort: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -443,7 +443,7 @@ pub(crate) unsafe fn r3_d_ord_sort_perform_pg_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_d_ord_sort_next_pg_try(
+pub(crate) unsafe fn ord_sort_next_pg_try(
     sort: *mut c_void,
     sget: *mut c_void,
     g: *mut i64,
@@ -474,7 +474,7 @@ pub(crate) unsafe fn r3_d_ord_sort_next_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, sget: *mut c_void) {
+pub(crate) unsafe fn ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, sget: *mut c_void) {
     let mut r2 = SiftF1APgReq::sub(7).p(0, sput).b(1, true);
     let mut r3 = SiftF1APgReq::sub(7).p(0, sget).b(1, true);
     // SAFETY: releases tuplesort and both tuple table slots.
@@ -487,7 +487,7 @@ pub(crate) unsafe fn r3_d_ord_sort_end_pg(sort: *mut c_void, sput: *mut c_void, 
     }
 }
 
-pub(crate) unsafe fn r3_d_ord_pair_key_pg_try(
+pub(crate) unsafe fn ord_pair_key_pg_try(
     scan: *mut c_void,
     gtype: u32,
     has_key: *mut bool,
@@ -529,7 +529,7 @@ pub(crate) unsafe fn r3_d_ord_pair_key_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_ord_check_open_pg_try(
+pub(crate) unsafe fn ord_check_open_pg_try(
     scan: *mut c_void,
     ordpair: bool,
     err: *mut SiftErrBuf,
@@ -549,7 +549,7 @@ pub(crate) unsafe fn r3_d_ord_check_open_pg_try(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_d_ord_fill_pg(
+pub(crate) unsafe fn ord_fill_pg(
     scan: *mut c_void,
     ktup: *mut c_void,
     ntup: *mut c_void,
@@ -565,7 +565,7 @@ pub(crate) unsafe fn r3_d_ord_fill_pg(
     tid: *const CItemPointerData,
 ) {
     let t = if isnull { ntup } else { ktup };
-    // SAFETY: `t` has valid offsets `koff`/`goff`/`goffn` computed by `r3_d_ord_tuples_pg_try`.
+    // SAFETY: `t` has valid offsets `koff`/`goff`/`goffn` computed by `ord_tuples_pg_try`.
     unsafe {
         if !isnull {
             ord_key_put(otype, t.cast::<u8>().add(koff), key);
@@ -586,23 +586,23 @@ pub(crate) unsafe fn r3_d_ord_fill_pg(
     }
 }
 
-pub(crate) unsafe fn r3_d_ord_want_itup(scan: *const c_void) -> bool {
+pub(crate) unsafe fn ord_want_itup(scan: *const c_void) -> bool {
     unsafe { scan_fields(scan).6 }
 }
 
-pub(crate) unsafe fn r3_d_ord_index_rel(scan: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn ord_index_rel(scan: *const c_void) -> *mut c_void {
     unsafe { scan_fields(scan).1 }
 }
 
-pub(crate) unsafe fn r3_d_ord_snapshot(scan: *const c_void) -> *mut c_void {
+pub(crate) unsafe fn ord_snapshot(scan: *const c_void) -> *mut c_void {
     unsafe { scan_fields(scan).2 }
 }
 
-pub(crate) unsafe fn r3_d_scan_opaque(scan: *const c_void) -> *mut ColScanOpaqueC {
+pub(crate) unsafe fn scan_opaque(scan: *const c_void) -> *mut ColScanOpaqueC {
     unsafe { scan_fields(scan).0 }
 }
 
-pub(crate) unsafe fn r3_d_ambeginscan_pg_try(
+pub(crate) unsafe fn ambeginscan_pg_try(
     index: *mut c_void,
     nkeys: c_int,
     norderbys: c_int,
@@ -622,7 +622,7 @@ pub(crate) unsafe fn r3_d_ambeginscan_pg_try(
     status_from_res(res, err)
 }
 
-pub(crate) unsafe fn r3_d_fetch_end_pg(so: *mut ColScanOpaqueC) {
+pub(crate) unsafe fn fetch_end_pg(so: *mut ColScanOpaqueC) {
     // SAFETY: `so` is valid; drops slot and ends table fetch if present.
     unsafe {
         if !(*so).slot.is_null() {
@@ -638,7 +638,7 @@ pub(crate) unsafe fn r3_d_fetch_end_pg(so: *mut ColScanOpaqueC) {
     }
 }
 
-pub(crate) unsafe fn r3_d_amrescan_copy_keys(scan: *mut c_void, keys: *const c_void) {
+pub(crate) unsafe fn amrescan_copy_keys(scan: *mut c_void, keys: *const c_void) {
     // SAFETY: copies `ScanKeyData` array into `scan->keyData`.
     unsafe {
         {
@@ -647,7 +647,7 @@ pub(crate) unsafe fn r3_d_amrescan_copy_keys(scan: *mut c_void, keys: *const c_v
     };
 }
 
-pub(crate) unsafe fn r3_d_amendscan_finish_pg_try(
+pub(crate) unsafe fn amendscan_finish_pg_try(
     scan: *mut c_void,
     so: *mut ColScanOpaqueC,
     dirty_rows: i64,

@@ -679,7 +679,7 @@ pub unsafe fn sift_r3_gb_lru_hold(hold: *mut c_void) {
     unsafe { st_fast(2, &mut r) };
 }
 
-/* ---- Direct C-ABI granule buffer loaders (replaces r3_gbuf_make + sift_f2_gbuf_load*) ---- */
+/* ---- Direct C-ABI granule buffer loaders (replaces gbuf_make + sift_f2_gbuf_load*) ---- */
 
 #[allow(clippy::too_many_arguments)]
 unsafe fn gbuf_make_inner(

@@ -193,7 +193,7 @@ unsafe extern "C" fn page_pdel_reset_cb(arg: *mut c_void) {
     }
 }
 
-/// Callback invoked from `r3_cache_pg.c` filter_granule to fetch/cache a partition pending-delete index.
+/// Callback invoked from `cache_pg.c` filter_granule to fetch/cache a partition pending-delete index.
 ///
 /// # Safety
 /// All pointers must be valid.

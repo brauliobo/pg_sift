@@ -11,13 +11,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::SiftTermInfo;
 use crate::caches_api::{
-    ensure_cache_reg, r3_eval_mtab_count, r3_host_cache_limit_bytes, r3_host_cache_lock,
-    r3_host_cache_stress, r3_host_cache_tick, r3_host_cache_unlock, r3_host_rel_locator,
-    r3_seg_sr_release,
+    ensure_cache_reg, eval_mtab_count, pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress,
+    pg_cache_tick, pg_cache_unlock, pg_rel_locator, seg_sr_release,
 };
 use crate::dict_api::CSiftTermMatcher;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
-use crate::host::{r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, rs_register_drop};
+use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, rs_register_drop};
 use crate::liveness::sift_rs_r3_seg_live_totals;
 use crate::prefix::sift_rs_r3_prefix_union_build;
 use crate::prefix_cache::{
@@ -53,11 +52,11 @@ static PREFIX_REG: AtomicBool = AtomicBool::new(false);
 unsafe fn memo_eligible(p: *const CSiftPlan, l: *const CEvalLeaf) -> bool {
     // SAFETY: `p` and `l` are valid.
     unsafe {
-        r3_host_cache_limit_bytes() > 0
+        pg_cache_limit_bytes() > 0
             && (*l).deferred
             && !(*l).wide_key.is_null()
             && (*p).nsegs > 0
-            && ((*l).mtab.is_null() || r3_eval_mtab_count((*l).mtab) == 0)
+            && ((*l).mtab.is_null() || eval_mtab_count((*l).mtab) == 0)
     }
 }
 
@@ -79,8 +78,8 @@ unsafe fn memo_name_key(
             + nsegs * size_of::<MemoPart>()
             + klen;
         let mut raw: *mut c_void = ptr::null_mut();
-        crate::try_status!(r3_host_alloc(
-            r3_host_mcxt_current(),
+        crate::try_status!(pg_alloc(
+            pg_mcxt_current(),
             total,
             true,
             false,
@@ -90,7 +89,7 @@ unsafe fn memo_name_key(
         let b = raw.cast::<u8>();
         let mut w = b;
         let seg0 = (*(*p).seg).cast::<CSiftSegment>();
-        let rel = *r3_host_rel_locator((*seg0).index);
+        let rel = *pg_rel_locator((*seg0).index);
         ptr::copy_nonoverlapping(
             (&raw const rel).cast::<u8>(),
             w,
@@ -111,9 +110,9 @@ unsafe fn memo_name_key(
             let mut live_ndocs: u64 = 0;
             let mut sum_dl: u64 = 0;
             let lst = sift_rs_r3_seg_live_totals(seg, &mut live_ndocs, &mut sum_dl, eb);
-            r3_seg_sr_release(&raw mut (*seg).sr);
+            seg_sr_release(&raw mut (*seg).sr);
             if lst != SiftStatus::Ok {
-                r3_host_pfree(b.cast());
+                pg_pfree(b.cast());
                 return lst;
             }
             let mp = MemoPart {
@@ -143,7 +142,7 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_check(
 ) -> bool {
     // SAFETY: checks preconditions, builds name key, queries Rust wmemo.
     unsafe {
-        if r3_host_cache_limit_bytes() == 0
+        if pg_cache_limit_bytes() == 0
             || key.is_null()
             || keylen <= 0
             || (*p).nsegs == 0
@@ -157,7 +156,7 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_check(
         let st = memo_name_key(p, key, keylen, &mut len, &mut name, &mut eb);
         check_r3(st, &eb);
         let hit = sift_rs_wmemo_check(name, len, lim as u64);
-        r3_host_pfree(name.cast());
+        pg_pfree(name.cast());
         hit
     }
 }
@@ -185,7 +184,7 @@ unsafe fn with_memo_name(
         );
         check_r3(st, &eb);
         f(name, len);
-        r3_host_pfree(name.cast());
+        pg_pfree(name.cast());
     }
 }
 
@@ -203,7 +202,7 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_store(
     // SAFETY: builds name key, registers cache kind lazily, stores in Rust wmemo.
     unsafe {
         with_memo_name(p, l, |name, len| {
-            r3_host_cache_lock();
+            pg_cache_lock();
             ensure_cache_reg(
                 &WMEMO_REG,
                 1,
@@ -220,11 +219,11 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_store(
                 all_mb,
                 (*p).nsegs as usize,
                 nterms,
-                r3_host_cache_limit_bytes(),
-                r3_host_cache_tick(),
-                r3_host_cache_stress(),
+                pg_cache_limit_bytes(),
+                pg_cache_tick(),
+                pg_cache_stress(),
             );
-            r3_host_cache_unlock();
+            pg_cache_unlock();
         });
     }
 }
@@ -262,14 +261,7 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_warm(
         let nsegs = (*p).nsegs as usize;
         let mut mb_raw: *mut c_void = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
-        let st0 = r3_host_alloc(
-            r3_host_mcxt_current(),
-            nsegs,
-            false,
-            false,
-            &mut mb_raw,
-            &mut eb,
-        );
+        let st0 = pg_alloc(pg_mcxt_current(), nsegs, false, false, &mut mb_raw, &mut eb);
         check_r3(st0, &eb);
         let mb = mb_raw.cast::<u8>();
         let mut len: usize = 0;
@@ -283,24 +275,24 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_warm(
             &mut eb,
         );
         if st1 != SiftStatus::Ok {
-            r3_host_pfree(mb_raw);
+            pg_pfree(mb_raw);
             check_r3(st1, &eb);
         }
         let mut m = MaybeUninit::<SiftWideMemo>::zeroed().assume_init();
-        let hit = sift_rs_wmemo_find(name, len, nsegs, &mut m, mb, r3_host_cache_tick())
+        let hit = sift_rs_wmemo_find(name, len, nsegs, &mut m, mb, pg_cache_tick())
             && m.theta > f32::NEG_INFINITY;
         if hit {
             let mut t1: *mut c_void = ptr::null_mut();
             let mut t2: *mut c_void = ptr::null_mut();
-            let s1 = r3_host_alloc((*p).mcxt, nsegs, false, false, &mut t1, &mut eb);
+            let s1 = pg_alloc((*p).mcxt, nsegs, false, false, &mut t1, &mut eb);
             let s2 = if s1 == SiftStatus::Ok {
-                r3_host_alloc((*p).mcxt, nsegs, false, false, &mut t2, &mut eb)
+                pg_alloc((*p).mcxt, nsegs, false, false, &mut t2, &mut eb)
             } else {
                 s1
             };
             if s2 != SiftStatus::Ok {
-                r3_host_pfree(name.cast());
-                r3_host_pfree(mb_raw);
+                pg_pfree(name.cast());
+                pg_pfree(mb_raw);
                 check_r3(s2, &eb);
             }
             ptr::copy_nonoverlapping(mb, t1.cast::<u8>(), nsegs);
@@ -312,8 +304,8 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_warm(
             (*l).warm_k = m.k;
             *df_blend = m.df_blend;
         }
-        r3_host_pfree(name.cast());
-        r3_host_pfree(mb_raw);
+        pg_pfree(name.cast());
+        pg_pfree(mb_raw);
         hit
     }
 }
@@ -326,7 +318,7 @@ unsafe extern "C" fn prefix_unpin_void(id_ptr: *mut c_void) {
     let id = id_ptr as usize as u64;
     if id != 0 {
         // SAFETY: unpins entry in Rust prefix cache.
-        unsafe { sift_rs_prefix_cache_unpin(id, r3_host_cache_tick()) };
+        unsafe { sift_rs_prefix_cache_unpin(id, pg_cache_tick()) };
     }
 }
 
@@ -349,7 +341,7 @@ pub(crate) unsafe extern "C" fn sift_prefix_cache_has(
         if key.is_null()
             || keylen <= 0
             || keylen > SIFT_PREFIX_KEY_MAX as i32
-            || r3_host_cache_limit_bytes() == 0
+            || pg_cache_limit_bytes() == 0
         {
             return false;
         }
@@ -385,7 +377,7 @@ unsafe fn make_prefix_probe(
     unsafe {
         let h = (*seg).hdr;
         PrefixProbe {
-            rel: r3_host_rel_locator((*seg).index),
+            rel: pg_rel_locator((*seg).index),
             seg_gen: (*seg).entry.seg_gen,
             header_blk: (*seg).entry.header_blk,
             live_ndocs,
@@ -432,9 +424,8 @@ pub(crate) unsafe fn prefix_union_status(
     // SAFETY: looks up/pins in prefix cache, or builds union directly in Rust and caches it.
     unsafe {
         let h = (*seg).hdr;
-        let cached = !key.is_null()
-            && keylen <= SIFT_PREFIX_KEY_MAX as i32
-            && r3_host_cache_limit_bytes() > 0;
+        let cached =
+            !key.is_null() && keylen <= SIFT_PREFIX_KEY_MAX as i32 && pg_cache_limit_bytes() > 0;
         *pinned = false;
         sb_lo = sb_lo.max((*h).sb_lo);
         sb_hi = sb_hi.min((*h).sb_hi);
@@ -483,7 +474,7 @@ pub(crate) unsafe fn prefix_union_status(
         if cached {
             let mut live_ndocs: u64 = 0;
             crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
-            r3_host_cache_lock();
+            pg_cache_lock();
             ensure_cache_reg(
                 &PREFIX_REG,
                 2,
@@ -494,7 +485,7 @@ pub(crate) unsafe fn prefix_union_status(
                 sift_rs_prefix_bytes,
             );
             sift_rs_prefix_cache_put(
-                r3_host_rel_locator((*seg).index),
+                pg_rel_locator((*seg).index),
                 (*seg).entry.seg_gen,
                 (*seg).entry.header_blk,
                 live_ndocs,
@@ -508,11 +499,11 @@ pub(crate) unsafe fn prefix_union_status(
                 blob,
                 left,
                 nterms,
-                r3_host_cache_limit_bytes(),
-                r3_host_cache_tick(),
-                r3_host_cache_stress(),
+                pg_cache_limit_bytes(),
+                pg_cache_tick(),
+                pg_cache_stress(),
             );
-            r3_host_cache_unlock();
+            pg_cache_unlock();
         }
         if !left_out.is_null() {
             *left_out = left;

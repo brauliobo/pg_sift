@@ -224,18 +224,15 @@ pub fn tid_to_key_d(tid: &CItemPointerData) -> u64 {
 }
 
 pub(crate) use pg_ops::{
-    r3_d_ambeginscan_pg_try, r3_d_amendscan_finish_pg_try, r3_d_amrescan_copy_keys,
-    r3_d_cgord_str_order_try, r3_d_fetch_end_pg, r3_d_gbuf_register, r3_d_gdead_stat_add,
-    r3_d_noskip_enabled, r3_d_ord_check_open_pg_try, r3_d_ord_fill_pg, r3_d_ord_heap_key_pg_try,
-    r3_d_ord_index_rel, r3_d_ord_open_heap_first_pg_try, r3_d_ord_pair_key_pg_try,
-    r3_d_ord_snapshot, r3_d_ord_sort_begin_pg_try, r3_d_ord_sort_end_pg, r3_d_ord_sort_next_pg_try,
-    r3_d_ord_sort_perform_pg_try, r3_d_ord_sort_put_pg_try, r3_d_ord_spill_visit,
-    r3_d_ord_tuples_pg_try, r3_d_ord_want_itup, r3_d_ord_work_mem_kb,
-    r3_d_ordm_register_release_try, r3_d_scan_opaque,
+    ambeginscan_pg_try, amendscan_finish_pg_try, amrescan_copy_keys, cgord_str_order_try,
+    fetch_end_pg, gbuf_register, gdead_stat_add, noskip_enabled, ord_check_open_pg_try,
+    ord_fill_pg, ord_heap_key_pg_try, ord_index_rel, ord_open_heap_first_pg_try,
+    ord_pair_key_pg_try, ord_snapshot, ord_sort_begin_pg_try, ord_sort_end_pg,
+    ord_sort_next_pg_try, ord_sort_perform_pg_try, ord_sort_put_pg_try, ord_spill_visit,
+    ord_tuples_pg_try, ord_want_itup, ord_work_mem_kb, ordm_register_release_try, scan_opaque,
 };
-pub(crate) use pg_ord_hooks::{r3_d_add_ordered_paths_pg_try, r3_d_scan_init_pg};
+pub(crate) use pg_ord_hooks::{add_ordered_paths_pg_try, scan_init_pg};
 pub(crate) use pg_scan_itup::{
-    r3_d_amcanreturn_pg_try, r3_d_emit_tuple_pg_try, r3_d_errctx_run_bitmap_try,
-    r3_d_errctx_run_tuple_try, r3_d_fill_batch_itup_pg_try, r3_d_returns_str_pg,
-    r3_d_scan_begin_pg_try, r3_d_tbm_add_tuples_try, r3_d_tomb_hides_pg_try,
+    amcanreturn_pg_try, emit_tuple_pg_try, fill_batch_itup_pg_try, returns_str_pg,
+    scan_begin_pg_try, tbm_add_tuples_try, tomb_hides_pg_try,
 };

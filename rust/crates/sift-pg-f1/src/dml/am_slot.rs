@@ -34,7 +34,7 @@ use crate::table::am::am_leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot
 use crate::table::am::opts_leaf::f1_opt_bool_rs;
 use crate::table::am::wal::{sift_tbl_check_publication, sift_tbl_log_change};
 use crate::table::common::{
-    R3_ERR_FEATURE_NOT_SUPPORTED, R3_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in,
+    TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in,
     raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, pfree, tbl_q, tbl_q_cstr};
@@ -179,7 +179,7 @@ fn slot_getsomeattrs_impl(sl: *mut c_void, natts_req: c_int) -> Result<(), SiftE
             let Some((ng, ntok, npos)) = group_locate_rs(ss.rel, st, tid)? else {
                 let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, ss.rel, ptr::null(), 0)) };
                 return Err(raise_pg_err(
-                    R3_ERR_SERIALIZATION_FAILURE,
+                    TABLE_ERR_SERIALIZATION_FAILURE,
                     &format!(
                         "sift_table: the row ({},{}) of \"{rname}\" is gone",
                         tid.block(),
@@ -198,7 +198,7 @@ fn slot_getsomeattrs_impl(sl: *mut c_void, natts_req: c_int) -> Result<(), SiftE
             ss.pos = npos;
             if !gscan_fill_rs(ng, ntok, npos, nvalid, natts, vals.cast(), isn.cast())? {
                 return Err(raise_pg_err(
-                    R3_ERR_SERIALIZATION_FAILURE,
+                    TABLE_ERR_SERIALIZATION_FAILURE,
                     &format!(
                         "sift_table: the unit of row ({},{}) changed while it was read",
                         tid.block(),
@@ -259,7 +259,7 @@ fn slot_getsysattr_impl(
         if !fetch_lazy_rs(rel, st, ip, &mut rv)? {
             let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
             return Err(raise_pg_err(
-                R3_ERR_SERIALIZATION_FAILURE,
+                TABLE_ERR_SERIALIZATION_FAILURE,
                 &format!(
                     "sift_table: the row ({},{}) of \"{rname}\" is gone",
                     ip.block(),
@@ -590,7 +590,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_new_loc(
             let bsz = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 0) as usize;
             if bsz != BLCKSZ {
                 return Err(raise_pg_err(
-                    R3_ERR_FEATURE_NOT_SUPPORTED,
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
                     "sift_table needs BLCKSZ 8192",
                     Some(&format!("This server has BLCKSZ {bsz}.")),
                     Some("Use a PostgreSQL build with the default 8 kB block size."),

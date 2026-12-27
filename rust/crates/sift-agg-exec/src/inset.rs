@@ -1,7 +1,6 @@
 //! Safe `column = ANY(array)` integer set indexing, filtering, and BM25 text-bridge helpers
 //! (`#![forbid(unsafe_code)]`).
 //!
-//! Drained from `r3_agv_ffi/{inset,text,periodic}.rs`.
 
 /// Sentinel empty slot for open-addressed integer `InSet` tables.
 pub const INSET_EMPTY: i64 = i64::MIN;

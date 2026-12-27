@@ -1,8 +1,4 @@
 //! Unified flat PG C-API leaf bridge for Format 2 aggregate execution (non-F2AS).
-//!
-//! All throwing PostgreSQL C-API calls across `f2e_f2agg_ffi`, `r3_f2su_ffi`,
-//! `f2f_scope_unnest_ffi`, and `r3_f2as_ffi::{agg_two_*,proj_sort_open}` route through
-//! three `SIFT_HOST_TRY`-guarded C leaf dispatchers (`sift_f2agg_leaf_{a,b,c}`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

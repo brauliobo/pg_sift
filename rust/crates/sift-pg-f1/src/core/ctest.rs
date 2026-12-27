@@ -71,13 +71,13 @@ fn ctest_chain(t: &mut SiftCTestC) {
     if (s[n - 1] < 0) != (s[0] < 0) {
         return;
     }
-    let flip = if s[0] < 0 { 1u64 << 63 } else { 0u64 };
+    let xor_mask = if s[0] < 0 { 1u64 << 63 } else { 0u64 };
     let mut bits = 0u64;
     let mut bmin = u64::MAX;
     let mut bmax = 0u64;
     let mut c = 0u64;
     for &val in s {
-        let x = (val as u64) ^ flip;
+        let x = (val as u64) ^ xor_mask;
         let b = x & 0u64.wrapping_sub(x);
         if x == 0 || b > (1u64 << 62) {
             return;
@@ -93,7 +93,7 @@ fn ctest_chain(t: &mut SiftCTestC) {
         return;
     }
     for &val in s {
-        let x = (val as u64) ^ flip;
+        let x = (val as u64) ^ xor_mask;
         let b = x & 0u64.wrapping_sub(x);
         if x != ((c & 0u64.wrapping_sub(b)) << 1) + b {
             return;
@@ -101,7 +101,7 @@ fn ctest_chain(t: &mut SiftCTestC) {
     }
     t.chain = true;
     t.chain_c = c;
-    t.chain_flip = flip;
+    t.chain_flip = xor_mask;
     t.chain_bmin = bmin;
     t.chain_bmax = bmax;
 }

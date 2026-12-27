@@ -163,7 +163,7 @@ pub unsafe extern "C" fn sift_agg_vis_open(m: *mut c_void, v: *mut c_void, index
         }
         let ver = sift_agg_vis_ask_index_ver(v, index);
         sift_agg_vis_fence(m, index, snap, ver);
-        sift_pg_agg_exec::compat::r3_aex_ffi::vet::sift_agg_vet_fence(
+        sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence(
             v.cast(),
             Some(sift_agg_vis_trusted),
             m,

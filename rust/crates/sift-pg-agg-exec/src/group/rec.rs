@@ -1,7 +1,7 @@
 //! Live C-ABI exports for `src/agg/group/int.h`, replacing `src/agg/group/rec.c` (352 LOC).
 //!
 //! Pure Rust bulk record buffer (`RsAggBulk`), `SiftAggAccIn -> CAggAcc` conversion,
-//! and record-state slot upsert via `flip5_agg_exec::ht` and `ht_twolevel`.
+//! and record-state slot upsert via `agg_exec::ht` and `ht_twolevel`.
 
 use crate::abi::misc::sift_agg_exact_float;
 use core::ffi::c_void;

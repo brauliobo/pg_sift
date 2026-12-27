@@ -17,7 +17,7 @@ use crate::source::pred::CColView;
 use crate::stats::colstat::sift_agg_vis_ask_index;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::group_filter_derive::sift_agg_group_set_filter_all_true;
-use sift_pg_agg_exec::compat::r3_aex_ffi::vet::sift_agg_vet_fence;
+use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred};
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView,

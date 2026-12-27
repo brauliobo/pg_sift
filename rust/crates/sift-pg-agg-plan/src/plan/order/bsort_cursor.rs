@@ -5,7 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_planner::r3_order::BSORT_LEN_MASK;
+use sift_planner::sort_layout::BSORT_LEN_MASK;
 
 use crate::c_host::{
     sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_check_interrupts,

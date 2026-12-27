@@ -30,7 +30,7 @@ pub unsafe fn sift_rs_gsink_emit(
     full_flag: *const AtomicBool,
     row: *const c_void,
 ) {
-    // SAFETY: `pgk_put_to` is pure Rust in `flip5_agg_exec::par_group_key`.
+    // SAFETY: `pgk_put_to` is pure Rust.
     if !unsafe { pgk_put_to(gs, radix_out.cast(), 0, true, row.cast()) } {
         // SAFETY: `full_flag` is valid.
         unsafe { (*full_flag).store(true, Ordering::Relaxed) };
@@ -67,7 +67,7 @@ pub unsafe fn sift_rs_gsink_parse_next(
         return false;
     }
     let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
-    // SAFETY: `pgk_parse` is pure Rust in `flip5_agg_exec::par_group_key`.
+    // SAFETY: `pgk_parse` is pure Rust.
     let step = unsafe {
         pgk_parse(
             gs,

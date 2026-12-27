@@ -34,7 +34,7 @@ fn text_is_kept_up_to_the_stored_length() {
 }
 
 #[test]
-fn flipped_comparisons_mirror_the_ordering_ones() {
+fn reversed_comparisons_mirror_the_ordering_ones() {
     assert_eq!(comparison(b"<", true), Some(CondOp::Gt));
     assert_eq!(comparison(b">=", true), Some(CondOp::Le));
     assert_eq!(comparison(b"!=", true), Some(CondOp::Ne));

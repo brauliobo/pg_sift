@@ -93,7 +93,7 @@ fn range_of_row(g: &ColRangesC, b: *const SiftColBatchC, r: u32) -> usize {
     }
 }
 
-/// Rust implementation of `r3_copy_row` (deep-copies a `SiftColRow` into `mcxt`).
+/// Rust implementation of `copy_row` (deep-copies a `SiftColRow` into `mcxt`).
 ///
 /// # Safety
 /// All pointers must be valid.
@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_colb_copy_row(
     }
 }
 
-/// Rust implementation of `r3_spill_row_bytes` (measures packed bytes per row over held batches).
+/// Rust implementation of `spill_row_bytes` (measures packed bytes per row over held batches).
 ///
 /// # Safety
 /// All pointers must be valid.

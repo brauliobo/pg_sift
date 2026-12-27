@@ -18,7 +18,7 @@ use crate::am::utility::{
 };
 use crate::am::utility_ddl::{check_brin_violation, derived_ddl_dispatch};
 use crate::common::{
-    INVALID_OID, R3_ERR_EVENT_TRIGGER_PROTOCOL, R3_ERR_FEATURE_NOT_SUPPORTED, cstr_str,
+    INVALID_OID, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str,
     raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn sift_tbl_derived_ddl_entry(fcinfo: *mut c_void) {
             let not_evtrig = derived_ddl_dispatch(fcinfo, prepared_drop)?;
             if not_evtrig {
                 return Err(raise_pg_err(
-                    R3_ERR_EVENT_TRIGGER_PROTOCOL,
+                    TABLE_ERR_EVENT_TRIGGER_PROTOCOL,
                     "not fired by the event trigger manager",
                     None,
                     None,
@@ -307,7 +307,7 @@ fn check_part_pub_leaf(child_rv: *mut c_void) -> Result<(), SiftError> {
             if has_brin_idx(r)? {
                 let n = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, r, ptr::null(), 0)) };
                 return Err(raise_pg_err(
-                    R3_ERR_FEATURE_NOT_SUPPORTED,
+                    TABLE_ERR_FEATURE_NOT_SUPPORTED,
                     &format!("BRIN indexes are not supported on sift_table \"{n}\""),
                     None,
                     Some("Drop the BRIN index from the partitioned table or use a B-tree index."),

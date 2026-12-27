@@ -10,7 +10,7 @@ use crate::preagg::scope::CSiftKeyDict;
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
 use crate::preagg::time::CSiftPreaggQual;
 use sift_pg_agg_exec::CSiftVec;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;

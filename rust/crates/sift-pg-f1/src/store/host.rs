@@ -601,7 +601,7 @@ pub fn check_page_rs(
     }
 }
 
-/* ---- Direct C-ABI compatibility helpers for `r3_f1_ct_ffi` submodules ---- */
+/* ---- Direct C-ABI compatibility helpers for `f1_ct_ffi` submodules ---- */
 
 #[inline]
 pub(crate) fn sift_f1c_recovery_in_progress() -> bool {

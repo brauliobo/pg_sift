@@ -20,12 +20,11 @@ use crate::eval_api::{
     sift_state_query,
 };
 use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_mcxt_reset, r3_host_mcxt_switch,
-    r3_host_pfree, r3_host_spool_budget, r3_host_spool_close, r3_host_spool_len,
-    r3_host_spool_read, r3_host_spool_rewind, r3_host_spool_write,
+    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_mcxt_switch, pg_pfree,
+    pg_spool_budget, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write,
 };
-use crate::host_ops::live_ops::r3_host_dir_segs;
-use crate::host_ops::seg_ops::{r3_seg_read_header, r3_seg_sr_release};
+use crate::host_ops::live_ops::pg_dir_segs;
+use crate::host_ops::seg_ops::{seg_read_header, seg_sr_release};
 use crate::index_access::guarded_status;
 use crate::index_access::host_build::Bm25aHybridBatch;
 use crate::index_access::host_facet::bm25a_facet_stat_inc;
@@ -107,7 +106,7 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
     // SAFETY: runs chunk evaluation inside `SIFT_HOST_TRY` with zero live `Drop` locals.
     unsafe {
         guarded_status(err, || {
-            let old = r3_host_mcxt_switch(collectcx);
+            let old = pg_mcxt_switch(collectcx);
             let dir_ver = sift_plan_dir_version(plan.cast::<CSiftPlan>());
             let res = fct_op9(0, |a| {
                 a.p[0] = heap;
@@ -127,7 +126,7 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
                 (&raw mut cur).cast(),
             );
             let _ = fct_op9(1, |a| a.p[0] = rc);
-            r3_host_mcxt_switch(old);
+            pg_mcxt_switch(old);
         })
     }
 }
@@ -143,8 +142,8 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
         guarded_status(err, || {
             let st = &*fst.cast::<CSiftIndexState>();
             let mut nsegs = 0;
-            let segs = r3_host_dir_segs(st.dir, &mut nsegs);
-            let mcxt = r3_host_mcxt_current();
+            let segs = pg_dir_segs(st.dir, &mut nsegs);
+            let mcxt = pg_mcxt_current();
             let mut eb = SiftErrBuf::zeroed();
             for i in 0..(nsegs.max(0) as usize) {
                 let en = segs.add(i);
@@ -289,7 +288,7 @@ pub(crate) unsafe fn facet_state_open_rs(
         guarded_call(|| {
             let ist = sift_state_open(findex, mcxt);
             let mut nsegs = 0;
-            let _ = r3_host_dir_segs((*ist).dir, &mut nsegs);
+            let _ = pg_dir_segs((*ist).dir, &mut nsegs);
             *st_out = ist.cast();
             *nsegs_out = nsegs;
         })
@@ -307,16 +306,16 @@ pub(crate) unsafe fn facet_dict_terms_rs(
         guarded_call(|| {
             let st = &*fst.cast::<CSiftIndexState>();
             let mut nsegs = 0;
-            let segs = r3_host_dir_segs(st.dir, &mut nsegs);
+            let segs = pg_dir_segs(st.dir, &mut nsegs);
             let mut n = 0u64;
             let mut eb = SiftErrBuf::zeroed();
             for i in 0..(nsegs.max(0) as usize) {
                 let en = segs.add(i);
                 if (*en).kind == SIFT_SEG_IMMUTABLE {
                     let mut h = ptr::null_mut();
-                    check_st(r3_seg_read_header(findex, en, &mut h, &mut eb), &eb);
+                    check_st(seg_read_header(findex, en, &mut h, &mut eb), &eb);
                     n += (*h).nterms;
-                    r3_host_pfree(h.cast());
+                    pg_pfree(h.cast());
                     if n > cap {
                         break;
                     }
@@ -342,11 +341,11 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
         guarded_call(|| {
             let st = &*fst.cast::<CSiftIndexState>();
             let mut nsegs = 0;
-            let segs = r3_host_dir_segs(st.dir, &mut nsegs);
+            let segs = pg_dir_segs(st.dir, &mut nsegs);
             let mut raw = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
             check_st(
-                r3_host_alloc(
+                pg_alloc(
                     chunkcx,
                     (nsegs.max(1) as usize) * size_of::<FctSeg>(),
                     true,
@@ -396,10 +395,10 @@ pub(crate) unsafe fn facet_fseg_probe_sb_rs(
         guarded_call(|| {
             let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
             if !sift_seg_docs(fs.seg, sb, &mut fs.dc) {
-                r3_seg_sr_release(&raw mut (*fs.seg).sr);
+                seg_sr_release(&raw mut (*fs.seg).sr);
                 *rc_out = -1;
             } else if !fs.dc.dirty {
-                r3_seg_sr_release(&raw mut (*fs.seg).sr);
+                seg_sr_release(&raw mut (*fs.seg).sr);
                 *rc_out = 0;
             } else {
                 *rc_out = 1;
@@ -427,7 +426,7 @@ pub(crate) unsafe fn facet_fseg_probe_end_rs(fsegs: *mut c_void, seg_idx: c_int)
     // SAFETY: releases segment stream reader pins.
     unsafe {
         let fs = &*fsegs.cast::<FctSeg>().add(seg_idx as usize);
-        r3_seg_sr_release(&raw mut (*fs.seg).sr);
+        seg_sr_release(&raw mut (*fs.seg).sr);
     }
 }
 
@@ -465,7 +464,7 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
                 &raw mut fs.len,
                 &raw mut fs.info,
             );
-            r3_seg_sr_release(&raw mut (*fs.seg).sr);
+            seg_sr_release(&raw mut (*fs.seg).sr);
             *term_out = fs.term;
             *len_out = fs.len;
             *more_out = ok;
@@ -513,8 +512,8 @@ pub(crate) unsafe fn facet_fseg_post_close_rs(
     // SAFETY: releases segment reader and resets scratch context.
     unsafe {
         let fs = &*fsegs.cast::<FctSeg>().add(seg_idx as usize);
-        r3_seg_sr_release(&raw mut (*fs.seg).sr);
-        r3_host_mcxt_reset(tmpcx);
+        seg_sr_release(&raw mut (*fs.seg).sr);
+        pg_mcxt_reset(tmpcx);
     }
 }
 
@@ -531,47 +530,46 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
     out_count: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    // SAFETY: dispatches reduce handoff spool ops directly via `r3_host_spool_*`.
+    // SAFETY: dispatches reduce handoff spool ops directly via `pg_spool_*`.
     unsafe {
         if op == 6 {
-            return r3_host_spool_budget(kb as usize, state_slot, err);
+            return pg_spool_budget(kb as usize, state_slot, err);
         }
         if op == 7 {
-            crate::try_status!(r3_host_spool_write(
+            crate::try_status!(pg_spool_write(
                 *state_slot,
                 (&raw const count).cast(),
                 size_of::<i64>(),
                 err,
             ));
-            crate::try_status!(r3_host_spool_write(
+            crate::try_status!(pg_spool_write(
                 *state_slot,
                 (&raw const term_len).cast(),
                 size_of::<c_int>(),
                 err,
             ));
-            return r3_host_spool_write(*state_slot, term.cast(), term_len as usize, err);
+            return pg_spool_write(*state_slot, term.cast(), term_len as usize, err);
         }
         if op == 8 {
-            let len = r3_host_spool_len(*state_slot);
+            let len = sift_pg_core::sys::runtime::spool::sift_spool_len(*state_slot);
             *out_count = len as i64;
             bm25a_facet_stat_inc(20, len);
-            return r3_host_spool_rewind(*state_slot, err);
+            return pg_spool_rewind(*state_slot, err);
         }
         if op == 9 {
             let mut cnt = 0i64;
             let mut ln: c_int = 0;
-            crate::try_status!(r3_host_spool_read(
+            crate::try_status!(pg_spool_read(
                 *state_slot,
                 (&raw mut cnt).cast(),
                 size_of::<i64>(),
                 err
             ));
-            let st2 =
-                r3_host_spool_read(*state_slot, (&raw mut ln).cast(), size_of::<c_int>(), err);
+            let st2 = pg_spool_read(*state_slot, (&raw mut ln).cast(), size_of::<c_int>(), err);
             if st2 != SiftStatus::Ok {
                 return st2;
             }
-            let st3 = r3_host_spool_read(*state_slot, out_buf.cast(), ln as usize, err);
+            let st3 = pg_spool_read(*state_slot, out_buf.cast(), ln as usize, err);
             if st3 == SiftStatus::Ok {
                 *out_count = cnt;
                 *out_len = ln;
@@ -579,7 +577,7 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
             return st3;
         }
         if op == 10 && !(*state_slot).is_null() {
-            r3_host_spool_close(*state_slot);
+            pg_spool_close(*state_slot);
             *state_slot = ptr::null_mut();
         }
         SiftStatus::Ok

@@ -471,19 +471,19 @@ pub fn plan_cached_probe_cost_exact(
 ///
 /// `op_code`: `0 = '='`, `1 = '<'`, `2 = '<='`, `3 = '>'`, `4 = '>='`.
 /// Returns `(adjusted_op_code, bound_i64, keep_flipped)` or `None` if not representable.
-pub fn card_real_pred_bound(c: f64, op_code: u8, flipped: bool) -> Option<(u8, i64, bool)> {
+pub fn card_real_pred_bound(c: f64, op_code: u8, swapped: bool) -> Option<(u8, i64, bool)> {
     const MAX_EXACT_F64_INT: f64 = 9_007_199_254_740_992.0; // 1 << 53
     if c.is_nan() || c.abs() >= MAX_EXACT_F64_INT {
         return None;
     }
     if c == c.floor() {
-        return Some((op_code, c as i64, flipped));
+        return Some((op_code, c as i64, swapped));
     }
     match op_code {
         1 | 2 => {
             // < or <=
-            let adj_op = if flipped { 4 } else { 2 }; // >= vs <=
-            let val = if flipped {
+            let adj_op = if swapped { 4 } else { 2 }; // >= vs <=
+            let val = if swapped {
                 c.ceil() as i64
             } else {
                 c.floor() as i64
@@ -492,8 +492,8 @@ pub fn card_real_pred_bound(c: f64, op_code: u8, flipped: bool) -> Option<(u8, i
         }
         3 | 4 => {
             // > or >=
-            let adj_op = if flipped { 2 } else { 4 }; // <= vs >=
-            let val = if flipped {
+            let adj_op = if swapped { 2 } else { 4 }; // <= vs >=
+            let val = if swapped {
                 c.floor() as i64
             } else {
                 c.ceil() as i64

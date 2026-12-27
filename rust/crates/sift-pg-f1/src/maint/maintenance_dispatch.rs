@@ -1,6 +1,6 @@
 //! Rust orchestration for Format 1 maintenance ops (`sift_cpg_mnt_op`,
 //! `sift_cpg_mnt_*` callbacks, `sift_col_dv_settle_*`, `sift_col_net_write`,
-//! `r3_rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
+//! `rebaseline_step`, `sift_rs_maint_worker_step`) moved out of `f1_pg_maint.c`
 //! and `f1_pg_maint_fold.c`.
 
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
@@ -34,7 +34,7 @@ use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pac
 use super::maintenance_hooks::*;
 
 #[repr(C)]
-struct R3HeapDeadRs {
+struct HeapDeadRs {
     scan: *mut c_void,
     slot: *mut c_void,
     nblocks: u32,
@@ -53,13 +53,13 @@ unsafe fn open_dv_walk_state(
     log: *mut c_void,
     hz: u32,
     eb: *mut SiftErrBuf,
-) -> Result<(*mut R3DvWalkState, *mut c_void), SiftStatus> {
+) -> Result<(*mut DvWalkState, *mut c_void), SiftStatus> {
     let mut dv_st = ptr::null_mut();
     let st = unsafe { dv_settle_begin_rs(index, &mut dv_st, eb) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let ws = Box::into_raw(Box::new(R3DvWalkState {
+    let ws = Box::into_raw(Box::new(DvWalkState {
         index,
         log,
         st: dv_st,
@@ -161,13 +161,13 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
                 };
                 unsafe { sift_bound_pack(src_b, lo_buf[k].as_mut_ptr()) };
             }
-            let mut a = R3Adopt {
+            let mut a = Adopt {
                 n: np as c_int,
                 gens: gens.as_mut_ptr(),
                 neu: neu.as_mut_ptr(),
                 lo: lo_buf.as_mut_ptr(),
             };
-            let mut ma = R3DirMutArg {
+            let mut ma = DirMutArg {
                 kind: 0,
                 data: (&raw mut a).cast(),
             };
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             SiftStatus::Ok
         }
         5 => {
-            let ws = unsafe { &mut *cr.p[0].cast::<R3DvWalkState>() };
+            let ws = unsafe { &mut *cr.p[0].cast::<DvWalkState>() };
             let foldable_only = cr.b[0];
             cr.b[0] = false;
             loop {
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             SiftStatus::Ok
         }
         6 | 9 => {
-            let ws = unsafe { Box::from_raw(cr.p[0].cast::<R3DvWalkState>()) };
+            let ws = unsafe { Box::from_raw(cr.p[0].cast::<DvWalkState>()) };
             let (st, _) =
                 unsafe { pg::raw::tomb_walk_end((&raw const ws.walk).cast_mut().cast(), eb) };
             let mut eb2 = SiftErrBuf::zeroed();
@@ -282,7 +282,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             SiftStatus::Ok
         }
         8 => {
-            let ws = unsafe { &mut *cr.p[0].cast::<R3DvWalkState>() };
+            let ws = unsafe { &mut *cr.p[0].cast::<DvWalkState>() };
             if cr.b[0] {
                 let mut cp = vec![SiftTombC::default(); ws.cur_n as usize];
                 unsafe {
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
                 });
                 let cxc = crate::pg_value!(unsafe { pg::raw::maint_segment_cx(eb) });
                 let scx = cxc as *mut HostMemCtx;
-                let h = Box::into_raw(Box::new(R3HeapDeadRs {
+                let h = Box::into_raw(Box::new(HeapDeadRs {
                     scan,
                     slot,
                     nblocks,
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
             SiftStatus::Ok
         }
         13 => {
-            let h = unsafe { Box::from_raw(cr.p[0].cast::<R3HeapDeadRs>()) };
+            let h = unsafe { Box::from_raw(cr.p[0].cast::<HeapDeadRs>()) };
             let mut eb2 = SiftErrBuf::zeroed();
             let _ = unsafe { sift_host_pg_mcxt_delete(h.scx, &mut eb2) };
             unsafe { crate::col::pg_prim::sift_cpg_slot_drop(h.slot) };
@@ -444,8 +444,8 @@ pub(crate) unsafe fn sift_cpg_mnt_op(
                 found = rc != 0;
             }
             if !found {
-                let mut rg = R3RootsG { gens, n: ngens };
-                let mut ma = R3DirMutArg {
+                let mut rg = RootsG { gens, n: ngens };
+                let mut ma = DirMutArg {
                     kind: 3,
                     data: (&raw mut rg).cast(),
                 };

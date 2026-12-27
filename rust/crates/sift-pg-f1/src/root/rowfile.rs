@@ -1,7 +1,3 @@
-//! Direct Rust implementation of `SiftRowFile` (`col/f1/rowfile.h`) backed by
-//! `#![forbid(unsafe_code)]` `sift_f1_col::rowfile_driver`, `r3_col_ffi::compress`,
-//! `flip2_f1::rowpack`, and thin `col_pg_prim.c` BufFile/MemoryContext primitives.
-
 use crate::common::host_out;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

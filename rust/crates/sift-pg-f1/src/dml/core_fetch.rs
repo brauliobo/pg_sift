@@ -32,8 +32,8 @@ use crate::dml::table::sift_rs_f1_plan_overflow;
 use crate::store::store_entry::sift_store_check_page;
 use crate::table::am::opts_leaf::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
-    R3_ERR_DATA_CORRUPTED, R3_ERR_PROGRAM_LIMIT_EXCEEDED, R3_ERR_SERIALIZATION_FAILURE, cstr_str,
-    raise_pg_err, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE,
+    cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, heap_freetuple, tbl_q, tbl_q_cstr};
 
@@ -50,7 +50,7 @@ pub(crate) fn write_overflow_rs(
         let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
         let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
         return Err(raise_pg_err(
-            R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!("row of sift_table \"{rname}\" is too large: {t_len} bytes"),
             Some(&format!("A row has to fit one write buffer of {lkb} kB.")),
             Some(
@@ -162,7 +162,7 @@ pub(crate) fn rec_tuple_rs(
     }
     if (r.flags & SIFT_TBL_REC_OVF) != 0 && got != r.len {
         return Err(raise_pg_err(
-            R3_ERR_DATA_CORRUPTED,
+            TABLE_ERR_DATA_CORRUPTED,
             &format!(
                 "The overflow pages of row {key} hold {got} of {} bytes.",
                 r.len
@@ -308,7 +308,7 @@ pub(crate) fn fetch_tuple_rs(
     if rv.tuple.is_null() && !fetch_row_impl(rel, st, tid, rv, false)? {
         let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel, ptr::null(), 0)) };
         return Err(raise_pg_err(
-            R3_ERR_SERIALIZATION_FAILURE,
+            TABLE_ERR_SERIALIZATION_FAILURE,
             &format!(
                 "could not read the row ({},{}) of \"{rname}\"",
                 tid.block(),

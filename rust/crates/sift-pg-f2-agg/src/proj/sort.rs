@@ -35,7 +35,7 @@ use crate::consts::SIFT_KEY_PLAN_FULL;
 
 #[repr(C)]
 #[derive(Debug)]
-pub struct R3PartDead {
+pub struct PartDead {
     pub dv_dead: *mut c_void,
     pub pend: *const c_void,
     pub guard: [u64; 13], // SiftVisF2Guard 104 bytes
@@ -328,8 +328,8 @@ pub unsafe fn sift_r3_pg_sort_cursor_close(cur: *mut c_void, err: *mut SiftErrBu
 
 pub unsafe fn sift_r3_pg_sort_row_dead(d: *const c_void, tid: u64, err: *mut SiftErrBuf) -> bool {
     let mut r = SiftF2AsPgReq::default()
-        .p(0, unsafe { (*d.cast::<R3PartDead>()).dv_dead })
-        .p(1, unsafe { (*d.cast::<R3PartDead>()).pend.cast_mut() })
+        .p(0, unsafe { (*d.cast::<PartDead>()).dv_dead })
+        .p(1, unsafe { (*d.cast::<PartDead>()).pend.cast_mut() })
         .u64v(0, tid);
     unsafe { sift_f2as_row_dead(&mut r, err) == SiftStatus::Ok && r.b[0] }
 }
@@ -507,8 +507,8 @@ pub unsafe fn sift_r3_pg_sort_part_dead_new(
     guard_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let d = unsafe { f2_palloc_in(ptr::null_mut(), size_of::<R3PartDead>(), true, err) }
-        .cast::<R3PartDead>();
+    let d = unsafe { f2_palloc_in(ptr::null_mut(), size_of::<PartDead>(), true, err) }
+        .cast::<PartDead>();
     if crate::common::err_failed(err) {
         return ptr::null_mut();
     }

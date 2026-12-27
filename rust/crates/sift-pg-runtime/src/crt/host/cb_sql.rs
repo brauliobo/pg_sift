@@ -283,7 +283,7 @@ sql_entry!(sift_test_par_pool_idle_entry, |_fc, d, _n, _err| {
 
 // ---- Non-PG_TRY PostgreSQL hooks & callbacks (implemented in Rust!) ----
 
-pub(crate) unsafe extern "C" fn r3_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn cache_xact_cb(ev: c_int, _arg: *mut c_void) {
     if matches!(
         ev,
         XACT_EVENT_COMMIT
@@ -300,15 +300,15 @@ pub(crate) unsafe extern "C" fn r3_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_cache_reclaim_cb() {
+pub(crate) unsafe extern "C" fn cache_reclaim_cb() {
     // SAFETY: runs cache reclaim callback via `pg_rs_call`.
     unsafe {
         crate::crt::pg_rs_call(ptr::null_mut(), |eb| cache_prog::sift_crt_cache_reclaim(eb));
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_cache_assign_cb(newval: c_int, extra: *mut c_void) {
-    // SAFETY: `extra` is optional `bool *` allocated by `r3_cache_check`.
+pub(crate) unsafe extern "C" fn cache_assign_cb(newval: c_int, extra: *mut c_void) {
+    // SAFETY: `extra` is optional `bool *` allocated by `cache_check`.
     let explicit = !extra.is_null() && unsafe { *extra.cast::<bool>() };
     // SAFETY: delegates to cache assign handler.
     unsafe {
@@ -318,12 +318,12 @@ pub(crate) unsafe extern "C" fn r3_cache_assign_cb(newval: c_int, extra: *mut c_
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_prog_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) unsafe extern "C" fn prog_exit_cb(_code: c_int, _arg: usize) {
     // SAFETY: releases progress slot on backend exit.
     unsafe { cache_prog::sift_crt_prog_exit() };
 }
 
-pub(crate) unsafe extern "C" fn r3_prog_xact_cb(ev: c_int, _arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn prog_xact_cb(ev: c_int, _arg: *mut c_void) {
     if matches!(
         ev,
         XACT_EVENT_COMMIT
@@ -341,7 +341,7 @@ pub(crate) unsafe extern "C" fn r3_prog_xact_cb(ev: c_int, _arg: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_prog_subxact_cb(
+pub(crate) unsafe extern "C" fn prog_subxact_cb(
     ev: c_int,
     sub: u32,
     parent: u32,
@@ -353,7 +353,7 @@ pub(crate) unsafe extern "C" fn r3_prog_subxact_cb(
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_hor_xact_cb(ev: c_int, _arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn hor_xact_cb(ev: c_int, _arg: *mut c_void) {
     if matches!(
         ev,
         XACT_EVENT_COMMIT
@@ -365,7 +365,7 @@ pub(crate) unsafe extern "C" fn r3_hor_xact_cb(ev: c_int, _arg: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_hor_subxact_cb(
+pub(crate) unsafe extern "C" fn hor_subxact_cb(
     ev: c_int,
     sub: u32,
     parent: u32,
@@ -376,7 +376,7 @@ pub(crate) unsafe extern "C" fn r3_hor_subxact_cb(
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_xact_entry(ev: c_int, _arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
     let is_end = matches!(
         ev,
         XACT_EVENT_COMMIT
@@ -389,28 +389,23 @@ pub(crate) unsafe extern "C" fn r3_xact_entry(ev: c_int, _arg: *mut c_void) {
     worker_par::sift_crt_dispatch_xact(ev, is_end, is_pre_end);
 }
 
-pub(crate) unsafe extern "C" fn r3_subxact_entry(
-    ev: c_int,
-    sub: u32,
-    parent: u32,
-    _arg: *mut c_void,
-) {
+pub(crate) unsafe extern "C" fn subxact_entry(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
     worker_par::sift_crt_dispatch_subxact(ev, sub, parent);
 }
 
-pub(crate) unsafe extern "C" fn r3_syscache_cb(_arg: usize, cacheid: c_int, hashval: u32) {
+pub(crate) unsafe extern "C" fn syscache_cb(_arg: usize, cacheid: c_int, hashval: u32) {
     worker_par::sift_crt_dispatch_syscache(cacheid, hashval);
 }
 
-pub(crate) unsafe extern "C" fn r3_worker_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) unsafe extern "C" fn worker_exit_cb(_code: c_int, _arg: usize) {
     worker_par::sift_crt_worker_release_self();
 }
 
-pub(crate) unsafe extern "C" fn r3_par_members_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) unsafe extern "C" fn par_members_exit_cb(_code: c_int, _arg: usize) {
     worker_par::sift_crt_par_members_exit();
 }
 
-pub(crate) unsafe extern "C" fn r3_shm_budget_xact_cb(ev: c_int, _arg: *mut c_void) {
+pub(crate) unsafe extern "C" fn shm_budget_xact_cb(ev: c_int, _arg: *mut c_void) {
     if matches!(
         ev,
         XACT_EVENT_COMMIT
@@ -423,40 +418,40 @@ pub(crate) unsafe extern "C" fn r3_shm_budget_xact_cb(ev: c_int, _arg: *mut c_vo
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_shm_max_mem_assign_cb(newval: c_int, _extra: *mut c_void) {
+pub(crate) unsafe extern "C" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mut c_void) {
     // SAFETY: updates cluster memory admission cap.
     unsafe { shm_budget_host::sift_crt_shm_max_mem_assign(newval) };
 }
 
-pub(crate) unsafe extern "C" fn r3_comb_lead_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) unsafe extern "C" fn comb_lead_exit_cb(_code: c_int, _arg: usize) {
     shm_host::sift_crt_comb_lead_exit();
 }
 
-pub(crate) unsafe extern "C" fn r3_lease_fill_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) unsafe extern "C" fn lease_fill_exit_cb(_code: c_int, _arg: usize) {
     shm_host::sift_crt_lease_fill_exit();
 }
 
-pub(crate) unsafe extern "C" fn r3_par_pool_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) unsafe extern "C" fn par_pool_exit_cb(_code: c_int, _arg: usize) {
     par_host::sift_crt_par_pool_before_shmem_exit();
 }
 
-pub(crate) unsafe extern "C" fn r3_par_pool_proc_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) unsafe extern "C" fn par_pool_proc_exit_cb(_code: c_int, _arg: usize) {
     par_host::sift_crt_par_pool_proc_exit();
 }
 
-pub(crate) unsafe extern "C" fn r3_par_pool_fork_cb() {
+pub(crate) unsafe extern "C" fn par_pool_fork_cb() {
     par_host::sift_crt_par_pool_fork_child();
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn r3_census_exit_cb(_code: c_int, _arg: usize) {
+pub(crate) unsafe extern "C" fn census_exit_cb(_code: c_int, _arg: usize) {
     // SAFETY: checks `TopMemoryContext != NULL`.
     let has_top = unsafe { !super::pg_syms::TopMemoryContext.is_null() };
     misc_host::sift_crt_census_at_exit(has_top);
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn r3_limits_assign_cb(_newval: *const c_char, extra: *mut c_void) {
+pub(crate) unsafe extern "C" fn limits_assign_cb(_newval: *const c_char, extra: *mut c_void) {
     unsafe {
         let defs = pg::sift_crt_pg_defaults() as usize as *const i64;
         let eff = pg::sift_crt_pg_effective() as usize as *mut i64;
@@ -465,7 +460,7 @@ pub(crate) unsafe extern "C" fn r3_limits_assign_cb(_newval: *const c_char, extr
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_guard_exec_start(qd: *mut c_void, ef: c_int) {
+pub(crate) unsafe extern "C" fn guard_exec_start(qd: *mut c_void, ef: c_int) {
     // SAFETY: checks build ID on parallel workers, then chains `ExecutorStart_hook`.
     unsafe {
         misc_host::sift_parallel_check_build();
@@ -477,8 +472,8 @@ pub(crate) unsafe extern "C" fn r3_guard_exec_start(qd: *mut c_void, ef: c_int) 
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_per_plan(es: *mut c_void) {
-    // SAFETY: called by `r3_per_plan_hook` in C after chaining prior hook.
+pub(crate) unsafe extern "C" fn per_plan(es: *mut c_void) {
+    // SAFETY: called by `per_plan_hook` in C after chaining prior hook.
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {
             crate::crt::pg_rs_call(ptr::null_mut(), |eb| {
@@ -488,8 +483,8 @@ pub(crate) unsafe extern "C" fn r3_per_plan(es: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_per_node(ps: *mut c_void, es: *mut c_void) {
-    // SAFETY: called by `r3_per_node_hook` in C after chaining prior hook.
+pub(crate) unsafe extern "C" fn per_node(ps: *mut c_void, es: *mut c_void) {
+    // SAFETY: called by `per_node_hook` in C after chaining prior hook.
     unsafe {
         if pg::sift_crt_pg_explain_state(es) != 0 {
             let idx = pg::sift_crt_pg_plan_index(ps) as u32;
@@ -500,7 +495,7 @@ pub(crate) unsafe extern "C" fn r3_per_node(ps: *mut c_void, es: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_entry_start(qd: *mut c_void, ef: c_int) {
+pub(crate) unsafe extern "C" fn entry_start(qd: *mut c_void, ef: c_int) {
     // SAFETY: dispatches to sift or prior `ExecutorStart_hook`.
     unsafe {
         let fp = if sift_db_has_extension() {
@@ -516,7 +511,7 @@ pub(crate) unsafe extern "C" fn r3_entry_start(qd: *mut c_void, ef: c_int) {
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_entry_finish(qd: *mut c_void) {
+pub(crate) unsafe extern "C" fn entry_finish(qd: *mut c_void) {
     // SAFETY: dispatches to sift or prior `ExecutorFinish_hook`.
     unsafe {
         let fp = if sift_db_has_extension() {
@@ -532,7 +527,7 @@ pub(crate) unsafe extern "C" fn r3_entry_finish(qd: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn r3_sr_stream_cb(
+pub(crate) unsafe extern "C" fn sr_stream_cb(
     _stream: *mut c_void,
     private_data: *mut c_void,
     per_buffer_data: *mut c_void,
@@ -562,6 +557,5 @@ impl SrPtrHelper for super::pg_syms::CSiftStreamReader {
 }
 
 pub(crate) use super::cb_hooks::{
-    index_retire_begin, r3_forget_del_files, r3_forget_sub_files, r3_index_retire_xact,
-    r3_object_access,
+    forget_del_files, forget_sub_files, index_retire_begin, index_retire_xact, object_access,
 };

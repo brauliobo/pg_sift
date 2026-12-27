@@ -1,5 +1,4 @@
-//! Pure-Rust analytical runtime decision & layout helpers (`sift-planner`)
-//! backing `r3_ajsp_ffi::{star_*,join_*,unnest_*}`.
+//! Pure-Rust analytical runtime decision & layout helpers.
 
 /// Maximum gap between adjacent integer keys in a coalesced lazy B-tree range probe.
 pub const LAZY_RANGE_MAX_GAP: u64 = 32;

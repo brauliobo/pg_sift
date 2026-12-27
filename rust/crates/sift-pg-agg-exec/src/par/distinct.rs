@@ -790,7 +790,7 @@ unsafe extern "C" fn distinct_phase2(
     work: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
-    // SAFETY: delegates to Rust `flip5_agg_exec::par_distinct_p2::sift_dist_phase2`.
+    // SAFETY: delegates to Rust `sift_dist_phase2`.
     (unsafe { sift_dist_phase2(vd, t, part, work) })
         || fail_mem(err, c"parallel distinct: the arena of a partition is full")
 }

@@ -800,8 +800,6 @@ pub unsafe fn sift_f2d_tier_release_one_try(
     })()
 }
 
-/* ---- Anchor LRU (direct Rust calls to `flip7_core_root::cache_lru`) ---- */
-
 #[repr(C)]
 struct AnchorKey {
     part_id: u64,

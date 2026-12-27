@@ -128,8 +128,8 @@ impl CardQueryBuf {
         }
     }
 
-    fn compare_pred_code(&mut self, mut op_code: u8, leaf: i32, c: i64, flipped: bool) -> bool {
-        if flipped {
+    fn compare_pred_code(&mut self, mut op_code: u8, leaf: i32, c: i64, swapped: bool) -> bool {
+        if swapped {
             op_code = match op_code {
                 1 => 3,
                 2 => 4,
@@ -226,7 +226,7 @@ fn real_pred(
     op_code: u8,
     leaf: i32,
     k: *const c_void,
-    flipped: bool,
+    swapped: bool,
 ) -> Result<bool, SiftError> {
     let ci = pb_q1(PBQ_CONST_INFO, k.cast_mut());
     let c = match ci.u[0] as u32 {
@@ -237,7 +237,7 @@ fn real_pred(
         }
         _ => return Ok(false),
     };
-    let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, flipped) else {
+    let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, swapped) else {
         return Ok(false);
     };
     Ok(o.compare_pred_code(adj_op, leaf, bound, keep_flip))
@@ -269,8 +269,8 @@ fn op_pred(
     }
     let mut l: *const c_void = list_nth(oi.p[0], 0);
     let mut r: *const c_void = list_nth(oi.p[0], 1);
-    let flipped = node_tag(l) == TAG_CONST;
-    if flipped {
+    let swapped = node_tag(l) == TAG_CONST;
+    if swapped {
         core::mem::swap(&mut l, &mut r);
     }
     l = int_order_kept(l)?;
@@ -287,9 +287,9 @@ fn op_pred(
         let lvi = pb_q1(PBQ_VAR_INFO, l.cast_mut());
         if let Some(c) = card_leaf_value_rs(rtype, rci.i[0]) {
             return Ok(leaf_units(rtype) == leaf_units(lvi.u[1] as u32)
-                && o.compare_pred_code(op_code, leaf, c, flipped));
+                && o.compare_pred_code(op_code, leaf, c, swapped));
         }
-        return real_pred(o, op_code, leaf, r, flipped);
+        return real_pred(o, op_code, leaf, r, swapped);
     }
     if op_code == 0 && node_tag(l) == TAG_VAR && (rtype == TEXTOID || rtype == VARCHAROID) {
         let lvi = pb_q1(PBQ_VAR_INFO, l.cast_mut());

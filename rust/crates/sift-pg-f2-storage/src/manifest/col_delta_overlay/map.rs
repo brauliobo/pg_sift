@@ -17,7 +17,7 @@ use super::super::col_delta_core::{
 };
 pub(super) use super::super::col_delta_idx::patch_next;
 use super::super::{
-    err_from_buf, page_get_used, r3_alloc, r3_realloc, sift_r3_current_mcxt, sift_r3_pfree,
+    err_from_buf, page_get_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
 };
 use super::*;
 
@@ -69,7 +69,7 @@ unsafe fn own_strings(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
         return Ok(());
     }
     // SAFETY: allocates huge string pool in CurrentMemoryContext.
-    m.strpool = unsafe { r3_alloc(sift_r3_current_mcxt(), total, false, true)? };
+    m.strpool = unsafe { try_alloc(sift_r3_current_mcxt(), total, false, true)? };
     // SAFETY: `m.strpool` is newly allocated with `total` writable bytes.
     let dst_pool = unsafe { slice::from_raw_parts_mut(m.strpool, total) };
     let mut at = 0usize;
@@ -93,7 +93,7 @@ unsafe fn shrink_pool(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
     let bytes = (m.npatches as usize) * size_of::<CSiftColDeltaPatch>();
     // SAFETY: shrinks huge allocation in CurrentMemoryContext and rebinds granule patch pointers.
     unsafe {
-        m.patch_pool = r3_realloc(m.patch_pool.cast(), bytes, true)?.cast();
+        m.patch_pool = try_realloc(m.patch_pool.cast(), bytes, true)?.cast();
         let grans = slice::from_raw_parts_mut(m.grans, m.ndirty_granules as usize);
         let mut at = 0usize;
         for gm in grans {
@@ -322,7 +322,7 @@ unsafe fn map_of(
     let (m_ptr, v_slice) = unsafe {
         let cx = sift_r3_current_mcxt();
         let m_ptr: *mut CSiftColDeltaPartMap =
-            r3_alloc(cx, size_of::<CSiftColDeltaPartMap>(), true, false)?.cast();
+            try_alloc(cx, size_of::<CSiftColDeltaPartMap>(), true, false)?.cast();
         let m = &mut *m_ptr;
         let v_slice = if nv == 0 {
             &[]
@@ -344,14 +344,14 @@ unsafe fn map_of(
         m.ngranules = ngranules;
         m.dirty_tid_bloom = tid_bloom | old.as_ref().map_or(0, |o| o.dirty_tid_bloom);
         let nwords = (ngranules as usize).div_ceil(64);
-        m.granule_dirty_bits = r3_alloc(cx, nwords.max(1) * size_of::<u64>(), true, false)?.cast();
+        m.granule_dirty_bits = try_alloc(cx, nwords.max(1) * size_of::<u64>(), true, false)?.cast();
         m.patch_pool = if in_place {
             v.cast()
         } else {
             let cap = (nold as usize + nv).max(1) * size_of::<CSiftColDeltaPatch>();
-            r3_alloc(cx, cap, false, true)?.cast()
+            try_alloc(cx, cap, false, true)?.cast()
         };
-        m.grans = r3_alloc(
+        m.grans = try_alloc(
             cx,
             (ngran_max.max(1) as usize) * size_of::<CSiftColDeltaGranMap>(),
             false,
@@ -427,7 +427,7 @@ unsafe fn lay_over(
     let cap_bytes = total_cap * size_of::<CSiftColDeltaGranMap>();
     // SAFETY: allocates merged granule array in CurrentMemoryContext.
     let g: *mut CSiftColDeltaGranMap =
-        unsafe { r3_alloc(sift_r3_current_mcxt(), cap_bytes, false, false)?.cast() };
+        unsafe { try_alloc(sift_r3_current_mcxt(), cap_bytes, false, false)?.cast() };
     // SAFETY: slices cover valid initialized `m.grans`, `u_ref.grans`, and newly allocated `g`.
     let (m_grans, u_grans, out_grans) = unsafe {
         (
@@ -617,7 +617,7 @@ unsafe fn alloc_collector_in_current_cx() -> Result<*mut CSiftColDeltaCollector,
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let cx = unsafe { sift_r3_current_mcxt() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    Ok(unsafe { r3_alloc(cx, size_of::<CSiftColDeltaCollector>(), true, false)?.cast() })
+    Ok(unsafe { try_alloc(cx, size_of::<CSiftColDeltaCollector>(), true, false)?.cast() })
 }
 
 unsafe fn check_interrupts_or_free(

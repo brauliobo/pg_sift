@@ -15,7 +15,7 @@ const IO_LOCAL_BLKS_READ: usize = 5;
 const IO_LOCAL_BLKS_WRITTEN: usize = 7;
 const IO_TEMP_BLKS_READ: usize = 8;
 use super::cache_prog::sift_r3_host_my_db;
-use crate::crt::{R3PhaseVisit, cstr_or_empty};
+use crate::crt::{PhaseVisit, cstr_or_empty};
 
 // ---- Progress SQL SRF & Explain orchestration (moved completely from `core_cache_prog.c`) ----
 
@@ -104,7 +104,7 @@ pub(crate) unsafe fn resources_slice() -> &'static [CSiftResource] {
 
 #[inline]
 unsafe fn res_labels_slice() -> &'static [CResLabels] {
-    // SAFETY: C owns static `r3_res_labels[SIFT_RESOURCE_COUNT]`.
+    // SAFETY: C owns static `res_labels[SIFT_RESOURCE_COUNT]`.
     unsafe {
         let ptr = (pg::sift_crt_pg_labels() as usize as *mut c_void).cast::<CResLabels>();
         let len = sift_r3_host_prog_resource_count() as usize;
@@ -303,7 +303,7 @@ pub(crate) unsafe extern "C" fn sift_crt_resource_bounds(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: phase visit + SRF init.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSqlResourceBounds as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceBounds as i32) };
     let mut rsi: *mut c_void = ptr::null_mut();
     st_try!(unsafe {
         super::return_value(&mut rsi, |result| {

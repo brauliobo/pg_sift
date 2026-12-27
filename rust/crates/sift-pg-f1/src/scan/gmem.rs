@@ -11,25 +11,20 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::abi::ws::{
-    r3_a_allocset_create as r3_b_allocset_create_try, sift_host_current_mcxt as r3_c_current_mcxt,
-    sift_r3_mcxt_delete, sift_r3_mcxt_switch as r3_b_mcxt_switch,
+    allocset_create, sift_host_current_mcxt, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
 };
 use crate::c_host::sift_host_hash_bytes_ext;
 use crate::core::{SiftCValsC, SiftColBatchC};
-use crate::r3_aex_ffi::{sift_cache_delete_context, sift_host_mcxt_register_cb};
+use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
 use crate::scan::gorder::{gmem_ranges_impl, gord_mem_text_impl, gorder_cx_impl};
 use crate::scan::{
     CS_OFF_DVOV, CS_OFF_GB, CS_OFF_GFMEM, CS_OFF_GMEM, CS_OFF_MEM, CS_OFF_NGB, CS_OFF_NMEM,
     CS_OFF_NWTOK, CS_OFF_WTOK, ColGOrdMemC, ColMemC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF,
-    alloc_in_try as r3_b_alloc_in_try, alloc_zero_in_try as r3_b_alloc_zero_in_try, bit_test,
-    check_status, pfree_try as r3_b_pfree_try, r3_c_cache_create_in_try, r3_c_cbatch_dead,
-    r3_c_cgord_mem_cap, r3_c_collate_is_c, r3_c_gkept_fail_hook_try, r3_c_gkept_register,
-    r3_c_gkept_stat_bump, r3_c_mcxt_parent, r3_c_rel_locator_from_src, sift_cache_adopt_in,
+    alloc_in_try, alloc_zero_in_try, bit_test, cache_create_in_try, cbatch_dead, cgord_mem_cap,
+    check_status, collate_is_c, gkept_fail_hook_try, gkept_register, gkept_stat_bump, mcxt_parent,
+    pfree_try, rel_locator_from_src, sift_cache_adopt_in,
 };
-use crate::wbuf::{
-    SiftCWbufTokenC, r3_b_cache_create_context_try, r3_b_cache_tick, r3_b_mcxt_mem_allocated,
-    r3_b_mcxt_set_parent,
-};
+use crate::wbuf::{SiftCWbufTokenC, cache_create_context_try, mcxt_mem_allocated};
 
 const GKEPT_N: usize = 8;
 const GKEPT_BYTES: usize = 16 << 20;
@@ -163,7 +158,7 @@ unsafe fn gord_collect(
                 0
             };
             for r in start..b.nrows {
-                if r3_c_cbatch_dead(b, r) {
+                if cbatch_dead(b, r) {
                     continue;
                 }
                 let kr = *b.keys.add(r as usize);
@@ -304,13 +299,13 @@ unsafe fn gord_mem_num(
             pn,
             &mut nn,
         ) {
-            let _ = r3_b_pfree_try(pvp, err);
-            let _ = r3_b_pfree_try(pnp, err);
+            let _ = pfree_try(pvp, err);
+            let _ = pfree_try(pnp, err);
             return Ok(false);
         }
         let g = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn, err)?;
         *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v) = g;
-        let _ = r3_b_pfree_try(pnp, err);
+        let _ = pfree_try(pnp, err);
         Ok(true)
     }
 }
@@ -350,7 +345,7 @@ unsafe fn gkept_drop(k: *mut GOrdKept, _err: *mut SiftErrBuf) -> Result<(), Sift
             }
         }
         (*k).kept = false;
-        r3_c_gkept_stat_bump(3);
+        gkept_stat_bump(3);
         if (*k).refs == 0 {
             sift_cache_delete_context((*k).cx.cast());
         }
@@ -374,13 +369,13 @@ unsafe fn gkept_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftSta
     unsafe {
         let mut cxt = GKEPT_CXT.load(Ordering::Relaxed);
         if cxt.is_null() {
-            check_status(r3_b_cache_create_context_try(
+            check_status(cache_create_context_try(
                 c"sift cache write buffer orders".as_ptr(),
                 &mut cxt,
                 err,
             ))?;
             GKEPT_CXT.store(cxt, Ordering::Relaxed);
-            r3_c_gkept_register();
+            gkept_register();
         }
         Ok(cxt)
     }
@@ -421,7 +416,7 @@ pub unsafe extern "C" fn sift_rs_gkept_evict_pick(evicted: *mut bool) -> *mut Ho
                 }
             }
             (*victim).kept = false;
-            r3_c_gkept_stat_bump(3);
+            gkept_stat_bump(3);
             *evicted = true;
             return if (*victim).refs == 0 {
                 (*victim).cx
@@ -460,7 +455,7 @@ pub(crate) unsafe fn gkept_use_impl(
             err,
         ))?;
         (*k).refs += 1;
-        (*k).used = r3_b_cache_tick();
+        (*k).used = crate::host::sift_cache_tick();
         Ok((*k).g)
     }
 }
@@ -488,7 +483,7 @@ unsafe fn gkept_find(
             return ptr::null_mut();
         }
         let mut loc = CRelFileLocator::default();
-        r3_c_rel_locator_from_src(src, &mut loc);
+        rel_locator_from_src(src, &mut loc);
         let nwtok: c_int = src_field(src, CS_OFF_NWTOK);
         let wtok: *const SiftCWbufTokenC = src_field(src, CS_OFF_WTOK);
         for slot in &GKEPT {
@@ -629,16 +624,16 @@ unsafe fn gkept_extend_in(
         if tot_null > 0 {
             ptr::copy_nonoverlapping(nulls, ntid.add((*g).nvals as usize + nv as usize), tot_null);
         }
-        check_status(r3_c_gkept_fail_hook_try(err))?;
+        check_status(gkept_fail_hook_try(err))?;
         let (_, ncb, ncn, _nwtok, ntok) = copy_wbuf_cov_and_tokens(src, ncx, err)?;
-        let _ = r3_b_pfree_try((*g).key as *mut c_void, err);
-        let _ = r3_b_pfree_try((*g).tid as *mut c_void, err);
-        let _ = r3_b_pfree_try((*g).raw as *mut c_void, err);
-        let _ = r3_b_pfree_try((*g).bstart as *mut c_void, err);
-        let _ = r3_b_pfree_try((*g).bdone as *mut c_void, err);
-        let _ = r3_b_pfree_try((*k).cb as *mut c_void, err);
-        let _ = r3_b_pfree_try((*k).cn as *mut c_void, err);
-        let _ = r3_b_pfree_try((*k).tok as *mut c_void, err);
+        let _ = pfree_try((*g).key as *mut c_void, err);
+        let _ = pfree_try((*g).tid as *mut c_void, err);
+        let _ = pfree_try((*g).raw as *mut c_void, err);
+        let _ = pfree_try((*g).bstart as *mut c_void, err);
+        let _ = pfree_try((*g).bdone as *mut c_void, err);
+        let _ = pfree_try((*k).cb as *mut c_void, err);
+        let _ = pfree_try((*k).cn as *mut c_void, err);
+        let _ = pfree_try((*k).tok as *mut c_void, err);
         (*g).key = nkey;
         (*g).tid = ntid;
         (*g).raw = nraw;
@@ -655,7 +650,7 @@ unsafe fn gkept_extend_in(
             sift_cache_delete_context((*k).ext_cx.cast());
         }
         (*k).ext_cx = ncx;
-        r3_c_gkept_stat_bump(1);
+        gkept_stat_bump(1);
         Ok(true)
     }
 }
@@ -667,26 +662,26 @@ unsafe fn gkept_extend(
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `src` and `k` are valid.
     unsafe {
-        let cur = r3_c_current_mcxt();
+        let cur = sift_host_current_mcxt();
         let mut ncx = ptr::null_mut();
         let mut tmp = ptr::null_mut();
-        check_status(r3_c_cache_create_in_try(
+        check_status(cache_create_in_try(
             cur,
             c"sift cache write buffer order extension".as_ptr(),
             &mut ncx,
             err,
         ))?;
-        check_status(r3_b_allocset_create_try(
+        check_status(allocset_create(
             cur,
             c"sift write buffer order extension scratch".as_ptr(),
             &mut tmp,
             err,
         ))?;
-        let old = r3_b_mcxt_switch(tmp);
+        let old = sift_r3_mcxt_switch(tmp);
         let res = gkept_extend_in(src, k, ncx, err);
-        r3_b_mcxt_switch(old);
+        sift_r3_mcxt_switch(old);
         sift_r3_mcxt_delete(tmp);
-        if r3_c_mcxt_parent(ncx) != (*k).cx {
+        if mcxt_parent(ncx) != (*k).cx {
             sift_cache_delete_context((ncx).cast());
         }
         res

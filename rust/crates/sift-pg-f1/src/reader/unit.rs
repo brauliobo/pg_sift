@@ -12,9 +12,9 @@ use crate::abi::ws::{
     SIFT_CAGG_LOOSE, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW,
     SIFT_CRUN_HEAD_MAX, SIFT_PAGG_CAL, SIFT_SRC_MAX_RDIMS, SiftCHeadEntC, SiftCRunC, SiftColUnitC,
     SiftSrcDictC, SiftSrcHistC, SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC,
-    SiftSrcUnitAggC, r3_a_crun_head_info, r3_a_cseg_run_heads_try, r3_a_cseg_run_try,
-    r3_a_unit_agg_try, r3_a_unit_exact_try, r3_a_unit_hist_try, r3_a_unit_net_rows_try,
-    r3_a_unit_presence_try, r3_a_unit_rollup_try, r3_a_unit_seg_ktab_try, r3_a_unit_stored,
+    SiftSrcUnitAggC, col_unit_src_presence, crun_head_info, cseg_run_heads_try, cseg_run_try,
+    sift_col_unit_stored, sift_rs_col_unit_agg, sift_rs_col_unit_hist, sift_rs_col_unit_rollup,
+    sift_rs_col_unit_seg_ktab, unit_net_rows_try,
 };
 use crate::ffi_guard;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeedC};
@@ -108,7 +108,7 @@ unsafe fn hist_of(d: &SiftCHistDimC, leaf_of_col: *const c_int, h: &mut SiftSrcH
 unsafe fn unit_exact(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
     // SAFETY: `unit` and `exact` are valid.
     host_out(false, |output, err| unsafe {
-        r3_a_unit_exact_try(unit, output, err)
+        crate::scan::unit::sift_rs_col_unit_allvisible(unit, output, err)
     })
 }
 
@@ -121,7 +121,7 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
     let mut seg = ptr::null_mut();
     let mut u: u32 = 0;
     // SAFETY: `unit`, `seg`, `u` are valid.
-    if !unsafe { r3_a_unit_stored(unit, &mut seg, &mut u) } {
+    if !unsafe { sift_col_unit_stored(unit, &mut seg, &mut u) } {
         return Ok(-1);
     }
     // SAFETY: `unit` is valid.
@@ -129,7 +129,7 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
         return Ok(uref.nrows as c_int);
     }
     // SAFETY: `unit`, `nr` are valid.
-    let nr = unsafe { r3_a_unit_net_rows_try(unit) }?;
+    let nr = unsafe { unit_net_rows_try(unit) }?;
     Ok(nr)
 }
 
@@ -165,7 +165,7 @@ pub(crate) unsafe fn f1_unit_head_impl(
     let mut seg = ptr::null_mut();
     let mut u: u32 = 0;
     // SAFETY: `unit`, `seg`, `u` are valid.
-    if !unsafe { r3_a_unit_stored(unit, &mut seg, &mut u) } {
+    if !unsafe { sift_col_unit_stored(unit, &mut seg, &mut u) } {
         return Ok(false);
     }
     // SAFETY: `unit` is valid.
@@ -176,14 +176,14 @@ pub(crate) unsafe fn f1_unit_head_impl(
     let mut at: u64 = 0;
     // SAFETY: `seg`, `r`, `at`, `has_run` are valid.
     let has_run = host_out(false, |output, err| unsafe {
-        r3_a_cseg_run_try(seg, col, u, &mut r, &mut at, output, err)
+        cseg_run_try(seg, col, u, &mut r, &mut at, output, err)
     })?;
     if !has_run {
         return Ok(false);
     }
     let (mut nlo, mut nhi) = (0u32, 0u32);
     // SAFETY: `r`, `nlo`, `nhi` are valid.
-    if !unsafe { r3_a_crun_head_info(&r, &mut nlo, &mut nhi) } {
+    if !unsafe { crun_head_info(&r, &mut nlo, &mut nhi) } {
         return Ok(false);
     }
     let avail = if desc { nhi } else { nlo };
@@ -193,7 +193,7 @@ pub(crate) unsafe fn f1_unit_head_impl(
     let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
     crate::guard::host_try(|eb| {
         // SAFETY: `seg`, `r`, `e` are valid.
-        unsafe { r3_a_cseg_run_heads_try(seg, at, &r, e.as_mut_ptr(), eb) }
+        unsafe { cseg_run_heads_try(seg, at, &r, e.as_mut_ptr(), eb) }
     })?;
     let src = if desc {
         // SAFETY: `nlo <= SIFT_CRUN_HEAD_MAX` and `nlo + want <= 2 * SIFT_CRUN_HEAD_MAX`.
@@ -237,7 +237,7 @@ pub(crate) unsafe fn f1_unit_agg_impl(
     let mut a = SiftCAggC::default();
     let mut ok = false;
     // SAFETY: `unit`, `a`, `ok` are valid.
-    unsafe { r3_a_unit_agg_try(unit, col, &mut a, &mut ok) }?;
+    unsafe { sift_rs_col_unit_agg(unit, col, &mut a, &mut ok) }?;
     if !ok {
         return Ok(false);
     }
@@ -310,7 +310,7 @@ pub(crate) unsafe fn f1_unit_hist_impl(
     let mut dict: SiftColDictC = unsafe { core::mem::zeroed() };
     let mut ok = false;
     // SAFETY: `unit`, `mcxt`, `cn`, `d`, `dict`, `ok` are valid.
-    unsafe { r3_a_unit_hist_try(unit, col, mcxt, &cn, &mut d, &mut dict, &mut ok) }?;
+    unsafe { sift_rs_col_unit_hist(unit, col, mcxt, &cn, &mut d, &mut dict, &mut ok) }?;
     // SAFETY: `leaf_of_col` is null or maps columns in `d`.
     if !ok || !unsafe { hist_of(&d, leaf_of_col, h) } {
         return Ok(false);
@@ -386,7 +386,9 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
     let mut dict: [SiftColDictC; SIFT_SRC_MAX_RDIMS] = unsafe { core::mem::zeroed() };
     let mut ok = false;
     // SAFETY: `unit`, `mcxt`, `cn_ptr`, `c`, `dict`, `ok` are valid.
-    unsafe { r3_a_unit_rollup_try(unit, list, mcxt, cn_ptr, &mut c, dict.as_mut_ptr(), &mut ok) }?;
+    unsafe {
+        sift_rs_col_unit_rollup(unit, list, mcxt, cn_ptr, &mut c, dict.as_mut_ptr(), &mut ok)
+    }?;
     if !ok {
         return Ok(false);
     }
@@ -479,7 +481,7 @@ pub(crate) unsafe fn f1_unit_presence_impl(
 ) -> Result<bool, SiftError> {
     let mut has = false;
     // SAFETY: `unit`, `mcxt`, `p`, `has` are valid.
-    unsafe { r3_a_unit_presence_try(unit, col, mcxt, p, &mut has) }?;
+    unsafe { col_unit_src_presence(unit, col, mcxt, p, &mut has) }?;
     Ok(has)
 }
 
@@ -512,7 +514,7 @@ pub(crate) unsafe fn f1_seg_hist_impl(
 ) -> Result<bool, SiftError> {
     // SAFETY: `unit`, `d` are valid.
     let d: *const SiftCHistDimC = host_out(ptr::null(), |output, err| unsafe {
-        r3_a_unit_seg_ktab_try(unit, col, output, err)
+        sift_rs_col_unit_seg_ktab(unit, col, output, err)
     })?;
     if d.is_null() {
         return Ok(false);

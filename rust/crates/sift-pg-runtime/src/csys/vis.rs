@@ -107,11 +107,6 @@ pub extern "C" fn sift_vis_scope(on: bool) {
     });
 }
 
-pub fn sift_vis_init() {
-    // Hardware popcount dispatch for `sift_vm_run_hw` lives in `flip7_core_root::vis_popcnt`
-    // and `VmPass::run_words` uses LLVM's `u64::count_ones()`; nothing to register.
-}
-
 /// Core FFI entry for `sift_vis_count`.
 ///
 /// # Safety

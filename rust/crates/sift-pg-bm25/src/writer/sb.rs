@@ -9,16 +9,16 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::{
-    r3_host_alloc, r3_host_mcxt_switch, r3_host_pfree, r3_host_repalloc, r3_host_spool_close,
-    r3_host_spool_read, r3_host_spool_rewind, r3_host_spool_write, set_err,
+    pg_alloc, pg_mcxt_switch, pg_pfree, pg_repalloc, pg_spool_close, pg_spool_read,
+    pg_spool_rewind, pg_spool_write, set_err,
 };
 use crate::seg_abi::{
     CSiftAttrDirEntry, CSiftDocSBRef, CSiftFieldDlRef, CSiftFieldDlTrailer, CSiftScoreRef,
     SIFT_ATTR_HAS_FIELDDL, SIFT_ATTR_MAXCOLS, SIFT_ATTR_ZONES, SIFT_MAX_OFFSET,
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEGFMT_ATTR,
     SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POSBLK,
-    r3_seg_chunk_encode, r3_seg_dictw_begin, r3_seg_postw_open, r3_seg_sw_tell, r3_seg_sw_write,
-    r3_seg_sw_write_spool,
+    seg_chunk_encode, seg_dictw_begin, seg_postw_open, seg_sw_tell, seg_sw_write,
+    seg_sw_write_spool,
 };
 
 use super::attrs::{
@@ -55,7 +55,7 @@ pub(super) unsafe fn flush_sb(
         let mut pm = [0u64; 4];
         pm[..SIFT_PAGEMASK_WORDS].copy_from_slice(&w.pagemask);
         let mut clen = 0u32;
-        status_ok(r3_seg_chunk_encode(
+        status_ok(seg_chunk_encode(
             pm.as_ptr(),
             om_vec.as_ptr(),
             ptr::null_mut(),
@@ -64,7 +64,7 @@ pub(super) unsafe fn flush_sb(
         ))?;
         let mut chunk = vec![0u8; clen as usize];
         let mut clen2 = 0u32;
-        status_ok(r3_seg_chunk_encode(
+        status_ok(seg_chunk_encode(
             pm.as_ptr(),
             om_vec.as_ptr(),
             chunk.as_mut_ptr(),
@@ -81,9 +81,9 @@ pub(super) unsafe fn flush_sb(
         let sbref = CSiftDocSBRef {
             sb: w.sb,
             ndocs: w.sb_ndocs,
-            off: r3_seg_sw_tell(w.sw),
+            off: seg_sw_tell(w.sw),
         };
-        status_ok(r3_host_spool_write(
+        status_ok(pg_spool_write(
             w.sbdir,
             (&raw const sbref).cast(),
             size_of::<CSiftDocSBRef>(),
@@ -91,13 +91,13 @@ pub(super) unsafe fn flush_sb(
         ))?;
         w.nsb += 1;
         let hdr = [w.sb_ndocs | ((code as u32) << 30), clen];
-        status_ok(r3_seg_sw_write(
+        status_ok(seg_sw_write(
             w.sw,
             hdr.as_ptr().cast(),
             size_of::<[u32; 2]>(),
             err,
         ))?;
-        status_ok(r3_seg_sw_write(
+        status_ok(seg_sw_write(
             w.sw,
             chunk.as_ptr().cast(),
             clen as usize,
@@ -115,7 +115,7 @@ pub(super) unsafe fn flush_sb(
                 code,
                 &mut buf,
             );
-            status_ok(r3_seg_sw_write(w.sw, row_bytes.cast(), rlen, err))?;
+            status_ok(seg_sw_write(w.sw, row_bytes.cast(), rlen, err))?;
             ptr::write_bytes(w.offmask.add(p * SIFT_OFFMASK_WORDS), 0, SIFT_OFFMASK_WORDS);
             w.maxoff[p] = 0;
         }
@@ -145,7 +145,7 @@ pub(super) unsafe fn reserve_slots(
     unsafe {
         w.pool.used += slot_bytes(w, cap) - slot_bytes(w, w.slotcap);
         let mut ndl: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_repalloc(
+        status_ok(pg_repalloc(
             w.dl.cast(),
             (cap as usize) * size_of::<u16>(),
             false,
@@ -156,7 +156,7 @@ pub(super) unsafe fn reserve_slots(
         ptr::write_bytes(w.dl.add(w.slotcap as usize), 0, (cap - w.slotcap) as usize);
         if w.nf > 0 {
             let mut nfdl: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
+            status_ok(pg_alloc(
                 w.mcxt,
                 (w.nf as usize) * (cap as usize) * size_of::<u16>(),
                 true,
@@ -172,7 +172,7 @@ pub(super) unsafe fn reserve_slots(
                     w.nslots as usize,
                 );
             }
-            r3_host_pfree(w.fdl.cast());
+            pg_pfree(w.fdl.cast());
             w.fdl = fdl;
         }
         w.slotcap = cap;
@@ -187,7 +187,7 @@ pub(super) unsafe fn postw_open(
     let mut pw: *mut c_void = ptr::null_mut();
     // SAFETY: `w.sw`, `w.rf`, and `w.mcxt` are valid.
     status_ok(unsafe {
-        r3_seg_postw_open(
+        seg_postw_open(
             w.sw,
             &raw const w.rf,
             w.mcxt,
@@ -207,7 +207,7 @@ unsafe fn write_trailer(
 ) -> Result<(), SiftStatus> {
     // SAFETY: `w.sw` and spools are valid.
     unsafe {
-        let recs_end = r3_seg_sw_tell(w.sw);
+        let recs_end = seg_sw_tell(w.sw);
         let mut astart = [0u64; SIFT_ATTR_MAXCOLS];
         let mut fstart = 0u64;
         let nc = w.attr.ncols.max(0) as u32;
@@ -218,30 +218,30 @@ unsafe fn write_trailer(
                 0
             };
         for (c, slot) in astart.iter_mut().enumerate().take(nc as usize) {
-            *slot = r3_seg_sw_tell(w.sw);
-            status_ok(r3_seg_sw_write_spool(w.sw, w.arecs[c], err))?;
+            *slot = seg_sw_tell(w.sw);
+            status_ok(seg_sw_write_spool(w.sw, w.arecs[c], err))?;
             w.arecs[c] = ptr::null_mut();
         }
         if w.nf > 0 {
-            fstart = r3_seg_sw_tell(w.sw);
-            status_ok(r3_seg_sw_write_spool(w.sw, w.frecs, err))?;
+            fstart = seg_sw_tell(w.sw);
+            status_ok(seg_sw_write_spool(w.sw, w.frecs, err))?;
             w.frecs = ptr::null_mut();
             sw_pad4(w.sw, err)?;
         }
-        status_ok(r3_seg_sw_write_spool(w.sw, w.sbdir, err))?;
+        status_ok(seg_sw_write_spool(w.sw, w.sbdir, err))?;
         if nc > 0 {
-            status_ok(r3_host_spool_rewind(w.adir, err))?;
+            status_ok(pg_spool_rewind(w.adir, err))?;
             for _ in 0..w.nsb {
                 for &base_off in astart.iter().take(nc as usize) {
                     let mut entry = CSiftAttrDirEntry::default();
-                    status_ok(r3_host_spool_read(
+                    status_ok(pg_spool_read(
                         w.adir,
                         (&raw mut entry).cast(),
                         size_of::<CSiftAttrDirEntry>(),
                         err,
                     ))?;
                     entry.rf.off += base_off;
-                    status_ok(r3_seg_sw_write(
+                    status_ok(seg_sw_write(
                         w.sw,
                         (&raw const entry).cast(),
                         size_of::<CSiftAttrDirEntry>(),
@@ -249,29 +249,29 @@ unsafe fn write_trailer(
                     ))?;
                 }
             }
-            r3_host_spool_close(w.adir);
+            pg_spool_close(w.adir);
         }
         if w.nf > 0 {
-            w.ft.fdir_off = r3_seg_sw_tell(w.sw);
-            status_ok(r3_host_spool_rewind(w.fdir, err))?;
+            w.ft.fdir_off = seg_sw_tell(w.sw);
+            status_ok(pg_spool_rewind(w.fdir, err))?;
             for _ in 0..((w.nsb as usize) * (w.nf as usize)) {
                 let mut entry = CSiftFieldDlRef::default();
-                status_ok(r3_host_spool_read(
+                status_ok(pg_spool_read(
                     w.fdir,
                     (&raw mut entry).cast(),
                     size_of::<CSiftFieldDlRef>(),
                     err,
                 ))?;
                 entry.off += fstart;
-                status_ok(r3_seg_sw_write(
+                status_ok(seg_sw_write(
                     w.sw,
                     (&raw const entry).cast(),
                     size_of::<CSiftFieldDlRef>(),
                     err,
                 ))?;
             }
-            r3_host_spool_close(w.fdir);
-            status_ok(r3_seg_sw_write(
+            pg_spool_close(w.fdir);
+            status_ok(seg_sw_write(
                 w.sw,
                 (&raw const w.ft).cast(),
                 size_of::<CSiftFieldDlTrailer>(),
@@ -283,7 +283,7 @@ unsafe fn write_trailer(
             ((&raw const colflags).cast::<c_void>(), size_of::<u32>()),
             ((&raw const w.nsb).cast::<c_void>(), size_of::<u32>()),
         ] {
-            status_ok(r3_seg_sw_write(w.sw, p, sz, err))?;
+            status_ok(seg_sw_write(w.sw, p, sz, err))?;
         }
     }
     Ok(())
@@ -306,7 +306,7 @@ pub(super) unsafe fn finish_docs_rs(
 ) -> Result<(), SiftStatus> {
     // SAFETY: `w.mcxt` and buffers are valid.
     unsafe {
-        let old = r3_host_mcxt_switch(w.mcxt);
+        let old = pg_mcxt_switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
             if w.ndocs == 0 {
                 return Err(set_err(
@@ -321,8 +321,8 @@ pub(super) unsafe fn finish_docs_rs(
             if w.fmt >= SIFT_SEGFMT_ATTR {
                 write_trailer(w, err)?;
             } else {
-                status_ok(r3_seg_sw_write_spool(w.sw, w.sbdir, err))?;
-                status_ok(r3_seg_sw_write(
+                status_ok(seg_sw_write_spool(w.sw, w.sbdir, err))?;
+                status_ok(seg_sw_write(
                     w.sw,
                     (&raw const w.nsb).cast(),
                     size_of::<u32>(),
@@ -330,7 +330,7 @@ pub(super) unsafe fn finish_docs_rs(
                 ))?;
             }
             report_write(w, err)?;
-            let pos = r3_seg_sw_tell(w.sw);
+            let pos = seg_sw_tell(w.sw);
             w.hdr.sections[SIFT_SEC_DOCMAP].len = pos;
             w.hdr.sections[SIFT_SEC_POSTINGS].off = pos;
             w.rf = score_ref_of(w);
@@ -338,17 +338,17 @@ pub(super) unsafe fn finish_docs_rs(
                 .pool
                 .used
                 .saturating_sub(OFFMASK_BYTES + slot_bytes(w, w.slotcap));
-            r3_host_pfree(w.offmask.cast());
+            pg_pfree(w.offmask.cast());
             w.offmask = ptr::null_mut();
-            r3_host_pfree(w.dl.cast());
+            pg_pfree(w.dl.cast());
             w.dl = ptr::null_mut();
             if !w.fdl.is_null() {
-                r3_host_pfree(w.fdl.cast());
+                pg_pfree(w.fdl.cast());
                 w.fdl = ptr::null_mut();
             }
             Ok(())
         })();
-        r3_host_mcxt_switch(old);
+        pg_mcxt_switch(old);
         res
     }
 }
@@ -359,14 +359,14 @@ pub(super) unsafe fn start_terms(
 ) -> Result<(), SiftStatus> {
     // SAFETY: `w.mcxt` is valid.
     unsafe {
-        let old = r3_host_mcxt_switch(w.mcxt);
+        let old = pg_mcxt_switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
             if !w.offmask.is_null() {
                 finish_docs_rs(w, err)?;
             }
             postw_open(w, err)?;
             let mut dw: *mut c_void = ptr::null_mut();
-            status_ok(r3_seg_dictw_begin(
+            status_ok(seg_dictw_begin(
                 w.sw,
                 w.fmt >= SIFT_SEGFMT_PACKED,
                 w.fmt >= SIFT_SEGFMT_POSBLK,
@@ -380,7 +380,7 @@ pub(super) unsafe fn start_terms(
             w.dw = dw;
             Ok(())
         })();
-        r3_host_mcxt_switch(old);
+        pg_mcxt_switch(old);
         res
     }
 }

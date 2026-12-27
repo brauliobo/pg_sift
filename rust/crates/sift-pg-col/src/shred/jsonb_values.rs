@@ -55,8 +55,6 @@ pub unsafe fn sift_r3_recheck_numeric_int8(num: *const c_void, err_flag: *mut bo
     c_i0
 }
 
-// ---- flip7_core_root/col_jsonb.rs host wrappers (previously in col_names.c) ----
-
 pub unsafe fn sift_flip7_jsonb_desc_attr_info(
     desc: *const c_void,
     attno: c_int,

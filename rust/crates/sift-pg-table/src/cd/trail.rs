@@ -11,7 +11,7 @@ use sift_host::SiftError;
 use sift_table_f2::col_delta::trail::{TrailHost, TrailState};
 use sift_table_f2::col_delta::watch_exec::WalkAnchor;
 
-use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry as R3DirEntry;
+use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry as DirEntry;
 use crate::ffi_guard;
 use crate::host_helpers::host_alloc;
 
@@ -80,7 +80,7 @@ impl TrailHost for PgTrailHost {
 pub unsafe fn sift_rs_trail_open(
     part_id: u64,
     anchor: *const CSiftColDeltaAnchor,
-    entries: *const R3DirEntry,
+    entries: *const DirEntry,
     dir_blks: *const u32,
     ndir: c_int,
     pre: *const c_void,

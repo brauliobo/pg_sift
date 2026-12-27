@@ -14,14 +14,12 @@ use crate::eval_abi::{CSiftPlan, sum_ub_slack};
 use crate::host::check_interrupts;
 use crate::kernels::sift_kern;
 use crate::rank_abi::{
-    BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, r3_rank_cur_rewind_list,
-    r3_rank_offmask_and, r3_rank_offmask_or, r3_rank_popcount_bytes, r3_rank_post_all_tf1,
-    r3_rank_post_block_tf, r3_rank_post_bmw128_ub, r3_rank_post_has_bmw128, sum_margin,
-    term_blk_bounds,
+    BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, rank_cur_rewind_list, rank_offmask_and,
+    rank_offmask_or, rank_post_block_tf, sum_margin, term_blk_bounds,
 };
 use crate::rank_bounds::term_bound_find_rs;
 use crate::seg_abi::{
-    CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64, r3_seg_post_group_tf,
+    CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64, seg_post_group_tf,
 };
 use crate::segment::sift_rs_r3_seg_nfields;
 
@@ -31,7 +29,7 @@ pub(super) const STAT_BMW_KID_SKIPS: c_int = 11;
 
 pub(crate) unsafe fn seg_rewind_rs(rs: &mut RankSeg) {
     // SAFETY: `rs.cs.posting` is a valid PG/SQLite `List*`.
-    unsafe { r3_rank_cur_rewind_list(rs.cs.posting) };
+    unsafe { rank_cur_rewind_list(rs.cs.posting) };
     rs.epoch = rs.epoch.wrapping_add(1);
 }
 
@@ -183,15 +181,15 @@ unsafe fn term_bases(t: &mut RkTerm) {
         t.based = true;
         t.tf_whole = false;
         t.nblk_tf = 0;
-        t.all_tf1 = r3_rank_post_all_tf1(t.gc);
-        if t.all_tf1 && !r3_rank_post_has_bmw128(t.gc) {
+        t.all_tf1 = crate::posting_tf_api::sift_post_group_all_tf1(t.gc.cast());
+        if t.all_tf1 && !crate::posting_api::sift_post_has_bmw128(t.gc.cast()) {
             return;
         }
         for b in 0..SIFT_BLKS_PER_SB {
             let np = pc64((g.pages[b / 4] >> ((b % 4) * SIFT_BLK_PAGES)) & 0xffff) as usize;
             let len = np * (g.w as usize);
             t.base[b] = n;
-            n += r3_rank_popcount_bytes(off, len);
+            n += crate::chunk::sift_popcount(off, len) as u32;
             off = off.add(len);
         }
         t.base[SIFT_BLKS_PER_SB] = n;
@@ -220,13 +218,13 @@ pub(super) unsafe fn term_block_tf(
             if t.tf.len() < need {
                 t.tf.resize(need.max(t.tf.len() * 2), 0);
             }
-            status_ok(r3_seg_post_group_tf(t.gc, t.tf.as_mut_ptr(), err))?;
+            status_ok(seg_post_group_tf(t.gc, t.tf.as_mut_ptr(), err))?;
             t.tf_whole = true;
         }
         if t.tf_whole {
             return Ok(t.tf.as_ptr().add(rank as usize));
         }
-        status_ok(r3_rank_post_block_tf(
+        status_ok(rank_post_block_tf(
             t.gc,
             rank,
             cnt,
@@ -272,7 +270,7 @@ pub(crate) unsafe fn block_terms_rs(
                 t.act = term_has(t, b);
                 if t.act {
                     let mut v = t.ubw * f32::from(t.eff_bb[b]);
-                    if r3_rank_post_has_bmw128(t.gc) {
+                    if crate::posting_api::sift_post_has_bmw128(t.gc.cast()) {
                         let bm = if l.field != 0 && p.fscored && seg_nf > 0 {
                             &p.bmf[usize::from(l.field - 1)]
                         } else {
@@ -282,8 +280,8 @@ pub(crate) unsafe fn block_terms_rs(
                             term_bases(t);
                         }
                         let gbase = (*t.g).base;
-                        let bmw_ub = r3_rank_post_bmw128_ub(
-                            t.gc,
+                        let bmw_ub = crate::posting_tf_api::sift_post_bmw128_ub(
+                            t.gc.cast(),
                             gbase + t.base[b],
                             gbase + t.base[b + 1],
                             bm.k1,
@@ -437,7 +435,7 @@ pub(super) unsafe fn leaf_accum(
             if g_ptr.is_null() || !term_mask(&*g_ptr, b, &mut wk.flt) {
                 return Ok(());
             }
-            r3_rank_offmask_and(
+            rank_offmask_and(
                 wk.flt[0].as_mut_ptr(),
                 wk.flt[0].as_ptr(),
                 (*cand_in)[0].as_ptr(),
@@ -463,13 +461,13 @@ pub(super) unsafe fn leaf_accum(
                 let t = &rs.term[first + j];
                 if t.act && term_has(t, b) {
                     term_mask(&*t.g, b, &mut wk.tm);
-                    r3_rank_offmask_and(
+                    rank_offmask_and(
                         wk.tmc[0].as_mut_ptr(),
                         wk.tm[0].as_ptr(),
                         (*cand_ptr)[0].as_ptr(),
                         SIFT_BLK_PAGES as c_int,
                     );
-                    r3_rank_offmask_or(
+                    rank_offmask_or(
                         wk.lu[0].as_mut_ptr(),
                         wk.lu[0].as_ptr(),
                         wk.tmc[0].as_ptr(),
@@ -493,7 +491,7 @@ pub(super) unsafe fn leaf_accum(
                 continue;
             }
             term_mask(&*t.g, b, &mut wk.tm);
-            r3_rank_offmask_and(
+            rank_offmask_and(
                 wk.tmc[0].as_mut_ptr(),
                 wk.tm[0].as_ptr(),
                 (*cand_ptr)[0].as_ptr(),

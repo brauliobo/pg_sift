@@ -664,7 +664,7 @@ pub fn map_inspect_bin_node(
     kind_out: &mut u8,
     val_out: &mut f64,
     strat_out: &mut i32,
-    flip_out: &mut bool,
+    swapped_out: &mut bool,
     bool_args_out: &mut *const c_void,
     n_raw: *const c_void,
 ) -> Result<bool, SiftError> {
@@ -685,8 +685,8 @@ pub fn map_inspect_bin_node(
         if list_len(op[0])? == 2 {
             let mut l = list_nth(op[0], 0)?;
             let mut r = list_nth(op[0], 1)?;
-            *flip_out = tag(l)? == 2;
-            if *flip_out {
+            *swapped_out = tag(l)? == 2;
+            if *swapped_out {
                 core::mem::swap(&mut l, &mut r);
             }
             if tag(r)? != 2

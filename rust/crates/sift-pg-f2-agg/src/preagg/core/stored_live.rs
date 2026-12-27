@@ -42,7 +42,7 @@ use crate::preagg::soa::sift_agg_preagg_build_read_spec;
 use crate::preagg::time::sift_agg_preagg_quals_safe;
 use crate::source::pred::CSiftPredSet;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftDeltaStats;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedRecord;
 use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_gran_map, sift_rs_col_delta_part_map_free,

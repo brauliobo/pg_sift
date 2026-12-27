@@ -34,8 +34,9 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
         return SiftStatus::Ok;
     }
     // `spec->is_table` is in SiftAggSpec; read via spec_is_table or check base_idx.
-    let spec_ref =
-        unsafe { &*spec.cast::<sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec>() };
+    let spec_ref = unsafe {
+        &*spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>()
+    };
     let base_idx = if spec_ref.is_table {
         ptr::null_mut()
     } else {
@@ -58,7 +59,7 @@ pub unsafe extern "C" fn sift_rs_map_month_day_pair(
     let group_leaf = unsafe {
         let ext = spec_ref
             .ext
-            .cast::<sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggExt>();
+            .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt>();
         (*ext).elem.group_leaf
     };
     let mut month_oid = 0u32;

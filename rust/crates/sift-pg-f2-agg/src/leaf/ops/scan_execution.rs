@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_pg_scan_setup_op(
             }
             let sp = unsafe {
                 &*sr.spec
-                    .cast::<sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec>()
+                    .cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>()
             };
             unsafe { *e0.cast::<u8>() = SAGG_STAGE_WHERE };
             let mut b1 = F2AggLeafArgs::ws(1, 6)

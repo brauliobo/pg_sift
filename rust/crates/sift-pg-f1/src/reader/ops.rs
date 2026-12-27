@@ -17,7 +17,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_read(
         let r = unsafe { &mut *(impl_ptr as *mut SiftF1IdxC) };
         // SAFETY: `r.unit`, `lane_n` are valid.
         let lane_n: u32 = host_out(0, |output, err| unsafe {
-            r3_a_col_lane_n_try(&r.unit, leaf, output, err)
+            sift_rs_col_lane_n(&r.unit, leaf, output, err)
         })?;
         let idx = leaf as usize;
         // SAFETY: `r.buf[idx]` is valid.
@@ -53,11 +53,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_read(
             // SAFETY: zero-init `SiftColVecC`.
             let mut v: SiftColVecC = unsafe { core::mem::zeroed() };
             // SAFETY: toggles lazy dict around read.
-            unsafe { r3_a_col_unit_lazy_dict(&r.unit, true) };
+            unsafe { sift_col_unit_lazy_dict(&r.unit, true) };
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
             let read_res = unsafe { srcsel_read_impl(&r.sel, &r.unit, leaf, &mut v) };
             // SAFETY: always restore lazy_dict to false.
-            unsafe { r3_a_col_unit_lazy_dict(&r.unit, false) };
+            unsafe { sift_col_unit_lazy_dict(&r.unit, false) };
             read_res?;
             // SAFETY: `r.lay.leaf[idx]` and `r.dict[idx]` are valid.
             unsafe {
@@ -106,7 +106,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_dict_match(
         crate::guard::host_try(|eb| {
             // SAFETY: caller provides valid pointers.
             unsafe {
-                r3_a_col_unit_dict_match_try(
+                sift_rs_col_unit_dict_match(
                     &(*(impl_ptr as *const SiftF1IdxC)).unit,
                     leaf,
                     op,
@@ -148,7 +148,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_filter_text(
         }
         // SAFETY: `r.unit`, `c`, `bits`, `handled` are valid.
         let handled = host_out(false, |output, err| unsafe {
-            r3_a_col_unit_filter_inline_text_try(&r.unit, leaf, op, c, negate, bits, output, err)
+            sift_rs_col_unit_filter_inline_text(&r.unit, leaf, op, c, negate, bits, output, err)
         })?;
         if !handled {
             // SAFETY: `out` is valid.
@@ -240,7 +240,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_zone(
         let mut cz: SiftColZoneC = unsafe { core::mem::zeroed() };
         crate::guard::host_try(|eb| {
             // SAFETY: `r.unit`, `cz` are valid.
-            unsafe { r3_a_col_zone_try(&r.unit, leaf, &mut cz, eb) }
+            unsafe { sift_rs_col_zone(&r.unit, leaf, &mut cz, eb) }
         })?;
         // SAFETY: `z` is valid writable memory.
         unsafe {
@@ -302,7 +302,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_agg(
         // SAFETY: `impl_ptr`, `agg`, `out` are valid.
         let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
         // SAFETY: `r.cs` is valid.
-        let def = unsafe { &*r3_a_col_def(r.cs, leaf) };
+        let def = unsafe { &*crate::scan::source::ops::sift_col_def(r.cs, leaf).cast() };
         // SAFETY: `r.unit`, `def`, `agg` are valid.
         let ok = unsafe { f1_unit_agg_impl(&r.unit, leaf, def, &mut *agg)? };
         // SAFETY: `out` is valid.
@@ -315,7 +315,7 @@ unsafe fn unit_cx(r: &mut SiftF1IdxC) -> Result<*mut HostMemCtx, SiftError> {
     if r.hcx.is_null() {
         crate::guard::host_try(|eb| {
             // SAFETY: `r.cxt` is valid.
-            unsafe { r3_a_allocset_create(r.cxt, c"sift f1 histogram".as_ptr(), &mut r.hcx, eb) }
+            unsafe { allocset_create(r.cxt, c"sift f1 histogram".as_ptr(), &mut r.hcx, eb) }
         })?;
     }
     // SAFETY: `r.hcx` is non-null.
@@ -342,7 +342,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_hist(
         // SAFETY: `r` is valid.
         let hcx = unsafe { unit_cx(r)? };
         // SAFETY: `r.cs` is valid.
-        let def = unsafe { &*r3_a_col_def(r.cs, dim % SIFT_SRC_CAL) };
+        let def =
+            unsafe { &*crate::scan::source::ops::sift_col_def(r.cs, dim % SIFT_SRC_CAL).cast() };
         // SAFETY: all pointers valid.
         let ok = unsafe {
             f1_unit_hist_impl(
@@ -413,7 +414,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_split(
         // SAFETY: `impl_ptr` is valid.
         let r = unsafe { &*(impl_ptr as *const SiftF1IdxC) };
         // SAFETY: `r.cs`, `r.unit` are valid.
-        unsafe { r3_a_col_unit_split_try(r.cs, &r.unit) }
+        unsafe { col_unit_split_try(r.cs, &r.unit) }
     })
 }
 
@@ -431,7 +432,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_except(
     ffi_guard!(err, {
         // SAFETY: caller provides valid pointers.
         unsafe {
-            r3_a_col_unit_except_try(&raw mut (*(impl_ptr as *mut SiftF1IdxC)).unit, leaf, out)
+            sift_rs_col_unit_except(&raw mut (*(impl_ptr as *mut SiftF1IdxC)).unit, leaf, out)
         }?;
         Ok(())
     })
@@ -451,7 +452,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_keeps_except(
     ffi_guard!(err, {
         // SAFETY: caller provides valid pointers.
         unsafe {
-            r3_a_col_unit_keeps_except_try(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, out)
+            sift_rs_col_unit_keeps_except(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, out)
         }?;
         Ok(())
     })
@@ -496,9 +497,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_hll(
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: caller provides valid pointers.
-        unsafe {
-            r3_a_col_unit_hll_try(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, blob, out)
-        }?;
+        unsafe { sift_rs_col_unit_hll(&(*(impl_ptr as *const SiftF1IdxC)).unit, leaf, blob, out) }?;
         Ok(())
     })
 }
@@ -518,12 +517,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_bridge(
         crate::guard::host_try(|eb| {
             // SAFETY: caller provides valid pointers.
             unsafe {
-                r3_a_col_unit_bridge_may_try(
-                    &(*(impl_ptr as *const SiftF1IdxC)).unit,
-                    bridge,
-                    out,
-                    eb,
-                )
+                col_unit_bridge_may_try(&(*(impl_ptr as *const SiftF1IdxC)).unit, bridge, out, eb)
             }
         })?;
         Ok(())
@@ -554,7 +548,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_seg_count(
         }
         crate::guard::host_try(|eb| {
             // SAFETY: `r.unit`, `c`, `rows`, `out` are valid.
-            unsafe { r3_a_col_unit_seg_count_try(&r.unit, leaf, op, c, rows, out, eb) }
+            unsafe { sift_rs_col_unit_seg_count(&r.unit, leaf, op, c, rows, out, eb) }
         })?;
         Ok(())
     })
@@ -582,7 +576,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_seg_elem_count(
         }
         crate::guard::host_try(|eb| {
             // SAFETY: `r.unit`, `p`, `rows`, `out` are valid.
-            unsafe { r3_a_col_unit_seg_elems_try(&r.unit, p, rows, out, eb) }
+            unsafe { sift_rs_col_unit_seg_elems(&r.unit, p, rows, out, eb) }
         })?;
         Ok(())
     })
@@ -615,7 +609,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_seg_range_count(
         crate::guard::host_try(|eb| {
             // SAFETY: `r.unit`, `range`, `cx`, `rows`, `read`, `out` are valid.
             unsafe {
-                r3_a_col_unit_seg_range_try(&r.unit, leaf, range.cast(), cx, rows, read, out, eb)
+                sift_rs_col_unit_seg_range(&r.unit, leaf, range.cast(), cx, rows, read, out, eb)
             }
         })?;
         Ok(())

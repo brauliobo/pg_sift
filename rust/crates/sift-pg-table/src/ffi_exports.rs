@@ -1,6 +1,4 @@
 pub use crate as table_core;
-#[cfg(feature = "host-pg")]
-pub use crate::pg_leaf as r3_tbl2;
 
 pub mod am_table {
     pub use crate::col::{

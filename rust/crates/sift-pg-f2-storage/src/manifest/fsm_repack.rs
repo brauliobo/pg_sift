@@ -17,7 +17,7 @@ use sift_host::{Host, SiftError};
 
 use crate::c_host::CAbiHost;
 use crate::f2::manifest::fsm_release_guard::CFsmExtVec;
-use crate::f2::manifest::{r3_alloc, r3_realloc, sift_r3_current_mcxt};
+use crate::f2::manifest::{sift_r3_current_mcxt, try_alloc, try_realloc};
 use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 
@@ -76,9 +76,9 @@ fn extvec_push(ev: *mut CFsmExtVec, start: u32, nblocks: u32, fence: u64) -> Res
         let new_max = if vec.max == 0 { 64 } else { vec.max * 2 };
         let bytes = new_max * size_of::<SiftFsmExtent>();
         vec.v = if vec.v.is_null() {
-            unsafe { r3_alloc(sift_r3_current_mcxt(), bytes, false, false)? }.cast()
+            unsafe { try_alloc(sift_r3_current_mcxt(), bytes, false, false)? }.cast()
         } else {
-            unsafe { r3_realloc(vec.v.cast(), bytes, false)? }.cast()
+            unsafe { try_realloc(vec.v.cast(), bytes, false)? }.cast()
         };
         vec.max = new_max;
     }

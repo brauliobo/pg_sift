@@ -12,13 +12,13 @@ use crate::SiftTermInfo;
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftIndexState, CSiftPlan, CSiftQNode, EN_ALL,
     EN_AND, EN_LEAF, EN_NOT, EN_NOTHING, EN_OR, SIFT_PREFIX_SEP, SQ_ALL, SQ_AND, SQ_NOT,
-    SQ_NOTHING, SQ_OR, SQ_PHRASE, SQ_PREFIX, SQ_TERM, r3_eval_dict_scan_matcher, r3_eval_dir_seg,
-    r3_eval_matcher_match, r3_eval_term_encode_field,
+    SQ_NOTHING, SQ_OR, SQ_PHRASE, SQ_PREFIX, SQ_TERM, eval_dict_scan_matcher, eval_dir_seg,
+    eval_matcher_match, eval_term_encode_field,
 };
-use crate::host::{check_interrupts, r3_host_alloc, r3_host_check_stack, r3_host_repalloc};
+use crate::host::{check_interrupts, pg_alloc, pg_check_stack, pg_repalloc};
 use crate::liveness::{seg_term_stats_rs, sift_rs_r3_seg_lookup, sift_rs_r3_seg_term_live};
 use crate::seg_abi::{
-    CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, r3_seg_sr_release,
+    CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, seg_sr_release,
 };
 use crate::segment::sift_rs_r3_seg_open;
 
@@ -59,7 +59,7 @@ pub(super) unsafe fn state_segment(
     unsafe {
         let slot = st.priv_segs.add(i);
         if (*slot).is_null() {
-            let entry = r3_eval_dir_seg(st.dir, i as c_int);
+            let entry = eval_dir_seg(st.dir, i as c_int);
             let mut seg: *mut CSiftSegment = ptr::null_mut();
             status_ok(sift_rs_r3_seg_open(
                 st.index,
@@ -69,7 +69,7 @@ pub(super) unsafe fn state_segment(
                 &raw mut seg,
                 err,
             ))?;
-            r3_seg_sr_release(&raw mut (*seg).sr);
+            seg_sr_release(&raw mut (*seg).sr);
             *slot = seg;
         }
         Ok(*slot)
@@ -90,7 +90,7 @@ pub(super) unsafe fn en_make(
     let mut raw: *mut c_void = ptr::null_mut();
     // SAFETY: allocates in `p.mcxt`.
     unsafe {
-        status_ok(r3_host_alloc(
+        status_ok(pg_alloc(
             p.mcxt,
             size_of::<CEvalNode>(),
             false,
@@ -170,10 +170,10 @@ unsafe fn indexed_leaf(
     let mut raw: *mut c_void = ptr::null_mut();
     // SAFETY: allocates in `p.mcxt`.
     unsafe {
-        status_ok(r3_host_alloc(p.mcxt, cap, false, false, &raw mut raw, err))?;
+        status_ok(pg_alloc(p.mcxt, cap, false, false, &raw mut raw, err))?;
         let term = raw.cast::<u8>();
         if n.kind == SQ_TERM as i32 {
-            let len = r3_eval_term_encode_field(term, n.field, n.text.cast(), n.textlen);
+            let len = eval_term_encode_field(term, n.field, n.text.cast(), n.textlen);
             return term_leaf(p, n, term.cast(), len, at, ptr::null(), err);
         }
         let mut len = 0usize;
@@ -226,7 +226,7 @@ unsafe fn relax_phrase(
             seen.insert(bytes, i);
             let k = if n.field != 0 {
                 let mut fbuf: *mut c_void = ptr::null_mut();
-                status_ok(r3_host_alloc(
+                status_ok(pg_alloc(
                     p.mcxt,
                     (tlen as usize) + 1,
                     false,
@@ -234,7 +234,7 @@ unsafe fn relax_phrase(
                     &raw mut fbuf,
                     err,
                 ))?;
-                let flen = r3_eval_term_encode_field(fbuf.cast(), n.field, tptr.cast(), tlen);
+                let flen = eval_term_encode_field(fbuf.cast(), n.field, tptr.cast(), tlen);
                 term_leaf(p, n, fbuf.cast(), flen, at, n, err)?
             } else {
                 term_leaf(p, n, tptr, tlen, at, n, err)?
@@ -280,8 +280,8 @@ pub(crate) unsafe fn eval_matcher_check(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut matched = false;
-    // SAFETY: delegates to `r3_eval_matcher_match`.
-    let st = unsafe { r3_eval_matcher_match(matcher, term, len, &raw mut matched, err) };
+    // SAFETY: delegates to `eval_matcher_match`.
+    let st = unsafe { eval_matcher_match(matcher, term, len, &raw mut matched, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -299,7 +299,7 @@ pub(super) unsafe fn relax(
 ) -> Result<*mut CEvalNode, SiftStatus> {
     // SAFETY: `n_ptr` is valid.
     unsafe {
-        status_ok(r3_host_check_stack(err))?;
+        status_ok(pg_check_stack(err))?;
         let n = &*n_ptr;
         match n.kind as u32 {
             SQ_NOTHING => Ok((&raw const NOTHING_NODE.0).cast_mut()),
@@ -411,7 +411,7 @@ pub(super) unsafe fn complement_branch(
 ) -> Result<bool, SiftStatus> {
     // SAFETY: `n` is valid.
     unsafe {
-        status_ok(r3_host_check_stack(err))?;
+        status_ok(pg_check_stack(err))?;
         let node = &*n;
         match node.kind {
             EN_ALL => Ok(true),
@@ -464,9 +464,9 @@ unsafe fn expand_add(
             let bytes = (ncap as usize) * size_of::<CLeafTerm>();
             let mut nb: *mut c_void = ptr::null_mut();
             status_ok(if e.terms.is_null() {
-                r3_host_alloc(mcxt, bytes, false, false, &raw mut nb, e.err)
+                pg_alloc(mcxt, bytes, false, false, &raw mut nb, e.err)
             } else {
-                r3_host_repalloc(e.terms.cast(), bytes, false, &raw mut nb, e.err)
+                pg_repalloc(e.terms.cast(), bytes, false, &raw mut nb, e.err)
             })?;
             e.terms = nb.cast();
             e.cap = ncap;
@@ -477,7 +477,7 @@ unsafe fn expand_add(
         (*slot).len = len;
         (*slot).info = *info;
         let mut tbuf: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_alloc(
+        status_ok(pg_alloc(
             mcxt,
             (len.max(0) as usize).max(1),
             false,
@@ -491,7 +491,7 @@ unsafe fn expand_add(
         (*slot).term = tbuf.cast();
         if (info.flags & SIFT_TERM_INLINE) != 0 && info.pos_len > 0 {
             let mut pbuf: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(
+            status_ok(pg_alloc(
                 mcxt,
                 info.pos_len as usize,
                 false,
@@ -621,23 +621,18 @@ pub(crate) unsafe fn expand_bounded_rs(
                 expand_add(&mut e, (*l.node).text.cast(), (*l.node).textlen, &info)?;
             }
         } else {
-            let st = r3_eval_dict_scan_matcher(
-                (*seg).dict,
-                l.m,
-                expand_visit_cb,
-                (&raw mut e).cast(),
-                err,
-            );
+            let st =
+                eval_dict_scan_matcher((*seg).dict, l.m, expand_visit_cb, (&raw mut e).cast(), err);
             if e.status != SiftStatus::Ok {
-                r3_seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&raw mut (*seg).sr);
                 return Err(e.status);
             }
             if st != SiftStatus::Ok {
-                r3_seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&raw mut (*seg).sr);
                 return Err(st);
             }
         }
-        r3_seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&raw mut (*seg).sr);
         *l.nterms.add(s) = e.n;
         *l.terms.add(s) = e.terms;
         l.tail_none *= e.tail_none;

@@ -252,5 +252,3 @@ pub fn pull_unnest_into_group<H: Host>(
     )?;
     Ok(stats)
 }
-
-pub use parallel_streams as r3_exec;

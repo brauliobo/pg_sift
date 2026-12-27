@@ -19,8 +19,8 @@ use crate::bm25_host::sift_agg_subquery_ordered;
 use crate::bm25_host::sift_agg_unnest_apply_rel;
 use crate::bm25_host::sift_quarantine_cost;
 use crate::bm25_host::{sift_agg_join_paths, sift_agg_rels_have_index};
-use crate::host_ops::live_ops::r3_host_analyzer_cfg_from_index;
-use crate::host_ops::r3_pos_text_slice;
+use crate::host_ops::live_ops::pg_analyzer_cfg_from_index;
+use crate::host_ops::pos_text_slice;
 use crate::index_access::ranges_exec::check_st;
 use crate::planner_maintenance::pg_syms::{
     add_column_to_pathtarget, bms_overlap, clause_selectivity, construct_array, copyObjectImpl,
@@ -127,8 +127,8 @@ pub(super) fn sections_elems(args: *mut c_void, func: u64) -> Result<*mut c_void
                 let s2 = pg_detoast_datum_packed(a2.value as *mut c_void);
                 let (mut p1, mut p2) = (ptr::null(), ptr::null());
                 let (mut l1, mut l2) = (0i32, 0i32);
-                r3_pos_text_slice(s1, &mut p1, &mut l1);
-                r3_pos_text_slice(s2, &mut p2, &mut l2);
+                pos_text_slice(s1, &mut p1, &mut l1);
+                pos_text_slice(s2, &mut p2, &mut l2);
                 l1 == 1 && *p1.cast::<u8>() == SIFT_FIELD_SEP && l2 == 0
             })?;
             if sep_ok {
@@ -198,10 +198,7 @@ pub(super) fn amcost_est(
             let mut have = SiftAnalyzerConfig::zeroed();
             let mut dflt = SiftAnalyzerConfig::zeroed();
             let mut eb = SiftErrBuf::zeroed();
-            check_st(
-                r3_host_analyzer_cfg_from_index(idx, &mut have, &mut eb),
-                &eb,
-            );
+            check_st(pg_analyzer_cfg_from_index(idx, &mut have, &mut eb), &eb);
             sift_analyzer_config_set_synthetic(
                 &mut have,
                 c_int::from(have.prefix_len),

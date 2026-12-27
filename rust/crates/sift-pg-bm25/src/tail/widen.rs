@@ -9,14 +9,12 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::eval::expand_bounded_rs;
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSiftPlan, CSiftQNode, EN_AND, EN_LEAF, SIFT_PREFIX_KEY_MAX,
-    SIFT_PREFIX_SEP, SQ_PREFIX, WIDE_TOP_MAX, r3_eval_dir_k1_b, r3_eval_leaf_ub_weight,
-    r3_eval_post_bounds_span, r3_eval_prefix_union, r3_eval_seg_field_avgdl_ref, r3_eval_tail_stat,
-    sum_ub_slack,
+    SIFT_PREFIX_SEP, SQ_PREFIX, WIDE_TOP_MAX, eval_dir_k1_b, eval_leaf_ub_weight,
+    eval_post_bounds_span, eval_seg_field_avgdl_ref, eval_tail_stat, sum_ub_slack,
 };
-use crate::host::{check_interrupts, r3_host_alloc, r3_host_pfree};
+use crate::host::{check_interrupts, pg_alloc, pg_pfree};
 use crate::seg_abi::{
-    CSiftScoreRef, SIFT_FIELD_BASE, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_TERM_INLINE,
-    r3_seg_sr_release,
+    CSiftScoreRef, SIFT_FIELD_BASE, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_sr_release,
 };
 use crate::segment::sift_rs_r3_seg_nfields;
 
@@ -67,7 +65,7 @@ pub(super) unsafe fn tail_wide_names_rs(
         let n = &*l.node;
         let tlen = n.textlen.max(0) as usize;
         let mut raw_k: *mut c_void = ptr::null_mut();
-        status_ok(r3_host_alloc(
+        status_ok(pg_alloc(
             p.mcxt,
             tlen + 4,
             false,
@@ -84,7 +82,7 @@ pub(super) unsafe fn tail_wide_names_rs(
             l.widelen = l.wide_keylen;
         } else {
             let mut raw_w: *mut c_void = ptr::null_mut();
-            status_ok(r3_host_alloc(p.mcxt, 2, false, false, &raw mut raw_w, err))?;
+            status_ok(pg_alloc(p.mcxt, 2, false, false, &raw mut raw_w, err))?;
             *raw_w.cast::<u8>() = 0xFF;
             *raw_w.cast::<u8>().add(1) = 0;
             l.wide = raw_w.cast();
@@ -168,7 +166,7 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
                     let mut has = false;
                     let mut blo = 0u32;
                     let mut bhi = 0u32;
-                    status_ok(r3_eval_post_bounds_span(
+                    status_ok(eval_post_bounds_span(
                         *p.seg.add(s),
                         &raw const t.info,
                         t.blob,
@@ -201,17 +199,17 @@ unsafe fn leaf_release(l: &mut CEvalLeaf, s: usize) {
         for i in 0..nt {
             let t = &*ts.add(i);
             if !t.blob.is_null() && !t.blob_pinned {
-                r3_host_pfree(t.blob.cast_mut().cast());
+                pg_pfree(t.blob.cast_mut().cast());
             }
             if t.term != l.wide {
-                r3_host_pfree(t.term.cast());
+                pg_pfree(t.term.cast());
             }
             if (t.info.flags & SIFT_TERM_INLINE) != 0 && t.info.pos_len > 0 {
-                r3_host_pfree(t.info.inline_pos.cast_mut().cast());
+                pg_pfree(t.info.inline_pos.cast_mut().cast());
             }
         }
         if !ts.is_null() {
-            r3_host_pfree(ts.cast());
+            pg_pfree(ts.cast());
         }
         *l.nterms.add(s) = 0;
         *l.terms.add(s) = ptr::null_mut();
@@ -239,14 +237,14 @@ unsafe fn union_seg(
         }
         let seg = *p.seg.add(s);
         let mut rf = CSiftScoreRef::default();
-        r3_eval_dir_k1_b((*p.st).dir, &raw mut rf.k1, &raw mut rf.b);
+        eval_dir_k1_b((*p.st).dir, &raw mut rf.k1, &raw mut rf.b);
         rf.avgdl = (*(*seg).hdr).avgdl_ref;
         if l.field != 0 {
             let mut nf = 0;
             status_ok(sift_rs_r3_seg_nfields(seg, &raw mut nf, err))?;
             if nf >= c_int::from(l.field) {
                 let mut fref = 0.0f32;
-                status_ok(r3_eval_seg_field_avgdl_ref(
+                status_ok(eval_seg_field_avgdl_ref(
                     seg,
                     c_int::from(l.field - 1),
                     &raw mut fref,
@@ -256,9 +254,9 @@ unsafe fn union_seg(
             }
         }
         let t = crate::host::host_alloc_typed::<CLeafTerm>(p.mcxt, 1, true, false, err)?;
-        status_ok(r3_eval_prefix_union(
+        status_ok(crate::wmemo_prefix_api::prefix_union_status(
             seg,
-            l.m,
+            l.m.cast(),
             l.wide_key,
             l.wide_keylen,
             &raw const rf,
@@ -277,7 +275,7 @@ unsafe fn union_seg(
         (*t).len = l.widelen;
         *l.nterms.add(s) = c_int::from((*t).info.df > 0);
         *l.terms.add(s) = t;
-        r3_seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&raw mut (*seg).sr);
     }
     Ok(())
 }
@@ -344,14 +342,7 @@ unsafe fn leaf_ub_max(
             (*(*l.terms.add(s))).w
         };
         let mut ubw = 0.0f32;
-        status_ok(r3_eval_leaf_ub_weight(
-            p,
-            l,
-            s as c_int,
-            w,
-            &raw mut ubw,
-            err,
-        ))?;
+        status_ok(eval_leaf_ub_weight(p, l, s as c_int, w, &raw mut ubw, err))?;
         Ok(ubw * f32::from(mb))
     }
 }
@@ -399,7 +390,7 @@ pub(super) unsafe fn seg_settled(
         };
         let others = sum[s] - own;
         let mut ubw = 0.0f32;
-        status_ok(r3_eval_leaf_ub_weight(
+        status_ok(eval_leaf_ub_weight(
             p,
             lf,
             s as c_int,
@@ -432,7 +423,7 @@ pub(super) unsafe fn widen_seg(
         let others = sum[s] - own;
         let slack = sum_ub_slack(p.nleaves);
         let mut ubw_f = 0.0f32;
-        status_ok(r3_eval_leaf_ub_weight(
+        status_ok(eval_leaf_ub_weight(
             p,
             lf,
             s as c_int,
@@ -478,11 +469,11 @@ pub(super) unsafe fn widen_seg(
                 err,
             )?;
         if did_direct {
-            r3_eval_tail_stat(TAIL_STAT_DIRECT);
+            eval_tail_stat(TAIL_STAT_DIRECT);
         } else {
             leaf_release(lf, s);
             union_seg(p, lf, s, bound, &raw mut left_out, err)?;
-            r3_eval_tail_stat(TAIL_STAT_UNIONED);
+            eval_tail_stat(TAIL_STAT_UNIONED);
         }
         let nt = *lf.nterms.add(s) as usize;
         let ts = *lf.terms.add(s);
@@ -491,7 +482,7 @@ pub(super) unsafe fn widen_seg(
         }
         *lf.tail_mb.add(s) = left_out;
         if left_out > 0 {
-            r3_eval_tail_stat(TAIL_STAT_TRIMMED);
+            eval_tail_stat(TAIL_STAT_TRIMMED);
         }
     }
     Ok(())

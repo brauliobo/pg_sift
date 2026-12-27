@@ -1,10 +1,8 @@
-//! Run-length compressed foreign column-delta log algorithms
-//! (`src/table/f2/col_delta/foreign.c` / `flip4_table_f2/cd_foreign.rs`).
+//! Run-length compressed foreign column-delta log algorithms.
 //!
 //! Pure `#![forbid(unsafe_code)]` implementation of `ForeignRun` coalescing,
 //! sorted tail merging, newest-first writer scanning, in-place settled-writer
-//! pruning, and LRU key ordering. Host memory-context storage remains thin in
-//! `flip4_table_f2/cd_foreign.rs` to preserve PG `sift_cache_room` / RSS accounting.
+//! pruning, and LRU key ordering.
 
 use core::cmp::Ordering;
 use sift_abi::bytes::u16_at;

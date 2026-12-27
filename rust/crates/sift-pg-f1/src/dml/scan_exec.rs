@@ -48,7 +48,7 @@ use crate::dml::vac_exec::{auto_defrag_tick_rs, scan_note_rs};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::store::types::CSiftSegEntry;
 use crate::table::common::{
-    R3_ERR_INTERNAL, pg_alloc_in, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_OID, pfree, tbl_q};
 use crate::tomb::entry::{sift_tomb_deleted_offsets, sift_tomb_sync, sift_tomb_sync_at};
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(
             });
             let Some(buf) = img else {
                 return Err(raise_pg_err(
-                    R3_ERR_INTERNAL,
+                    TABLE_ERR_INTERNAL,
                     "sift_table: a parallel scan is initialized without the image its size was taken from",
                     None,
                     None,

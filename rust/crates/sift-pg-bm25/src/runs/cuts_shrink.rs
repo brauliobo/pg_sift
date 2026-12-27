@@ -13,7 +13,7 @@ use sift_host::SiftError;
 
 use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::{check_interrupts, r3_host_spool_write};
+use crate::host::{check_interrupts, pg_spool_write};
 
 #[inline]
 fn try_cb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
@@ -157,7 +157,7 @@ impl SampleStreamHost for RunSamplesAdapter<'_> {
     fn emit_starts(&mut self, starts: &[u64]) -> Result<(), SiftError> {
         // SAFETY: `self.offsets_spool` is a valid `SiftSpool`; `starts` bytes are readable.
         try_cb(|eb| unsafe {
-            r3_host_spool_write(
+            pg_spool_write(
                 self.offsets_spool,
                 starts.as_ptr().cast(),
                 core::mem::size_of_val(starts),

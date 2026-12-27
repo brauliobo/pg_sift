@@ -36,8 +36,8 @@ use crate::stats::colstat::{
     sift_agg_vis_trusted,
 };
 use sift_pg_agg_exec::CSiftBatchSel;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
-use sift_pg_agg_exec::compat::r3_aex_ffi::vet::sift_agg_vet_fence;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 
 /// Rust entrypoint for `sift_agg_scan_run_ext` (via 1-line `SIFT_RS_CALL` in `f2_agg_pg_scan.c`).

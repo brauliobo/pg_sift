@@ -23,7 +23,7 @@ use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::guard::host_try;
 use crate::maint::inspect_orch::{
-    R3ExtRowC, SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan,
+    ExtRowC, SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan,
     sift_rs_maint_leaves_emit, sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan,
     sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
 };
@@ -291,7 +291,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
                 let mut ec = CpgCall::default().p(0, index);
                 mnt_op(MNT_OP_SQL_EXTENTS, &mut ec)?;
                 unsafe {
-                    sift_rs_maint_extents_emit(rsi, ec.p[1].cast::<R3ExtRowC>(), ec.i[0] as c_int)
+                    sift_rs_maint_extents_emit(rsi, ec.p[1].cast::<ExtRowC>(), ec.i[0] as c_int)
                 }
             })();
             let _ = close_rel(index, false);

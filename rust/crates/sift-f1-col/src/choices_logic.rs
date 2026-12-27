@@ -125,7 +125,7 @@ pub fn filter_point_tid_list(list: &str, row_key: Option<&str>) -> String {
     out
 }
 
-/// Selects the minimum required column format minor for global-order features (`pg_choices.c:r3_order_minor`).
+/// Selects the minimum required column format minor for global-order features (`pg_choices.c:order_minor`).
 #[must_use]
 pub const fn select_order_minor(
     has_seek: bool,

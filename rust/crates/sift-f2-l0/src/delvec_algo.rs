@@ -1,5 +1,5 @@
 //! Safe deletion-vector granule decoding, union merge, and delta-tail parsing
-//! algorithms (`r3_f2_gp_ffi/delvec_ffi/{dv_delta,dv_core}.rs`).
+//! algorithms.
 
 use crate::delvec::{
     DvKind, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32, SIFT_DVG_RLE_MAX_UNIQ,
@@ -310,7 +310,7 @@ pub fn dv_decode_delta_chunk_rows(
 /// Minimum delta-tail bytes before consolidation triggers (`SIFT_DV_CONSOLIDATE_TAIL_BYTES`).
 pub const DV_CONSOLIDATE_TAIL_BYTES: u32 = 1024;
 
-/// Checks whether a DV delta tail is valid and warrants consolidation (`r3_tail_stamp`).
+/// Checks whether a DV delta tail is valid and warrants consolidation (`tail_stamp`).
 /// Returns `None` if corrupt, `Some(true)` if consolidation is due, `Some(false)` otherwise.
 #[inline]
 pub const fn dv_tail_needs_consolidate(

@@ -16,11 +16,11 @@ use crate::f2::storage::build::du_pg::{
     SiftF2DuReq, du_fast, du_op, du_op_res, res_to_status, reset_mcxt, unit_to_status,
 };
 use crate::f2::storage::l0::uniq::pg_leaf::{
-    BTEQUAL_STRATEGY, INDEX_MAX_KEYS, NUMERICOID, R3PublishedProbe, R3Row, R3UniqueBuild,
-    R3UniqueInsert, R3UniqueKey, SIFT_BUDGET_MAINT_MEM, SIFT_CELL_INT, SIFT_COLD_DERIVED,
-    SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SK_ISNULL, SNAPSHOT_DIRTY, eq_keys, index_meta, item_ptr_eq,
-    judge, key_equal, key_has_null, key_hash, key_init, probe_staged, published_plan, registry_key,
-    row_has_key, warm_probe,
+    BTEQUAL_STRATEGY, INDEX_MAX_KEYS, NUMERICOID, PublishedProbe, Row, SIFT_BUDGET_MAINT_MEM,
+    SIFT_CELL_INT, SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SK_ISNULL, SNAPSHOT_DIRTY,
+    UniqueBuild, UniqueInsert, UniqueKey, eq_keys, index_meta, item_ptr_eq, judge, key_equal,
+    key_has_null, key_hash, key_init, probe_staged, published_plan, registry_key, row_has_key,
+    warm_probe,
 };
 use crate::f2::storage::l0::uniq::unique::sift_f2_unique_key_exact;
 use crate::f2::storage::l0::uniq::{
@@ -51,9 +51,9 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
                 let mut ar = SiftF2DuReq::default()
                     .with_i32s([0, 5])
                     .with_ptrs([ii_cx])
-                    .with_u64s([size_of::<R3UniqueInsert>() as u64]);
+                    .with_u64s([size_of::<UniqueInsert>() as u64]);
                 unsafe { du_op_res(12, &mut ar)? };
-                let ui = ar.p[1].cast::<R3UniqueInsert>();
+                let ui = ar.p[1].cast::<UniqueInsert>();
                 let mut pcx = SiftF2DuReq::default().with_i32s([13]).with_ptrs([ii_cx]);
                 pcx.p[2] = c"sift unique probe".as_ptr().cast_mut().cast();
                 unsafe { du_op_res(1, &mut pcx)? };
@@ -67,7 +67,7 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
                     ptr::null_mut()
                 };
                 unsafe {
-                    (*ui).row = R3Row {
+                    (*ui).row = Row {
                         index,
                         info,
                         estate,
@@ -101,7 +101,7 @@ pub unsafe fn sift_r3_uniq_insert_prep_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
-        let u = unsafe { &*u_ptr.cast::<R3UniqueInsert>() };
+        let u = unsafe { &*u_ptr.cast::<UniqueInsert>() };
         let skip = unsafe { key_has_null(&u.k, isnull) } && !u.k.nulls_not_distinct;
         unsafe { *skip_null_out = skip };
         if !skip {
@@ -141,7 +141,7 @@ pub unsafe fn sift_r3_uniq_warm_probe_try(
     warm_buf: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let u = unsafe { &mut *u_ptr.cast::<R3UniqueInsert>() };
+    let u = unsafe { &mut *u_ptr.cast::<UniqueInsert>() };
     let (v, st) = unsafe {
         res_to_status(
             warm_probe(
@@ -158,13 +158,13 @@ pub unsafe fn sift_r3_uniq_warm_probe_try(
         )
     };
     if let Some(p) = v {
-        unsafe { *warm_buf.cast::<R3PublishedProbe>() = p };
+        unsafe { *warm_buf.cast::<PublishedProbe>() = p };
     }
     st
 }
 
 pub unsafe fn sift_r3_uniq_reset_probe_cx(u_ptr: *mut c_void) {
-    let u = unsafe { &*u_ptr.cast::<R3UniqueInsert>() };
+    let u = unsafe { &*u_ptr.cast::<UniqueInsert>() };
     unsafe { reset_mcxt(u.probe_cx) };
 }
 
@@ -195,8 +195,8 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
 ) -> SiftStatus {
     unsafe { *c_out = CUniqConflict::default() };
     let res = (|| -> Result<(), SiftError> {
-        let u = unsafe { &mut *u_ptr.cast::<R3UniqueInsert>() };
-        let warm = unsafe { &mut *warm_buf.cast::<R3PublishedProbe>() };
+        let u = unsafe { &mut *u_ptr.cast::<UniqueInsert>() };
+        let warm = unsafe { &mut *warm_buf.cast::<PublishedProbe>() };
         let c = unsafe { &mut *c_out };
         let self_t = unsafe { *self_tid };
         let mut hits = CUniqHits {
@@ -401,7 +401,7 @@ pub unsafe fn sift_r3_uniq_lookup_try(
             isnull[i] = (kr.i32s[3] & SK_ISNULL) != 0;
             values[i] = if isnull[i] { 0 } else { kr.u64s[0] as usize };
         }
-        let mut k = unsafe { core::mem::zeroed::<R3UniqueKey>() };
+        let mut k = unsafe { core::mem::zeroed::<UniqueKey>() };
         unsafe { key_init(&mut k, index)? };
         if unsafe { key_has_null(&k, isnull.as_ptr()) } && !k.nulls_not_distinct {
             return Ok(false);
@@ -422,7 +422,7 @@ pub unsafe fn sift_r3_uniq_lookup_try(
         } else {
             ptr::null_mut()
         };
-        let row = R3Row {
+        let row = Row {
             index,
             info,
             estate,
@@ -532,9 +532,9 @@ pub unsafe fn sift_r3_uniq_build_begin_try(
         let mut ar = SiftF2DuReq::default()
             .with_i32s([0, 5])
             .with_ptrs([unsafe { sift_r3_mcxt_current() }])
-            .with_u64s([size_of::<R3UniqueBuild>() as u64]);
+            .with_u64s([size_of::<UniqueBuild>() as u64]);
         unsafe { du_op_res(12, &mut ar)? };
-        let u = ar.p[1].cast::<R3UniqueBuild>();
+        let u = ar.p[1].cast::<UniqueBuild>();
         unsafe {
             (*u).heap = heap;
             (*u).index = index;
@@ -568,7 +568,7 @@ pub unsafe fn sift_r3_uniq_build_add_try(
     isnull: *const bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let u = unsafe { &*u_ptr.cast::<R3UniqueBuild>() };
+    let u = unsafe { &*u_ptr.cast::<UniqueBuild>() };
     if unsafe { key_has_null(&u.key, isnull) } && !u.key.nulls_not_distinct {
         return SiftStatus::Ok;
     }
@@ -586,7 +586,7 @@ pub unsafe fn sift_r3_uniq_build_end_try(
     partial: bool,
 ) -> Result<(), SiftError> {
     (|| -> Result<(), SiftError> {
-        let u = unsafe { &*u_ptr.cast::<R3UniqueBuild>() };
+        let u = unsafe { &*u_ptr.cast::<UniqueBuild>() };
         let mut pr = SiftF2DuReq::default().with_i32s([2]).with_ptrs([u.sort]);
         unsafe { du_op_res(14, &mut pr)? };
         if !partial {

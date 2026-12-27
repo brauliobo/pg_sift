@@ -37,5 +37,3 @@ pub use price::*;
 pub use range_join::*;
 pub use skew::*;
 pub use star_cost::*;
-
-pub use plan_cost as r3_plan_cost;

@@ -14,8 +14,8 @@ use crate::bm25_host::sift_quarantine_require;
 use crate::bm25_host::sift_vis_end;
 use crate::bm25_host::{sift_vis_begin, sift_vis_fetch};
 use crate::eval_abi::CSiftIndexState;
-use crate::host::{r3_host_mcxt_reset, r3_host_mcxt_switch};
-use crate::host_ops::r3_pos_text_slice;
+use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
+use crate::host_ops::pos_text_slice;
 use crate::index_access::doc::sift_bm25_slot_doc;
 use crate::index_access::guarded_status;
 use crate::index_access::host_scan::bm25a_leaf_facet;
@@ -303,7 +303,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
             let fw = &*fwd.cast::<RsFctFwd>();
             let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
             if sift_vis_fetch(fw.vis.cast(), tid.as_mut_ptr().cast(), fw.slot) {
-                let old = r3_host_mcxt_switch(tmpcx);
+                let old = pg_mcxt_switch(tmpcx);
                 let mut r = Bm25aCall::new([fw.estate]).ints([5]);
                 let mut eb = SiftErrBuf::zeroed();
                 check_st(bm25a_leaf_facet(9, &mut r, &mut eb), &eb);
@@ -311,7 +311,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                 if !doc.is_null() {
                     let mut dp = ptr::null();
                     let mut dlen: c_int = 0;
-                    r3_pos_text_slice(doc, &mut dp, &mut dlen);
+                    pos_text_slice(doc, &mut dp, &mut dlen);
                     let mut ts: *mut SiftTermFreq = ptr::null_mut();
                     let mut dl = 0u32;
                     let an = (*fst.cast::<CSiftIndexState>()).analyzer;
@@ -321,8 +321,8 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                         *term_len_out = c_int::from(t0.len);
                     }
                 }
-                let _ = r3_host_mcxt_switch(old);
-                r3_host_mcxt_reset(tmpcx);
+                let _ = pg_mcxt_switch(old);
+                pg_mcxt_reset(tmpcx);
             }
         })
     }

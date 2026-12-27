@@ -12,16 +12,16 @@ use sift_pg_core::bm25_simd::SiftGrp;
 
 use crate::eval_abi::{
     CIterCurs, CSiftFilter, CSiftFilterSB, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
-    CSiftTidBridge, CSiftTidBridgeSB, SIFT_TIDPROBE_NO, r3_eval_andnot_cursor,
-    r3_eval_call_next_range, r3_eval_cur_seek_eq, r3_eval_phrases_hold, r3_eval_posctx_bind_leaf,
-    r3_eval_posctx_create, r3_eval_tidbridge_block_mask, r3_eval_tidbridge_probe_tid,
+    CSiftTidBridge, CSiftTidBridgeSB, SIFT_TIDPROBE_NO, eval_andnot_cursor, eval_call_next_range,
+    eval_cur_seek_eq, eval_phrases_hold, eval_posctx_bind_leaf, eval_posctx_create,
+    eval_tidbridge_block_mask, eval_tidbridge_probe_tid,
 };
-use crate::host::{check_interrupts, r3_host_alloc};
+use crate::host::{check_interrupts, pg_alloc};
 use crate::liveness::sift_rs_r3_seg_live_mask;
 use crate::seg_abi::{
     CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS,
-    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_SIMD_ALIGN, pc64, r3_seg_cur_seek,
-    r3_seg_sr_release, sift_block_sb, sift_key_block,
+    SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_SIMD_ALIGN, pc64, seg_cur_seek,
+    seg_sr_release, sift_block_sb, sift_key_block,
 };
 use crate::segment::{
     seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols,
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter) {
     unsafe {
         let p = &*(*it).plan;
         for s in 0..(p.nsegs as usize) {
-            r3_seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
         }
     }
 }
@@ -175,7 +175,7 @@ unsafe fn iter_merge(
                 err,
             ))?;
             if excl {
-                r3_seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&raw mut (*seg).sr);
                 return Ok(());
             }
             seg_docs_rs(&mut *seg, g.gid, &mut dc, err)?;
@@ -185,7 +185,7 @@ unsafe fn iter_merge(
             for k in 0..(p.npleaf as usize) {
                 let lf = *p.pleaf.add(k);
                 let pc = *(*ic.leafpc.add(lf as usize));
-                status_ok(r3_eval_posctx_bind_leaf(it.pos, lf, pc, g.gid, err))?;
+                status_ok(eval_posctx_bind_leaf(it.pos, lf, pc, g.gid, err))?;
             }
         }
         let mut off = g.off;
@@ -213,7 +213,7 @@ unsafe fn iter_merge(
                     let in_blk = page % SIFT_BLK_PAGES;
                     if b.block != blk {
                         b.block = blk;
-                        r3_eval_tidbridge_block_mask(b.bridge, b.sb, blk, b.offsets.as_mut_ptr());
+                        eval_tidbridge_block_mask(b.bridge, b.sb, blk, b.offsets.as_mut_ptr());
                     }
                     for (k, mw) in mask.iter_mut().enumerate() {
                         *mw &= b.offsets[in_blk][k];
@@ -278,7 +278,7 @@ unsafe fn iter_merge(
                             let low = bits & bits.wrapping_neg();
                             let o = k * 64 + bits.trailing_zeros() as usize;
                             let mut ok = false;
-                            status_ok(r3_eval_phrases_hold(
+                            status_ok(eval_phrases_hold(
                                 it.pos,
                                 s as c_int,
                                 page as c_int,
@@ -321,7 +321,7 @@ unsafe fn iter_merge(
                 page_data
             };
         }
-        r3_seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&raw mut (*seg).sr);
     }
     Ok(())
 }
@@ -381,7 +381,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
                 let mut lo = 0u32;
                 let mut hi = 0u32;
                 let mut ok = false;
-                status_ok(r3_eval_call_next_range(
+                status_ok(eval_call_next_range(
                     nr_cb,
                     it.range_arg,
                     &raw mut lo,
@@ -420,7 +420,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
                     ptr::null()
                 } else {
                     let mut gp: *const SiftGrp = ptr::null();
-                    status_ok(r3_seg_cur_seek(r, it.next_sb, &raw mut gp, err))?;
+                    status_ok(seg_cur_seek(r, it.next_sb, &raw mut gp, err))?;
                     gp
                 };
                 *it.grp.add(s) = g;
@@ -519,7 +519,7 @@ pub(crate) unsafe fn iter_begin_rs(
         it.page = SIFT_SB_PAGES as c_int;
         it.sb_end = u32::MAX;
         if p.nphr > 0 {
-            status_ok(r3_eval_posctx_create(plan, &raw mut it.pos, err))?;
+            status_ok(eval_posctx_create(plan, &raw mut it.pos, err))?;
             it.curs = crate::host::host_alloc_typed::<CIterCurs>(cx, ns, true, false, err)?;
         }
         if p.heap {
@@ -537,7 +537,7 @@ pub(crate) unsafe fn iter_begin_rs(
         for s in 0..(p.nsegs as usize) {
             let ic = if !it.curs.is_null() {
                 let mut lpc: *mut c_void = ptr::null_mut();
-                status_ok(r3_host_alloc(
+                status_ok(pg_alloc(
                     cx,
                     (p.nleaves.max(1) as usize) * size_of::<*mut *mut c_void>(),
                     true,
@@ -557,7 +557,7 @@ pub(crate) unsafe fn iter_begin_rs(
                     seg_cursor_rs(p, s, p.score_root, ptr::null_mut(), ptr::null(), cx, err)?;
                 if !scored.is_null() {
                     let mut an: *mut c_void = ptr::null_mut();
-                    status_ok(r3_eval_andnot_cursor(
+                    status_ok(eval_andnot_cursor(
                         ptr::null_mut(),
                         cx,
                         rc,
@@ -573,7 +573,7 @@ pub(crate) unsafe fn iter_begin_rs(
                 *it.sure.add(s) =
                     seg_cursor_rs(p, s, p.sure, ptr::null_mut(), ptr::null(), cx, err)?;
             }
-            r3_seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
         }
         Ok(raw.cast())
     }
@@ -611,7 +611,7 @@ pub(crate) unsafe fn iter_next_rs(
                     if !g.is_null() && (*g).gid == sb {
                         let sg = if !it.sure.is_null() && !(*it.sure.add(s)).is_null() {
                             let mut sgp: *const SiftGrp = ptr::null();
-                            status_ok(r3_eval_cur_seek_eq(*it.sure.add(s), sb, &raw mut sgp, err))?;
+                            status_ok(eval_cur_seek_eq(*it.sure.add(s), sb, &raw mut sgp, err))?;
                             sgp
                         } else {
                             ptr::null()
@@ -632,7 +632,7 @@ pub(crate) unsafe fn iter_next_rs(
                     it.mpos += 1;
                     if (it.zero && h.score > 0.0)
                         || (!p.bridge.is_null()
-                            && r3_eval_tidbridge_probe_tid(p.bridge, h.key) == SIFT_TIDPROBE_NO)
+                            && eval_tidbridge_probe_tid(p.bridge, h.key) == SIFT_TIDPROBE_NO)
                     {
                         continue;
                     }

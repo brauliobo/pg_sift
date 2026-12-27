@@ -10,8 +10,7 @@ use sift_bm25::posting::posblk_stream::PosStreamBits;
 
 use crate::c_host::{sift_host_buffile_read_exact, sift_host_buffile_seek};
 use crate::host::{
-    check_interrupts, r3_host_alloc, r3_host_mcxt_current, r3_host_pfree, r3_host_repalloc,
-    r3_host_spool_write, set_err,
+    check_interrupts, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, pg_spool_write, set_err,
 };
 use crate::pos_phrase::{
     sift_rs_posblk_bits_free, sift_rs_posblk_bits_gap, sift_rs_posblk_bits_new,
@@ -39,13 +38,13 @@ pub(crate) unsafe fn sift_posbuf_grow(out: *mut SiftPosBuf, n: u32) {
         let mut nb: *mut c_void = ptr::null_mut();
         let ast = if (*out).v.is_null() {
             let cx = if (*out).mcxt.is_null() {
-                r3_host_mcxt_current()
+                pg_mcxt_current()
             } else {
                 (*out).mcxt.cast::<c_void>()
             };
-            r3_host_alloc(cx, bytes, false, false, &mut nb, &mut eb)
+            pg_alloc(cx, bytes, false, false, &mut nb, &mut eb)
         } else {
-            r3_host_repalloc((*out).v.cast(), bytes, false, &mut nb, &mut eb)
+            pg_repalloc((*out).v.cast(), bytes, false, &mut nb, &mut eb)
         };
         if ast == SiftStatus::Ok {
             (*out).v = nb.cast::<u32>();
@@ -71,13 +70,13 @@ unsafe fn posbytes_grow(b: *mut SiftPosBytes, need: usize, eb: *mut SiftErrBuf) 
         let mut nb: *mut c_void = ptr::null_mut();
         let st = if (*b).data.is_null() {
             let cx = if (*b).mcxt.is_null() {
-                r3_host_mcxt_current()
+                pg_mcxt_current()
             } else {
                 (*b).mcxt.cast::<c_void>()
             };
-            r3_host_alloc(cx, want, false, true, &mut nb, eb)
+            pg_alloc(cx, want, false, true, &mut nb, eb)
         } else {
-            r3_host_repalloc((*b).data.cast(), want, true, &mut nb, eb)
+            pg_repalloc((*b).data.cast(), want, true, &mut nb, eb)
         };
         if st == SiftStatus::Ok {
             (*b).data = nb.cast::<u8>();
@@ -196,7 +195,7 @@ unsafe fn pos_bits_flush(
     unsafe {
         sift_rs_posblk_bits_take(w, pad, &mut vec, &mut vlen, &mut vcap);
         let st = if vlen > 0 {
-            r3_host_spool_write(dst, vec.cast(), vlen, eb)
+            pg_spool_write(dst, vec.cast(), vlen, eb)
         } else {
             SiftStatus::Ok
         };
@@ -304,8 +303,8 @@ pub(crate) unsafe fn posblk_stream_status(
         let mut raw_ptr: *mut c_void = ptr::null_mut();
         // SAFETY: allocates temporary buffer in `CurrentMemoryContext`.
         crate::try_status!(unsafe {
-            r3_host_alloc(
-                r3_host_mcxt_current(),
+            pg_alloc(
+                pg_mcxt_current(),
                 len.max(1),
                 false,
                 false,
@@ -319,7 +318,7 @@ pub(crate) unsafe fn posblk_stream_status(
             let rst = unsafe { sift_host_buffile_read_exact(file, raw, len, eb) };
             if rst != SiftStatus::Ok {
                 // SAFETY: frees temp buffer.
-                unsafe { r3_host_pfree(raw_ptr) };
+                unsafe { pg_pfree(raw_ptr) };
                 return rst;
             }
         }
@@ -329,13 +328,13 @@ pub(crate) unsafe fn posblk_stream_status(
         // SAFETY: encodes raw block in Rust.
         let est = unsafe { sift_rs_posblk_encode(raw, len, k, &mut vec, &mut vlen, &mut vcap, eb) };
         // SAFETY: frees temp buffer.
-        unsafe { r3_host_pfree(raw_ptr) };
+        unsafe { pg_pfree(raw_ptr) };
         if est != SiftStatus::Ok {
             return est;
         }
         // SAFETY: writes encoded block to `dst` and frees temp Rust `Vec<u8>`.
         let wst = unsafe {
-            let wst = r3_host_spool_write(dst, vec.cast(), vlen, eb);
+            let wst = pg_spool_write(dst, vec.cast(), vlen, eb);
             sift_rs_vec_u8_free(vec, vlen, vcap);
             wst
         };
@@ -395,7 +394,7 @@ pub(crate) unsafe fn posblk_stream_status(
         crate::try_status!(unsafe { sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb) });
         let raw_hdr = BLK_RAW;
         // SAFETY: writes raw header byte.
-        crate::try_status!(unsafe { r3_host_spool_write(dst, (&raw const raw_hdr).cast(), 1, eb) });
+        crate::try_status!(unsafe { pg_spool_write(dst, (&raw const raw_hdr).cast(), 1, eb) });
         let mut buf = [0u8; BLCKSZ];
         let mut left = len;
         while left > 0 {
@@ -409,7 +408,7 @@ pub(crate) unsafe fn posblk_stream_status(
                 if st1 != SiftStatus::Ok {
                     st1
                 } else {
-                    r3_host_spool_write(dst, buf.as_ptr().cast(), take, eb)
+                    pg_spool_write(dst, buf.as_ptr().cast(), take, eb)
                 }
             });
             left -= take;
@@ -420,7 +419,7 @@ pub(crate) unsafe fn posblk_stream_status(
     }
 
     // SAFETY: writes packed header byte to `dst`.
-    crate::try_status!(unsafe { r3_host_spool_write(dst, (&raw const header).cast(), 1, eb) });
+    crate::try_status!(unsafe { pg_spool_write(dst, (&raw const header).cast(), 1, eb) });
     let w = sift_rs_posblk_bits_new();
     // SAFETY: writes preamble into bitwriter `w`.
     unsafe {

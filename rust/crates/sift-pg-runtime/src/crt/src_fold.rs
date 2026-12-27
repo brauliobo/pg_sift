@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI shim for `src/col/flip7_col_fold_hooks.c`, backed by `#![forbid(unsafe_code)]`
+//! Thin C-ABI FFI shim for `src/col/col_fold_hooks.c`, backed by `#![forbid(unsafe_code)]`
 //! `sift_col_am::src_fold`.
 
 use core::ffi::{c_int, c_void};

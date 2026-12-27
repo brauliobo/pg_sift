@@ -88,8 +88,6 @@ thread_local! {
     static OWED_HOOKED: Cell<bool> = const { Cell::new(false) };
 }
 
-/* ---- Direct Rust host hooks for `r3_ajsp_ffi::maint_orch_ext` ---- */
-
 pub unsafe fn host_vac_ops_flags(
     ops: *const c_void,
     to_fixed_point: *mut bool,

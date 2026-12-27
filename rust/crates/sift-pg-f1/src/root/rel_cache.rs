@@ -554,10 +554,10 @@ pub(crate) fn leaf_cache_entry(
 
     unsafe {
         if !own.is_null() {
-            crate::r3_aex_ffi::sift_dir_free(own);
+            crate::execution_kernels::sift_dir_free(own);
         }
         if !sdir.is_null() {
-            crate::r3_aex_ffi::sift_dir_free(sdir);
+            crate::execution_kernels::sift_dir_free(sdir);
         }
     }
     body_res

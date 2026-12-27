@@ -24,10 +24,10 @@ use super::{
 use crate::common::{err_failed, err_status, host_free_ptr};
 use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
 use crate::source::pred::CColView;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::{
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggPipe, CSiftAggPipeBatch, CSiftAggPipeGate, CSiftAggXDim,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::pipe_gate::sift_agg_gate_reads;
+use sift_pg_agg_exec::compat::execution_kernels::pipe_gate::sift_agg_gate_reads;
 use sift_pg_agg_exec::filter_eval::{CSiftClause, CSiftPred};
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarProbe, SIFT_STAR_MAX_KEYS};

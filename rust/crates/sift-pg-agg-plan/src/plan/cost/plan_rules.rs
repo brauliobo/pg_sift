@@ -3,8 +3,8 @@
 
 use core::ffi::c_int;
 
-use sift_cost::r3_plan_cost::part_prune_start_share;
-use sift_planner::r3_plan_core::part_prune_outcome;
+use sift_cost::plan_cost::part_prune_start_share;
+use sift_planner::analytical_plan::part_prune_outcome;
 
 /// Computes estimated surviving partition share at scan start (`sift_agg_part_prune_start_share`).
 pub extern "C" fn sift_rs_part_prune_start_share(

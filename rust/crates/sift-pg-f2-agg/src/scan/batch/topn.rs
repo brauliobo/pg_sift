@@ -42,7 +42,7 @@ use crate::source::table_arms::{
     sift_r3_rs_f2agg_part_open, sift_r3_rs_f2agg_pending, sift_r3_rs_f2agg_time_window,
     sift_r3_rs_f2agg_zones,
 };
-use sift_pg_agg_exec::compat::r3_aex_ffi::win_plan_ffi::{CSiftTopNWinRow, CSiftTournBound};
+use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{CSiftTopNWinRow, CSiftTournBound};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_exec::f2_proj_pred::sift_f2_agg_lead_range;
 use sift_pg_agg_plan::plan::expr::lower::{CSiftAggInput, sift_agg_input_attno};

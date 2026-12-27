@@ -2,7 +2,7 @@
 //!
 //! Sorted streaming `GROUP BY` and Top-N merge executor over pre-ordered part
 //! cursors. All C callbacks (`next`, `emit_group`, `emit_row`) invoke through
-//! `SIFT_HOST_TRY`-protected trampolines in `r3_aex_shells.c` so zero
+//! `SIFT_HOST_TRY`-protected trampolines in `aex_shells.c` so zero
 //! `siglongjmp` unwinds ever cross a Rust stack frame.
 
 use core::cmp::Ordering;

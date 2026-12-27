@@ -1,7 +1,3 @@
-//! Thin Rust host adapters for visibility (`r3_csys_ffi::vis`) and DSM registry
-//! (`r3_csys_ffi::shm_dsmreg`), routing throwing PG C-API calls through
-//! `sift_pg_core_op` in `src/host_pg/core_entry_pg.c`.
-
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;

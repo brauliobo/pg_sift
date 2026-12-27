@@ -161,7 +161,7 @@ pub(crate) unsafe fn cpg_grow_huge(
             Err(st)
         }
     } else {
-        let raw = unsafe { crate::flip5_agg_exec::sift_host_realloc_huge(cur, bytes, err) };
+        let raw = unsafe { sift_pg_agg_exec::sift_host_realloc_huge(cur, bytes, err) };
         if raw.is_null() {
             Err(SiftStatus::ErrOom)
         } else {

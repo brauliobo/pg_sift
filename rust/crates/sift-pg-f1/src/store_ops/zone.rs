@@ -13,12 +13,10 @@ use crate::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS,
     SIFT_STAR_MAX_KEYS, SK_ISNULL, SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC,
-    SiftStarPushC, r3_a_collation_is_det_try, r3_a_deconstruct_text_array_try,
-    r3_a_f1_idx_reader_ptr, r3_a_jsonb_key_leaf_try, r3_a_list_nth, r3_a_rd_layout_try,
-    r3_a_rel_oid, r3_a_shape_qual_try, r3_a_star_attr_pushes_try, r3_a_text_datum_cstring_try,
-    r3_a_text_datum_slice_try, r3_a_zone_bind_quals, r3_a_zone_compile_quals_try,
-    r3_a_zone_fold_run_try, r3_a_zone_scan_arms_try, r3_a_zone_scankey_quals_try,
-    r3_a_zone_table_quals,
+    SiftStarPushC, collation_is_det_try, deconstruct_text_array_try, f1_idx_reader_ptr,
+    jsonb_key_leaf_try, list_nth, rd_layout_try, shape_qual_try, star_attr_pushes_try,
+    text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try,
+    zone_fold_run_try, zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -79,7 +77,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
     econtext: *mut c_void,
 ) {
     // SAFETY: copies `econtext->ecxt_estate` into `q->estate`.
-    unsafe { r3_a_zone_bind_quals(q, econtext) };
+    unsafe { zone_bind_quals(q, econtext) };
 }
 
 /// C-ABI FFI entrypoint.
@@ -97,7 +95,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_compile_quals(
     // SAFETY: delegates qual compilation via `SIFT_HOST_TRY`.
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            r3_a_zone_compile_quals_try(heap, indexqual, cx, out, eb)
+            zone_compile_quals_try(heap, indexqual, cx, out, eb)
         })
     }
 }
@@ -136,7 +134,7 @@ unsafe fn str_key(
         return Ok(false);
     }
     // SAFETY: checks collation determinism via `SIFT_HOST_TRY`.
-    let is_det = unsafe { r3_a_collation_is_det_try(sk_collation) }?;
+    let is_det = unsafe { collation_is_det_try(sk_collation) }?;
     if !is_det {
         return Ok(false);
     }
@@ -147,7 +145,7 @@ unsafe fn str_key(
     if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
         // SAFETY: deconstructs text[] datum via `SIFT_HOST_TRY`.
         // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.
-        unsafe { r3_a_deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n) }?;
+        unsafe { deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n) }?;
     }
     // SAFETY: allocates in CurrentMemoryContext.
     let strs = unsafe {
@@ -170,7 +168,7 @@ unsafe fn str_key(
         let mut sptr: *const c_char = ptr::null();
         // SAFETY: `vals[i]` is a valid text datum.
         let slen: u32 = host_out(0, |output, err| unsafe {
-            r3_a_text_datum_slice_try(*vals.add(i), &mut sptr, output, err)
+            text_datum_slice_try(*vals.add(i), &mut sptr, output, err)
         })?;
         let idx = out.nvals as usize;
         // SAFETY: `idx < n`.
@@ -208,9 +206,9 @@ pub(crate) unsafe fn f1_key_scan_impl(
     scan.prunes = prunes;
 
     // SAFETY: fetches layout for `index`.
-    let lay = unsafe { r3_a_rd_layout_try(r3_a_f1_idx_reader_ptr(), index) }?;
+    let lay = unsafe { rd_layout_try(f1_idx_reader_ptr(), index) }?;
     // SAFETY: `index` is valid.
-    let indexoid = unsafe { r3_a_rel_oid(index) };
+    let indexoid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(index) };
 
     let key_arr = keys as *const ScanKeyDataC;
     for k in unsafe { sift_pg_base::guard::opt_slice(key_arr, nkeys.max(0) as usize) } {
@@ -237,9 +235,9 @@ pub(crate) unsafe fn f1_key_scan_impl(
             };
         } else {
             // SAFETY: converts text datum to cstring via `SIFT_HOST_TRY`.
-            let name = unsafe { r3_a_text_datum_cstring_try(sk_arg) }?;
+            let name = unsafe { text_datum_cstring_try(sk_arg) }?;
             // SAFETY: queries `f1_jsonb_ops.key_leaf` via `SIFT_HOST_TRY`.
-            let leaf = unsafe { r3_a_jsonb_key_leaf_try(indexoid, sk_attno, name) }?;
+            let leaf = unsafe { jsonb_key_leaf_try(indexoid, sk_attno, name) }?;
             scan.types[scan.ntypes as usize] = SiftF1TypeTestC {
                 leaf,
                 types: SIFT_SRC_JT_ALL & !SIFT_SRC_JT_NONE,
@@ -255,10 +253,10 @@ pub(crate) unsafe fn f1_key_scan_impl(
         let vqual = unsafe { (*(spec as *const SiftAggSpecC)).vqual as *const c_void };
         for i in 0..nprune {
             // SAFETY: `vqual` has at least `nprune` elements.
-            let q = unsafe { r3_a_list_nth(vqual, i) };
+            let q = unsafe { list_nth(vqual, i) };
             // SAFETY: `scan.prunes[scan.nprunes]` is within `cap`.
             let ok = host_out(false, |output, err| unsafe {
-                r3_a_shape_qual_try(
+                shape_qual_try(
                     index,
                     lay,
                     q,
@@ -309,12 +307,12 @@ pub(crate) unsafe fn f1_star_prunes_impl(
     // SAFETY: zero-init `SiftStarPushC` array.
     let mut push: [SiftStarPushC; MAX_ZONE_PUSHES] = unsafe { core::mem::zeroed() };
     // SAFETY: queries star attr pushes via `SIFT_HOST_TRY`.
-    let np = unsafe { r3_a_star_attr_pushes_try(star, att.as_mut_ptr(), push.as_mut_ptr()) }?;
+    let np = unsafe { star_attr_pushes_try(star, att.as_mut_ptr(), push.as_mut_ptr()) }?;
     if np == 0 {
         return Ok(());
     }
     // SAFETY: fetches layout for `index`.
-    let lay = unsafe { r3_a_rd_layout_try(r3_a_f1_idx_reader_ptr(), index) }?;
+    let lay = unsafe { rd_layout_try(f1_idx_reader_ptr(), index) }?;
     for i in 0..(np as usize) {
         let l = if att[i] > 0 {
             // SAFETY: `lay` is valid.
@@ -409,7 +407,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_table(
     ffi_guard!(err, {
         if nskip != 0 {
             // SAFETY: `rel` is valid.
-            let relid = unsafe { r3_a_rel_oid(rel) };
+            let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(rel) };
             return Err(invariant_err(format!(
                 "Format 1 has no device parts to leave out of the scan of table {relid}"
             )));
@@ -417,11 +415,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_table(
         let mut clauses: *mut c_void = ptr::null_mut();
         let mut estate: *mut c_void = ptr::null_mut();
         // SAFETY: extracts table quals clauses and estate.
-        unsafe { r3_a_zone_table_quals(quals, &mut clauses, &mut estate) };
+        unsafe { zone_table_quals(quals, &mut clauses, &mut estate) };
         crate::guard::host_try(|eb| {
             // SAFETY: runs fold via `SIFT_HOST_TRY`.
             unsafe {
-                r3_a_zone_fold_run_try(
+                zone_fold_run_try(
                     spec,
                     g,
                     rel,
@@ -465,7 +463,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_run(
     ffi_guard!(err, {
         if nskip != 0 || !router.is_null() {
             // SAFETY: `index` is valid.
-            let relid = unsafe { r3_a_rel_oid(index) };
+            let relid = unsafe { crate::col::pg_prim::sift_cpg_rel_oid(index) };
             return Err(invariant_err(format!(
                 "Format 1 has no device parts or scope summaries to scan index {relid} by"
             )));
@@ -475,11 +473,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_run(
         // SAFETY: adds star prunes.
         unsafe { f1_star_prunes_impl(index, star, &mut scan)? };
         // SAFETY: builds scankey quals via `SIFT_HOST_TRY`.
-        let quals = unsafe { r3_a_zone_scankey_quals_try(index, keys, nkeys) }?;
+        let quals = unsafe { zone_scankey_quals_try(index, keys, nkeys) }?;
         crate::guard::host_try(|eb| {
             // SAFETY: runs fold via `SIFT_HOST_TRY`.
             unsafe {
-                r3_a_zone_fold_run_try(
+                zone_fold_run_try(
                     spec,
                     g,
                     index,
@@ -525,6 +523,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_scan_arms(
             unsafe { core::mem::zeroed() }
         };
         // SAFETY: delegates arms fold via `SIFT_HOST_TRY`.
-        unsafe { r3_a_zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan) }
+        unsafe { zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan) }
     })
 }

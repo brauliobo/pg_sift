@@ -213,8 +213,6 @@ pub unsafe fn sift_dv_walk_end(w: *mut CDvWalk) {
     }
 }
 
-// ---- Throwing C entrypoints (invoked via R3_DV_CALL) ----
-
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 pub unsafe fn sift_r3_dv_row_deleted(

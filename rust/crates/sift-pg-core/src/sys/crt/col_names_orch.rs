@@ -1,5 +1,5 @@
 //! Thin C-ABI FFI shim for structured reference option rewriting in
-//! `src/col/flip7_col_names_hooks.c`, backed by `#![forbid(unsafe_code)]`
+//! `src/col/col_names_hooks.c`, backed by `#![forbid(unsafe_code)]`
 //! `sift_col_am::col_names_orch`.
 
 use core::ffi::{c_char, c_int};
@@ -80,7 +80,7 @@ pub struct CListLookupItem {
     pub bypass: *const c_char,
 }
 
-/// Host helper callbacks passed by `flip7_col_names_hooks.c` (runs inside `SIFT_PG_TRY_QUIET`).
+/// Host helper callbacks passed by `col_names_hooks.c` (runs inside `SIFT_PG_TRY_QUIET`).
 pub type NamesQuoteCb = unsafe extern "C" fn(*const c_char) -> *const c_char;
 pub type NamesResolveOidCb = unsafe extern "C" fn(u32, *const c_char, *const c_char) -> u32;
 pub type NamesOptCb = unsafe extern "C" fn(

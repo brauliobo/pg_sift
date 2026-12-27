@@ -9,125 +9,32 @@ pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) 
 }
 
 pub(crate) use crate::leaf::scan_visibility::{
-    r3_c_bits_count, r3_c_bits_to_flags, r3_c_bits_to_idx, r3_c_bms_add_member_try,
-    r3_c_cache_create_in_try, r3_c_cbatch_dead, r3_c_cchunk_decode_lane_try,
-    r3_c_cchunk_decode_try, r3_c_cchunk_istr_codes_try, r3_c_cchunk_strs_try,
-    r3_c_ccodes_below_try, r3_c_cdict_match_try, r3_c_cgord_free_cap, r3_c_cgord_mem_cap,
-    r3_c_check_access_try, r3_c_chunk_mcxt, r3_c_close_pg_try, r3_c_collate_is_c, r3_c_cpu_active,
-    r3_c_cseg_decode_unit_leaves_try, r3_c_cseg_dirty_try, r3_c_cseg_gorder_count_try,
-    r3_c_cseg_gorder_each_exact_try, r3_c_cseg_gorder_strkeys_try, r3_c_cseg_gorder_tids_try,
-    r3_c_cseg_keyed, r3_c_cseg_unit_of_block, r3_c_cseg_unit_sb, r3_c_ctest_run_try,
-    r3_c_cunit_chunk_try, r3_c_cunit_find_rows_try, r3_c_cunit_keyed_load_try, r3_c_cunit_keys_try,
-    r3_c_cunit_row_keys_try, r3_c_dir_bytes, r3_c_dir_copy_try, r3_c_dir_pin_try,
-    r3_c_dir_read_segs_try, r3_c_dir_read_try, r3_c_dir_version_peek, r3_c_dvec_open_try,
-    r3_c_gkept_fail_hook_try, r3_c_gkept_register, r3_c_gkept_stat_bump, r3_c_hf_deleted_pg_try,
-    r3_c_hf_on_pg_try, r3_c_hf_open_pg_try, r3_c_hf_stamped_pg, r3_c_jitter, r3_c_mcxt_parent,
-    r3_c_open_pg_try, r3_c_open_table_pg_try, r3_c_pred_is_bound, r3_c_read_fail_hook_try,
-    r3_c_rel_locator_from_src, r3_c_seg_xstamp, r3_c_sr_ahead_attach, r3_c_test_no_roots,
-    r3_c_tomb_deleted_in_try, r3_c_tomb_deleted_offsets_try, r3_c_vis_blocks_av_try,
-    r3_c_vis_has_heap, r3_c_vis_range_av_try, r3_c_vis_sb_mask_try,
+    bits_count, bits_to_flags, bits_to_idx, bms_add_member_try, cache_create_in_try, cbatch_dead,
+    cchunk_decode_lane_try, cchunk_decode_try, cchunk_istr_codes_try, ccodes_below_try,
+    cdict_match_try, cgord_free_cap, cgord_mem_cap, check_access_try, chunk_mcxt, close_pg_try,
+    collate_is_c, cpu_active, cseg_decode_unit_leaves_try, cseg_gorder_count_try,
+    cseg_gorder_each_exact_try, cseg_gorder_strkeys_try, cseg_gorder_tids_try, cseg_keyed,
+    cseg_unit_of_block, cseg_unit_sb, cunit_find_rows_try, cunit_keyed_load_try, cunit_keys_try,
+    cunit_row_keys_try, dir_bytes, dir_copy_try, dir_read_segs_try, dir_read_try, dvec_open_try,
+    gkept_fail_hook_try, gkept_register, gkept_stat_bump, hf_deleted_pg_try, hf_on_pg_try,
+    hf_open_pg_try, hf_stamped_pg, jitter, mcxt_parent, open_pg_try, open_table_pg_try,
+    pred_is_bound, read_fail_hook_try, rel_locator_from_src, seg_xstamp, sr_ahead_attach,
+    test_no_roots, tomb_deleted_in_try, tomb_deleted_offsets_try, vis_blocks_av_try, vis_has_heap,
+    vis_range_av_try, vis_sb_mask_try,
 };
 pub(crate) use crate::leaf::scope_pairs::{
-    r3_c_scope_columns_try, r3_c_scope_groups_try, r3_c_scope_key_pairs_try, r3_c_scope_members_try,
+    scope_columns_try, scope_groups_try, scope_key_pairs_try, scope_members_try,
 };
 
-pub(crate) use crate::host::sift_col_marks_note as r3_c_col_marks_note;
-/// # Safety
-/// Caller upholds `sift_key_range_equal` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_key_range_equal(a: *const SiftKeyRangeC, b: *const SiftKeyRangeC) -> bool {
-    // SAFETY: caller upholds `sift_key_range_equal` contract.
-    unsafe { sift_pg_core::sys::root::range::sift_key_range_equal(a.cast(), b.cast()) }
-}
-/// # Safety
-/// Caller upholds `sift_ctest_make_strs` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_ctest_make_strs(p: *const SiftColPredC, t: *mut SiftCTestC) {
-    // SAFETY: caller upholds `sift_ctest_make_strs` contract.
-    unsafe { crate::core::ctest::sift_ctest_make_strs(p.cast(), t.cast()) }
-}
-/// # Safety
-/// Caller upholds `sift_ctest_key` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_ctest_key(t: *const SiftCTestC, k: i64) -> bool {
-    // SAFETY: caller upholds `sift_ctest_key` contract.
-    unsafe { crate::core::ctest::sift_ctest_key(t.cast(), k) }
-}
-/// # Safety
-/// Caller upholds `sift_cchunk_tag_bits` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cchunk_tag_bits(c: *const SiftCChunkC, tag: u8, out: *mut u64) {
-    // SAFETY: caller upholds `sift_cchunk_tag_bits` contract.
-    unsafe { crate::core::chunk::sift_cchunk_tag_bits(c.cast(), tag, out) }
-}
+pub(crate) use crate::host::sift_col_marks_note;
+
 /// # Safety
 /// Caller upholds `sift_tidbridge_probe_sb` pointer contracts.
 #[inline]
-pub unsafe fn r3_c_tidbridge_probe_sb(bridge: *const c_void, sb: u32) -> bool {
+pub unsafe fn tidbridge_probe_sb(bridge: *const c_void, sb: u32) -> bool {
     // SAFETY: caller upholds `sift_tidbridge_probe_sb` contract.
     !unsafe { sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(bridge.cast(), sb) }
         .is_null()
 }
-/// # Safety
-/// Caller upholds `sift_cdict_str` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cdict_str(d: *const SiftCDictC, code: u32, len: *mut u32) -> *const c_char {
-    // SAFETY: caller upholds `sift_cdict_str` contract.
-    unsafe { crate::table::col::dict_order::sift_cdict_str(d.cast(), code, len) }
-}
-/// # Safety
-/// Caller upholds `sift_cdict_find` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cdict_find(d: *mut SiftCDictC, s: *const c_char, len: u32) -> i64 {
-    // SAFETY: caller upholds `sift_cdict_find` contract.
-    unsafe { crate::table::col::dict::sift_cdict_find(d.cast(), s, len) }
-}
-/// # Safety
-/// Caller upholds `sift_cdict_view` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cdict_view(d: *mut SiftCDictC, id: u64, out: *mut SiftColDictC) {
-    // SAFETY: caller upholds `sift_cdict_view` contract.
-    unsafe { crate::table::col::dict::sift_cdict_view(d.cast(), id, out.cast()) }
-}
-/// # Safety
-/// Caller upholds `sift_cunit_page_sparse_len` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cunit_page_sparse_len(v: *const SiftCUnitViewC, p: u32) -> u32 {
-    // SAFETY: caller upholds `sift_cunit_page_sparse_len` contract.
-    unsafe { crate::core::unit_read::sift_cunit_page_sparse_len(v.cast(), p) }
-}
-/// # Safety
-/// Caller upholds `sift_cseg_unit_of_sb` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cseg_unit_of_sb(seg: *mut c_void, sb: u32) -> u32 {
-    // SAFETY: caller upholds `sift_cseg_unit_of_sb` contract.
-    unsafe { crate::seg::seg_core::sift_cseg_unit_of_sb(seg.cast(), sb) }
-}
-/// # Safety
-/// Caller upholds `sift_cseg_unit_lower_bound` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cseg_unit_lower_bound(seg: *const c_void, sb: u32) -> u32 {
-    // SAFETY: caller upholds `sift_cseg_unit_lower_bound` contract.
-    unsafe { crate::seg::seg_core::sift_cseg_unit_lower_bound(seg.cast(), sb) }
-}
-/// # Safety
-/// Caller upholds `sift_cseg_unit_bytes` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cseg_unit_bytes(seg: *const c_void) -> usize {
-    // SAFETY: caller upholds `sift_cseg_unit_bytes` contract.
-    unsafe { crate::seg::unitbuf::sift_cseg_unit_bytes(seg.cast()) }
-}
-/// # Safety
-/// Caller upholds `sift_cseg_unit_head_span` pointer contracts.
-#[inline]
-pub unsafe fn r3_c_cseg_unit_head_span(seg: *const c_void, u: u32, off: *mut u64, len: *mut u64) {
-    // SAFETY: caller upholds `sift_cseg_unit_head_span` contract.
-    unsafe { crate::seg::seg_core::sift_cseg_unit_head_span(seg.cast(), u, off, len) }
-}
 
-#[inline]
-pub unsafe fn r3_c_rel_name(rel: *const c_void) -> *const c_char {
-    unsafe { crate::col::pg_prim::sift_cpg_rel_name(rel.cast_mut()) }
-}
-
-pub use crate::col::pg_prim::sift_cpg_rel_nblocks as r3_c_rel_nblocks_try;
+pub use crate::col::pg_prim::sift_cpg_rel_nblocks;

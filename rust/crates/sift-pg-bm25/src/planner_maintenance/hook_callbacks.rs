@@ -12,7 +12,7 @@ use crate::bm25_host::sift_agg_upper_paths;
 use crate::bm25_host::sift_query_touches_sift;
 use crate::bm25_host::{sift_agg_live_outer_paths, sift_agg_live_upper_paths};
 use crate::bm25_host::{sift_agg_refuse_enter_level, sift_agg_refuse_leave_level};
-use crate::host::r3_host_mcxt_switch;
+use crate::host::pg_mcxt_switch;
 
 use crate::planner_maintenance::pg_syms::{
     AbortCurrentTransaction, CopyErrorData, FlushErrorState, GetTransactionSnapshot,
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
 ) {
     crate::index_access::pg_call(ptr::null_mut(), || {
         let err = pg_try(|| unsafe {
-            let _ = r3_host_mcxt_switch(cx);
+            let _ = pg_mcxt_switch(cx);
             let e = CopyErrorData();
             FlushErrorState();
             AbortCurrentTransaction();
@@ -148,13 +148,13 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
             let keys = *fields.add(0);
             let rowcx = *fields.add(1);
             let rs_ctx = *fields.add(2);
-            crate::host_ops::r3_host_mcxt_reset(rowcx);
+            crate::host_ops::pg_mcxt_reset(rowcx);
             let t =
                 crate::index_access::doc::sift_bm25_keys_doc(keys, values.cast(), isnull, rowcx);
             if !t.is_null() {
                 let mut ptr = ptr::null();
                 let mut len: c_int = 0;
-                crate::host_ops::r3_pos_text_slice(t, &mut ptr, &mut len);
+                crate::host_ops::pos_text_slice(t, &mut ptr, &mut len);
                 let _ = crate::planner_maintenance::seg_verify::bm25_heap_check_doc_cb(
                     rs_ctx,
                     tid.cast(),

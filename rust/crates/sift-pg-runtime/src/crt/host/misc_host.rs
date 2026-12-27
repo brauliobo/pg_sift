@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_r3_host_get_opclass_family(opclass: u32) -> u32 {
 
 #[inline]
 pub(crate) unsafe fn sift_r3_host_census_kb() -> i32 {
-    // SAFETY: reads `r3_census_kb`.
+    // SAFETY: reads `census_kb`.
     unsafe { super::pg_syms::sift_r3_census_kb_val }
 }
 

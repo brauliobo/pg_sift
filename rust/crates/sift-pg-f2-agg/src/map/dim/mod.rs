@@ -37,8 +37,8 @@ use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_abi::pg::DATEOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_tail_ffi::sift_agg_rdim_shift_interval;
-use sift_pg_agg_exec::compat::r3_aex_ffi::unnest_leaf_ffi::{
+use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
+use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_month_unit_stride, sift_agg_shift_date,
 };
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;

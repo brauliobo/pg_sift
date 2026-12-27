@@ -23,7 +23,7 @@ use super::pg_io::{
     sift_f2_pg_newlog_write_try, sift_f2_pg_page_expect_try, sift_f2_pg_rel_locator,
 };
 use crate::f2::manifest::fsm_check::sift_rs_fsm_reusable_blocks;
-use crate::f2::manifest::{r3_alloc, sift_r3_current_mcxt, sift_r3_pfree};
+use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc};
 use crate::guard::host_try;
 
 use crate::abi::consts::MAX_BLOCK_NUMBER;
@@ -211,7 +211,7 @@ fn bulk_run_start_fresh_inner(
         return Ok(ptr::null_mut());
     }
     let fresh: *mut CSiftExtent = unsafe {
-        r3_alloc(
+        try_alloc(
             sift_r3_current_mcxt(),
             ext.len() * size_of::<CSiftExtent>(),
             false,
@@ -221,7 +221,7 @@ fn bulk_run_start_fresh_inner(
     };
     unsafe { sift_pg_base::guard::write_slice(fresh, ext.as_ref()) };
     let run: *mut CSiftBulkRun = unsafe {
-        r3_alloc(
+        try_alloc(
             sift_r3_current_mcxt(),
             size_of::<CSiftBulkRun>(),
             true,

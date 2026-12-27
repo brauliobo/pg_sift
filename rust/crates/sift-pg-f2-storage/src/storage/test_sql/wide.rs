@@ -309,7 +309,7 @@ fn wide_target_phys(rel: *mut c_void, p: *const CSiftPart, mode: &str) -> Result
     Ok(loc.phys_off + bd.file_off + u64::from(bd.comp_len / 2))
 }
 
-fn flip_wal_byte(rel: *mut c_void, blk: u32, off: usize) -> Result<(), SiftError> {
+fn corrupt_wal_byte(rel: *mut c_void, blk: u32, off: usize) -> Result<(), SiftError> {
     let pin = BufPin::read(rel, 1, blk, BUF_LOCK_EXCL)?;
     // SAFETY: `off < SIFT_PAGE_PAYLOAD` inside locked buffer page payload.
     unsafe { *pin.data.add(off) ^= 0x5A };
@@ -331,7 +331,7 @@ fn corrupt_sec_offset(
         if is_packed {
             return Ok(false);
         }
-        flip_wal_byte(rel, header_blk, (sec.off + rel_off) as usize)?;
+        corrupt_wal_byte(rel, header_blk, (sec.off + rel_off) as usize)?;
         return Ok(true);
     }
     let phys = sec.off + rel_off;
@@ -339,7 +339,7 @@ fn corrupt_sec_offset(
     let page_off = (phys % (SIFT_PAGE_PAYLOAD as u64)) as usize;
     // SAFETY: `sift_part_page_block` is non-throwing Rust.
     let blk = unsafe { sift_part_page_block(p.cast(), page_no) };
-    flip_wal_byte(rel, blk, page_off)?;
+    corrupt_wal_byte(rel, blk, page_off)?;
     Ok(true)
 }
 
@@ -468,7 +468,7 @@ pub fn sql_part_corrupt(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             let page_off = (phys % (SIFT_PAGE_PAYLOAD as u64)) as usize;
             // SAFETY: `sift_part_page_block` is non-throwing Rust.
             let blk = unsafe { sift_part_page_block(p.cast(), page_no) };
-            flip_wal_byte(rel.raw(), blk, page_off)?;
+            corrupt_wal_byte(rel.raw(), blk, page_off)?;
             return Ok(SqlRet::i64(pd.part_gen as i64));
         }
     }

@@ -5,7 +5,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::amscan::{r3_d_add_ordered_paths_pg_try, r3_d_scan_init_pg};
+use crate::amscan::{add_ordered_paths_pg_try, scan_init_pg};
 use crate::core::store_card::SiftColZonesC;
 use crate::seg::SiftColLeafStatsC;
 
@@ -600,7 +600,7 @@ pub unsafe fn sift_rs_col_add_ordered_paths(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: Delegates to PG path builder hook.
-    unsafe { r3_d_add_ordered_paths_pg_try(root, rel, err) }
+    unsafe { add_ordered_paths_pg_try(root, rel, err) }
 }
 
 /// # Safety
@@ -608,5 +608,5 @@ pub unsafe fn sift_rs_col_add_ordered_paths(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_scan_init() {
     // SAFETY: Installs PG planner hooks.
-    unsafe { r3_d_scan_init_pg() }
+    unsafe { scan_init_pg() }
 }

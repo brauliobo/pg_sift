@@ -8,9 +8,9 @@ use sift_shm::RelFileLocator;
 use sift_table_f2::lock::RowLockEntry;
 
 use crate::common::{
-    CSiftMxMembers, LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, R3_ERR_LOCK_NOT_AVAILABLE,
-    R3_ERR_SERIALIZATION, SIFT_PD_TID_MASK, TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED,
-    TM_UPDATED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
+    CSiftMxMembers, LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, SIFT_PD_TID_MASK,
+    TABLE_ERR_LOCK_NOT_AVAILABLE, TABLE_ERR_SERIALIZATION_FAILURE, TM_BEING_MODIFIED, TM_DELETED,
+    TM_OK, TM_SELF_MODIFIED, TM_UPDATED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::lock::esc_ops::{esc_before_row_lock_impl, esc_promote_impl, sift_esc_should_escalate};
 use crate::lock::tier1::{
@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                 if res == TM_BEING_MODIFIED {
                     let rname = cstr_str(sift_r3_host_rel_name(rel));
                     return Err(raise_pg_err(
-                        R3_ERR_LOCK_NOT_AVAILABLE,
+                        TABLE_ERR_LOCK_NOT_AVAILABLE,
                         &format!("could not obtain lock on row in relation \"{rname}\""),
                         None,
                         None,
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                 {
                     if iso_xact {
                         return Err(raise_pg_err(
-                            R3_ERR_SERIALIZATION,
+                            TABLE_ERR_SERIALIZATION_FAILURE,
                             "could not serialize access due to concurrent update",
                             None,
                             None,
@@ -476,7 +476,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                     }
                     if lrow_ctid_moved_parts(tmfd_ctid) {
                         return Err(raise_pg_err(
-                            R3_ERR_SERIALIZATION,
+                            TABLE_ERR_SERIALIZATION_FAILURE,
                             "tuple to be locked was already moved to another partition due to concurrent update",
                             None,
                             None,

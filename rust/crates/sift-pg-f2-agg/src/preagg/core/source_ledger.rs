@@ -32,7 +32,7 @@ use crate::common::{host_free_ptr, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_r
 use crate::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
-use sift_pg_agg_exec::compat::r3_aex_ffi::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_f2_scope::preagg::derived_abi::{SiftDerivedLinkHeader, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::derived_demand::sift_derived_same_base;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;

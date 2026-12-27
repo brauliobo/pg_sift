@@ -8,7 +8,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::eval_abi::{CSiftPlan, CTopTerms, r3_eval_wide_memo_hint};
+use super::eval_abi::{CSiftPlan, CTopTerms};
 use super::host::check_interrupts;
 
 mod blended_df;
@@ -67,7 +67,7 @@ pub unsafe fn sift_plan_remember_theta(p: *const CSiftPlan, k: i64, theta: f32) 
             for i in 0..(plan.nleaves as usize) {
                 let l = plan.leaves.add(i);
                 if (*l).deferred {
-                    r3_eval_wide_memo_hint(p, l, k, theta);
+                    crate::wmemo_prefix_api::sift_wide_memo_hint(p, l, k, theta);
                 }
             }
         }

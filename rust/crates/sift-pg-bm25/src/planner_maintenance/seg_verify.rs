@@ -20,11 +20,11 @@ use crate::analyze_doc::{
 };
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::opt_slice;
-use crate::host_ops::io_ops::{r3_host_dir_segs, r3_seg_maint_budget};
-use crate::host_ops::live_ops::r3_host_analyzer_cfg_from_index;
+use crate::host_ops::io_ops::{pg_dir_segs, seg_maint_budget};
+use crate::host_ops::live_ops::pg_analyzer_cfg_from_index;
 use crate::host_ops::{
-    r3_host_mcxt_create, r3_host_mcxt_current, r3_host_mcxt_delete, r3_host_mcxt_reset,
-    r3_host_mcxt_switch, sift_bm25_host_is_utf8, sift_bm25_host_ts_open,
+    pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
+    sift_bm25_host_is_utf8, sift_bm25_host_ts_open,
 };
 use crate::liveness::sift_rs_r3_seg_page_live;
 use crate::livestream::sift_rs_r3_seg_stream;
@@ -225,11 +225,11 @@ pub(crate) fn verify_step_segment(
     vctx.seg_idx += 1;
     if vctx.walk_cx.is_null() {
         let mut nsegs: c_int = 0;
-        let segs = unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) };
+        let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) };
         vctx.shared = compute_shared_ranges(segs);
         let mut wcx = ptr::null_mut();
         host_status!(
-            r3_host_mcxt_create,
+            pg_mcxt_create,
             cxt,
             c"sift verify walk".as_ptr(),
             false,
@@ -245,7 +245,7 @@ pub(crate) fn verify_step_segment(
     vctx.sum_dl += entry.sum_dl;
     let mut segcx = ptr::null_mut();
     host_status!(
-        r3_host_mcxt_create,
+        pg_mcxt_create,
         cxt,
         c"sift verify segment".as_ptr(),
         false,
@@ -256,15 +256,15 @@ pub(crate) fn verify_step_segment(
     let seg = match open_seg_rs(index, &entry, segcx, true) {
         Ok(s) => s,
         Err(e) => {
-            unsafe { r3_host_mcxt_delete(segcx) };
+            unsafe { pg_mcxt_delete(segcx) };
             return Err(e);
         }
     };
-    let old = unsafe { r3_host_mcxt_switch(vctx.walk_cx) };
+    let old = unsafe { pg_mcxt_switch(vctx.walk_cx) };
     let wr = seg_walk_op(seg, &score_ref, true, &mut st, None, ptr::null_mut());
     unsafe {
-        r3_host_mcxt_switch(old);
-        r3_host_mcxt_reset(vctx.walk_cx);
+        pg_mcxt_switch(old);
+        pg_mcxt_reset(vctx.walk_cx);
     }
     let res = wr.and_then(|()| {
         vctx.nelems += st.postings + entry.ndocs;
@@ -273,7 +273,7 @@ pub(crate) fn verify_step_segment(
         }
         let seg_sb_lo = unsafe { (*(*seg).hdr).sb_lo };
         let seg_sb_hi = unsafe { (*(*seg).hdr).sb_hi };
-        let budget = unsafe { r3_seg_maint_budget() } / 2;
+        let budget = unsafe { seg_maint_budget() } / 2;
         let seen = vctx.seen.get_or_insert_with(|| SeenBlocks::new(budget));
         let mut clash = false;
         let mut dc = unsafe { MaybeUninit::<CSiftDocChunk>::zeroed().assume_init() };
@@ -313,8 +313,7 @@ pub(crate) fn verify_step_segment(
         }
         if clash {
             let mut nsegs: c_int = 0;
-            let segs =
-                unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) };
+            let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) };
             for e in &segs[..seg_idx.min(segs.len())] {
                 if e.kind != SIFT_SEG_IMMUTABLE || e.sb_hi < entry.sb_lo || entry.sb_hi < e.sb_lo {
                     continue;
@@ -332,7 +331,7 @@ pub(crate) fn verify_step_segment(
     });
     unsafe {
         sift_seg_close(seg);
-        r3_host_mcxt_delete(segcx);
+        pg_mcxt_delete(segcx);
     }
     res
 }
@@ -478,7 +477,7 @@ pub(crate) fn verify_step_heap(
 ) -> Result<(), SiftError> {
     let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };
     let mut cfg = unsafe { MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init() };
-    host_status!(r3_host_analyzer_cfg_from_index, index, &raw mut cfg)?;
+    host_status!(pg_analyzer_cfg_from_index, index, &raw mut cfg)?;
     let utf8 = unsafe { sift_bm25_host_is_utf8() };
     let mut ts = ptr::null_mut();
     if cfg.stemmer == 2 {
@@ -496,7 +495,7 @@ pub(crate) fn verify_step_heap(
             hint: String::new(),
         });
     }
-    let budget_kb = unsafe { r3_seg_maint_budget() } / 1024;
+    let budget_kb = unsafe { seg_maint_budget() } / 1024;
     let mut ctx = HeapDumpCtx {
         bf: VerifyBloom::new(vctx.nelems, budget_kb),
         th: 0,
@@ -509,8 +508,7 @@ pub(crate) fn verify_step_heap(
         err: None,
     };
     let mut nsegs: c_int = 0;
-    let segs =
-        unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
+    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let lim = read_bm25_limits();
     let res = (|| -> Result<(), SiftError> {
         let sink = CSiftSegSink {
@@ -523,31 +521,31 @@ pub(crate) fn verify_step_heap(
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let mut scx = ptr::null_mut();
                 host_status!(
-                    r3_host_mcxt_create,
+                    pg_mcxt_create,
                     cxt,
                     c"sift verify heap seg".as_ptr(),
                     false,
                     &raw mut scx
                 )?;
                 let sr = open_seg_rs(index, e, scx, false).and_then(|seg| {
-                    let old = unsafe { r3_host_mcxt_switch(scx) };
+                    let old = unsafe { pg_mcxt_switch(scx) };
                     let r = host_status!(
                         sift_rs_r3_seg_stream,
                         seg,
-                        r3_seg_maint_budget() / 2,
+                        seg_maint_budget() / 2,
                         &raw const sink,
                         (&raw mut ctx).cast()
                     );
                     unsafe {
-                        r3_host_mcxt_switch(old);
+                        pg_mcxt_switch(old);
                         sift_seg_close(seg);
                     }
                     r
                 });
-                unsafe { r3_host_mcxt_delete(scx) };
+                unsafe { pg_mcxt_delete(scx) };
                 sr?;
             } else {
-                let cur = unsafe { r3_host_mcxt_current() };
+                let cur = unsafe { pg_mcxt_current() };
                 let r = wbuf_open(index, e, cur, None, ptr::null_mut())?;
                 let mut doc = CSiftWbufDoc::zeroed();
                 let wr = (|| -> Result<(), SiftError> {
@@ -671,8 +669,7 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
     let index = beg.index;
     let snap = beg.snap;
     let mut nsegs: c_int = 0;
-    let segs =
-        unsafe { opt_slice(r3_host_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
+    let segs = unsafe { opt_slice(pg_dir_segs(snap, &mut nsegs), nsegs.max(0) as usize) }.to_vec();
     let mut rw = 0i32;
     let res = (|| -> Result<(), SiftError> {
         for e in &segs {

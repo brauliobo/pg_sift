@@ -1,6 +1,3 @@
-//! Pure-Rust keystore run ordering, contiguity validation, and open-addressed
-//! word-code hash-table builders/probers (`r3_f1_ct_ffi/ks_run.rs`).
-
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
 use crate::{VRUN_MAGIC, VRunHead};

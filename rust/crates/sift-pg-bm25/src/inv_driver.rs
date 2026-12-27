@@ -95,7 +95,7 @@ impl InvHost for InvHostAdapter {
     ) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.check_reserve {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: wraps `inv_reserve` in `R3_TRY`.
+            // SAFETY: wraps `inv_reserve` in `PG_TRY`.
             let st = unsafe { cb(self.ctx, build_limit, extra_bytes, rs_live, &mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
@@ -107,7 +107,7 @@ impl InvHost for InvHostAdapter {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         if let Some(cb) = self.ops.check_interrupts {
             let mut eb = SiftErrBuf::default();
-            // SAFETY: wraps `CHECK_FOR_INTERRUPTS` in `R3_TRY`.
+            // SAFETY: wraps `CHECK_FOR_INTERRUPTS` in `PG_TRY`.
             let st = unsafe { cb(&mut eb) };
             if st != SiftStatus::Ok {
                 return Err(SiftError::from_err_buf(st, &eb));
@@ -128,7 +128,7 @@ impl InvHost for InvHostAdapter {
             msg: "missing segw_add_docs".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `sift_segw_add_docs_attrs` in `R3_TRY`.
+        // SAFETY: wraps `sift_segw_add_docs_attrs` in `PG_TRY`.
         let st = unsafe {
             cb(
                 self.ctx,
@@ -171,7 +171,7 @@ impl InvHost for InvHostAdapter {
             .segw_put_postings
             .ok_or_else(|| cb_missing("segw_put_postings"))?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `batch_put` loop in `R3_TRY`.
+        // SAFETY: wraps `batch_put` loop in `PG_TRY`.
         cb_status_ok(
             unsafe {
                 cb(
@@ -203,7 +203,7 @@ impl InvHost for InvHostAdapter {
             msg: "missing run_put".to_owned(),
         })?;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: wraps `io_put` in `R3_TRY`.
+        // SAFETY: wraps `io_put` in `PG_TRY`.
         let st = unsafe { cb(self.ctx, data.as_ptr(), data.len() as c_int, &mut eb) };
         if st != SiftStatus::Ok {
             return Err(SiftError::from_err_buf(st, &eb));

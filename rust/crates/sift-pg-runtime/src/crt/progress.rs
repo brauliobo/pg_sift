@@ -15,7 +15,7 @@ use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 
 use super::{
-    R3PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch,
+    PhaseVisit, copy_cstr, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch,
 };
 pub use crate::abi::consts::{SIFT_JOB_NONE, SIFT_JOB_ROLLUP};
 
@@ -343,7 +343,7 @@ pub(crate) fn get_table() -> *mut CProgressShm {
 
 pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressClaim as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressClaim as i32) };
     // SAFETY: reads configured limit.
     let n = (unsafe { sift_r3_host_prog_slots_limit() } as usize).clamp(1, PROGRESS_SLOTS);
     f.row.handle.slot = -1;
@@ -393,7 +393,7 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
 
 fn snapshot_slot(p: *mut CProgressShm, s: *mut CProgressSlot, row: &mut CProgressRow) -> bool {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSnapshot as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32) };
     for _ in 0..PROGRESS_ATTEMPTS {
         let version = slot_version(s).load(Ordering::Relaxed);
         if (version & 1) != 0 {
@@ -427,7 +427,7 @@ pub unsafe fn sift_progress_visit(
     epoch: *mut i64,
 ) {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressVisit as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressVisit as i32) };
     let mut size = 0usize;
     let p = if !epoch.is_null() {
         get_table()
@@ -463,7 +463,7 @@ pub unsafe fn sift_progress_visit(
 pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
     // SAFETY: phase visit + `GetCurrentTimestamp`.
     unsafe {
-        sift_r3_host_phase_visit(R3PhaseVisit::ProgressPublish as i32);
+        sift_r3_host_phase_visit(PhaseVisit::ProgressPublish as i32);
         f.row.participants[f.ordinal].updated = sift_r3_host_now_us();
     }
     f.row.participants[f.ordinal].seq += 1;
@@ -731,7 +731,7 @@ pub(crate) fn start_frame(rel: *mut c_void, job: i32, phase: i32) -> Option<usiz
 
 pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressTransition as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressTransition as i32) };
     let notice_info = PROG.with(|cell| {
         let mut st = cell.borrow_mut();
         let idx = st.active_idx()?;
@@ -812,7 +812,7 @@ pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
 /// Called from C before_shmem_exit hook.
 pub(crate) extern "C" fn sift_rs_r3_progress_exit() {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressExit as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressExit as i32) };
     while PROG.with(|c| c.borrow().depth > 0) {
         release_frame(false);
     }
@@ -833,7 +833,7 @@ pub(crate) extern "C" fn sift_rs_r3_progress_xact_end(is_abort: bool) {
 /// Called from C subxact hook.
 pub(crate) extern "C" fn sift_rs_r3_progress_subxact(is_abort: bool, sub: u32, parent: u32) {
     // SAFETY: phase visit hook.
-    unsafe { sift_r3_host_phase_visit(R3PhaseVisit::ProgressSubxact as i32) };
+    unsafe { sift_r3_host_phase_visit(PhaseVisit::ProgressSubxact as i32) };
     if is_abort {
         PROG.with(|cell| {
             let mut st = cell.borrow_mut();

@@ -25,7 +25,7 @@ use crate::plan::node::{
     CoreAArgs, FLOAT8OID, OwnedSlot, ca_op, own_in_cx, owned_drop, pg_alloc_cx, pg_free,
     pg_mcxt_create, rs_out, rs_void,
 };
-use crate::plan::spill::ht_pg::r3_buffile_tell;
+use crate::plan::spill::ht_pg::buffile_tell;
 
 const F_MODE: u32 = 3984;
 const OSA_RECORD_BYTES: usize = 64 * 1024;
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
         if need_tell {
             let mut f = 0i32;
             let mut o = 0i64;
-            unsafe { r3_buffile_tell(h.pairs, &mut f, &mut o) };
+            unsafe { buffile_tell(h.pairs, &mut f, &mut o) };
             unsafe { osa_ship_pos_set_inner(h.rs, sid, f, o, 0, false) };
         }
         let mut sa = CoreAArgs::default();
@@ -472,7 +472,7 @@ pub unsafe extern "C" fn agg_osa_put(
             }
         }
         let mut no = 0i64;
-        unsafe { r3_buffile_tell(h.pairs, &mut file, &mut no) };
+        unsafe { buffile_tell(h.pairs, &mut file, &mut no) };
         unsafe { osa_ship_pos_set_inner(h.rs, sid, file, no, left, true) };
         let dst = unsafe { (*buf).buf.add(header) };
         unsafe { ptr::copy_nonoverlapping((&raw const npairs).cast::<u8>(), dst, 4) };

@@ -374,7 +374,7 @@ pub(crate) fn sift_agg_vatt_col(
 
 #[inline]
 pub(crate) unsafe fn sift_agg_spec_fvec(
-    s: *const crate::r3_aex_ffi::agg_abi::CSiftAggSpec,
+    s: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> c_int {
     let sr = unsafe { &*s };
     let mut at = 2 * sr.naggs;
@@ -386,14 +386,14 @@ pub(crate) unsafe fn sift_agg_spec_fvec(
 
 #[inline]
 pub(crate) unsafe fn sift_agg_spec_nvec(
-    s: *const crate::r3_aex_ffi::agg_abi::CSiftAggSpec,
+    s: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
 ) -> c_int {
     unsafe { sift_agg_spec_fvec(s) + (*s).nfcols }
 }
 
 #[inline]
 pub(crate) unsafe fn sift_agg_vec_takes_nan(
-    spec: *const crate::r3_aex_ffi::agg_abi::CSiftAggSpec,
+    spec: *const crate::execution_kernels::agg_abi::CSiftAggSpec,
     v: c_int,
 ) -> bool {
     use sift_abi::pg::NUMERICOID;
@@ -433,7 +433,7 @@ pub(crate) fn sift_agg_elem_fn_tests_only(fn_kind: u32) -> bool {
 
 #[inline]
 pub(crate) unsafe fn sift_agg_stream_joined(
-    x: *const crate::r3_aex_ffi::agg_abi::CSiftAggExt,
+    x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> bool {
     let xr = unsafe { &*x };
@@ -451,9 +451,9 @@ pub(crate) unsafe fn sift_agg_stream_joined(
 
 #[inline]
 pub(crate) unsafe fn sift_agg_ext_stream(
-    x: *const crate::r3_aex_ffi::agg_abi::CSiftAggExt,
+    x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
-) -> *const crate::r3_aex_ffi::agg_abi::CSiftAggXElem {
+) -> *const crate::execution_kernels::agg_abi::CSiftAggXElem {
     let xr = unsafe { &*x };
     if s == 0 {
         core::ptr::addr_of!(xr.elem)
@@ -464,7 +464,7 @@ pub(crate) unsafe fn sift_agg_ext_stream(
 
 #[inline]
 pub(crate) unsafe fn sift_agg_ext_stream_names(
-    x: *const crate::r3_aex_ffi::agg_abi::CSiftAggExt,
+    x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> *mut core::ffi::c_void {
     let xr = unsafe { &*x };
@@ -477,7 +477,7 @@ pub(crate) unsafe fn sift_agg_ext_stream_names(
 
 #[inline]
 pub(crate) unsafe fn sift_agg_ext_stream_array(
-    x: *const crate::r3_aex_ffi::agg_abi::CSiftAggExt,
+    x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> *mut core::ffi::c_void {
     let xr = unsafe { &*x };
@@ -494,7 +494,7 @@ pub(crate) unsafe fn sift_agg_ext_stream_array(
 
 #[inline]
 pub(crate) unsafe fn sift_agg_xdim_key_is_col(
-    xd: *const crate::r3_aex_ffi::agg_abi::CSiftAggXDim,
+    xd: *const crate::execution_kernels::agg_abi::CSiftAggXDim,
     k: c_int,
 ) -> bool {
     unsafe { (*xd).kx[k as usize] == 0 }
@@ -502,9 +502,9 @@ pub(crate) unsafe fn sift_agg_xdim_key_is_col(
 
 #[inline]
 pub(crate) fn sift_agg_key_bin_ptr(
-    spec: &crate::r3_aex_ffi::agg_abi::CSiftAggSpec,
+    spec: &crate::execution_kernels::agg_abi::CSiftAggSpec,
     key: c_int,
-) -> *const crate::r3_aex_ffi::agg_abi::CSiftAggBin {
+) -> *const crate::execution_kernels::agg_abi::CSiftAggBin {
     for b in 0..spec.nbins as usize {
         if spec.bin[b].key == key {
             return core::ptr::addr_of!(spec.bin[b]);
@@ -515,7 +515,7 @@ pub(crate) fn sift_agg_key_bin_ptr(
 
 #[inline]
 pub(crate) unsafe fn sift_agg_unnest_cardinality_input(
-    e: *const crate::r3_aex_ffi::agg_abi::CSiftAggXElem,
+    e: *const crate::execution_kernels::agg_abi::CSiftAggXElem,
     c: *const crate::abi::src::SiftAggInColC,
 ) -> bool {
     use sift_abi::pg::INT4OID;

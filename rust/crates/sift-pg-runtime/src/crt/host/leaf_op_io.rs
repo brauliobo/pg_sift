@@ -6,7 +6,7 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use super::cb_sql::r3_sr_stream_cb;
+use super::cb_sql::sr_stream_cb;
 use super::pg_syms::{
     BUFFER_LOCK_UNLOCK, CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER,
     ReleaseBuffer, UnlockReleaseBuffer, read_stream_end, sift_maint_ring, sift_page_init_data,
@@ -83,7 +83,7 @@ struct CRangeStream {
     cur: c_int,
 }
 
-unsafe extern "C" fn r3_sr_range_cb(
+unsafe extern "C" fn sr_range_cb(
     _stream: *mut c_void,
     private_data: *mut c_void,
     _per_buffer_data: *mut c_void,
@@ -116,7 +116,7 @@ unsafe fn sr_walk_range(
     let mut ba_ret: u64 = 0;
     let ba_p0: *mut c_void = sr.index;
     let ba_p1: *mut c_void = sr.bas;
-    let ba_p2: *mut c_void = r3_sr_range_cb as *mut c_void;
+    let ba_p2: *mut c_void = sr_range_cb as *mut c_void;
     let ba_p3: *mut c_void = (&raw mut st_r).cast();
     let ba_u0: u64 = 1; // READ_STREAM_FULL
     let ba_u1: u64 = 0;
@@ -584,7 +584,7 @@ pub(super) unsafe fn sr_stream_begin(
         let mut ba_ret: u64 = 0;
         let ba_p0: *mut c_void = sr.index;
         let ba_p1: *mut c_void = sr.bas;
-        let ba_p2: *mut c_void = r3_sr_stream_cb as *mut c_void;
+        let ba_p2: *mut c_void = sr_stream_cb as *mut c_void;
         let ba_p3: *mut c_void = (sr as *mut CSiftStreamReader).cast();
         let ba_u0 = u64::from(full); // READ_STREAM_FULL vs DEFAULT
         let ba_u1 = 4; // sizeof(uint32) per_buffer_data

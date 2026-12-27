@@ -2,7 +2,7 @@
 //!
 //! Heap visibility vetting and `ctid` range masking over `SiftBatchSel`.
 //! PostgreSQL VM / PrefetchBuffer / `table_index_fetch_tuple` calls go through
-//! `SIFT_HOST_TRY` C trampolines in `r3_aex_shells.c`.
+//! `SIFT_HOST_TRY` C trampolines in `aex_shells.c`.
 
 use core::ffi::c_void;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;

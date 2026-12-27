@@ -1,7 +1,7 @@
 //! Live C-ABI replacement for `src/agg/pipe_gate.c` (95 LOC).
 //!
 //! Pure gate inspection and pre-aggregate cell vector wiring live in Rust;
-//! `PG_TRY`/`PG_FINALLY` and group-table cell entrypoints stay in `r3_aex_shells.c`.
+//! `PG_TRY`/`PG_FINALLY` and group-table cell entrypoints stay in `aex_shells.c`.
 
 use crate::common::spec_nvec;
 use crate::shared::exec_abi_vec::CSiftVec;

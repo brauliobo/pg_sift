@@ -4,7 +4,7 @@
 //!
 //! All potentially-throwing PG operations (BufFile, tuplesort, MemoryContext,
 //! detoast, datumCopy, group_update_set, etc.) run behind `SIFT_HOST_TRY`
-//! trampolines in `src/agg/exec/r3_aex_shells_w7.c`.
+//! trampolines in `src/agg/exec/aex_shells_w7.c`.
 
 pub use crate::host::sift_par_pool_threads;
 pub use crate::vexpr::agg_kern::sift_aggk_hash_bytes;

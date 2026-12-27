@@ -15,10 +15,10 @@ use crate::plan::scope::options::{
     route_share_cache_put_rs,
 };
 use sift_host::SiftError;
-use sift_scope_plan::r3_runtime::sort_dedup_i64;
 use sift_scope_plan::route_plan::{
     ROUTE_SHARE_MAX, RouteWhyCode, card_route_share, rank_and_combine_routes,
 };
+use sift_scope_plan::scan_routing::sort_dedup_i64;
 use sift_vec::scope_plan_ops::rewrite_keyrels_host::{run_scope_placed, run_stmt_has};
 use sift_vec::scope_plan_ops::route_engine::{
     combine_route_chain_shares, route_cand_insert_slot, route_price_join_share, route_why_str,

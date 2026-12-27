@@ -1,4 +1,4 @@
-//! Pure-Rust replacements for all former `r3_pg_two_outer_*` and `r3_pg_two_par_*` C hooks.
+//! Pure-Rust replacements for all former `pg_two_outer_*` and `pg_two_par_*` C hooks.
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -15,14 +15,14 @@ use crate::f2::scope::unnest::two_outer::{
 use crate::f2::scope::unnest::two_par_fold::{CStreamParPlanInfo, vec_valid_at};
 use crate::f2::scope::unnest::two_plan::spine::{
     fsum_add_acc, fsum_count_acc, fsum_value_unchecked_acc, outer_datum_word, spine_probe,
-    two_cov_find, two_stream_accumulate_acc, two_stream_combine_acc, two_stream_word,
+    two_cov_find, two_stream_word,
 };
 use crate::f2::scope::unnest::two_plan::{
     StreamOuterPlan, StreamPlan, sift_agg_genkeys_datum, t_pg_detoast_str,
 };
 use crate::f2::scope::unnest::two_stream_core::sift_two_stream_outer_int_type;
 use crate::host::sift_clause_eval;
-use crate::host::sift_gather_width;
+
 use crate::host::sift_par_pool_start;
 use crate::host::sift_par_pool_threads;
 use crate::host::sift_rs_two_fold_merge_vecs;
@@ -511,8 +511,6 @@ pub(crate) unsafe fn two_cov_batch_view(
     out.bs_mask = u.bs.mask.as_mut_ptr();
 }
 
-/* ---- Replacements for `r3_pg_two_par_*` ---- */
-
 pub(crate) unsafe fn two_par_plan_info(
     plan_raw: *const StreamPlan,
     op_raw: *const StreamOuterPlan,
@@ -593,18 +591,6 @@ pub(crate) unsafe fn two_par_pool_start(
 }
 
 pub(crate) use crate::host::sift_par_pool_drain as two_par_pool_drain;
-
-pub(crate) fn two_par_accumulate(acc: &mut CAggAcc, avg: bool, score: f64, mr: i64) -> bool {
-    two_stream_accumulate_acc(acc, avg, score, mr)
-}
-
-pub(crate) fn two_par_combine(dst: &mut CAggAcc, src: &CAggAcc, avg: bool, mr: i64) -> bool {
-    two_stream_combine_acc(dst, src, avg, mr)
-}
-
-pub(crate) fn two_par_vec_width(vt: u32) -> usize {
-    sift_gather_width(vt)
-}
 
 pub(crate) fn two_par_finalize(
     acc: &[CAggAcc],
@@ -728,20 +714,7 @@ pub(crate) unsafe fn two_par_eval_filters(
     *nf_out = nf as u16;
 }
 
-pub(crate) unsafe fn r3_pg_two_par_plan_info(
-    plan: *const c_void,
-    outer_plan: *const c_void,
-    out: *mut crate::f2::scope::unnest::two_par_fold::CStreamParPlanInfo,
-) {
-    unsafe {
-        crate::f2::scope::unnest::two_plan::helpers::two_par_plan_info(
-            plan.cast(),
-            outer_plan.cast(),
-            &mut *out,
-        )
-    };
-}
-pub(crate) unsafe fn r3_pg_two_par_clone_outer_plan(
+pub(crate) unsafe fn pg_two_par_clone_outer_plan(
     outer_plan: *const c_void,
     out: *mut *mut c_void,
     _err: *mut SiftErrBuf,
@@ -752,7 +725,7 @@ pub(crate) unsafe fn r3_pg_two_par_clone_outer_plan(
     };
     SiftStatus::Ok
 }
-pub(crate) unsafe fn r3_pg_two_par_fold_partials(
+pub(crate) unsafe fn pg_two_par_fold_partials(
     fold: *mut c_void,
     disjoint: u32,
     _err: *mut SiftErrBuf,
@@ -760,7 +733,7 @@ pub(crate) unsafe fn r3_pg_two_par_fold_partials(
     unsafe { crate::f2::scope::unnest::two_plan::helpers::two_par_fold_partials(fold, disjoint) };
     SiftStatus::Ok
 }
-pub(crate) unsafe fn r3_pg_two_par_pool_start(
+pub(crate) unsafe fn pg_two_par_pool_start(
     threads: i32,
     work_fn: unsafe extern "C" fn(i32, *mut c_void),
     stop_fn: unsafe extern "C" fn(*mut c_void),
@@ -774,11 +747,9 @@ pub(crate) unsafe fn r3_pg_two_par_pool_start(
     };
     SiftStatus::Ok
 }
-pub(crate) unsafe fn r3_pg_two_par_pool_drain() {
-    crate::f2::scope::unnest::two_plan::helpers::two_par_pool_drain();
-}
+
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_two_par_eval_filters(
+pub(crate) unsafe fn pg_two_par_eval_filters(
     plan: *const c_void,
     bs: *const c_void,
     args: *const *mut CSiftVec,
@@ -813,33 +784,7 @@ pub(crate) unsafe fn r3_pg_two_par_eval_filters(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe fn r3_pg_two_par_accumulate(
-    acc: *mut CAggAcc,
-    avg: bool,
-    score: f64,
-    max_rows: i64,
-) -> bool {
-    crate::f2::scope::unnest::two_plan::helpers::two_par_accumulate(
-        unsafe { &mut *acc },
-        avg,
-        score,
-        max_rows,
-    )
-}
-pub(crate) unsafe fn r3_pg_two_par_combine(
-    dst: *mut CAggAcc,
-    src: *const CAggAcc,
-    avg: bool,
-    max_rows: i64,
-) -> bool {
-    crate::f2::scope::unnest::two_plan::helpers::two_par_combine(
-        unsafe { &mut *dst },
-        unsafe { &*src },
-        avg,
-        max_rows,
-    )
-}
-pub(crate) unsafe fn r3_pg_two_par_finalize(
+pub(crate) unsafe fn pg_two_par_finalize(
     acc: *const CAggAcc,
     naggs: i32,
     averages: u32,
@@ -856,7 +801,7 @@ pub(crate) unsafe fn r3_pg_two_par_finalize(
     );
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_two_par_emit_result(
+pub(crate) unsafe fn pg_two_par_emit_result(
     emit_cb: unsafe extern "C" fn(
         *mut c_void,
         i32,
@@ -896,7 +841,7 @@ pub(crate) unsafe fn r3_pg_two_par_emit_result(
     SiftStatus::Ok
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn r3_pg_two_par_call_serial(
+pub(crate) unsafe fn pg_two_par_call_serial(
     serial_cb: unsafe extern "C" fn(
         *mut c_void,
         *const c_void,
@@ -932,7 +877,3 @@ pub(crate) unsafe fn r3_pg_two_par_call_serial(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe fn r3_pg_two_outer_word(v: *const CSiftVec, typid: u32, row: u16) -> i64 {
-    unsafe { crate::f2::scope::unnest::two_plan::spine::two_stream_word(&*v, typid, row) }
-}
-pub(crate) use crate::f2::scope::unnest::two_plan::helpers::two_par_vec_width as r3_pg_two_par_vec_width;

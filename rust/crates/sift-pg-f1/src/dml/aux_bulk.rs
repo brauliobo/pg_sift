@@ -41,9 +41,9 @@ use crate::seg::zone_prune::sift_col_leaf_stats_init;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts_leaf::f1_opt_str_rs;
 use crate::table::common::{
-    R3_ERR_DATATYPE_MISMATCH, R3_ERR_DUPLICATE_COLUMN, R3_ERR_INVALID_PARAM,
-    R3_ERR_PROGRAM_LIMIT_EXCEEDED, R3_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, raise_pg_err,
-    tbl_pg_val, tbl_pg_void,
+    TABLE_ERR_DATATYPE_MISMATCH, TABLE_ERR_DUPLICATE_COLUMN, TABLE_ERR_INVALID_PARAM,
+    TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in,
+    raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{
     Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_PTR, list_free, tbl_q, tbl_q_cstr,
@@ -197,7 +197,7 @@ fn split_key_order_names(spec: *const c_char) -> Result<(*mut c_void, usize), Si
     let names = parsed.names;
     if !parsed.ok || names.is_null() {
         return Err(raise_pg_err(
-            R3_ERR_INVALID_PARAM,
+            TABLE_ERR_INVALID_PARAM,
             &format!("key_order is a list of column names: \"{sp_s}\""),
             None,
             Some("For example 'tenant_id, created_at'."),
@@ -212,7 +212,7 @@ pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut 
     let (names, n) = split_key_order_names(spec)?;
     if n == 0 {
         return Err(raise_pg_err(
-            R3_ERR_INVALID_PARAM,
+            TABLE_ERR_INVALID_PARAM,
             &format!("key_order is a list of column names: \"{sp_s}\""),
             None,
             Some("For example 'tenant_id, created_at'."),
@@ -223,7 +223,7 @@ pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut 
             as usize;
     if n > key_max {
         return Err(raise_pg_err(
-            R3_ERR_PROGRAM_LIMIT_EXCEEDED,
+            TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
             &format!("key_order has more than {key_max} columns"),
             None,
             Some(&format!(
@@ -242,7 +242,7 @@ pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut 
         let att = crate::table::f2::pg::attnum(nm_p.cast_mut().cast(), relid)?;
         if att <= 0 {
             return Err(raise_pg_err(
-                R3_ERR_UNDEFINED_COLUMN,
+                TABLE_ERR_UNDEFINED_COLUMN,
                 &format!("column \"{nm}\" of table \"{rname}\" does not exist"),
                 None,
                 None,
@@ -250,7 +250,7 @@ pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut 
         }
         if seen.contains(&att) {
             return Err(raise_pg_err(
-                R3_ERR_DUPLICATE_COLUMN,
+                TABLE_ERR_DUPLICATE_COLUMN,
                 &format!("column \"{nm}\" is listed twice in key_order"),
                 None,
                 None,
@@ -261,7 +261,7 @@ pub fn key_order_check_rs(rel: *mut c_void, spec: *const c_char) -> Result<*mut 
         let lt_opr = crate::table::f2::pg::less_operator(typid)?;
         if lt_opr == INVALID_OID {
             return Err(raise_pg_err(
-                R3_ERR_DATATYPE_MISMATCH,
+                TABLE_ERR_DATATYPE_MISMATCH,
                 &format!(
                     "column \"{nm}\" has a type with no btree order and cannot be in key_order"
                 ),

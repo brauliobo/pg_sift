@@ -40,7 +40,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches(
 ///
 /// # Safety
 /// `arg` must be a valid `BatchSetC*`.
-pub unsafe extern "C" fn r3_b_set_release_cb(arg: *mut c_void) {
+pub unsafe extern "C" fn set_release_cb(arg: *mut c_void) {
     // SAFETY: `arg` is a valid `BatchSetC*`.
     let s = unsafe { &mut *(arg as *mut BatchSetC) };
     s.refs -= 1;
@@ -91,8 +91,8 @@ fn set_victim() -> *mut BatchSetC {
 }
 
 /// Cache callback: oldest unreferenced `BatchSet` tick.
-#[unsafe(no_mangle)]
-pub extern "C" fn r3_b_sets_cache_oldest(_ctx: *mut c_void) -> u64 {
+#[unsafe(export_name = "r3_b_sets_cache_oldest")]
+pub extern "C" fn sets_cache_oldest(_ctx: *mut c_void) -> u64 {
     let s = set_victim();
     if s.is_null() {
         u64::MAX
@@ -103,8 +103,8 @@ pub extern "C" fn r3_b_sets_cache_oldest(_ctx: *mut c_void) -> u64 {
 }
 
 /// Cache callback: evict oldest unreferenced `BatchSet`.
-#[unsafe(no_mangle)]
-pub extern "C" fn r3_b_sets_cache_evict(_ctx: *mut c_void) -> bool {
+#[unsafe(export_name = "r3_b_sets_cache_evict")]
+pub extern "C" fn sets_cache_evict(_ctx: *mut c_void) -> bool {
     let s = set_victim();
     if s.is_null() {
         return false;
@@ -120,7 +120,7 @@ pub(crate) unsafe fn ensure_wbuf_cache_cxt(
 ) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: creates PG cache context via `SIFT_HOST_TRY`.
     let cxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-        r3_b_cache_create_context_try(name.as_ptr(), output, err)
+        cache_create_context_try(name.as_ptr(), output, err)
     })?;
     // SAFETY: registers cache eviction callbacks.
     unsafe { register() };
@@ -137,13 +137,13 @@ unsafe fn set_new(
     if need_init {
         // SAFETY: creates batch-sets cache context and registers callbacks.
         let cxt = unsafe {
-            ensure_wbuf_cache_cxt(c"sift cache write buffer batches", r3_b_cache_register_sets)?
+            ensure_wbuf_cache_cxt(c"sift cache write buffer batches", cache_register_sets)?
         };
         BCACHE.with(|c| c.borrow_mut().sets_cxt = cxt);
     }
     // SAFETY: creates child AllocSet under CurrentMemoryContext until filled.
     let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-        r3_b_allocset_cache_try(
+        allocset_cache_try(
             ptr::null_mut(),
             c"sift cache write buffer batch set".as_ptr(),
             output,
@@ -154,7 +154,7 @@ unsafe fn set_new(
     let s = unsafe { pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? } as *mut BatchSetC;
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { r3_b_rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index, &mut loc) };
     let serial = BCACHE.with(|cell| {
         let mut c = cell.borrow_mut();
         c.serial += 1;
@@ -270,8 +270,7 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut c_void) -> Result<bool, Sift
             // SAFETY: `i < sl.n`.
             let st = unsafe { &mut *sl.p.add(i) };
             // SAFETY: reads and checks page under SHARE lock via `SIFT_HOST_TRY`.
-            let lsn =
-                unsafe { r3_b_read_wbuf_page_try(index, st.blk, s.seg_gen, page.as_mut_ptr()) }?;
+            let lsn = unsafe { read_wbuf_page_try(index, st.blk, s.seg_gen, page.as_mut_ptr()) }?;
             // SAFETY: checks page dead flags.
             let ok = if unsafe { stamp_same(index, hs, page.as_mut_ptr(), st)? } {
                 true
@@ -314,9 +313,7 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut c_void) -> Result<bool, Sift
         let (pos, found) = unsafe { set_find(s, sb) };
         if found {
             // SAFETY: marks dead keys in batch via `SIFT_HOST_TRY`.
-            unsafe {
-                r3_b_cbatch_mark_dead_try(*s.b.add(pos), dk.as_ptr().add(i), (j - i) as c_int)
-            }?;
+            unsafe { cbatch_mark_dead_try(*s.b.add(pos), dk.as_ptr().add(i), (j - i) as c_int) }?;
         }
         i = j;
     }
@@ -331,7 +328,7 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut c_void) -> Result<bool, Sift
 unsafe fn set_kept_for(index: *mut c_void, entry: &SiftSegEntryC) -> *mut BatchSetC {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { r3_b_rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index, &mut loc) };
     BCACHE.with(|cell| {
         let c = cell.borrow();
         for &s in &c.sets {
@@ -354,7 +351,7 @@ unsafe fn set_kept_for(index: *mut c_void, entry: &SiftSegEntryC) -> *mut BatchS
 pub unsafe fn sift_cwbuf_batches_forget(index: *mut c_void) {
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { r3_b_rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index, &mut loc) };
     let mut to_drop = Vec::<*mut BatchSetC>::new();
     BCACHE.with(|cell| {
         let c = cell.borrow();
@@ -412,7 +409,7 @@ unsafe fn set_refresh(
     s.lane = lane;
     s.fills += 1;
     // SAFETY: notes decoded row count.
-    unsafe { r3_b_cwbuf_decoded_note(index, entry.r#gen, f.held.len() as u64) };
+    unsafe { crate::host::sift_cwbuf_decoded_note(index, entry.r#gen, f.held.len() as u64) };
     Ok(true)
 }
 
@@ -477,9 +474,9 @@ unsafe fn cwbuf_batches_shared_impl(
         }
         // SAFETY: notes decoded row count and reparents set context under `sets_cxt`.
         unsafe {
-            r3_b_cwbuf_decoded_note(index, entry.r#gen, f.held.len() as u64);
+            crate::host::sift_cwbuf_decoded_note(index, entry.r#gen, f.held.len() as u64);
             let sets_cxt = BCACHE.with(|c| c.borrow().sets_cxt);
-            r3_b_mcxt_set_parent(sr.cx, sets_cxt);
+            crate::leaf::write_buffer_hooks::MemoryContextSetParent(sr.cx.cast(), sets_cxt.cast());
         }
         Ok(s)
     })();
@@ -490,7 +487,7 @@ unsafe fn cwbuf_batches_shared_impl(
     }
     let s = res?;
     // SAFETY: registers release callback on `mcxt` before incrementing refs.
-    let st = unsafe { sift_host_mcxt_register_cb(mcxt, r3_b_set_release_cb, s.cast(), &mut eb) };
+    let st = unsafe { sift_host_mcxt_register_cb(mcxt, set_release_cb, s.cast(), &mut eb) };
     if !st.is_ok() {
         // SAFETY: if callback registration fails, drop unreferenced `s` if not kept.
         unsafe {
@@ -529,7 +526,7 @@ unsafe fn cwbuf_batches_shared_impl(
         sr.kept = true;
         let mut keep = true;
         // SAFETY: checks cache budget via `SIFT_HOST_TRY`.
-        let st = unsafe { r3_b_cache_commit_try(&mut keep, &mut eb) };
+        let st = unsafe { cache_commit_try(&mut keep, &mut eb) };
         if !st.is_ok() {
             BCACHE.with(|cell| cell.borrow_mut().sets[slot] = ptr::null_mut());
             sr.kept = false;
@@ -547,7 +544,7 @@ unsafe fn cwbuf_batches_shared_impl(
         total_rows += i64::from(unsafe { (**sr.b.add(i)).nrows });
     }
     // SAFETY: queries PG MemoryContext allocated bytes.
-    let alloc_bytes = unsafe { r3_b_mcxt_mem_allocated(sr.cx) };
+    let alloc_bytes = unsafe { mcxt_mem_allocated(sr.cx) };
     BCACHE.with(|cell| {
         cell.borrow_mut().last_set = SiftWbufSetStatsC {
             rows: total_rows,
@@ -558,8 +555,8 @@ unsafe fn cwbuf_batches_shared_impl(
             batches: i64::from(sr.n),
         };
     });
-    // SAFETY: updates LRU tick.
-    sr.used = unsafe { r3_b_cache_tick() };
+
+    sr.used = crate::host::sift_cache_tick();
     if !stamp.is_null() {
         // SAFETY: computes xid stamp.
         unsafe { *stamp = set_stamp(sr) };
@@ -635,7 +632,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     let eref = unsafe { &*entry };
     let mut loc = CRelFileLocator::default();
     // SAFETY: reads `index->rd_locator`.
-    unsafe { r3_b_rel_locator(index, &mut loc) };
+    unsafe { rel_locator(index, &mut loc) };
 
     let mut read_whole = keys.is_null()
             || u16::from(eref.format) < SIFT_COL_FORMAT_WBUFKEY as u16
@@ -710,7 +707,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
         )?
     };
     // SAFETY: notes decoded rows.
-    unsafe { r3_b_cwbuf_decoded_note(index, eref.r#gen, kr.decoded) };
+    unsafe { crate::host::sift_cwbuf_decoded_note(index, eref.r#gen, kr.decoded) };
     BCACHE.with(|cell| {
         let mut c = cell.borrow_mut();
         let idx = c

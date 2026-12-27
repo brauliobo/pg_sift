@@ -30,20 +30,20 @@ pub fn for_each_active_bit(active: &[u64], mut f: impl FnMut(usize, usize)) {
     }
 }
 
-/// Gathers active `i64` values XORed with `flip` into `out`.
-pub fn gather_active_i64(active: &[u64], src: &[i64], flip: u64, out: &mut [u64]) {
+/// Gathers active `i64` values XORed with `xor_mask` into `out`.
+pub fn gather_active_i64(active: &[u64], src: &[i64], xor_mask: u64, out: &mut [u64]) {
     for_each_active_bit(active, |i, r| {
-        out[i] = (src[r] as u64) ^ flip;
+        out[i] = (src[r] as u64) ^ xor_mask;
     });
 }
 
-/// Extracts minute/hour from active timestamps XORed with `flip`, returning `false` if any
+/// Extracts minute/hour from active timestamps XORed with `xor_mask`, returning `false` if any
 /// active row was infinite.
 pub fn extract_active_ts(
     active: &[u64],
     src: &[i64],
     unit_us: i64,
-    flip: u64,
+    xor_mask: u64,
     out: &mut [u64],
 ) -> bool {
     let mut all_ok = true;
@@ -55,7 +55,7 @@ pub fn extract_active_ts(
                 0
             }
         };
-        out[i] = (x as u64) ^ flip;
+        out[i] = (x as u64) ^ xor_mask;
     });
     all_ok
 }
@@ -66,7 +66,7 @@ pub fn extract_active_ts(
 pub fn fill_active_int_with(
     active: &[u64],
     isnull: &[u8],
-    flip: u64,
+    xor_mask: u64,
     out: &mut [u64],
     mut knulls: Option<&mut [u64]>,
     kbit: u32,
@@ -88,7 +88,7 @@ pub fn fill_active_int_with(
             }
             return;
         }
-        out[i] = eval_row(r) ^ flip;
+        out[i] = eval_row(r) ^ xor_mask;
         if let Some(ref mut nc) = nonnull_cnt {
             nc[i] = 1;
         }
@@ -102,15 +102,22 @@ pub fn fill_active_int_plain(
     active: &[u64],
     src: &[i64],
     isnull: &[u8],
-    flip: u64,
+    xor_mask: u64,
     out: &mut [u64],
     knulls: Option<&mut [u64]>,
     kbit: u32,
     nonnull_cnt: Option<&mut [u64]>,
 ) -> bool {
-    fill_active_int_with(active, isnull, flip, out, knulls, kbit, nonnull_cnt, |r| {
-        src[r] as u64
-    })
+    fill_active_int_with(
+        active,
+        isnull,
+        xor_mask,
+        out,
+        knulls,
+        kbit,
+        nonnull_cnt,
+        |r| src[r] as u64,
+    )
 }
 
 /// NULL-aware timestamp extract into `out`. Returns `(all_ok, saw_null)`.
@@ -120,22 +127,28 @@ pub fn fill_active_int_extract(
     src: &[i64],
     isnull: &[u8],
     unit_us: i64,
-    flip: u64,
+    xor_mask: u64,
     out: &mut [u64],
     knulls: Option<&mut [u64]>,
     kbit: u32,
     nonnull_cnt: Option<&mut [u64]>,
 ) -> (bool, bool) {
     let mut all_ok = true;
-    let saw_null =
-        fill_active_int_with(active, isnull, flip, out, knulls, kbit, nonnull_cnt, |r| {
-            match vx_extract_one(src[r], unit_us) {
-                Some(v) => v as u64,
-                None => {
-                    all_ok = false;
-                    0
-                }
+    let saw_null = fill_active_int_with(
+        active,
+        isnull,
+        xor_mask,
+        out,
+        knulls,
+        kbit,
+        nonnull_cnt,
+        |r| match vx_extract_one(src[r], unit_us) {
+            Some(v) => v as u64,
+            None => {
+                all_ok = false;
+                0
             }
-        });
+        },
+    );
     (all_ok, saw_null)
 }

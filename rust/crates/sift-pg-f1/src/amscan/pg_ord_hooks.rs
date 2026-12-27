@@ -207,7 +207,7 @@ unsafe fn add_pair_paths(
     Ok(())
 }
 
-pub(crate) unsafe fn r3_d_add_ordered_paths_pg_try(
+pub(crate) unsafe fn add_ordered_paths_pg_try(
     root: *mut c_void,
     rel: *mut c_void,
     err: *mut SiftErrBuf,
@@ -628,11 +628,11 @@ pub(crate) unsafe fn set_rel_pathlist_impl(
 ) -> Result<(), SiftError> {
     unsafe { add_address_paths(root, rel)? };
     let mut eb = SiftErrBuf::zeroed();
-    let st = unsafe { r3_d_add_ordered_paths_pg_try(root, rel, &mut eb) };
+    let st = unsafe { add_ordered_paths_pg_try(root, rel, &mut eb) };
     check_host_st(st, &eb)
 }
 
-pub(crate) unsafe fn r3_d_scan_init_pg() {
+pub(crate) unsafe fn scan_init_pg() {
     // SAFETY: installs `col_scan` rel-info hook and `set_rel_pathlist_hook`.
     unsafe {
         {
@@ -676,7 +676,7 @@ pub unsafe fn sift_col_add_ordered_paths(root: *mut c_void, rel: *mut c_void) {
     // SAFETY: `pg_rs_call` drops locals before any PG error raise.
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            r3_d_add_ordered_paths_pg_try(root, rel, eb)
+            add_ordered_paths_pg_try(root, rel, eb)
         });
     }
 }
