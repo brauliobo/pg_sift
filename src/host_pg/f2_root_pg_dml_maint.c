@@ -1,5 +1,7 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "host_pg/f2_root_pg_storage.h"
+#include "datatype/timestamp.h"
+#include "utils/timestamp.h"
 
 #define CIC_SNAPSHOT_LOG_MS 5000
 #define SIFT_TID_BATCH_GRANULES 1024

@@ -1,5 +1,6 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "host_pg/f2_root_pg_storage.h"
+#include "datatype/timestamp.h"
 
 typedef struct F2eField
 {

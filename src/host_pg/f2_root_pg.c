@@ -1,5 +1,7 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "host_pg/f2_root_pg.h"
+#include "datatype/timestamp.h"
+#include "utils/timestamp.h"
 
 #ifdef SIFT_TESTING
 #define F2R_STRESS sift_cache_stress
