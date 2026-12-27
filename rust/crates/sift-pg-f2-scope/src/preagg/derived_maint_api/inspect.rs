@@ -259,7 +259,7 @@ unsafe fn derived_dirty_summary(
         dirty.base_behind = mi.base_manifest_ver > synced;
         dirty.version_lag = mi.base_manifest_ver.saturating_sub(synced);
         dirty.resume_pending = lr.resume.src_gen != 0;
-        let mut lplanner_buf = [0u8; 320];
+        let mut lplanner_buf = [0u64; 40];
         let mut spec = ptr::null();
         let kind = sift_host_derived_inspect_check_dirty(
             heap,
@@ -338,7 +338,7 @@ unsafe extern "C" fn status_read_cb(
         let guarded = sift_horizon_read_guard(index);
         let mut ledger = SiftDerivedLedger::default();
         let mut scope_root = SiftDerivedRecord::default();
-        let mut binding_buf = [0u8; 64];
+        let mut binding_buf = [0u64; 8];
         sift_host_derived_bound(heap, index, base, binding_buf.as_mut_ptr().cast());
         sift_derived_ledger_read(index, meta, &mut ledger, true);
         let mut mi = CInspectMetaInfo::default();

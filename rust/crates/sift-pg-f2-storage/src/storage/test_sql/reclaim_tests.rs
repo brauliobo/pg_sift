@@ -42,9 +42,9 @@ use sift_cost::card_stats::{CSTAT_HAS_HIST, CSTAT_HAS_RANGE, CardPredKind};
 use sift_host::SiftError;
 const F2T_DV_ARRAY_MAX: u16 = 512;
 const F2T_COL_CMP_GE: i32 = 6;
-const F2T_PIN_ACTIVE_WORDS: usize = 128;
 use super::alloc::*;
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
+use sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS;
 pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
@@ -499,7 +499,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             }
             let mut matches = 0u32;
             for j in 0..nparts {
-                let mut active = [0u64; F2T_PIN_ACTIVE_WORDS];
+                let mut active = [0u64; SIFT_PIN_ACTIVE_WORDS];
                 let mut fc = F2tCall::default()
                     .ptrs((win, arena, active.as_mut_ptr()))
                     .with_u([u64::from(j)]);

@@ -42,7 +42,7 @@ pub(super) struct BtreeCand {
     nprobe: c_int,
     score: c_int,
     dyn_k: [i8; DERIVED_LOOKUP_MAX_KEYS],
-    sk: [[u8; 72]; DERIVED_LOOKUP_MAX_KEYS],
+    sk: [[u64; 9]; DERIVED_LOOKUP_MAX_KEYS],
     const_len: [i16; DERIVED_LOOKUP_MAX_KEYS],
     const_byval: [bool; DERIVED_LOOKUP_MAX_KEYS],
 }
@@ -54,7 +54,7 @@ impl Default for BtreeCand {
             nprobe: 0,
             score: 0,
             dyn_k: [0; DERIVED_LOOKUP_MAX_KEYS],
-            sk: [[0u8; 72]; DERIVED_LOOKUP_MAX_KEYS],
+            sk: [[0u64; 9]; DERIVED_LOOKUP_MAX_KEYS],
             const_len: [0; DERIVED_LOOKUP_MAX_KEYS],
             const_byval: [false; DERIVED_LOOKUP_MAX_KEYS],
         }

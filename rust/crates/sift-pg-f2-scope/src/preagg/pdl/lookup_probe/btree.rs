@@ -127,7 +127,7 @@ pub(super) fn eval_lookup_btree(
                 a,
                 expr,
                 r.qual,
-                cand.sk[np].as_mut_ptr(),
+                cand.sk[np].as_mut_ptr().cast(),
                 &mut cand.const_len[np],
                 &mut cand.const_byval[np],
             )?

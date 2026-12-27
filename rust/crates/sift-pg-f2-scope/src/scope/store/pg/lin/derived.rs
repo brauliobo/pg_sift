@@ -415,7 +415,10 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (mut ok, mut hplan) = (false, core::mem::zeroed::<HandoffPlanPrefix>());
+        let (mut ok, mut hplan) = (
+            false,
+            core::mem::zeroed::<crate::scope::store::handoff_exec_rt::CScopeHandoffPlan>(),
+        );
         (*ok_out, *extra_gens_out, *nextra_out) = (false, ptr::null_mut(), 0);
         let st = host_try_copy(err, || {
             ok = crate::scope::store::handoff_exec_rt::sift_f2s_lineage_plan_handoff(
@@ -424,7 +427,7 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
                 diff,
                 bloom,
                 true,
-                (&raw mut hplan).cast(),
+                &raw mut hplan,
             );
         });
         if st != SiftStatus::Ok || !ok {
@@ -438,7 +441,7 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
                 Ok(p) => p,
                 Err(st) => {
                     crate::scope::store::handoff_exec_rt::sift_f2s_lineage_plan_free(
-                        (&raw mut hplan).cast(),
+                        &raw mut hplan,
                     );
                     return st;
                 }
@@ -448,7 +451,7 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
             }
             *extra_gens_out = gens;
         }
-        crate::scope::store::handoff_exec_rt::sift_f2s_lineage_plan_free((&raw mut hplan).cast());
+        crate::scope::store::handoff_exec_rt::sift_f2s_lineage_plan_free(&raw mut hplan);
         SiftStatus::Ok
     }
 }

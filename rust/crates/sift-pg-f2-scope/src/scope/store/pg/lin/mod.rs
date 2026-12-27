@@ -40,21 +40,6 @@ pub(crate) struct MemberReadFull {
 }
 const _: () = assert!(size_of::<MemberReadFull>() == 192);
 #[repr(C)]
-pub(crate) struct HandoffPlanPrefix {
-    pub(crate) is_v3: bool,
-    pub(crate) any_remapped: bool,
-    pub(crate) _pad0: [u8; 2],
-    pub(crate) new_nparts: u32,
-    pub(crate) new_total_g: u64,
-    pub(crate) new_max_gen: u64,
-    pub(crate) nproduced_added: u32,
-    pub(crate) nextra_added: u32,
-    pub(crate) min_extra_added: u32,
-    pub(crate) _pad1: u32,
-    pub(crate) extra_added: *mut crate::f2::cube::abi::SiftScopeNewPartC,
-    pub(crate) _rest: [u8; 4520],
-}
-#[repr(C)]
 pub(crate) struct LinVisitCtx {
     pub(crate) base: *mut c_void,
     pub(crate) oid: u32,
