@@ -36,7 +36,9 @@ const AST_DISCARD: u64 = 4;
 const AST_DROP: u64 = 5;
 const AST_INDEX: u64 = 6;
 const AST_REINDEX: u64 = 7;
+const AST_TRUNCATE: u64 = 8;
 const AST_VACUUM: u64 = 9;
+const AST_CLUSTER_OR_REPACK: u64 = 10;
 const AST_RENAME: u64 = 11;
 
 const AT_ADD_COL: u64 = 1;
@@ -870,6 +872,8 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
     out.lock = lock as c_int;
     out.relids = relids;
     out.formats = formats;
+    out.rewrites_tables = matches!(tag, AST_ALTER_TABLE | AST_VACUUM | AST_CLUSTER_OR_REPACK);
+    out.is_table_rebuild = matches!(tag, AST_TRUNCATE | AST_CLUSTER_OR_REPACK);
     if tag == AST_REINDEX {
         let ra = crate::f2::ast::reindex_stmt(parse)?;
         let mut conc = false;
@@ -880,8 +884,8 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
                 conc = crate::f2::pg::def_bool(de)?;
             }
         }
-        out.reindex = true;
-        let _ = conc;
+        out.reindex = conc;
+        out.is_table_rebuild = ra.other != 0;
     } else if tag == AST_DROP {
         let da = crate::f2::ast::drop_stmt(parse)?;
         out.is_concurrent_drop_index = da.is_index != 0;
@@ -898,6 +902,7 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
                 _ => {}
             }
         }
+        out.is_table_rebuild = out.is_vacuum_full;
     } else if tag == AST_DISCARD {
         out.is_discard_all = crate::f2::ast::discard_all(parse)? != 0;
     }

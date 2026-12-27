@@ -126,8 +126,8 @@ use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::store::op_dispatch::f64_order_i64;
 
 #[inline]
-pub(crate) fn zone_ordered_range(z: &SiftZone) -> Option<(i64, i64)> {
-    if (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_PROMO)) != 0 {
+pub(crate) fn zone_ordered_range(z: &SiftZone, nulls_first: bool) -> Option<(i64, i64)> {
+    if (nulls_first && z.nnull > 0) || (z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_PROMO)) != 0 {
         return None;
     }
     if (z.flags & SIFT_ZONE_FLOAT) != 0 {
@@ -730,12 +730,11 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_walk_units_frontier(
                             let zg = unsafe { &*zones.add(g as usize) };
                             if unsafe {
                                 sift_f2_exc_has(exc.cast::<CVariantExcSummary>(), nexc, g, wv.bleaf)
-                            } || (b_ref.nulls_first && zg.nnull > 0)
-                            {
+                            } {
                                 good = false;
                                 break;
                             }
-                            if let Some((zlo, zhi)) = zone_ordered_range(zg) {
+                            if let Some((zlo, zhi)) = zone_ordered_range(zg, b_ref.nulls_first) {
                                 best = if b_ref.desc {
                                     best.max(zhi)
                                 } else {

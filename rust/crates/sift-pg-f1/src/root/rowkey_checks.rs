@@ -495,10 +495,6 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
             }
             unsafe { mcxt_reset(chunk_cxt) };
         }
-        Ok(())
-    })();
-
-    if loop_res.is_ok() {
         if keep {
             dead_share_finish_impl(true, hmeta.oid, uoid, dk.old_rows, dk.cid, dk.sub);
         } else if !dead.is_null() {
@@ -506,9 +502,10 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut c_void) -> Result<(), SiftErro
         }
         if !dead.is_null() {
             let mut r_de = SiftF1APgReq::sub(8).i(2, 5).p(0, dead);
-            unsafe { call3_infallible(17, &mut r_de) };
+            unsafe { call3(17, &mut r_de)? };
         }
-    }
+        Ok(())
+    })();
     unsafe { mcxt_delete(chunk_cxt) };
     let mut r_d1 = SiftF1APgReq::sub(7).p(0, seen_slot).b(1, true);
     unsafe { call3_infallible(20, &mut r_d1) };

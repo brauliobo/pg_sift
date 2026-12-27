@@ -93,7 +93,7 @@ unsafe fn sift_pg_w4_cdict_find(cd: *const c_void, s: *const c_char, len: u32) -
 }
 
 #[inline]
-unsafe fn col_def_is_present(d: &CColDef) -> bool {
+pub(crate) unsafe fn col_def_is_present(d: &CColDef) -> bool {
     if d.path.is_null() {
         return false;
     }

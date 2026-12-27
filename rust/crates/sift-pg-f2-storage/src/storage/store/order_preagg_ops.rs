@@ -111,7 +111,7 @@ fn quals_match_cube(
         // SAFETY: `st.schema.cols` covers `raw_leaf`.
         let d = unsafe { (*st.schema).cols.add(raw_leaf as usize) };
         let dref = unsafe { &*d };
-        let has_path = !dref.path.is_null();
+        let has_path = !dref.path.is_null() && unsafe { *dref.path != 0 };
         let row_dim = unsafe { sift_agg_preagg_row_dim(d.cast()) };
         let cls = agg_class(q.vartype)?;
         let type_ok = if cls == SAGG_C_TEXT as c_int {

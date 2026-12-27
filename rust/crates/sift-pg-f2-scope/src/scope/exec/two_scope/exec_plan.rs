@@ -413,7 +413,7 @@ unsafe fn level_impl(
             has_month_key: false,
             months: Vec::new(),
             scratch: ptr::null_mut(),
-            stage: TwoSpoolBuf::new(budget),
+            stage: TwoSpoolBuf::new(budget, tcx),
             val_ecol: -1,
             preds: ptr::null(),
             npred: 0,
@@ -555,8 +555,10 @@ unsafe fn level_impl(
         if tp.has_month_key {
             let mut inex = false;
             tp.months = unsafe { key_months(sc, root, scope_key, &q, None, &mut inex, err)? };
-            let m_budget = crate::host::sift_mem_raw_bytes(0) / 4;
-            if inex || tp.months.len() * size_of::<i32>() > m_budget {
+            let held = tp.months.capacity() * size_of::<i32>();
+            #[cfg(feature = "testing")]
+            crate::scope::common::note_memory(c"two_scope_months", budget, held);
+            if inex || held > budget {
                 return Ok(false);
             }
         }

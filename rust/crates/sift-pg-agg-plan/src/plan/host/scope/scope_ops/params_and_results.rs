@@ -220,8 +220,7 @@ pub fn star_plan(a: &mut SiftApArgs) -> Result<bool, SiftError> {
             Ok(true)
         }
         10 if a.i[0] == 6 || a.i[0] == 7 => {
-            // AggPlan.dim_pexpr[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS] (SIFT_STAR_MAX_KEYS == 8)
-            let idx = a.u[1] * 8 + a.u[2];
+            let idx = a.u[1] * crate::plan::abi::star::SIFT_STAR_MAX_PAY as u64 + a.u[2];
             let base = fd_addr(a.p[0], FD_AGGPLAN_DIM_PEXPR);
             if a.i[0] == 6 {
                 a.p[0] = u2p(arr_rw(base, 8, idx, false, 0));

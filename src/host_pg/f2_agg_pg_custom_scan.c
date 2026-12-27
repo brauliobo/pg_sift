@@ -522,9 +522,10 @@ leaf_c_two_unnest(uint32 op, F2AggLeafArgs *a)
 		if (w == 0 && sub == 1)
 		{
 			SiftAggInput *inp = (SiftAggInput *) a->p[0];
-			a->b[0] ? sift_agg_input_init_rel(inp, (Relation) a->p[1]) : sift_agg_input_init_table(inp, (Relation) a->p[1]), a->s[1] = inp->ncols;
-			for (int s = 0; a->p[2] && a->p[3] && s < inp->ncols; s++)
-				((Oid *) a->p[2])[s] = inp->col[s].typid, ((AttrNumber *) a->p[3])[s] = inp->col[s].attno;
+			if (a->b[0])
+				sift_agg_input_init_rel(inp, (Relation) a->p[1]);
+			else
+				sift_agg_input_init_table(inp, (Relation) a->p[1]);
 		}
 		else if (w == 0 && sub == 12)
 			sift_derived_list_matches_view((SiftDerivedListPart *) a->p[0], &(SiftDerivedListBuildView) {.snapshot = ((SiftDerivedListCache *) a->p[1])->snap, .header = ((SiftDerivedListCache *) a->p[1])->h, .where = (char *) ((SiftDerivedListCache *) a->p[1])->r.where}) ? (a->b[0] = sift_lookup_granule_current_rdep((SiftDerivedListPart *) a->p[0], a->w[1], (SiftDerivedListCache *) a->p[1]), MemoryContextReset(((SiftDerivedListCache *) a->p[1])->scratch_cx)) : (void) (a->b[0] = false);

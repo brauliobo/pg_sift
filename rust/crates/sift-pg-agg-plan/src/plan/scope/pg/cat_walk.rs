@@ -251,8 +251,7 @@ pub fn match_lax_jsonpath_filter(
     pg_leaf::path_arg(flt.as_mut_ptr().cast(), cmp.as_mut_ptr().cast())?;
 
     let a = pg_leaf::path_compare(cmp.as_mut_ptr().cast())?;
-    if a as i64 != 3 {
-        // BTEqualStrategyNumber == 3
+    if a as i32 != sift_abi::agg::SCMP_EQ {
         return Ok(0);
     }
 

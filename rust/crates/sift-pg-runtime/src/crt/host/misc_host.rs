@@ -371,10 +371,10 @@ struct CRefusalNoteView {
     candidate_name: *const c_char,
     candidate_am: *const c_char,
     cube_ordinal: c_int,
-    coverage: f64,
-    linked_ratio: f64,
     scan_cost: f64,
     normal_cost: f64,
+    coverage: f64,
+    linked_ratio: f64,
 }
 
 pub(crate) unsafe fn sift_crt_explain_print_refusals(

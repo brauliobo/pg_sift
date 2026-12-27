@@ -110,7 +110,30 @@ pub(super) unsafe fn join_via(groups: *mut ScopeSpool, hop: *mut ScopeSpool, out
     }
 }
 
+#[cfg(feature = "testing")]
+unsafe fn map_bytes(pm: *mut SiftScopePairMapC) -> usize {
+    use super::delta_rt::sift_pg_mcxt_of;
+    use super::pair_pages_rt::CPairProbe;
+    use super::pg_leaf::sift_pg_mcxt_allocated;
+    use sift_pg_agg_abi::externs::GetMemoryChunkSpace;
+
+    unsafe {
+        let map = &*pm;
+        let held = if map.probe.is_null() {
+            GetMemoryChunkSpace(map.member_ids.cast())
+                + GetMemoryChunkSpace(map.scope_keys.cast())
+                + GetMemoryChunkSpace(map.offsets.cast())
+                + GetMemoryChunkSpace(map.key_ordinals.cast())
+        } else {
+            let probe = &*map.probe.cast::<CPairProbe>();
+            sift_pg_mcxt_allocated(sift_pg_mcxt_of(probe.arg)) as usize
+        };
+        held + GetMemoryChunkSpace(pm.cast())
+    }
+}
+
 pub(super) unsafe fn spool_map(
+    _scope: &'static core::ffi::CStr,
     pairs: *mut ScopeSpool,
     mem: *mut c_void,
     multiset: bool,
@@ -124,8 +147,12 @@ pub(super) unsafe fn spool_map(
         unsafe { sift_spm_build(rows.cast(), u64::from(n), multiset) }
     };
     unsafe {
+        #[cfg(feature = "testing")]
+        let budget = (*mem.cast::<sift_pg_base::abi::engine::CMemTracker>()).budget;
         sift_scope_spool_free(pairs);
         sift_pg_w5b_mem_end(mem);
+        #[cfg(feature = "testing")]
+        crate::scope::common::note_memory(_scope, budget, map_bytes(pm));
     }
     pm
 }
@@ -295,7 +322,7 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
         if !kc.is_null() {
             sift_host_free(kc.cast());
         }
-        spool_map(pairs, mem.as_mut_ptr().cast(), multiset)
+        spool_map(c"scope pair map", pairs, mem.as_mut_ptr().cast(), multiset)
     }
 }
 
@@ -462,6 +489,7 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
     }
     unsafe {
         spool_map(
+            c"scope pair map",
             pairs,
             mem.as_mut_ptr().cast(),
             sift_pg_pairs_multiset(index, spec.cast()),
@@ -603,7 +631,14 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
         return ptr::null_mut();
     }
     if spec_r.joined.is_null() {
-        let map = unsafe { spool_map(pairs, mem.as_mut_ptr().cast(), multiset) };
+        let map = unsafe {
+            spool_map(
+                c"scope pair edit map",
+                pairs,
+                mem.as_mut_ptr().cast(),
+                multiset,
+            )
+        };
         #[cfg(feature = "testing")]
         unsafe {
             sift_pg_debug1(c"scope pair edit probe complete".as_ptr());
@@ -746,7 +781,12 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
             sift_scope_spool_free(groups);
             #[cfg(feature = "testing")]
             sift_pg_debug1(c"scope pair edit probe complete".as_ptr());
-            spool_map(pairs, mem.as_mut_ptr().cast(), multiset)
+            spool_map(
+                c"scope pair edit map",
+                pairs,
+                mem.as_mut_ptr().cast(),
+                multiset,
+            )
         }
     } else {
         unsafe {

@@ -11,10 +11,7 @@ use sift_host::SiftError;
 use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_DIRTY, SIFT_SEG_KEYED};
 use crate::seg::dead::{cseg_dead_fits_impl, cseg_unit_dead_impl};
 use crate::seg::{GOrdLeafC, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cseg_unit_of_sb};
-use crate::table::col::api::{
-    SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_TIMESTAMP,
-    SIFT_COLT_TIMESTAMPTZ,
-};
+use crate::table::col::api::{SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4};
 use crate::table::col::gorder_meta::sift_cgord_leaf_ok;
 use crate::table::host_helpers::host_alloc;
 
@@ -76,15 +73,6 @@ pub(crate) unsafe fn probe_ok_impl(
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cgord_leaf_ok`.
     if d.attno < 1 || !unsafe { sift_cgord_leaf_ok(s.schema, d) } {
         return Ok(false);
-    }
-    match d.col_type {
-        SIFT_COLT_INT2
-        | SIFT_COLT_INT4
-        | SIFT_COLT_INT8
-        | SIFT_COLT_DATE
-        | SIFT_COLT_TIMESTAMP
-        | SIFT_COLT_TIMESTAMPTZ => {}
-        _ => return Ok(false),
     }
     let mut hatt = 0i16;
     let mut hrel = 0u32;

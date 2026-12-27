@@ -148,7 +148,7 @@ pub fn run_topn(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> TestResult<(u64, b
             nulls_first: nfirst.get(j).copied().unwrap_or(false),
         })
         .collect();
-    let spec = SiftTournSpec::new(&orders, limit, offset, with_ties);
+    let spec = SiftTournSpec::new(&orders, offset, limit, with_ties);
     let mut t = SiftTournament::new(spec);
     let part_span = gran_rows * g_per_part;
     let partn_span = part_span * p_per_partn;

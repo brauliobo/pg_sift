@@ -17,7 +17,7 @@ use sift_cost::group_spill_cost_exact;
 use sift_host::SiftError;
 use sift_plan_ir::PgCostParams;
 
-use crate::plan::cost::model::SiftCardStatsView;
+use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 
 use super::card_groups::card_groups_rs;
@@ -40,6 +40,14 @@ pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
         INT2OID | INT4OID | DATEOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => Some(raw_i64),
         _ => None,
     }
+}
+
+pub(super) fn leaf_stats(
+    view: &SiftCardStatsView,
+    leaf: i32,
+) -> Result<Option<&SiftColCardStats>, SiftError> {
+    let col = crate::plan::host::inlines::sift_card_col(ptr::from_ref(view).cast(), leaf as u64)?;
+    Ok(unsafe { col.cast::<SiftColCardStats>().as_ref() })
 }
 
 pub fn card_leaf_rs(ix: *const c_void, col: i32) -> Result<i32, SiftError> {
@@ -180,14 +188,11 @@ pub fn group_spill_cost_rs(
             let mut ndv = 0.0;
             if leaf >= 0
                 && let Some(sv) = unsafe { view.as_ref() }
-                && (leaf as u32) < sv.ncols
-                && !sv.cols.is_null()
+                && let Some(cs) = leaf_stats(sv, leaf)?
+                && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
+                && cs.ndv_est > 0.0
             {
-                // SAFETY: `leaf < sv.ncols`.
-                let cs = unsafe { &*sv.cols.add(leaf as usize) };
-                if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 && cs.ndv_est > 0.0 {
-                    ndv = card_ndv(cs.ndv_est, total, rows.max(1.0));
-                }
+                ndv = card_ndv(cs.ndv_est, total, rows.max(1.0));
             }
             if ndv <= 0.0 && is_col && jleaf == 0 {
                 ndv = key_pg_ndv_rs(relid, is_table, attno, rows.max(1.0))?;

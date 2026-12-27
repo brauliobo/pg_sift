@@ -284,13 +284,14 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ty: u32 = match col_type {
-        0 => 21,   // INT2OID
-        1 => 23,   // INT4OID
-        2 => 20,   // INT8OID
-        7 => 1082, // DATEOID
-        8 => 1114, // TIMESTAMPOID
-        9 => 1184, // TIMESTAMPTZOID
+    use sift_abi::{col, pg as oid};
+    let ty = match col_type {
+        col::SIFT_COLT_INT2 => oid::INT2OID,
+        col::SIFT_COLT_INT4 => oid::INT4OID,
+        col::SIFT_COLT_INT8 => oid::INT8OID,
+        col::SIFT_COLT_DATE => oid::DATEOID,
+        col::SIFT_COLT_TIMESTAMP => oid::TIMESTAMPOID,
+        col::SIFT_COLT_TIMESTAMPTZ => oid::TIMESTAMPTZOID,
         _ => 0,
     };
     // SAFETY: initialize outputs.

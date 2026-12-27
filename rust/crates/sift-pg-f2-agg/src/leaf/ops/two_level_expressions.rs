@@ -5,7 +5,7 @@ use sift_pg_f2_storage::storage::leaf_bridge::node_view;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::common::sift_host_pg_mcxt_reset;
-use crate::map::cohort_kmap::sift_rs_two_whole_month_days;
+use crate::map::cohort_kmap::{bounds_date_range, sift_rs_two_whole_month_days};
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::two::core::abi::{
     CSiftAggBound, CSiftAggPgIn, CSiftAggPgItem, CSiftDerivedListBindCtx, CTwoPreaggCtx,
@@ -13,6 +13,7 @@ use crate::two::core::abi::{
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
+use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_f2_scope::preagg::lookup_deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::leaf_bridge::{
     A_DATUM_OP, A_EXPR_PRED, A_LIST_OP, A_MEM_TRACKER, A_NODE_UNPACK, A_REL_META, A_REL_OPEN_CLOSE,
@@ -20,7 +21,7 @@ use sift_pg_f2_storage::storage::leaf_bridge::{
     pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
 };
 
-use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS, SIFT_MEM_MAX_BLOCK};
+use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_MEM_MAX_BLOCK};
 
 // PG NodeTag constants (verified in PG 17/18/19 `nodes/nodetags.h`? NEVER guess NodeTag values!
 // Instead use a tiny tag helper OR match via `leaf_c`!).
@@ -80,23 +81,16 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
     if quals.is_null() {
         return false;
     }
-    let mut typids = [0u32; SIFT_AGG_MAX_COLS];
-    let mut attnos = [0i16; SIFT_AGG_MAX_COLS];
-    let mut inp = [0u64; 1400];
+    let mut inp: CSiftAggInput = unsafe { core::mem::zeroed() };
     let mut ii = F2AggLeafArgs::ws(0, 1).bs_arr([!index.is_null()]).ps([
-        inp.as_mut_ptr().cast(),
+        (&raw mut inp).cast(),
         if !index.is_null() { index } else { heap },
-        typids.as_mut_ptr().cast(),
-        attnos.as_mut_ptr().cast(),
     ]);
     if unsafe { call_c(202, &mut ii, err) } != SiftStatus::Ok {
         return false;
     }
-    let ncols = ii.s[1];
     let mut bounds = [CSiftAggBound::default(); F2_MAX_SCAN_BOUNDS];
     let mut nb = 0i32;
-    let mut lo = 0.0f64;
-    let mut hi = 0.0f64;
     let mut att = 0i16;
     let nq = unsafe { pg_list_len(quals) };
     use sift_pg_agg_exec::filter::periodic::CSiftAggRangeSet;
@@ -105,7 +99,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         let mut bo = F2AggLeafArgs::default()
             .ss_arr([2, nb])
             .ws_arr([0, relid])
-            .ps([clause, inp.as_mut_ptr().cast(), bounds.as_mut_ptr().cast()]);
+            .ps([clause, (&raw mut inp).cast(), bounds.as_mut_ptr().cast()]);
         if unsafe { call_c(202, &mut bo, err) } != SiftStatus::Ok {
             return false;
         }
@@ -117,7 +111,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
         };
         let mut or_a = F2AggLeafArgs::ws(0, 3).ws_arr([0, relid]).ps([
             clause,
-            inp.as_mut_ptr().cast(),
+            (&raw mut inp).cast(),
             (&raw mut rset).cast(),
         ]);
         if unsafe { call_c(202, &mut or_a, err) } == SiftStatus::Ok && or_a.b[0] {
@@ -125,18 +119,10 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
             for rng in
                 unsafe { sift_pg_base::guard::opt_slice(rset.range, rset.nranges.max(0) as usize) }
             {
-                if unsafe {
-                    crate::map::cohort_kmap::sift_rs_two_bounds_date_range(
-                        typids.as_ptr(),
-                        attnos.as_ptr(),
-                        ncols,
-                        rng.bound.as_ptr().cast(),
-                        rng.nbounds,
-                        &mut lo,
-                        &mut hi,
-                        &mut att,
-                    )
-                } {
+                if let Some((lo, hi, attr)) =
+                    bounds_date_range(&inp, &rng.bound[..rng.nbounds as usize])
+                {
+                    att = attr;
                     unsafe {
                         *wd += hi - lo + 1.0;
                         *fd += sift_rs_two_whole_month_days(lo, hi);
@@ -148,18 +134,8 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
             }
         }
     }
-    if unsafe {
-        crate::map::cohort_kmap::sift_rs_two_bounds_date_range(
-            typids.as_ptr(),
-            attnos.as_ptr(),
-            ncols,
-            bounds.as_ptr(),
-            nb,
-            &mut lo,
-            &mut hi,
-            &mut att,
-        )
-    } {
+    if let Some((lo, hi, attr)) = bounds_date_range(&inp, &bounds[..nb as usize]) {
+        att = attr;
         unsafe {
             *wd = hi - lo + 1.0;
             *fd = sift_rs_two_whole_month_days(lo, hi);
@@ -170,7 +146,7 @@ pub(crate) unsafe fn sift_f2pg_two_qual_range_days(
     }
     let mut ia = F2AggLeafArgs::default()
         .ss_arr([4, i32::from(att)])
-        .ps([inp.as_mut_ptr().cast()]);
+        .ps([(&raw mut inp).cast()]);
     unsafe { call_c(202, &mut ia, err) };
     unsafe { *sd = hist_span_days(heap_oid, ia.s[1] as i16, err) };
     true

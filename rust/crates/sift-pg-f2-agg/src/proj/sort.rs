@@ -276,11 +276,11 @@ pub unsafe fn sift_r3_pg_sort_exec_limit_vals(
 }
 
 pub unsafe fn sift_r3_pg_phase_open_stream() {
-    unsafe { sift_f2as_pg_phase(2) };
+    unsafe { sift_f2as_pg_phase(10) };
 }
 
 pub unsafe fn sift_r3_pg_phase_open_streams() {
-    unsafe { sift_f2as_pg_phase(3) };
+    unsafe { sift_f2as_pg_phase(11) };
 }
 
 pub unsafe fn sift_r3_pg_sort_cursor_step(

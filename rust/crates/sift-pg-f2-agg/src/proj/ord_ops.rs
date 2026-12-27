@@ -700,7 +700,7 @@ pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: *
     } else {
         unsafe { rd_off(os, 668) }
     };
-    unsafe { sift_f2as_pg_phase(1) };
+    unsafe { sift_f2as_pg_phase(8) };
     let rowcx = unsafe { f2_mcxt_create(2, scx, c"sift f2 returned row", err) };
     if let Some((put, get, sort)) =
         unsafe { f2_sort_alloc_state(s, os, fwd, if os.is_null() { 1 } else { 2 }, err) }

@@ -44,6 +44,28 @@ use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART};
 
+pub(super) unsafe fn lookup_elem_slot(ext: *const CMapTwoExtPlan, arg: &CSiftAggCol) -> c_int {
+    if arg.derive != 0 {
+        return -1;
+    }
+    if arg.src == SAGG_SRC_ELEM {
+        return arg.slot;
+    }
+    // SAFETY: the live lookup plan owns one slot per joined expression.
+    unsafe {
+        if !ext.is_null()
+            && arg.src == SAGG_SRC_DIM
+            && arg.dim == SIFT_AGG_JOINED_DIM
+            && arg.slot >= 0
+            && arg.slot < (*ext).njexpr
+            && !(*ext).jexpr_elem_slot.is_null()
+        {
+            return c_int::from(*(*ext).jexpr_elem_slot.add(arg.slot as usize));
+        }
+    }
+    -1
+}
+
 #[inline]
 unsafe fn sift_agg_elem_null_cast_raises(el: *const c_void, kind: c_int) -> bool {
     unsafe {
@@ -492,19 +514,8 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         }
         for j in 0..(sr.naggs.max(0) as usize) {
             let a = &*sr.agg.add(j);
-            let eslot = if a.kind == SAGG_COUNT && a.arg.derive == 0 {
-                if a.arg.src == SAGG_SRC_ELEM {
-                    a.arg.slot
-                } else if a.arg.src == SAGG_SRC_DIM
-                    && a.arg.dim == SIFT_AGG_JOINED_DIM
-                    && a.arg.slot >= 0
-                    && a.arg.slot < ext.njexpr
-                    && !ext.jexpr_elem_slot.is_null()
-                {
-                    c_int::from(*ext.jexpr_elem_slot.add(a.arg.slot as usize))
-                } else {
-                    -1
-                }
+            let eslot = if a.kind == SAGG_COUNT {
+                lookup_elem_slot(&ext, &a.arg)
             } else {
                 -1
             };

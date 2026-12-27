@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
             for g in sp[0]..sp[1] {
                 let has_exc = unsafe { sift_f2_exc_has(predicates.exc, predicates.nexc, g, bleaf) };
                 let range = if !has_exc && g < ng {
-                    zone_ordered_range(unsafe { &*bound_zones.add(g as usize) })
+                    zone_ordered_range(unsafe { &*bound_zones.add(g as usize) }, b0.nulls_first)
                 } else {
                     None
                 };

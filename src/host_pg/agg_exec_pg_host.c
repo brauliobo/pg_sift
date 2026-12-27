@@ -643,7 +643,9 @@ static uint64 ile_op_datum(uint32 op, const uint64 *in, uint64 *out) {
 		if (op == 318) {
 			struct pg_tm tm = {0};
 			fsec_t		fsec = 0;
-			return p2(out, timestamp2tm((int64) in[0], NULL, &tm, &fsec, NULL, NULL) == 0, (uint64) (int64) tm.tm_year);
+			bool		ok = timestamp2tm((int64) in[0], NULL, &tm, &fsec, NULL, NULL) == 0;
+
+			return p2(out, ok, (uint64) (int64) tm.tm_year);
 		}
 		pg_time_t	pt = timestamptz_to_time_t((int64) in[0]), end = timestamptz_to_time_t((int64) in[1]), bnd = 0;
 		long int	bef = 0, aft = 0;

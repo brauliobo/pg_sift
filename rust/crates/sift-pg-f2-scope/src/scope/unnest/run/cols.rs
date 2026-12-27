@@ -12,6 +12,7 @@ use crate::host::sift_agg_vec_col;
 use crate::host::sift_f2_pull_stats;
 use crate::host::sift_rs_pipe_finish;
 use crate::host::sift_rs_un_path_recheck_rows;
+use crate::scope::store::dims_rt::col_def_is_present;
 use crate::shared::CColDef;
 use crate::shared::CSiftF2ElemStream;
 use crate::shared::CSiftF2ExtBatch;
@@ -21,14 +22,6 @@ use sift_abi::agg::SVEC_I64;
 #[inline]
 pub(crate) fn nan_col(c: &CUnCol) -> bool {
     c.typid == UN_OID_NUMERIC && !c.json && !c.member && c.mask == 0 && !c.month
-}
-
-#[inline]
-fn col_def_is_present(d: &CColDef) -> bool {
-    d.kind == UN_COLK_SCALAR
-        && d.r#type == UN_COLT_BOOL
-        && d.lane == 0
-        && unsafe { *d.path } == b'#' as c_char
 }
 
 #[inline]
@@ -169,7 +162,7 @@ unsafe fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
             if d.attno as c_int != c.attno {
                 break;
             }
-            if col_def_is_present(d) {
+            if unsafe { col_def_is_present(d) } {
                 return i;
             }
             i += 1;

@@ -70,7 +70,7 @@ unsafe fn f2as_excl_add_part_units(
             size_of::<CSiftPartDesc>(),
         );
         wr_off(rp, 452, cd_view_off);
-        sift_f2as_pg_phase(4);
+        sift_f2as_pg_phase(12);
     }
     let mut ser = SiftF2AsPgReq::sub(13)
         .p(0, rp)
@@ -220,7 +220,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
 }
 
 pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *mut SiftErrBuf) {
-    unsafe { sift_f2as_pg_phase(5) };
+    unsafe { sift_f2as_pg_phase(13) };
     let mut u = F2AsUnitList {
         stream: ptr::null_mut(),
         out,

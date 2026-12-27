@@ -353,3 +353,22 @@ pub const STREAM_OUTER_AGGS: usize = 32;
 pub const STREAM_OUTER_KEY_CONST: i8 = -2;
 pub const STREAM_OUTER_KEY_NULL: i8 = -1;
 pub const STREAM_OUTER_KEY_SPINE: i8 = -3;
+
+#[cfg(feature = "testing")]
+pub(crate) fn note_memory(name: &'static core::ffi::CStr, budget: usize, held: usize) {
+    use crate::host::{sift_mem_end, sift_mem_init_sub, sift_memtrack_note, sift_r3_current_mcxt};
+    use sift_pg_base::abi::engine::CMemTracker;
+
+    unsafe {
+        let mut tracker: CMemTracker = core::mem::zeroed();
+        sift_mem_init_sub(
+            &mut tracker,
+            name.as_ptr(),
+            sift_r3_current_mcxt().cast(),
+            false,
+            budget,
+        );
+        sift_memtrack_note((&raw mut tracker).cast(), held);
+        sift_mem_end(&mut tracker);
+    }
+}

@@ -152,8 +152,8 @@ pub(crate) unsafe fn bind_aggs_rs(
         pbr.has_dist = false;
         for j in 0..(spec.naggs.max(0) as usize) {
             let a = &*spec.agg.add(j);
-            let c = if a.kind == SAGG_COUNT && a.arg.src == 2 && a.arg.derive == 0 {
-                a.arg.slot
+            let c = if a.kind == SAGG_COUNT {
+                stored::lookup_elem_slot(mr.list_ext, &a.arg)
             } else {
                 -1
             };

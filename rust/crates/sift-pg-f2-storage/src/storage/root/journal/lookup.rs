@@ -5,7 +5,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::key_journal::dirty::{
     DirtyCollector, JournalMapSpec, MAP_SPECS_MAX, MapSpecMemo, MapSpecSet, capture_map_mode,
-    classify_map_edit, spec_key_mask,
+    classify_map_edit, make_kind, spec_key_mask,
 };
 use sift_host::SiftError;
 
@@ -20,7 +20,7 @@ use super::prims::{
     SIFT_KJ_CHG, SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER,
     SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV,
     SIFT_KJ_MULTI_SPEC, SIFT_KJ_OP_DELETE, SIFT_KJ_OP_INSERT, SIFT_KJ_OP_UPDATE, journal_attr_bit,
-    kj_make_kind, sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_changed_attrs_try,
+    sift_f2s3_jrnl_added_extract, sift_f2s3_jrnl_changed_attrs_try,
     sift_f2s3_jrnl_discover_specs_try, sift_f2s3_jrnl_ended_keys_try,
     sift_f2s3_jrnl_heap_fetch_map_try, sift_f2s3_jrnl_rel_meta_try,
     sift_f2s3_jrnl_tuple_map_hash_try, sift_f2s3_jrnl_visit, sift_jrnl_memo_begin,
@@ -283,7 +283,7 @@ pub(crate) unsafe fn journal_ended_inner(
             }
             hold_edit_impl(
                 index_oid,
-                kj_make_kind(SIFT_KJ_CHG, tag),
+                make_kind(SIFT_KJ_CHG, tag),
                 op,
                 SIFT_KJ_DOM_ENTITY,
                 eflags,
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                         }
                         let eflags =
                             SIFT_KJ_FL_COMPLETE | if has_map { SIFT_KJ_FL_AFTER } else { 0 };
-                        let kind = kj_make_kind(
+                        let kind = make_kind(
                             if has_map {
                                 SIFT_KJ_MAP
                             } else {
@@ -466,7 +466,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 if has_key {
                     hold_edit_impl(
                         index_oid,
-                        kj_make_kind(SIFT_KJ_INS, tag),
+                        make_kind(SIFT_KJ_INS, tag),
                         SIFT_KJ_OP_INSERT,
                         SIFT_KJ_DOM_ENTITY,
                         SIFT_KJ_FL_AFTER | if map_complete { SIFT_KJ_FL_COMPLETE } else { 0 },

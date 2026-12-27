@@ -520,6 +520,8 @@ c_unsafe fn sift_mem_init(t: *mut sift_pg_base::abi::engine::CMemTracker, name: 
 c_unsafe fn sift_mem_init_sub(t: *mut sift_pg_base::abi::engine::CMemTracker, name: *const c_char, cx: *mut c_void, owns_cx: bool, slice_bytes: usize);
 c_safe fn sift_mem_par_budget(cls: i32, nparticipants: i32, noperators: i32) -> usize;
 c_unsafe fn sift_mem_pressure(t: *mut sift_pg_base::abi::engine::CMemTracker, exact: bool) -> i32;
+#[cfg(feature = "testing")]
+c_unsafe fn sift_memtrack_note(t_ptr: *mut c_void, used: usize);
 c_safe fn sift_mem_raw_bytes(cls: i32) -> usize;
 c_unsafe fn sift_mem_rebase(t: *mut sift_pg_base::abi::engine::CMemTracker);
 c_unsafe fn sift_mem_reset_release(cx: *mut c_void);

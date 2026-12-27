@@ -16,7 +16,7 @@ use sift_host::SiftError;
 use crate::plan::cost::model::{SiftCardStatsView, SiftColCardStats};
 
 use super::card::{CardQueryBuf, build_card_query, leaf_of, may_leak, strip_relabel};
-use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats_rs};
+use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats_rs, leaf_stats};
 use super::cost_share::stat_int_span_rs;
 use super::qual_fuse::calendar_values_rs;
 use super::{
@@ -226,12 +226,7 @@ fn calendar_groups(
         let leaf = leaf_of(ix, relid, v)?;
         // SAFETY: `view` is non-null.
         let sv = unsafe { &*view };
-        if leaf >= 0 && (leaf as u32) < sv.ncols && !sv.cols.is_null() {
-            // SAFETY: `leaf < sv.ncols`.
-            Some(unsafe { &*sv.cols.add(leaf as usize) })
-        } else {
-            None
-        }
+        leaf_stats(sv, leaf)?
     } else {
         None
     };
@@ -303,11 +298,9 @@ fn modulo_groups(
     let leaf = leaf_of(ix, ri.relid as u32, list_nth(oi.args, 0))?;
     // SAFETY: `view` is non-null from caller.
     let sv = unsafe { &*view };
-    if leaf < 0 || (leaf as u32) >= sv.ncols || sv.cols.is_null() {
+    let Some(cs) = leaf_stats(sv, leaf)? else {
         return Ok(-1.0);
-    }
-    // SAFETY: `leaf < sv.ncols`.
-    let cs = unsafe { &*sv.cols.add(leaf as usize) };
+    };
     let values = if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
         card_ndv(cs.ndv_est, (sv.total_live_rows as f64).max(1.0), rows)
     } else {
@@ -343,18 +336,16 @@ fn key_groups(
     if leaf >= 0 {
         // SAFETY: `view` is non-null.
         let sv = unsafe { &*view };
-        if (leaf as u32) < sv.ncols && !sv.cols.is_null() {
-            // SAFETY: `leaf < sv.ncols`.
-            let cs = unsafe { &*sv.cols.add(leaf as usize) };
-            if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
-                let vi = query::var_info(e.cast_mut());
-                let sel = own_quals_sel(root, rel, vi.attno as i16)?;
-                return Ok(card_ndv(
-                    leaf_values(cq, cs, leaf),
-                    ((sv.total_live_rows as f64) * sel).max(1.0),
-                    rows,
-                ));
-            }
+        if let Some(cs) = leaf_stats(sv, leaf)?
+            && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
+        {
+            let vi = query::var_info(e.cast_mut());
+            let sel = own_quals_sel(root, rel, vi.attno as i16)?;
+            return Ok(card_ndv(
+                leaf_values(cq, cs, leaf),
+                ((sv.total_live_rows as f64) * sel).max(1.0),
+                rows,
+            ));
         }
         return Ok(-1.0);
     }
@@ -390,11 +381,9 @@ fn mstats_pg_fresh(
         let expr = list_nth(group_exprs, i as i32);
         let stripped = strip_relabel(expr)?;
         let leaf = leaf_of(ix, relid, stripped)?;
-        if leaf < 0 || (leaf as u32) >= sv.ncols || sv.cols.is_null() {
+        let Some(cs) = leaf_stats(sv, leaf)? else {
             return Ok(false);
-        }
-        // SAFETY: `leaf < sv.ncols`.
-        let cs = unsafe { &*sv.cols.add(leaf as usize) };
+        };
         if (cs.flags & SIFT_CSTAT_HAS_MSTATS) == 0 {
             return Ok(false);
         }

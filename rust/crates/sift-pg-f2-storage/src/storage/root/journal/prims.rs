@@ -167,11 +167,6 @@ pub const fn kj_hdr_key_flags(att: i16) -> u32 {
 }
 
 #[inline]
-pub const fn kj_make_kind(base: u32, tag: u32) -> u32 {
-    (base & 0x3) | ((tag & 0x3FFF_FFFF) << 2)
-}
-
-#[inline]
 pub const fn journal_attr_bit(att: i16) -> u64 {
     if att > 0 && att <= 64 {
         1u64 << ((att - 1) as u32)

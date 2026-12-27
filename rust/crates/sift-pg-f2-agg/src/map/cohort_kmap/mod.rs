@@ -27,7 +27,7 @@ use crate::two::core::pg::{
     sift_f2pg_two_stored_candidates,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_f2_scope::preagg::derived_abi::SiftDerivedLinkHeader;
 
 use sift_pg_base::pg::pg_special_vars;
@@ -49,58 +49,37 @@ pub extern "C" fn sift_rs_two_whole_month_days(lo_day: f64, hi_day: f64) -> f64 
     whole_month_days(lo_day, hi_day)
 }
 
-/// Extracts tightest date range from extracted `SiftAggBound`s (invoked by `f2_agg_pg_two_preagg.c`).
-///
-/// # Safety
-/// Slice pointers cover `ncols` and `nb`; output pointers are valid.
-pub(crate) unsafe fn sift_rs_two_bounds_date_range(
-    typids: *const u32,
-    attnos: *const i16,
-    ncols: c_int,
-    bounds: *const CSiftAggBound,
-    nb: c_int,
-    lo_out: &mut f64,
-    hi_out: &mut f64,
-    att_out: &mut i16,
-) -> bool {
-    let nc = ncols.max(0) as usize;
-    let nbu = nb.max(0) as usize;
-    // SAFETY: caller guarantees slice bounds and writable outputs.
-    unsafe {
-        let ts = opt_slice(typids, nc);
-        let atts = opt_slice(attnos, nc);
-        let bs = opt_slice(bounds, nbu);
-        for s in 0..nc {
-            let mut has_lo = false;
-            let mut has_hi = false;
-            let mut l = 0.0f64;
-            let mut h = 0.0f64;
-            for b in bs {
-                if b.isnull || b.slot != (s as c_int) {
-                    continue;
-                }
-                if b.has_lo
-                    && let Some(v) = datum_day_i64(ts[s], b.lo)
-                {
-                    l = if has_lo { l.max(v) } else { v };
-                    has_lo = true;
-                }
-                if b.has_hi
-                    && let Some(v) = datum_day_i64(ts[s], b.hi)
-                {
-                    h = if has_hi { h.min(v) } else { v };
-                    has_hi = true;
-                }
+pub(crate) fn bounds_date_range(
+    input: &CSiftAggInput,
+    bounds: &[CSiftAggBound],
+) -> Option<(f64, f64, i16)> {
+    for (s, col) in input.col[..input.ncols as usize].iter().enumerate() {
+        let mut has_lo = false;
+        let mut has_hi = false;
+        let mut l = 0.0f64;
+        let mut h = 0.0f64;
+        for b in bounds {
+            if b.isnull || b.slot != (s as c_int) {
+                continue;
             }
-            if has_lo && has_hi && h >= l {
-                *lo_out = l;
-                *hi_out = h;
-                *att_out = atts[s];
-                return true;
+            if b.has_lo
+                && let Some(v) = datum_day_i64(col.typid, b.lo)
+            {
+                l = if has_lo { l.max(v) } else { v };
+                has_lo = true;
+            }
+            if b.has_hi
+                && let Some(v) = datum_day_i64(col.typid, b.hi)
+            {
+                h = if has_hi { h.min(v) } else { v };
+                has_hi = true;
             }
         }
-        false
+        if has_lo && has_hi && h >= l {
+            return Some((l, h, col.attno));
+        }
     }
+    None
 }
 
 /// Checks whether a preagg index plan only has month-grain calendar dims (`sift_preagg_plan_is_month_only`).

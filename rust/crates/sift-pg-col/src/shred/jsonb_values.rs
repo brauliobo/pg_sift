@@ -137,7 +137,7 @@ pub unsafe fn sift_flip7_jsonb_present_mask(
         }
         let col = unsafe { *indkeys.add(i) };
         let mut nl = true;
-        if which == 1 && col != 0 {
+        if which == SIFT_COL_PRESENT_NULLABLE && col != 0 {
             let mut qc_res: bool = false;
             unsafe {
                 values::sift_cm_jsonb_present_mask(

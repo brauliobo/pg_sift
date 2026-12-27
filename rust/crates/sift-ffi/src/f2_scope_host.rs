@@ -85,6 +85,8 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_mem_init_sub: sift_pg_runtime::crt::memtrack::sift_mem_init_sub,
     sift_mem_par_budget: sift_pg_runtime::crt::memtrack::sift_mem_par_budget,
     sift_mem_pressure: sift_pg_runtime::crt::memtrack::sift_mem_pressure,
+    #[cfg(feature = "testing")]
+    sift_memtrack_note: sift_pg_runtime::crt::test_pg::mem_leak::sift_memtrack_note,
     sift_mem_raw_bytes: sift_pg_runtime::crt::memtrack::sift_mem_raw_bytes,
     sift_mem_rebase: sift_pg_runtime::crt::memtrack::sift_mem_rebase,
     sift_mem_reset_release: sift_pg_runtime::crt::memtrack::sift_mem_reset_release,

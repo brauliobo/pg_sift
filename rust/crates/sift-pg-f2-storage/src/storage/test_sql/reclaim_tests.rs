@@ -45,13 +45,10 @@ use crate::host::sift_lease_test_evict;
 use crate::host::{
     SiftCardEst, SiftCardPred, SiftCardQuery, SiftCardStatsView, sift_rs_card_estimate,
 };
+use sift_cost::card_stats::{CSTAT_HAS_HIST, CSTAT_HAS_RANGE, CardPredKind};
 
 const F2T_DV_ARRAY_MAX: u16 = 512;
 const F2T_COLOP_GE: i32 = 6;
-const F2T_SCP_EQ: c_int = 0;
-const F2T_SCP_RANGE: c_int = 2;
-const F2T_CSTAT_HAS_RANGE: u16 = 1 << 0;
-const F2T_CSTAT_HAS_HIST: u16 = 1 << 1;
 const F2T_PIN_ACTIVE_WORDS: usize = 128;
 
 use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
@@ -477,7 +474,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let first_v = 0u64;
     // SAFETY: `SiftCardPred`, `SiftCardQuery`, `SiftCardEst` are POD.
     let mut cpred: SiftCardPred = unsafe { zeroed() };
-    cpred.kind = F2T_SCP_EQ;
+    cpred.kind = CardPredKind::Eq as c_int;
     cpred.vals = &first_v;
     cpred.nvals = 1;
     let mut cq: SiftCardQuery = unsafe { zeroed() };
@@ -487,8 +484,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     // SAFETY: `sift_rs_card_estimate` is pure Rust.
     unsafe { sift_rs_card_estimate(card, &cq, &mut est) };
     if est.exact_zero
-        || (col0_flags & (F2T_CSTAT_HAS_RANGE | F2T_CSTAT_HAS_HIST))
-            != (F2T_CSTAT_HAS_RANGE | F2T_CSTAT_HAS_HIST)
+        || (col0_flags & (CSTAT_HAS_RANGE | CSTAT_HAS_HIST)) != (CSTAT_HAS_RANGE | CSTAT_HAS_HIST)
     {
         return Err(err_msg(
             "the sampled range or histogram is missing or ruled out an unsampled value",
@@ -496,7 +492,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     }
     // SAFETY: `SiftCardPred` is POD.
     let mut cpred2: SiftCardPred = unsafe { zeroed() };
-    cpred2.kind = F2T_SCP_RANGE;
+    cpred2.kind = CardPredKind::Range as c_int;
     cpred2.has_hi = true;
     cpred2.hi = last_val / 2;
     cq.preds = &cpred2;

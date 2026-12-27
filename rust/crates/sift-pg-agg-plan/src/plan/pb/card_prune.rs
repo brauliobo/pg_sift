@@ -321,15 +321,11 @@ pub fn card_shape_prune_rs(
                     };
                     let leaf = leaf_of(ix, relid, vnode)?;
                     if leaf >= 0
-                        && (leaf as u32) < sv.ncols
-                        && !sv.cols.is_null()
-                        && !(pg_leaf::ast_has_vars(list_nth(oi.args, 1 - side))? != 0)
+                        && pg_leaf::ast_has_vars(list_nth(oi.args, 1 - side))? == 0
+                        && let Some(cs) = super::cost::leaf_stats(sv, leaf)?
+                        && (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0
                     {
-                        // SAFETY: `leaf < sv.ncols`.
-                        let cs = unsafe { &*sv.cols.add(leaf as usize) };
-                        if (cs.flags & SIFT_CSTAT_HAS_RANGE) != 0 {
-                            matched_ov = Some(cs.zone_overlap_ratio);
-                        }
+                        matched_ov = Some(cs.zone_overlap_ratio);
                     }
                 }
             }

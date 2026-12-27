@@ -170,16 +170,6 @@ fn explain_uint(es: *mut c_void, label: &CStr, val: u64) -> Result<(), SiftError
     cb_explain(EXP_OP_UINT, &mut a)
 }
 
-const UNNEST_FN_NAMES: [&str; 7] = [
-    "unnest",
-    "jsonb_to_recordset",
-    "jsonb_array_elements_text",
-    "jsonb_object_keys",
-    "jsonb_array_elements",
-    "jsonb_each",
-    "jsonb_each_text",
-];
-
 unsafe fn explain_doc_reads_inner(
     spec: *const CSiftAggSpec,
     desc: *mut c_void,
@@ -192,13 +182,26 @@ unsafe fn explain_doc_reads_inner(
         // SAFETY: `sp.ext` is valid when non-null.
         let ext = unsafe { &*sp.ext };
         if ext.unnest && !ext.row_tests {
-            let fn_idx = (ext.elem.r#fn as usize).min(UNNEST_FN_NAMES.len() - 1);
+            let name = match ext.elem.r#fn {
+                0 => "unnest",
+                1 => "jsonb_to_recordset",
+                3 => "jsonb_array_elements_text",
+                4 => "jsonb_object_keys",
+                6 => "jsonb_array_elements",
+                7 => "jsonb_each",
+                8 => "jsonb_each_text",
+                _ => {
+                    return Err(SiftError::Invariant {
+                        msg: "invalid lateral expansion".into(),
+                    });
+                }
+            };
             let prefix = if ext.elem.left {
                 "Left lateral"
             } else {
                 "Lateral"
             };
-            expansion.push(format!("{prefix} {}", UNNEST_FN_NAMES[fn_idx]));
+            expansion.push(format!("{prefix} {name}"));
         }
         if ext.series.lo > 0 {
             expansion.push(if ext.series.left {

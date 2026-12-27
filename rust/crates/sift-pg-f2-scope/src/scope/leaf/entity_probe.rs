@@ -428,7 +428,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
                 )
             });
             set_i(i64::from(npo));
-            let mut ok = qstate == 0; // SIFT_UNNEST_QUALS_EXACT
+            let mut ok = qstate == crate::f2::scope::unnest::run::abi::UN_QUALS_EXACT;
             let vq = if ok && !ispec.vqual.is_null() {
                 let mut offer: crate::shared::CSiftF2GranOffer = unsafe { zeroed() };
                 offer.rel = a0;
