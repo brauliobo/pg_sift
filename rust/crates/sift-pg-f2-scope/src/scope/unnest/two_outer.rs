@@ -239,41 +239,50 @@ impl StreamOuterBatchState {
         Some(i)
     }
 
+    #[inline(always)]
     fn save_distinct(&mut self, group: usize, agg: usize, value: Datum) -> bool {
         let last = &mut self.groups[group].last[agg];
-        if *last != 0 && self.values[usize::from(*last - 1)].value == value {
+        let vals_ptr = self.values.as_ptr();
+        if *last != 0 && unsafe { (*vals_ptr.add(usize::from(*last - 1))).value } == value {
             return true;
         }
         const INDEX: u16 = (STREAM_VALUES - 1) as u16;
         let hash = outer_distinct_hash(group, agg, value as u64);
         let tag = ((hash >> 16) as u16 & !INDEX).max(STREAM_VALUES as u16);
         let mask = self.value_at.len() - 1;
+        let vat_ptr = self.value_at.as_mut_ptr();
         let mut at = hash as usize & mask;
-        loop {
-            let entry = self.value_at[at];
-            if entry == 0 {
-                break;
-            }
-            if entry & !INDEX == tag {
-                let d = &self.values[usize::from(entry & INDEX)];
-                if usize::from(d.group) == group && usize::from(d.agg) == agg && d.value == value {
-                    *last = (entry & INDEX) + 1;
-                    return true;
+        // SAFETY: `at <= mask < self.value_at.len()` and every stored index `< self.values.len()`.
+        unsafe {
+            loop {
+                let entry = *vat_ptr.add(at);
+                if entry == 0 {
+                    break;
                 }
+                if entry & !INDEX == tag {
+                    let d = &*vals_ptr.add(usize::from(entry & INDEX));
+                    if usize::from(d.group) == group
+                        && usize::from(d.agg) == agg
+                        && d.value == value
+                    {
+                        *last = (entry & INDEX) + 1;
+                        return true;
+                    }
+                }
+                at = (at + 1) & mask;
             }
-            at = (at + 1) & mask;
+            if self.values.len() == STREAM_VALUES {
+                return false;
+            }
+            self.values.push(StreamOuterDistinct {
+                value,
+                group: group as u16,
+                agg: agg as u8,
+            });
+            *last = self.values.len() as u16;
+            *vat_ptr.add(at) = tag | (*last - 1);
+            true
         }
-        if self.values.len() == STREAM_VALUES {
-            return false;
-        }
-        self.values.push(StreamOuterDistinct {
-            value,
-            group: group as u16,
-            agg: agg as u8,
-        });
-        *last = self.values.len() as u16;
-        self.value_at[at] = tag | (*last - 1);
-        true
     }
 
     #[allow(clippy::too_many_arguments)]

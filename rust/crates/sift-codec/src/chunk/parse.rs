@@ -207,11 +207,10 @@ pub(super) fn parse_node<'a, H: Host>(
             let cb = parse_child(CcKind::Int, data.sub(CC_NHDR + dl, cl)?, n, depth + 1, host)?;
             let mut dict = vec![0i64; d as usize];
             nd_i64(&ca, &mut dict)?;
-            if dict
-                .windows(2)
-                .fold(false, |bad, pair| bad | (pair[0] >= pair[1]))
-            {
-                return Err(corrupt("dictionary is not sorted"));
+            for i in 1..dict.len() {
+                if dict[i - 1] >= dict[i] {
+                    return Err(corrupt("dictionary is not sorted"));
+                }
             }
             nd.a = Some(ca);
             nd.b_child = Some(cb);

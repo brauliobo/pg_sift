@@ -142,6 +142,19 @@ fn cmp_i32_res(cmp: i32, c: i32) -> bool {
     }
 }
 
+#[inline(always)]
+fn cmp_to_simd_op(cmp: i32) -> sift_simd::agg::CmpOp {
+    use sift_simd::agg::CmpOp;
+    match cmp {
+        SCMP_EQ => CmpOp::Eq,
+        SCMP_NE => CmpOp::Ne,
+        SCMP_LT => CmpOp::Lt,
+        SCMP_LE => CmpOp::Le,
+        SCMP_GT => CmpOp::Gt,
+        _ => CmpOp::Ge,
+    }
+}
+
 fn eval_cmp_typed<T: Copy>(
     a: &CSiftVec,
     b: &CSiftVec,
@@ -154,10 +167,27 @@ fn eval_cmp_typed<T: Copy>(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let xs = slice::from_raw_parts(a.data.cast::<T>(), n);
-        for (i, &x) in xs.iter().enumerate() {
-            let y = if bk { c } else { *b.data.cast::<T>().add(i) };
-            if pred(x, y) {
-                out[i >> 6] |= 1u64 << (i & 63);
+        let nw = n.div_ceil(64);
+        if bk {
+            for (wi, slot) in out[..nw].iter_mut().enumerate() {
+                let start = wi * 64;
+                let end = n.min(start + 64);
+                let mut w = 0u64;
+                for (j, &x) in xs[start..end].iter().enumerate() {
+                    w |= u64::from(pred(x, c)) << j;
+                }
+                *slot = w;
+            }
+        } else {
+            let ys = slice::from_raw_parts(b.data.cast::<T>(), n);
+            for (wi, slot) in out[..nw].iter_mut().enumerate() {
+                let start = wi * 64;
+                let end = n.min(start + 64);
+                let mut w = 0u64;
+                for (j, (&x, &y)) in xs[start..end].iter().zip(&ys[start..end]).enumerate() {
+                    w |= u64::from(pred(x, y)) << j;
+                }
+                *slot = w;
             }
         }
     }
@@ -192,6 +222,27 @@ pub unsafe fn exec_cmp_vec(
     out.fill(0);
     // SAFETY: dispatches typed lane comparison over `a` and `b`/immediate `op.imm`.
     unsafe {
+        if bk {
+            let sop = cmp_to_simd_op(cmp);
+            match ty {
+                SVEC_I32 => {
+                    let xs = slice::from_raw_parts(a.data.cast::<i32>(), n);
+                    sift_simd::agg::cmp_i32(out, xs, sop, op.imm.imm_i64 as i32);
+                    return;
+                }
+                SVEC_I64 | SVEC_NUM64 => {
+                    let xs = slice::from_raw_parts(a.data.cast::<i64>(), n);
+                    sift_simd::agg::cmp_i64(out, xs, sop, op.imm.imm_i64);
+                    return;
+                }
+                SVEC_NUM128 => {}
+                _ => {
+                    let xs = slice::from_raw_parts(a.data.cast::<f64>(), n);
+                    sift_simd::agg::cmp_f64(out, xs, sop, op.imm.imm_f64);
+                    return;
+                }
+            }
+        }
         match ty {
             SVEC_I32 => eval_cmp_typed(a, b, bk, op.imm.imm_i64 as i32, n, out, |x, y| {
                 cmp_ord(cmp, x.cmp(&y))

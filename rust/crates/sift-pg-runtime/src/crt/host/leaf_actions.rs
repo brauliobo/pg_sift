@@ -363,10 +363,38 @@ pub(super) unsafe fn jsonb_build_obj(
                 if vtype == UNKNOWNOID {
                     st_try!(jb_escape(&mut out, vval as usize as *mut c_void, err));
                 } else {
-                    let mut vfinfo = [0u64; 8];
-                    let (vcat, vout_oid) = match json_categorize(vtype, &mut vfinfo, err) {
-                        Ok(v) => v,
-                        Err(st) => return st,
+                    const BUILTIN_OID_MAX: u32 = 16384;
+                    thread_local! {
+                        static JCAT_CACHE: std::cell::RefCell<[(u32, i32, u32); 16]> =
+                            const { std::cell::RefCell::new([(0, 0, 0); 16]) };
+                    }
+                    let cached = if vtype < BUILTIN_OID_MAX {
+                        JCAT_CACHE.with(|c| {
+                            let tab = c.borrow();
+                            tab.iter()
+                                .find(|(t, _, _)| *t == vtype)
+                                .map(|&(_, cat, oid)| (cat, oid))
+                        })
+                    } else {
+                        None
+                    };
+                    let (vcat, vout_oid) = if let Some(hit) = cached {
+                        hit
+                    } else {
+                        let mut vfinfo = [0u64; 8];
+                        let res = match json_categorize(vtype, &mut vfinfo, err) {
+                            Ok(v) => v,
+                            Err(st) => return st,
+                        };
+                        if vtype < BUILTIN_OID_MAX {
+                            JCAT_CACHE.with(|c| {
+                                let mut tab = c.borrow_mut();
+                                if let Some(slot) = tab.iter_mut().find(|(t, _, _)| *t == 0) {
+                                    *slot = (vtype, res.0, res.1);
+                                }
+                            });
+                        }
+                        res
                     };
                     st_try!(jb_datum_json(&mut out, vval, vcat, vout_oid, err));
                 }

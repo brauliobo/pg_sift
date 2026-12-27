@@ -265,42 +265,57 @@ fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
     codes > 0 && d.shape.nkeys > 1
 }
 
-fn probe_memo_key<const N: usize, const W: usize>(
-    d: &CSiftStarDim,
-    p: &CSiftStarProbe,
-    row: u32,
+#[derive(Copy, Clone)]
+struct MemoColMeta {
+    data: *const u8,
+    valid: *const u64,
+    vtype: u32,
+    all_valid: bool,
+}
+
+#[inline(always)]
+unsafe fn probe_memo_key_fast<const N: usize, const W: usize>(
+    cols: &[MemoColMeta; N],
+    null_safe: u32,
+    count: usize,
+    idx: usize,
     key: &mut ProbeMemoKey<N, W>,
 ) -> bool {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    // SAFETY: `cols` holds valid vector data/valid pointers for `idx`.
     unsafe {
-        let idx = row as usize;
-        let count = if N == SIFT_STAR_MAX_KEYS {
-            d.shape.nkeys as usize
-        } else {
-            N
-        };
+        key.nulls = 0;
         for k in 0..count {
-            let v = &*p.key[k];
-            if !v.valid_at(idx) {
-                if ((d.shape.null_safe >> k) & 1) == 0 {
+            let c = &cols[k];
+            if !c.all_valid && ((*c.valid.add(idx >> 6) >> (idx & 63)) & 1) == 0 {
+                if ((null_safe >> k) & 1) == 0 {
                     return false;
                 }
                 key.nulls |= 1u32 << k;
+                key.word[k] = [0; W];
             } else {
-                match v.r#type {
+                match c.vtype {
                     SVEC_STRVIEW if W == 2 => {
-                        let [lo, hi] = *v.data.cast::<[u64; 2]>().add(idx);
+                        let [lo, hi] = *c.data.cast::<[u64; 2]>().add(idx);
                         key.word[k][0] = lo;
                         key.word[k][1] = hi;
                     }
                     SVEC_DICT32 | SVEC_I32 => {
-                        key.word[k][0] = u64::from(*v.data.cast::<u32>().add(idx));
+                        key.word[k][0] = u64::from(*c.data.cast::<u32>().add(idx));
+                        if W == 2 {
+                            key.word[k][1] = 0;
+                        }
                     }
                     SVEC_I64 => {
-                        key.word[k][0] = *v.data.cast::<u64>().add(idx);
+                        key.word[k][0] = *c.data.cast::<u64>().add(idx);
+                        if W == 2 {
+                            key.word[k][1] = 0;
+                        }
                     }
                     _ => {
-                        key.word[k][0] = u64::from(*v.data.cast::<u8>().add(idx));
+                        key.word[k][0] = u64::from(*c.data.add(idx));
+                        if W == 2 {
+                            key.word[k][1] = 0;
+                        }
                     }
                 }
             }
@@ -316,24 +331,47 @@ unsafe fn probe_memo<const N: usize, const W: usize>(
 ) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let empty = ProbeMemoKey {
-            word: [[0; W]; N],
-            nulls: 0,
+        let count = if N == SIFT_STAR_MAX_KEYS {
+            d.shape.nkeys as usize
+        } else {
+            N
         };
+        let mut cols = [MemoColMeta {
+            data: ptr::null(),
+            valid: ptr::null(),
+            vtype: 0,
+            all_valid: true,
+        }; N];
+        for k in 0..count {
+            let v = &*p.key[k];
+            cols[k] = MemoColMeta {
+                data: v.data.cast_const().cast::<u8>(),
+                valid: v.valid.cast_const(),
+                vtype: v.r#type,
+                all_valid: v.all_valid,
+            };
+        }
+        let null_safe = d.shape.null_safe;
         let mut used = [0u64; PROBE_MEMO_SLOTS / 64];
         let mut memo =
             [core::mem::MaybeUninit::<(ProbeMemoKey<N, W>, u32)>::uninit(); PROBE_MEMO_SLOTS];
         let mut cells = [ProbeCell::default(); N];
         let mut hits = 0u32;
+        let mut key = ProbeMemoKey {
+            word: [[0; W]; N],
+            nulls: 0,
+        };
 
         for r in 0..u32::from(p.n) {
-            let mut key = empty;
-            if !bit_at(p.active, r) || !probe_memo_key(d, p, r, &mut key) {
+            if !bit_at(p.active, r)
+                || !probe_memo_key_fast(&cols, null_safe, count, r as usize, &mut key)
+            {
                 *match_out.add(r as usize) = 0;
                 continue;
             }
             let mut hash = u64::from(key.nulls);
-            for word in &key.word {
+            for k in 0..count {
+                let word = &key.word[k];
                 hash = hash.wrapping_mul(31).wrapping_add(word[0]);
                 if W == 2 {
                     hash = hash

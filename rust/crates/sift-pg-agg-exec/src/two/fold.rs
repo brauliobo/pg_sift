@@ -170,6 +170,7 @@ pub unsafe fn sift_two_fold_direct_attno(
 
 /// # Safety
 /// `inputs`, `values`, `nulls`, `out` must be valid per the C-ABI contract.
+#[inline]
 pub unsafe fn sift_two_fold_direct_value(
     inputs: *const TwoDirectInput,
     input: c_int,

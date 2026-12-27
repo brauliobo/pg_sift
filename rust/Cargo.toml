@@ -235,11 +235,7 @@ codegen-units = 16
 panic = "unwind"
 overflow-checks = false
 
-# Optimize cold storage/maintenance/table/BM25 crates for size to keep L1 I-cache hot for planner & agg execution.
-[profile.release.package.sift-pg-f2-storage]
-opt-level = "s"
-[profile.release.package.sift-pg-f2-scope]
-opt-level = "s"
+# Optimize cold maintenance/table/BM25/F1 crates for size to keep L1 I-cache hot for planner & agg execution.
 [profile.release.package.sift-pg-f1]
 opt-level = "s"
 [profile.release.package.sift-pg-bm25]

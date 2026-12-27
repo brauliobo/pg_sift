@@ -461,3 +461,56 @@ fn crc32c_exhaustive_lengths_alignment_and_incremental() {
     rebind_mode(SimdMode::Auto);
     let _ = det;
 }
+
+#[test]
+fn agg_hash_core_and_wide_batch_match_scalar() {
+    use sift_simd::agg::{agg_hash_core_hw, crc32c_key_lanes, hash1, wide_batch_hash_hw};
+    const HASH_S0: u32 = 0x9E37_79B9;
+    const HASH_S1: u32 = 0x85EB_CA6B;
+    const HASH_S2: u32 = 0xC2B2_AE35;
+    const FIB64: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    let mut buf = Vec::new();
+    let mut offs = Vec::new();
+    let mut lens = Vec::new();
+    let mut nulls = Vec::new();
+    let mut want_hashes = Vec::new();
+    for len in 0usize..=96 {
+        let start = buf.len() as u32;
+        let bytes: Vec<u8> = (0..len)
+            .map(|i| ((i * 37 + len * 13 + 7) & 0xFF) as u8)
+            .collect();
+        buf.extend_from_slice(&bytes);
+        let null_mask = (len as u64) * 0x101;
+        let mut w0_arr = [0u8; 8];
+        let take = len.min(8);
+        w0_arr[..take].copy_from_slice(&bytes[..take]);
+        let w0 = u64::from_le_bytes(w0_arr);
+        let rest = if len > 8 { &bytes[8..] } else { &[] };
+        let [c0, c1, c2] = crc32c_key_lanes([HASH_S0, HASH_S1, HASH_S2], w0, rest);
+        let expected_core = hash1(
+            (((c1 as u64) << 32) | (c0 as u64)) ^ (c2 as u64).wrapping_mul(FIB64) ^ (len as u64),
+        );
+        if let Some(hw) = agg_hash_core_hw(w0, rest, len as u32) {
+            assert_eq!(hw, expected_core, "agg_hash_core_hw mismatch at len={len}");
+        }
+        offs.push(start);
+        lens.push(len as u32);
+        nulls.push(null_mask);
+        want_hashes.push(hash1(expected_core ^ null_mask));
+    }
+    let mut got_hashes = vec![0u64; offs.len()];
+    // SAFETY: all slices have equal length and all (off, len) spans are in bounds of `buf`.
+    if unsafe {
+        wide_batch_hash_hw(
+            buf.as_ptr(),
+            offs.as_ptr(),
+            lens.as_ptr(),
+            nulls.as_ptr(),
+            got_hashes.as_mut_ptr(),
+            offs.len(),
+        )
+    } {
+        assert_eq!(got_hashes, want_hashes, "wide_batch_hash_hw mismatch");
+    }
+}
