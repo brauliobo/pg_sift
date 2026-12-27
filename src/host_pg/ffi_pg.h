@@ -8,7 +8,7 @@
 #include "utils/resowner.h"
 #include "core/sift.h"
 #include "core/pg.h"
-#include "core/sift_rs_ffi.h"
+#include "core/span.h"
 typedef struct SiftFfiFrame
 {
 	struct SiftFfiFrame *prev;
@@ -35,12 +35,10 @@ extern SiftStatus sift_host_mcxt_register_cb(MemoryContext cx, MemoryContextCall
 extern SysScanDesc sift_host_oid_scan_begin(Oid relid, Oid idxid, AttrNumber attnum, Oid key_oid, Relation *cat_out);
 extern SiftStatus sift_host_pg_mcxt_reset(MemoryContext cx, SiftErrBuf *err);
 extern SiftStatus sift_host_pg_mcxt_delete(MemoryContext cx, SiftErrBuf *err);
-extern SiftStatus sift_host_pg_mcxt_create_small(MemoryContext parent, const char *name,
-												 MemoryContext *out, SiftErrBuf *err);
+extern SiftStatus sift_host_pg_mcxt_create_small(MemoryContext parent, const char *name, MemoryContext *out, SiftErrBuf *err);
 extern SiftStatus sift_host_pg_buffile_write(BufFile *f, const void *data, Size len, SiftErrBuf *err);
 extern SiftStatus sift_host_pg_buffile_read(BufFile *f, void *dst, Size len, SiftErrBuf *err);
-extern SiftStatus sift_host_pg_blk_read_copy(Relation rel, BlockNumber blk, BufferAccessStrategy bas,
-											 void *dst, SiftErrBuf *err);
+extern SiftStatus sift_host_pg_blk_read_copy(Relation rel, BlockNumber blk, BufferAccessStrategy bas, void *dst, SiftErrBuf *err);
 extern bool sift_pg_xid_precedes(TransactionId a, TransactionId b);
 extern bool sift_pg_xid_follows(TransactionId a, TransactionId b);
 extern bool sift_pg_xid_precedes_or_equals(TransactionId a, TransactionId b);
@@ -48,8 +46,7 @@ extern bool sift_pg_mxid_precedes(MultiXactId a, MultiXactId b);
 extern void sift_pg_lock_buffer(Buffer buffer, int mode);
 extern int sift_pg_tranche_new(const char *name);
 extern void sift_pg_tranche_register(int tranche, const char *name);
-extern void sift_r3_pg_explain_init(void (*per_plan)(void *),
-									void (*per_node)(void *, void *));
+extern void sift_r3_pg_explain_init(void (*per_plan)(void *), void (*per_node)(void *, void *));
 extern void sift_r3_pg_rel_info_hook_sync(bool end);
 typedef struct SiftRsResSlot
 {
@@ -57,8 +54,7 @@ typedef struct SiftRsResSlot
 	void	   *ptr;
 	void		(*release_fn) (void *ptr, bool is_commit);
 } SiftRsResSlot;
-extern SiftRsResSlot *sift_rs_res_own(ResourceOwner owner, MemoryContext cx,
-									  void *ptr, void (*release_fn) (void *, bool));
+extern SiftRsResSlot *sift_rs_res_own(ResourceOwner owner, MemoryContext cx, void *ptr, void (*release_fn) (void *, bool));
 extern void sift_rs_res_drop(SiftRsResSlot *slot, bool is_commit);
 #define SIFT_HOST_TRY(err_out, st_var)									\
 	do {																\

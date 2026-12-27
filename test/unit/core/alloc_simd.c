@@ -37,7 +37,7 @@ oom_repalloc_huge(void *p, Size n)
 #include "core/sift.h"
 #include "core/host.h"
 
-#include "bm25/analyze/analyze.h"
+#include "bm25/query/query.h"
 
 #define MEMO_MAX		(8 * 1024 * 1024)
 #define MEMO_TAB0		4096

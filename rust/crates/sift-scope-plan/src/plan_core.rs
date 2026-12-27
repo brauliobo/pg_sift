@@ -27,7 +27,7 @@ const COLS_F8: u32 = 3;
 
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_SUM};
 
-/// `ScopeTimeGrain` ordinals (`src/agg/scope/ffi.h`).
+/// `ScopeTimeGrain` ordinals (`src/agg/star/ffi.h`).
 const GRAIN_DAY: u8 = 2;
 const GRAIN_WEEK: u8 = 4;
 
@@ -35,7 +35,7 @@ const GRAIN_WEEK: u8 = 4;
 const FCLAUSE_DIST_DIM: i32 = 0x0400;
 const FCLAUSE_DIM_JOIN_FLT: i32 = 0xA000;
 
-/// `SCOPE_TOPK_MAX` (`src/agg/scope/ffi.h`).
+/// `SCOPE_TOPK_MAX` (`src/agg/star/ffi.h`).
 pub const SCOPE_TOPK_MAX: i64 = 1000;
 
 /// Strategy numbers (`access/stratnum.h`).

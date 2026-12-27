@@ -15,7 +15,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/compact/compact.h"
+#include "col/f2/f2.h"
 #include "table/f2/ffi.h"
 
 static uint64 cmp_calls = 0;

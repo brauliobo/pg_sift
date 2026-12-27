@@ -52,7 +52,7 @@ pub struct SiftColIndexStatsC {
     pub heap_pages: u32,
 }
 
-/// C-ABI mirror of `SiftDirSnapshot` (`src/core/f1/store/store.h`).
+/// C-ABI mirror of `SiftDirSnapshot` (`src/core/f1/page.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDirSnapshotC {
@@ -97,7 +97,7 @@ pub struct SiftDeltaReaderC {
     pub position: u32,
 }
 
-/// C-ABI mirror of `SiftF1TextTest` (`src/col/f1/store_ops.h`).
+/// C-ABI mirror of `SiftF1TextTest` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1TextTestC {
@@ -126,7 +126,7 @@ pub struct SiftVecC {
     pub typbyval: bool,
 }
 
-/// C-ABI mirror of `SiftF1Src` (`src/col/f1/store_ops.h`).
+/// C-ABI mirror of `SiftF1Src` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1SrcC {
@@ -259,7 +259,7 @@ pub struct SiftTombMemoC {
     pub ring: SiftRingC,
 }
 
-/// C-ABI mirror of `SiftColSource` (`src/col/f1/scan/int.h`).
+/// C-ABI mirror of `SiftColSource` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftColSourceC {

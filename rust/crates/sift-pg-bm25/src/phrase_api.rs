@@ -27,7 +27,7 @@ use super::pos_phrase::sift_rs_posctx_rank;
 
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 
-/// C-ABI mirror of `PosCtx` in `src/bm25/eval/int.h`.
+/// C-ABI mirror of `PosCtx` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPosCtx {

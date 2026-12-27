@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `src/agg/fuse/ffi.h` (replaces `src/host_pg/agg_exec_fuse_safety.c`).
+//! Live C-ABI cutover for `src/agg/accumulator.h` (replaces `src/host_pg/agg_exec_fuse_safety.c`).
 
 use crate::plan::node::ca::{self, Request};
 use core::ffi::c_void;
@@ -18,7 +18,7 @@ use crate::plan::node::{
 };
 use crate::plan::order::first_path::distinct_on_res;
 
-/// C-ABI mirror of `PlanRaiseWalk` (`src/agg/fuse/ffi.h`).
+/// C-ABI mirror of `PlanRaiseWalk` (`src/agg/accumulator.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CPlanRaiseWalk {
@@ -31,7 +31,7 @@ pub struct CPlanRaiseWalk {
     pub sub_memo: *mut u8,
 }
 
-/// C-ABI prefix of `SiftAggFuseArm` (`src/agg/fuse/ffi.h`).
+/// C-ABI prefix of `SiftAggFuseArm` (`src/agg/accumulator.h`).
 #[repr(C)]
 struct FuseArmPrefix {
     owner: *mut c_void,

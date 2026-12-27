@@ -4,22 +4,8 @@
 #
 # sources
 # headers
-agg/filter_adapt.h
-agg/kern/kern.h
-agg/stream_exec.h
 agg/vec.h
-agg/vexpr/vexpr.h
-agg/window.h
-col/codec/codec.h
 col/col.h
 col/f2/portable.h
-col/granule/cfilt/kern.h
 col/hll.h
-col/shred/shred.h
-col/f1/enc/enc.h
 col/f1/portable.h
-col/f1/preagg/preagg.h
-col/f1/seg/seg.h
-col/f1/seg/int.h
-core/simd_kern.h
-core/wide_datum.h

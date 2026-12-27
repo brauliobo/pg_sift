@@ -1,7 +1,7 @@
 #include "postgres.h"
 
 #include "agg/planning.h"
-#include "core/cmp.h"
+#include "core/cachebudget.h"
 #include "test/common/testrng.h"
 
 static SiftRng rng;

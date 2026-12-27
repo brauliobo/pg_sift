@@ -3,7 +3,7 @@
  * callback trampolines, and globals for Format 1 root hooks (hooks_a/b/rk).
  */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_rs.h"
+#include "table/f1/ffi.h"
 #include "access/relscan.h"
 #include "catalog/indexing.h"
 #include "catalog/partition.h"
@@ -19,20 +19,15 @@
 #include "utils/array.h"
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
-#include "col/am/ffi.h"
-#include "col/col.h"
 #include "col/ffi.h"
-#include "col/f1/conn/conn.h"
-#include "col/f1/store_ops.h"
+#include "col/col.h"
+#include "col/f1/ffi.h"
 #include "col/hll.h"
-#include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/ffi.h"
 #include "core/f1/lane.h"
 #include "core/maint/ffi.h"
 #include "core/sift.h"
-#include "table/ffi.h"
-#include "table/f1/ffi.h"
 
 static inline bool
 sift_col_def_shape_start(const SiftColDef *defs, int i)

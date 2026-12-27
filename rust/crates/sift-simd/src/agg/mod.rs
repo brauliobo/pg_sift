@@ -18,7 +18,7 @@ pub use x86::{
     minmax_i64_avx512, sum_f64_avx2, sum_f64_avx512, sum_i64_avx2, sum_i64_avx512,
 };
 
-/// Predicate comparison operator mirroring `SiftCmpOp` in `src/agg/kern/kern.h`.
+/// Predicate comparison operator mirroring `SiftCmpOp` in `src/agg/vec.h`.
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum CmpOp {
@@ -190,7 +190,7 @@ pub(super) fn f64_tail_sum(
     f64_tree_sum(a, init)
 }
 
-/// Single-value 64-bit mixer matching `sift_aggk_hash1` in `src/agg/kern/kern.h`.
+/// Single-value 64-bit mixer matching `sift_aggk_hash1` in `src/agg/vec.h`.
 #[inline]
 pub const fn hash1(mut x: u64) -> u64 {
     x = (x ^ (x >> 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);

@@ -5,7 +5,7 @@
 #include "core/sift.h"
 #include "agg/vec.h"
 #include "col/ffi.h"
-#include "col/f2/part/format.h"
+#include "col/f2/meta.h"
 #define SIFT_TSTRIDE_ROWS		256
 typedef struct SiftTimeStride
 {
@@ -135,10 +135,6 @@ StaticAssertDecl(sizeof(SiftPartColIdentity) == 8, "SiftPartColIdentity must be 
 #define SIFT_ENC_KEY_EQ_VALID	UINT16_C(0x2000)	/* the key is on the rows that have a value, and on no other: no byte */
 #define SIFT_ENC_KEY_HAS_MASK	UINT16_C(0x4000)	/* a SiftKeyPresentHdr and the rows of the key follow the exceptions */
 #define SIFT_ENC_KEY_ANY		(SIFT_ENC_KEY_ALL_PRESENT | SIFT_ENC_KEY_ALL_ABSENT | SIFT_ENC_KEY_EQ_VALID | SIFT_ENC_KEY_HAS_MASK)
-/*
- * The body of a SIFT_ENC_FRAMED chunk (a STR_BLOCK or FLOAT_BSS of a sift_table part): the header, nframes + 1 offsets (uint32, from the end of the table, ascending), then the frames, each of
- * SIFT_FRAME_ROWS nonnull values (the last the rest) coded and compressed by itself, so that a value is read by inflating its frame and not the whole chunk.
- */
 typedef struct SiftChunkFrameHdr
 {
 	uint32		nframes;
@@ -276,7 +272,6 @@ typedef struct SiftExcHeader
 #define SIFT_EXC_MASK_WORDS		(SIFT_GRANULE_ROWS / 64)
 #define SIFT_EXC_SPARSE_MAX		511
 #define SIFT_EXC_MASKED			UINT16_C(1)
-/* Every entry is a bare kind (no payload): the block is the header and the kind of each row of the chunk as a cascade of the codec (payload_bytes: its bytes), the entries and the mask are made when the chunk is opened */
 #define SIFT_EXC_KINDS_PACKED	UINT16_C(1 << 1)
 #define SIFT_EXC_MASK_BYTES(h)	(((h)->flags & SIFT_EXC_MASKED) ? SIFT_EXC_MASK_WORDS * 8 : 0)
 typedef struct SiftChunk
@@ -302,11 +297,6 @@ typedef struct SiftStrOwn
 {
 	void	   *a[3];
 } SiftStrOwn;
-/*
- * The rows of a column of one granule decoded batch after batch (sift_granule_decode_vec for each batch opens the chunk again, and decodes what it holds before the batch again): the chunk is
- * opened once and the state of the decode (the rank of the validity, the codec, a dictionary, the strings of a block) is kept. What a batch points to (string views, dst->dict, *exc_out) lives until
- * sift_vec_cursor_close. A cursor of the rows of a key (sift_vec_cursor_open_key_present) walks the list of rows once.
- */
 typedef struct SiftGranVecCursor
 {
 	SiftChunk	chunk;
@@ -338,7 +328,6 @@ extern void sift_vec_cursor_decode(SiftGranVecCursor *cur, uint32 row_off, uint1
 extern void sift_vec_cursor_open_key_present(const SiftGranuleView *v, int col, SiftGranVecCursor *cur);
 extern SiftMaskState sift_vec_cursor_key_present(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask);
 extern void sift_vec_cursor_close(SiftGranVecCursor *cur);
-/* The lengths of an array column as the layout the array kernels read (one block of 64 parent rows after the other), an empty one when no row holds an array; false when the chunk holds no lengths */
 extern bool sift_granule_array_layout(const SiftGranuleView *v, int col, SiftArrayLayout *out);
 extern bool sift_granule_array_layout_valid(const SiftGranuleView *v, int col, SiftArrayLayout *out, uint64 *doc_valid);
 extern void sift_array_layout_from_lengths(const int64 *len, const bool *isnull, uint32 n, SiftArrayLayout *out);
@@ -353,15 +342,9 @@ extern void sift_granule_point_strs(const SiftGranuleView *v, int col, const uin
 extern bool sift_granule_point_str_codes(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, uint32 *codes, bool *isnull, SiftGranuleDict *dict);
 extern uint32 sift_granule_dict_code(int64 v, const SiftGranuleDict *d);
 extern bool sift_granule_str_codes(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict);
-extern bool sift_granule_str_codes_runs(const SiftGranuleView *v, int col, const uint32 (*runs)[2], int nruns,
-										uint32 *codes, uint64 *valid, SiftGranuleDict *dict);
+extern bool sift_granule_str_codes_runs(const SiftGranuleView *v, int col, const uint32 (*runs)[2], int nruns, uint32 *codes, uint64 *valid, SiftGranuleDict *dict);
 struct SiftF2KllCols;
-typedef struct SiftGranuleSource
-{
-	uint64 gen;
-	uint32 count;
-	const uint16 *rows;
-} SiftGranuleSource;
+typedef struct SiftGranuleSource SiftGranuleSource;
 typedef struct SiftRows
 {
 	int			nrows;
@@ -457,10 +440,8 @@ extern void sift_lazy_granule_open_desc(Relation rel, const SiftPart *part, uint
 #define SIFT_GRANULE_READ_BATCH 8
 extern void sift_lazy_granule_open_batch(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, const uint32 *granules, int n, SiftLazyGranule *batch);
 extern uint64 sift_lazy_granule_load(Relation rel, SiftLazyGranule *lg, const int *chunks, int n);
-extern uint64 sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chunks, int n,
-											const uint16 *rows, int nrows, uint64 *sparse_decodes);
+extern uint64 sift_lazy_granule_load_framed(Relation rel, SiftLazyGranule *lg, const int *chunks, int n, const uint16 *rows, int nrows, uint64 *sparse_decodes);
 extern uint64 *sift_part_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g);
-/* The same for granules [g0, g0 + n), in windows of at most SIFT_TID_VISIT_BATCH_GRANULES: the reads of a window go together, so a stream of the blocks looks ahead over them instead of one read after another */
 typedef void (*SiftGranuleTidsVisit) (void *arg, uint32 granule, const uint64 *tids, uint16 nrows);
 extern SiftGranuleDesc *sift_part_granule_dir(Relation rel, const SiftPart *part);
 #ifdef SIFT_TESTING

@@ -559,7 +559,7 @@ impl Default for CSiftDerivedBase {
     }
 }
 
-/// C-ABI mirror of `SiftPreaggStored` (`src/col/f2/agg/preagg_source.h`, 7776 bytes).
+/// C-ABI mirror of `SiftPreaggStored` (`src/col/f2/journal.h`, 7776 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggStored {
@@ -599,7 +599,7 @@ pub struct CSiftPreaggStored {
     pub cd_part_gen: u64,
 }
 
-/// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/store/scan.h`, 56 bytes).
+/// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStoreQuals {
@@ -649,7 +649,7 @@ pub use sift_pg_f2_storage::host::CSiftPartDescHead;
 
 pub use sift_pg_f2_storage::host::CSiftF2GranOffer;
 
-/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/ffi.h`).
+/// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggKeyDict {
@@ -682,7 +682,7 @@ pub struct CSiftPreaggScopeBind {
     pub weights: *const c_void,
 }
 
-/// C-ABI mirror of `SiftPreaggBindLayout` (`src/col/f2/agg/preagg_source.h`).
+/// C-ABI mirror of `SiftPreaggBindLayout` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggBindLayout {

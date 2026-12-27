@@ -10,15 +10,15 @@ import re, sys, os, collections
 
 R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FAMILIES = {
-    'col': dict(header='src/core/simd_kern.h', struct='SiftColKernels', test='test/unit/col/kernels_simd.c',
+    'col': dict(header='src/col/hll.h', struct='SiftColKernels', test='test/unit/col/kernels_simd.c',
                 tables={'avx2': ('rust/crates/sift-pg-core/src/sys/simd/col_kern_avx2.rs', 'COL_TABLE_AVX2'),
                         'avx512': ('rust/crates/sift-pg-core/src/sys/simd/col_kern_avx512.rs', 'COL_TABLE_AVX512'),
                         'neon': ('rust/crates/sift-pg-core/src/sys/simd/col_kern_neon.rs', 'COL_TABLE_NEON')}),
-    'bm25': dict(header='src/bm25/kernels/kernels.h', struct='SiftKernels', test='test/unit/bm25/kernels/simd.c',
+    'bm25': dict(header='src/bm25/query/query.h', struct='SiftKernels', test='test/unit/bm25/kernels/simd.c',
                  tables={'avx2': ('rust/crates/sift-pg-bm25/src/bm25_kern_avx2.rs', 'BM25_TABLE_AVX2'),
                          'avx512': ('rust/crates/sift-pg-bm25/src/bm25_kern_avx512.rs', 'BM25_TABLE_AVX512'),
                          'neon': ('rust/crates/sift-pg-bm25/src/bm25_kern_neon.rs', 'BM25_TABLE_NEON')}),
-    'shred': dict(header='src/col/shred/shred.h', struct='SiftShredKernels', test='test/unit/col/shred/kernels.c',
+    'shred': dict(header='src/col/hll.h', struct='SiftShredKernels', test='test/unit/col/shred/kernels.c',
                   tables={'avx2': ('rust/crates/sift-pg-core/src/sys/simd/shred_kern.rs', 'SHRED_TABLE_AVX2'),
                           'avx512': ('rust/crates/sift-pg-core/src/sys/simd/shred_kern.rs', 'SHRED_TABLE_AVX512'),
                           'neon': ('rust/crates/sift-pg-core/src/sys/simd/shred_kern.rs', 'SHRED_TABLE_NEON')}),
@@ -31,7 +31,7 @@ def read(p):
 
 def members(fam):
     src = read(fam['header'])
-    m = re.search(r'typedef struct[^{]*\{(.*?)\}\s*' + fam['struct'] + r'\s*;', src, re.S)
+    m = re.search(r'typedef struct[^{};]*\{([^{}]*)\}\s*' + fam['struct'] + r'\s*;', src, re.S)
     out = []
     for line in m.group(1).split('\n'):
         d = re.match(r'\s*[\w\s]+\(\*\s*(\w+)\s*(?:\[\s*\w+\s*\])?\)', line)

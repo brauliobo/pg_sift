@@ -30,7 +30,7 @@ use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 pub(crate) const SPACE_MIN_RUN_BLOCKS: u32 = 16;
 use crate::consts::SIFT_TBL_SEG_WBUF;
 
-/// C-ABI `SiftRelocMap` matching `src/core/f1/store/store.h` (opaque to external callers).
+/// C-ABI `SiftRelocMap` matching `src/core/f1/page.h` (opaque to external callers).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftRelocMap {

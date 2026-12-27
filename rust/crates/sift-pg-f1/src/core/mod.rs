@@ -92,7 +92,7 @@ pub use sift_pg_col::host::types::{
     SiftCUnitViewC, SiftCValsC, SiftCZoneC, SiftColBatchC, SiftColImageC,
 };
 
-/// C-ABI mirror of `SiftCChunk` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftCChunk` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCChunkC {
@@ -110,7 +110,7 @@ pub struct SiftCChunkC {
     pub paylen: u32,
 }
 
-/// C-ABI mirror of `SiftCKeyedWalk` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftCKeyedWalk` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCKeyedWalkC {
@@ -133,7 +133,7 @@ pub struct SiftCKeyedWalkC {
     pub last: u32,
 }
 
-/// C-ABI mirror of `SiftAddrIdx` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftAddrIdx` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAddrIdxC {

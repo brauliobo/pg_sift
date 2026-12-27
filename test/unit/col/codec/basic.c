@@ -3,7 +3,7 @@
 #include <math.h>
 
 #include "common/hashfn.h"
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 extern void kt_cpu_init(void);

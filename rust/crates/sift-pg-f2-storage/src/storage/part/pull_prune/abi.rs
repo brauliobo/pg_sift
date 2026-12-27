@@ -11,7 +11,7 @@ use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::{CSiftKeyPlan, CSiftPart};
 use crate::f2::storage::part::prune::{CF2KeySet, CF2Spans, CF2TimeWin};
 
-/// C-ABI mirror of `SiftF2PullSpec` (`src/col/f2/sink/ext.h`, 168 bytes).
+/// C-ABI mirror of `SiftF2PullSpec` (`src/col/f2/part/ffi.h`, 168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PullSpec {
@@ -47,7 +47,7 @@ pub struct CSiftF2PullSpec {
 }
 const _: () = assert!(core::mem::size_of::<CSiftF2PullSpec>() == 168);
 
-/// C-ABI mirror of `SiftF2PullStats` (`src/col/f2/sink/ext.h`, 224 bytes).
+/// C-ABI mirror of `SiftF2PullStats` (`src/col/f2/part/ffi.h`, 224 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PullStats {

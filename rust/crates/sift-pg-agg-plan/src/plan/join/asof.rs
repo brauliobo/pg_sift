@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI bridge for `src/agg/join/ffi.h`, backed by
+//! Thin C-ABI FFI bridge for `src/agg/expr/pg.h`, backed by
 //! `#![forbid(unsafe_code)]` `sift_planner::join_exec`.
 
 use core::ffi::{c_int, c_void};
@@ -13,7 +13,7 @@ use sift_planner::join_exec::{asof_match_arrays, asof_probe_begin, asof_probe_st
 use crate::plan::bridge::pg_common::opt_slice;
 use crate::plan::common::{c_slice, c_slice_mut};
 
-/// C-ABI mirror of `SiftAsofBatch` (`src/agg/join/ffi.h`).
+/// C-ABI mirror of `SiftAsofBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAsofBatch {
@@ -25,7 +25,7 @@ pub struct CSiftAsofBatch {
     pub tag: *const u64,
 }
 
-/// C-ABI mirror of `SiftAsofArrays` (`src/agg/join/ffi.h`).
+/// C-ABI mirror of `SiftAsofArrays` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAsofArrays {

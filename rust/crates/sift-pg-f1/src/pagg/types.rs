@@ -54,7 +54,7 @@ const PAGG_TS_DAYS: i64 = 106_751_991;
 const PAGG_DATE_DAYS: i64 = 2_147_483_000;
 const DSETS_SPAN: i64 = 1i64 << 22;
 
-/// C-ABI mirror of `SiftCLeafAgg` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCLeafAgg` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCLeafAggC {
@@ -64,7 +64,7 @@ pub struct SiftCLeafAggC {
     pub _pad: u32,
 }
 
-/// C-ABI mirror of `SiftCAgg` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCAgg` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCAggC {
@@ -88,7 +88,7 @@ const _: () = assert!(size_of::<SiftCSuperLeafC>() == 64);
 
 pub use crate::table::col::ktab::SiftCHistDimC;
 
-/// C-ABI mirror of `SiftCHist` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCHist` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCHistC {
@@ -96,7 +96,7 @@ pub struct SiftCHistC {
     pub dim: [SiftCHistDimC; SIFT_PAGG_MAX_DIMS],
 }
 
-/// C-ABI mirror of `SiftCRollup` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCRollup` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCRollupC {
@@ -128,7 +128,7 @@ pub struct SiftCRollupNeedMeasC {
     pub minmax: bool,
 }
 
-/// C-ABI mirror of `SiftCRollupNeed` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCRollupNeed` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCRollupNeedC {
@@ -138,7 +138,7 @@ pub struct SiftCRollupNeedC {
     pub meas: [SiftCRollupNeedMeasC; SIFT_PAGG_MAX_MEAS],
 }
 
-/// C-ABI mirror of `SiftCPaggCensus` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCPaggCensus` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCPaggCensusC {

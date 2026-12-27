@@ -1,6 +1,6 @@
 //! PostgreSQL `float8` total-order parity, NaN folding, and base-10000 wire numeric encoding.
 //!
-//! Mirrors `src/core/cmp.h` (`sift_f8_*`), `src/core/ffi.h`, and `src/agg/accumulator.h`
+//! Mirrors `src/core/cachebudget.h` (`sift_f8_*`), `src/core/ffi.h`, and `src/agg/accumulator.h`
 //! (`sift_agg_i128_digits`).
 
 use sift_host::SiftError;

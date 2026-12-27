@@ -5,7 +5,7 @@
  */
 #include <stdio.h>
 
-#include "core/hash.h"
+#include "core/cpu.h"
 
 static const struct
 {

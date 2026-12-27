@@ -16,7 +16,7 @@ pub const SIFT_TSCONFIG_BYTES: usize = 128;
 /// `SIFT_POS_EVERY` (32) matching `src/bm25/posting/posting.h`.
 pub const SIFT_POS_EVERY: usize = 32;
 
-/// C-ABI mirror of `SiftAnalyzerConfig` in `src/bm25/analyze/analyze.h`.
+/// C-ABI mirror of `SiftAnalyzerConfig` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAnalyzerConfig {
@@ -48,7 +48,7 @@ impl SiftAnalyzerConfig {
     }
 }
 
-/// C-ABI mirror of `SiftToken` in `src/bm25/analyze/analyze.h`.
+/// C-ABI mirror of `SiftToken` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftToken {
@@ -59,7 +59,7 @@ pub struct SiftToken {
     pub end: u32,
 }
 
-/// C-ABI mirror of `SiftTermFreq` in `src/bm25/analyze/analyze.h`.
+/// C-ABI mirror of `SiftTermFreq` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTermFreq {
@@ -72,7 +72,7 @@ pub struct SiftTermFreq {
     pub r#ref: u32,
 }
 
-/// C-ABI mirror of `SiftTokenStream` in `src/bm25/analyze/analyze.h`.
+/// C-ABI mirror of `SiftTokenStream` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTokenStream {

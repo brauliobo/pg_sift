@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI shims for wide leaf values (`src/core/wide_datum.h`),
+//! Thin C-ABI FFI shims for wide leaf values (`src/col/hll.h`),
 //! delegating all decimal/w128/numeric-image codecs to `#![forbid(unsafe_code)]`
 //! `sift_f1_col::wide_codec`.
 

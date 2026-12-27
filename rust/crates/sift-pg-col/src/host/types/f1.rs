@@ -120,7 +120,7 @@ pub struct SiftKeyRangeC {
     pub shared: bool,
 }
 
-/// C-ABI mirror of `SiftCUnitView` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftCUnitView` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCUnitViewC {
@@ -203,7 +203,7 @@ impl Default for SiftColPruneC {
     }
 }
 
-/// C-ABI mirror of `SiftCPaggSpec` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCPaggSpec` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCPaggSpecC {
@@ -320,7 +320,7 @@ pub struct SiftRangeC {
     pub hi: SiftBoundC,
 }
 
-/// C-ABI mirror of `SiftCPaggDim` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCPaggDim` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCPaggDimC {
@@ -334,7 +334,7 @@ pub struct SiftCPaggDimC {
 
 pub const SIFT_PAGG_MAX_DIMS: usize = 16;
 
-/// C-ABI mirror of `SiftCPaggRollup` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCPaggRollup` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCPaggRollupC {
@@ -423,7 +423,7 @@ pub const SIFT_PAGG_MAX_MEAS: usize = 8;
 
 pub const SIFT_PAGG_MAX_RDIMS: usize = 6;
 
-/// C-ABI mirror of `SiftColBatch` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftColBatch` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColBatchC {
@@ -528,7 +528,7 @@ pub struct SiftSectionRefC {
     pub len: u64,
 }
 
-/// C-ABI mirror of `SiftColImage` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftColImage` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColImageC {
@@ -538,7 +538,7 @@ pub struct SiftColImageC {
     pub zones: *mut SiftCZoneC,
 }
 
-/// C-ABI mirror of `SiftCVals` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftCVals` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCValsC {
@@ -559,7 +559,7 @@ pub struct SiftCValsC {
 
 pub const SIFT_COL_DICT_MAX_ENTRY: u32 = 255;
 
-/// C-ABI mirror of `SiftCZone` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftCZone` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCZoneC {

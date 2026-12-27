@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 unit record parsing & row directory access
-//! (`src/col/f1/enc/enc.h`), replacing `src/col/f1/unit.c`.
+//! (`src/col/f1/portable.h`), replacing `src/col/f1/unit.c`.
 
 use core::ffi::c_int;
 use core::mem::size_of;

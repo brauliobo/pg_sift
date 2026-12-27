@@ -54,13 +54,13 @@ CODECLIBS = $(PGLIB) -lpgport $(SIFT_PGLIBS) -lzstd -llz4 $(SIFT_RS_LINK_FLAGS)
 $(OUT)/rs_shim.c: Makefile
 	@mkdir -p $(@D)
 	@printf '%s\n' \
-		'#include <stdbool.h>' '#include <stddef.h>' '#include <stdint.h>' '#include "core/sift_rs_ffi.h"' \
+		'#include <stdbool.h>' '#include <stddef.h>' '#include <stdint.h>' '#include "core/span.h"' \
 		'typedef void *SiftMcxt; extern SiftMcxt CurrentMemoryContext; extern void *MemoryContextAlloc(SiftMcxt cxt, size_t size); extern void *MemoryContextAllocZero(SiftMcxt cxt, size_t size); extern void pfree(void *ptr);' \
 		'void *sift_host_alloc(HostMemCtx *cx, HostMemTracker *tr, size_t bytes, size_t align, bool zero, SiftErrBuf *err) { SiftMcxt m = cx ? (SiftMcxt) cx : CurrentMemoryContext; (void) tr; (void) align; (void) err; return zero ? MemoryContextAllocZero(m, bytes) : MemoryContextAlloc(m, bytes); }' \
 		'void sift_host_free(void *ptr) { if (ptr) pfree(ptr); }' \
 		'void sift_host_mem_note_rust_delta(int64_t delta_bytes) { (void) delta_bytes; }' \
 		> $@.tmp && mv $@.tmp $@
-$(OUT)/rs_shim.o: $(OUT)/rs_shim.c $(SRC)/core/sift_rs_ffi.h
+$(OUT)/rs_shim.o: $(OUT)/rs_shim.c $(SRC)/core/span.h
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 -O2 -g -fPIC -D_GNU_SOURCE -Wall -Werror -I$(SRC) -c -o $@ $<
 
@@ -90,7 +90,7 @@ $(OUT)/tests/%.o: $(HERE)/tests/%.c $(wildcard $(HERE)/tests/*.h) $(VKHDR)
 	@mkdir -p $(@D)
 	$(CC) $(TCFLAGS) -Wno-sign-compare -Wno-unused-function -c -o $@ $<
 
-$(OUT)/agg/gpu/emit.o: $(ROOT)/src/agg/gpu/emit.c $(ROOT)/src/agg/gpu/scan.h $(ROOT)/src/agg/gpu/scan.h
+$(OUT)/agg/gpu/emit.o: $(ROOT)/src/agg/gpu/emit.c $(ROOT)/src/agg/ext.h $(ROOT)/src/agg/ext.h
 	@mkdir -p $(@D)
 	$(CC) $(TCFLAGS) -Wno-sign-compare -Wno-unused-function -c -o $@ $<
 
@@ -116,7 +116,7 @@ gpu-shaders:
 check:
 	cd $(ROOT) && scripts/gen/aggvk-spv.sh --check
 
-$(OUT)/vk_agg_cost: $(HERE)/tests/cost.c $(ROOT)/src/agg/gpu/scan.h $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
+$(OUT)/vk_agg_cost: $(HERE)/tests/cost.c $(ROOT)/src/agg/ext.h $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 -O2 $(WARN) -I$(ROOT)/src -o $@ $(HERE)/tests/cost.c $(SIFT_RS_SHIM) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) -lm
 

@@ -1,8 +1,8 @@
 #ifndef SIFT_COL_H
 #define SIFT_COL_H
 #include "core/sift.h"
-#include "core/simd_kern.h"
-#include "core/wide_datum.h"
+#include "col/hll.h"
+#include "col/hll.h"
 struct SiftCGOrdBuf;
 struct SiftCGOrdWant;
 struct SiftCGOrdCuts;
@@ -534,7 +534,7 @@ typedef struct SiftArrQuery
 	uint32		gen;
 } SiftArrQuery;
 #include "core/host.h"
-#include "core/par/portable.h"
+#include "core/sift.h"
 #define SIFT_FSST_MAX_SYMBOLS	255
 #define SIFT_FSST_ESCAPE		255
 #define SIFT_FSST_SYMBOL_BYTES	8
@@ -689,7 +689,7 @@ extern SiftExecDictStats sift_exec_dict_stats;
 #else
 #define SIFT_EXEC_DICT_STAT_INC(field) ((void) 0)
 #endif							/* SIFT_TESTING */
-#include "core/sift_rs_ffi.h"
+#include "core/span.h"
 struct SiftCDictLook;
 typedef struct SiftCDict
 {

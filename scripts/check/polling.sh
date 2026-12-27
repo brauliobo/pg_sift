@@ -7,7 +7,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 allow=scripts/check/polling.allow
 check() { # ROOT: prints a line for each wait without a row
 	local root=$1
-	git -C "$root" grep -nE '(^|[^[:alnum:]_])sift_wait[[:space:]]*\(' -- 'src/core/f2/manifest/*.[ch]' |
+	git -C "$root" grep -nE '(^|[^[:alnum:]_])sift_wait[[:space:]]*\(' -- 'src/core/f2/manifest/*.[ch]' 'src/core/f2/ffi.h' |
 		grep -vE '^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)' | while IFS=: read -r f n text; do
 			echo "$f:$n: serialize a contended manifest operation under its lock instead of sleeping:$text"
 		done
@@ -25,11 +25,11 @@ if [[ ${1:-} == --selftest ]]; then
 	printf 'void f(void)\n{\n\tsift_nap(100);\n\tpg_usleep(10);\n}\n' >"$t/src/fixture/b.c"
 	printf 'void f(void)\n{\n\tWaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT, 1, 0);\n\tWaitLatch(MyLatch, WL_LATCH_SET, 0, 0);\n}\n' >"$t/src/fixture/c.c"
 	printf 'void f(void)\n{\n\t/* pg_usleep(5) is not taken */\n\tpg_usleep(7);\n}\n' >"$t/src/fixture/d_test.c"
-	printf 'sift_wait(SIFT_WAIT_NAP, 1);\n' >"$t/src/core/f2/manifest/ffi.h"
+	printf 'sift_wait(SIFT_WAIT_NAP, 1);\n' >"$t/src/core/f2/ffi.h"
 	printf 'src/fixture/b.c\tsift_nap(100)\tpolls a thing\n' >"$t/$allow"
 	git -C "$t" add -A
 	out=$(check "$t")
-	for want in 'src/core/f2/manifest/ffi.h:1' 'src/fixture/a.c:3' 'src/fixture/b.c:4' 'src/fixture/c.c:3'; do grep -q "$want" <<<"$out" || { echo "selftest: $want was not refused: $out"; exit 1; }; done
+	for want in 'src/core/f2/ffi.h:1' 'src/fixture/a.c:3' 'src/fixture/b.c:4' 'src/fixture/c.c:3'; do grep -q "$want" <<<"$out" || { echo "selftest: $want was not refused: $out"; exit 1; }; done
 	if grep -qE 'src/fixture/b.c:3|src/fixture/c.c:4|d_test' <<<"$out"; then echo "selftest: an allowed, untimed or test wait was refused: $out"; exit 1; fi
 	echo "check-polling selftest ok"
 	exit 0

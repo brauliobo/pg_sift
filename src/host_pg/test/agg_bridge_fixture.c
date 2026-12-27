@@ -27,24 +27,25 @@
 #include "utils/numeric.h"
 #include "utils/timestamp.h"
 #include "utils/tuplestore.h"
-#include "agg/cost/ffi.h"
-#include "agg/distinct/ffi.h"
+#include "agg/ext.h"
+#include "agg/accumulator.h"
 #include "agg/ffi.h"
-#include "agg/group/ffi.h"
-#include "agg/ht/ffi.h"
-#include "agg/join/ffi.h"
+#include "agg/gen/gen.h"
+#include "agg/planning.h"
+#include "agg/expr/pg.h"
 #include "agg/par/ffi.h"
-#include "agg/par/par.h"
+#include "agg/gen/gen.h"
 #include "agg/engine.h"
-#include "agg/topn/ffi.h"
-#include "agg/vexpr/vexpr.h"
-#include "agg/win/ffi.h"
+#include "agg/two/ffi.h"
+#include "agg/vec.h"
+#include "agg/par/ffi.h"
+#include "agg/ext.h"
 #include "core/runtime.h"
 #include "core/compat.h"
 #include "core/ffi.h"
 #include "core/cachebudget.h"
 #include "core/store/ops.h"
-#include "core/test_phase.h"
+#include "core/span.h"
 #include "host_pg/ffi_pg.h"
 
 #include "host_pg/agg_exec_pg_group.h"
@@ -53,7 +54,6 @@
 #define TEST_CHUNK 256
 
 extern int64 sift_rs_test_f64_order(double value);
-#include "agg/ext.h"
 
 static int64
 numeric_scaled(Datum d, int scale)

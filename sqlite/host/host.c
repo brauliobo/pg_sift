@@ -643,7 +643,7 @@ sift_mem_pressure(SiftMemTracker *t, bool exact)
 }
 
 /* the dictionaries of a 5.x shared value store (col/f1/seg/dict_ref.c) are read by the PostgreSQL host only: this host holds no 5.x index */
-#include "col/f1/seg/int.h"
+#include "col/f1/portable.h"
 
 SiftCDict *
 seg_dict_ref_load(SiftColSegment *seg, int col, uint64 at, uint64 len, MemoryContext mcxt)

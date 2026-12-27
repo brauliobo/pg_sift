@@ -3,7 +3,7 @@
 
 Every variant is a SELECT built from what the server and the source say: the key types come from pg_type (a type whose one-column sift_col index
 can be built), the aggregates from pg_aggregate, the volatile and stable functions from pg_proc, the sizes and key counts from SIFT_TOURN_* in
-src/agg/topn/ffi.h, the join kinds from the grammar. A variant runs twice, with the pushdown off (the reference) and on, and counts as covered when
+src/agg/two/ffi.h, the join kinds from the grammar. A variant runs twice, with the pushdown off (the reference) and on, and counts as covered when
 the plan has the node of its family (Row Bound: or Custom Scan (SiftAgg*)) and the rows equal the reference's. A variant that keeps the normal plan is
 named by its refusal slug (SET sift.explain_refusals) and excluded from the percentage when the registry of src/agg/planning.h marks that slug
 as by design; the rest are gaps.
@@ -47,7 +47,7 @@ def psql(db, text, check=True, timeout=120):
 
 
 def define(name):
-    m = re.search(rf'#define\s+{name}\s+(\d+)', open(f'{REPO}/src/agg/topn/ffi.h').read())
+    m = re.search(rf'#define\s+{name}\s+(\d+)', open(f'{REPO}/src/agg/two/ffi.h').read())
     return int(m.group(1))
 
 

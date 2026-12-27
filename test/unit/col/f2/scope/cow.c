@@ -6,8 +6,8 @@
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
-#include "col/f2/scope/chunk_tree.h"
-#include "col/f2/scope/ffi.h"
+#include "col/skip/skip.h"
+#include "col/f2/cube/int.h"
 
 static inline uint32
 sift_scope_extent_slot(uint64 off)

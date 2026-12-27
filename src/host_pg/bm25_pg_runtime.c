@@ -6,26 +6,20 @@
 #include "core/host.h"
 
 #include "core/limits.h"
-#include "core/sift_rs_ffi.h"
+#include "core/span.h"
 
-#include "bm25/analyze/analyze.h"
 #include "bm25/query/query.h"
+#include "bm25/runs.h"
 
-#include "bm25/bitmap/bitmap.h"
 #include "core/sift.h"
-#include "core/test_phase.h"
 #include <math.h>
 #include <stdio.h>
 #ifdef PG_VERSION_NUM
 #include "utils/wait_event.h"
 #endif
-#include "bm25/eval/int.h"
 #include "bm25/segment/segment.h"
-#include "bm25/runs.h"
-#include "core/bounds.h"
 #include "core/cachebudget.h"
-#include "core/f1/store/store.h"
-#include "core/tidbridge.h"
+#include "core/f1/page.h"
 #ifdef SIFT_HAVE_LZ4
 #include <lz4.h>
 #endif

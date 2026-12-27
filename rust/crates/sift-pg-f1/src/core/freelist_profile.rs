@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 free-list profile & space-mode state
-//! (`src/core/f1/store/store.h`), replacing the pure logic of `src/core/f1/freelist/freelist.c`.
+//! (`src/core/f1/page.h`), replacing the pure logic of `src/core/f1/freelist/freelist.c`.
 
 use core::ffi::c_int;
 use core::mem::size_of;

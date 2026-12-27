@@ -19,7 +19,7 @@ pub const SIFT_TTL_KEEP: i32 = 0;
 pub use crate::f2::storage::abi::{SIFT_TTL_EXPIRED, SIFT_TTL_PARTIAL};
 pub const SIFT_TTL_NO_BOUNDS: i32 = 3;
 
-/// C-ABI mirror of `SiftPartDesc` (312 bytes) matching `src/core/f2/manifest/manifest.h`.
+/// C-ABI mirror of `SiftPartDesc` (312 bytes) matching `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPartDescC {

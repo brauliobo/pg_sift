@@ -11,7 +11,7 @@ use crate::abi::consts::SIFT_FORMAT2_MAJOR;
 use crate::f2::consts::SIFT_F2_PHASE_SAMPLE;
 const SIFT_SQL_CHOICES: c_int = 16;
 
-/// C-ABI mirror of `SiftColFormatOps` (`src/col/am/format_ops.h`).
+/// C-ABI mirror of `SiftColFormatOps` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColFormatOps {

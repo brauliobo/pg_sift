@@ -4,8 +4,8 @@
  */
 #include "postgres.h"
 
-#include "agg/inset/inset.h"
-#include "core/hash.h"
+#include "agg/planning.h"
+#include "core/cpu.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

@@ -362,7 +362,7 @@ pub unsafe fn sift_proj_part_meets_pend(
 // 2. lookup/deps_refs.c (LDEP v2 string pool & pooled/verbatim ref iteration)
 // ============================================================================
 
-/// C-ABI mirror of `SiftDepsRefRec` in `src/col/f2/lookup/deps.h` (56 bytes).
+/// C-ABI mirror of `SiftDepsRefRec` in `src/col/f2/ffi.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDepsRefRec {
@@ -375,7 +375,7 @@ pub struct SiftDepsRefRec {
 
 const _: () = assert!(core::mem::size_of::<SiftDepsRefRec>() == 56);
 
-/// C-ABI mirror of `SiftDepsRefIter` in `src/col/f2/lookup/deps.h` (56 bytes).
+/// C-ABI mirror of `SiftDepsRefIter` in `src/col/f2/ffi.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftDepsRefIter {

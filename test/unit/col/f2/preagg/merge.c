@@ -2,7 +2,7 @@
 
 #include <float.h>
 
-#include "col/f2/part/format.h"
+#include "col/f2/meta.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/hll.h"
 #include "col/col.h"

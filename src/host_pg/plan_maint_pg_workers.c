@@ -37,14 +37,10 @@
 #include "core/cachebudget.h"
 #include "core/runtime.h"
 #include "core/scan_types.h"
-#include "core/f1/live/live.h"
+#include "core/f1/page.h"
 #include "core/maint/ffi.h"
-#include "core/maint/int.h"
 #include "core/pg.h"
-#include "core/maint/maint.h"
-#include "core/sql/inspect_ops.h"
-#include "core/test_phase.h"
-#include "core/visibility/visibility.h"
+#include "core/span.h"
 #include "host_pg/ffi_pg.h"
 
 static inline void
@@ -292,7 +288,6 @@ static void recover_err(MemoryContext cx) {
 	RESUME_INTERRUPTS();
 }
 
-#include "host_pg/ffi_pg.h"
 
 SiftStatus sift_pg_maint_is_index(void *p_0, void *p_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((const SiftMaintOps *) p_0)->is_index(p_1)); }
 SiftStatus sift_pg_maint_store_immutable_extents(void *p_0, void *p_1, int64 *i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_store_immutable_extents(p_0, p_1, (int *) i_1)); }

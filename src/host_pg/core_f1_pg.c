@@ -39,23 +39,18 @@
 
 #include "agg/engine.h"
 #include "agg/ffi.h"
-#include "col/am/ffi.h"
+#include "col/ffi.h"
 #include "col/f1/ffi.h"
-#include "col/f1/scan/int.h"
 #undef corrupt
-#include "col/f1/seg/int.h"
-#include "col/f1/store_ops.h"
+#include "col/f1/portable.h"
 #include "col/pg.h"
-#include "col/scope/ffi.h"
-#include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/f1/lane.h"
 #undef corrupt
 #include "core/limits.h"
-#include "core/maint/int.h"
-#include "core/sql/inspect_ops.h"
+#include "core/maint/ffi.h"
+#include "core/scan_types.h"
 #include "host_pg/ffi_pg.h"
-#include "table/ffi.h"
 #include "table/f1/ffi.h"
 
 static inline int64

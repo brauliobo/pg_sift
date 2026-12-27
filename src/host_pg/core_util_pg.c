@@ -10,7 +10,7 @@
 #include <stdio.h>
 
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
-#include "core/sift_rs_ffi.h"
+#include "core/span.h"
 #elif defined(SIFT_RS_SHIM_HOST_PG)
 #include "storage/buffile.h"
 #include "test/common/rs_shim.h"
@@ -19,7 +19,6 @@
 #endif
 
 #include "core/f1/page.h"
-#include "core/par/portable.h"
 #include "core/sift.h"
 
 StaticAssertDecl(offsetof(SiftSpoolArena, free) == offsetof(SiftSpoolArena, next) + sizeof(Size),

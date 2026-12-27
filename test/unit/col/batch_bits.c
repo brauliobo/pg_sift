@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "core/simd_kern.h"
+#include "col/hll.h"
 #include "test/common/check.h"
 
 static inline bool

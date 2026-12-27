@@ -1,6 +1,6 @@
 //! Portable LEB128 varints, zigzag encoding, 24-bit helpers, and stable Sift hashes.
 //!
-//! Matches `src/core/varint.h`, `src/core/hash.h`, `src/bm25/analyze/analyze.c`,
+//! Matches `src/core/varint.h`, `src/core/cpu.h`, `src/bm25/analyze/analyze.c`,
 //! `src/bm25/posting/posting.h`, and `src/core/f1/live/live.c` bit-for-bit.
 
 use sift_abi::hash::fmix64;

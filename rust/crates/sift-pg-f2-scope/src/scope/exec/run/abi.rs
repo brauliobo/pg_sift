@@ -263,7 +263,7 @@ impl ScopeView {
     }
 }
 
-/// C-ABI mirror of `SiftScopeListCubeGroup` (`src/col/f2/cube/list_cube.h`).
+/// C-ABI mirror of `SiftScopeListCubeGroup` (`src/col/f2/del/pend.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct CSiftScopeListCubeGroup {
@@ -278,7 +278,7 @@ pub struct CSiftScopeListCubeGroup {
     pub pad2: [u8; 2],
 }
 
-/// C-ABI mirror of `SiftScopeListCubeHdr` (`src/col/f2/cube/list_cube.h`).
+/// C-ABI mirror of `SiftScopeListCubeHdr` (`src/col/f2/del/pend.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct CSiftScopeListCubeHdr {
@@ -296,7 +296,7 @@ pub struct CSiftScopeListCubeHdr {
     pub payload_off: u64,
 }
 
-/// C-ABI mirror of `SiftScopeListCubeKeyEntry` (`src/col/f2/cube/list_cube.h`).
+/// C-ABI mirror of `SiftScopeListCubeKeyEntry` (`src/col/f2/del/pend.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub struct CSiftScopeListCubeKeyEntry {
@@ -312,7 +312,7 @@ pub use sift_pg_f2_storage::host::CSiftScopeStorage;
 
 pub use sift_pg_f2_storage::host::CScopeMemberArrays;
 
-/// C-ABI mirror of `SiftF2ScopeCfg` (`src/col/f2/scope/int.h`).
+/// C-ABI mirror of `SiftF2ScopeCfg` (`src/col/f2/tier/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct CSiftF2ScopeCfg {

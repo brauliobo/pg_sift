@@ -68,7 +68,7 @@ pub(crate) const SIFT_FSM_PIN_BACKPRESSURE_PCT: u64 = 30;
 /// Minimum quarantined blocks before backpressure triggers.
 pub(crate) const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
 
-/// Tail shrink thresholds and lock-retry limits (`src/core/f2/fsm/fsm.h`).
+/// Tail shrink thresholds and lock-retry limits (`src/core/f2/meta.h`).
 pub const SIFT_TAIL_SHRINK_FREE_PCT: u64 = 3;
 pub const SIFT_TAIL_SHRINK_MIN_BLOCKS: u64 = 4;
 
@@ -215,7 +215,7 @@ impl SiftShrinkBlock {
     }
 }
 
-/// 136-byte FSM root header mirroring `SiftFsmMetaPageData` in `src/core/f2/fsm/fsm.h`.
+/// 136-byte FSM root header mirroring `SiftFsmMetaPageData` in `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct SiftFsmMetaPageData {
@@ -332,7 +332,7 @@ impl SiftFsmMetaPageData {
     }
 }
 
-/// 40-byte metadata slab descriptor mirroring `SiftFsmSlab` in `src/core/f2/fsm/fsm.h`.
+/// 40-byte metadata slab descriptor mirroring `SiftFsmSlab` in `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftFsmSlab {

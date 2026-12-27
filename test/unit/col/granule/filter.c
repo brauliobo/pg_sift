@@ -8,10 +8,10 @@
 
 #include "lib/stringinfo.h"
 
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "col/ffi.h"
 #include "col/granule/filter.h"
-#include "core/par/portable.h"
+#include "core/sift.h"
 #include "core/cpu.h"
 #include "test/common/testrng.h"
 #include "fixture.h"

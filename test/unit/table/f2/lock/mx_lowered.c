@@ -13,7 +13,7 @@
 
 #include "test/common/check.h"
 
-#include "table/f2/lock/ffi.h"
+#include "table/f2/ffi.h"
 
 #define MX			500
 #define MADE		600

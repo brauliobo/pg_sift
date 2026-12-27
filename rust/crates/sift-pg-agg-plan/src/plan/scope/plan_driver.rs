@@ -574,7 +574,7 @@ impl Drop for DirectUpperHost {
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_upper_paths` (`src/agg/scope/ffi.h`).
+/// Direct C-ABI export of `sift_agg_scope_upper_paths` (`src/agg/star/ffi.h`).
 ///
 /// # Safety
 /// All pointers must be valid PG planner pointers.

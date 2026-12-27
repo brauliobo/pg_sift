@@ -84,7 +84,7 @@ pub(crate) const SIFT_CDD_FLAGS_KNOWN: u16 =
     SIFT_CDD_FLAG_TID_ONLY | SIFT_CDD_FLAG_HAS_BATCH | SIFT_CDD_FLAG_HAS_BLOB;
 
 // ---------------------------------------------------------------------------
-// Bloom helpers matching `src/core/f2/col_delta/col_delta.h`
+// Bloom helpers matching `src/core/f2/ffi.h`
 // ---------------------------------------------------------------------------
 
 #[inline]

@@ -7,7 +7,7 @@
 
 #include <time.h>
 
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "test/common/testrng.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

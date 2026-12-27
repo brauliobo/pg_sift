@@ -2,14 +2,14 @@
   "operation": "col.wire",
   "feature": "format 2.3 descriptor metadata",
   "variant": "contract",
-  "entry": "col/f2/part/format.h@sift_part_desc_set_exact_mask",
+  "entry": "col/f2/meta.h@sift_part_desc_set_exact_mask",
   "budget": "MAINT",
   "source": "maintenance_work_mem",
   "lifecycle": "build",
   "phase": "build",
   "participants": "per backend",
   "owners": [
-    "col/f2/part/format.h@sift_part_desc_set_exact_mask",
+    "col/f2/meta.h@sift_part_desc_set_exact_mask",
     "col/f2/del/delvec_write.c@dv_set_meta"
   ],
   "windows": 1,
@@ -17,7 +17,7 @@
     "granules": "granules"
   },
   "measured": {},
-  "site": "col/f2/part/format.h@sift_part_desc_set_exact_mask",
+  "site": "col/f2/meta.h@sift_part_desc_set_exact_mask",
   "sites": {
     "dv_set_meta.visits": "col/f2/del/delvec_write.c@dv_set_meta"
   },

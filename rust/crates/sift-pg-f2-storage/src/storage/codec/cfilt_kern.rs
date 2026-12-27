@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for horizontal compressed filter kernels (`src/col/granule/cfilt/kern.h`),
+//! C-ABI FFI exports for horizontal compressed filter kernels (`src/col/f2/portable.h`),
 //! replacing `src/col/granule/cfilt/kern.c` together with `cfilt_types.rs` and `cfilt_vert.rs`.
 
 use core::slice;

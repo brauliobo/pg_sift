@@ -1,7 +1,7 @@
-//! Part container wire headers (`PHD2`, `SFBS`, `SFPK`) matching `src/col/f2/part/format.h`.
+//! Part container wire headers (`PHD2`, `SFBS`, `SFPK`) matching `src/col/f2/meta.h`.
 
 // ---------------------------------------------------------------------------
-// Part Container Wire Headers (`src/col/f2/part/format.h`)
+// Part Container Wire Headers (`src/col/f2/meta.h`)
 // ---------------------------------------------------------------------------
 
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432; // "PHD2"
@@ -42,7 +42,7 @@ pub const SIFT_PACKED_MAGIC: u32 = 0x5346_504B; // "SFPK"
 pub const SIFT_PACKED_VERSION: u16 = 1;
 pub const SIFT_PACKED_MAX_SLOTS: usize = 16;
 
-/// 24-byte section directory entry (`SiftSecDirEntry` in `src/col/f2/part/format.h`).
+/// 24-byte section directory entry (`SiftSecDirEntry` in `src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftSecDirEntry {
@@ -65,7 +65,7 @@ crate::impl_wire_codec!(
     ]
 );
 
-/// 104-byte part header (`SiftPartHeaderData` in `src/col/f2/part/format.h`).
+/// 104-byte part header (`SiftPartHeaderData` in `src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftPartHeaderData {

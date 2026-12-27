@@ -27,7 +27,7 @@ pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 #[cfg(feature = "host-pg")]
 pub use crate::abi::consts::SIFT_MANIFEST_TIME_COLS;
 
-/// C-ABI mirror of `SiftPartBuf` in `src/col/f2/part/format.h`.
+/// C-ABI mirror of `SiftPartBuf` in `src/col/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPartBuf {
@@ -36,7 +36,7 @@ pub struct SiftPartBuf {
     pub cap: u64,
 }
 
-/// C-ABI mirror of `SiftZone` in `src/col/f2/part/format.h` (24 bytes).
+/// C-ABI mirror of `SiftZone` in `src/col/f2/meta.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftZone {
@@ -57,7 +57,7 @@ pub struct SiftSpan {
     pub len: usize,
 }
 
-/// C-ABI mirror of `SiftPartDesc` in `src/core/f2/manifest/manifest.h` (312 bytes).
+/// C-ABI mirror of `SiftPartDesc` in `src/core/f2/meta.h` (312 bytes).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -99,7 +99,7 @@ pub struct SiftPartDesc {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<SiftPartDesc>() == 312);
 
-/// C-ABI mirror of `SiftPartitionEntry` in `src/core/f2/manifest/manifest.h` (192 bytes).
+/// C-ABI mirror of `SiftPartitionEntry` in `src/core/f2/meta.h` (192 bytes).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -156,7 +156,7 @@ pub use sift_pg_col::{sift_ffi_frame_pop, sift_ffi_frame_push};
 #[cfg(feature = "host-pg")]
 pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
 
-/// C-ABI mirror of `SiftChunkRef` in `src/col/f2/part/format.h` (16 bytes).
+/// C-ABI mirror of `SiftChunkRef` in `src/col/f2/meta.h` (16 bytes).
 #[cfg(feature = "host-pg")]
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 

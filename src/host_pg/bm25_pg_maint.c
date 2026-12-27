@@ -2,8 +2,9 @@
  * host_pg/bm25_pg_maint.c - Thin PG leaf primitives, staging/maint/planner hooks,
  * and SQL trampolines for BM25 Slice B (Rust `bm25::pg_b`).
  */
-#include "host_pg/bm25_pg_a.h"
+#include "host_pg/agg_exec_pg_group.h"
 #include "core/pg.h"
+#include "core/store/ops.h"
 #include "access/nbtree.h"
 #include "access/xact.h"
 #include "catalog/pg_aggregate.h"
@@ -24,24 +25,21 @@
 #include "utils/selfuncs.h"
 #include "utils/timestamp.h"
 #include "agg/ext.h"
-#include "agg/hybrid/hybrid.h"
-#include "agg/join/ffi.h"
+#include "agg/planning.h"
+#include "agg/expr/pg.h"
 #include "agg/ffi.h"
-#include "agg/scope/ffi.h"
-#include "bm25/build/int.h"
+#include "agg/star/ffi.h"
 #include "bm25/ffi.h"
 #include "bm25/segment/segment.h"
 #include "bm25/runs.h"
 #include "core/runtime.h"
 #include "utils/syscache.h"
-#include "core/bounds.h"
+#include "core/cachebudget.h"
 #include "core/ffi.h"
 #include "core/f1/lane.h"
 #include "core/maint/ffi.h"
-#include "core/maint/int.h"
-#include "core/shm/ffi.h"
-#include "core/test_phase.h"
-#include "core/sql/inspect_ops.h"
+#include "core/span.h"
+#include "core/scan_types.h"
 
 typedef struct FailureNoteCb {
 	const ErrorData *err;

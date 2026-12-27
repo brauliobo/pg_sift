@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/rec.c` (352 LOC).
+//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/rec.c` (352 LOC).
 //!
 //! Pure Rust bulk record buffer (`RsAggBulk`), `SiftAggAccIn -> CAggAcc` conversion,
 //! and record-state slot upsert via `agg_exec::ht` and `ht_twolevel`.
@@ -23,7 +23,7 @@ use crate::consts::{
 
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 
-/// C-ABI mirror of `SiftAggStrIn` (`src/agg/gpu/scan.h`, size 16).
+/// C-ABI mirror of `SiftAggStrIn` (`src/agg/ext.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggStrIn {
@@ -31,7 +31,7 @@ pub struct CSiftAggStrIn {
     pub len: u32,
 }
 
-/// C-ABI mirror of `SiftAggAccIn` (`src/agg/gpu/scan.h`, size 48).
+/// C-ABI mirror of `SiftAggAccIn` (`src/agg/ext.h`, size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggAccIn {

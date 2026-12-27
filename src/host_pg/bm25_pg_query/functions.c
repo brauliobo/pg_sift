@@ -1,4 +1,4 @@
-#include "host_pg/bm25_pg_a.h"
+#include "host_pg/agg_exec_pg_group.h"
 #include "core/sift.h"
 #include <math.h>
 #include "access/table.h"
@@ -25,9 +25,8 @@
 #include "core/pg.h"
 #include "core/ffi.h"
 #include "core/cachebudget.h"
-#include "core/maint/maint.h"
-#include "core/sql/inspect_ops.h"
-#include "table/ffi.h"
+#include "core/scan_types.h"
+#include "col/ffi.h"
 #include <lz4.h>
 #include <zstd.h>
 

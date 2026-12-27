@@ -1,16 +1,10 @@
 #ifndef SIFT_F1_LANE_H
 #define SIFT_F1_LANE_H
 #include "core/pg.h"
-#include "core/f1/store/store.h"
-#include "core/host.h"
 #include "core/f1/page.h"
+#include "core/host.h"
 #include "core/sift.h"
-typedef struct SiftDirInner
-{
-	SiftChainRef ref;
-	uint32		leaf0;
-} SiftDirInner;
-/* A chain as read: its root, its interior pages, its leaves in directory order and every block it occupies (the root first) */
+typedef struct SiftDirInner SiftDirInner;
 typedef struct SiftDirChain
 {
 	BlockNumber root;
@@ -23,13 +17,7 @@ typedef struct SiftDirChain
 	int			nblocks;
 	int			maxblocks;
 } SiftDirChain;
-typedef struct SiftDirPart
-{
-	uint64		lineage;
-	uint32		first;
-	uint32		n;
-	uint8		lo[SIFT_BOUND_BYTES];
-} SiftDirPart;
+typedef struct SiftDirPart SiftDirPart;
 extern int	sift_dirchain_parts(const SiftDirChain *chain, SiftDirPart **parts);
 extern int	sift_dirchain_read(Relation index, BlockNumber root, uint64 version, int room, SiftSegEntry **segs, SiftDirChain *chain);
 #ifdef SIFT_TESTING
@@ -56,34 +44,10 @@ extern Buffer sift_lane_read_locked(Relation index, BlockNumber blk, int mode);
 extern void sift_lane_read_header(Relation index, const SiftSegEntry *e, SiftWbufHeaderData *hdr);
 extern uint64 sift_lane_seal(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *));
 extern uint64 sift_lane_rotate(Relation index, Size hdrsize, uint16 format, uint16 flags);
-/*
- * Exclusively locks the tail of a lane of segment gen (tail[] as last seen), trying the lanes after MyProcNumber % SIFT_LANES without
- * waiting first (only the first nlanes lanes exist: SIFT_LANES for the record segments, 1 for a page chain). InvalidBuffer when the hint
- * is stale (the segment was sealed).
- */
 extern Buffer sift_lane_lock_tail(Relation index, uint64 gen, const BlockNumber *tail, int nlanes, int *lane);
-/*
- * Links a new page after the locked tail cur of lane `lane` and counts it in the header, in one WAL record; fill edits cur inside it
- * (may be NULL; must not throw), after the link: cur->next is the new block, np is the initialized new page, hp the header page. Returns
- * the new tail, locked; cur is released. *crossed: the segment now has limit pages.
- */
 typedef void (*SiftLaneFill) (Page cur, Page np, Page hp, void *arg);
-extern Buffer sift_lane_grow(Relation index, uint64 gen, BlockNumber hdr_blk, int lane, Buffer cur, Size hdrsize, uint32 limit,
-							 SiftLaneFill fill, void *arg, bool *crossed);
-/*
- * The same, the header page aside: the link is logged with cur and the new page only, and the header counts the page in a record of its own when its lock is free at once
- * (searches and the appenders of the other lanes hold it); else the next link of the lane, or the seal, counts it. The header's tails and counts may lag the chains, never lead them.
- */
+extern Buffer sift_lane_grow(Relation index, uint64 gen, BlockNumber hdr_blk, int lane, Buffer cur, Size hdrsize, uint32 limit, SiftLaneFill fill, void *arg, bool *crossed);
 typedef void (*SiftLaneLinkFill) (Page cur, Page np, void *arg);
-/*
- * An append to locked pages, logged as the generic WAL record (RM_GENERIC_ID) the change of the pages would be, without the copy of a
- * page, the comparison of its bytes and the copy back that GenericXLogFinish makes for every record: begin saves the first headlen bytes
- * of a page (at most SIFT_EDIT_HEAD: the page header and what the caller keeps in front of the records) and opens a critical section;
- * the caller changes the pages (no error may be raised: the bytes it touches are those head bytes, the region of
- * sift_page_edit_extra, and [pd_lower, new pd_lower) for the appended record); end logs the changed head bytes, the regions and the
- * nonzero ranges of the appended bytes in one record, marks the buffers dirty and closes the critical sections. The record is
- * replayed by generic_redo like any other.
- */
 #define SIFT_EDIT_HEAD	96
 #define SIFT_EDIT_EXTRA	64
 #define SIFT_EDIT_PAGES	3
@@ -106,7 +70,6 @@ typedef struct SiftPageEdit
 extern void sift_page_edit_begin(SiftPageEdit *e, Buffer buf, Size headlen);
 extern void sift_page_edit_extra(SiftPageEdit *e, Size off, Size len);
 extern void sift_page_edit_end(Relation index, SiftPageEdit *e, int n);
-/* Copies a data page out under a share lock, so decoding holds no buffer */
 typedef struct SiftLaneIter
 {
 	Relation	index;
@@ -121,11 +84,6 @@ typedef struct SiftLaneIter
 } SiftLaneIter;
 extern void sift_lane_iter_init(SiftLaneIter *it, Relation index, const SiftSegEntry *entry);
 extern bool sift_lane_iter_next(SiftLaneIter *it, Page dst, Size hdrsize);
-/*
- * VACUUM's pass over the data pages of a segment (the maintenance lock held): collect lists the live records of the page copy in scratch (their
- * offsets and TIDs, room for SIFT_PAGE_PAYLOAD / minrec of them; returns how many), cb names the dead ones, flag marks the record at an offset
- * dead in the page being logged. Returns the records flagged.
- */
 typedef int (*SiftLaneCollect) (void *arg, Page page, Size *offs, ItemPointerData *tids);
 typedef void (*SiftLaneFlag) (Page page, Size off);
 extern int64 sift_lane_bulkdelete(Relation index, const SiftSegEntry *entry, Size hdrsize, Size minrec, Page scratch,
@@ -133,12 +91,7 @@ extern int64 sift_lane_bulkdelete(Relation index, const SiftSegEntry *entry, Siz
 								  IndexBulkDeleteCallback cb, void *cbstate, IndexBulkDeleteResult *stats);
 extern BlockNumber *sift_lane_blocks(Relation index, const SiftSegEntry *entry, int *n);
 extern SiftExtent *sift_lane_extents(Relation index, const SiftSegEntry *entry, int *n);
-typedef struct SiftPartOf
-{
-	uint64		gen;
-	uint64		lineage;
-	uint8		lo[SIFT_BOUND_BYTES];
-} SiftPartOf;
+typedef struct SiftPartOf SiftPartOf;
 typedef struct SiftDirParts
 {
 	SiftPartOf *of;
@@ -152,7 +105,7 @@ extern int	sift_dir_parts_read(Relation index, const SiftDirSnapshot *snap, Sift
 #include "datatype/timestamp.h"
 #include "storage/bufmgr.h"
 #include "storage/bulk_write.h"
-#include "core/maint/pacer.h"
+#include "core/runtime.h"
 #define META(page)	((SiftMetaPageData *) SiftPageGetData(page))
 struct SiftWriteTarget
 {
@@ -184,7 +137,6 @@ read_share_locked(Relation index, BlockNumber blkno)
 	LockBuffer(buf, BUFFER_LOCK_SHARE);
 	return buf;
 }
-/* A block we own: old content is irrelevant, skip the read */
 static inline Buffer
 new_locked(Relation index, BlockNumber blkno)
 {
@@ -194,4 +146,21 @@ extern Buffer lock_meta(Relation index, int mode);
 extern void store_update(Relation index, const SiftDirChange *chg, bool publish, SiftWriteTarget *published);
 extern BlockNumber alloc_blocks(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got);
 extern BlockNumber alloc_blocks_below(Relation index, Buffer metabuf, uint32 want, uint32 min, BlockNumber limit, uint32 *got);
-#endif	/* SIFT_F1_LANE_H */
+#include "postgres.h"
+#ifdef SIFT_TESTING
+#include "access/generic_xlog.h"
+#include "access/relation.h"
+#include "funcapi.h"
+#include "storage/lmgr.h"
+#include "utils/builtins.h"
+#include "utils/inval.h"
+#include "utils/timestamp.h"
+#include "core/ffi.h"
+#include "core/f1/page.h"
+#include "core/scan_types.h"
+#define MAINT_LOCK(index, mode)	LockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)
+#define MAINT_UNLOCK(index, mode) UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)
+extern int64 sweep(Relation index);
+extern int	sift_test_dir_parts_srf(FunctionCallInfo fcinfo, Relation index, SiftSegEntry **segs, SiftDirPart **parts);
+#endif							/* SIFT_TESTING */
+#endif /* SIFT_F1_LANE_H */

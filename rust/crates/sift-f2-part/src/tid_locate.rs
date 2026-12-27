@@ -47,7 +47,7 @@ pub struct TidIndexEntryC {
     pub blk_bloom: u64,
 }
 
-/// Mirror of `SiftTidHashHit` (`src/col/f2/tid/hash.h`).
+/// Mirror of `SiftTidHashHit` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct TidHashHitC {

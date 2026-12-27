@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "agg/ht/ffi.h"
+#include "agg/planning.h"
 #include "test/unit/agg/kern_int.h"
 
 #undef printf

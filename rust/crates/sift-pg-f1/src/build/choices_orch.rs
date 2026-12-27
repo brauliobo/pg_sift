@@ -36,7 +36,7 @@ pub struct SiftMsgRowC {
 
 pub use crate::table::col::dict_ser::SiftCcScanSumC;
 
-/// C-ABI mirror of `SiftCcScanTerms` (`src/col/codec/codec.h`).
+/// C-ABI mirror of `SiftCcScanTerms` (`src/col/hll.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCcScanTermsC {

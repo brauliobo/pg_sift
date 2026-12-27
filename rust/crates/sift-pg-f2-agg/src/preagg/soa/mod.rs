@@ -41,7 +41,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 // PreaggQualKind
 use crate::consts::{PQ_AND, PQ_PRED};
 
-/// C-ABI mirror of `SiftPreaggSoaGran` (`src/col/f2/preagg/storage.h`).
+/// C-ABI mirror of `SiftPreaggSoaGran` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggSoaGran {

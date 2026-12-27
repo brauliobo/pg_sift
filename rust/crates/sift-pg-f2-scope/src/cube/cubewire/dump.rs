@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     unsafe { sift_rs_f2a_scube_read_ext(ptr::null(), s, off, len, need, a, ok_out, err) }
 }
 
-/// Direct C-ABI export of `sift_scube_read` (`src/col/f2/cube/meta.h`).
+/// Direct C-ABI export of `sift_scube_read` (`src/col/f2/del/pend.h`).
 ///
 /// # Safety
 /// `p` (for `len` bytes) and `a` must be valid.

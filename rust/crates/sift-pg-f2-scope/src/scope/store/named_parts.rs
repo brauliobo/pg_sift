@@ -43,7 +43,7 @@ pub struct CPlanPartition {
     pub has_col_delta: bool,
 }
 
-/// Exact C ABI mirror of `SiftBridgeDeletes` (`src/col/f2/scope/ffi.h`, 16 bytes).
+/// Exact C ABI mirror of `SiftBridgeDeletes` (`src/col/f2/cube/int.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CBridgeDeletes {
@@ -52,7 +52,7 @@ pub(crate) struct CBridgeDeletes {
     pub cap: u32,
 }
 
-/// Exact C ABI mirror of `SiftScopeReadMask` (`src/col/f2/cube/list_cube.h`, 24 bytes).
+/// Exact C ABI mirror of `SiftScopeReadMask` (`src/col/f2/del/pend.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CScopeReadMask {

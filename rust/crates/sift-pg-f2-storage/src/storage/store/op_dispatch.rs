@@ -16,7 +16,7 @@ use crate::f2::storage::l0::zone_verdict::SiftZone;
 use super::types::{CSiftGranuleView, PG_FLOAT4OID, PG_FLOAT8OID, PG_NUMERICOID};
 use super::types_scan::{CDlistNode, CSiftF2ColMap};
 
-/// Mirror of `SiftF2PinSlot` (`src/col/f2/gbuf/gbuf.h`, 32 bytes).
+/// Mirror of `SiftF2PinSlot` (`src/col/f2/part/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct CSiftF2PinSlot {
@@ -88,7 +88,7 @@ pub(super) const SIFT_PREAGG_STORED_WORK_COST: f64 = 0.000192;
 
 pub use sift_pg_table::types::CSiftPendDelIndex;
 
-/// Mirror of `SiftF2HostOps` function pointers (`src/col/f2/store/store.h`).
+/// Mirror of `SiftF2HostOps` function pointers (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftF2HostOpsFull {

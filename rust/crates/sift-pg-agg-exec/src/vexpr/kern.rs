@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for vectorized arithmetic expression kernels
-//! (`src/agg/vexpr/vexpr.h`), replacing `src/agg/vexpr/kern.c` and backed by
+//! (`src/agg/vec.h`), replacing `src/agg/vexpr/kern.c` and backed by
 //! `sift_agg_vexpr::arith` and `sift_agg_vexpr::fail`.
 
 use core::ffi::c_void;
@@ -10,7 +10,7 @@ use sift_agg_vexpr::{
 };
 use sift_vec::{BitMask2048, VEC_LEN, VEC_WORDS};
 
-/// C-ABI mirror of `Fail` in `src/agg/vexpr/vexpr.h`.
+/// C-ABI mirror of `Fail` in `src/agg/vec.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVexprFail {

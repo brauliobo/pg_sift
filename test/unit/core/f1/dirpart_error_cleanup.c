@@ -12,7 +12,7 @@
 #include "test/common/pgshim.h"
 #include "test/common/pgtry.h"
 
-#include "col/f1/store_ops.h"
+#include "col/f1/ffi.h"
 #include "core/f1/lane.h"
 
 extern SiftDirParts *sift_rs_dirpart_get_cur(void);

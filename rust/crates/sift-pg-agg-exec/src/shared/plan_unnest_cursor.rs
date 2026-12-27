@@ -2,7 +2,7 @@
 
 use sift_abi::ffi::CSiftArrayLayout;
 
-/// C-ABI mirror of `SiftUnnestIn` (`src/agg/unnest/ffi.h`).
+/// C-ABI mirror of `SiftUnnestIn` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnnestIn {

@@ -1,4 +1,4 @@
-//! C-ABI FFI export for `sift_cbatch_mark_dead` (`src/col/f1/enc/enc.h`),
+//! C-ABI FFI export for `sift_cbatch_mark_dead` (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/batch/dead.c`.
 
 use core::ffi::c_int;

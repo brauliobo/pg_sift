@@ -1,4 +1,4 @@
-//! Pure Rust `SiftWinx` streaming window engine (`src/agg/win/datebin.h`).
+//! Pure Rust `SiftWinx` streaming window engine (`src/agg/engine.h`).
 
 use crate::spill::set::{read_bytes, rewind_file, temp_file, write_bytes};
 use crate::win::tseries::{

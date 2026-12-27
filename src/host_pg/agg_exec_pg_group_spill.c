@@ -1,7 +1,7 @@
 /* check-memory: allow-allocs statement-scoped leaf primitives only */
 #include "postgres.h"
 #ifdef SIFT_TESTING
-#include "core/test_phase.h"
+#include "core/span.h"
 #endif
 #include "access/visibilitymap.h"
 #include "catalog/pg_aggregate_d.h"
@@ -18,13 +18,10 @@
 #include "utils/uuid.h"
 #include "utils/varlena.h"
 #include "agg/ffi.h"
-#include "agg/exec/int.h"
+#include "agg/par/ffi.h"
 #include "agg/gen/gen.h"
-#include "agg/group/ffi.h"
-#include "agg/par/par.h"
-#include "agg/plan/ffi.h"
-#include "agg/two/ffi.h"
 #include "agg/expr/pg.h"
+#include "agg/two/ffi.h"
 #include "col/hll.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"

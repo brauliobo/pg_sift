@@ -11,7 +11,7 @@
 
 #include "col/ffi.h"
 #include "col/granule/filter.h"
-#include "core/par/portable.h"
+#include "core/sift.h"
 #include "core/cpu.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"

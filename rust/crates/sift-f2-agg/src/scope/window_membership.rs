@@ -10,7 +10,7 @@ use sift_f2_cube::shape::{
 use crate::scope::exec::{GRAIN_MONTH, GRAIN_QUARTER, GRAIN_YEAR};
 use crate::two_scope::{ScopeMonthWindowC, scope_ends_by};
 
-/// C-ABI mirror of `SiftScopeSpan` (`src/col/f2/cube/meta.h`).
+/// C-ABI mirror of `SiftScopeSpan` (`src/col/f2/del/pend.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScopeSpanC {

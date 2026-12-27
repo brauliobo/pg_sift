@@ -4,7 +4,7 @@
 #include "access/genam.h"
 #include "nodes/execnodes.h"
 #include "utils/rel.h"
-#include "bm25/analyze/analyze.h"
+#include "bm25/query/query.h"
 #include "access/amapi.h"
 #include "nodes/pathnodes.h"
 #include "nodes/plannodes.h"
@@ -16,12 +16,11 @@
 #include "utils/snapshot.h"
 #include "storage/sharedfileset.h"
 #include "bm25/runs.h"
-#include "core/test_phase.h"
+#include "core/span.h"
 #include "access/toast_compression.h"
 #include "fmgr.h"
 #include "utils/relcache.h"
-#include "core/visibility/visibility.h"
-#include "bm25/eval/int.h"
+#include "core/span.h"
 extern text *sift_bm25_slot_doc(Relation heap, Relation index, IndexInfo *info, TupleTableSlot *slot, EState *estate);
 extern text *sift_bm25_assemble_doc(Relation index, const Datum *values, const bool *isnull, MemoryContext cx);
 typedef struct SiftDocKeys
@@ -34,26 +33,18 @@ extern void sift_bm25_doc_keys(Relation index, SiftDocKeys *keys, MemoryContext 
 extern text *sift_bm25_keys_doc(SiftDocKeys *keys, const Datum *values, const bool *isnull, MemoryContext cx);
 #define SIFT_UNIQUE_TERM_BYTES 9
 extern int	sift_bm25_unique_terms(SiftAnalyzer *an, const SiftTermFreq *terms, int nterms, uint64 key, uint32 *dl, SiftTermFreq **out);
-typedef struct SiftUniqueBuild SiftUniqueBuild;
 #define SIFT_STRATEGY_KEY_EQUAL	3
 extern IndexAmRoutine *sift_am_routine(int strategies, int support, bool multicol);
 extern IndexBuildResult *sift_ambuild(Relation heap, Relation index, struct IndexInfo *indexInfo);
 extern void sift_ambuildempty(Relation index);
 extern char *sift_ambuildphasename(int64 phase);
-extern bool sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid,
-						  Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged,
-						  struct IndexInfo *indexInfo);
-extern IndexBulkDeleteResult *sift_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats,
-												IndexBulkDeleteCallback callback, void *callback_state);
+extern bool sift_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_tid, Relation heap, IndexUniqueCheck checkUnique, bool indexUnchanged, struct IndexInfo *indexInfo);
+extern IndexBulkDeleteResult *sift_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
 extern IndexBulkDeleteResult *sift_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
-extern void sift_amcostestimate(struct PlannerInfo *root, struct IndexPath *path, double loop_count,
-								Cost *indexStartupCost, Cost *indexTotalCost,
-								Selectivity *indexSelectivity, double *indexCorrelation,
-								double *indexPages);
+extern void sift_amcostestimate(struct PlannerInfo *root, struct IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity, double *indexCorrelation, double *indexPages);
 extern void sift_planner_init(void);	/* hooks + custom scan methods, from _PG_init */
 extern IndexScanDesc sift_ambeginscan(Relation index, int nkeys, int norderbys);
-extern void sift_amrescan(IndexScanDesc scan, ScanKey keys, int nkeys,
-						  ScanKey orderbys, int norderbys);
+extern void sift_amrescan(IndexScanDesc scan, ScanKey keys, int nkeys, ScanKey orderbys, int norderbys);
 extern int64 sift_amgetbitmap(IndexScanDesc scan, TIDBitmap *tbm);
 extern bool sift_amgettuple(IndexScanDesc scan, ScanDirection dir);
 extern void sift_amendscan(IndexScanDesc scan);
@@ -113,8 +104,7 @@ extern PGDLLIMPORT int sift_test_build_worker_postings;
 #endif
 typedef bool (*SiftToastRead)(void *arg, uint8 *dst, int len);
 typedef void (*SiftToastWrite)(void *arg, const uint8 *src, int len);
-extern bool sift_toast_decode(ToastCompressionId codec, int len, uint8 *history, uint8 *chunk,
-							  SiftToastRead read, void *input, SiftToastWrite write, void *output);
+extern bool sift_toast_decode(ToastCompressionId codec, int len, uint8 *history, uint8 *chunk, SiftToastRead read, void *input, SiftToastWrite write, void *output);
 #ifdef SIFT_TESTING
 #define SIFT_FACET_STATS(X) \
 	X(binds) X(chunks) X(dict_chunks) X(superblocks) X(opens) X(docs) X(terms) \
@@ -193,4 +183,119 @@ extern bool reads_score_of(Node *node, Index relid);
 extern List *score_exprs(PlannerInfo *root, RelOptInfo *rel);
 extern List *score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist);
 extern double sift_dict_cost(IndexOptInfo *index, List *queries);
-#endif	/* SIFT_BM25_FFI_H */
+#include "access/heapam.h"
+#include "access/parallel.h"
+#include "catalog/index.h"
+#include "commands/progress.h"
+#include "common/int.h"
+#include "executor/instrument.h"
+#include "miscadmin.h"
+#include "storage/buffile.h"
+#include "tcop/tcopprot.h"
+#include "utils/backend_progress.h"
+#include "utils/backend_status.h"
+#include "utils/fmgrprotos.h"
+#include "utils/guc.h"
+#include "utils/memutils.h"
+#include "utils/snapmgr.h"
+#include "core/scan_types.h"
+#include "core/sift.h"
+#include "storage/condition_variable.h"
+#include "col/ffi.h"
+typedef struct BuildState BuildState;
+#define SCAN_OF(shared)	((ParallelTableScanDesc) ((char *) (shared) + BUFFERALIGN(sizeof(SiftBuildShared))))
+typedef struct SiftBuildRanges
+{
+	ConditionVariable cv;
+	int			gen;				/* the group of the plan, from 1 */
+	bool		closed;				/* no more groups */
+	int			nruns;
+	struct
+	{
+		int			worker;
+		int			id;
+		SiftSpoolRef storage;
+	}			run[MAX_MERGE_FANIN];
+	SiftSpoolRef starts;
+	int			nsegs;				/* a merge of segments (merge_ranges.c) has these, and no runs */
+	SiftSegEntry seg[MAX_MERGE_FANIN];
+	SiftScoreRef ref;				/* with the average length of the group's docs */
+	int			nranges;
+	SiftTermCut cut[MAX_RANGES - 1];	/* range i has the terms from cut i - 1 up to cut i */
+	int			next;				/* the next range to take */
+	int			writers;			/* the workers that write ranges: the first ones, as many as the memory of the others admits */
+	bool		stream;			/* they send the ranges to the leader instead of spooling them */
+	int			stream_done;
+	Size		writer_mem;		/* what a range writer holds; the leader writes ranges too while its budget has it */
+	bool		external_fst;
+	bool		fst_claimed;
+	bool		fst_finished;
+	SiftSpoolRef fst;
+	uint64		fst_estimate;
+	struct
+	{
+		bool		fin;			/* written */
+		bool		ent_read;
+		SiftSpoolRef post;
+		SiftSpoolRef ent;
+		uint64		nterms;
+#ifdef SIFT_TESTING
+		uint64		worker_postings;
+		Size		start_bytes;
+#endif
+	}			range[MAX_RANGES];
+} SiftBuildRanges;
+typedef struct SiftBuildShared
+{
+	SiftParCommon common;
+	int			nparticipants;
+	Size		budget;				/* per participant, inverted buffer and run processing */
+	Size		scan_budget;		/* per participant, including scan scratch */
+	Size		spool_offset;
+	Size		queue_offset;
+	Size		resident_budget;
+	Size		unique_offset;
+#ifdef SIFT_TESTING
+	Size		part_live_offset;
+	Size		parts_live;
+#endif
+	int		unique_partitions;
+	int		unique_sources;
+	int		unique_next;
+	int		unique_done;
+	SharedFileSet fileset;
+	slock_t		mutex;				/* also guards the counters of ranges (the plan itself is read after gen) */
+	double		reltuples;
+	double		indexed;
+	ConditionVariable scan_cv;
+	int			nscanned;			/* workers that handed their runs over */
+	int			peak_kb;			/* the most memory a participant allocated (SIFT_TESTING) */
+	bool		f21;				/* Format 2.1 64-bit BM25 enabled for this build/merge */
+	SiftBuildRanges ranges;
+} SiftBuildShared;
+typedef struct SiftBuildPart
+{
+	int			nruns;
+	SiftSpoolRef runs;
+} SiftBuildPart;
+#define RANGE_QUEUE_BYTES (8 * 1024)
+#define PHASE_SCAN		2
+#define PHASE_SPILL		3
+#define PHASE_MERGE		4
+#define PHASE_WRITE		5
+#ifdef SIFT_TESTING
+extern void mem_watch(MemoryContext cxt);
+struct SiftMemTracker;
+extern void mem_watch_tracker(struct SiftMemTracker *tracker);
+#define TEST_PHASE_GATE(phase)	sift_test_phase_wait(phase)
+static inline bool
+sift_test_merge_participant(void)
+{
+	return sift_test_fail_who == 0 || sift_test_fail_who == (IsParallelWorker() ? 2 : 1);
+}
+#else
+#define TEST_PHASE_GATE(phase)	((void) 0)
+#endif
+extern SiftSpoolArena *sift_build_spool_arena(SiftBuildShared *shared);
+extern void spill(BuildState *bs);
+#endif /* SIFT_BM25_FFI_H */

@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/sets.c` (193 LOC).
+//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/sets.c` (193 LOC).
 //!
 //! Thin FFI boundary backed by `#![forbid(unsafe_code)]` `sift_agg_group::filter`
 //! (`find_covering_fold_set`, `find_smallest_parent_set`, `map_set_key_positions`).

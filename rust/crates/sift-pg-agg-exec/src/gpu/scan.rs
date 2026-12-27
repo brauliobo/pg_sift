@@ -16,7 +16,7 @@ use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 use crate::common::opt_slice;
 use crate::gpu::wire::{CSiftVkCaps, CSiftVkResult, CSiftVkTimes};
 
-/// C-ABI mirror of `SiftGpuCand` (`src/agg/gpu/scan.h`, size 32).
+/// C-ABI mirror of `SiftGpuCand` (`src/agg/ext.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftGpuCand {
@@ -28,7 +28,7 @@ pub struct CSiftGpuCand {
     pub row: u32,
 }
 
-/// C-ABI mirror of `SiftGpuRun` (`src/agg/gpu/scan.h`).
+/// C-ABI mirror of `SiftGpuRun` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuRun {

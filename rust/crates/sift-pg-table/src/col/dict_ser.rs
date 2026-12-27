@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 string dictionary serialization, block/tsig/hash
-//! encoding, and wire parsing (`src/col/f1/enc/enc.h`), replacing
+//! encoding, and wire parsing (`src/col/f1/portable.h`), replacing
 //! `src/col/f1/dict/{serialize.c,parse.c}`. Backed by `sift-codec` and `sift-f1-store`.
 
 use core::ffi::{c_char, c_int, c_void};
@@ -38,7 +38,7 @@ const SIFT_CC_MIN_WRAP: usize = 128;
 const SIFT_CC_MAXROWS: u32 = 1 << 24;
 const SIFT_SCAN_DICT: c_int = 1;
 
-/// C-ABI mirror of `SiftCcPolicy` in `src/col/codec/codec.h`.
+/// C-ABI mirror of `SiftCcPolicy` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCcPolicyC {
@@ -50,7 +50,7 @@ pub struct SiftCcPolicyC {
     pub fast_decode: u8,
 }
 
-/// C-ABI mirror of `SiftCcScanSum` in `src/col/codec/codec.h`.
+/// C-ABI mirror of `SiftCcScanSum` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCcScanSumC {
@@ -60,7 +60,7 @@ pub struct SiftCcScanSumC {
     pub l: f64,
 }
 
-/// Scan-choice telemetry callback type (`sift_cenc_scan_hook` in `src/col/f1/enc/enc.h`).
+/// Scan-choice telemetry callback type (`sift_cenc_scan_hook` in `src/col/f1/portable.h`).
 pub type SiftCencScanHook = unsafe extern "C" fn(
     leaf: c_int,
     kind: c_int,

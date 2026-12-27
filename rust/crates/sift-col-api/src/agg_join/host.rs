@@ -216,7 +216,7 @@ pub(crate) const OP_BTREE_STRATEGY: u32 = 55;
 pub(crate) const OP_PGEXPR_PLAN_OK: u32 = 56;
 pub const OP_RELS_JOININFO: u32 = 57;
 
-/// Mode helper predicates mirroring `src/agg/star/star.h`.
+/// Mode helper predicates mirroring `src/agg/engine.h`.
 #[inline]
 pub const fn star_period(mode: u32) -> bool {
     matches!(

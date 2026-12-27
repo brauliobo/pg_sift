@@ -10,7 +10,7 @@
 
 #include <math.h>
 
-#include "col/codec/codec.h"
+#include "col/hll.h"
 
 enum
 {

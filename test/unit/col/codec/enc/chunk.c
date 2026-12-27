@@ -2,9 +2,9 @@
 
 #include <math.h>
 
-#include "col/f1/enc/enc.h"
+#include "col/f1/portable.h"
 #include "int.h"
-#include "core/popcount.h"
+#include "core/cpu.h"
 
 static inline int64
 sift_col_str_prefix(const char *s, uint32 len)

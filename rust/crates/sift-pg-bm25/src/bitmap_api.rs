@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_cur_or_kids(c: *const SiftCur, k: *mut c_int) -> *mut 
     }
 }
 
-/// Inline helper matching `sift_next` in `src/bm25/bitmap/bitmap.h`.
+/// Inline helper matching `sift_next` in `src/bm25/query/query.h`.
 #[inline]
 pub(crate) unsafe fn cur_next(c: *mut SiftCur) -> *const SiftGrp {
     // SAFETY: `c` is valid and `c->seek` is initialized.
@@ -373,7 +373,7 @@ pub(crate) unsafe fn cur_next(c: *mut SiftCur) -> *const SiftGrp {
     }
 }
 
-/// Inline helper matching `sift_seek` in `src/bm25/bitmap/bitmap.h`.
+/// Inline helper matching `sift_seek` in `src/bm25/query/query.h`.
 #[inline]
 pub(crate) unsafe fn cur_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     // SAFETY: `c` is valid and `c->seek` is initialized.

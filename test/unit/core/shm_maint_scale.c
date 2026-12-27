@@ -13,7 +13,6 @@
 #include "test/common/bench.h"
 #include "core/maint/ffi.h"
 
-#include "core/maint/sched.h"
 
 extern uint64 sift_maint_test_candidates(void);
 

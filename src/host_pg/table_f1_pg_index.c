@@ -48,13 +48,9 @@
 #include "core/f1/lane.h"
 #include "core/ffi.h"
 #include "core/maint/ffi.h"
-#include "core/maint/maint.h"
 #include "core/scan_types.h"
-#include "core/sql/inspect_ops.h"
-#include "core/test_phase.h"
-#include "core/xlog.h"
+#include "core/span.h"
 #include "host_pg/ffi_pg.h"
-#include "table/ffi.h"
 #include "table/f1/ffi.h"
 
 static bool

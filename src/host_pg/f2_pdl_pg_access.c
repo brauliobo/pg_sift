@@ -4,7 +4,7 @@
  */
 /* check-memory: allow-allocs leaf allocations follow PG query/DDL/build context lifetime */
 #include "postgres.h"
-#include "core/bounds.h"
+#include "core/cachebudget.h"
 
 #include "access/attmap.h"
 #include "access/genam.h"
@@ -47,30 +47,23 @@
 #include "utils/varlena.h"
 
 #include "col/ffi.h"
-#include "col/f2/derived/ffi.h"
+#include "col/f2/preagg/ffi.h"
 #include "col/f2/f2.h"
 #include "col/f2/meta.h"
-#include "col/f2/preagg/storage.h"
-#include "col/f2/vacuum/ffi.h"
-#include "col/scope/ffi.h"
+#include "col/f2/journal.h"
+#include "col/granule/filter.h"
+#include "col/pg.h"
 #include "core/runtime.h"
 #include "core/scan_types.h"
 #include "core/compat.h"
 #include "core/ffi.h"
 #include "core/pg.h"
 #include "core/f2/ffi.h"
-#include "core/f2/fsm/ffi.h"
 #include "core/f2/meta.h"
 #include "core/limits.h"
-#include "core/maint/sched.h"
 #include "core/maint/ffi.h"
-#include "core/page.h"
-#include "core/par/portable.h"
-#include "core/maint/maint.h"
 #include "core/sift.h"
-#include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
-#include "table/ffi.h"
 
 static SiftCatMemo pdl_derived_deps_ring = SIFT_CATMEMO_SYSCACHES(RELOID, INDEXRELID);
 static MemoryContextCallback pdl_demand_cleanup;

@@ -1,4 +1,4 @@
-//! C-ABI mirrors and full-view descriptor for `SiftMaintShmem` (`src/core/maint/sched.h`).
+//! C-ABI mirrors and full-view descriptor for `SiftMaintShmem` (`src/core/maint/ffi.h`).
 
 pub(crate) use crate::runtime::maint_pick::sift_maint_runnable;
 use core::ffi::c_void;

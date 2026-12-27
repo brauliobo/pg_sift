@@ -1,4 +1,4 @@
-//! Portable C-ABI FFI exports for `src/agg/filter_adapt.h`, replacing
+//! Portable C-ABI FFI exports for `src/agg/vec.h`, replacing
 //! `src/agg/filter_adapt.c` and matching `sift_vec::adapt::AdaptiveFilter`
 //! directly in place on borrowed C slices with zero heap allocations.
 

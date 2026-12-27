@@ -19,7 +19,7 @@ use super::codec_kern::{
     cc_range_u8_sc, cc_range_u16_sc, cc_range_u32_sc, cc_range_u64_sc, zero_pad_bits,
 };
 
-/// C-ABI mirror of `SiftColKernels` in `src/core/simd_kern.h`.
+/// C-ABI mirror of `SiftColKernels` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColKernels {

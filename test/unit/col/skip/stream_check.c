@@ -17,7 +17,7 @@
 #undef snprintf
 #undef qsort
 
-#include "col/f2/build/stage_int.h"
+#include "col/f2/l0/shard_dir.h"
 #include "col/skip/skip.h"
 #include "core/limits.h"
 #include "test/common/check.h"

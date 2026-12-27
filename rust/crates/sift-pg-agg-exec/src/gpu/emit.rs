@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/gpu/scan.h`, replacing `src/agg/gpu/emit.c` (428 LOC).
+//! Live C-ABI exports for `src/agg/ext.h`, replacing `src/agg/gpu/emit.c` (428 LOC).
 //!
 //! Pure Vulkan compute bytecode emitter (`sift_gpu_emit_init`, `sift_gpu_emit_agg`,
 //! `sift_gpu_emit_topn`) with zero PG callbacks.
@@ -55,7 +55,7 @@ use sift_pg_base::abi::consts::SIFT_CHINT_AUTO;
 
 // Standard PG built-in type OIDs for `sift_agg_class`.
 
-/// C-ABI mirror of `SiftGpuEmit` (`src/agg/gpu/scan.h`, size 67776).
+/// C-ABI mirror of `SiftGpuEmit` (`src/agg/ext.h`, size 67776).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuEmit {
@@ -73,7 +73,7 @@ pub struct CSiftGpuEmit {
     pub why: *const c_char,
 }
 
-/// C-ABI mirror of `SiftGpuIn` (`src/agg/gpu/scan.h`, size 24).
+/// C-ABI mirror of `SiftGpuIn` (`src/agg/ext.h`, size 24).
 #[allow(unused_imports)]
 use crate::shared::col_f2_gpu_plan::CSiftGpuIn;
 
@@ -81,7 +81,7 @@ use crate::gpu::wire::CSiftVkAgg;
 
 use crate::abi::win_topn::CSiftStoreSchema;
 
-/// C-ABI mirror of `SiftGpuQuery` (`src/agg/gpu/scan.h`, size 736).
+/// C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
 #[repr(C)]
 struct CSiftGpuQuery {
     _pad0: [u8; 24],

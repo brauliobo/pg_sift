@@ -16,7 +16,7 @@ pub struct SiftGranuleDict {
     pub gcx_gen: u64,
 }
 
-/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/ffi.h`, 48 bytes).
+/// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftKeyDict {
@@ -45,7 +45,7 @@ pub struct SiftPlanPartList {
     pub parts: *mut CSiftPartDesc,
 }
 
-/// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`, 312 bytes).
+/// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`, 312 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartDesc {
@@ -83,7 +83,7 @@ pub struct CSiftPartDesc {
     pub member_bloom: [u64; 4],
 }
 
-/// Full C-ABI mirror of `SiftPartSpec` (`src/col/f2/rowbuf/rowbuf.h`, 176 bytes).
+/// Full C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`, 176 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartSpec {
@@ -118,7 +118,7 @@ pub struct CSiftPartSpec {
     pub r#gen: u64,
 }
 
-/// C-ABI mirror of `SiftColDeltaPatch` (`src/core/f2/col_delta/col_delta.h`, 16 bytes).
+/// C-ABI mirror of `SiftColDeltaPatch` (`src/core/f2/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftColDeltaPatch {
@@ -310,7 +310,7 @@ pub struct CWorkerSlotsLocal {
     pub claim: [AtomicU64; SIFT_MAINT_MAX_WORKERS],
 }
 
-/// Shared admission-budget atomic ledger (`src/core/shm/budget.h`).
+/// Shared admission-budget atomic ledger (`src/core/pg.h`).
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CAdmitLedger {

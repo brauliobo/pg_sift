@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Format-neutral parent-child connection & journal protocol (`src/col/api/journal.h`).
+//! Format-neutral parent-child connection & journal protocol (`src/col/pg.h`).
 
 /// Why a parent journal cannot vouch for a derived stamp (`SiftConnWhy`).
 #[repr(u8)]

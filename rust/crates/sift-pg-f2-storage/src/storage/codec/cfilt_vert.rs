@@ -15,7 +15,7 @@ const VROWS: u32 = 32;
 const VBLOCK: u32 = VROWS * 32;
 const VBLOCK_WORDS: usize = (VBLOCK / 64) as usize;
 
-/// C-ABI mirror of `SiftCfForVert` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfForVert` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCfForVert {
@@ -27,7 +27,7 @@ pub struct SiftCfForVert {
     pub live: *const u64,
 }
 
-/// C-ABI mirror of `SiftCfDeltaVert` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfDeltaVert` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCfDeltaVert {

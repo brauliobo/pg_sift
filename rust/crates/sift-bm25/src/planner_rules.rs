@@ -13,7 +13,7 @@ pub const SIFT_AT_NOT_IN: i32 = 7;
 
 pub const SIFT_MODE_RANKED: i32 = 1;
 
-/// `SIFT_HYB_BM25_TO_COL` (`src/agg/hybrid/hybrid.h`).
+/// `SIFT_HYB_BM25_TO_COL` (`src/agg/planning.h`).
 pub const SIFT_HYB_BM25_TO_COL: i32 = 2;
 
 /// `SIFT_RETURNING_SCORE` prefix (`src/bm25/ffi.h`).

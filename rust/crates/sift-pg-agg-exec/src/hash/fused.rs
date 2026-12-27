@@ -1,4 +1,4 @@
-//! Thin C-ABI shim for 64-arm fused `COUNT(DISTINCT)` (`src/agg/distinct/ffi.h`),
+//! Thin C-ABI shim for 64-arm fused `COUNT(DISTINCT)` (`src/agg/accumulator.h`),
 //! backed by safe `sift_ht::distinct::fused_ops` and `sift_ht::hash::du64_pair_hash`.
 
 use core::mem::size_of;
@@ -51,7 +51,7 @@ impl FusedBucket {
     }
 }
 
-/// Opaque C-ABI backing struct for `SiftFusedDistinct` (`src/agg/distinct/ffi.h`).
+/// Opaque C-ABI backing struct for `SiftFusedDistinct` (`src/agg/accumulator.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftFusedDistinct {

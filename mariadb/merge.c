@@ -17,7 +17,7 @@
 
 #include <unistd.h>
 
-#include "core/cmp.h"
+#include "core/cachebudget.h"
 #include "bm25/segment/segment.h"
 #include "bm25/runs.h"
 

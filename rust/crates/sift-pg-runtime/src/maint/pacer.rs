@@ -89,7 +89,7 @@ struct PacerTelemetry {
     rel_wal: [PacerRelWrite; WAL_REL_SLOTS],
 }
 
-/// Mirror of `SiftPacerSnapshot` (`src/core/maint/pacer.h`).
+/// Mirror of `SiftPacerSnapshot` (`src/core/runtime.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPacerSnapshot {

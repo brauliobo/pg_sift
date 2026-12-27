@@ -5,7 +5,7 @@
 
 #include <stdlib.h>
 
-#include "col/f2/compact/compact.h"
+#include "col/f2/f2.h"
 #include "op_counters.h"
 
 static void

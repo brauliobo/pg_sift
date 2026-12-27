@@ -1,5 +1,5 @@
 //! Shared C-ABI structs, SIMD dispatch binding, and `SIFT_TESTING` counters for
-//! compressed filter kernels (`src/col/granule/cfilt/kern.h`, `src/col/cfilt_stats.h`).
+//! compressed filter kernels (`src/col/f2/portable.h`, `src/col/cfilt_stats.h`).
 
 #[cfg(feature = "testing")]
 use core::cell::Cell;
@@ -19,7 +19,7 @@ pub use crate::f2::consts::SIFT_CFSTAT_PACKED_PASSES;
 #[cfg(feature = "testing")]
 pub use sift_pg_col::host::types::SIFT_CFSTAT_COUNT;
 
-/// C-ABI mirror of `SiftCfResult` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfResult` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum SiftCfResult {
@@ -41,7 +41,7 @@ impl From<CfResult> for SiftCfResult {
     }
 }
 
-/// C-ABI mirror of `SiftCfKind` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfKind` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum SiftCfKind {
@@ -54,7 +54,7 @@ pub enum SiftCfKind {
     Member = 6,
 }
 
-/// C-ABI mirror of `SiftCfTest` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfTest` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCfTest {
@@ -67,7 +67,7 @@ pub struct SiftCfTest {
     pub nmember: u32,
 }
 
-/// C-ABI mirror of `SiftCfBounds` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfBounds` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCfBounds {
@@ -76,7 +76,7 @@ pub struct SiftCfBounds {
     pub vmax: i64,
 }
 
-/// C-ABI mirror of `SiftCfFor` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfFor` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCfFor {
@@ -88,7 +88,7 @@ pub struct SiftCfFor {
     pub live: *const u64,
 }
 
-/// C-ABI mirror of `SiftCfRle` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfRle` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCfRle {
@@ -98,7 +98,7 @@ pub struct SiftCfRle {
     pub lens: *const u32,
 }
 
-/// C-ABI mirror of `SiftCfDict` in `src/col/granule/cfilt/kern.h`.
+/// C-ABI mirror of `SiftCfDict` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCfDict {

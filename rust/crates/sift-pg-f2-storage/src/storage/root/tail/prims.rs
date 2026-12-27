@@ -166,7 +166,7 @@ pub struct CTail {
     pub cap: c_int,
 }
 
-/// C-ABI mirror of `ScopeChunkExtent` (`src/col/f2/scope/chunk_tree.h`).
+/// C-ABI mirror of `ScopeChunkExtent` (`src/col/skip/skip.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeChunkExtent {

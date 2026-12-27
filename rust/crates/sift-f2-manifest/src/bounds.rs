@@ -82,7 +82,7 @@ pub(crate) fn bound_inf(hi: &BoundBytes) -> bool {
     *hi == ZERO_BOUND
 }
 
-/// Raw lexicographical comparison matching `bound_cmp` in `src/core/f2/manifest/ffi.h`.
+/// Raw lexicographical comparison matching `bound_cmp` in `src/core/f2/ffi.h`.
 #[inline]
 pub(crate) fn bound_cmp(a: &BoundBytes, b: &BoundBytes) -> Ordering {
     a.cmp(b)

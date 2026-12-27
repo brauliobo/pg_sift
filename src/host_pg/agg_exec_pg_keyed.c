@@ -4,7 +4,8 @@
 #include "executor/executor.h"
 #include "executor/instrument.h"
 #include "executor/nodeNestloop.h"
-#include "core/shm/ffi.h"
+#include "core/pg.h"
+#include "core/runtime.h"
 #include "host_pg/ffi_pg.h"
 
 typedef struct KeyedDimShm

@@ -1,4 +1,4 @@
-//! Verified `#[repr(C)]` ABI struct mirrors for `src/agg/**` and `src/core/par/ffi.h`.
+//! Verified `#[repr(C)]` ABI struct mirrors for `src/agg/**` and `src/core/scan_types.h`.
 //!
 //! Every struct size and field offset is verified at compile time against the C headers.
 
@@ -57,7 +57,7 @@ pub use crate::group::abi::CAggDistState;
 
 pub use crate::group::abi::CAggSet;
 
-/// C-ABI mirror of `SiftTextArena` (`src/agg/group/ffi.h`, size 24).
+/// C-ABI mirror of `SiftTextArena` (`src/agg/gen/gen.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTextArena {
@@ -82,7 +82,7 @@ pub type MinMaxGidI64Fn =
 pub type MinMaxGidF64Fn =
     unsafe extern "C" fn(*mut f64, *mut f64, *const u32, *const f64, *const u16, u16);
 
-/// C-ABI mirror of `SiftAggKernels` (`src/agg/kern/kern.h`, size 352).
+/// C-ABI mirror of `SiftAggKernels` (`src/agg/vec.h`, size 352).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggKernels {
@@ -118,7 +118,7 @@ pub struct CSiftAggVexpr {
 
 pub use crate::win::stream_abi::CSiftWinFuncSpec;
 
-/// C-ABI mirror of `SiftParThreadArenas` (`src/core/par/ffi.h`, size 128, align 128).
+/// C-ABI mirror of `SiftParThreadArenas` (`src/core/scan_types.h`, size 128, align 128).
 #[repr(C, align(128))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftParThreadArenas {
@@ -127,7 +127,7 @@ pub struct CSiftParThreadArenas {
     pub work: CSiftArena,
 }
 
-/// C-ABI mirror of `SiftParArenas` (`src/core/par/ffi.h`, size 32896, align 128).
+/// C-ABI mirror of `SiftParArenas` (`src/core/scan_types.h`, size 32896, align 128).
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CSiftParArenas {
@@ -328,7 +328,7 @@ const _: () = {
 
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 
-/// C-ABI mirror of `SiftKeyDict` (`src/agg/group/ffi.h`, size 48).
+/// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`, size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeyDict {
@@ -346,7 +346,7 @@ pub struct CSiftHugeBytes {
     pub cap: usize,
 }
 
-/// C-ABI mirror of `SiftDistinctStats` (`src/agg/distinct/ffi.h`, size 40).
+/// C-ABI mirror of `SiftDistinctStats` (`src/agg/accumulator.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDistinctStats {

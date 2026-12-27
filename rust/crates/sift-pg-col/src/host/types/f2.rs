@@ -99,7 +99,7 @@ pub struct CSiftDynConfig {
     pub ngranule_ends: u32,
 }
 
-/// C-ABI mirror of `SiftShredColDef` in `src/col/shred/shred.h`.
+/// C-ABI mirror of `SiftShredColDef` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftShredColDef {
@@ -135,7 +135,7 @@ pub struct CSiftShredNode {
     pub members: *mut CSiftShredMember,
 }
 
-/// C-ABI mirror of `SiftShredSpec` in `src/col/shred/shred.h`.
+/// C-ABI mirror of `SiftShredSpec` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftShredSpec {
@@ -368,7 +368,7 @@ pub struct SiftDaymaskBuilder {
     pub pcap: u64,
 }
 
-/// C-ABI mirror of `SiftSecInput` in `src/col/f2/part/format.h`.
+/// C-ABI mirror of `SiftSecInput` in `src/col/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftSecInputC {
@@ -504,7 +504,7 @@ pub type CGranuleWideVisitFn = unsafe extern "C" fn(
 #[cfg(feature = "host-pg")]
 pub const SIFT_PREAGG_MAX_RLEAVES: usize = 16;
 
-/// C-ABI mirror of `SiftShredGroupDef` in `src/col/shred/shred.h`.
+/// C-ABI mirror of `SiftShredGroupDef` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftShredGroupDef {

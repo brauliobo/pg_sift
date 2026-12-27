@@ -9,7 +9,7 @@
 
 #include "gen.h"
 
-#include "../../src/col/codec/codec.h"
+#include "../../src/col/hll.h"
 #include "harness.h"
 #include "ccshim.h"
 

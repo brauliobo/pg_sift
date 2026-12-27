@@ -50,7 +50,7 @@ pub struct CSiftGpuDictView {
     pub bytes: *const c_char,
 }
 
-/// C-ABI mirror of `SiftGpuIn` in `src/agg/gpu/scan.h`.
+/// C-ABI mirror of `SiftGpuIn` in `src/agg/ext.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuIn {
@@ -60,7 +60,7 @@ pub struct CSiftGpuIn {
     pub vals: *const i64,
 }
 
-/// C-ABI mirror of `SiftGpuZoneCmp` in `src/agg/gpu/scan.h`.
+/// C-ABI mirror of `SiftGpuZoneCmp` in `src/agg/ext.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuZoneCmp {
@@ -69,7 +69,7 @@ pub struct CSiftGpuZoneCmp {
     pub val: i64,
 }
 
-/// C-ABI mirror of `SiftGpuPlan` in `src/agg/gpu/scan.h`.
+/// C-ABI mirror of `SiftGpuPlan` in `src/agg/ext.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuPlan {

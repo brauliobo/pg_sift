@@ -17,7 +17,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 
-/// C-ABI mirror of `SiftAggInSet` in `src/agg/inset/inset.h`.
+/// C-ABI mirror of `SiftAggInSet` in `src/agg/planning.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggInSet {

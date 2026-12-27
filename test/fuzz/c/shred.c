@@ -20,7 +20,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "col/shred/shred.h"
+#include "col/hll.h"
 #include "col/col.h"
 #include "shim.h"
 

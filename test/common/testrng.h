@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#include "core/hash.h"
+#include "core/cpu.h"
 
 /* The output for state x (a hash of x + 1 gamma) */
 static inline uint64_t

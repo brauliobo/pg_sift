@@ -1,6 +1,6 @@
 #include "postgres.h"
 #include "agg/ffi.h"
-#include "agg/qual/ffi.h"
+#include "agg/expr/pg.h"
 #include "host_pg/agg_plan_pg.h"
 
 static inline void

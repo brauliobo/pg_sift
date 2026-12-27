@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "core/bounds.h"
+#include "core/cachebudget.h"
 #include "test/common/check.h"
 
 static inline SiftBoundValue

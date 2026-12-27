@@ -17,7 +17,7 @@ pub(crate) const F_INT8IN: u32 = 460;
 pub(crate) const F_FLOAT4IN: u32 = 200;
 pub const F_FLOAT8IN: u32 = 214;
 
-/// `SiftShredType` discriminant values matching `src/col/shred/shred.h`.
+/// `SiftShredType` discriminant values matching `src/col/hll.h`.
 pub const SHRED_BOOL: i32 = 0;
 pub(crate) const SHRED_INT2: i32 = 1;
 pub const SHRED_INT4: i32 = 2;

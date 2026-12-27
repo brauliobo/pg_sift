@@ -31,7 +31,7 @@ const SAMPLE_INTERVAL_US: i64 = HORIZON_SAMPLE_SECS * 1_000_000;
 const SAFE_LAG_US: i64 = STANDBY_SAFE_LAG_SECS * 1_000_000;
 
 // ============================================================================
-// 1. Standby Horizon Ring (`src/core/maint/maint.h`)
+// 1. Standby Horizon Ring (`src/core/ffi.h`)
 // ============================================================================
 
 #[repr(C)]
@@ -152,7 +152,7 @@ pub fn sift_rs_horizon_wraparound_urgent(
 }
 
 // ============================================================================
-// 2. WAL Rate Bucket & Page Pacing (`src/core/maint/maint.h`)
+// 2. WAL Rate Bucket & Page Pacing (`src/core/ffi.h`)
 // ============================================================================
 
 pub fn sift_f2_pace_deadline_us(now_us: u64, wal_due_us: u64, units: u32, delay_ms: c_int) -> u64 {

@@ -5,7 +5,7 @@
 #include "catalog/indexing.h"
 #include "commands/trigger.h"
 #include "commands/tablecmds.h"
-#include "col/scope/ffi.h"
+#include "col/pg.h"
 #include "core/compat.h"
 #include "host_pg/ffi_pg.h"
 

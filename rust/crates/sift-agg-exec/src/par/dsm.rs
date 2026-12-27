@@ -1,5 +1,5 @@
 //! Zero-pointer `#[repr(C)]` Parallel DSM shared-memory layout & synchronization
-//! protocol (`src/agg/par/par.h`, `src/agg/par/dsm.c`, `src/agg/par/plan.c`).
+//! protocol (`src/agg/gen/gen.h`, `src/agg/par/dsm.c`, `src/agg/par/plan.c`).
 //!
 //! Every shared struct placed in DSM contains strictly offsets and atomics (zero raw
 //! pointers), with compile-time layout assertions verifying PostgreSQL cache-line

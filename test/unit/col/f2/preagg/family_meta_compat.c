@@ -5,9 +5,9 @@
  */
 #include "postgres.h"
 
-#include "col/f2/preagg/storage.h"
+#include "col/f2/journal.h"
 #include "col/f2/preagg/ffi.h"
-#include "core/page.h"
+#include "core/sift.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

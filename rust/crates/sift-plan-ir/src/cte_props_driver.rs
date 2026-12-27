@@ -13,7 +13,7 @@ use crate::pg_ast::{
     PG_RTE_SUBQUERY, PG_RTE_VALUES, PgAstRead, PgJoinInfo, PgPtr, list_ptrs, rte_at,
 };
 
-/// `SiftCteSpineProof` values matching `src/agg/plan/ffi.h`.
+/// `SiftCteSpineProof` values matching `src/agg/expr/pg.h`.
 pub const SPINE_NONEMPTY: u8 = 0;
 pub(crate) const SPINE_DISTINCT: u8 = 1;
 pub(crate) const SPINE_NONCONSTANT: u8 = 2;

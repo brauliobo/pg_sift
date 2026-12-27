@@ -1,6 +1,6 @@
 /*
  * test/common/rs_shim.c - Standalone C harness implementations of the Rust
- * host callbacks (src/core/sift_rs_ffi.h) and PG FFI frame helpers
+ * host callbacks (src/core/span.h) and PG FFI frame helpers
  * (src/host_pg/ffi_pg.h).
  *
  * Compiled in three modes via rules.mk's sift_rs_harness:
@@ -25,8 +25,8 @@
 #include "col/col.h"
 #include "core/limits.h"
 #include "core/cachebudget.h"
-#include "core/maint/maint.h"
-#include "core/sift_rs_ffi.h"
+#include "core/ffi.h"
+#include "core/span.h"
 #include "host_pg/ffi_pg.h"
 #include "test/common/pgshim.h"
 #include "test/common/rs_shim.h"
@@ -613,7 +613,8 @@ register_engine_host(void)
 
 #else /* !SIFT_RS_SHIM_HOST_PG: minimal standalone harness (host-embed) */
 
-#include "core/sift_rs_ffi.h"
+#define SIFT_RS_FFI_ONLY
+#include "core/span.h"
 
 #ifdef SIFT_RS_SHIM_PG
 typedef void *SiftMcxt;

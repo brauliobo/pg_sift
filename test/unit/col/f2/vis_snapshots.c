@@ -17,7 +17,7 @@
 
 #include "col/f2/part/ffi.h"
 #include "core/runtime.h"
-#include "col/f2/del/delvec_delta.h"
+#include "col/f2/f2.h"
 
 #define RUNNING_XID 1100
 #define ABORTED_XID 1101

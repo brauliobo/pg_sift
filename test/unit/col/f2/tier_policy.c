@@ -14,7 +14,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/store/store.h"
+#include "col/f2/part/ffi.h"
 #include "col/f2/tier/ffi.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"

@@ -6,7 +6,7 @@
 
 #include <time.h>
 
-#include "core/par/ffi.h"
+#include "core/scan_types.h"
 #include "data.h"
 #include "dist.h"
 #include "host.h"

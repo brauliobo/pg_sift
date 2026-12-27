@@ -5,7 +5,7 @@
 pub const SAGG_SRC_DIM: u8 = 1;
 /// `SAGG_SRC_ELEM` from `src/agg/engine.h`.
 pub const SAGG_SRC_ELEM: u8 = 2;
-/// `SAGG_J_INNER_EQUI` from `src/agg/star/star.h`.
+/// `SAGG_J_INNER_EQUI` from `src/agg/engine.h`.
 pub const SAGG_J_INNER_EQUI: u32 = 1;
 /// `SIFT_COLOP_EQ` from `src/col/api/source.h`.
 pub use sift_abi::col::SIFT_COLOP_EQ;

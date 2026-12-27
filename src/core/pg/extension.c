@@ -1,7 +1,7 @@
 #include "postgres.h"
 #include "core/host.h"
 #include "storage/lmgr.h"
-#include "core/maint/pacer.h"
+#include "core/runtime.h"
 #include "core/pg.h"
 
 Buffer

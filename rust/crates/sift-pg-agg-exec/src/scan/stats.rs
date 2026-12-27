@@ -8,7 +8,7 @@ use crate::abi::spec::{
     SIFT_VET_NWHY,
 };
 
-/// C-ABI mirror of `SiftAggParWorkerStats` (`src/agg/par/par.h`).
+/// C-ABI mirror of `SiftAggParWorkerStats` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggParWorkerStats {

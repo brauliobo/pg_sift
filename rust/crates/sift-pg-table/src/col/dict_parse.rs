@@ -347,7 +347,7 @@ unsafe fn alloc_dict_arrays(
     Some((off, bytes))
 }
 
-/// Non-longjmping Rust backing for `sift_cdict_parse` (`src/col/f1/enc/enc.h`).
+/// Non-longjmping Rust backing for `sift_cdict_parse` (`src/col/f1/portable.h`).
 ///
 /// # Safety
 /// `mcxt` must be null or valid; `data` must be readable for `len` bytes; `used`

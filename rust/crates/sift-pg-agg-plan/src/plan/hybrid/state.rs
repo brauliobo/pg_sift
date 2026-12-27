@@ -28,7 +28,7 @@ pub const HC_SCORE: u8 = 2;
 #[allow(unused_imports)]
 pub use crate::abi::consts::INVALID_DSA_POINTER;
 
-/// C-ABI mirror of `SiftHybridStats` (`src/agg/hybrid/hybrid.h`).
+/// C-ABI mirror of `SiftHybridStats` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftHybridStats {

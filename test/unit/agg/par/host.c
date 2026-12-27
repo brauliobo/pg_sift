@@ -11,8 +11,9 @@
 
 #include <sys/mman.h>
 
-#include "core/maint/sched.h"
-#include "core/shm/ffi.h"
+#include "core/maint/ffi.h"
+#include "core/pg.h"
+#include "core/runtime.h"
 
 #include "host.h"
 
@@ -138,7 +139,7 @@ add_size(Size s1, Size s2)
 }
 
 #ifdef __SANITIZE_THREAD__
-#include "core/par/ffi.h"
+#include "core/scan_types.h"
 
 extern void __tsan_acquire(void *addr);
 extern void __tsan_release(void *addr);

@@ -3,23 +3,20 @@
  * vtables, and SQL trampolines for Format 1 readers, scans, rollups, and write buffers.
  */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_rs.h"
-#include "core/sift_rs_ffi.h"
+#include "table/f1/ffi.h"
+#include "core/span.h"
 #include "catalog/pg_operator_d.h"
 #include "storage/predicate.h"
 #include "utils/relfilenumbermap.h"
 #include "utils/rls.h"
 #include "utils/tuplesort.h"
 #include "agg/star/ffi.h"
-#include "col/am/ffi.h"
-#include "col/f1/ffi.h"
-#include "col/f1/scan/int.h"
-#include "col/f1/store_ops.h"
 #include "col/ffi.h"
-#include "core/maint/maint.h"
+#include "col/f1/ffi.h"
 #include "core/ffi.h"
-#include "core/shm/budget.h"
-#include "core/shm/ffi.h"
+#include "core/runtime.h"
+#include "core/pg.h"
+#include "core/store/ops.h"
 
 static inline void
 sift_ccodes_below(const uint32 *codes, uint32 n, uint32 limit)

@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/distinct/ffi.h`, replacing
+//! Live C-ABI exports for `src/agg/accumulator.h`, replacing
 //! `src/agg/distinct/distinct.c` (999 LOC).
 //!
 //! Pure Rust exact `COUNT(DISTINCT)` / `SUM(DISTINCT)` / `AVG(DISTINCT)` set (`RsDistinct`)
@@ -42,7 +42,7 @@ pub use crate::consts::SIFT_DIST_CACHE_BYTES;
 use crate::group::abi::CAggSet;
 use crate::group::dist::{group_dist_key_hash, group_key_equal};
 
-/// C-ABI mirror of `SiftDistinctStats` (`src/agg/distinct/ffi.h`, size 48).
+/// C-ABI mirror of `SiftDistinctStats` (`src/agg/accumulator.h`, size 48).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftDistinctFullStats {

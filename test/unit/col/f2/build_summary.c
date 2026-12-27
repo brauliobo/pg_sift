@@ -16,8 +16,8 @@
 #undef snprintf
 #undef qsort
 
-#include "col/f2/build/stage_int.h"
-#include "col/f2/rowbuf/rowbuf.h"
+#include "col/f2/l0/shard_dir.h"
+#include "col/f2/preagg/v2.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

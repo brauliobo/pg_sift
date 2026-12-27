@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 superunit summaries (`src/col/f1/preagg/preagg.h`),
+//! C-ABI FFI exports for Format 1 superunit summaries (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/preagg/super.c`.
 
 use crate::guard::opt_slice;

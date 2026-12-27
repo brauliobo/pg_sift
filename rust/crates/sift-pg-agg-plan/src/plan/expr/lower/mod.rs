@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_agg_cmp_op_of(name: *const c_char, op: *mut c_int)
     true
 }
 
-/// Direct C-ABI replacement for `sift_vexpr_const_set` (`src/agg/vexpr/vexpr.h`).
+/// Direct C-ABI replacement for `sift_vexpr_const_set` (`src/agg/vec.h`).
 ///
 /// # Safety
 /// `n` must be a valid writable `SiftVexprNode` pointer.

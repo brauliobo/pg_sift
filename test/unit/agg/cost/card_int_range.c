@@ -11,7 +11,7 @@
 
 #include <math.h>
 
-#include "agg/cost/ffi.h"
+#include "agg/ext.h"
 #include "col/f2/agg/ffi.h"
 #include "col/f2/portable.h"
 #include "test/common/check.h"

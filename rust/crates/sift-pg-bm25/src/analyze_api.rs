@@ -31,9 +31,9 @@ use crate::{SiftAnalyzerConfig, SiftTermFreq, SiftToken, SiftTokenStream};
 use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_FIELD_SEP, SIFT_STEM_NONE, SIFT_STEM_TS};
 const SIFT_FIELD_GAP: u32 = 65536;
 const SIFT_MAX_PREFIX_INDEX: usize = 15;
-/// C-ABI callback matching `SiftTextRead` in `src/bm25/analyze/analyze.h`.
+/// C-ABI callback matching `SiftTextRead` in `src/bm25/query/query.h`.
 pub type SiftTextReadFn = Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int)>;
-/// C-ABI callback matching `SiftTermEmit` in `src/bm25/analyze/analyze.h`.
+/// C-ABI callback matching `SiftTermEmit` in `src/bm25/query/query.h`.
 pub type SiftTermEmitFn =
     Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u32, bool)>;
 use crate::host_ops::{

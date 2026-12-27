@@ -446,7 +446,6 @@ extern void sift_store_ops_unregister(const SiftStoreOps *ops);
 extern const SiftStoreOps *sift_store_ops_for_oid(Oid relid, bool is_table);
 extern const SiftStoreOps *sift_store_ops_require(Oid relid, bool is_table);
 extern const SiftOrderOps *sift_store_order_ops(Oid relid, bool is_table);
-/* Can a relation of access method relam be owned by a format: false is the answer for a B-tree, GIN or heap relation, from the catalog cache, with no open and no lock */
 extern bool sift_store_ops_may_own(Oid relam, bool is_table);
 extern bool sift_store_ops_any(void);
 extern bool sift_store_ops_any_am(void);
@@ -455,4 +454,4 @@ extern const SiftStoreOps *sift_store_ops_at(int i);
 extern bool sift_store_commute_opexpr(OpExpr *q, Node **lp, Node **rp);
 extern void sift_store_deconstruct_array(ArrayType *arr, Oid elemtype, Datum **el, bool **nl, int *n);
 extern Expr *sift_store_table_qual(const SiftStoreSchema *t, Expr *clause);
-#endif	/* SIFT_CORE_STORE_OPS_H */
+#endif /* SIFT_CORE_STORE_OPS_H */

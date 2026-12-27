@@ -47,7 +47,6 @@
 #include "core/scan_types.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
-#include "table/ffi.h"
 #include "table/f1/ffi.h"
 #include "nodes/pg_list.h"
 

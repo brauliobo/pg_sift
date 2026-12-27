@@ -10,7 +10,7 @@
 #include "utils/syscache.h"
 #include "utils/typcache.h"
 #include "agg/ffi.h"
-#include "agg/plan/ffi.h"
+#include "agg/expr/pg.h"
 #include "core/compat.h"
 #include "core/ffi.h"
 #include "core/scan_types.h"

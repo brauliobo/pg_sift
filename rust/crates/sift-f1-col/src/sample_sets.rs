@@ -7,7 +7,7 @@
 const SIFT_FIB64_MUL: u64 = 0x9E37_79B9_7F4A_7C15;
 use sift_abi::hash::SIFT_XXP64_2;
 
-/// Fibonacci hash helper matching `sift_fib64` in `src/core/hash.h`.
+/// Fibonacci hash helper matching `sift_fib64` in `src/core/cpu.h`.
 #[inline]
 #[must_use]
 pub(crate) const fn fib64(x: u64) -> u64 {

@@ -5,8 +5,7 @@
  */
 #include "core/host.h"
 
-#include "bm25/analyze/analyze.h"
-#include "bm25/eval/int.h"
+#include "bm25/query/query.h"
 #include "bm25/runs.h"
 #include "bm25/segment/segment.h"
 

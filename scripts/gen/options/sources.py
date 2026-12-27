@@ -373,10 +373,10 @@ def collect(srcs):
                     errors.append('src/%s: %s has a member after the offset: PG 19 has no isset_offset' % (p, e))
             parsed = set(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', m.group(1)))
             if 'SIFT_DERIVED_RELOPTS(' in m.group(1):
-                names = re.search(r'#define SIFT_DERIVED_RELOPTS.*?\n\n', texts['col/f2/derived/ffi.h'], re.S)
+                names = re.search(r'#define SIFT_DERIVED_RELOPTS(?:[^\n]*\\\n)*[^\n]*', texts['col/f2/preagg/ffi.h'], re.S)
                 parsed.update(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', names.group(0)))
             if 'SIFT_MAINT_RELOPTS' in m.group(1) or 'SIFT_DERIVED_RELOPTS(' in m.group(1):
-                names = re.search(r'#define SIFT_MAINT_RELOPTS.*?\n\n', texts['core/maint/ffi.h'], re.S)
+                names = re.search(r'#define SIFT_MAINT_RELOPTS(?:[^\n]*\\\n)*[^\n]*', texts['core/maint/ffi.h'], re.S)
                 parsed.update(re.findall(r'\{\s*"(\w+)"\s*,\s*RELOPT_TYPE', names.group(0)))
             for n in sorted(parsed ^ {o['name'] for o in opts if o['kind'] == 'rel' and o['am'] == am}) if am else ():
                 errors.append('src/%s: reloption %s of %s is %s' % (p, n, am, 'parsed but not registered' if n in parsed else 'registered but not parsed'))

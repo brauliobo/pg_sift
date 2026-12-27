@@ -22,7 +22,7 @@ pub struct CSiftI128Radix {
     pub hi: i64,
 }
 
-/// C-ABI mirror of `SiftStateSum128` (`src/agg/ht/ffi.h`, size 32, align 16).
+/// C-ABI mirror of `SiftStateSum128` (`src/agg/planning.h`, size 32, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStateSum128 {

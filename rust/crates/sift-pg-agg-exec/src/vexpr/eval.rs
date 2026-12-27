@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/vexpr/vexpr.h` VM execution, replacing `src/agg/vexpr/vexpr.c` (995 LOC).
+//! Live C-ABI exports for `src/agg/vec.h` VM execution, replacing `src/agg/vexpr/vexpr.c` (995 LOC).
 
 use core::ffi::c_void;
 use core::ptr;

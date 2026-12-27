@@ -1,4 +1,4 @@
-//! Live Rust engine for `src/agg/join/ffi.h` (part 2: spilled partitions, recursive
+//! Live Rust engine for `src/agg/expr/pg.h` (part 2: spilled partitions, recursive
 //! resplitting, chunked nested-loop passes, and `sift_rs_gjoin_next_step`).
 
 use core::ffi::{c_int, c_void};

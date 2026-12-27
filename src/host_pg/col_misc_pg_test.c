@@ -1,23 +1,23 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_rs.h"
+#include "table/f1/ffi.h"
 #include "col/f1/ffi.h"
 #ifndef SIFT_TESTING
 typedef int sift_col_misc_pg_test_empty_tu;
 #else
 #include "access/visibilitymap.h"
 #include "agg/engine.h"
-#include "col/f1/store_ops.h"
+#include "col/f1/ffi.h"
 #undef corrupt
-#include "col/f1/seg/int.h"
-#include "core/f1/store/test_int.h"
+#include "col/f1/portable.h"
+#include "core/f1/lane.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "storage/lock.h"
-#include "table/ffi.h"
+#include "col/ffi.h"
 #include "table/f1/ffi.h"
 #include "utils/ruleutils.h"
 #include "utils/uuid.h"
-#include "core/f1/tomb/tomb.h"
+#include "table/f1/ffi.h"
 
 #define KEY_SHARED UINT64CONST(0x5352504152)
 #define PAR_KEYS 64

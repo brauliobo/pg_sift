@@ -1,4 +1,4 @@
-//! PostgreSQL `float8` order (`sift_f8_cmp` in `src/core/cmp.h`).
+//! PostgreSQL `float8` order (`sift_f8_cmp` in `src/core/cachebudget.h`).
 
 use core::cmp::Ordering;
 

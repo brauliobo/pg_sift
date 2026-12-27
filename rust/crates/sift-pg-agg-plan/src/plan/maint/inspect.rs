@@ -21,7 +21,7 @@ pub const SIFT_MAINT_HISTORY_SLOTS: usize = 256;
 pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
 pub use sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT;
 
-/// C-ABI mirror of `SiftMaintRelObs` (`src/core/maint/sched.h`).
+/// C-ABI mirror of `SiftMaintRelObs` (`src/core/maint/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintRelObs {
@@ -45,7 +45,7 @@ pub struct CMaintRelObs {
 
 const _: () = assert!(size_of::<CMaintRelObs>() == 128);
 
-/// C-ABI mirror of `SiftMaintHistoryEntry` (`src/core/maint/maint.h`).
+/// C-ABI mirror of `SiftMaintHistoryEntry` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CMaintHistoryEntry {

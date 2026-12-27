@@ -10,7 +10,7 @@
 #include <math.h>
 
 #include "agg/par/ffi.h"
-#include "core/hash.h"
+#include "core/cpu.h"
 #include "test/common/testrng.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

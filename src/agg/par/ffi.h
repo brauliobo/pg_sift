@@ -3,25 +3,20 @@
 #include "postgres.h"
 #include "miscadmin.h"
 #include "agg/engine.h"
-#include "core/par/ffi.h"
+#include "core/scan_types.h"
 #include "access/parallel.h"
 #include "utils/rel.h"
 #include "utils/snapshot.h"
 #include "agg/ffi.h"
 #include "agg/planning.h"
-#include "agg/kern/kern.h"
-#include "agg/window.h"
-#include "core/par/portable.h"
-#include "agg/win/datebin.h"
-#include "agg/gpu/scan.h"
+#include "agg/vec.h"
+#include "core/sift.h"
+#include "agg/ext.h"
 #include "agg/accumulator.h"
 #include "nodes/pathnodes.h"
 #include "core/cachebudget.h"
-#include "agg/par/par.h"
-#include "agg/group/ffi.h"
-#include "agg/distinct/ffi.h"
-#include "agg/unnest/cells_two.h"
-#include "agg/vexpr/vexpr.h"
+#include "agg/gen/gen.h"
+#include "agg/two/ffi.h"
 #define SIFT_PAR_GROUP_MAX_KEYS	SIFT_AGG_MAX_KEYS
 #define SIFT_PAR_GROUP_KEY_WORDS	(SIFT_PAR_GROUP_MAX_KEYS + 1)
 #define SIFT_PAR_GROUP_MAX_SUM	64
@@ -126,15 +121,12 @@ typedef struct SiftAggParSummary
 	uint64		workers;
 	uint64		dirty_rows;
 } SiftAggParSummary;
-/* star: the lookup tables of the joins of the scan (NULL: none), which the leader reads once and the workers map from the shared block */
-extern SiftAggParNode *sift_agg_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggScanSrc *sources, int nsources, struct SiftAggStarRun *star, Snapshot snap, MemoryContext mcx,
-											 MemoryContext tuple_cx);
+extern SiftAggParNode *sift_agg_par_node_begin(const SiftAggSpec *spec, TupleDesc desc, const SiftAggScanSrc *sources, int nsources, struct SiftAggStarRun *star, Snapshot snap, MemoryContext mcx, MemoryContext tuple_cx);
 extern Size sift_agg_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt);
 extern bool sift_agg_par_node_next(SiftAggParNode *pn, Datum *values, bool *isnull);
 extern void sift_agg_par_node_rows(SiftAggParNode *pn, struct SiftAggRows *rows, SiftAggScanStats *stats);
 extern void sift_agg_par_node_end(SiftAggParNode *pn);
 extern void sift_agg_par_node_summary(const SiftAggParNode *pn, SiftAggParSummary *out);
-/* The rows of the lookup tables the leader shared with the workers through the block */
 extern uint64 sift_agg_par_node_lookup_rows(const SiftAggParNode *pn);
 #define SIFT_PAR_WORD_AGGS	16
 typedef struct SiftParWordSlot
@@ -206,8 +198,7 @@ typedef struct SiftParWinItem
 } SiftParWinItem;
 extern bool sift_par_win_run(const SiftParWinSpec *sp, const SiftParWinItem *it, SiftErr *err);
 typedef struct SiftAggParScan SiftAggParScan;
-extern SiftAggParScan *sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok,
-										void *part_arg);
+extern SiftAggParScan *sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg);
 extern SiftPinWin *sift_agg_par_window(SiftAggParScan *p);
 extern void sift_agg_par_end(SiftAggParScan *p);
 struct ParLoad;
@@ -530,4 +521,119 @@ extern uint64 sift_key_hash(const SiftKeyShape *sh, const uint64 *w, const uint8
 extern bool sift_keytab_init(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, bool borrow);
 extern bool sift_keytab_init_direct(SiftKeyTab *t, SiftArena *a, SiftKeyShape sh, int64 lo, uint32 n);
 extern uint32 sift_keytab_intern_hashed(SiftKeyTab *t, const SiftTabKey *k);
-#endif	/* SIFT_AGG_PAR_FFI_H */
+#include "nodes/execnodes.h"
+#include "agg/star/ffi.h"
+typedef struct SiftAggState
+{
+	CustomScanState css;
+	SiftAggSpec *spec;
+	ExprState  *skip;			/* the OFFSET of a row Top-N (spec->skip), evaluated at each run */
+	PlanState *fallback;
+	PlanState *pg_fallback;
+	int			eflags;
+	int			path_avgs;
+	bool		path_avgs_checked;
+	bool		path_avgs_unsafe;
+	int			nsources;
+	SiftAggScanSrc *sources;		/* the index of the plan, or the index of each live partition of a partitioned table */
+	MemoryContext gcx;
+	MemoryContext rcx;
+	MemoryContext pcx;			/* SiftAggSpec.part_finish: the groups of the partition part_at, given before the next one is read */
+	MemoryContext rtkeys_cx;	/* runtime scan keys: reset on each bind_params so they outlive ExecScan's ResetExprContext without leaking per rescan */
+	int			part_at;
+	SiftAggGroup *group;
+	SiftAggBudget budget;
+	SiftAggBudget *exec_budget;
+	SiftAggScanStats stats;
+	SiftAggGpu	gpu;
+	SiftAggStarRun *star;		/* the dimensions of a star join */
+	uint32		star_passes;
+	uint32		star_shared;
+	bool		star_multipass;
+	bool		star_preopened;
+	SiftAggTopKRun *topk;
+	SiftAggOrder *order;		/* the groups sorted for the pathkeys of the path (agg/group/ffi.h) */
+	SiftAggSweep *sweep;		/* the groups read in the order of the zones of the first order key, a band at a time (agg/ffi.h) */
+	SiftAggRows *rows;
+	SiftAggRowBatch *row_batch;
+	Datum	   *totals;			/* a row Top-N with aggregates of the whole set: their values, which every row it gives carries */
+	bool	   *totals_null;
+	bool		ran;
+	bool		explain_only;
+	bool		source_entered;
+	bool		route_deferred;
+	SiftAggFuseArm arm;			/* in the registry of the statement: arms of one index and one set of keys scan once */
+	SiftAggParNode *par;			/* a parallel node: the participants' scan of the units of the index (agg/par/node.c) */
+	int64		dict_shared0[2];	/* the backend's counts of shared dictionaries hit and missed when the node began */
+} SiftAggState;
+extern SiftAggText *exec_text_begin(const SiftAggState *st);
+extern void exec_text_end(SiftAggText *text);
+extern void exec_star_finish(SiftAggState *st);
+extern void exec_agg_explain(CustomScanState *node, List *ancestors, ExplainState *es);
+extern void exec_agg_scan(SiftAggState *st, Snapshot snap);
+extern bool exec_agg_path_avgs_ok(SiftAggState *st, Snapshot snap);
+extern void exec_agg_use_postgres(SiftAggState *st);
+extern void exec_agg_par_initialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
+extern void exec_agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordinate);
+extern void exec_agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate);
+extern void exec_agg_shutdown(CustomScanState *node);
+extern bool exec_next_part(SiftAggState *st);
+extern void exec_agg_enter_sources(SiftAggState *st, EState *estate);
+#include "nodes/primnodes.h"
+#include "nodes/extensible.h"
+static inline SiftDateBin
+sift_agg_datebin(const SiftAggBin *bin)
+{
+	return (SiftDateBin) {.stride_us = bin->stride_us,.origin = bin->origin,.date_source = bin->date_source,
+		.out_date = bin->out_date,.stride_status = bin->status};
+}
+extern void sift_datebin_raise(SiftDateBinStatus s);
+typedef struct SiftWinCarry SiftWinCarry;
+extern void sift_win_carry_put(SiftWinCarry *c, const SiftAggBatch *b);
+typedef struct SiftWinPsKey
+{
+	int			slot;			/* the column of the input */
+	bool		desc;
+	bool		nulls_first;
+	Oid			typid;
+	Oid			collid;
+} SiftWinPsKey;
+typedef struct SiftWinPsSpec
+{
+	int			ncols;
+	SiftVecType type[SIFT_AGG_MAX_COLS];
+	int16		scale[SIFT_AGG_MAX_COLS];
+	Oid			typid[SIFT_AGG_MAX_COLS];
+	Oid			collid[SIFT_AGG_MAX_COLS];
+	int			n_part;			/* 0: the whole input is one partition */
+	int			*part_slot;
+	int			n_ord;
+	SiftWinPsKey *ord;
+	uint64		max_bytes;
+	uint64		keep;
+} SiftWinPsSpec;
+struct SiftAggWinx;
+typedef struct SiftAggWindowSpec
+{
+	Oid			indexoid;
+	Index		rti;
+	SiftWindowSpec win;
+	int			*part_slot;	/* the slots of the input of the keys and of the arguments of the functions (-1: none) */
+	int			*ord_slot;
+	int			*arg_slot;
+	int			*arg2_slot;
+	Oid			*arg_typid;
+	Oid			*res_typid;
+	int16		*arg_scale;
+	Oid			*part_collid;
+	Oid			*ord_collid;
+	struct SiftAggWinx *winx;	/* a function has a FILTER or a numeric argument: SiftWinx runs the window (agg/win/x_glue.h), win has only its keys and the number of functions */
+	bool		partsort;		/* the parts are sorted by the PARTITION BY keys only: each partition is sorted by the window order as it is read (agg/win/ffi.h) */
+	bool		regroup;		/* with partsort: the parts are not sorted by the keys either: the rows of each partition are put together first (agg/win/par.h) */
+	bool		empty;			/* the run condition of this execution lets no row pass */
+	SiftWinPsSpec ps;
+} SiftAggWindowSpec;
+extern PGDLLIMPORT const CustomScanMethods sift_agg_window_plan_methods;
+extern void sift_agg_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+typedef struct SiftAggWindowRun SiftAggWindowRun;
+#endif /* SIFT_AGG_PAR_FFI_H */

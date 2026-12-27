@@ -375,7 +375,7 @@ pub(crate) unsafe fn scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_in
     if info.grans.is_null() {
         return;
     }
-    // `SiftF2GranCounts` field offsets in bytes (`src/col/f2/sink/ext.h`):
+    // `SiftF2GranCounts` field offsets in bytes (`src/col/f2/part/ffi.h`):
     // 0..10: scanned..bytes_decoded (0..80), 13: point_rows (160), 14: aio_batches (168), 15: aio_blocks (176).
     let off: Option<usize> = match field {
         0..=10 => Some((field as usize) * 8),

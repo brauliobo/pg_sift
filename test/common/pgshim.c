@@ -29,11 +29,11 @@
 #include "utils/resowner.h"
 #include "utils/syscache.h"
 
-#include "bm25/analyze/analyze.h"
+#include "bm25/query/query.h"
 #include "core/ffi.h"
-#include "core/f2/fsm/fsm.h"
+#include "core/f2/meta.h"
 #include "core/sift.h"
-#include "core/xlog.h"
+#include "core/span.h"
 #include "pgshim.h"
 
 uint64 sift_xlog_pages_written;

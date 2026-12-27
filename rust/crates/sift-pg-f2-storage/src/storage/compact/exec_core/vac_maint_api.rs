@@ -72,7 +72,7 @@ pub use crate::f2::storage::abi::consts::{
 pub use crate::f2::consts::SIFT_MSTEP_DONE;
 pub(crate) use sift_f2_compact::vac_orch::SIFT_JOB_MERGE;
 
-/// C-ABI mirror of `SiftMaintClaim` (`src/core/maint/sched.h`, 192 bytes).
+/// C-ABI mirror of `SiftMaintClaim` (`src/core/maint/ffi.h`, 192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftMaintClaim {

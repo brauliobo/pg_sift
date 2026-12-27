@@ -35,7 +35,7 @@ pub struct CDerivedPredicate {
     pub attrs: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftF2HostOps` (`src/col/f2/store/store.h`, 128 bytes).
+/// C-ABI mirror of `SiftF2HostOps` (`src/col/f2/part/ffi.h`, 128 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2HostOps {
@@ -60,7 +60,7 @@ pub struct CStoreScopeDecl {
     pub time_leaf: i32,
 }
 
-/// C-ABI mirror of `SiftF2Store` (`src/col/f2/store/store.h`, 592 bytes).
+/// C-ABI mirror of `SiftF2Store` (`src/col/f2/part/ffi.h`, 592 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2Store {
@@ -87,7 +87,7 @@ pub struct CF2Store {
     pub host_data: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftListLookupSource` (`src/col/f2/lookup/deps.h`, 32 bytes).
+/// C-ABI mirror of `SiftListLookupSource` (`src/col/f2/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CListLookupSource {
@@ -750,7 +750,7 @@ pub struct SiftPreaggSecHdr {
     pub dist_off: u64,
 }
 
-/// C-ABI mirror of `SiftPreaggSoaGran` in `src/col/f2/preagg/storage.h` (432 bytes).
+/// C-ABI mirror of `SiftPreaggSoaGran` in `src/col/f2/journal.h` (432 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggSoaGran {

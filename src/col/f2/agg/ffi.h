@@ -3,16 +3,21 @@
 #include "agg/engine.h"
 #include "agg/accumulator.h"
 #include "agg/ext.h"
-#include "agg/group/ffi.h"
+#include "agg/gen/gen.h"
 #include "agg/ffi.h"
-#include "col/f2/sink/ext.h"
+#include "agg/engine.h"
+#include "agg/ext.h"
+#include "agg/star/ffi.h"
+#include "agg/star/ffi.h"
+#include "agg/two/ffi.h"
+#include "col/f2/part/ffi.h"
 #include "col/f2/preagg/v2.h"
-#include "col/f2/store/scan.h"
+#include "col/granule/filter.h"
+#include "col/f2/scan/int.h"
 #include <float.h>
 #include <math.h>
 #include "col/col.h"
 #include "col/f2/preagg/ffi.h"
-#include "agg/star/star.h"
 #include "col/f2/f2.h"
 #include "postgres.h"
 #include "access/skey.h"
@@ -20,32 +25,28 @@
 #include "utils/snapshot.h"
 #include "access/tupdesc.h"
 #include "nodes/execnodes.h"
-#include "agg/cost/ffi.h"
 #include "col/f2/portable.h"
-#include "agg/star/ffi.h"
-#include "agg/scope/ffi.h"
-#include "col/f2/agg/preagg_source.h"
+#include "col/f2/journal.h"
 #include "access/genam.h"
 #include "access/heapam.h"
 #include "access/tableam.h"
 #include "access/visibilitymap.h"
 #include "executor/tuptable.h"
 #include "col/f2/meta.h"
-#include "col/f2/col_delta/idx.h"
+#include "col/granule/filter.h"
 #include "col/f2/part/ffi.h"
-#include "col/f2/del/delvec_delta.h"
+#include "col/f2/f2.h"
 #include "col/f2/del/pend.h"
 #include "col/granule/granule.h"
-#include "agg/topn/ffi.h"
 #include "utils/jsonb.h"
 #include "core/f2/meta.h"
 #include "core/sift.h"
-#include "col/f2/vacuum/ffi.h"
+#include "col/granule/filter.h"
 #include "core/f2/ffi.h"
 #include "storage/buf.h"
-#include "col/f2/preagg/storage.h"
+#include "col/f2/journal.h"
 #include "nodes/extensible.h"
-#include "col/f2/scope/ffi.h"
+#include "col/f2/cube/int.h"
 #include "utils/relcache.h"
 typedef struct AggVisMap AggVisMap;
 typedef struct SiftAggPreagg SiftAggPreagg;
@@ -65,9 +66,7 @@ struct SiftAggStarRun;
 extern void sift_agg_preagg_set_star(SiftAggPreagg *pa, const struct SiftAggStarRun *star);
 struct SiftPlanSnapshot;
 struct SiftScopeRouter;
-extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap,
-														   const struct SiftScopeRouter *router,
-														   const SiftColPred *preds, int npreds, const uint64 **skip, int *nskip);
+extern const struct SiftPlanSnapshot *sift_agg_preagg_cover(SiftAggPreagg *pa, Relation heap, Relation base, Snapshot snap, const struct SiftScopeRouter *router, const SiftColPred *preds, int npreds, const uint64 **skip, int *nskip);
 extern const struct SiftPlanSnapshot *sift_agg_preagg_index_cover(SiftAggPreagg *pa, Relation heap, Relation index, Snapshot snap,
 														 const struct SiftScopeRouter *router,
 														 const ScanKeyData *keys, int nkeys, const uint64 **skip, int *nskip);
@@ -99,9 +98,7 @@ typedef struct SiftPreaggPredBind
 	const SiftVariantExcSummary *exc;
 	int			nexc;
 } SiftPreaggPredBind;
-extern bool sift_agg_preagg_map_injective(const SiftAggSpec *spec, struct SiftUnEmit *em, struct SiftAggElemEval *eev,
-										  const struct SiftAggPipe *pipe, const SiftGranuleDict *dict, MemoryContext pcx,
-										  uint64 *keep);
+extern bool sift_agg_preagg_map_injective(const SiftAggSpec *spec, struct SiftUnEmit *em, struct SiftAggElemEval *eev, const struct SiftAggPipe *pipe, const SiftGranuleDict *dict, MemoryContext pcx, uint64 *keep);
 typedef struct SiftPreaggCubeStats
 {
 	uint64		bytes;			/* persisted on-disk cell bytes for this cube */
@@ -212,9 +209,7 @@ typedef struct SiftPreaggMonthPlan
 	int32	   *months;
 } SiftPreaggMonthPlan;
 extern bool sift_agg_preagg_range_month_aligned(const struct SiftStarDim *dim);
-extern bool sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
-										  const struct SiftStarDim *rdim, int range_leaf, int npred,
-										  const List *vqual_exact, MemoryContext pcx);
+extern bool sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o, const struct SiftStarDim *rdim, int range_leaf, int npred, const List *vqual_exact, MemoryContext pcx);
 extern ZoneVerdict sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *o);
 struct SiftAggGroup;
 struct SiftAggScanStats;
@@ -231,9 +226,7 @@ extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, stru
 									  ScanKey keys, int nkeys, Snapshot snap,
 									  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats,
 									  struct SiftAggStarRun *star, bool *used_fallback);
-extern bool sift_agg_unnest_two_level_multi(struct SiftTwoSharedArm *arms, int narms,
-											Relation heap, Relation index, ScanKey keys, int nkeys,
-											Snapshot snap, const struct SiftScopeRouter *router);
+extern bool sift_agg_unnest_two_level_multi(struct SiftTwoSharedArm *arms, int narms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const struct SiftScopeRouter *router);
 extern bool two_preagg_lookup_distinct_ok(const struct SiftAggStarRun *star, const struct SiftTwoExtPlan *ext);
 extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
 struct SiftAggGroup;
@@ -257,8 +250,7 @@ typedef struct F2CardMStatsSrc
 	uint64		part_rows;
 	const int16 *phys;			/* NULL when part columns == relation leaves */
 } F2CardMStatsSrc;
-extern void sift_f2_card_fill_col_stats(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts,
-										int leaf, uint64 read_rows, uint64 represented_rows, uint64 total_rows);
+extern void sift_f2_card_fill_col_stats(SiftColCardStats *cs, const F2CardMStatsSrc *srcs, int nparts, int leaf, uint64 read_rows, uint64 represented_rows, uint64 total_rows);
 extern SiftAggScan *sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap,
 									  SiftAggScanStats *stats, struct SiftAggStarRun *star, struct SiftAggRows *rows, SiftAggBatchFn emit, void *emit_arg);
 extern void sift_agg_scan_run_ext(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip,
@@ -288,13 +280,8 @@ typedef struct SiftPreaggScopeBind
 	int			scope_dim;		/* dimension index in cube, -1 if unscoped */
 	const SiftScopeWeights *weights;
 } SiftPreaggScopeBind;
-extern uint32 sift_agg_preagg_scope_cell_mult(const SiftPreaggScopeBind *sb,
-											  const SiftPreaggCubeDesc *cd,
-											  const SiftKeyDict *dicts,
-											  const SiftPreaggGroupHdr *grp);
-extern bool sift_agg_preagg_scope_scale_cell(const SiftPreaggScopeBind *sb,
-											 const SiftAggSpec *spec,
-											 AggAcc *acc, uint32 mult);
+extern uint32 sift_agg_preagg_scope_cell_mult(const SiftPreaggScopeBind *sb, const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts, const SiftPreaggGroupHdr *grp);
+extern bool sift_agg_preagg_scope_scale_cell(const SiftPreaggScopeBind *sb, const SiftAggSpec *spec, AggAcc *acc, uint32 mult);
 typedef struct F2AggCtx
 {
 	MemoryContext cx;
@@ -322,13 +309,7 @@ enum
 	MAP_RANGE_MD_BOUNDARY = SIFT_PREAGG_VQUAL_MAX_SPANS,
 	MAP_RANGE_MD_TREE = SIFT_PREAGG_VQUAL_MAX_SPANS * 2
 };
-extern Oid sift_agg_map_month_day_pair(PlannerInfo *root, RelOptInfo *rel,
-									   Relation heap, Relation base,
-									   const SiftAggSpec *spec,
-									   List *indexes,
-									   double rows,
-									   List **veto_io,
-									   double *cover_share_out);
+extern Oid sift_agg_map_month_day_pair(PlannerInfo *root, RelOptInfo *rel, Relation heap, Relation base, const SiftAggSpec *spec, List *indexes, double rows, List **veto_io, double *cover_share_out);
 #ifdef SIFT_TESTING
 typedef struct PreaggLookupPlanStats
 {
@@ -414,7 +395,6 @@ typedef struct SiftColPlanSynopsisCol
 StaticAssertDecl(sizeof(SiftColPlanSynopsisCol) == 64, "SiftColPlanSynopsisCol must be 64 bytes");
 extern bool sift_col_plan_synopsis_stats(Relation rel, uint64 *live_rows_out);
 extern void sift_col_plan_synopsis_refresh(Relation rel, bool is_table, bool local_only);
-/* The all-visible heap blocks of a relation, read once for a scan (or lazily per block on sparse routed scans) */
 typedef struct AggVisMap
 {
 	SiftVmDirtySet dirty;
@@ -431,9 +411,7 @@ extern void sift_agg_vis_fence(AggVisMap *m, Relation index, Snapshot snap, uint
 extern void sift_agg_vis_open(AggVisMap *m, SiftAggVet *v, Relation index);
 extern void sift_agg_vis_part(AggVisMap *m, const SiftPartDesc *d);
 extern void sift_agg_vis_set_sparse(AggVisMap *m, bool sparse);
-/* Whether every heap block of the addresses [tid_min, tid_max] of rows of part d is all-visible; never for a part whose rows a column delta moved off its addresses */
 extern bool sift_agg_vis_range_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d, uint64 tid_min, uint64 tid_max, BlockNumber sparse_max);
-/* Whether every heap block of the addresses of the part is all-visible: then no row of it needs the heap */
 extern bool sift_agg_vis_part_all_visible(AggVisMap *m, Relation heap, const SiftPartDesc *d);
 extern bool sift_agg_vis_part_visible(AggVisMap *m, const SiftAggVet *v, const SiftPartDesc *d);
 extern void sift_agg_vis_free(AggVisMap *m);
@@ -441,7 +419,6 @@ extern uint64 sift_agg_vis_ask_index_ver(SiftAggVet *v, Relation index);
 extern bool sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d);
 extern bool sift_agg_vet_f2_row(SiftAggVet *v, SiftVisF2Guard *guard, BlockNumber *vm_blk, bool *vm_visible, uint64 addr);
 typedef struct AggColStat AggColStat;
-/* The totals kept of the parts of the file go: a file truncated in place names its new parts by the generations and blocks of the old ones */
 extern void sift_agg_colstat_forget(const RelFileLocator *rel);
 typedef enum AggSrc
 {
@@ -585,8 +562,7 @@ struct SiftAggPreagg
 };
 extern void sift_agg_preagg_cells_to(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, SiftVec *const *keys, const AggAcc *acc, uint16 n);
 extern void sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc);
-bool		sift_preagg_elem_patch_matches_group(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
-												 const SiftColDeltaPatch *p);
+bool sift_preagg_elem_patch_matches_group(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftColDeltaPatch *p);
 typedef struct SiftScopeMerge SiftScopeMerge;
 typedef struct SiftScopeMonthWindow
 {
@@ -677,8 +653,7 @@ typedef struct SiftScopeDimExt
 	const SiftScopeMonthWindow *w_cur;
 	struct SiftScopeLookupState *lookup;
 } SiftScopeDimExt;
-struct ScopeAggAcc;
-#include "col/f2/store/store.h"
+#include "col/f2/part/ffi.h"
 #define SIFT_AGG_CARD_PARTS	16
 typedef struct CardShmKey
 {
@@ -736,8 +711,7 @@ typedef struct F2CardView
 } F2CardView;
 extern Size sift_f2_card_view_size(uint32 ncols, uint32 nparts, uint32 nsample);
 extern void sift_f2_card_ensure_col(const SiftCardStatsView *s, uint32 col);
-extern F2CardView *sift_f2_card_build_full(Relation rel, bool is_table, const SiftPlanSnapshot *plan,
-										   MemoryContext card_cx, uint32 *schema_hash_out);
+extern F2CardView *sift_f2_card_build_full(Relation rel, bool is_table, const SiftPlanSnapshot *plan, MemoryContext card_cx, uint32 *schema_hash_out);
 #include "utils/tuplestore.h"
 #include "core/cachebudget.h"
 typedef struct ScopeState
@@ -805,44 +779,12 @@ typedef struct ScopeState
 	SiftScopeDerivedDim *derived;
 	SiftScopeExecStats xs;		/* EXPLAIN (ANALYZE): what the reads of the summary did */
 } ScopeState;
-static inline Datum key_datum(const ScopeState *st, int64 key) { return sift_scope_key_datum(st->spec->key_type, st->km, key); }
 #include "nodes/pathnodes.h"
 #include "core/host.h"
-#include "col/f2/derived/ffi.h"
+#include "col/f2/preagg/ffi.h"
 extern const CustomPathMethods sift_agg_proj_sort_path_methods;
-typedef struct SiftProjConst
-{
-	int64		i;
-	double		f;
-	const char *s;
-	uint32		len;
-} SiftProjConst;
-typedef struct SiftProjPred
-{
-	int16		leaf;
-	uint8		op;				/* SiftProjOp */
-	SiftCellKind kind;			/* SIFT_CELL_INT, SIFT_CELL_F8, or SIFT_CELL_STR */
-	int			nvals;			/* 1 but for IN */
-	const SiftProjConst *vals;
-} SiftProjPred;
-#define SAGG_P_MAX	SIFT_PROJ_MAX_COLS
-typedef struct SiftAggProjPred
-{
-	int16		leaf;
-	uint8		op;				/* SiftAggPredOp */
-	int			nvals;			/* IN: the values; else 1 */
-	double		sel;			/* the selectivity the planner estimates */
-} SiftAggProjPred;
-typedef struct SiftAggProjQuery
-{
-	int			npred;
-	SiftAggProjPred pred[SAGG_P_MAX];
-	int			norder;
-	SiftProjKey order[SAGG_P_MAX];
-	int64		limit;			/* -1: none */
-	int			nread;			/* the columns of the relation the query reads (a row query) */
-	int16		read[SIFT_PROJ_MAX_COLS * 2];
-} SiftAggProjQuery;
+typedef struct SiftProjPred SiftProjPred;
+typedef struct SiftAggProjQuery SiftAggProjQuery;
 typedef struct SiftAggProjChoice
 {
 	int			cand;			/* the index of the candidate, -1: the base parts */
@@ -853,59 +795,9 @@ typedef struct SiftAggProjChoice
 } SiftAggProjChoice;
 extern int sift_agg_proj_seek_prepare(const SiftProjPartSpec *pps, const SiftProjSpec *spec, const SiftProjPred *p, int n, SiftKeySpec *ks_out, SiftKeyPred **kp_out);
 extern bool sift_proj_type_supported(Oid typid, Oid collid, bool ordered);
-typedef struct SiftAggProjHost
-{
-	Relation	derived;
-	uint64		preagg_inputs;
-	const SiftF2GranOffer *filter;
-	bool        live;
-	Relation	rel;			/* the sift_col index, or the sift_table */
-	SiftF2Store *store;
-	Relation	heap;			/* a sift_col: its heap; NULL for a sift_table */
-	Snapshot	snap;
-	ScanKey		keys;			/* a sift_col: the keys of the statement's scan, which decide its predicates on the rows the projection does not stand for */
-	int			nkeys;
-	const SiftProjPred *preds;	/* the same predicates for the cells of a projection; a sift_table's own scan has no keys, so these decide its rows too */
-	int			npreds;
-} SiftAggProjHost;
-/*
- * The parts of every partition one after the other with the facts the rules of f2_proj.h are made of: the partition each is in, the host's view of its visibility, the attributes the
- * column patches of the part touch (a sift_table), the pending deletes of its partition the snapshot sees, and for an AGG part on a sift_col its heap blocks that are not all-visible.
- */
-typedef struct SiftAggBaseParts
-{
-	SiftPartDesc *part;
-	uint32	   *part_id;
-	int		   *part_seg;		/* the partition of each part */
-	SiftProjHostVis *vis;
-	uint64	   *cd_bloom;
-	int			n;
-	int		   *seg_start;		/* nseg + 1 entries: the first part of each partition */
-	const SiftPendDelIndex **seg_pdel;	/* of each partition: NULL when the snapshot sees no pending delete in it */
-	SiftVmDirtySet dirty;
-	int			nseg;
-} SiftAggBaseParts;
 typedef void (*SiftAggRowFn) (void *arg, uint64 tid, const SiftCell *row);
-typedef struct SiftAggProjSource
-{
-	Relation    rel;
-	char        name[SIFT_PROJ_NAME_LEN];
-	SiftProjSpec spec;
-	SiftProjParts parts;
-	uint64      att_bloom;
-	uint64      key_bloom;
-	SiftProjPartServe *serve;	/* for each base part */
-	int			nserved;
-} SiftAggProjSource;
-typedef struct SiftAggProjCtx
-{
-	const SiftAggProjHost *h;
-	SiftProjColumns cols;
-	const SiftPlanSnapshot *plan;
-	SiftAggBaseParts base;
-	SiftAggProjSource *src;
-	int			nsrc;
-} SiftAggProjCtx;
+typedef struct SiftAggProjSource SiftAggProjSource;
+typedef struct SiftAggProjCtx SiftAggProjCtx;
 extern SiftAggProjChoice sift_agg_proj_ctx_choose(const SiftAggProjCtx *c, const SiftAggProjQuery *q);
 extern uint64 *sift_agg_proj_served_gens(const SiftAggProjCtx *c, const SiftAggProjSource *s, int *n);
 typedef bool (*SiftAggSortVetFn) (void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals);

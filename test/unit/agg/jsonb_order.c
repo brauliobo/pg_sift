@@ -6,7 +6,6 @@
 #include "nodes/nodeFuncs.h"
 
 #include "agg/expr/pg.h"
-#include "agg/plan/ffi.h"
 #include "host_pg/ffi_pg.h"
 
 #include "test/common/check.h"

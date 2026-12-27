@@ -5,8 +5,8 @@
 #include "postgres.h"
 
 #include "agg/par/ffi.h"
-#include "core/par/ffi.h"
-#include "core/popcount.h"
+#include "core/scan_types.h"
+#include "core/cpu.h"
 #include "ref.h"
 #include "host.h"
 #include "test/common/pgshim.h"

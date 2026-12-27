@@ -41,7 +41,7 @@ pub use policy::{
     scan_terms, validate_policy_list,
 };
 
-/// `0xC5` chunk wire constants (`src/col/codec/codec.h`).
+/// `0xC5` chunk wire constants (`src/col/hll.h`).
 pub const CC_MAGIC: u8 = 0xC5;
 pub const CC_VERSION: u8 = 1;
 pub const CC_HDRLEN: usize = 24;

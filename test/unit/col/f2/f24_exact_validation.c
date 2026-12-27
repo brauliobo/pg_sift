@@ -19,9 +19,9 @@
 #include "test/common/pgshim.h"
 
 #include "col/f2/cube/int.h"
-#include "col/f2/lookup/deps.h"
+#include "col/f2/ffi.h"
 #include "col/f2/meta.h"
-#include "col/f2/scope/chunk_tree.h"
+#include "col/skip/skip.h"
 #include "col/f2/journal.h"
 #include "core/cachebudget.h"
 #include "storage/fd.h"

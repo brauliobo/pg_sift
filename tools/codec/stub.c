@@ -4,8 +4,8 @@
 
 #include "postgres.h"
 
-#include "bm25/bitmap/bitmap.h"
-#include "core/sift_rs_ffi.h"
+#include "bm25/runs.h"
+#include "core/span.h"
 
 void sift_codec_corrupt(const char *what)
 {

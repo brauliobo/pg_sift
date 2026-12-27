@@ -1,4 +1,4 @@
-# The header-only structures of core/ (core/runtime.h, core/cmp.h): no source of src/ is linked.
+# The header-only structures of core/ (core/runtime.h, core/cachebudget.h): no source of src/ is linked.
 TESTS += core/u64set core/part_lock core/cmp core/bounds core/store/fold
 
 TESTS += col/batch_bits col/heapfree/stamp_words

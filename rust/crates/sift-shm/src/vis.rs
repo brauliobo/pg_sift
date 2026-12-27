@@ -1,5 +1,5 @@
 //! Pure-Rust visibility map bit-math, superblock counting, and bounded LRU
-//! page-visibility cache (`src/core/visibility/visibility.h`).
+//! page-visibility cache (`src/core/span.h`).
 
 use std::collections::HashMap;
 

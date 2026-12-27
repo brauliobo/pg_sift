@@ -16,7 +16,8 @@
 #include "test/common/bench.h"
 #include "test/common/pgshim.h"
 #include "col/f2/tier/ffi.h"
-#include "core/shm/ffi.h"
+#include "core/pg.h"
+#include "core/runtime.h"
 
 static int	g_get_calls;
 static int	g_batch_calls;

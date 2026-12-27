@@ -4,7 +4,7 @@ CFLAGS  ?= -O2 -g
 CFLAGS  += -std=gnu11 $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Werror -Wextra -Wno-unused-function $(SIFT_INC) $(SIFT_TEST_INC) -isystem $(PGINC) $(PGCPPFLAGS)
 CFLAGS_cpushim = -DSIFT_CPUSHIM_DETECT_ONLY -DSIFT_CPUSHIM_NO_SIFT_K
 LIB      =
-HDR      = $(SRC)/bm25/bitmap/bitmap.h
+HDR      = $(SRC)/bm25/query/query.h
 OUT     ?= /tmp/sift-codec
 $(eval $(call sift_rs_harness,$(OUT)))
 OBJ      = $(patsubst $(SRC)/%.c,$(OUT)/obj/%.o,$(LIB)) $(OUT)/obj/stub.o $(OUT)/obj/cpushim.o

@@ -34,7 +34,7 @@ const _: () = assert!(offset_of!(CSiftSegEntry, header_blk) == 12);
 const _: () = assert!(offset_of!(CSiftSegEntry, ndocs) == 32);
 const _: () = assert!(offset_of!(CSiftSegEntry, bytes) == 48);
 
-/// Active superblock summary (`src/core/tidbridge.h` `SiftTidBridgeSB`).
+/// Active superblock summary (`src/core/span.h` `SiftTidBridgeSB`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftTidBridgeSB<const WORDS: usize> {
@@ -47,7 +47,7 @@ pub struct SiftTidBridgeSB<const WORDS: usize> {
     pub pad: u32,
 }
 
-/// Per-page container descriptor (`src/core/tidbridge.h` `SiftTidBridgePage`).
+/// Per-page container descriptor (`src/core/span.h` `SiftTidBridgePage`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftTidBridgePage {

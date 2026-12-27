@@ -32,7 +32,7 @@ const CLEAN_LOCAL_SLOTS: usize = 32;
 // 1. Exact C-ABI Mirrors of `SiftMaintShmem` Element Structs (`sched.h`)
 // ============================================================================
 
-/// Exact 128-byte mirror of `SiftMaintSlot` in `src/core/maint/sched.h`.
+/// Exact 128-byte mirror of `SiftMaintSlot` in `src/core/maint/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintSlot {

@@ -16,7 +16,7 @@
 
 bool		sift_test_col_delta = true;
 
-#include "core/f2/col_delta/col_delta.h"
+#include "core/f2/ffi.h"
 
 static uint64
 mk_tid(BlockNumber blk, OffsetNumber off)

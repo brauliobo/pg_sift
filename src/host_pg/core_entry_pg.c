@@ -5,7 +5,7 @@
  */
 #include "postgres.h"
 #include "core/pg.h"
-#include "core/shm/ffi.h"
+#include "core/store/ops.h"
 #include "optimizer/pathnode.h"
 #include "storage/lock.h"
 #ifdef __GLIBC__
@@ -47,22 +47,19 @@
 #endif
 
 #include "bm25/ffi.h"
-#include "col/scope/ffi.h"
-#include "core/bounds.h"
-#include "core/build_id.h"
+#include "col/pg.h"
 #include "core/cachebudget.h"
+#include "core/build_id.h"
 #include "core/runtime.h"
 #include "core/code_id.h"
 #include "core/ffi.h"
-#include "core/f1/store/store.h"
+#include "core/f1/page.h"
 #include "core/limits.h"
-#include "core/maint/maint.h"
 #include "core/maint/ffi.h"
-#include "core/maint/sched.h"
-#include "core/sql/inspect_ops.h"
-#include "core/visibility/visibility.h"
+#include "core/scan_types.h"
+#include "core/span.h"
 #include "host_pg/ffi_pg.h"
-#include "table/ffi.h"
+#include "col/ffi.h"
 
 PG_MODULE_MAGIC_EXT(.name = "pg_sift", .version = SIFT_BUILD_ID);
 

@@ -37,7 +37,7 @@ pub struct SiftSegEntry {
     pub bytes: u64,
 }
 
-/// C-ABI mirror of `SiftBm25` in `src/bm25/kernels/kernels.h`.
+/// C-ABI mirror of `SiftBm25` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftBm25 {
@@ -54,34 +54,34 @@ use sift_codec::kernels::bits_of;
 
 use sift_pg_core::bm25_simd::{SiftGrp, SiftKernels};
 
-/// `SIFT_LIST_BLOCK` (256) matching `src/bm25/bitmap/bitmap.h`.
+/// `SIFT_LIST_BLOCK` (256) matching `src/bm25/query/query.h`.
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_LIST_BLOCK;
-/// `SIFT_LIST_SLICE` (16) matching `src/bm25/bitmap/bitmap.h`.
+/// `SIFT_LIST_SLICE` (16) matching `src/bm25/query/query.h`.
 pub const SIFT_LIST_SLICE: u32 = 16;
-/// `SIFT_GROUP_SHIFT` (8) matching `src/bm25/bitmap/bitmap.h`.
+/// `SIFT_GROUP_SHIFT` (8) matching `src/bm25/query/query.h`.
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::consts::SIFT_GROUP_SHIFT;
-/// `SIFT_GROUP_PAGES` (256) matching `src/bm25/bitmap/bitmap.h`.
+/// `SIFT_GROUP_PAGES` (256) matching `src/bm25/query/query.h`.
 pub use sift_pg_core::bm25_simd::SIFT_GROUP_PAGES;
-/// `SIFT_LIST_OB_MAX` (9) matching `src/bm25/bitmap/bitmap.h`.
+/// `SIFT_LIST_OB_MAX` (9) matching `src/bm25/query/query.h`.
 pub const SIFT_LIST_OB_MAX: u32 = 9;
-/// `SIFT_MAX_W` (64) matching `src/bm25/bitmap/bitmap.h`.
+/// `SIFT_MAX_W` (64) matching `src/bm25/query/query.h`.
 pub const SIFT_MAX_W: u32 = 64;
-/// `SIFT_GRP_BYTES` (256 * 64 = 16384) matching `src/bm25/bitmap/bitmap.h`.
+/// `SIFT_GRP_BYTES` (256 * 64 = 16384) matching `src/bm25/query/query.h`.
 pub const SIFT_GRP_BYTES: usize = (SIFT_GROUP_PAGES as usize) * (SIFT_MAX_W as usize);
-/// `SIFT_OR_HEAP_MIN` (8) matching `src/bm25/bitmap/bitmap.h`.
+/// `SIFT_OR_HEAP_MIN` (8) matching `src/bm25/query/query.h`.
 pub const SIFT_OR_HEAP_MIN: c_int = 8;
 
-/// Blob kinds matching `src/bm25/bitmap/bitmap.h`.
+/// Blob kinds matching `src/bm25/query/query.h`.
 pub const SIFT_LIST: c_int = 1;
 pub const SIFT_GROUPED: c_int = 2;
 
-/// Blob flags matching `src/bm25/bitmap/bitmap.h`.
+/// Blob flags matching `src/bm25/query/query.h`.
 pub const SIFT_F_TF: u8 = 1;
 pub const SIFT_F_POFF64: u8 = 2;
 
-/// Container types matching `src/bm25/bitmap/bitmap.h`.
+/// Container types matching `src/bm25/query/query.h`.
 pub const SIFT_CT_AUTO: c_int = 0;
 pub const SIFT_CT_ARRAY: c_int = 2;
 pub const SIFT_CT_PACKED: c_int = 3;
@@ -91,7 +91,7 @@ pub const PACKED_TYPE: u32 = 0xE0;
 /// `packed_w[]` matching `src/bm25/bitmap/int.h`.
 pub const PACKED_W: [u8; 11] = [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64];
 
-/// C-ABI mirror of `sift_enc_opts` in `src/bm25/bitmap/bitmap.h`.
+/// C-ABI mirror of `sift_enc_opts` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftEncOpts {
@@ -102,7 +102,7 @@ pub struct SiftEncOpts {
     pub poff64: c_int,
 }
 
-/// C-ABI mirror of `ef_blk` in `src/bm25/bitmap/bitmap.h`.
+/// C-ABI mirror of `ef_blk` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct EfBlk {
@@ -115,7 +115,7 @@ pub struct EfBlk {
     pub end: *const u8,
 }
 
-/// C-ABI mirror of `sift_cur.gr` in `src/bm25/bitmap/bitmap.h`.
+/// C-ABI mirror of `sift_cur.gr` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCurGr {
@@ -134,7 +134,7 @@ pub struct SiftCurGr {
     pub locate: Option<unsafe extern "C" fn(*mut SiftCur, u32, u32) -> u32>,
 }
 
-/// C-ABI mirror of `sift_cur.ls` in `src/bm25/bitmap/bitmap.h`.
+/// C-ABI mirror of `sift_cur.ls` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCurLs {
@@ -157,7 +157,7 @@ pub struct SiftCurLs {
     pub blk: [u64; SIFT_LIST_BLOCK],
 }
 
-/// C-ABI mirror of `sift_cur.op` in `src/bm25/bitmap/bitmap.h`.
+/// C-ABI mirror of `sift_cur.op` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCurOp {
@@ -184,7 +184,7 @@ impl core::fmt::Debug for SiftCurPayload {
     }
 }
 
-/// C-ABI mirror of `struct sift_cur` in `src/bm25/bitmap/bitmap.h`.
+/// C-ABI mirror of `struct sift_cur` in `src/bm25/query/query.h`.
 #[repr(C)]
 pub struct SiftCur {
     pub seek: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,

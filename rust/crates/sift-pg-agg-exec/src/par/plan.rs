@@ -1,4 +1,4 @@
-//! Live C-ABI export for `src/agg/par/par.h` (`sift_agg_par_choose_strategy`), replacing
+//! Live C-ABI export for `src/agg/gen/gen.h` (`sift_agg_par_choose_strategy`), replacing
 //! `src/agg/par/plan.c` (52 LOC).
 
 use core::ffi::{c_char, c_int, c_void};
@@ -17,7 +17,7 @@ use crate::abi::par::SAGG_P_TWO_STAGE;
 /// Callback type for `SiftAggParInput.cost_workers`.
 pub type CostWorkersFn = unsafe extern "C" fn(arg: *mut c_void, max_w: c_int) -> c_int;
 
-/// C-ABI mirror of `SiftAggParInput` (`src/agg/par/par.h`, size 96).
+/// C-ABI mirror of `SiftAggParInput` (`src/agg/gen/gen.h`, size 96).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggParInput {

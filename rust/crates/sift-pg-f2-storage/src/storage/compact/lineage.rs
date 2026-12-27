@@ -17,7 +17,7 @@ use crate::guard::opt_slice;
 pub use sift_abi::ffi::CSiftCompactLineageHdr;
 const _: () = assert!(size_of::<CSiftCompactLineageHdr>() == 56);
 
-/// C-ABI mirror of `SiftCompactLineageDict` (`src/col/f2/compact/compact.h`, 16 bytes).
+/// C-ABI mirror of `SiftCompactLineageDict` (`src/col/f2/f2.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCompactLineageDict {
@@ -30,7 +30,7 @@ pub struct CSiftCompactLineageDict {
 
 const _: () = assert!(size_of::<CSiftCompactLineageDict>() == 16);
 
-/// C-ABI mirror of `SiftCompactLineageView` (`src/col/f2/compact/compact.h`, 120 bytes).
+/// C-ABI mirror of `SiftCompactLineageView` (`src/col/f2/f2.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactLineageView {
@@ -48,7 +48,7 @@ pub struct CSiftCompactLineageView {
 
 const _: () = assert!(size_of::<CSiftCompactLineageView>() == 120);
 
-/// C-ABI mirror of `SiftTransformPart` (`src/col/f2/compact/transform_log.h`, 48 bytes).
+/// C-ABI mirror of `SiftTransformPart` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformPart {
@@ -63,7 +63,7 @@ pub struct CSiftTransformPart {
 
 const _: () = assert!(size_of::<CSiftTransformPart>() == 48);
 
-/// C-ABI mirror of `SiftTransformRun` (`src/col/f2/compact/transform_log.h`, 24 bytes).
+/// C-ABI mirror of `SiftTransformRun` (`src/col/f2/journal.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTransformRun {

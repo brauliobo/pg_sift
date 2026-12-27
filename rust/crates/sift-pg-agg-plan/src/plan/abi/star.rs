@@ -1,5 +1,5 @@
 //! C-ABI types, hashing/layout helpers, and flat serialization (`src/agg/star/flat.c`, 107 LOC)
-//! for the star-join dimension engine (`src/agg/star/star.h`, `dense.h`, `int.h`).
+//! for the star-join dimension engine (`src/agg/engine.h`, `dense.h`, `int.h`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -56,7 +56,7 @@ const DATETIME_MIN_JULIAN: i32 = 0;
 const POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
 const TIMESTAMP_END_JULIAN: i32 = 109_203_528;
 
-/// C-ABI mirror of `SiftStarRow` (`src/agg/star/star.h`).
+/// C-ABI mirror of `SiftStarRow` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarRow {
@@ -74,7 +74,7 @@ pub struct CSiftStarRow {
     pub hi_null: bool,
 }
 
-/// C-ABI mirror of `SiftStarProbe` (`src/agg/star/star.h`).
+/// C-ABI mirror of `SiftStarProbe` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarProbe {
@@ -83,7 +83,7 @@ pub struct CSiftStarProbe {
     pub active: *const u64,
 }
 
-/// C-ABI mirror of `SiftStarCursor` (`src/agg/star/star.h`).
+/// C-ABI mirror of `SiftStarCursor` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarCursor {
@@ -97,7 +97,7 @@ pub struct CSiftStarCursor {
     pub hit: *mut u32,
 }
 
-/// C-ABI mirror of `SiftStarRange` (`src/agg/star/star.h`).
+/// C-ABI mirror of `SiftStarRange` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarRange {
@@ -105,7 +105,7 @@ pub struct CSiftStarRange {
     pub hi: i64,
 }
 
-/// C-ABI mirror of `SiftStarPush` (`src/agg/star/star.h`).
+/// C-ABI mirror of `SiftStarPush` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarPush {

@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Vulkan GPU cost model (`src/agg/gpu/scan.h`) and
+//! C-ABI FFI exports for Vulkan GPU cost model (`src/agg/ext.h`) and
 //! Format 2 dead-row bitmask counting (`src/col/f2/gpu/dead.h`), replacing
 //! `src/agg/gpu/cost.c` and `src/col/f2/gpu/dead.c` and backed by `sift-gpu`.
 
@@ -9,7 +9,7 @@ use sift_gpu::{DeadRowMask, GpuCostInput, VkFinish, VkMode, gpu_cost_cpu_ms, gpu
 
 const DV_MASK_WORDS: usize = 128;
 
-/// C-ABI mirror of `SiftGpuCostIn` in `src/agg/gpu/scan.h`.
+/// C-ABI mirror of `SiftGpuCostIn` in `src/agg/ext.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuCostIn {

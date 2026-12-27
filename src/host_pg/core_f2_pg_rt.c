@@ -14,9 +14,9 @@
 #include "storage/buf_internals.h"
 #include "core/ffi.h"
 #include "core/f2/ffi.h"
-#include "core/f2/manifest/ffi.h"
-#include "core/shm/ffi.h"
-#include "core/sql/inspect_ops.h"
+#include "core/pg.h"
+#include "core/runtime.h"
+#include "core/scan_types.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/ffi.h"
 SiftOwnerStats sift_owner_stats;

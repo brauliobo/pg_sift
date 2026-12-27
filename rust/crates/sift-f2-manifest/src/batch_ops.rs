@@ -18,7 +18,7 @@ use crate::wire::{
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
 pub const SIFT_SOURCE_PAGE_PARTS: usize = 16;
 
-/// Safe-Rust mirror of `SiftSourceCursor` (`src/core/f2/manifest/ffi.h`).
+/// Safe-Rust mirror of `SiftSourceCursor` (`src/core/f2/ffi.h`).
 #[derive(Clone, Debug)]
 pub struct SourceCursorState {
     pub next: u32,

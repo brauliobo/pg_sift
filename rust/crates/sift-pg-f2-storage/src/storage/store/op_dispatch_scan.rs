@@ -107,7 +107,7 @@ pub(crate) fn skip_kind_is_bloom(sk: c_int) -> bool {
     sk == 4 || sk == 5
 }
 
-/// Mirror of `SiftPartReadPage` (`src/col/f2/part/format.h`, 8208 bytes).
+/// Mirror of `SiftPartReadPage` (`src/col/f2/meta.h`, 8208 bytes).
 #[repr(C)]
 struct CSiftPartReadPage {
     part: *const sift_pg_col::host::types::CSiftPart,

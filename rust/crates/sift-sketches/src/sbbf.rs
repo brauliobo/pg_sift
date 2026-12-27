@@ -1,5 +1,5 @@
 //! Split-Block Bloom Filter (`SBBF`) with 100% on-disk wire parity with
-//! `src/core/sbbf.h`, `src/core/sbbf.c`, and `src/core/hash.h`.
+//! `src/core/sbbf.h`, `src/core/sbbf.c`, and `src/core/cpu.h`.
 //!
 //! Layout:
 //! - `nblocks` contiguous 32-byte blocks (`[u32; 8]` each, little-endian, 256 bits/block).

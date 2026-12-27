@@ -1,4 +1,4 @@
-//! C-ABI types, opcodes, and type-inference (`ti_of`) for `src/agg/vexpr/vexpr.h`.
+//! C-ABI types, opcodes, and type-inference (`ti_of`) for `src/agg/vec.h`.
 
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
@@ -90,7 +90,7 @@ const SVF_YEAR: i32 = 0;
 const SVF_HOUR: i32 = 7;
 const SVF_MINUTE: i32 = 8;
 
-/// C-ABI mirror of `SiftVexprNode` (`src/agg/vexpr/vexpr.h`, size 2120, align 8).
+/// C-ABI mirror of `SiftVexprNode` (`src/agg/vec.h`, size 2120, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVexprNode {
@@ -112,7 +112,7 @@ pub struct CSiftVexprNode {
     pub args: [*const CSiftVexprNode; SIFT_VEXPR_MAX_ARGS],
 }
 
-/// Immediate union of `SiftVecOp` (`src/agg/vexpr/vexpr.h`).
+/// Immediate union of `SiftVecOp` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union CSiftVecOpImm {
@@ -131,7 +131,7 @@ impl core::fmt::Debug for CSiftVecOpImm {
     }
 }
 
-/// C-ABI mirror of `SiftVecOp` (`src/agg/vexpr/vexpr.h`, size 40, align 8).
+/// C-ABI mirror of `SiftVecOp` (`src/agg/vec.h`, size 40, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVecOp {
@@ -151,7 +151,7 @@ pub struct CSiftVecOp {
     pub imm: CSiftVecOpImm,
 }
 
-/// C-ABI mirror of `SiftVexprProg` (`src/agg/vexpr/vexpr.h`, size 40976).
+/// C-ABI mirror of `SiftVexprProg` (`src/agg/vec.h`, size 40976).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVexprProg {

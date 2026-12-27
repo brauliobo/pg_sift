@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for the adaptive OLTP pacer (`src/core/maint/pacer.h` -> `sift-maint::pacer`).
+//! C-ABI FFI exports for the adaptive OLTP pacer (`src/core/runtime.h` -> `sift-maint::pacer`).
 
 use core::ffi::c_int;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -15,7 +15,7 @@ const DEFER_LOG_AFTER_US: i64 = 60 * 1_000_000;
 const DEFER_LOG_EVERY_US: i64 = 10 * 60 * 1_000_000;
 use crate::abi::consts::{LOCK_YIELD_SLOTS, PACER_DB_SLOTS, WAL_REL_SLOTS};
 
-/// C-ABI mirror of `SiftPaceLoad` (`src/core/maint/pacer.h`, 32 bytes).
+/// C-ABI mirror of `SiftPaceLoad` (`src/core/runtime.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CPaceLoad {
@@ -26,7 +26,7 @@ pub struct CPaceLoad {
     pub lock_yields: u32,
 }
 
-/// C-ABI mirror of `SiftPaceDecision` (`src/core/maint/pacer.h`, 8 bytes).
+/// C-ABI mirror of `SiftPaceDecision` (`src/core/runtime.h`, 8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CPaceDecision {

@@ -44,7 +44,7 @@ pub struct CCardShmKey {
 
 const _: () = assert!(size_of::<CCardShmKey>() == 80);
 
-/// C-ABI mirror of `SiftSampleGranule` (`src/agg/cost/ffi.h`, 32 bytes).
+/// C-ABI mirror of `SiftSampleGranule` (`src/agg/ext.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftSampleGranule {

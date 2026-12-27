@@ -1,6 +1,5 @@
 #include "postgres.h"
-#include "core/test_phase.h"
-#include "core/visibility/visibility.h"
+#include "core/span.h"
 
 #ifdef SIFT_TESTING
 void

@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 pre-aggregate builders (`src/col/f1/preagg/preagg.h`),
+//! C-ABI FFI exports for Format 1 pre-aggregate builders (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/preagg/{preagg.c,cube.c,rollup.c}`.
 
 use crate::guard::opt_slice;
@@ -796,7 +796,7 @@ pub(crate) fn build_excepts_vecs(
 /// Builds exception cube & element rollups for a NULL-heavy INT leaf (`sift_cpagg_excepts`).
 ///
 /// # Safety
-/// All pointers must be valid per `src/col/f1/preagg/preagg.h`.
+/// All pointers must be valid per `src/col/f1/portable.h`.
 pub unsafe extern "C" fn sift_cpagg_excepts(
     s: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,

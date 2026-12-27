@@ -6,8 +6,7 @@
  */
 #include "api.h"
 #include "core/cachebudget.h"
-#include "core/cmp.h"
-#include "core/hash.h"
+#include "core/cpu.h"
 
 #define BATCH			1024
 

@@ -1,4 +1,4 @@
-col/f1/enc/enc.h	loop	sift_ckeyed_get sift_cunit_keyed_walk_offs
+col/f1/portable.h	loop	sift_ckeyed_get sift_cunit_keyed_walk_offs
 host_pg/f2_agg_pg_preagg_scan.c	allocate	sift_f2_card_view_alloc
 host_pg/f2_agg_pg_preagg_scan/maps.c	loop	sift_agg_preagg_reads_for_aggs
 host_pg/f2_agg_pg_custom_scan/execution.c	loop*3	two_preagg_sort_stored
@@ -9,20 +9,20 @@ col/f2/del/pend.h	allocate	sift_pdel_lookup
 col/f2/del/pend.h	loop*2	sift_pdel_idx_has
 col/f2/part/ffi.h	allocate loop*2	sift_part_gen_idx_init
 col/f2/part/ffi.h	loop*2	sift_part_gen_idx_find
-col/f2/part/format.h	allocate*2	sift_part_buf_reserve
+col/f2/meta.h	allocate*2	sift_part_buf_reserve
 col/f2/portable.h	loop	sift_tail_blocks_from
 host_pg/f2_agg_pg_preagg_scan/maps.c	loop	sift_preagg_inputs_att_bloom
 col/f2/preagg/v2.h	loop	sift_pag_enum_hash
 col/f2/preagg/v2.h	loop	sift_preagg_wire_layout_buf
-col/f2/rowbuf/rowbuf.h	loop*2	sift_rowbuf_visit_top_tag sift_rowbuf_visit_wide
-col/f2/scope/int.h	allocate	sift_scope_spill_flush
-col/f2/scope/int.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch
-col/f2/scope/int.h	allocate*2	sift_scope_spill_read_block
-col/f2/scope/int.h	loop	sift_scope_spill_free sift_scope_spill_read
-col/f2/scope/int.h	read	spill_read_encoded
-col/f2/scope/int.h	read*2	sift_scope_spill_window
-col/f2/scope/int.h	write*2	spill_write
-col/f2/scope/int.h	write*4	sift_scope_spill_index
+col/f2/preagg/v2.h	loop*2	sift_rowbuf_visit_top_tag sift_rowbuf_visit_wide
+col/f2/tier/ffi.h	allocate	sift_scope_spill_flush
+col/f2/tier/ffi.h	allocate loop	sift_scope_spill_append sift_scope_spill_fetch
+col/f2/tier/ffi.h	allocate*2	sift_scope_spill_read_block
+col/f2/tier/ffi.h	loop	sift_scope_spill_free sift_scope_spill_read
+col/f2/tier/ffi.h	read	spill_read_encoded
+col/f2/tier/ffi.h	read*2	sift_scope_spill_window
+col/f2/tier/ffi.h	write*2	spill_write
+col/f2/tier/ffi.h	write*4	sift_scope_spill_index
 host_pg/f2_agg_pg_f2as.c	allocate	sift_col_plan_memo_htab
 col/granule/granule.h	loop	sift_tstride_check
 col/granule/granule.h	loop*2	sift_part_zones_time_bounds

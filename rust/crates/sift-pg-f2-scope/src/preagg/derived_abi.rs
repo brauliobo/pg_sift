@@ -95,7 +95,7 @@ const _: () = assert!(offset_of!(SiftPreaggSplitOut, dirty) == 32);
 const _: () = assert!(offset_of!(SiftPreaggSplitOut, ndirty) == 40);
 const _: () = assert!(offset_of!(SiftPreaggSplitOut, dirty_cap) == 44);
 
-/// C-ABI mirror of `DerivedBranchEntry` in `src/col/f2/derived/ffi.h`.
+/// C-ABI mirror of `DerivedBranchEntry` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct DerivedBranchEntry {
@@ -107,7 +107,7 @@ pub struct DerivedBranchEntry {
 
 const _: () = assert!(size_of::<DerivedBranchEntry>() == 24);
 
-/// C-ABI mirror of `DerivedRootV3` in `src/col/f2/derived/ffi.h`.
+/// C-ABI mirror of `DerivedRootV3` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DerivedRootV3 {
@@ -124,7 +124,7 @@ pub struct DerivedRootV3 {
 
 const _: () = assert!(size_of::<DerivedRootV3>() == 96);
 
-/// C-ABI mirror of `DerivedRootV4` in `src/col/f2/derived/ffi.h`.
+/// C-ABI mirror of `DerivedRootV4` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct DerivedRootV4 {
@@ -137,7 +137,7 @@ pub struct DerivedRootV4 {
 
 const _: () = assert!(size_of::<DerivedRootV4>() == 112);
 
-/// C-ABI mirror of `GranuleDirPage` header in `src/col/f2/derived/ffi.h`.
+/// C-ABI mirror of `GranuleDirPage` header in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct GranuleDirPageHeader {
@@ -151,7 +151,7 @@ pub struct GranuleDirPageHeader {
 
 const _: () = assert!(size_of::<GranuleDirPageHeader>() == 64);
 
-/// C-ABI mirror of `DirShape` in `src/col/f2/derived/ffi.h`.
+/// C-ABI mirror of `DirShape` in `src/col/f2/preagg/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct DirShape {

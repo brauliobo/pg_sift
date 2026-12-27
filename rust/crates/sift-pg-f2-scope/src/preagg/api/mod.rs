@@ -71,7 +71,7 @@ pub struct CPreaggPriorImageRemap {
     pub _pad0: u32,
 }
 
-/// C-ABI mirror of `SiftPreaggDvGran` (`src/col/f2/preagg/storage.h`, 16 bytes).
+/// C-ABI mirror of `SiftPreaggDvGran` (`src/col/f2/journal.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggDvGran {
@@ -81,7 +81,7 @@ pub struct CPreaggDvGran {
     pub rows: *mut u16,
 }
 
-/// C-ABI mirror of `SiftPreaggDvPart` (`src/col/f2/preagg/storage.h`, 328 bytes).
+/// C-ABI mirror of `SiftPreaggDvPart` (`src/col/f2/journal.h`, 328 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggDvPart {
@@ -91,7 +91,7 @@ pub struct CPreaggDvPart {
     pub grans: *mut CPreaggDvGran,
 }
 
-/// C-ABI mirror of `SiftPreaggSoaSample` (`src/col/f2/preagg/storage.h`, 16 bytes).
+/// C-ABI mirror of `SiftPreaggSoaSample` (`src/col/f2/journal.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPreaggSoaSample {
@@ -100,7 +100,7 @@ pub struct CPreaggSoaSample {
     pub lead_keys: u32,
 }
 
-/// C-ABI mirror of `SiftContribTreeOut` (`src/col/f2/preagg/storage.h`, 24 bytes).
+/// C-ABI mirror of `SiftContribTreeOut` (`src/col/f2/journal.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CContribTreeOut {

@@ -3,20 +3,20 @@
  * callbacks for Format 1 keycols, order/seg_write, scope/conn, and seg.
  */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_rs.h"
+#include "table/f1/ffi.h"
 #include "access/reloptions.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_statistic.h"
 #include "executor/spi.h"
 #include "utils/tuplesort.h"
 #include "utils/varlena.h"
-#include "col/am/ffi.h"
+#include "col/ffi.h"
 #include "col/f1/ffi.h"
-#include "col/f1/seg/int.h"
+#include "col/f1/portable.h"
 #include "core/cachebudget.h"
-#include "core/hash.h"
-#include "core/maint/maint.h"
-#include "core/test_phase.h"
+#include "core/cpu.h"
+#include "core/ffi.h"
+#include "core/span.h"
 
 static inline void
 sift_cfound_put(SiftColBatch *view, int leaf, const SiftColValue *v)

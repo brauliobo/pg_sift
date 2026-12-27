@@ -17,7 +17,7 @@ use sift_agg_exec::win::plan_helpers::{
 use crate::win::datebin::CSiftWinxSpec;
 use crate::win::stream_abi::CSiftWinFrame;
 
-/// C-ABI mirror of `SiftWinZone` (`src/agg/window.h`).
+/// C-ABI mirror of `SiftWinZone` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWinZone {
@@ -27,7 +27,7 @@ pub struct CSiftWinZone {
     pub all_null: bool,
 }
 
-/// C-ABI mirror of `SiftTournBound` (`src/agg/topn/ffi.h`).
+/// C-ABI mirror of `SiftTournBound` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTournBound {
@@ -38,7 +38,7 @@ pub struct CSiftTournBound {
     pub max: i64,
 }
 
-/// C-ABI mirror of `SiftTopNWinRow` (`src/agg/topn/ffi.h`).
+/// C-ABI mirror of `SiftTopNWinRow` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTopNWinRow {
@@ -52,7 +52,7 @@ pub struct CSiftTopNWinRow {
 
 /* ---- Direct C-ABI exports (0 C lines!) ---- */
 
-/// Direct C-ABI export of `sift_win_tail_tie_first` (`src/agg/window.h`).
+/// Direct C-ABI export of `sift_win_tail_tie_first` (`src/agg/vec.h`).
 ///
 /// # Safety
 /// `zones` must cover `n` valid `SiftWinZone` entries.
@@ -206,7 +206,7 @@ pub fn sift_rs_topn_index_key_type_ok(typid: u32, vec_type: u32) -> bool {
     topn_index_key_type_ok(typid, vec_type)
 }
 
-/* ---- Window runner direct exports (`src/agg/win/ffi.h`) ---- */
+/* ---- Window runner direct exports (`src/agg/par/ffi.h`) ---- */
 
 /// Returns window execution statistics (`sift_agg_window_stats`).
 ///

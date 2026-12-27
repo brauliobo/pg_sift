@@ -15,11 +15,11 @@
 #include "core/limits.h"
 #include "miscadmin.h"
 #include "postmaster/bgworker.h"
-#include "core/shm/ffi.h"
+#include "core/pg.h"
+#include "core/runtime.h"
 #include "core/host.h"
 #include "storage/buffile.h"
 #include "utils/resowner.h"
-#include "core/pg.h"
 #include "core/sift.h"
 #include "access/xact.h"
 #include "storage/ipc.h"
@@ -29,28 +29,17 @@
 #include "commands/explain.h"
 #include "utils/relcache.h"
 #include "core/compat.h"
-#include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "utils/float.h"
-#include "core/cmp.h"
 #include "storage/relfilelocator.h"
 #include "utils/inval.h"
 #include "storage/bufmgr.h"
 #include "storage/smgr.h"
-#include "core/page.h"
 #include <core/limits.h>
 #include "utils/guc.h"
 #include <math.h>
 #define SIFT_CHECK_WHOLE	PG_UINT64_MAX	/* a problem of no one segment */
-typedef struct SiftCheck
-{
-	Oid			relid;
-	Tuplestorestate *rows;
-	TupleDesc	desc;
-	int			max_problems;
-	int			nproblems;
-	MemoryContext cx;			/* outlives the scratch of the check: an error it raises again is copied there */
-} SiftCheck;
+typedef struct SiftCheck SiftCheck;
 typedef void (*SiftCheckStep) (void *arg);
 extern bool sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg);
 extern void sift_check_relation(SiftCheck *ck, Oid relid, bool heapallindexed);
@@ -77,16 +66,9 @@ extern void sift_depend_scan_end(SiftDependScan *s);
 extern bool sift_may_inspect_as(Oid user, Oid heap);
 extern bool sift_may_read_stats(void);
 extern void sift_require_stats_reader(const char *fn);
-/* Errors unless the caller holds one of the rights any_of on the table of the relation (an index: the table of the index): the check a function makes before it locks the relation, and again after */
 extern void sift_require_acl(Oid relid, AclMode any_of);
-/* The relation a function changes, locked with lock: sift_require_acl before the lock and after it, and an index has the table of the index locked first, as VACUUM and the maintenance lock it */
 extern Relation sift_open_target(Oid relid, LOCKMODE lock, AclMode any_of);
-/*
- * A relation a listing of every relation names, locked with lock: NULL for one that is gone, or a temporary relation of another session (only that session reads its pages). With busy, the
- * lock is not waited for: NULL and *busy when another transaction holds one that conflicts.
- */
 extern Relation sift_try_open_listed(Oid relid, LOCKMODE lock, bool *busy);
-/* ConditionalLockRelationOid before try_index_open so optional child probes never block on DDL/REINDEX. */
 extern Relation sift_try_index_open_nowait(Oid relid, LOCKMODE lock, bool *busy);
 extern void sift_require_writable(const char *fn);
 extern bool sift_may_inspect_rel(Oid rel);
@@ -209,20 +191,13 @@ extern void sift_bgw_stamp_build(BackgroundWorker *bw);
 extern void sift_bgw_check_build(void);
 extern FullTransactionId sift_horizon(Relation index);
 extern void sift_horizon_vacuum_read_begin(Relation index);
-/* Read-only pin for readers guarding already-existing blocks (zero horizon lookup; blocks self-reclaim while held) */
 extern void sift_horizon_vacuum_read_pin(Relation index);
 extern void sift_horizon_vacuum_read_end(Relation index);
 extern void sift_horizon_vacuum_read_end_lockrel(LockRelId lock_rel);
 extern bool sift_horizon_read_guard(Relation index);
 extern void sift_horizon_read_unguard(Relation index, bool guarded);
 extern XLogRecPtr sift_standby_replay_floor(void);
-typedef struct SiftSortRun
-{
-	BufFile    *file;
-	uint64		n;				/* records */
-	uint64	   *fence;			/* the first key of each block */
-	uint32		nblocks;
-} SiftSortRun;
+typedef struct SiftSortRun SiftSortRun;
 typedef struct SiftSortRunSet
 {
 	MemoryContext cxt;			/* what the set keeps in memory, the buffers of its files included */
@@ -232,23 +207,7 @@ typedef struct SiftSortRunSet
 	uint32		nruns;
 	uint32		capruns;
 } SiftSortRunSet;
-/* Reads the records of a run in order, one block at a time */
-typedef struct SiftSortRunCur
-{
-	const SiftSortRun *run;
-	uint32		recsz;
-	uint64		pos;
-	int64		blkno;
-	char	   *blk;
-} SiftSortRunCur;
 extern void sift_srun_reset(SiftSortRunSet *s);
-/*
- * Generic WAL carries no snapshot horizon, so a standby that does not feed its xmin back (hot_standby_feedback) is protected only by this record: a btree page-reuse record of the
- * relation (blk: the block reused, or InvalidBlockNumber) that a standby replays as the usual recovery conflict, waiting for the snapshots older than horizon up to
- * max_standby_streaming_delay and then cancelling them. It touches no page. Call it before the commit that strips visibility history (a freeze, a settled delete) or lets blocks be
- * reused or cut off. Logged at every call, like a btree page reuse: an earlier record of a newer horizon replayed before a standby query began, so it cannot cancel it; false when
- * nothing was logged: sift.standby_conflicts is off, no standby can exist, the relation is not logged or the horizon is invalid.
- */
 extern PGDLLIMPORT bool sift_standby_conflicts;
 extern bool sift_wal_snapshot_conflict(Relation index, BlockNumber blk, FullTransactionId horizon);
 static inline void
@@ -281,7 +240,6 @@ sift_buffile_close_unwind(BufFile *volatile *f)
 	}
 	SIFT_PG_END_TRY_QUIET();
 }
-/* the clock of a zone as pieces of constant offset: piece i starts at from[i] (microseconds since 2000-01-01 UTC) and local = instant + off[i] */
 typedef struct ZoneOff
 {
 	const pg_tz *tz;
@@ -377,7 +335,6 @@ extern PGDLLIMPORT int sift_vacuum_parallel_workers;
 extern void sift_check_maintain(Oid relid);
 extern void sift_log_maint(Relation index, const char *what, TimestampTz start, int64 docs, int64 bytes);
 extern void sift_log_stall(Relation index, TimestampTz start);
-/* Whether the maintenance lock is taken (sift.index_info, sift.col_index_info) */
 extern bool sift_maintenance_busy(Relation index);
 typedef enum SiftShrinkBlock
 {
@@ -390,15 +347,8 @@ typedef enum SiftShrinkBlock
 	SIFT_SHRINK_BELOW_THRESHOLD
 } SiftShrinkBlock;
 extern const char *sift_shrink_block_name(SiftShrinkBlock why);
-/* What the cut of an index left behind goes to its metapage (sift.col_shrink_history): why blocks stay (none: the blocks that are free but not reusable yet are the snapshot's) and, when shrunk, that the file was cut now */
 extern bool sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32 *merged);
-typedef struct SiftIndexStats
-{
-	int64		segments;		/* immutable segments */
-	int64		buffered_rows;	/* rows in write buffers, not in a segment yet */
-	int64		rows;			/* rows of the segments, dead ones included */
-	int64		dead_rows;
-} SiftIndexStats;
+typedef struct SiftIndexStats SiftIndexStats;
 extern void sift_bm25_stats(Relation index, SiftIndexStats *st);
 extern void sift_col_stats(Relation index, SiftIndexStats *st);
 extern void sift_f2_index_stats(Relation index, SiftIndexStats *st);
@@ -409,13 +359,6 @@ extern bool sift_explain_wanted(ExplainState *es);
 #endif
 #define SIFT_PROGRESS_UNITS 4096
 struct ExplainState;
-struct ProgressRow;
-typedef struct SiftProgressHandle
-{
-	uint64		generation;
-	TimestampTz epoch;
-	int			slot;
-} SiftProgressHandle;
 extern bool sift_progress_begin(Relation index, SiftJob job);
 extern void sift_progress_phase(Relation index, const char *phase);
 extern void sift_progress_end(bool began);
@@ -535,25 +478,18 @@ sift_xact_is_pre_end(XactEvent event)
 	return event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PRE_PREPARE;
 }
 #ifdef SIFT_TESTING
-/* Testing knob (sift.test_disk_blocks, 0 = off): the blocks a relation file may grow to before an extension fails as a full disk does */
 extern PGDLLIMPORT int sift_test_disk_blocks;
 extern void sift_test_check_disk_full(BlockNumber nblocks);
 #else
 #define sift_test_check_disk_full(nblocks) ((void) 0)
 #endif
-/* The lines of the error contexts and the catalog of sift resolved for sift_extension_lock ahead of it: a caller that locks Block 0 first resolves them before Block 0 */
 extern void sift_extension_prepare(Relation rel);
 extern void sift_extension_lock(Relation rel);
 extern void sift_extension_unlock(Relation rel);
-/* The end of sift_extension_prepare or sift_extension_lock on every path, an error before the lock was granted included */
 extern void sift_extension_release(Relation rel);
-/* PostgreSQL forbids taking another heavyweight lock while holding an extension lock. */
 extern bool sift_extension_any_held(void);
-/* The blocks of the main fork, of a fake relcache entry too (RelationGetNumberOfBlocks asserts the relkind, which a fake entry has not) */
-/* The blocks of the relation up to nblocks zeroed, the last one returned locked: ExtendBufferedRelTo, which takes the lock itself */
 extern Buffer sift_extend_zeroed_to(Relation rel, BlockNumber nblocks);
 extern Buffer sift_extend_zeroed_to_bas(Relation rel, BlockNumber nblocks, BufferAccessStrategy bas);
-/* Extend [eof, nblocks) through shared buffers when the caller already holds sift_extension_lock(rel); returns the new EOF */
 extern BlockNumber sift_extend_zeroed_locked_to(Relation rel, BlockNumber eof, BlockNumber nblocks);
 typedef struct SiftTestBoolGuc
 {
@@ -617,7 +553,6 @@ extern void sift_meta_plan_cache_begin_glob(const void *glob);
 extern void sift_meta_plan_cache_end_glob(bool keep_for_glob);
 extern SiftMetaPeek sift_meta_peek_format(Relation rel);
 extern bool sift_meta_is_f2(Relation rel);
-/* The format major of an existing relation: that of its metapage, that of a new relation while it has none; ERROR for a newer one, damage for a bad block 0 */
 extern uint16 sift_meta_resolve_major(Relation rel);
 extern uint16 sift_meta_resolve_minor(Relation rel);
 extern void sift_meta_memo_inval(Relation rel);
@@ -667,4 +602,266 @@ sift_f4_datum(double d)
 {
 	return Float4GetDatum(sift_f4_narrow(d));
 }
-#endif	/* SIFT_CORE_FFI_H */
+#include <float.h>
+#include "access/transam.h"
+#ifdef SIFT_TESTING
+extern PGDLLIMPORT int sift_test_merge_max_kb;
+extern PGDLLIMPORT int sift_test_room_segments;
+extern PGDLLIMPORT bool sift_test_no_heap_positions;
+extern PGDLLIMPORT int64 sift_maint_wait_max_us;
+extern bool sift_maint_relocate_test(Relation rel, uint64 recut);
+#endif
+typedef struct SiftSegEntry SiftSegEntry;
+extern bool sift_maint_lock(Relation index, bool wait);
+extern void sift_maint_unlock(Relation index);
+extern void sift_maint_options_written(Relation index);
+extern void sift_maint_worker_failed(const char *kind, Oid indexoid, const char *name, MemoryContext cx);
+extern bool sift_maint_request_worker(Relation index, SiftWorkerKind kind);
+typedef enum SiftStepResult
+{
+	SIFT_STEP_IDLE,				/* nothing to do */
+	SIFT_STEP_DONE,
+	SIFT_STEP_FAILED,			/* rolled back, its blocks returned, reported and counted */
+	SIFT_STEP_BUSY				/* nothing was done because the maintenance lock or the segments were held: work may be left, look again */
+} SiftStepResult;
+typedef SiftStepResult (*SiftWorkerStep) (Oid indexoid, TimestampTz start, bool last);
+extern void sift_maint_worker_stay(Oid indexoid, TimestampTz start, SiftWorkerStep step);
+extern bool sift_maint_stay_begin(Oid indexoid, SiftWorkerKind kind);
+typedef enum SiftMergeGoal
+{
+	SIFT_GOAL_ANY,
+	SIFT_GOAL_BACKGROUND,
+	SIFT_GOAL_VACUUM,
+	SIFT_GOAL_REWRITE			/* a step of sift_mops_rewrite (an explicit call) whose reason is not the write buffer alone */
+} SiftMergeGoal;
+typedef struct SiftMaintOps
+{
+	const char *name;			/* of the index kind in messages: "sift", "sift_col" */
+	SiftWorkerKind worker;		/* the kind of the background worker of the index */
+	LOCKMODE	step_lock;			/* the maintenance lock taken for room, promotion and merge steps */
+	bool		vacuum_to_fixed_point;	/* VACUUM merges until the policy asks for no more, else one merge */
+	bool		vacuum_budget;	/* ... but stops starting merges once sift.vacuum_rewrite_limit megabytes were rewritten (the first merge always runs) */
+	bool		force_seals;	/* a forced SQL merge first seals the open write buffer, so its rows are in the one segment it makes */
+	bool		(*is_index) (Relation index);
+	uint64		(*seal) (Relation index, bool force);
+	SiftStepResult (*promote_next) (Relation index, bool propagate, uint64 *busy);
+	SiftStepResult (*merge_next) (Relation index, bool force, SiftMergeGoal goal, bool propagate, uint64 *busy);
+	int			(*merge_locked) (Relation index, bool force);
+	void		(*bulkdelete_immutable) (Relation index, const SiftSegEntry *seg, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
+	void		(*bulkdelete_wbuf) (Relation index, const SiftSegEntry *seg, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
+	void		(*bulkdelete_tomb) (Relation index, const SiftSegEntry *seg, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);	/* NULL: the index keeps no tombstone log; else drops the entries of the rows the callback names */
+	bool		(*vacuum_truncate) (Relation index);	/* NULL: the file is not truncated by VACUUM */
+	uint64		(*vacuum_rotate) (Relation index);	/* NULL: an open buffer stays where it is; else VACUUM seals it, empty or not, when it ends the file past what a shrink can reach */
+	uint64		(*vacuum_seal) (Relation index);	/* NULL: VACUUM promotes sealed write buffers only; else it first seals an open one this worth sealing */
+	void		(*vacuum_refresh) (Relation index);	/* NULL: nothing to refresh after VACUUM's merges (the maintenance lock is held) */
+	void		(*vacuum_net) (Relation index);	/* NULL: nothing; VACUUM, before its merges: the segments with dead rows get the pre-aggregates net of them (the maintenance lock is held) */
+	void		(*vacuum_heap) (Relation index, Relation heap);	/* NULL: nothing; every VACUUM's cleanup, before the merges: what only the heap tells about the segments (the maintenance lock is held) */
+	void		(*vacuum_log) (IndexVacuumInfo *info);	/* NULL: nothing; every VACUUM's cleanup, after the seal (the maintenance lock is held) */
+	void		(*vacuum_skipped) (Relation index, Relation heap);	/* NULL: nothing; VACUUM skipped the vacuuming of the indexes (no ambulkdelete), so rows the heap dropped may be live in the index (the maintenance lock is held) */
+	void		(*vacuum_done) (Relation index);	/* NULL: nothing; called at the end of VACUUM's cleanup, the maintenance lock released */
+	const char *(*rewrite_due) (Relation index);	/* NULL: the kind has no rewrite rule; else why the index is worth a rewrite of all its segments now, or NULL (the maintenance lock is held) */
+	void		(*switching) (Relation index, const uint64 *old, int nold);	/* NULL: nothing; before the directory switch that replaces the segments old[0..nold) (the maintenance lock is held) */
+	void		(*switched) (Relation index);	/* NULL: nothing; after that switch */
+	void		(*relocated) (Relation index, uint64 old_gen, uint64 new_gen, uint64 recut);	/* NULL: nothing; the space step wrote a segment again under a new generation with the same units, before its switch (recut: the units a testing build says the move cut again) */
+	bool		(*rewrite_all) (const char *why);	/* NULL: every reason rewrites all the segments; else false when the reason is met by promoting the write buffer and the merges of the policy */
+} SiftMaintOps;
+extern void sift_mops_register(const SiftMaintOps *ops);
+extern void sift_bm25_maint_init(void);
+extern void sift_mops_after_seal(const SiftMaintOps *ops, Relation index, bool allow_self_promote);
+extern void sift_maint_after_seal(Relation index, bool allow_self_promote);
+extern void sift_mops_self_promote(const SiftMaintOps *ops, Relation index);
+extern void sift_maint_self_promote(Relation index);
+extern int	sift_mops_promote(const SiftMaintOps *ops, Relation index, bool wait, int limit);
+extern bool sift_mops_make_room(const SiftMaintOps *ops, Relation index);
+extern bool sift_maint_make_room(Relation index);
+extern bool sift_mops_merge_step(const SiftMaintOps *ops, Relation index, bool wait);
+extern void sift_mops_cut_free_end(const SiftMaintOps *ops, Relation index);
+extern void sift_mops_reclaim_space(const SiftMaintOps *ops, Relation index, int elevel);
+extern IndexBulkDeleteResult *sift_mops_bulkdelete(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
+extern IndexBulkDeleteResult *sift_mops_vacuumcleanup(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
+extern Relation sift_mops_open(const SiftMaintOps *ops, Oid indexoid, LOCKMODE lock);
+extern Relation sift_mops_open_maintain(const SiftMaintOps *ops, Oid indexoid);
+extern Datum sift_mops_sql_promote(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
+extern Datum sift_mops_sql_merge(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
+extern int	sift_mops_rewrite(const SiftMaintOps *ops, Relation index);
+extern bool sift_maint_register_worker(Relation index, SiftWorkerKind kind);
+extern int64 sift_maint_orphan_sweep(Relation index);
+#ifdef SIFT_TESTING
+extern PGDLLIMPORT bool sift_test_cut_with_standby;
+#endif
+struct WalSnd;
+extern bool sift_standby_sender_active(const struct WalSnd *w);
+extern bool sift_maint_standby_streams(void);
+extern bool sift_maint_standby_blocks_tail(void);
+extern bool sift_maint_file_is_new(Relation rel);
+extern uint64 sift_maint_shrink(Relation rel, int elevel);
+extern bool sift_maint_buffer_above_shrink(Relation rel);
+extern void sift_maint_online_fallback(bool on);
+extern void sift_maint_report_fallback(Relation index, int elevel, uint64 moved, BlockNumber freed);
+extern BlockNumber sift_maint_shrink_target(Relation rel, int64 *movable);
+extern BlockNumber sift_maint_cut_released(Relation rel, int elevel);
+typedef struct SiftRefreshPolicy
+{
+	uint64		dirty;
+	double		trigger;
+	int			delay_ms;
+	Oid			base;			/* the base index whose due level 0 settle runs first */
+	uint8		flags;			/* SIFT_REFRESH_BUILDING_* */
+} SiftRefreshPolicy;
+#define SIFT_MAINT_HISTORY_SLOTS 256
+typedef struct SiftMaintHistoryEntry
+{
+	uint64		seq;
+	Oid			db;
+	Oid			rel;
+	TimestampTz started_at;
+	TimestampTz finished_at;
+	int64		duration_ms;
+	int64		scanned_rows;
+	int64		copied_rows;
+	int64		carried_rows;
+	int64		bytes_written;
+	int64		wal_bytes;
+	int64		blocks_before;
+	int64		blocks_after;
+	int64		blocks_shrunk;
+	uint32		sqlstate;
+	uint16		rebuild_reasons;
+	uint16		shrink_blocked;
+	uint8		kind;
+	uint8		tier;
+	uint8		step;
+	uint8		trigger;
+	uint8		am;
+	uint8		flags;
+	uint8		pad[10];
+} SiftMaintHistoryEntry;
+#define SIFT_HORIZON_RING_SLOTS		8
+typedef struct SiftHorizonSample
+{
+	TimestampTz ts;				/* 0: never written */
+	uint64		horizon;		/* a full transaction id: GetOldestNonRemovableTransactionId as of ts */
+} SiftHorizonSample;
+typedef struct SiftStandbyHorizon
+{
+	uint32		version;		/* odd while a writer changes the slots */
+	uint32		head;			/* samples ever recorded */
+	SiftHorizonSample slot[SIFT_HORIZON_RING_SLOTS];
+} SiftStandbyHorizon;
+StaticAssertDecl(sizeof(SiftStandbyHorizon) == 8 + SIFT_HORIZON_RING_SLOTS * 16, "the ring is its 8 samples and two words");
+extern void sift_horizon_ring_init(SiftStandbyHorizon *r);
+typedef struct SiftParPace
+{
+	bool		paced;
+	bool		wal_only;		/* foreground sift.maintain() explicit WAL cap: bucket only, no OLTP page delay */
+	int			tier;			/* SiftPacerTier */
+	int			delay;			/* worker_delay reloption (-1 = GUC) */
+	int			wal_rate;		/* > 0 explicit rate (KiB/s), 0 default, -1 GUC */
+	Oid			bucket_rel;		/* InvalidOid: cluster-wide wal_next; valid: per-relation bucket */
+	Oid			queue_rel;		/* relation for yield / boost checks */
+} SiftParPace;
+#ifndef SIFT_S49_STANDALONE
+#include "utils/rel.h"
+extern FullTransactionId sift_standby_safe_horizon(Relation index, bool urgent_freeze);
+extern bool sift_f2_pace_fg_enter(int wal_rate_kbps, Oid bucket_rel);
+extern void sift_f2_pace_pay(void);
+extern void sift_f2_pace_begin(void);
+extern uint64 sift_f2_step_budget(void);
+#else
+static inline void
+sift_f2_pace_pay(void)
+{
+}
+static inline void
+sift_f2_pace_begin(void)
+{
+}
+static inline uint64
+sift_f2_step_budget(void)
+{
+	return UINT64_MAX;
+}
+#endif
+#include "nodes/pathnodes.h"
+#include "port/atomics.h"
+#include "storage/lwlock.h"
+#include "utils/timestamp.h"
+extern bool sift_quar_meta_info(Relation index, int *sqlerrcode, char *reason, Size reason_len);
+typedef enum SiftOnCorruption
+{
+	SIFT_ON_CORRUPTION_ERROR,
+	SIFT_ON_CORRUPTION_QUARANTINE
+} SiftOnCorruption;
+extern PGDLLIMPORT int sift_on_corruption;
+extern void sift_quarantine_plan_init(void);
+extern bool sift_index_quarantined(Relation index);
+extern bool sift_index_known_out(Relation index);
+extern void sift_quarantine_planned(Relation index);
+extern bool sift_quarantine_cost(Relation index, double index_pages, Cost *startup, Cost *total, Selectivity *selectivity, double *correlation, double *pages);
+extern char *sift_quarantine_reason(Relation index);
+extern bool sift_index_out(Relation index, uint32 meta_flags);
+typedef enum SiftQuarSkip
+{
+	SIFT_SKIP_WRITE,
+	SIFT_SKIP_VACUUM,
+	SIFT_SKIP_SCAN
+} SiftQuarSkip;
+typedef void (*SiftGuarded) (void *arg);
+extern bool sift_damage_caught(const ErrorData *e);
+extern void sift_quarantine_stopped(Relation index, SiftQuarSkip kind);
+extern bool sift_quarantine_skips(Relation index, SiftQuarSkip kind);
+extern bool sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg);
+extern void sift_quarantine_net(Relation index, uint32 meta_flags);
+extern void sift_quarantine_main(Datum main_arg);
+extern void sift_qset_add(const RelFileLocator *loc);
+#define QUAR_ENTRIES	1024
+#define QUAR_HASH_SLOTS (2 * QUAR_ENTRIES)
+#define QUAR_LOCAL		8
+#define QUAR_SPILL		64
+#define QUAR_REASON_LEN	SIFT_MAINT_ERRMSG_LEN
+typedef struct QuarKey
+{
+	Oid			db;
+	Oid			spc;
+	RelFileNumber rel;
+} QuarKey;
+typedef struct QuarEntry
+{
+	bool		used;
+	bool		confirmed;
+	bool		persisted;
+	bool		unflaggable;	/* the metapage cannot be written (it is damaged): the registry alone holds the index out of service, and no worker is asked for it again */
+	QuarKey		file;
+	Oid			indexoid;
+	TimestampTz detected_at;
+	TimestampTz asked_at;
+	int			sqlerrcode;
+	char		reason[QUAR_REASON_LEN];
+	uint32		detections;
+	uint64		skipped_writes;
+	uint64		skipped_vacuums;
+	uint64		refused_scans;
+} QuarEntry;
+typedef struct QuarShm
+{
+	LWLock		lock;
+	uint16		index[QUAR_HASH_SLOTS];
+	uint16		nused;
+	pg_atomic_uint32 active_count;	/* the entries in force: the test that costs nothing while no index is quarantined */
+	pg_atomic_uint32 overflowed;	/* refused evictions when every slot holds !persisted or unflaggable */
+	pg_atomic_uint64 gen;		/* bumped, under the mutex, whenever the set of files in force changes: a backend's copy of the set is good while it equals this */
+	pg_atomic_uint32 nspill;
+	QuarKey		spill[QUAR_SPILL];
+	QuarEntry	entry[QUAR_ENTRIES];
+} QuarShm;
+extern QuarEntry sift_quar_local[QUAR_LOCAL];
+extern QuarShm *sift_quar_table(void);
+typedef struct SiftSortRunCur
+{
+	const SiftSortRun *run;
+	uint32		recsz;
+	uint64		pos;
+	int64		blkno;
+	char	   *blk;
+} SiftSortRunCur;
+#endif /* SIFT_CORE_FFI_H */

@@ -10,7 +10,7 @@ pub(crate) use sift_pg_base::abi::consts::SIFT_PAGEMASK_WORDS;
 
 pub(crate) const SIFT_KERN_SLOTS: usize = SIFT_OFFMASK_WORDS * 64;
 
-/// C-ABI mirror of `SiftTfPos` in `src/bm25/kernels/kernels.h`.
+/// C-ABI mirror of `SiftTfPos` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTfPos {
@@ -19,7 +19,7 @@ pub struct SiftTfPos {
     pub esc: u32,
 }
 
-/// C-ABI mirror of `SiftAttrCodes` in `src/bm25/kernels/kernels.h`.
+/// C-ABI mirror of `SiftAttrCodes` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAttrCodes {
@@ -31,7 +31,7 @@ pub struct SiftAttrCodes {
     pub table: *const u8,
 }
 
-/// C-ABI mirror of `SiftKernels` in `src/bm25/kernels/kernels.h`.
+/// C-ABI mirror of `SiftKernels` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftBm25Kernels {

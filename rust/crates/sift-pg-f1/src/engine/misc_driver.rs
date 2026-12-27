@@ -76,7 +76,7 @@ pub struct SiftAggFoldColC {
     pub scale: c_int,
 }
 
-/// C-ABI mirror of `SiftHybridBatch` (`src/agg/hybrid/hybrid.h`).
+/// C-ABI mirror of `SiftHybridBatch` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftHybridBatchC {

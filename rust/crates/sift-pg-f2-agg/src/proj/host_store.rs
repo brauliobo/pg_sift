@@ -15,7 +15,7 @@ use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 const OFF_H_HEAP: usize = 48;
 const OFF_SS_POSSIBLE: usize = 4444;
 
-/// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/store/scan.h`, 56 bytes).
+/// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 pub use crate::preagg::core::abi::CSiftStoreQuals;
 
 use crate::leaf::pg_leaf::rd_off as rd;

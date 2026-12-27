@@ -7,7 +7,7 @@
 #include "postgres.h"
 
 #include "agg/par/ffi.h"
-#include "core/hash.h"
+#include "core/cpu.h"
 
 typedef struct Data
 {

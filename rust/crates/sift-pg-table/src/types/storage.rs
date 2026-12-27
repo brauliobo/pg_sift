@@ -130,7 +130,7 @@ pub use sift_pg_col::host::types::CPartDicts;
 const _: () = assert!(core::mem::size_of::<crate::types::CPartDicts>() == 24);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftColRemap` (`src/col/f2/rowbuf/rowbuf.h`, 40 bytes).
+/// C-ABI mirror of `SiftColRemap` (`src/col/f2/preagg/v2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColRemap {
@@ -171,7 +171,7 @@ pub struct CSiftColSchema<Col = crate::types::CColDef> {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftColSchema>() == 48);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftCompactCut` (`src/col/f2/compact/compact.h`, 40 bytes).
+/// C-ABI mirror of `SiftCompactCut` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactCut {
@@ -190,7 +190,7 @@ pub struct CSiftCompactCut {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftCompactCut>() == 40);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI prefix mirror of `SiftF2HostOps` (`src/col/f2/store/store.h`).
+/// C-ABI prefix mirror of `SiftF2HostOps` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2HostOpsPrefix {
@@ -239,7 +239,7 @@ pub struct CSiftF2Rel {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Rel>() == 312);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftF2Store` (`src/col/f2/store/store.h`, 592 bytes).
+/// C-ABI mirror of `SiftF2Store` (`src/col/f2/part/ffi.h`, 592 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2Store {
@@ -299,7 +299,7 @@ pub struct CSiftF2Store {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Store>() == 592);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftF2StoreOpts` (`src/col/f2/store/store.h`, 96 bytes).
+/// C-ABI mirror of `SiftF2StoreOpts` (`src/col/f2/part/ffi.h`, 96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2StoreOpts {
@@ -346,7 +346,7 @@ pub struct CSiftKeyPlan {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftKeyPlan>() == 1368);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftL0Bounds` (`src/core/f2/manifest/manifest.h`, 120 bytes).
+/// C-ABI mirror of `SiftL0Bounds` (`src/core/f2/meta.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftL0Bounds {
@@ -386,7 +386,7 @@ const _: () = assert!(core::mem::size_of::<crate::types::CSiftPart>() == 264);
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftPartTailView>() == 264);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftPartitionEntry` (`src/core/f2/manifest/manifest.h`, 192 bytes).
+/// C-ABI mirror of `SiftPartitionEntry` (`src/core/f2/meta.h`, 192 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartitionEntry {
@@ -413,7 +413,7 @@ pub struct CSiftPartitionEntry {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftPartitionEntry>() == 192);
 
-/// C-ABI mirror of `SiftRowBuf` (`src/col/f2/rowbuf/rowbuf.h`, 272 bytes).
+/// C-ABI mirror of `SiftRowBuf` (`src/col/f2/preagg/v2.h`, 272 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRowBuf {
@@ -456,7 +456,7 @@ pub struct CSiftRowBuf {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftRowBuf>() == 272);
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftF2Loc` (`src/col/f2/gbuf/gbuf.h`).
+/// C-ABI mirror of `SiftF2Loc` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2Loc {
@@ -468,7 +468,7 @@ pub struct CSiftF2Loc {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftColDeltaGranMap` (`src/core/f2/col_delta/col_delta.h`, 40 bytes).
+/// C-ABI mirror of `SiftColDeltaGranMap` (`src/core/f2/ffi.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftColDeltaGranMap {

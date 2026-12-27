@@ -42,7 +42,7 @@ use sift_abi::agg::SAGG_V_RAW;
 const SAGG_V_INT4: u32 = 7;
 use crate::consts::SIFT_AGG_ORD_LEAF;
 
-/// C-ABI mirror of `SiftUnDeriveIns` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftUnDeriveIns` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnDeriveIns {
@@ -54,7 +54,7 @@ pub struct CSiftUnDeriveIns {
     pub r#in: [*const c_int; SIFT_AGG_MAX_DERIVE],
 }
 
-/// C-ABI mirror of `SiftUnEmit` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftUnEmit` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnEmit {
@@ -96,7 +96,7 @@ unsafe fn sift_agg_refuse_nan(v: *const CSiftVec, bs: *mut CSiftBatchSel) {
 
 /* ---- Direct C-ABI exports for src/agg/unnest/pairs_host.c (0 C lines!) ---- */
 
-/// Direct C-ABI export of `sift_un_fn_late` (`src/agg/unnest/cells_two.h`).
+/// Direct C-ABI export of `sift_un_fn_late` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `x` must point to a valid `SiftAggExt`.
@@ -111,7 +111,7 @@ pub unsafe fn sift_un_fn_late(x: *const CSiftAggExt) -> bool {
     unnest_fn_late(xe.elem.semi, &modes[..nd])
 }
 
-/// Direct C-ABI export of `sift_un_emit_row_numbers` (`src/agg/unnest/cells_two.h`).
+/// Direct C-ABI export of `sift_un_emit_row_numbers` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `em` must be valid with `row_slot >= 0`.
@@ -133,7 +133,7 @@ pub unsafe fn sift_un_emit_row_numbers(em: *const CSiftUnEmit, m: u32) {
     }
 }
 
-/// Direct C-ABI export of `sift_un_emit_gather_fact` (`src/agg/unnest/cells_two.h`).
+/// Direct C-ABI export of `sift_un_emit_gather_fact` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `em` and `fact[..em.ncols]` must be valid.
@@ -163,7 +163,7 @@ pub unsafe fn sift_un_emit_gather_fact(em: *const CSiftUnEmit, fact: *const CSif
     }
 }
 
-/// Direct C-ABI export of `sift_agg_elem_int_bits` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_elem_int_bits` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `e` must point to a valid `SiftAggXElem`.
@@ -185,7 +185,7 @@ pub unsafe fn sift_agg_elem_int_bits(e: *const crate::abi::spec::CSiftAggXElem, 
     }
 }
 
-/// Direct C-ABI export of `sift_agg_elem_read_type` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_elem_read_type` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `e` must point to a valid `SiftAggXElem` with `c` in bounds.
@@ -208,7 +208,7 @@ pub unsafe fn sift_agg_elem_read_type(e: *const crate::abi::spec::CSiftAggXElem,
     }
 }
 
-/// Direct C-ABI export of `sift_agg_elem_late` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_elem_late` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `e` must point to a valid `SiftAggXElem` with `slot` in bounds.
@@ -227,7 +227,7 @@ pub unsafe fn sift_agg_elem_late(e: *const crate::abi::spec::CSiftAggXElem, slot
         }
 }
 
-/// Direct C-ABI export of `sift_un_derive_clear` (`src/agg/unnest/cells_two.h`).
+/// Direct C-ABI export of `sift_un_derive_clear` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `di`, `read`, and `on` must be valid.

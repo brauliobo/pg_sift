@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `src/agg/plan/ffi.h` and `src/agg/planning.h`
+//! C-ABI FFI exports for `src/agg/expr/pg.h` and `src/agg/planning.h`
 //! (`src/agg/plan/shape.c`, `src/agg/refuse/emit.c`), backed by
 //! `sift_plan_ir::{shape, refusal}`.
 
@@ -89,7 +89,7 @@ pub unsafe fn sift_rs_freg_truncate(r: *mut SiftRsFilterReg, n: c_int) {
 }
 
 // ============================================================================
-// 2. Pure Operator Shape Validators (`src/agg/plan/ffi.h`)
+// 2. Pure Operator Shape Validators (`src/agg/expr/pg.h`)
 // ============================================================================
 
 /// C-ABI mirror of `SiftJoinShape`.
@@ -124,7 +124,7 @@ pub struct SiftAsofShape {
     pub types_ok: bool,
 }
 
-/// C-ABI mirror of `SiftAsofSpec` (`src/agg/join/ffi.h`).
+/// C-ABI mirror of `SiftAsofSpec` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftAsofSpec {

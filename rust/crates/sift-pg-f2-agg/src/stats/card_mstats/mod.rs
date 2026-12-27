@@ -37,7 +37,7 @@ use crate::consts::{
 use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_MSTATS;
 const SIFT_MCV_IS_HASH: u32 = 1;
 
-/// C-ABI mirror of `SiftCardMcv` (`src/agg/cost/ffi.h`).
+/// C-ABI mirror of `SiftCardMcv` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCardMcv {
@@ -46,7 +46,7 @@ pub struct CSiftCardMcv {
     pub flags: u32,
 }
 
-/// C-ABI mirror of `SiftColCardStats` (`src/agg/cost/ffi.h`).
+/// C-ABI mirror of `SiftColCardStats` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2ColCardStats {
@@ -73,7 +73,7 @@ pub struct F2ColCardStats {
     pub mcvs: [CSiftCardMcv; CARD_MCV_CAPACITY],
 }
 
-/// C-ABI mirror of `SiftCardJoint` (`src/agg/cost/ffi.h`).
+/// C-ABI mirror of `SiftCardJoint` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCardJoint {

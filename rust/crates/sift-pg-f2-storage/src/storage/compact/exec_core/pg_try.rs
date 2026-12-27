@@ -31,7 +31,7 @@ pub use sift_pg_table::types::CSiftCompactGroup;
 
 pub use sift_pg_table::types::CSiftCompactPolicy;
 
-/// C-ABI mirror of `SiftCompactChain` (`src/col/f2/compact/compact.h`, 64 bytes).
+/// C-ABI mirror of `SiftCompactChain` (`src/col/f2/f2.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactChain {
@@ -50,7 +50,7 @@ pub struct CSiftCompactChain {
     pub part_id: u64,
 }
 
-/// C-ABI mirror of `SiftCompactDead` (`src/col/f2/compact/compact.h`, 40 bytes).
+/// C-ABI mirror of `SiftCompactDead` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactDead {
@@ -63,7 +63,7 @@ pub struct CSiftCompactDead {
     pub _pad: [u8; 3],
 }
 
-/// C-ABI mirror of `SiftCompactIn` (`src/col/f2/compact/compact.h`, 416 bytes).
+/// C-ABI mirror of `SiftCompactIn` (`src/col/f2/f2.h`, 416 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactIn {
@@ -82,7 +82,7 @@ pub struct CSiftCompactIn {
     pub _pad1: [u8; 7],
 }
 
-/// C-ABI mirror of `SiftCompactSlice` (`src/col/f2/compact/compact.h`, 40 bytes).
+/// C-ABI mirror of `SiftCompactSlice` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactSlice {
@@ -107,7 +107,7 @@ pub struct CSiftCompactChunk {
     pub derived: [u8; 280],
 }
 
-/// C-ABI mirror of `SiftCompactFold` (`src/col/f2/compact/compact.h`, 96 bytes).
+/// C-ABI mirror of `SiftCompactFold` (`src/col/f2/f2.h`, 96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCompactFoldCallbacks {

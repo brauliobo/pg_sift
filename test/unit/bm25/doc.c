@@ -126,7 +126,28 @@ main(void)
 /* Explicit unreached in-tree test doubles (not autostubbed) */
 const SiftCatalog *sift_catalog(void) { pgshim_unreached("sift_catalog"); }
 void sift_pacer_note_foreground(int64 n) { (void) n; }
-void sift_seg_read_header(void) { pgshim_unreached("sift_seg_read_header"); }
+SiftSegHeaderData *
+sift_seg_read_header(Relation i, const SiftSegEntry *e)
+{
+	(void) i;
+	(void) e;
+	pgshim_unreached("sift_seg_read_header");
+	return NULL;
+}
 void sift_f2i_pg_col_meta_read_now_try(void) { pgshim_unreached("sift_f2i_pg_col_meta_read_now_try"); }
-void sift_maint_enqueue_here(void) { pgshim_unreached("sift_maint_enqueue_here"); }
-void sift_maint_register_worker_oid(void) { pgshim_unreached("sift_maint_register_worker_oid"); }
+SiftMaintEnq
+sift_maint_enqueue_here(const SiftMaintReq *r)
+{
+	(void) r;
+	pgshim_unreached("sift_maint_enqueue_here");
+	return (SiftMaintEnq) {0};
+}
+bool
+sift_maint_register_worker_oid(Oid o, SiftWorkerKind k, const char *s)
+{
+	(void) o;
+	(void) k;
+	(void) s;
+	pgshim_unreached("sift_maint_register_worker_oid");
+	return false;
+}

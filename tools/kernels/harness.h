@@ -13,7 +13,7 @@
 #include <sched.h>
 #endif
 
-#include "bm25/kernels/kernels.h"
+#include "bm25/runs.h"
 #include "test/common/testrng.h"
 
 /* libc, not libpgport */

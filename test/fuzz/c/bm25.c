@@ -23,10 +23,10 @@
 #include <unistd.h>
 
 #include "shim.h"
-#include "bm25/bitmap/bitmap.h"
+#include "bm25/query/query.h"
 #include "bm25/segment/segment.h"
-#include "core/cmp.h"
-#include "core/popcount.h"
+#include "core/cachebudget.h"
+#include "core/cpu.h"
 #include "core/sift.h"
 
 #define NMODES 4

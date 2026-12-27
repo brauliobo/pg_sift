@@ -497,7 +497,7 @@ pub(crate) fn run_store<T>(
     run_pg_out(rel, default, f)
 }
 
-/// Pure bit-set helper matching `sift_cd_att_bit` (`src/core/f2/col_delta/col_delta.h`).
+/// Pure bit-set helper matching `sift_cd_att_bit` (`src/core/f2/ffi.h`).
 #[inline]
 pub fn cd_att_bit(attno: i16) -> u64 {
     1u64 << ((attno as u32) & 63)

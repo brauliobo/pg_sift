@@ -8,16 +8,16 @@
 #include "utils/fmgroids.h"
 #include "utils/rel.h"
 
-#include "bm25/analyze/analyze.h"
-#include "col/codec/codec.h"
+#include "bm25/query/query.h"
+#include "col/hll.h"
 #include "col/ffi.h"
-#include "core/f1/store/store.h"
+#include "core/f1/page.h"
 #include "core/f2/meta.h"
 #include "core/limits.h"
 #include "core/cachebudget.h"
-#include "core/page.h"
-#include "core/shm/budget.h"
-#include "core/xlog.h"
+#include "core/sift.h"
+#include "core/runtime.h"
+#include "core/span.h"
 
 _Thread_local SiftFfiFrame *sift_ffi_top = NULL;
 static pthread_t backend_thread;

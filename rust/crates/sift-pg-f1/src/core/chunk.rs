@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 column chunks (`src/col/f1/enc/enc.h`),
+//! C-ABI FFI exports for Format 1 column chunks (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/chunk.c`.
 
 use core::ffi::c_char;

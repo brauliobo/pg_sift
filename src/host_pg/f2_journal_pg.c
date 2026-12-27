@@ -4,18 +4,16 @@
 #include "access/heapam.h"
 #include "utils/datum.h"
 #include "agg/ffi.h"
-#include "col/f2/col_delta/idx.h"
+#include "col/granule/filter.h"
 #include "col/f2/ffi.h"
-#include "col/f2/derived/ffi.h"
+#include "col/f2/preagg/ffi.h"
 #include "col/f2/journal.h"
-#include "col/f2/lookup/deps.h"
-#include "col/f2/vacuum/ffi.h"
 #include "col/ffi.h"
 #include "core/runtime.h"
 #include "core/scan_types.h"
 #include "core/ffi.h"
-#include "core/maint/maint.h"
-#include "core/shm/ffi.h"
+#include "core/pg.h"
+#include "core/store/ops.h"
 
 static inline uint64
 sift_journal_attr(AttrNumber att)

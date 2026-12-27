@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_drop_plan(
 // 2. compact/hybrid_class.c (`sift_hyb_class_close`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftHybClassItem` in `src/col/f2/compact/transform_log.h` (120 bytes).
+/// C-ABI mirror of `SiftHybClassItem` in `src/col/f2/journal.h` (120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftHybClassItem {
@@ -423,7 +423,7 @@ pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -
 // 4. compact/plan_due.c & compact/tiered.c (`sift_compact_*`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftCompactCut` in `src/col/f2/compact/compact.h` (40 bytes).
+/// C-ABI mirror of `SiftCompactCut` in `src/col/f2/f2.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCompactCut {
@@ -437,7 +437,7 @@ pub struct SiftCompactCut {
 
 const _: () = assert!(core::mem::size_of::<SiftCompactCut>() == 40);
 
-/// C-ABI mirror of `SiftCompactGroup` in `src/col/f2/compact/compact.h` (24 bytes).
+/// C-ABI mirror of `SiftCompactGroup` in `src/col/f2/f2.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCompactGroup {
@@ -450,7 +450,7 @@ pub struct SiftCompactGroup {
 
 const _: () = assert!(core::mem::size_of::<SiftCompactGroup>() == 24);
 
-/// C-ABI mirror of `SiftCompactL0Pressure` in `src/col/f2/compact/compact.h` (40 bytes).
+/// C-ABI mirror of `SiftCompactL0Pressure` in `src/col/f2/f2.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftCompactL0Pressure {

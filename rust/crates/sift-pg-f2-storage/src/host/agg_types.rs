@@ -197,7 +197,7 @@ pub struct CMaintDiag {
     pub _pad: [u8; 3],
 }
 
-/// C-ABI mirror of `SiftAdaptiveFilter` (`src/agg/filter_adapt.h`).
+/// C-ABI mirror of `SiftAdaptiveFilter` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAdaptiveFilter {
@@ -215,7 +215,7 @@ pub struct SiftAdaptiveFilter {
     pub st: *mut SiftConjunctState,
 }
 
-/// C-ABI mirror of `SiftConjunctInit` (`src/agg/filter_adapt.h`).
+/// C-ABI mirror of `SiftConjunctInit` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftConjunctInit {
@@ -226,7 +226,7 @@ pub struct SiftConjunctInit {
     pub io_bytes_row: f64,
 }
 
-/// C-ABI mirror of `SiftConjunctState` (`src/agg/filter_adapt.h`).
+/// C-ABI mirror of `SiftConjunctState` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftConjunctState {

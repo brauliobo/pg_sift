@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for `bm25/analyze` config, hashing, stemming, token stream, and folding
-//! (`src/bm25/analyze/analyze.h`), replacing `src/bm25/analyze/{analyze.c,stem.c,config.c,scan.h,tables.h,tables/*.h}`
+//! (`src/bm25/query/query.h`), replacing `src/bm25/analyze/{analyze.c,stem.c,config.c,scan.h,tables.h,tables/*.h}`
 //! and backed by `sift_bm25::analyze`.
 
 use crate::guard::opt_slice;

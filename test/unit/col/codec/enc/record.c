@@ -1,8 +1,8 @@
 #include "postgres.h"
 
-#include "col/f1/enc/enc.h"
+#include "col/f1/portable.h"
 #include "int.h"
-#include "core/popcount.h"
+#include "core/cpu.h"
 
 static inline bool
 sift_cchunk_istr_codes(const SiftCChunk *c, MemoryContext mcxt, const uint32 *idx, uint32 m, SiftCDict **dict, SiftCChunk *out)

@@ -6,7 +6,7 @@
 
 #include "utils/rel.h"
 
-#include "col/f2/part/format.h"
+#include "col/f2/meta.h"
 #include "col/f2/preagg/v2.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

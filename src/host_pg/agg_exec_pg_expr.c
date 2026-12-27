@@ -3,10 +3,10 @@
 #include "port/pg_bitutils.h"
 #include "utils/datum.h"
 #include "utils/builtins.h"
-#include "agg/group/ffi.h"
-
+#include "agg/gen/gen.h"
 #include "agg/ffi.h"
 #include "agg/expr/pg.h"
+
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 

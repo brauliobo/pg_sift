@@ -84,7 +84,7 @@ pub struct CSiftKeyMarks {
     pub sub_base: *const u8,
 }
 
-/// Full C-ABI mirror of `SiftHybridIn` (`src/col/f2/compact/transform_log.h`, 632 bytes).
+/// Full C-ABI mirror of `SiftHybridIn` (`src/col/f2/journal.h`, 632 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridIn {

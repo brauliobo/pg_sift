@@ -219,7 +219,7 @@ pub struct CDefPair {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `ColKeys` (`src/col/am/ffi.h`).
+/// C-ABI mirror of `ColKeys` (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CColKeys {
@@ -371,7 +371,7 @@ pub struct SiftColInC {
     pub promo: *const c_void,
 }
 
-/// C-ABI mirror of `SiftCHistDim` in `src/col/f1/preagg/preagg.h`.
+/// C-ABI mirror of `SiftCHistDim` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCHistDimC {

@@ -13,26 +13,6 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_F2_FMT_2_5			5
 #define SIFT_FORMAT2_MINOR		SIFT_F2_FMT_2_5
 #define SIFT_F24_COMPAT_LATEST		1
-/*
- * 1.1: term blobs may end with a position stream; indexes of 1.0 are read as before
- * 1.2: segments of segment format 2 (below); segments of 1.0 and 1.1 are read as before
- * 1.3: segments of segment format 3 (below) in a BM25 index, or a column group with unfrozen rows (SIFT_SEG_VERS) in a sift_table: the first
- *      one raises the minor, nothing lowers it; all older ones are read as before
- * 1.4: segments of segment format 4 (below) in a BM25 index
- * 1.5: segments of segment format 5 (below) in a BM25 index, or a metapage that names the text search configuration of the stemmer: an
- *      index with either is refused by a 3.7 library with this format, not read as damaged
- * 1.6: write buffers of buffer format 6 (SIFT_WBUF_FORMAT_WIDE, below) in a BM25 index: an older library refuses the index instead of reading a buffer page
- *      with a header longer than it knows
- * 1.7: a chained directory (SIFT_DIR_CHAINED in block 1, core/f1/page.h), in an index of any access method: an older library refuses the index instead of reading
- *      the empty block 1 as an index without segments; or a write buffer of a sift_col index with the range of a key in the head of its pages (column format 55,
- *      SIFT_COL_FORMAT_WBUFKEY): an older library refuses the index instead of reading a page head longer than it knows as damage
- * 1.8: write-buffer pages of a fielded BM25 index hold field-length totals after the wide bloom.
- * 1.9: fielded BM25 segments store vacuumed field-length totals beside the liveness header.
- * 1.10: Format 2.1 64-bit BM25 segments (SIFT_SEGFMT_F21: 64-bit offsets/poff/ckpt, 128-doc BMW, FST dict) and position-carrying write buffers (SIFT_WBUF_FORMAT_POS).
- * 1.11: Format 2.4 pair-journal directory pages (PJD2) with an 8-byte CRC32C header extension, and Format 11 BM25 segments (SIFT_SEGFMT_FMT11: GROUPED sidecar window directory, occupied-block mask, dense TF checkpoints, LIST restart records).
- * SIFT_FORMAT_MINOR is what this build reads; a metapage starts at SIFT_FORMAT_MINOR_BASE, so that an index or table with neither is still
- * read by the 3.0 library (a sift_col index is never raised: its segment formats are the column engine's own, col/col.h; only a chained directory or a write buffer with key ranges raises it)
- */
 #define SIFT_FORMAT_MINOR		11
 #define SIFT_WBUF_FORMAT_FIELDS	8
 #define SIFT_SEGFMT_RANKBITS	1
@@ -44,8 +24,6 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #else
 #define SIFT_WRITE_SEGFMT		SIFT_SEGFMT_POSBLK
 #endif
-/* Heap geometry: superblock (SB) = 256 pages, scoring block = 16 pages. make SIFT_TESTING=1 SIFT_SB_SHIFT=3 builds a test flavour with 8-page superblocks (and
- * column units): thousands of units on a few MB of heap for the scaling gate (scripts/run/scaling-gate.sh). Its on-disk geometry differs: never install it. */
 #ifndef SIFT_SB_SHIFT
 #define SIFT_SB_SHIFT			8
 #endif
@@ -69,7 +47,6 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 StaticAssertDecl(BLCKSZ == 8192, "sift requires BLCKSZ 8192");
 StaticAssertDecl(MaxHeapTuplesPerPage <= SIFT_OFFMASK_WORDS * 64,
 				 "heap offsets must fit the 512-bit offset mask");
-/* Document key: heap block << 16 | offset (48 bits used); sorts in ctid order */
 typedef uint64 SiftKey;
 static inline SiftKey
 sift_key_from_tid(ItemPointer tid)
@@ -178,11 +155,6 @@ typedef struct SiftCatalog
 	Oid			json_build_object_func; /* sift.json_build_object(VARIADIC "any") */
 } SiftCatalog;
 extern const SiftCatalog *sift_catalog(void);
-/*
- * A PG_TRY whose PG_CATCH swallows the error and goes on: errfinish() zeroed InterruptHoldoffCount and left the memory context where the error was raised, and the catch gives back
- * both as they were at the try, so the caller's RESUME_INTERRUPTS() and allocations find their own. The catch block still flushes (or copies) the error itself:
- *   SIFT_PG_TRY_QUIET(); { ... } SIFT_PG_CATCH_QUIET(); { FlushErrorState(); ... } SIFT_PG_END_TRY_QUIET();
- */
 #define SIFT_PG_TRY_QUIET() \
 	do { \
 		volatile uint32 sift_quiet_holdoff = InterruptHoldoffCount; \
@@ -215,10 +187,6 @@ typedef struct SiftExtVec
 	int			n;
 	int			cap;
 } SiftExtVec;
-/*
- * core/varint.h - LEB128 varints and zigzag, the one codec of the byte formats (posting positions, term blocks, bitmap lists,
- * write buffer row records). Portable (C library only).
- */
 #include <stdint.h>
 static inline uint8_t *
 sift_put_varint(uint8_t *p, uint64_t x)
@@ -266,11 +234,6 @@ extern uint64_t sift_steps[SIFT_STEP_COUNT];
 #endif
 #define SIFT_FIXED_WALK(iter, bound) SIFT_LINEAR_WALK(iter, bound)
 #define SIFT_DISJOINT_WALK(iter, total) SIFT_LINEAR_WALK(iter, total)
-/*
- * core/ring.h - the slot a cache of a few entries takes next, round robin (a ring of memos, of kept blocks, of tests). The count is unsigned and the number of slots a power of two
- * (checked when it is compiled), so the slot is the low bits of a count that wraps at 2^32 without a jump; a signed count passes INT_MAX into undefined behavior and then gives a negative
- * remainder, which is an index before the array. Every ring of the extension counts through this header (scripts/lint.sh, ring-counter).
- */
 typedef struct SiftRing
 {
 	uint32_t	count;			/* the slots handed out so far, modulo 2^32 */
@@ -294,23 +257,7 @@ sift_ring_take(SiftRing *ring, uint32_t mask, const char *site)
 #define SIFT_RING_SLOT_NAMED(ring, n, site) \
 	((void) sizeof(char[((n) > 0 && ((n) & ((n) - 1)) == 0) ? 1 : -1]), sift_ring_take(&(ring), (uint32_t) (n) - 1, (site)))
 #define SIFT_RING_SLOT(ring, n) SIFT_RING_SLOT_NAMED(ring, n, #ring)
-/*
- * core/filter.h - a TIDBitmap of the heap tuples a filter keeps, as page and
- * offset masks per superblock.
- *
- * A ranked scan ANDs these masks into its candidate masks before scoring, so
- * documents the filter drops are never scored or verified. The mask is a
- * superset of the tuples that pass the filter (the bitmap's lossy pages keep
- * every offset), so the caller still evaluates the filter on the heap tuple.
- */
-/* The pages of one superblock; the offset masks of its exact pages are rows [row, row + popcount(pages & ~lossy)) */
-typedef struct SiftFilterSB
-{
-	uint32		sb;
-	uint32		row;
-	uint64		pages[SIFT_PAGEMASK_WORDS];
-	uint64		lossy[SIFT_PAGEMASK_WORDS];		/* pages of which every offset is kept */
-} SiftFilterSB;
+typedef struct SiftFilterSB SiftFilterSB;
 typedef struct SiftFilter
 {
 	SiftFilterSB *sb;				/* ascending sb */
@@ -324,20 +271,10 @@ typedef struct SiftFilter
 	int64		capsb;
 	int64		caprow;
 } SiftFilter;
-/*
- * Converts the bitmap into masks allocated in mcxt, using at most maxbytes for them (the superblock
- * headers aside): pages that do not fit are kept as lossy pages. The bitmap is not modified.
- */
 extern SiftFilter *sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContext mcxt);
-/*
- * A filter built page by page, in ascending block order, from exact masks (a BM25 match set: agg/search.c): create once, then reset
- * and add the pages of the next range. Lossy pages and the byte budget of sift_filter_build do not apply.
- */
 extern SiftFilter *sift_filter_create(MemoryContext mcxt);
 extern void sift_filter_add_page(SiftFilter *f, BlockNumber blk, const uint64 *offmask);
-/* The masks of superblock sb, NULL when the filter keeps none of its pages */
 extern const SiftFilterSB *sift_filter_sb(const SiftFilter *f, uint32 sb);
-/* The offset masks of the SIFT_BLK_PAGES pages of block b, zero for the pages not kept */
 extern void sift_filter_block(const SiftFilter *f, const SiftFilterSB *fs, int b, uint64 (*out)[SIFT_OFFMASK_WORDS]);
 typedef struct SiftSpool SiftSpool;
 typedef struct SiftSpoolPool
@@ -475,7 +412,7 @@ extern int	sift_damage_report(Relation index);
 #define SIFT_DAMAGE_OTHER_INDEX(...)	SIFT_DAMAGE_RAISE(ERRCODE_INDEX_CORRUPTED, __VA_ARGS__)
 typedef struct SiftRelocMap SiftRelocMap;
 typedef void (*SiftRelocatePage) (Page page, const SiftRelocMap *map);
-#include "core/popcount.h"
+#include "core/cpu.h"
 #define SIFT_SCOPE_MEAS_CAP		128
 #define SIFT_SCOPE_MEAS_WORDS	(SIFT_SCOPE_MEAS_CAP / 64)
 typedef struct SiftMeasMask
@@ -526,4 +463,383 @@ typedef struct SiftKeyRange
 typedef const SiftBound *(*SiftBoundAt) (const void *refs, uint32_t i);
 extern void sift_range_span(const void *refs, SiftBoundAt at, uint32_t n, const SiftRange *keys, bool shared, uint32_t *first, uint32_t *last);
 extern void sift_prefix_range(const SiftBound *prefix, uint32_t ncomp, SiftRange *out);
-#endif							/* SIFT_H */
+#define SIFT_METAPAGE_BLKNO		0
+typedef enum SiftPageType
+{
+	SIFT_PT_META = 1,
+	SIFT_PT_DIRECTORY,
+	SIFT_PT_SEGHEADER,			/* immutable segment header */
+	SIFT_PT_DATA,				/* immutable segment byte stream */
+	SIFT_PT_LIVE,				/* liveness bits / dirty-SB bitmap */
+	SIFT_PT_WBUFHEADER,			/* write buffer lane headers */
+	SIFT_PT_WBUFDATA,			/* write buffer doc records */
+	SIFT_PT_FREELIST,			/* free extent records */
+	SIFT_PT_FREE,				/* unused, reclaimable */
+	SIFT_PT_DIRROOT,			/* root of a chained directory (SiftChainRootData): gen = the directory version that wrote it */
+	SIFT_PT_DIRLEAF,			/* run of directory entries of a chained directory (SiftChainLeafData): gen = the directory version that wrote it */
+	SIFT_PT_PARTDIR = 32,		/* level-1 partition directory node (core/manifest.h) */
+	SIFT_PT_PARTLIST,			/* level-2 part list of one partition (core/manifest.h) */
+	SIFT_PT_PARTHDR,			/* part header with its section directory (col/part_format.h) */
+	SIFT_PT_EXTLIST,			/* indirect extent list of a part (core/extent.h) */
+	SIFT_PT_DELVEC,				/* deletion vector (col/delvec.h) */
+	SIFT_PT_L0_SLAB,			/* OLTP micro-batches of one partition (col/l0_slab.h) */
+	SIFT_PT_PEND_DEL,			/* pending deletes of one partition (col/pend_del.h) */
+	SIFT_PT_FSM_META,			/* allocator root (core/fsm.h) */
+	SIFT_PT_FSM_PAGE,			/* allocator extent list (core/fsm.h) */
+	SIFT_PT_SCOPEDIR,			/* copy on write directory of the scope summary parts (core/manifest.h) */
+	SIFT_PT_COL_DELTA,			/* reserved */
+	SIFT_PT_PACKED_PART,		/* sealed container of up to 16 tiny inline parts (col/part_format.h) */
+	SIFT_PT_TIERDIR = 45,		/* chained copy on write directory of the remote parts of a relation and their time to live ("TRDR", core/f2/meta.h) */
+	SIFT_PT_KEYJRNL,			/* the key journal of a parent index: its header and the pages of its records ("KJRN", col/f2/journal.h) */
+	SIFT_PT_COL_DELTA_DIR,		/* radix-indexed directory of SIFT_PT_COL_DELTA data pages ("CDDR", table/f2/col_delta/ffi.h) */
+	SIFT_PT_FSM_SLABS,			/* a page of the chain of the metadata slabs that the allocator root has no room for ("FSLB", core/f2/fsm/fsm.h) */
+	SIFT_PT_PART_TAIL			/* mutable per-partition tail page ("PTAL", core/f2/manifest/manifest.h) */,
+	SIFT_PT_DERIVED_LINK = 50,	/* "DLNK" */
+	SIFT_PT_PACK_OWNERS = 51
+} SiftPageType;
+StaticAssertDecl(SIFT_PT_SCOPEDIR == 41, "SIFT_PT_SCOPEDIR is page type 41");
+StaticAssertDecl(SIFT_PT_PACKED_PART == 43, "SIFT_PT_PACKED_PART is page type 43");
+StaticAssertDecl(SIFT_PT_TIERDIR == 45, "SIFT_PT_TIERDIR is page type 45");
+StaticAssertDecl(SIFT_PT_KEYJRNL == 46, "SIFT_PT_KEYJRNL is page type 46");
+StaticAssertDecl(SIFT_PT_COL_DELTA_DIR == 47, "SIFT_PT_COL_DELTA_DIR is page type 47");
+StaticAssertDecl(SIFT_PT_FSM_SLABS == 48, "SIFT_PT_FSM_SLABS is page type 48");
+StaticAssertDecl(SIFT_PT_PART_TAIL == 49, "SIFT_PT_PART_TAIL is page type 49");
+StaticAssertDecl(SIFT_PT_DERIVED_LINK == 50, "SIFT_PT_DERIVED_LINK is page type 50");
+typedef struct SiftPageOpaqueData
+{
+	uint16		type;			/* SiftPageType */
+	uint16		flags;
+	uint32		part_id;		/* owning partition of a format major 2 page, 0 for the pages that belong to none (meta, allocator) and for all of format major 1 */
+	uint64		gen;			/* owning segment generation; 0 for meta/dir */
+} SiftPageOpaqueData;
+typedef SiftPageOpaqueData *SiftPageOpaque;
+#define SiftPageGetOpaque(page) ((SiftPageOpaque) PageGetSpecialPointer((Page) (page)))
+#define SIFT_PAGE_DATA_OFFSET	MAXALIGN(SizeOfPageHeaderData)
+#define SIFT_PAGE_PAYLOAD \
+	(BLCKSZ - SIFT_PAGE_DATA_OFFSET - MAXALIGN(sizeof(SiftPageOpaqueData)))
+#define SIFT_PAYLOAD_PAGE(b)	((b) / SIFT_PAGE_PAYLOAD)
+#define SIFT_PAYLOAD_OFF(b)		((b) % SIFT_PAGE_PAYLOAD)
+#define SIFT_PAYLOAD_PAGES(n)	(((n) + SIFT_PAGE_PAYLOAD - 1) / SIFT_PAGE_PAYLOAD)
+#define SIFT_PAYLOAD_BYTES(np)	((uint64) (np) * SIFT_PAGE_PAYLOAD)
+#define SiftPageGetData(page)	((char *) (page) + SIFT_PAGE_DATA_OFFSET)
+#define SiftPageGetUsed(page)	((uint32) (((PageHeader) (page))->pd_lower - SIFT_PAGE_DATA_OFFSET))
+#define SiftPageSetUsed(page, n) (((PageHeader) (page))->pd_lower = SIFT_PAGE_DATA_OFFSET + (n))
+static inline bool
+sift_page_layout_ok(const char *page)
+{
+	const PageHeaderData *ph = (const PageHeaderData *) page;
+	uint16		lower = __atomic_load_n(&ph->pd_lower, __ATOMIC_RELAXED);
+	return ph->pd_special == BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData)) &&
+		lower >= SIFT_PAGE_DATA_OFFSET && lower <= ph->pd_upper && ph->pd_upper <= ph->pd_special &&
+		(ph->pd_upper == ph->pd_special || SiftPageGetOpaque(page)->type == SIFT_PT_FSM_META);
+}
+extern const char *sift_index_ident(Relation index);
+#define SIFT_CORRUPT(index, ...) \
+	SIFT_DAMAGE_INDEX(index, \
+					  errmsg("sift index \"%s\" is corrupted", RelationGetRelationName(index)), \
+					  errdetail(__VA_ARGS__), \
+					  errhint("REINDEX INDEX %s rebuilds it from the table.", sift_index_ident(index)))
+#define SIFT_SEG_CORRUPT(index, gen, ...) \
+	SIFT_DAMAGE_INDEX(index, \
+					  errmsg("sift index \"%s\" segment %llu is corrupted", RelationGetRelationName(index), (unsigned long long) (gen)), \
+					  errdetail(__VA_ARGS__), \
+					  errhint("REINDEX INDEX %s rebuilds it from the table.", sift_index_ident(index)))
+extern void sift_page_init(Page page, SiftPageType type, uint64 gen);
+extern void sift_log_pages(Relation index, Buffer *bufs, Page *srcs, int n);
+#include <setjmp.h>
+#include <stdatomic.h>
+#define SIFT_ARENA_ALIGN	64
+typedef struct SiftArena
+{
+	uint8	   *base;			/* SIFT_ARENA_ALIGN-aligned slab */
+	size_t		cap;
+	size_t		used;
+	size_t		high_water;
+} SiftArena;
+typedef size_t SiftArenaMark;
+static inline void
+sift_arena_init(SiftArena *a, void *slab, size_t cap)
+{
+	Assert(((uintptr_t) slab & (SIFT_ARENA_ALIGN - 1)) == 0);
+	a->base = slab;
+	a->cap = cap;
+	a->used = 0;
+	a->high_water = 0;
+}
+static inline void *
+sift_arena_alloc(SiftArena *a, size_t n, size_t align)
+{
+	const size_t pad = (size_t) (-((uintptr_t) a->base + a->used)) & (align - 1);
+	size_t		off;
+	if (unlikely(pad > a->cap - a->used || n > a->cap - a->used - pad))
+		return NULL;
+	off = a->used + pad;
+	a->used = off + n;
+	if (a->used > a->high_water)
+		a->high_water = a->used;
+	return a->base + off;
+}
+static inline void *
+sift_arena_alloc0(SiftArena *a, size_t n, size_t align)
+{
+	void	   *p = sift_arena_alloc(a, n, align);
+	if (likely(p != NULL))
+		memset(p, 0, n);
+	return p;
+}
+static inline SiftArenaMark
+sift_arena_mark(const SiftArena *a)
+{
+	return a->used;
+}
+static inline void
+sift_arena_rewind(SiftArena *a, SiftArenaMark m)
+{
+	a->used = m;
+}
+static inline void
+sift_arena_reset(SiftArena *a)
+{
+	a->used = 0;
+}
+extern SiftArena *sift_arena_create(MemoryContext cx, size_t cap);
+typedef enum SiftErrCode
+{
+	SIFT_OK = 0,
+	SIFT_ERR_CORRUPT,			/* XX001 */
+	SIFT_ERR_UNSUPPORTED,		/* 0A000 */
+	SIFT_ERR_RANGE,				/* 22003 */
+	SIFT_ERR_INVALID_PARAM,		/* 22023 */
+	SIFT_ERR_LIMIT,				/* 54000 */
+	SIFT_ERR_ARENA_FULL,		/* arg0: bytes asked, arg1: bytes left; the leader runs the work on the backend path */
+	SIFT_ERR_SERIAL,			/* what the worker holds is not for a worker (a value it does not fold): nothing of it is done, and the leader runs it on the backend path */
+	SIFT_ERR_WORK_MEM			/* the leader spills */
+} SiftErrCode;
+typedef struct SiftErr
+{
+	SiftErrCode code;
+	uint32		arg0;
+	uint32		arg1;
+	const char *hint;			/* a string literal (SIFT_ERR_UNSUPPORTED) */
+	char		msg[96];		/* the message of the error, cut at its length */
+} SiftErr;
+typedef struct SiftScope
+{
+	SiftArena  *arena;
+	SiftErr    *err;
+	struct SiftScope *prev;
+	jmp_buf    *jmp;			/* of the frame sift_throw unwinds to; NULL for a caller that never throws (Rust) */
+} SiftScope;
+extern _Thread_local SiftScope *sift_scope;
+static inline bool
+sift_arena_scoped(void)
+{
+	return sift_scope != NULL;
+}
+static inline void
+sift_scope_enter(SiftScope *sc, SiftArena *a, SiftErr *err, jmp_buf *jmp)
+{
+	memset(err, 0, sizeof(*err));
+	sc->arena = a;
+	sc->err = err;
+	sc->prev = sift_scope;
+	sc->jmp = jmp;
+	sift_scope = sc;
+}
+static inline void
+sift_scope_leave(SiftScope *sc)
+{
+	sift_scope = sc->prev;
+}
+#define SIFT_ARENA_TRY(a, err) \
+	SiftScope	sift_sc_; \
+	jmp_buf		sift_jmp_; \
+	sift_scope_enter(&sift_sc_, (a), (err), &sift_jmp_); \
+	if (_setjmp(sift_jmp_) == 0) \
+	{
+#define SIFT_ARENA_END \
+		sift_scope_leave(&sift_sc_); \
+		return true; \
+	} \
+	sift_scope_leave(&sift_sc_); \
+	return false;
+extern void sift_throw(SiftErrCode code, const char *hint, const char *fmt,...) pg_attribute_printf(3, 4) __attribute__((noreturn));
+#define SIFT_FAIL_CORRUPT(...) \
+	do { \
+		if (sift_arena_scoped()) \
+			sift_throw(SIFT_ERR_CORRUPT, NULL, __VA_ARGS__); \
+		SIFT_DAMAGE_DATA(NULL, errmsg(__VA_ARGS__)); \
+	} while (0)
+#define SIFT_FAIL_UNSUPPORTED(hint, ...) \
+	do { \
+		if (sift_arena_scoped()) \
+			sift_throw(SIFT_ERR_UNSUPPORTED, hint, __VA_ARGS__); \
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg(__VA_ARGS__), errhint("%s", hint))); \
+	} while (0)
+#define SIFT_FAIL_RANGE(...) \
+	do { \
+		if (sift_arena_scoped()) \
+			sift_throw(SIFT_ERR_RANGE, NULL, __VA_ARGS__); \
+		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg(__VA_ARGS__))); \
+	} while (0)
+#define SIFT_FAIL_INVALID(...) \
+	do { \
+		if (sift_arena_scoped()) \
+			sift_throw(SIFT_ERR_INVALID_PARAM, NULL, __VA_ARGS__); \
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg(__VA_ARGS__))); \
+	} while (0)
+extern void *sift_alloc(size_t n);
+extern void *sift_alloc0(size_t n);
+extern void *sift_alloc_aligned(size_t n, size_t align);
+extern void sift_free(void *p);
+typedef struct SiftErrLatch
+{
+	_Atomic uint32 state;
+	SiftErr		first;
+} SiftErrLatch;
+extern void sift_errlatch_init(SiftErrLatch *latch);
+extern bool sift_errlatch_post(SiftErrLatch *latch, const SiftErr *err);
+extern bool sift_errlatch_peek(const SiftErrLatch *latch);
+extern bool sift_errlatch_get(const SiftErrLatch *latch, SiftErr *err);
+extern void sift_err_fill(SiftErr *err, SiftErrCode code, uint32 arg0, uint32 arg1, const char *msg);
+extern void sift_err_rethrow(Relation rel, const SiftErr *err) __attribute__((noreturn));
+typedef bool (*SiftTopKBetter) (const void *a, const void *b, const void *ctx);
+struct SiftParTopK;
+typedef bool (*SiftTopKStore) (void *dst, const void *cand, struct SiftParTopK *tk);
+typedef struct SiftParTopK
+{
+	uint8	   *slot;			/* k elements of elem_size bytes: a binary heap, the worst at slot 0 */
+	size_t		elem_size;
+	uint32		k;
+	uint32		n;
+	SiftArena	str;			/* what store copies: the bytes behind the elements */
+	SiftTopKBetter better;
+	SiftTopKStore store;		/* NULL: the candidate is copied as it is */
+	const void *ctx;
+} SiftParTopK;
+extern bool sift_par_topk_init(SiftParTopK *tk, SiftArena *a, uint32 k, size_t elem_size, size_t str_bytes, SiftTopKBetter better, SiftTopKStore store, const void *ctx);
+extern bool sift_par_topk_offer(SiftParTopK *tk, const void *cand);
+static inline const void *
+sift_par_topk_worst(const SiftParTopK *tk)
+{
+	return tk->n == tk->k ? tk->slot : NULL;
+}
+extern bool sift_par_topk_merge(SiftParTopK *const *heap, int nw, SiftArena *out, const void ***sorted, uint32 *n);
+typedef struct SiftAtomicBound
+{
+	_Atomic uint64 key;
+} SiftAtomicBound;
+extern void sift_bound_init(SiftAtomicBound *b, uint64 key);
+extern uint64 sift_bound_load(const SiftAtomicBound *b);
+extern void sift_bound_raise(SiftAtomicBound *b, uint64 key);
+extern uint64 sift_bound_key_i64(int64 v, bool desc);
+extern uint64 sift_bound_key_f32(float v);
+extern float sift_bound_f32(uint64 key);
+#define SIFT_SB_MIN		256
+static inline void
+sift_sb_reset(StringInfo s)
+{
+	s->len = 0;
+	s->cursor = 0;
+	s->data[0] = '\0';
+}
+static inline void
+sift_sb_init(StringInfo s)
+{
+	if (likely(!sift_arena_scoped()))
+	{
+		initStringInfo(s);
+		return;
+	}
+	s->data = sift_alloc(SIFT_SB_MIN);
+	s->maxlen = SIFT_SB_MIN;
+	sift_sb_reset(s);
+}
+static inline void
+sift_sb_need(StringInfo s, int n)
+{
+	if (likely(!sift_arena_scoped()))
+		enlargeStringInfo(s, n);
+	else if (unlikely(s->len + n >= s->maxlen))
+	{
+		int			cap = Max(2 * s->maxlen, s->len + n + 1);
+		char	   *grown = sift_alloc(cap);
+		memcpy(grown, s->data, s->len + 1);
+		s->data = grown;
+		s->maxlen = cap;
+	}
+}
+static inline void
+sift_sb_append(StringInfo s, const void *src, int n)
+{
+	sift_sb_need(s, n);
+	memcpy(s->data + s->len, src, n);
+	s->len += n;
+	s->data[s->len] = '\0';
+}
+static inline void
+sift_sb_char(StringInfo s, char c)
+{
+	sift_sb_append(s, &c, 1);
+}
+static inline void
+sift_sb_pad8(StringInfo s)
+{
+	static const char zeros[8] = {0};
+	if (s->len & 7)
+		sift_sb_append(s, zeros, 8 - (s->len & 7));
+}
+#define SIFT_RADIX_BITS		6
+#define SIFT_RADIX_PARTS	(1 << SIFT_RADIX_BITS)
+#define SIFT_RADIX_LINE		64
+typedef struct SiftRadixBlock SiftRadixBlock;
+typedef struct SiftRadixStream
+{
+	SiftRadixBlock *head;
+	SiftRadixBlock *tail;
+	uint64		nrec;
+} SiftRadixStream;
+typedef struct SiftRadixOut
+{
+	SiftArena  *arena;
+	uint32		block_max;
+	SiftRadixStream st[SIFT_RADIX_PARTS];
+	uint8		fill[SIFT_RADIX_PARTS];
+	_Alignas(64) uint8 line[SIFT_RADIX_PARTS][SIFT_RADIX_LINE];
+} SiftRadixOut;
+static inline uint32
+sift_radix_part(uint64 h)
+{
+	return (uint32) (h >> (64 - SIFT_RADIX_BITS));
+}
+extern void sift_radix_simd_init(void);
+extern void sift_radix_init(SiftRadixOut *o, SiftArena *a);
+extern void sift_radix_publish(void);
+extern void *sift_radix_reserve_flush(SiftRadixOut *o, uint32 p, uint32 len);
+static inline void *
+sift_radix_reserve(SiftRadixOut *o, uint32 p, uint32 len)
+{
+	const uint32 fill = o->fill[p];
+	if (len > SIFT_RADIX_LINE - fill)
+		return sift_radix_reserve_flush(o, p, len);
+	o->fill[p] = fill + len;
+	o->st[p].nrec++;
+	return o->line[p] + fill;
+}
+static inline bool
+sift_radix_put(SiftRadixOut *o, uint32 p, const void *rec, uint32 len)
+{
+	void	   *dst = sift_radix_reserve(o, p, len);
+	if (dst == NULL)
+		return false;
+	memcpy(dst, rec, len);
+	return true;
+}
+typedef bool (*SiftRadixChunkFn) (void *arg, const uint8 *data, uint32 len);
+extern bool sift_radix_scan(const SiftRadixOut *o, uint32 p, SiftRadixChunkFn fn, void *arg);
+static inline uint64
+sift_radix_nrec(const SiftRadixOut *o, uint32 p)
+{
+	return o->st[p].nrec;
+}
+#endif /* SIFT_H */

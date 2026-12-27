@@ -1,7 +1,6 @@
-#ifndef SIFT_F2_ROOT_PG_H
-#define SIFT_F2_ROOT_PG_H
+#ifndef SIFT_HOST_PG_F2_ROOT_PG_H
+#define SIFT_HOST_PG_F2_ROOT_PG_H
 #include "postgres.h"
-#include "storage/lock.h"
 #include "utils/timestamp.h"
 #include "access/heapam.h"
 #include "common/percentrepl.h"
@@ -15,24 +14,14 @@
 #include "storage/bulk_write.h"
 #include "utils/fmgroids.h"
 #include "utils/selfuncs.h"
-#include "agg/cost/ffi.h"
-#include "agg/ffi.h"
 #include "agg/ext.h"
-#include "col/am/ffi.h"
-#include "col/ffi.h"
+#include "agg/ffi.h"
 #include "col/f2/ffi.h"
-#include "col/f2/col_delta/idx.h"
-#include "col/f2/derived/ffi.h"
+#include "col/granule/filter.h"
+#include "col/f2/preagg/ffi.h"
 #include "col/f2/journal.h"
-#include "col/f2/lookup/deps.h"
-#include "col/f2/part/ffi.h"
-#include "col/f2/scan/int.h"
-#include "col/f2/vacuum/ffi.h"
 #include "core/scan_types.h"
-#include "core/runtime.h"
 #include "core/ffi.h"
-#include "core/f2/ffi.h"
-#include "core/sql/inspect_ops.h"
 #include "core/sift.h"
 #include "host_pg/ffi_pg.h"
 static inline bool
@@ -63,14 +52,9 @@ ord_value(Oid t, Datum d)
 #include "pgstat.h"
 #include "postmaster/autovacuum.h"
 #include "utils/xid8.h"
-#include "col/f2/scope/chunk_tree.h"
-#include "col/f2/scope/int.h"
+#include "col/skip/skip.h"
 #include "col/f2/tier/ffi.h"
-#include "col/granule/filter.h"
 #include "col/pg.h"
-#include "core/maint/maint.h"
-#include "table/f2/ffi.h"
-#include "table/ffi.h"
 typedef struct SiftF2AsPgReq
 {
 	void	   *p[12];
@@ -91,8 +75,6 @@ typedef struct SiftF2AsPgReq
 			_res = (defval); \
 		return _res; \
 	} while (0)
-/* check-memory: allow-allocs leaf allocations mirror PG runtime contexts */
-#include "core/pg.h"
 #include "utils/typcache.h"
 #include "access/detoast.h"
 #include "access/relation.h"
@@ -102,12 +84,7 @@ typedef struct SiftF2AsPgReq
 #include "utils/acl.h"
 #include "utils/rls.h"
 #include "col/f2/agg/ffi.h"
-#include "col/f2/del/delvec_delta.h"
 #include "col/f2/l0/shard_dir.h"
-#include "col/f2/preagg/ffi.h"
-#include "col/f2/store/store.h"
-#include "core/f2/manifest/ffi.h"
-#include "core/shm/ffi.h"
 #define ST_C(T, x) ((const T *) (x))
 #define ST_M(T, x) ((T *) (x))
 #define PIN_CX_MAX_BLOCK (16 * 1024)
@@ -142,7 +119,6 @@ SiftStatus fn(SiftF2StorReq *r, SiftErrBuf *err) { \
 	SIFT_HOST_CATCH(); \
 	return st; \
 }
-/* check-memory: allow-allocs leaf allocations mirror PG runtime contexts */
 #include "executor/instrument.h"
 #include "storage/proc.h"
 #include "utils/wait_event.h"
@@ -152,10 +128,6 @@ SiftStatus fn(SiftF2StorReq *r, SiftErrBuf *err) { \
 #include "tcop/tcopprot.h"
 #include "utils/pg_lsn.h"
 #include "utils/relfilenumbermap.h"
-#include "col/f2/build/stage_int.h"
-#include "col/f2/del/pend.h"
-#include "col/f2/f2.h"
-#include "col/f2/lookup/ffi.h"
 struct SiftF2Build
 {
 	Relation	heap;
@@ -199,18 +171,10 @@ struct SiftF2Build
 	SiftF2StageStats stage_stats;
 #endif
 };
-#include "core/shm/budget.h"
 #include "core/host.h"
-#include "access/transam.h"
 #include "storage/ipc.h"
-#include "storage/lmgr.h"
 #include "storage/procarray.h"
-#include "col/f2/compact/compact.h"
-#include "col/f2/l0/href_fetch.h"
-#include "core/f2/manifest/manifest.h"
-#include "core/maint/sched.h"
-#include "core/f2/fsm/fsm.h"
-#include "core/page.h"
+#include "core/maint/ffi.h"
 #define TABLE_NAME		"sift_l0_gc"
 #define TRANCHE_NAME	"sift_l0_claim"
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0Table
@@ -218,8 +182,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0Table
 	SiftL0GroupCommit gc;
 	SiftL0HotTable hot;
 } SiftL0Table;
-#include "col/f2/l0/ffi.h"
-#include "col/f2/scope/ffi.h"
+#include "col/f2/cube/int.h"
 #define BL_C(T, x) ((const T *) (x))
 #define BL_M(T, x) ((T *) (x))
 #define BL_DSA_TR "sift_f2_build_dsa"
@@ -304,4 +267,4 @@ SiftStatus fn(SiftF2BlReq *r, SiftErrBuf *err) { \
 	SIFT_HOST_CATCH(); \
 	return st; \
 }
-#endif
+#endif /* SIFT_HOST_PG_F2_ROOT_PG_H */

@@ -12,7 +12,7 @@
 
 #include "storage/fd.h"
 
-#include "col/f2/build/stage_int.h"
+#include "col/f2/l0/shard_dir.h"
 #include "core/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

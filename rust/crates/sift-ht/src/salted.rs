@@ -1,6 +1,6 @@
 //! SwissTable-style 16-way salted open-addressing hash table (`SaltedHt`).
 //!
-//! Mirrors `src/agg/ht/ffi.h` and `src/agg/ht/ht.c`:
+//! Mirrors `src/agg/planning.h` and `src/agg/ht/ht.c`:
 //! - Control bytes (`capacity + 16` with mirrored tail) queried via `sift_simd::agg::ht_match16`
 //!   and iterated via `sift_simd::agg::ht_next_occupied`, automatically honoring `sift.simd = 'scalar'`.
 //! - Control byte encoding: `0x00` = empty, `0x7F` = tombstone (deleted), `0x80..=0xFF` = occupied salt.

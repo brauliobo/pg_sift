@@ -184,7 +184,7 @@ impl Drop for DirectTopkHost {
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_topk_paths` (`src/agg/scope/ffi.h`).
+/// Direct C-ABI export of `sift_agg_scope_topk_paths` (`src/agg/star/ffi.h`).
 ///
 /// # Safety
 /// All pointers must be valid PG planner pointers.
@@ -262,7 +262,7 @@ unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) ->
     ok
 }
 
-/// Direct C-ABI export of `sift_agg_scope_route_key` (`src/agg/scope/ffi.h`).
+/// Direct C-ABI export of `sift_agg_scope_route_key` (`src/agg/star/ffi.h`).
 ///
 /// # Safety
 /// All pointers must be valid PG planner pointers.

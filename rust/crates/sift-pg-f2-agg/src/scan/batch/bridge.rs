@@ -62,7 +62,7 @@ use sift_pg_f2_storage::consts::SIFT_KEY_PLAN_EMPTY;
 pub(crate) use sift_pg_f2_storage::consts::{SIFT_PAR_PART_L0_SLAB, SIFT_VET_VM};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_VEC_PAD;
 
-/// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vexpr/vexpr.h`, 16 bytes).
+/// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vec.h`, 16 bytes).
 pub(crate) use sift_pg_agg_exec::vexpr_eval::CSiftVexprMaskIn;
 
 pub(crate) use sift_pg_agg_exec::abi::win_topn::CSiftAggSkipStats;

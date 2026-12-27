@@ -15,7 +15,7 @@
 #include <string.h>
 
 #include "cases.h"
-#include "core/sift_rs_ffi.h"
+#include "core/span.h"
 #include "op_counters.h"
 
 static int

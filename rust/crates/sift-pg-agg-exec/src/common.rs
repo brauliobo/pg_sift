@@ -348,7 +348,7 @@ pub const fn int_width_of_oid(typid: u32) -> u8 {
     }
 }
 
-/// Mirrors `sift_f8_cmp` / `sift_f8_takes` (`src/core/cmp.h`).
+/// Mirrors `sift_f8_cmp` / `sift_f8_takes` (`src/core/cachebudget.h`).
 #[inline]
 pub fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
     let an = x.is_nan();
@@ -485,7 +485,7 @@ pub unsafe fn realloc_pg_bytes(
     unsafe { crate::abi::vec::sift_host_realloc_huge(ptr, new_bytes.max(1), err) }
 }
 
-/// Mirrors inline `sift_ht_bytes` (`src/agg/ht/ffi.h`).
+/// Mirrors inline `sift_ht_bytes` (`src/agg/planning.h`).
 #[inline]
 pub const fn ht_bytes(ht: &crate::abi::vec::CSiftSaltedHT) -> u64 {
     (ht.capacity as u64) * (core::mem::size_of::<crate::abi::vec::CSiftAggSlot64>() as u64 + 1)

@@ -18,7 +18,7 @@ pub use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 
-/// `ScopeDimFilterOp` constants matching `src/agg/scope/ffi.h`.
+/// `ScopeDimFilterOp` constants matching `src/agg/star/ffi.h`.
 pub const SDFLT_EQ_INT: u8 = 0;
 pub const SDFLT_EQ_STR: u8 = 1;
 pub(crate) const SDFLT_KEY_EXISTS: u8 = 2;
@@ -38,12 +38,12 @@ pub(crate) const SCOPE_FCLAUSE_DIM_KEY_EX: i32 = 0x8000;
 pub(crate) const SCOPE_FCLAUSE_DIM_JOIN_FLT: i32 = 0xA000;
 pub(crate) const SCOPE_FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 
-/// `SCOPE_LKEY_*` constants matching `src/agg/scope/ffi.h`.
+/// `SCOPE_LKEY_*` constants matching `src/agg/star/ffi.h`.
 pub const SCOPE_LKEY_DIM_INT: u8 = 0;
 pub const SCOPE_LKEY_MAP_KEY: u8 = 2;
 pub const SCOPE_LKEY_MEMBER: u8 = 3;
 
-/// `SCOPE_COL_*` constants matching `src/agg/scope/ffi.h`.
+/// `SCOPE_COL_*` constants matching `src/agg/star/ffi.h`.
 pub const SCOPE_COL_KEY: i32 = -1;
 pub const SCOPE_COL_MONTH: i32 = -2;
 pub const SCOPE_COL_MEMBER: i32 = -5;
@@ -54,7 +54,7 @@ pub const SCOPE_COL_PERIOD: i32 = 4;
 pub const SCOPE_COL_LOOKUP: i32 = 5;
 pub(crate) const SCOPE_COL_KIND_COUNT: i32 = 8;
 
-/// SplitMix64 finalizer matching `sift_fmix64` (`src/core/hash.h`).
+/// SplitMix64 finalizer matching `sift_fmix64` (`src/core/cpu.h`).
 #[inline]
 pub const fn fmix64(mut x: u64) -> u64 {
     x ^= x >> 30;

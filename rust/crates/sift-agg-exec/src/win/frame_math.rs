@@ -6,24 +6,24 @@
 
 use sift_simd::agg::f8_cmp;
 
-/// Frame unit mode matching `SiftWinFrameMode` (`src/agg/window.h`).
+/// Frame unit mode matching `SiftWinFrameMode` (`src/agg/vec.h`).
 pub const FRAME_RANGE: u32 = 0;
 pub const FRAME_ROWS: u32 = 1;
 
-/// Frame endpoint kind matching `SiftWinBoundKind` (`src/agg/window.h`).
+/// Frame endpoint kind matching `SiftWinBoundKind` (`src/agg/vec.h`).
 pub const BND_UNBOUNDED_PRECEDING: u32 = 0;
 pub const BND_OFFSET_PRECEDING: u32 = 1;
 pub const BND_CURRENT_ROW: u32 = 2;
 pub const BND_OFFSET_FOLLOWING: u32 = 3;
 pub const BND_UNBOUNDED_FOLLOWING: u32 = 4;
 
-/// Frame exclusion mode matching `SiftWinExcludeKind` (`src/agg/window.h`).
+/// Frame exclusion mode matching `SiftWinExcludeKind` (`src/agg/vec.h`).
 pub const EXCL_NONE: u32 = 0;
 pub const EXCL_CURRENT_ROW: u32 = 1;
 pub const EXCL_GROUP: u32 = 2;
 pub const EXCL_TIES: u32 = 3;
 
-/// Window function kind constants matching `SiftWinFuncKind` (`src/agg/window.h`).
+/// Window function kind constants matching `SiftWinFuncKind` (`src/agg/vec.h`).
 pub const FUNC_ROW_NUMBER: u32 = 0;
 pub(crate) const FUNC_RANK: u32 = 1;
 pub(crate) const FUNC_DENSE_RANK: u32 = 2;

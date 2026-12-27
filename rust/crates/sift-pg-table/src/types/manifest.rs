@@ -265,7 +265,7 @@ pub struct CSiftStageColDelta {
 
 pub const SIFT_CDCOL_KIND_SHIFT: u8 = 1;
 
-/// C-ABI mirror of `SiftFsmStats` (`src/core/f2/fsm/fsm.h`).
+/// C-ABI mirror of `SiftFsmStats` (`src/core/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftFsmStats {
@@ -298,7 +298,7 @@ impl From<sift_f2_fsm::FsmStats> for crate::types::CSiftFsmStats {
     }
 }
 
-/// C-ABI mirror of `SiftPartTailView` (`src/core/f2/manifest/manifest.h`).
+/// C-ABI mirror of `SiftPartTailView` (`src/core/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPartTailView {

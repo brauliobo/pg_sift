@@ -16,15 +16,15 @@
 #include "parser/parsetree.h"
 #include "utils/syscache.h"
 #include "agg/engine.h"
-#include "col/f2/store/scan.h"
-#include "core/bounds.h"
+#include "col/granule/filter.h"
+#include "col/f2/scan/int.h"
+#include "core/cachebudget.h"
 #include "core/runtime.h"
 #include "core/f2/ffi.h"
-#include "core/shm/ffi.h"
+#include "core/pg.h"
 #include "core/store/ops.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/ffi.h"
-#include "table/f2/lock/ffi.h"
 
 #define F2_LEAF(ret, name, params) extern ret name params; ret name params
 

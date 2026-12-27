@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SiftRowBuf` row drop and permutation (`src/col/f2/rowbuf/rowbuf.h`),
+//! C-ABI FFI exports for `SiftRowBuf` row drop and permutation (`src/col/f2/preagg/v2.h`),
 //! replacing `src/col/f2/rowbuf/reorder.c`.
 
 use core::ffi::{c_int, c_void};

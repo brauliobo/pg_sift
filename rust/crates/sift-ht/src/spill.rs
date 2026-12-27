@@ -1,6 +1,6 @@
 //! Memory-budgeted hash-partitioned group spill (`GroupSpill`) over `H: Host` and `BufFile`s.
 //!
-//! Mirrors `src/agg/ht/ffi.h` and `src/agg/ht/spill.c`:
+//! Mirrors `src/agg/planning.h` and `src/agg/ht/spill.c`:
 //! - Uses per-partition temporary `BufFile`s when `nparts <= 32` for sequential 1x reads,
 //!   or a single shared `BufFile` with backward-linked chunk chains when `nparts` is `64..=256`.
 //! - Depth 0 routes by top 8 hash bits (`hash >> 56`), aligning directly with `TwoLevelHt` buckets.

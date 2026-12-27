@@ -1,4 +1,4 @@
-//! C-ABI exports for `RsDistinct` (`src/agg/distinct/ffi.h`).
+//! C-ABI exports for `RsDistinct` (`src/agg/accumulator.h`).
 
 use crate::spill::set::{sift_rs_spill_drop, spill_get};
 use core::ffi::{c_int, c_void};

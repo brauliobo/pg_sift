@@ -67,7 +67,7 @@ pub use sift_pg_f2_scope::shared::CMapUnRun;
 
 pub use sift_pg_f2_scope::shared::CMapPreagg;
 
-/// C-ABI mirror of `MapCombineSpan` (`src/col/f2/agg/two_preagg_int.h`, size 3320).
+/// C-ABI mirror of `MapCombineSpan` (`src/col/f2/agg/scan_int.h`, size 3320).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapCombineSpan {

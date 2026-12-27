@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/qual/ffi.h`, replacing the core interval algebra of
+//! Live C-ABI exports for `src/agg/expr/pg.h`, replacing the core interval algebra of
 //! `src/agg/qual/time_bounds.c` (914 LOC) backed by `sift_plan_ir::agg2_time_bounds`.
 
 use core::ffi::{CStr, c_char, c_int};
@@ -9,7 +9,7 @@ use sift_plan_ir::agg2_time_bounds::{
     time_bound_zone_safe, trunc_margin_hi, trunc_unit_step,
 };
 
-/// C-ABI mirror of `SiftTimeBound` (`src/agg/qual/ffi.h`).
+/// C-ABI mirror of `SiftTimeBound` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTimeBound {

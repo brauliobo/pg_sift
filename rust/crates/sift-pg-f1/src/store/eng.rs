@@ -87,7 +87,7 @@ pub struct CSiftXWait {
 }
 const _: () = assert!(size_of::<CSiftXWait>() == 264);
 
-/// C-ABI `SiftCZone` (80 bytes, `src/col/f1/enc/enc.h`).
+/// C-ABI `SiftCZone` (80 bytes, `src/col/f1/portable.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(crate) struct CSiftCZone {
@@ -614,7 +614,7 @@ pub unsafe fn sift_colk_run_rows(
     let max_unit = qa.i3 as u64;
     let mut rows = 0u64;
     for i in 0..n as usize {
-        // `SiftColBatch.nrows` is `uint32` at offset 20 (`src/col/f1/enc/enc.h`).
+        // `SiftColBatch.nrows` is `uint32` at offset 20 (`src/col/f1/portable.h`).
         rows += u64::from(unsafe {
             ptr::read_unaligned((*in_batches.add(i)).byte_add(20).cast::<u32>())
         });

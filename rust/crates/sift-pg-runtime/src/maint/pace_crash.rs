@@ -34,7 +34,7 @@ use super::{
     now_ts, pg_call, sift_part_lock_held, wal_bytes_now,
 };
 
-/// Mirror of `SiftParPace` (`src/core/maint/maint.h`).
+/// Mirror of `SiftParPace` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CParPace {

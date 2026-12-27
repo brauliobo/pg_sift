@@ -1,9 +1,137 @@
 #ifndef SIFT_GRANULE_FILTER_H
 #define SIFT_GRANULE_FILTER_H
-#include "core/host.h"
-#include "col/codec/codec.h"
-#include "core/par/portable.h"
+#include "postgres.h"
+#include "storage/block.h"
+#include "access/genam.h"
+#include "access/transam.h"
+#include "col/f2/f2.h"
+#include "core/maint/ffi.h"
+#include "core/f2/meta.h"
+typedef struct SiftVmDirtySet
+{
+	BlockNumber nheap_blocks;
+	uint64	   *blocks;
+	uint64	   *nonempty;
+	bool		all_dirty;
+} SiftVmDirtySet;
+extern void sift_vm_dirty_free(SiftVmDirtySet *ds);
+extern bool sift_vm_dirty_overlaps(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi);
+#ifndef SIFT_S49_STANDALONE
+#include "access/visibilitymapdefs.h"
+#include "storage/bufpage.h"
+#include "utils/rel.h"
+#define SIFT_VM_MAPSIZE (BLCKSZ - MAXALIGN(SizeOfPageHeaderData))
+extern void sift_vm_dirty_build(SiftVmDirtySet *ds, Relation heap);
+#ifdef SIFT_TESTING
+extern uint64 sift_vm_page_reads;
+#endif
+#endif
+struct SiftPartitionEntry;
+extern bool sift_f2_fold_due(Relation rel, SiftColDeltaAnchor anchor, uint64 bytes);
+typedef enum SiftF2VacuumMode
+{
+	SIFT_F2_VACUUM_CLEANUP,
+	SIFT_F2_VACUUM_MAINTAIN,
+	SIFT_F2_VACUUM_FULL,
+	SIFT_F2_VACUUM_MERGE_ALL
+} SiftF2VacuumMode;
+extern IndexBulkDeleteResult *sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode);
+extern IndexBulkDeleteResult *sift_f2_vacuum_run_step(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode, SiftMaintStep *step_out);
+extern SiftMaintStep sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim);
+extern bool sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo);
+extern void sift_f2_maint_request_settle(Relation rel, uint64 part_id, const uint8 *key_lo);
+extern SiftCompactPolicy sift_f2_compact_policy(Relation rel);
+extern void sift_f2_queue_refresh(Relation index, Oid base, SiftRefreshPolicy policy);
+extern void sift_f2_queue_refresh_wake(Relation index, Oid base, SiftRefreshPolicy policy);
+extern bool sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id, const uint8 *key_lo);
+extern void sift_f2_maint_note_parts(Relation rel, const struct SiftPartitionEntry *entries, int n, bool after_fold);
+extern void sift_f2_maint_note_flushes(Relation rel, const struct SiftPartitionEntry *entries, int n);
+extern bool sift_f2_l0_crowded(Relation rel);
+extern bool sift_f2_request_tail_if_due(Relation rel);
+extern void sift_f2_rescan_rel(Relation rel);
+extern bool sift_maint_par_commit_lock(void);
+extern void sift_maint_par_commit_unlock(uint32 holdoff);
+#if PG_VERSION_NUM >= 190000
+#define SIFT_VALIDATION_VM_FLAG VISIBILITYMAP_ALL_FROZEN
+#else
+#define SIFT_VALIDATION_VM_FLAG VISIBILITYMAP_ALL_VISIBLE
+#endif
+extern BlockNumber sift_vm_dirty_capture(SiftVmDirtySet *ds, Relation heap, uint8 vm_flag, BlockNumber limit);
+#include "col/f2/preagg/v2.h"
+#include "core/store/ops.h"
+#include "col/f2/part/ffi.h"
 #include "col/granule/granule.h"
+#include "core/runtime.h"
+#include "table/f2/ffi.h"
+#ifndef SIFT_S49_STANDALONE
+#include "access/htup.h"
+#include "catalog/index.h"
+#include "executor/executor.h"
+#include "col/f2/f2.h"
+typedef struct SiftF2DiffEnv
+{
+	const SiftF2KeyRange *range;
+	Relation	heap;
+	Relation	index;
+	SiftF2Rel  *f;
+	bool		direct;			/* the columns of the index are columns of the table: no predicate, no expression */
+	IndexInfo  *info;
+	EState	   *estate;
+	TupleTableSlot *slot;
+	ExprState  *pred;
+	MemoryContext cx;			/* the strings of the cells of the result live here */
+} SiftF2DiffEnv;
+#endif
+typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
+extern void sift_cdi_walk_group(const SiftColDeltaPatch *p, SiftCdGroupCellFn fn, void *ctx);
+typedef struct SiftCdRemapMap SiftCdRemapMap;
+#ifndef SIFT_S49_STANDALONE
+struct F2Scan;
+struct SiftColSchema;
+typedef struct SiftCdiScan SiftCdiScan;
+typedef struct SiftCdiMapSlot SiftCdiMapSlot;
+extern bool sift_cdi_map_patch(const SiftColDeltaPartMap *map, const struct SiftColSchema *schema, uint32 g, ColView *views, uint64 *tids, int n, MemoryContext cx);
+extern void sift_cdi_map_remap_tids(const SiftColDeltaPartMap *map, uint32 g, uint64 *tids, int n);
+extern const SiftColDeltaGranMap *sift_cdi_map_granule(const SiftColDeltaPartMap *map, uint32 g);
+extern bool sift_cdi_stage_update(bool queued, const SiftF2DiffEnv *env, struct SiftTxnStage *st, HeapTuple oldt, HeapTuple newt, uint64 old_tid, bool index_unchanged);
+extern void sift_cdi_flush_remapped_delete(Relation index, struct SiftTxnStage *st, uint64 tid);
+typedef struct SiftCdiValidation SiftCdiValidation;
+extern SiftCdiValidation *sift_cdi_validation_begin(Snapshot snapshot);
+extern void sift_cdi_validation_end(SiftCdiValidation *c);
+extern bool sift_cdi_validation_holds(Relation index, SiftCdiValidation *c, uint64 tid);
+extern void sift_f2_track_note_unchanged(Relation index, ItemPointer new_tid);
+typedef struct SiftDeltaPart
+{
+	Relation	rel;
+	const SiftPartitionEntry *entry;
+	const SiftPartTailView *tail;
+	uint64		version;
+	const SiftPart *part;
+	SiftXidCache *xc;
+	const SiftColDeltaMapObserver *observer;
+} SiftDeltaPart;
+extern const SiftDeltaOps sift_f2_delta_ops;
+static inline SiftColDeltaPartMap *
+sift_cdi_snapshot_map(SiftDeltaPart part)
+{
+	SiftDeltaReader reader = {.snapshot = part.xc->snap};
+	sift_f2_delta_ops.open(&reader, &part);
+	return reader.source;
+}
+extern SiftCdRemapMap *sift_cdi_remap_load(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tv, uint64 snap_manifest_ver);
+#endif
+typedef void (*SiftCdLoadLeavesFn)(void *ctx, const int *leaves, int nleaves);
+extern void sift_cdi_patch_granule(const SiftColDeltaGranMap *gm, int ncols, const int16 *parent, ColView *views, uint64 *tids, int n, MemoryContext cx, SiftCdLoadLeavesFn load_leaves, void *load_ctx);
+extern uint64 *sift_cdi_read_tids(Relation rel, const SiftPart *part, const SiftGranuleDesc *dir, uint32 g, const SiftColDeltaGranMap *gm);
+extern void sift_cdi_remap_tids(const SiftColDeltaGranMap *gm, uint64 *tids, int n);
+static inline bool
+sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
+{
+	return gm != NULL && (gm->attnum_bloom & sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0;
+}
+#include "core/host.h"
+#include "col/hll.h"
+#include "core/sift.h"
 #include "col/col.h"
 #define SIFT_GRANULE_BYTES_MAX	((uint64) MaxAllocSize / 4)
 #define SIFT_FSST_CHECKPOINT_ROWS 256
@@ -37,7 +165,6 @@ typedef struct SiftTidBlockHeader
 	uint32		n_patches;		/* PFOR_MINI: the rows held apart */
 } SiftTidBlockHeader;
 StaticAssertDecl(sizeof(SiftTidBlockHeader) == 8, "SiftTidBlockHeader must be 8 bytes");
-/* The _tid chunk (SIFT_CENC_TID_BLOCK) of a granule of n rows, for the first w of them: out[w..n) is not written */
 extern void sift_chunk_tids_head(const SiftChunk *c, int n, int w, uint64 *out);
 typedef struct SiftChunkOpts
 {
@@ -57,13 +184,7 @@ extern void sift_chunk_put_tids(StringInfo s, const uint64 *tid, int n, SiftChun
 extern bool sift_promo_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out);
 extern void sift_promo_zone(const SiftColPromo *pm, const SiftColIn *col, int n, SiftZone *z);
 extern void sift_promo_strs(const SiftChunk *c, int k0, int k1, const char **p, uint32 *len);
-#define SIFT_PROMO_PREFIX_MAX		31
-typedef struct SiftPromoPrefix
-{
-	uint8		plen;
-	uint8		min_digits;		/* the width a padded number has, else 0 */
-	char		prefix[SIFT_PROMO_PREFIX_MAX + 1];
-} SiftPromoPrefix;
+typedef struct SiftPromoPrefix SiftPromoPrefix;
 extern void sift_prefix_put_head(StringInfo s, const SiftPromoPrefix *cx);
 extern Size sift_prefix_get_head(const char *b, const char *end, SiftPromoPrefix *cx);
 extern bool sift_promo_prefix_infer(const SiftColIn *col, int n, const SiftDictEnc *dict, SiftColPromo *out);
@@ -82,8 +203,7 @@ extern bool sift_granule_nonnull_rows_a(SiftArena *a, SiftErr *err, const SiftGr
 extern bool sift_granule_point_ints_a(SiftArena *a, SiftErr *err, const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, int64 *out, bool *isnull);
 extern bool sift_granule_point_f8_a(SiftArena *a, SiftErr *err, const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, double *out, bool *isnull);
 extern bool sift_granule_point_strs_a(SiftArena *a, SiftErr *err, const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out);
-extern bool sift_granule_point_str_codes_a(SiftArena *a, SiftErr *err, const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, uint32 *codes, bool *isnull,
-										   SiftGranuleDict *dict, bool *coded);
+extern bool sift_granule_point_str_codes_a(SiftArena *a, SiftErr *err, const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, uint32 *codes, bool *isnull, SiftGranuleDict *dict, bool *coded);
 extern bool sift_granule_point_str_a(SiftArena *a, SiftErr *err, const SiftGranuleView *v, int col, uint16 row, const char **p, uint32 *len, bool *valid);
 extern bool sift_granule_point_tag_a(SiftArena *a, SiftErr *err, const SiftGranuleView *v, int col, uint16 row, uint8 *tag);
 typedef enum SiftCfiltResult
@@ -107,29 +227,7 @@ typedef struct SiftDictPredCache
 	uint64	   *maybe_bits;		/* NULL unless the predicate is an extended one */
 } SiftDictPredCache;
 extern SiftDictPredCache *sift_dict_pred_prepare(const SiftColPred *p, uint32 n, const uint32 *off, const char *bytes);
-typedef struct SiftFsstNeedle
-{
-	uint8	   *enc;
-	uint32		elen;
-	uint32		raw;
-} SiftFsstNeedle;
-typedef struct SiftFsstHashSlot
-{
-	uint32		hash;
-	uint32		idx;			/* 1 + the needle; 0: empty */
-} SiftFsstHashSlot;
-typedef struct SiftFsstPredCache
-{
-	const struct SiftFsst *fsst;
-	int			n;
-	SiftFsstNeedle *needles;
-	uint32		min_elen;
-	uint32		max_elen;
-	uint64		len_mask;		/* bit L: some needle is L coded bytes long (L < 64) */
-	bool		has_long;		/* some needle is 64 or more coded bytes long */
-	SiftFsstHashSlot *ht;		/* an IN or NOT IN list of more than 4 needles: open addressing, ht_mask + 1 slots; else NULL */
-	uint32		ht_mask;
-} SiftFsstPredCache;
+typedef struct SiftFsstPredCache SiftFsstPredCache;
 typedef struct SiftFsstChunk
 {
 	const struct SiftFsst *t;
@@ -170,17 +268,9 @@ extern bool sift_granule_filter_compressed_live_a(SiftArena *a, SiftErr *err, Si
 extern void sift_cfilt_shm_ensure(void);
 #endif
 #include "core/cpu.h"
-#include "col/granule/cfilt/kern.h"
+#include "col/f2/portable.h"
 #include "col/ffi.h"
-typedef struct SiftCfSimdOps
-{
-	void		(*range_w8) (const uint8 *p, uint32 n, uint8 a, uint8 span, uint64 *out);
-	uint32		(*range_hpack) (const uint8 *packed, uint32 bits, uint32 n, uint32 a, uint32 span, uint64 *out);
-	uint32		(*bitmap_hpack) (const uint8 *packed, uint32 bits, uint32 n, const uint64 *bm, uint64 lim, uint64 *out);
-	uint32		(*set_hpack) (const uint8 *packed, uint32 bits, uint32 n, const uint32 *vals, uint32 nset, uint64 *out);
-	void		(*vblock_set) (const uint8 *src, uint32 W, uint32 rows, const uint32 *vals, uint32 nset, uint64 *out);
-	void		(*vblock_bitmap) (const uint8 *src, uint32 W, uint32 rows, const uint64 *bm, uint64 lim, uint64 *out);
-} SiftCfSimdOps;
+typedef struct SiftCfSimdOps SiftCfSimdOps;
 extern const SiftCfSimdOps *sift_cf_simd;
 extern const SiftCfSimdOps *sift_cf_simd_for(SiftSimdLevel level);
 extern void sift_cf_simd_init(void);
@@ -192,17 +282,7 @@ typedef struct SiftCfCcStats
 extern _Thread_local SiftCfCcStats sift_cf_cc_stats;
 extern bool sift_cf_cc_filter(const SiftCc *cc, const SiftCfTest *t, uint64 *dense);
 extern bool sift_cf_cc_filter_a(SiftArena *a, SiftErr *err, const SiftCc *cc, const SiftCfTest *t, uint64 *dense, bool *handled);
-/*
- * The bits of the rows of a string chunk that pass a <>, LIKE '%lit%', ILIKE '%lit%' or NOT LIKE '%lit%' predicate, for the values of dense_live (a bit for each value of the chunk, live_nn of them set;
- * NULL: all): the strings of the others are not decoded or tested and their bits are not defined; the chunks of strings that sit in the bytes of the record are tested in place and allocate nothing, and
- * a block or a FSST chunk keeps what it decoded in the memo (the live strings of a FSST chunk are decoded alone when they are few). false: the predicate or the chunk is one the caller decodes row by row.
- */
 extern bool sift_cfstr_bits_live(const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *dense_live, uint32 live_nn, uint64 *dense);
-/*
- * The strings a filter decoded whole (a block or a FSST chunk) are kept for the view of the same granule. A memo is the leader's (sift_cfstr_memo_open makes it in cx, and it is gone when cx is reset or
- * deleted; the functions without _in find it, and only on the backend thread) or a worker's: a SiftStrMemo the worker owns, zeroed, passed to the *_in and *_a functions, whose strings are the arena's, so a worker zeroes it whenever it
- * rewinds the arena. sift_cfstr_memo_strs_in gives the strings of the rows (ascending; NULL: the first nrows rows) of column col of v from the memo, false when the filter kept nothing for the column.
- */
 #define SIFT_STR_MEMO_MAX	8
 typedef struct SiftStrMemoEnt
 {
@@ -223,7 +303,6 @@ extern SiftStrMemo *sift_cfstr_memo_active(void);
 extern bool sift_cfstr_memo_strs_in(const SiftStrMemo *m, const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out);
 extern bool sift_cfstr_bits_live_in(SiftStrMemo *m, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *dense_live, uint32 live_nn, uint64 *dense);
 extern bool sift_cfstr_bits_live_a(SiftArena *a, SiftErr *err, SiftStrMemo *m, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *dense_live, uint32 live_nn, uint64 *dense, bool *handled);
-#include "postgres.h"
 #include "utils/relcache.h"
 #define SIFT_DICT_KIND_SHIFT		12
 #define SIFT_DICT_NCHUNKS_MASK		0x0FFFu
@@ -237,6 +316,7 @@ typedef struct SiftDictsEntry
 	uint64		len;
 } SiftDictsEntry;
 StaticAssertDecl(sizeof(SiftDictsEntry) == 24, "SiftDictsEntry must be 24 bytes");
+struct SiftFsst;
 struct SiftFsst;
 typedef struct SiftPartCodecs
 {
@@ -257,20 +337,7 @@ sift_part_granule_hdrlen(const SiftPart *part)
 struct SiftColStatsBuilder;
 struct SiftMStatsBuilder;
 struct SiftAggTotalsBuilder;
-typedef struct SiftGranuleSummaryState
-{
-	FullTransactionId pmin;
-	FullTransactionId pmax;
-	bool		unfrozen;
-	SiftPartBuf *range_zones;
-	SiftPartBuf *tstride;
-	SiftPartBuf *excs;
-	SiftPartBuf *vers;
-	struct SiftColStatsBuilder *col_stats;
-	struct SiftMStatsBuilder *mstats;
-	struct SiftAggTotalsBuilder *agg_totals;
-	uint64		comp_bytes;
-} SiftGranuleSummaryState;
+typedef struct SiftGranuleSummaryState SiftGranuleSummaryState;
 typedef struct SiftVersV2Hdr
 {
 	uint32		magic;
@@ -284,8 +351,7 @@ StaticAssertDecl(sizeof(SiftVersV2Hdr) == 16, "SiftVersV2Hdr must be 16 bytes");
 extern bool sift_vers_v2_encode(const SiftRowVer *rows, uint64 nrows, char **out_buf, uint64 *out_len);
 extern const char *sift_vers_v2_validate_hdr(const void *hdr_bytes, uint64 sec_len, uint64 expect_rows, SiftVersV2Hdr *out_hdr);
 extern const char *sift_vers_v2_validate(const void *sec, uint64 len, uint64 expect_rows);
-extern bool sift_vers_v2_decode_slice(const SiftRowVer *palette, uint32 palette_n, uint8 bit_width,
-									  const uint8 *packed_bytes, uint32 bit_off, uint32 nrows, SiftRowVer *out);
+extern bool sift_vers_v2_decode_slice(const SiftRowVer *palette, uint32 palette_n, uint8 bit_width, const uint8 *packed_bytes, uint32 bit_off, uint32 nrows, SiftRowVer *out);
 extern bool sift_vers_v2_maybe_compact(bool allow_compact, SiftPartBuf *vers, uint32 *fmt21_flags);
 struct SiftColIn;
 struct SiftPart;
@@ -308,4 +374,4 @@ sift_exc_entries(const SiftExcHeader *h)
 {
 	return (const SiftVariantExcEntry *) ((const char *) h + sizeof(SiftExcHeader) + SIFT_EXC_MASK_BYTES(h));
 }
-#endif	/* SIFT_GRANULE_FILTER_H */
+#endif /* SIFT_GRANULE_FILTER_H */

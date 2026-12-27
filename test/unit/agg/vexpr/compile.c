@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "agg/vexpr/vexpr.h"
+#include "agg/vec.h"
 
 typedef struct Parser
 {

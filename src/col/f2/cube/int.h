@@ -1,38 +1,413 @@
 #ifndef SIFT_COL_SCOPE_INT_H
 #define SIFT_COL_SCOPE_INT_H
-#include "col/f2/scope/ffi.h"
+#include "postgres.h"
+#include "core/store/ops.h"
+#include "core/host.h"
+#include "utils/rel.h"
+#include "core/f2/meta.h"
+#include "col/pg.h"
+#include "core/cachebudget.h"
+#include "core/sift.h"
+#include "col/f2/meta.h"
+#include "col/f2/del/pend.h"
+#include "access/relscan.h"
+#include "col/col.h"
+#include "storage/fileset.h"
+#include "storage/sharedfileset.h"
+#include "storage/relfilelocator.h"
+#include "utils/snapshot.h"
+#include "core/ffi.h"
+#include "col/f2/f2.h"
+struct ExplainState;
+typedef struct SiftXsCache
+{
+	uint64		hit;
+	uint64		miss;
+} SiftXsCache;
+typedef struct SiftScopeExecStats
+{
+	uint64		years, months, dayblocks;
+	SiftDeltaStats delta;
+	const char *fallback;
+	uint64		slice_fallbacks;
+	const char *slice_why;		/* the first reason a window was sliced from the rows instead of the stored cubes */
+	const char *range_why;		/* the first reason the cubes of years, months and day blocks could not serve a range */
+	uint64		l1_mask_scans, l1_mask_granules;
+	uint64		pd_memo, pd_hash, pd_granule;	/* pending delete addresses placed in a granule: by the memo of the part, the address hash, the addresses of each granule a read visits */
+	uint64		added_rows, added_parts, added_slabs;
+	uint64		gone_rows, gone_grans, dv_rows_decoded;
+	SiftXsCache dv_delta, slab, gone, hot_sub, live_cube;
+	const char *bypass;			/* the first reason a cache was not asked */
+} SiftScopeExecStats;
+extern bool sift_scope_xs_on;
+extern SiftScopeExecStats sift_scope_xs;
+extern void sift_scope_xs_count(SiftScopeExecStats *into, void (*read) (void *), void *arg);
+extern void sift_scope_xs_explain(const SiftScopeExecStats *xs, struct ExplainState *es);
+#define SIFT_SCOPE_SPILL_BLK (64 * 1024)
+#define SIFT_SCOPE_SPILL_SLOTS 32
+#define SIFT_SCOPE_SPILL_SLOTS_DEFAULT 2
+#define SIFT_SCOPE_SPILL_PAGE 64
+typedef struct SiftScopeSpill
+{
+	BufFile    *file;
+	MemoryContext mcxt;
+	const char *name;
+	uint32		blk;			/* the raw bytes of a block */
+	uint32		nslots;			/* the blocks it keeps decompressed, at most SIFT_SCOPE_SPILL_SLOTS */
+	uint64		raw_len;
+	uint64		disk_len;
+	char	   *prefix;
+	uint64		prefix_cap;
+	bool		owns_prefix;
+	uint32		nblks;
+	uint32		first;
+	uint32		count;
+	uint64		blk_off[SIFT_SCOPE_SPILL_PAGE + 1];
+	uint8		blk_lz4[SIFT_SCOPE_SPILL_PAGE];
+	BufFile    *offsets;
+	BufFile    *flags;
+	bool		dir_seek;
+	uint64		refills;
+	char	   *wbuf;
+	uint32		wlen;
+	bool		need_seek;
+	char	   *rbuf[SIFT_SCOPE_SPILL_SLOTS];
+	uint32		rblk[SIFT_SCOPE_SPILL_SLOTS];
+	uint64		rlru[SIFT_SCOPE_SPILL_SLOTS];
+	uint64		lru_clock;
+	uint64		blks_decompressed;
+	uint64		bytes_decompressed;
+} SiftScopeSpill;
+typedef SiftScopeSpill SiftLz4Writer;
+typedef SiftScopeSpill SiftLz4Reader;
+extern void sift_f2s_bridge_finish(int slot, bool committed);
+extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
+extern bool sift_f2s_bridge_needed(Relation rel);
+struct SiftPendDelIndex;
+typedef struct SiftBridgeUnnamed
+{
+	SiftPartDesc desc;
+	uint64		part_id;
+	const struct SiftPendDelIndex *dead;
+} SiftBridgeUnnamed;
+typedef struct SiftF2MemberRow
+{
+	int64		id;
+	uint32		group;
+	uint32		weight;
+} SiftF2MemberRow;
+typedef struct SiftF2MemberRead
+{
+	SiftMemTracker mem;
+	SiftScopeMembers *out;
+	const int64 *keys;
+	uint32		nkeys;
+	SiftSpool  *rows;
+	SiftF2MemberRow last;
+	uint32		total;
+	uint32		limit;
+	SiftKeyMap *map;
+	bool		by_key;
+	int64		key;
+} SiftF2MemberRead;
+extern void sift_f2s_read_members(SiftF2MemberRead *r, Relation heap, Relation index, const SiftScopeSpec *spec, Snapshot snap, SiftKeyMap *km);
+typedef struct SiftScopeStorage
+{
+	Relation	base;
+	Relation	summaries;
+	uint64		summary_gen;
+	struct SiftDerivedBuild *build;
+	uint64		publication_cost;
+} SiftScopeStorage;
+struct SiftF2ScopeCfg;
+struct SiftF2Store;
+typedef struct SiftScopeOptions
+{
+	AttrNumber	member;
+	AttrNumber	time;
+	const char *dims;
+	const char *measures;
+	int			topk;
+	const char *ring_cols;
+	List	   *predicate;
+	const SiftScopeSpec *spec;
+} SiftScopeOptions;
+extern bool sift_scope_storage_open(const SiftScopeStorage *storage, int ord, SiftScopeMeta *meta, uint32 flags);
+extern Relation sift_scope_am_owner(const SiftScopeStorage *storage);
+extern void sift_scope_am_options(Relation index, SiftScopeOptions *options);
+extern bool sift_scope_am_ref(const SiftScopeStorage *storage, SiftManifestScopeRef *ref);
+extern bool sift_scope_am_current(Relation base, Relation summary, const SiftScopeMeta *meta);
+typedef struct SiftScopeRouter SiftScopeRouter;
+extern SiftScopeRouter *sift_f2_scope_member_router(Relation rel, Snapshot snap, const SiftColPred *preds, int npreds, MemoryContext mcxt);
+extern uint32 sift_scope_router_nparts(const SiftScopeRouter *r);
+extern bool sift_scope_router_equal(const SiftScopeRouter *a, const SiftScopeRouter *b);
+extern const SiftScopeRouter *sift_scope_router_intersect(const SiftScopeRouter *a, const SiftScopeRouter *b, MemoryContext cx);
+extern void sift_f2_scan_set_scope_router(IndexScanDesc scan, const SiftScopeRouter *router);
+#ifdef SIFT_TESTING
+extern void sift_f2s_pair_fold(const SiftScopePairMap *pm, bool begin);
+#endif
+typedef struct SiftHandoffLen
+{
+	uint64		shm_len;
+	uint64		raw_len;
+	uint64		disk_len;
+} SiftHandoffLen;
+typedef struct SiftHandoffWriter
+{
+	char	   *shm;
+	uint64		cap;
+	uint64		shm_len;
+	uint64		raw_len;
+	SharedFileSet *fs;
+	const char *name;
+	MemoryContext mcxt;		/* the participant's: the file and its writer are made on the first byte past the slot, under any caller */
+	BufFile    *file;
+	SiftLz4Writer lz4;
+	SiftScopePoolBudget *budget;
+	uint64		budget_held;
+} SiftHandoffWriter;
+typedef struct SiftHandoffReader
+{
+	const char *shm;
+	BufFile    *file;
+	SiftLz4Reader lz4;
+#ifdef SIFT_TESTING
+	char		name[64];
+#endif
+} SiftHandoffReader;
+extern void sift_handoff_write(void *arg, const void *bytes, uint64 len);
+extern SiftHandoffLen sift_handoff_finish(SiftHandoffWriter *w);
+extern void sift_handoff_reader_open(SiftHandoffReader *r, char *shm, SiftHandoffLen len, SharedFileSet *fs, const char *name);
+extern void sift_handoff_read(void *arg, uint64 off, uint64 len, void *dst);
+#define SIFT_SCOPE_DUE_MAX_ROWS		2000000U
+typedef enum SiftScopeDue
+{
+	SIFT_SCOPE_FRESH,
+	SIFT_SCOPE_DUE,
+	SIFT_SCOPE_URGENT
+} SiftScopeDue;
+typedef struct SiftScopeReconcileCost
+{
+	uint64		changed_members;
+	uint64		total_members;
+	uint64		ckpt_pairs;
+	uint64		live_pairs;
+	uint64		live_rows;
+	uint64		steps;
+	uint64		rebuild_steps;
+	bool		resume_diff;
+} SiftScopeReconcileCost;
+static inline bool
+sift_scope_reconcile_should_rebuild(const SiftScopeReconcileCost *c)
+{
+	const uint64 steps = Max(c->steps, (uint64) 1);
+	const uint64 rebuild_steps = Max(c->rebuild_steps, (uint64) 1);
+	const uint64 total_members = Max(c->total_members, Max(c->changed_members, (uint64) 1));
+	const uint64 rem = steps - 1;
+	unsigned __int128 reconcile_fact;
+	unsigned __int128 diff_pairs;
+	unsigned __int128 scan_cost;
+	unsigned __int128 rediff_cost;
+	unsigned __int128 ckpt_write_cost;
+	unsigned __int128 reconcile_work;
+	unsigned __int128 rebuild_work;
+	if (steps <= 1)
+		return false;
+	reconcile_fact = ((unsigned __int128) c->live_rows * c->changed_members + total_members - 1) / total_members;
+	diff_pairs = (unsigned __int128) c->ckpt_pairs + c->live_pairs;
+	scan_cost = c->resume_diff ? (rem * diff_pairs + 1) / 2 : rem * diff_pairs;
+	rediff_cost = (unsigned __int128) rem * c->live_pairs + scan_cost;
+	ckpt_write_cost = (unsigned __int128) rem * ((diff_pairs + 1) / 2) + c->live_pairs;
+	reconcile_work = reconcile_fact + rediff_cost + ckpt_write_cost;
+	rebuild_work = (unsigned __int128) c->live_rows + (unsigned __int128) 2 * c->live_pairs;
+	return reconcile_work * steps > rebuild_work * rebuild_steps;
+}
+typedef struct SiftDvDeltaKey
+{
+	RelFileLocator locator;
+	RelFileLocator summary;
+	uint32		relhash;
+	bool		has_relhash;
+	uint64		part_gen;
+	uint64		dv_gen;
+	uint64		dv_lsn;
+	uint64		dv_count;
+	uint32		dv_pages;
+	int			ord;
+	uint64		meta_gen;
+	int			excl_key;
+	SiftScopeNeedMask need;
+} SiftDvDeltaKey;
+typedef struct SiftSlabCacheKey
+{
+	RelFileLocator locator;
+	RelFileLocator summary;
+	uint32		relhash;
+	bool		has_relhash;
+	uint64		part_id;
+	uint64		part_gen;
+	uint64		dv_gen;
+	uint64		dv_lsn;
+	uint64		dv_count;
+	uint32		dv_pages;
+	int64		scope_key;
+	bool		keyed;
+	SiftScopeNeedMask need;
+	BlockNumber slab_blk;
+	uint64		slab_lsn;
+	uint64		slab_count;
+	uint32		slab_pages;
+	BlockNumber pend_del_blk;
+	uint64		pd_lsn;
+	uint64		pd_count;
+	uint32		pd_pages;
+	int			ord;
+	uint64		meta_gen;
+	int			excl_leaf;
+} SiftSlabCacheKey;
+#undef SIFT_DELTA_COLUMNS
+typedef struct SiftLiveCubeKey
+{
+	RelFileLocator locator;
+	RelFileLocator summary;
+	uint32		relhash;
+	bool		has_relhash;
+	uint64		meta_gen;
+	uint64		dv_sig;
+	int			ord;
+	int			excl_leaf;
+	bool		unfiltered_excl;
+	bool		distinct;
+	int64		scope_key;
+	int32		month_id;
+	SiftScopeNeedMask need;
+} SiftLiveCubeKey;
+extern void sift_scope_hot_cache_forget(const RelFileLocator *locator);
+struct SiftScopeMembers;
+extern int	sift_f2_nscopes(Relation rel);
+extern void sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
+extern bool sift_f2_scoped(Relation rel);
+typedef struct SiftF2ScopeFuse SiftF2ScopeFuse;
+struct SiftBuildSharedCodecs;
+struct FileSet;
+extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants);
+extern bool sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const struct SiftBuildSharedCodecs *codecs, int nparticipants);
+extern void sift_f2_scope_fuse_share(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt);
+extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs, int who);
+extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
+extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);
+extern uint32 sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags);
+extern void sift_f2_scope_fuse_end(SiftF2ScopeFuse *fz);
+extern void sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz);
+extern void sift_f2_scope_build(Relation heap, Relation rel, uint32 done);
+extern void sift_f2_scope_prebuild(Relation heap, Relation rel, uint32 done);
+extern bool sift_f2_scope_pending(Relation rel, uint32 done);
+extern bool sift_f2_scope_prebuildable(Relation rel);
+extern bool sift_f2_scope_validate(Relation heap, Relation rel);
+extern bool sift_f2_scope_request_refresh(Relation rel);
+extern void sift_f2_scope_move(Relation rel, int ord);
+extern bool sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto);
+extern bool sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto, const SiftExtent *root_to, int nroot_to);
+extern SiftExtent *sift_scope_part_blocks(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n);
+extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
+#ifdef SIFT_TESTING
+extern bool sift_test_absorb_live_row;
+#endif
+typedef struct SiftF2Scope SiftF2Scope;
+struct SiftF2Scope
+{
+	const bool *patched_leaves;
+	Relation    summary;
+	Relation	rel;
+	MemoryContext cx;
+	int			ord;
+	SiftScopeMeta meta;
+	int64	   *changed;		/* the members whose pairs changed since the summary for the keys the read asked for, ascending, each a member the keys may have gained or lost (f2_scope_delta.c) */
+	uint32		nchanged;
+	SiftScopeEntity entity;
+	SiftScopeGranSource source;	/* the zones and rows of the granules of the entity parts, for a read that looks for the granules of some members */
+	Snapshot	snap;
+	uint64		max_part_gen;
+	Relation	heap;			/* the table of the index, rel itself for a table */
+	int			member_leaf;	/* the leaf of the member of the pairs */
+	int			dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
+	int			nrings;			/* the rings of the summary: its time leaf and the order leaves; ring_col[q] is the column of ring q */
+	int			ring_col[SIFT_SCOPE_TOPK_RINGS_CAP];
+};
+extern SiftKeyMap *sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord);
+extern SiftF2Scope *sift_f2_scope_open_plan(Relation rel, Oid summary_oid, uint64 summary_gen, int ord, Snapshot snap, int excl_col, const int64 *keys,
+											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
+											bool distinct, bool complete_maps, bool dim_bins);
+extern SiftF2Scope *sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col, const int64 *keys,
+											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
+											bool distinct, bool complete_maps, bool dim_bins);
+extern SiftScopeNeedMask sift_f2_scope_need(const SiftF2Scope *sc);
+extern int	sift_f2_scope_ring_of(const SiftF2Scope *sc, int col);
+extern bool sift_f2_scope_ring_eligible(Relation rel, int col);
+extern bool sift_f2_scope_excl_ok(Relation rel, int ord, int col);
+typedef struct SiftF2ScopeCell
+{
+	int64		i;
+	double		f;
+	const char *s;
+	uint32		len;
+	bool		isnull;
+	uint8		tag;
+} SiftF2ScopeCell;
+typedef struct SiftF2ScopeAdded
+{
+	int64		time;
+	uint32		src;
+	uint32		g;
+	uint32		row;
+} SiftF2ScopeAdded;
+#ifdef SIFT_TESTING
+extern void sift_f2_scope_note_qual(void);
+extern void sift_f2_scope_note(const char *mode, bool built);
+extern void sift_f2_scope_note_validated(void);
+extern void sift_f2_scope_note_map_sort_put(void);
+#define SIFT_SCOPE_NOTE_VALIDATED() sift_f2_scope_note_validated()
+#define SIFT_SCOPE_NOTE_MAP_SORT_PUT() sift_f2_scope_note_map_sort_put()
+#else
+#define SIFT_SCOPE_NOTE_VALIDATED() ((void) 0)
+#define SIFT_SCOPE_NOTE_MAP_SORT_PUT() ((void) 0)
+#endif
+extern void sift_f2_scope_close(SiftF2Scope *sc);
+extern bool sift_f2_scope_rings(SiftF2Scope *sc);
+extern bool sift_f2_scope_current(Relation rel, int ord);
+extern bool sift_f2_scope_current_nowait(Relation rel, int ord, bool *current);
+typedef struct SiftF2ScopeLayout
+{
+	uint64		summary_gen;
+	Bitmapset  *ring_cols;
+	int         topk;
+	int			member_col;
+	int			time_col;
+	bool		has_entity_month;
+	bool		has_em_day_masks;
+	bool		has_dsets;
+	int			nmeas;
+	int			meas_col[SIFT_SCOPE_MEAS_CAP];
+	int			meas_path[SIFT_SCOPE_MEAS_CAP];
+	char		meas_key[SIFT_SCOPE_MEAS_CAP][64];
+	SiftMeasMask float_meas;
+	SiftMeasMask bin_meas;
+	SiftMeasMask complete_map_meas;
+	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
+	uint8		meas_scale[SIFT_SCOPE_MEAS_CAP];	/* a numeric measure: the digits after the point of its scaled integer */
+	int			ndims;
+	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
+	int			nrollups;
+	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
+	uint8		nlist_cubes;
+	SiftScopeLayoutListCube list_cubes[SIFT_SCOPE_LAYOUT_LIST_CUBES];
+} SiftF2ScopeLayout;
 #include <math.h>
 #include "storage/buffile.h"
-#include "core/cmp.h"
-#include "col/f2/cube/meta.h"
+#include "core/cachebudget.h"
 extern void sift_scube_widen(SiftScopeCubeAcc *a, const SiftScopeShape *to);
-/* the bytes of one key, as the final writer takes them: the root, its level-1 nodes with their pool blocks, the rings, the month map, the level-2 block */
-typedef struct SiftKeyNodeRec
-{
-	SiftScopeL1Node node;
-	const char *block;			/* ref_off .. the end of the month directory, one run of the source pool */
-	uint32		block_len;
-	uint64		block_off;		/* offset in the source pool or section */
-	const SiftScopeMeta *from;
-	uint32		from_ord;	/* the object the block is in, when it came from one (a refresh): its refs are read there */
-	const SiftScopeSection *sec;	/* non-NULL when block bytes are read from a spilled pool section */
-} SiftKeyNodeRec;
-typedef struct SiftKeyExcl
-{
-	SiftScopeCubeAcc all;
-	SiftScopeYearTable years;
-	SiftScopeMonthTable months;
-	SiftScopeDayTable days;
-	uint64		ring_excl_mask[SIFT_SCOPE_TOPK_RINGS_CAP];
-} SiftKeyExcl;
 #define SIFT_SCOPE_POOL_INLINE	(16 * 1024 * 1024)
-typedef struct SiftScopePoolRef
-{
-	uint64		off;
-	uint64		len;
-	uint64		owned_off;
-	SiftScopeSection source;
-} SiftScopePoolRef;
+typedef struct SiftScopePoolRef SiftScopePoolRef;
 typedef struct SiftScopePool
 {
 	MemoryContext mcxt;
@@ -63,11 +438,9 @@ typedef struct SiftScopeSort
 	uint32		active;
 	bool		unique;
 } SiftScopeSort;
-/* The blocks of blk bytes a spill of a pool of limit bytes reads back at once beside its write buffer and its file's buffer */
 extern void sift_scpool_init(SiftScopePool *p, MemoryContext mcxt, uint64 limit);
 extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);
 extern void sift_scpool_read(void *arg, uint64 off, uint64 len, void *dst);
-/* A spilled pool that takes no more bytes writes its last block and keeps no write buffer: it is only read from now on */
 extern void sift_scpool_close(SiftScopePool *p);
 typedef struct SiftScopePartSource
 {
@@ -125,38 +498,7 @@ typedef struct SiftEmit
 	SiftScopeSection list_cube;
 	const SiftScopePartSource *source;
 } SiftEmit;
-typedef struct SiftPatchedPartContrib
-{
-	uint64 part_id;
-	char *bytes;
-	uint32 len;
-} SiftPatchedPartContrib;
-typedef struct SiftCubeKeyPlan
-{
-	int64		key;
-	const SiftScopeL2Root *old;
-	SiftScopeL2Root old_root;	/* NULL: the key is new */
-	uint32		old_ord;
-	bool		from_overlay;	/* true: old / old_ord live in old->delta_overlay */
-	bool	   *dirty_node;		/* for each node of old: it goes */
-	uint64	   *dirty_refs;		/* for each node of old: bit q set if ref q goes */
-	SiftKeyNodeRec *patched_nodes;
-	uint32	   *drop;			/* ascending: the granules of the nodes that go */
-	uint32	   *dead_slices;
-	uint32	   *mask;			/* ascending: the granules of the rebuild (the drop list, and the granules that hold a member that came in) */
-	uint32		ndrop, ndead, nmask, kept_len;
-	uint64	   *taken;			/* ascending: the rows (granule << 16 | row) the kept nodes no longer count, whose ring entries go */
-	struct SiftSliceSwap *slices;	/* the slices of the granules of those rows, written again */
-	uint32		ntaken, nslices;
-	SiftScopeCubeAcc *kept_cube;
-	SiftScopeMonthTable *kept_months;
-	SiftScopeDayTable *kept_days;
-	SiftKeyExcl *kept_excl;
-	uint64		kept_off;		/* the kept tables in the kept pool of the job, until the key loop reads them back */
-	uint64	   *rebuilt_parts;	/* sorted unique base partition ids dropped/rebuilt for this key */
-	uint32		nrebuilt_parts, npatched_pcontrib;
-	SiftPatchedPartContrib *patched_pcontrib;
-} SiftCubeKeyPlan;
+typedef struct SiftCubeKeyPlan SiftCubeKeyPlan;
 typedef struct SiftRefreshJob
 {
 	const SiftScopeMeta *old;
@@ -190,25 +532,12 @@ typedef struct SiftRefreshJob
 #endif
 } SiftRefreshJob;
 typedef SiftScopeGranRef (*SiftJoinRefFn) (void *arg, SiftScopeGranRef ref);
-/* Writes a level-2 block into blk (the cubes of the key, then the month directory) and sets the offsets of root; the block is its own run of bytes, offsets from its start */
 struct SiftOptWriters;
 extern void sift_scope_write_flat(void *arg, const void *bytes, uint64 n);
 extern void sift_scope_stream_range(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len);
-struct SiftScopeDict
-{
-	uint32		n;
-	uint32		cap;
-	char	  **str;
-	uint32	   *len;
-	uint32	   *slot;			/* open addressing: code + 1, 0 empty */
-	uint32		nslot;
-	MemoryContext mcxt;
-};
-/* dayblock.c */
+struct SiftScopeDict;
 extern bool sift_test_scope_force_dense;
-extern void sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries,
-									 SiftScopeWrite *out, uint64 base, SiftScopeDayBlockEntry *entry);
-/* Each day d of want_mask the block holds into day[shift + d] (merged into it when has[shift + d]), the block decompressed once */
+extern void sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries, SiftScopeWrite *out, uint64 base, SiftScopeDayBlockEntry *entry);
 extern bool sift_dayblock_unpack_to_table(const char *bytes, const SiftScopeDayBlockEntry *entry, SiftScopeDayTable *dst);
 extern void sift_l1_days_write(const SiftScopeDayTable *days, StringInfo out);
 extern bool sift_l1_days_read(const char *bytes, uint32 len, SiftScopeDayTable *dst);
@@ -266,15 +595,7 @@ typedef struct EmSlotHdr
 } EmSlotHdr;
 StaticAssertDecl(sizeof(EmSlotHdr) % 8 == 0, "EmSlotHdr 8-byte aligned");
 #include "core/cachebudget.h"
-#include "core/sift.h"
-#include "core/bounds.h"
-#include "core/host.h"
-typedef struct SiftPairRun
-{
-	int64		member;
-	int64		key;
-	uint64		mult;
-} SiftPairRun;
+typedef struct SiftPairRun SiftPairRun;
 typedef struct SiftPairIter
 {
 	bool		(*next) (void *arg, SiftPairRun *out);
@@ -413,34 +734,7 @@ struct SiftScopePairProbe
 struct SiftOptWriters;
 #define SIFT_EMIT_STREAM_POOL_CAP	(2U * 1024U * 1024U)
 typedef struct SiftEmitStream SiftEmitStream;
-typedef struct SiftEmitStreamStitch
-{
-	SiftScopeWrite *out;
-	uint64		l1_start;
-	bool		wide;
-	uint32		nrings;
-	bool		has_time;
-	bool		has_excl;
-	SiftScopeWrite *mm_wr;
-	SiftScopeWrite *l2_wr;
-	SiftScopeWrite *year_wr;
-	SiftScopePool *year_desc_pool;
-	uint32	   *nyears;
-	SiftScopeWrite *day_wr;
-	SiftScopePool *day_desc_pool;
-	uint32	   *ndays;
-	SiftScopeWrite *excl_wr;
-	SiftScopePool *excl_key_pool;
-	SiftScopePool *excl_year_pool;
-	SiftScopePool *excl_month_pool;
-	SiftScopePool *excl_db_pool;
-	uint32	   *nexcl_keys;
-	uint32	   *nexcl_years;
-	uint32	   *nexcl_months;
-	uint32	   *nexcl_dbs;
-	uint32	   *nkeys;
-	uint32	   *nnodes;
-} SiftEmitStreamStitch;
+typedef struct SiftEmitStreamStitch SiftEmitStreamStitch;
 typedef void (*SiftScopeMergeKeysFn) (const SiftScopeMergeJob *job, const uint32 *slice_base,
 									  bool wide, SiftEmitStream *st, MemoryContext root_cx, void *arg);
 typedef void (*SiftScopeMergeMonthsFn) (SiftScopeWrite *out, void *arg);
@@ -460,22 +754,10 @@ typedef struct SiftDsetGone
 	bool		(*fn) (const void *arg, uint32 d, int64 id, int32 month, uint64 part_id);
 	const void *arg;
 } SiftDsetGone;
-typedef struct SiftSliceSwap
-{
-	uint32		slice_id;
-	SiftScopeL0SliceEntry entry;
-	char	   *bytes;
-} SiftSliceSwap;
-struct SiftPartSubCtx;
 #ifdef SIFT_TESTING
 extern bool sift_test_scope_fail_cold_contrib;
 #endif
-typedef struct SiftMpostCoarse
-{
-	uint64		part_id;
-	int64		member_lo;
-	int64		member_hi;
-} SiftMpostCoarse;
+typedef struct SiftMpostCoarse SiftMpostCoarse;
 typedef struct SiftMpostAcc
 {
 	bool		active;
@@ -491,20 +773,12 @@ typedef void (*SiftMpostHitCb) (void *arg, int64 member, uint32 gidx);
 extern void sift_mpost_init(SiftMpostAcc *a, MemoryContext mcxt, SiftScopePoolBudget *budget);
 extern void sift_mpost_close(SiftMpostAcc *a);
 extern void sift_mpost_note(SiftMpostAcc *a, uint64 part_id, int64 member, uint32 gidx);
-extern void sift_mpost_finish_ver(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
-								  const uint64 *part_ids, uint32 nparts, bool use_v2,
-								  SiftScopePool *out_pool, SiftScopeSection *out_sec);
-extern void sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts,
-							  const uint64 *part_ids, uint32 nparts,
-							  SiftScopePool *out_pool, SiftScopeSection *out_sec);
+extern void sift_mpost_finish_ver(SiftMpostAcc *a, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, bool use_v2, SiftScopePool *out_pool, SiftScopeSection *out_sec);
+extern void sift_mpost_finish(SiftMpostAcc *a, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, SiftScopePool *out_pool, SiftScopeSection *out_sec);
 extern bool sift_mpost_check(const SiftScopeSection *s);
 extern bool sift_mpost_merge_sources(const SiftScopeMergeJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec);
-extern bool sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh,
-									 const SiftRefreshJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec);
-extern bool sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts,
-									const uint64 *part_ids, uint32 nparts,
-									const int64 *sorted_members, uint32 nmembers,
-									bool *covered, SiftMpostHitCb cb, void *cb_arg);
+extern bool sift_mpost_refresh_merge(const SiftScopeMeta *old, const SiftScopeMeta *fresh, const SiftRefreshJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec);
+extern bool sift_mpost_lookup_parts(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, const int64 *sorted_members, uint32 nmembers, bool *covered, SiftMpostHitCb cb, void *cb_arg);
 #ifdef SIFT_TESTING
 typedef struct SiftScopeOptStreamStats
 {
@@ -546,12 +820,8 @@ typedef struct SiftOptWriters
 	const SiftScopeMeta *base_src;
 	bool		v2;
 } SiftOptWriters;
-extern void sift_opt_writers_emit_v2(SiftOptWriters *w, SiftScopeWrite *out,
-									 SiftScopeSecEntry *dir, uint32 *nsec);
-extern bool sift_opt_dir_read_footer(const SiftScopeSection *opt_dir, uint32 expect_magic,
-									 SiftScopeOptStreamFooter *ft);
-extern bool sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir,
-									  uint32 expect_magic);
-extern bool sift_opt_stream_verify_ranges(const SiftScopeSection *dir_sec, const SiftScopeOptStreamFooter *ft,
-										  uint64 pay_end, uint64 *off_out);
-#endif							/* SIFT_COL_SCOPE_INT_H */
+extern void sift_opt_writers_emit_v2(SiftOptWriters *w, SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nsec);
+extern bool sift_opt_dir_read_footer(const SiftScopeSection *opt_dir, uint32 expect_magic, SiftScopeOptStreamFooter *ft);
+extern bool sift_opt_stream_verify_v2(const SiftScopeSection *pay_sec, const SiftScopeSection *opt_dir, uint32 expect_magic);
+extern bool sift_opt_stream_verify_ranges(const SiftScopeSection *dir_sec, const SiftScopeOptStreamFooter *ft, uint64 pay_end, uint64 *off_out);
+#endif /* SIFT_COL_SCOPE_INT_H */

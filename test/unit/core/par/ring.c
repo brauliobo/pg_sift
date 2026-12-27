@@ -8,8 +8,8 @@
 #include <stdatomic.h>
 #include <unistd.h>
 
-#include "core/hash.h"
-#include "core/par/ffi.h"
+#include "core/cpu.h"
+#include "core/scan_types.h"
 #include "miscadmin.h"
 #include "agg/par/host.h"
 #include "test/common/pgshim.h"

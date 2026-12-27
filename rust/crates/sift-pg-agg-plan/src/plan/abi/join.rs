@@ -33,7 +33,7 @@ pub unsafe fn visit_spec_base_cols(s: &CSiftAggSpec, mut f: impl FnMut(&CSiftAgg
     }
 }
 
-/// C-ABI mirror of `SiftAggElemRte` (`src/agg/unnest/ffi.h`).
+/// C-ABI mirror of `SiftAggElemRte` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggElemRte {
@@ -48,7 +48,7 @@ pub struct CSiftAggElemRte {
     pub kinds: *mut sift_abi::PgList,
 }
 
-/// C-ABI mirror of `SiftAggJoinDim` (`src/agg/join/shape.h`).
+/// C-ABI mirror of `SiftAggJoinDim` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggJoinDim {
@@ -76,7 +76,7 @@ pub struct CSiftAggJoinDim {
     pub range: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftAggJoinShape` (`src/agg/join/shape.h`).
+/// C-ABI mirror of `SiftAggJoinShape` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggJoinShape {

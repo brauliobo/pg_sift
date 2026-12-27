@@ -5,7 +5,7 @@
 
 #include "utils/memutils.h"
 
-#include "agg/par/par.h"
+#include "agg/gen/gen.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

@@ -1,5 +1,5 @@
 //! Pure-Rust grouped `SiftDu64G` engine (open-addressing -> 64 radix buckets)
-//! (`src/agg/distinct/ffi.h`).
+//! (`src/agg/accumulator.h`).
 
 use core::mem::size_of;
 

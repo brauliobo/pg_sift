@@ -4,8 +4,8 @@
 #ifndef SIFT_AGGKERN_INT_H
 #define SIFT_AGGKERN_INT_H
 
-#include "agg/kern/kern.h"
-#include "core/popcount.h"
+#include "agg/vec.h"
+#include "core/cpu.h"
 
 extern const SiftAggKernels sift_aggkern_avx512;
 /* the AVX-512 table with the grouped slots by VPCONFLICTD (agg/kern/int.h): not the table of the level, for tests and for a core whose scatter is fast */

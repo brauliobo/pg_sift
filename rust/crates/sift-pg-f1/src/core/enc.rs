@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 zone calculation & unit encoding (`src/col/f1/enc/enc.h`),
+//! C-ABI FFI exports for Format 1 zone calculation & unit encoding (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/enc/enc.c`.
 
 use crate::guard::opt_slice;

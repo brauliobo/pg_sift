@@ -18,7 +18,7 @@ pub struct RsCcHandle {
     pub chunk: CcChunk<'static>,
 }
 
-/// C-ABI mirror of `SiftCcInfo` in `src/col/codec/codec.h`.
+/// C-ABI mirror of `SiftCcInfo` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCcInfo {

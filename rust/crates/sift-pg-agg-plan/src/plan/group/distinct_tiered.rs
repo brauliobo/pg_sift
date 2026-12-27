@@ -1,5 +1,5 @@
 //! Thin C-ABI FFI bridge for 3-tier adaptive per-group `COUNT(DISTINCT)`
-//! (`src/agg/distinct/ffi.h`), backed by `#![forbid(unsafe_code)]`
+//! (`src/agg/accumulator.h`), backed by `#![forbid(unsafe_code)]`
 //! `sift_planner::distinct_tiered`.
 
 use core::ffi::c_void;

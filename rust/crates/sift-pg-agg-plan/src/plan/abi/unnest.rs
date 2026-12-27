@@ -262,7 +262,7 @@ pub const UN_JPI_OR: i32 = 7;
 
 /* ---- Sift C-ABI mirrors not yet in other modules ---- */
 
-/// C-ABI mirror of `SiftUnColumn` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftUnColumn` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnColumn {
@@ -271,7 +271,7 @@ pub struct CSiftUnColumn {
     pub nan_refused: bool,
 }
 
-/// C-ABI mirror of `SiftUnLayout` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftUnLayout` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnLayout {
@@ -282,7 +282,7 @@ pub struct CSiftUnLayout {
     pub arg: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftUnArith` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftUnArith` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftUnArith {
@@ -291,7 +291,7 @@ pub struct CSiftUnArith {
     pub f64: [bool; SIFT_AGG_MAX_CASE + 1],
 }
 
-/// C-ABI mirror of `SiftUnPairBuf` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftUnPairBuf` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUnPairBuf {
@@ -305,7 +305,7 @@ pub use sift_pg_agg_exec::shared::f2_two_core::CSiftAggPgIn;
 
 pub use sift_pg_agg_exec::shared::f2_preagg_core::CSiftAggPgItem;
 
-/// C-ABI mirror of `SiftTwoBinPred` (`src/agg/unnest/ffi.h`).
+/// C-ABI mirror of `SiftTwoBinPred` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTwoBinPred {
@@ -317,7 +317,7 @@ pub struct CSiftTwoBinPred {
     pub val: [f64; SIFT_TWO_BIN_MAX_CLAUSES],
 }
 
-/// C-ABI mirror of `SiftTwoAggMap` (`src/agg/unnest/ffi.h`).
+/// C-ABI mirror of `SiftTwoAggMap` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTwoAggMap {
@@ -329,7 +329,7 @@ pub struct CSiftTwoAggMap {
     pub bin: CSiftTwoBinPred,
 }
 
-/// C-ABI mirror of `SiftTwoCellsPlan` (`src/agg/unnest/ffi.h`).
+/// C-ABI mirror of `SiftTwoCellsPlan` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTwoCellsPlan {
@@ -342,7 +342,7 @@ pub struct CSiftTwoCellsPlan {
     pub agg: [CSiftTwoAggMap; SIFT_TWO_CELLS_MAX_AGGS],
 }
 
-/// C-ABI mirror of `SiftTwoKeyPlan` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftTwoKeyPlan` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTwoKeyPlan {
@@ -353,7 +353,7 @@ pub struct CSiftTwoKeyPlan {
     pub attno: i16,
 }
 
-/// C-ABI mirror of `SiftTwoDeadLookupPlan` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftTwoDeadLookupPlan` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTwoDeadLookupPlan {
@@ -368,7 +368,7 @@ pub struct CSiftTwoDeadLookupPlan {
     pub parameterized: bool,
 }
 
-/// C-ABI mirror of `SiftTwoDeadLookup` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftTwoDeadLookup` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTwoDeadLookup {
@@ -381,7 +381,7 @@ pub struct CSiftTwoDeadLookup {
     pub plan: CSiftTwoDeadLookupPlan,
 }
 
-/// C-ABI mirror of `SiftTwoExtPlan` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftTwoExtPlan` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTwoExtPlan {
@@ -433,7 +433,7 @@ pub struct CSiftTwoExtPlan {
     pub jexpr_cache: *mut *mut c_void,
 }
 
-/// C-ABI mirror of `SiftAggPathBound` (`src/agg/unnest/ffi.h`).
+/// C-ABI mirror of `SiftAggPathBound` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggPathBound {

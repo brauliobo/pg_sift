@@ -7,7 +7,7 @@ use core::slice;
 use crate::abi::consts::SIFT_SHRED_OVERFLOW;
 use crate::abi::consts::SIFT_SHRED_VALUE;
 
-/// C-ABI mirror of `SiftShredKernels` in `src/col/shred/shred.h`.
+/// C-ABI mirror of `SiftShredKernels` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftShredKernels {

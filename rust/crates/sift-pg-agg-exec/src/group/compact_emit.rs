@@ -1,4 +1,4 @@
-//! Emit, unpack, upsert, and teardown helpers for `SiftCompact` (`src/agg/group/ffi.h`).
+//! Emit, unpack, upsert, and teardown helpers for `SiftCompact` (`src/agg/gen/gen.h`).
 
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;

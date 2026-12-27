@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 
-#include "core/f2/manifest/manifest.h"
+#include "core/f2/meta.h"
 #include "col/f2/ffi.h"
 #include "test/common/check.h"
 

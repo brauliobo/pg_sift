@@ -9,9 +9,9 @@
 #include "catalog/pg_type_d.h"
 
 #include "agg/par/ffi.h"
-#include "agg/vexpr/vexpr.h"
-#include "core/hash.h"
-#include "core/par/ffi.h"
+#include "agg/vec.h"
+#include "core/cpu.h"
+#include "core/scan_types.h"
 #include "host.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
@@ -649,5 +649,10 @@ bool sift_conn_has(const SiftConnKeys *k, int64 key) { pgshim_unreached("sift_co
 void sift_in_set_build(void) { pgshim_unreached("sift_in_set_build"); }
 void sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uint32 len, bool fold) { pgshim_unreached("sift_like_needle_borrow"); }
 void sift_like_parse(void) { pgshim_unreached("sift_like_parse"); }
-void sift_star_lazy_close(void) { pgshim_unreached("sift_star_lazy_close"); }
+void
+sift_star_lazy_close(SiftStarLazy *lz)
+{
+	(void) lz;
+	pgshim_unreached("sift_star_lazy_close");
+}
 SiftStrView sift_vx_strview(const uint8 *p, uint32 len) { pgshim_unreached("sift_vx_strview"); }

@@ -1,14 +1,12 @@
 /*
- * sqlite/host/rs_host.c - Embedded host implementations of src/core/sift_rs_ffi.h.
+ * sqlite/host/rs_host.c - Embedded host implementations of src/core/span.h.
  *
  * Used by both SQLite (full file) and MariaDB (compiled with -DSIFT_RS_EXTERNAL_STORE
  * so mariadb/host/rs_store.c supplies the mmap-backed buffer/xlog/page callbacks).
  */
 #include "core/host.h"
-#include "core/f1/store/store.h"
+#include "core/f1/page.h"
 #include "core/sift.h"
-#include "core/page.h"
-#include "core/sift_rs_ffi.h"
 #include "core/span.h"
 
 #include <stdio.h>

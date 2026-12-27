@@ -58,7 +58,7 @@ const ST_LAST_SHRINK_AT: usize = 39;
 const ST_SHRINK_BLOCKED_BY: usize = 40;
 pub use crate::abi::consts_shared::ST_NCOLS;
 
-/// Exact C-ABI mirror of `StatusRow` in `src/core/sql/inspect_ops.h`.
+/// Exact C-ABI mirror of `StatusRow` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CStatusResult {

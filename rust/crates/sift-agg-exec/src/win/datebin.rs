@@ -1,7 +1,7 @@
 //! `date_bin()` vector kernel with `BinSpan` fast caching, exact 128-bit Lemire
 //! remainder, `date_trunc('month')` calendar path, and exact 128-bit numeric average.
 //!
-//! Mirrors `src/agg/win/datebin.h`, `src/agg/win/datebin.c`, and `src/agg/tseries_fast.c`.
+//! Mirrors `src/agg/engine.h`, `src/agg/win/datebin.c`, and `src/agg/tseries_fast.c`.
 
 use sift_agg_vexpr::{END_TS_US, MIN_TS_US, TS_NEG_INF, TS_POS_INF, VxUnit, vcal_date_trunc};
 use sift_vec::BitMask2048;

@@ -1,4 +1,4 @@
-//! Direct C-ABI implementation of `src/agg/group/ffi.h`
+//! Direct C-ABI implementation of `src/agg/gen/gen.h`
 //! (replaces the `agg/group/order.c` portion of `src/host_pg/agg_exec_vexpr_ext.c`).
 //!
 //! All group-sort orchestration, sweep eligibility, sort-key attno wiring, and
@@ -40,7 +40,7 @@ pub use sift_pg_agg_exec::shared::plan_group_order::SWEEP_GROUP_BYTES;
 
 pub type SiftAggGroupNext = unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool;
 
-/// Opaque Rust state backing `SiftAggOrder *` (`src/agg/group/ffi.h`).
+/// Opaque Rust state backing `SiftAggOrder *` (`src/agg/gen/gen.h`).
 #[derive(Debug)]
 pub struct SiftAggOrder {
     cx: *mut HostMemCtx,

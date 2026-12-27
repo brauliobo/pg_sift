@@ -63,7 +63,7 @@ pub use sift_pg_base::abi::sift_types::SiftPlanPartList as CSiftPlanPartList;
 
 pub use sift_pg_f2_storage::storage::root::cache::CSiftPlanSnapshot;
 
-/// C-ABI mirror of `SiftVariantExcSummary` (`src/col/f2/part/format.h`, 16 bytes).
+/// C-ABI mirror of `SiftVariantExcSummary` (`src/col/f2/meta.h`, 16 bytes).
 pub(super) use sift_pg_f2_storage::manifest::col_delta_idx::CSiftVariantExcSummary;
 
 const _: () = {

@@ -24,11 +24,11 @@
 #include <zstd.h>
 #endif
 
-#include "bm25/analyze/analyze.h"
-#include "col/codec/codec.h"
-#include "core/bounds.h"
+#include "bm25/query/query.h"
+#include "col/hll.h"
+#include "core/cachebudget.h"
 #include "core/limits.h"
-#include "core/sift_rs_ffi.h"
+#include "core/span.h"
 #include "host_pg/ffi_pg.h"
 #include "test/common/pgshim.h"
 #include "test/common/rs_shim.h"

@@ -2,8 +2,8 @@
 
 #include <math.h>
 
-#include "core/cmp.h"
-#include "col/f1/enc/enc.h"
+#include "core/cachebudget.h"
+#include "col/f1/portable.h"
 #include "int.h"
 
 static const char *const scalar_paths[] = {"tenant_id", "status", "total", "discount", "channel", "region", "note", "units"};

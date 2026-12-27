@@ -5,7 +5,7 @@
 #include "postgres.h"
 
 #include "agg/planning.h"
-#include "agg/cost/ffi.h"
+#include "agg/ext.h"
 #include "test/common/check.h"
 
 /* Stubs for agg/cost/price.c & agg/cost/cost.c symbols not exercised directly */

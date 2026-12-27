@@ -328,7 +328,7 @@ pub struct SiftScopeGranHeadC {
     pub pad4: u32,
 }
 
-/// C-ABI mirror of full `SiftScopeRows` (`src/col/f2/cube/meta.h`, 2392 bytes).
+/// C-ABI mirror of full `SiftScopeRows` (`src/col/f2/del/pend.h`, 2392 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeRowsFullC {

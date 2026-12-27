@@ -54,7 +54,7 @@ pub use crate::abi::consts::SVD_PG_EXPR;
 pub use crate::plan::consts::SVD_ARITH;
 pub use crate::plan::consts::SVD_NUM_EXPR;
 
-/// C-ABI mirror of `SiftAggGuardDim` (`src/agg/join/shape.h`).
+/// C-ABI mirror of `SiftAggGuardDim` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggGuardDim {
@@ -68,7 +68,7 @@ pub struct CSiftAggGuardDim {
 
 pub use crate::plan::abi::unnest::CSiftAggExistsSplit;
 
-/// C-ABI mirror of `SiftBatchFilter` (`src/agg/join/ffi.h`).
+/// C-ABI mirror of `SiftBatchFilter` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftBatchFilter {
@@ -77,7 +77,7 @@ pub struct CSiftBatchFilter {
     pub mask: [u64; SIFT_VEC_WORDS],
 }
 
-/// C-ABI mirror of `SiftLookupReads` (`src/agg/join/ffi.h`).
+/// C-ABI mirror of `SiftLookupReads` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLookupReads {
@@ -87,7 +87,7 @@ pub struct CSiftLookupReads {
     pub probes: f64,
 }
 
-/// C-ABI mirror of `SiftAggFoundFact` (`src/agg/join/ffi.h`).
+/// C-ABI mirror of `SiftAggFoundFact` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFoundFact {
@@ -97,7 +97,7 @@ pub struct CSiftAggFoundFact {
     pub snap: *mut sift_abi::HostSnap,
 }
 
-/// C-ABI mirror of `SiftAggFoundStats` (`src/agg/join/ffi.h`).
+/// C-ABI mirror of `SiftAggFoundStats` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftAggFoundStats {

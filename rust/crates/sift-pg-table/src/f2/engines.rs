@@ -17,7 +17,7 @@ use sift_table_am::ddl_vac_engine::{
 pub use sift_abi::ffi::CSiftExtent as CExtent;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
-/// C-ABI mirror of `SiftPartColIdentity` (`src/col/f2/part/format.h`).
+/// C-ABI mirror of `SiftPartColIdentity` (`src/col/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPartColId {

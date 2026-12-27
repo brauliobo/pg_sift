@@ -20,7 +20,7 @@ use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::vac_orch::{CW14VacOp, entry_to_info};
 use crate::guard::opt_slice;
 
-/// C-ABI mirror of `SiftMaintCleanStamp` (`src/core/maint/sched.h`, 80 bytes).
+/// C-ABI mirror of `SiftMaintCleanStamp` (`src/core/maint/ffi.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftMaintCleanStamp {

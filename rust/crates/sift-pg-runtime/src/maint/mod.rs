@@ -66,7 +66,7 @@ pub struct CMaintOptions {
     pub wal_rate: c_int,
 }
 
-/// Mirror of `SiftBackendActivity` (`src/core/maint/pacer.h`, size 24).
+/// Mirror of `SiftBackendActivity` (`src/core/runtime.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CBackendActivity {

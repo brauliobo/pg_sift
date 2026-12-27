@@ -23,7 +23,7 @@ const KJ_HDR_KEY_SHIFT: u32 = 16;
 const INVALID_BLK: u32 = u32::MAX;
 const INVALID_ATT: i16 = 0;
 
-/// Status codes mirroring `enum SiftJournalIdentityStatus` (`src/col/api/journal.h`).
+/// Status codes mirroring `enum SiftJournalIdentityStatus` (`src/col/pg.h`).
 #[repr(i32)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub enum JournalIdStatus {

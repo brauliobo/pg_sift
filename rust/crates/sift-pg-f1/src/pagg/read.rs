@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 pre-aggregate cube decoding, census, and mirror
-//! (`src/col/f1/preagg/preagg.h`), replacing `src/col/f1/preagg_read/preagg_read.c`.
+//! (`src/col/f1/portable.h`), replacing `src/col/f1/preagg_read/preagg_read.c`.
 
 use core::ffi::c_int;
 use core::mem::size_of;

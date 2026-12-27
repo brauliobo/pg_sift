@@ -159,7 +159,7 @@ pub unsafe fn sift_agg_scope_route_same(a: *const c_void, b: *const c_void) -> b
     unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast()) }
 }
 
-/// Minimal prefix of `SiftCardStatsView` (`src/agg/cost/ffi.h`).
+/// Minimal prefix of `SiftCardStatsView` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCardStatsView {

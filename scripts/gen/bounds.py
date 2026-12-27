@@ -135,7 +135,7 @@ def bindings(phases, sources):
             keys.add((key, symbol(r['id']), r['unit']))
     require(not expected, 'stale SQL test bindings: %s' % sorted(expected))
     for path, source in sources.items():
-        if path == 'core/bounds.h' or 'sift_resource_id' not in source:
+        if path in ('core/bounds.h', 'core/cachebudget.h') or 'sift_resource_id' not in source:
             continue
         for match in re.finditer(r'\bsift_resource_id\s*\(([^)]*)\)', source):
             call = tuple(s.strip() for s in match[1].split(','))

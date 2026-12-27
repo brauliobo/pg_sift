@@ -6,15 +6,14 @@
 #include "access/table.h"
 #include "funcapi.h"
 #include "col/f2/cube/int.h"
-#include "col/f2/cube/list_cube.h"
-#include "col/f2/derived/ffi.h"
-#include "col/f2/scope/chunk_tree.h"
-#include "col/f2/scope/ffi.h"
-#include "col/f2/scope/int.h"
+#include "col/f2/del/pend.h"
+#include "col/f2/preagg/ffi.h"
+#include "col/skip/skip.h"
+#include "col/f2/tier/ffi.h"
 #include "core/runtime.h"
 #include "core/f2/ffi.h"
 #include "core/ffi.h"
-#include "core/sql/inspect_ops.h"
+#include "core/scan_types.h"
 
 static inline void
 sift_em_test_note_slot_cache_hit(void)
@@ -295,7 +294,6 @@ f2a_remap_mmask(void *a, const int64 *ms, uint32 n, uint32 first, uint32 ng, boo
 		pos += chunk;
 	}
 }
-#include "host_pg/ffi_pg.h"
 
 static inline const char *
 sift_scope_bytes_view(const SiftScopeSection *s, uint64 off, uint64 len, char **owned)

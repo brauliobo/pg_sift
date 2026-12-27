@@ -37,7 +37,7 @@ use sift_pg_base::abi::engine::CExplainLine;
 const FOUND_MAX_KEYS: u64 = 16384;
 const FIRST_LOW_INVALID_ATTNO: i32 = -7;
 
-/// C-ABI mirror of `SiftConnKeys` (`src/col/api/journal.h`).
+/// C-ABI mirror of `SiftConnKeys` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftConnKeys {
@@ -49,7 +49,7 @@ pub struct CSiftConnKeys {
     pub nkept: u64,
 }
 
-/// C-ABI mirror of `SiftAggFound` (`src/agg/join/ffi.h`).
+/// C-ABI mirror of `SiftAggFound` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggFound {
@@ -75,7 +75,7 @@ struct ResidQual {
     used: u64,
 }
 
-/// Rust-owned `SiftAggResid` (`src/agg/join/ffi.h`, opaque to C callers).
+/// Rust-owned `SiftAggResid` (`src/agg/expr/pg.h`, opaque to C callers).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggResid {

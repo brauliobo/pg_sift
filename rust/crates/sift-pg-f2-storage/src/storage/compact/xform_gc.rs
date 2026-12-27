@@ -40,7 +40,7 @@ use crate::guard::opt_slice;
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
 
-/// C-ABI mirror of `SiftPartMove` (`src/col/f2/part/format.h`, 40 bytes).
+/// C-ABI mirror of `SiftPartMove` (`src/col/f2/meta.h`, 40 bytes).
 use crate::f2::storage::part::base::format_abi::CPartMove as CSiftPartMove;
 
 const _: () = assert!(core::mem::size_of::<CSiftPartMove>() == 40);

@@ -2,11 +2,11 @@
  * host_pg/col_pg_prim.c - Shared thin PostgreSQL C-API leaf primitives for col & f1 Rust modules.
  */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_rs.h"
+#include "table/f1/ffi.h"
 #include "datatype/timestamp.h"
 #include "utils/timestamp.h"
-#include "core/f1/store/store.h"
-#include "core/maint/maint.h"
+#include "core/f1/page.h"
+#include "core/ffi.h"
 #include "executor/instrument.h"
 #include "storage/buffile.h"
 SiftStatus sift_cpg_mcxt_create(MemoryContext parent, const char *name, bool small, MemoryContext *out, SiftErrBuf *err) {

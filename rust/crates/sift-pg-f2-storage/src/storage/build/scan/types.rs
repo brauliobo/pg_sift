@@ -291,7 +291,7 @@ pub struct CGranuleWindow {
 /// C-ABI mirror of `SiftF2Spans` (`src/col/f2/f2.h`, 136 bytes).
 pub use crate::abi::sift_types::CSiftF2Spans;
 
-/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/ext.h`, 88 bytes).
+/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/part/ffi.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanBatchView {
@@ -308,7 +308,7 @@ pub struct CScanBatchView {
 
 pub use crate::host::CSiftF2GranOffer;
 
-/// C-ABI mirror of `SiftConjunctInit` (`src/agg/filter_adapt.h`, 32 bytes).
+/// C-ABI mirror of `SiftConjunctInit` (`src/agg/vec.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CConjunctInit {

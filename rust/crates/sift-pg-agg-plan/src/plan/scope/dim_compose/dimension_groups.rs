@@ -871,7 +871,7 @@ pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftErr
     Ok(())
 }
 
-/// C-ABI mirror of `ScopeTopkDim` (`src/agg/scope/ffi.h`).
+/// C-ABI mirror of `ScopeTopkDim` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScopeTopkDim {

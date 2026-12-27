@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/star/star.h`, replacing `src/agg/star/exec.c` (552 LOC).
+//! Live C-ABI exports for `src/agg/engine.h`, replacing `src/agg/star/exec.c` (552 LOC).
 
 use core::ffi::c_int;
 use core::ptr;

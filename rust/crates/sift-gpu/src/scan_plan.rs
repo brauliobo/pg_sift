@@ -232,7 +232,7 @@ pub fn take_distinct_count(slot: &mut i64) -> i64 {
     n
 }
 
-/// Candidate row descriptor matching `SiftGpuCand` (`src/agg/gpu/scan.h`).
+/// Candidate row descriptor matching `SiftGpuCand` (`src/agg/ext.h`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct GpuTopnCand {
     pub key: i64,

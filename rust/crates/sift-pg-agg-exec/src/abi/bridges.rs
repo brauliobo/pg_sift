@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_topn_sort_win_ord(items: *mut WinOrdItem, n: c_int) -> Sif
     }
 }
 
-/// C-ABI mirror of `SiftTwoGranCov` (`src/agg/unnest/cells_two.h`, size 40).
+/// C-ABI mirror of `SiftTwoGranCov` (`src/agg/two/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTwoGranCov {

@@ -3,8 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../src/bm25/bitmap/bitmap.h"
-#include "../../src/core/cmp.h"
+#include "../../src/bm25/runs.h"
+#include "../../src/core/cachebudget.h"
 #include "test/common/testrng.h"
 
 #ifndef SIFT_GROUP_SHIFT

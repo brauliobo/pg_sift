@@ -16,7 +16,7 @@ use crate::guard::opt_slice;
 
 pub use crate::f2::storage::abi::CTierReadReq;
 
-/// C-ABI mirror of `SiftVacSealable` (`src/col/f2/vacuum/ffi.h`, 16 bytes).
+/// C-ABI mirror of `SiftVacSealable` (`src/col/granule/filter.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVacSealable {

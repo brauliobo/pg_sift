@@ -39,7 +39,7 @@ pub struct CStrPtr(*const c_char);
 // SAFETY: pointers refer exclusively to immutable `'static` C string literals.
 unsafe impl Sync for CStrPtr {}
 
-/// Exported `const char *const sift_tbl_f2_option_names[13]` matching `src/table/ffi.h`.
+/// Exported `const char *const sift_tbl_f2_option_names[13]` matching `src/col/ffi.h`.
 #[unsafe(no_mangle)]
 pub static sift_tbl_f2_option_names: [CStrPtr; SIFT_TBL_F2_OPTIONS] = [
     CStrPtr(F2_OPTION_NAMES[0].as_ptr()),

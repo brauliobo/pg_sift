@@ -96,7 +96,7 @@ pub struct SiftIinSet {
 pub const SIFT_PARTENTRY_TAIL_BACKED: u32 = 0x100;
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftPart` (`src/col/f2/part/format.h`, 264 bytes).
+/// C-ABI mirror of `SiftPart` (`src/col/f2/meta.h`, 264 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPart {

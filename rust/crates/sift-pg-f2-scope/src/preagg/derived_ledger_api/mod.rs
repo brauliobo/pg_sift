@@ -53,7 +53,7 @@ pub(super) use crate::f2::preagg::common::{
     SIFT_DERIVED_LOOKUP_REFS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED, SIFT_FSM_QUEUE_CAP,
 };
 
-/// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/derived/ffi.h`, 48 bytes).
+/// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedOutput {

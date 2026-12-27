@@ -53,7 +53,7 @@ pub use sift_abi::ffi::CSiftColDef;
 
 pub type CSiftColSchema = sift_pg_table::types::CSiftColSchema<CSiftColDef>;
 
-/// C-ABI mirror of `SiftAggLeaves` (`src/agg/plan/ffi.h`).
+/// C-ABI mirror of `SiftAggLeaves` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggLeaves {
@@ -82,7 +82,7 @@ pub struct CSiftAggWinx {
     pub res_typid: *mut u32,
 }
 
-/// C-ABI mirror of `SiftAggWindowSpec` (`src/agg/win/ffi.h`).
+/// C-ABI mirror of `SiftAggWindowSpec` (`src/agg/par/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggWindowSpec {
@@ -123,7 +123,7 @@ const fn interval_is_finite(iv: &CPgInterval) -> bool {
 
 /* ---- 1. Direct exports for jsonb.c & array_elem.c (0 C lines!) ---- */
 
-/// Direct C-ABI export of `sift_agg_leaf_holds` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_leaf_holds` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `d` must point to a valid `SiftColDef`.
@@ -144,7 +144,7 @@ pub unsafe fn sift_agg_leaf_holds(typid: u32, typmod: i32, d: *const CSiftColDef
     )
 }
 
-/// Direct C-ABI export of `sift_agg_leaf_oid` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_leaf_oid` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `d` must point to a valid `SiftColDef`.
@@ -161,7 +161,7 @@ pub unsafe fn sift_agg_leaf_oid(d: *const CSiftColDef) -> u32 {
     0
 }
 
-/// Direct C-ABI export of `sift_agg_elem_vatt_col` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_elem_vatt_col` (`src/agg/expr/pg.h`).
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_elem_vatt_col(attno: c_int, typid: u32) -> CSiftAggCol {
     let elem =
@@ -222,7 +222,7 @@ unsafe fn find_map_group(lv: &CSiftAggLeaves, att: c_int, mkey: *const c_char) -
     }
 }
 
-/// Direct C-ABI export of `sift_agg_unnest_group_of` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_unnest_group_of` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `r` and its schema/arrays must be valid for `att`; `key` is null or NUL-terminated.
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_agg_unnest_group_of(
     }
 }
 
-/// Direct C-ABI export of `sift_agg_unnest_member_leaf` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_unnest_member_leaf` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `r` must be valid for `att`; `name` must be NUL-terminated.
@@ -492,12 +492,12 @@ pub unsafe fn sift_rs_un_each_kind_slot(el: *mut CSiftAggXElem) -> c_int {
     }
 }
 
-/// Direct C-ABI export of `sift_agg_elem_fn_oid` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_elem_fn_oid` (`src/agg/expr/pg.h`).
 pub fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
     elem_fn_oid(elem_fn)
 }
 
-/// Direct C-ABI export of `sift_agg_elems_leaf` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_elems_leaf` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `r` must be valid for `att` and `group`.
@@ -529,7 +529,7 @@ pub unsafe fn sift_agg_elems_leaf(r: *const CSiftAggLeaves, att: c_int, group: c
     }
 }
 
-/// Direct C-ABI export of `sift_agg_image_elems_seed` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_image_elems_seed` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `r` and `e` must be valid.
@@ -608,7 +608,7 @@ pub unsafe fn sift_agg_unnest_cardinality(
 
 /* ---- 2. Direct exports for late.c, month_shift.c, elem_quals.c, cells_two_dead.c ---- */
 
-/// Direct C-ABI export of `sift_agg_late_col` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_late_col` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `x` must point to a valid `SiftAggExt`.
@@ -620,7 +620,7 @@ pub unsafe fn sift_agg_late_col(x: *const CSiftAggExt, src: u32, slot: c_int) ->
     unsafe { sift_agg_elem_late(ptr::addr_of!((*x).elem), slot) }
 }
 
-/// Direct C-ABI export of `sift_agg_late_key` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_late_key` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `x` and `d` must be valid pointers with `k` in bounds.
@@ -636,12 +636,12 @@ pub unsafe fn sift_agg_late_key(x: *const CSiftAggExt, d: &CSiftAggXDim, k: c_in
     }
 }
 
-/// Direct C-ABI export of `sift_agg_month_unit_stride` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_month_unit_stride` (`src/agg/expr/pg.h`).
 pub fn sift_agg_month_unit_stride(unit: u32) -> i64 {
     month_unit_stride(unit)
 }
 
-/// Direct C-ABI export of `sift_agg_shift_interval_ok` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_shift_interval_ok` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `iv` must point to a valid `Interval`.
@@ -654,7 +654,7 @@ pub unsafe fn sift_agg_shift_interval_ok(iv: *const CPgInterval) -> bool {
     shift_interval_ok(interval_is_finite(v), v.time, v.day, v.month)
 }
 
-/// Direct C-ABI export of `sift_agg_shift_date` (`src/agg/unnest/ffi.h`).
+/// Direct C-ABI export of `sift_agg_shift_date` (`src/agg/expr/pg.h`).
 ///
 /// # Safety
 /// `iv` must be valid; `out` is null or writable.
@@ -737,7 +737,7 @@ pub unsafe fn sift_rs_un_input_of_joins(x: *const CSiftAggExt) -> bool {
     unnest_input_of_joins(&modes[..nd])
 }
 
-/// Direct C-ABI export of `sift_agg_two_dim_deferred` (`src/agg/unnest/cells_two.h`).
+/// Direct C-ABI export of `sift_agg_two_dim_deferred` (`src/agg/two/ffi.h`).
 ///
 /// # Safety
 /// `spec` may be null or valid.
@@ -757,7 +757,7 @@ pub unsafe fn sift_agg_two_dim_deferred(spec: *const CSiftAggSpec, nsources: c_i
 
 /* ---- 3. Direct exports for win/runner.c and win/window.c ---- */
 
-/// Direct C-ABI export of `sift_agg_window_partsort` (`src/agg/win/ffi.h`).
+/// Direct C-ABI export of `sift_agg_window_partsort` (`src/agg/par/ffi.h`).
 ///
 /// # Safety
 /// `spec` and `in_spec` must be valid pointers.

@@ -25,7 +25,7 @@ use crate::host::host_alloc_bytes;
 use super::distinct::SiftDictEnc;
 use super::ops::SiftPartDictC;
 
-/// C-ABI mirror of `SiftPreaggKeyBound` in `src/col/f2/preagg/storage.h` (136 bytes).
+/// C-ABI mirror of `SiftPreaggKeyBound` in `src/col/f2/journal.h` (136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggKeyBoundC {
@@ -36,7 +36,7 @@ pub struct SiftPreaggKeyBoundC {
 
 const _: () = assert!(size_of::<SiftPreaggKeyBoundC>() == 136);
 
-/// C-ABI mirror of `SiftPreaggContribChild` in `src/col/f2/preagg/storage.h` (312 bytes).
+/// C-ABI mirror of `SiftPreaggContribChild` in `src/col/f2/journal.h` (312 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggContribChildC {

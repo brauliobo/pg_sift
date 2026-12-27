@@ -18,10 +18,10 @@
 #include "test/common/pgshim.h"
 
 #include "col/granule/filter.h"
-#include "col/f2/lookup/deps.h"
+#include "col/f2/ffi.h"
 #include "col/f2/meta.h"
 #include "col/f2/cube/int.h"
-#include "core/f1/tomb/tomb.h"
+#include "table/f1/ffi.h"
 #include "core/cachebudget.h"
 
 static inline uint64

@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 
-#include "col/f2/build/stage_int.h"
+#include "col/f2/l0/shard_dir.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

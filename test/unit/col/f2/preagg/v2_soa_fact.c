@@ -7,10 +7,10 @@
 #include "port/pg_crc32c.h"
 #include "utils/rel.h"
 
-#include "col/f2/part/format.h"
+#include "col/f2/meta.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/f2/preagg/v2.h"
-#include "col/f2/preagg/storage.h"
+#include "col/f2/journal.h"
 #include "core/limits.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

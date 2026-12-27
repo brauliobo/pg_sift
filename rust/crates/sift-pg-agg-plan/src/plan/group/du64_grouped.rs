@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI bridge for grouped `SiftDu64G` (`src/agg/distinct/ffi.h`),
+//! Thin C-ABI FFI bridge for grouped `SiftDu64G` (`src/agg/accumulator.h`),
 //! backed by `#![forbid(unsafe_code)]` `sift_planner::distinct_du64g::Du64GCore`.
 
 use core::ffi::c_void;

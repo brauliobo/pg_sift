@@ -1,5 +1,5 @@
 //! Packed Inline Parts (`SFPK` v1) matching `src/col/f2/part/packed.c` and
-//! `src/col/f2/part/format.h`.
+//! `src/col/f2/meta.h`.
 //!
 //! Up to 16 tiny inline-stream parts (`<= 2000 B` each) are packed into a
 //! single `SIFT_PT_PACKED_PART` page with exact 8-byte aligned `(off, len)`

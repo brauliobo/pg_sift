@@ -27,7 +27,7 @@ use super::format_24_ext_write_allowed;
 use super::meta::SiftPreaggFamilyMeta;
 use super::ops::SiftPartDictC;
 
-/// C-ABI mirror of `SiftTransformCorrection` in `src/col/f2/compact/transform_log.h` (40 bytes).
+/// C-ABI mirror of `SiftTransformCorrection` in `src/col/f2/journal.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftTransformCorrectionC {
@@ -44,7 +44,7 @@ pub struct SiftTransformCorrectionC {
 
 const _: () = assert!(size_of::<SiftTransformCorrectionC>() == 40);
 
-/// C-ABI mirror of `SiftPreaggCorrFilter` in `src/col/f2/preagg/storage.h`.
+/// C-ABI mirror of `SiftPreaggCorrFilter` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggCorrFilterC {
@@ -97,7 +97,7 @@ pub struct SiftContribPatchInputC {
     pub ndicts: c_int,
 }
 
-/// C-ABI mirror of `SiftPreaggCostSynopsisHdr` in `src/col/f2/preagg/storage.h` (104 bytes).
+/// C-ABI mirror of `SiftPreaggCostSynopsisHdr` in `src/col/f2/journal.h` (104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggCostSynopsisHdrC {
@@ -122,7 +122,7 @@ const _: () = assert!(size_of::<SiftPreaggCostSynopsisHdrC>() == 104);
 
 use crate::f2::consts::{SIFT_PSYN_HAS_FAMILY_META, SIFT_PSYN_IS_GLOBAL};
 
-/// C-ABI mirror of `SiftPreaggCostSynopsisCube` in `src/col/f2/preagg/storage.h` (64 bytes).
+/// C-ABI mirror of `SiftPreaggCostSynopsisCube` in `src/col/f2/journal.h` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggCostSynopsisCubeC {
@@ -142,7 +142,7 @@ pub struct SiftPreaggCostSynopsisCubeC {
 
 const _: () = assert!(size_of::<SiftPreaggCostSynopsisCubeC>() == 64);
 
-/// C-ABI mirror of `SiftPreaggCostSynopsis` in `src/col/f2/preagg/storage.h`.
+/// C-ABI mirror of `SiftPreaggCostSynopsis` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggCostSynopsisC {

@@ -16,7 +16,8 @@
 #include "test/common/bench.h"
 #include "test/common/pgshim.h"
 #include "col/f2/tier/ffi.h"
-#include "core/shm/ffi.h"
+#include "core/pg.h"
+#include "core/runtime.h"
 
 volatile sig_atomic_t InterruptPending = 0;
 

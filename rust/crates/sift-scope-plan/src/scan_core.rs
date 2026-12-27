@@ -77,7 +77,7 @@ pub fn fold_agg_plan(
     (need_extra, can_scale)
 }
 
-/// Finalizes a 64-bit hash (`sift_fmix64` in `src/core/hash.h`).
+/// Finalizes a 64-bit hash (`sift_fmix64` in `src/core/cpu.h`).
 pub use sift_abi::hash::fmix64;
 
 /// Fast sorted-array membership check with contiguous-range shortcut (`sift_agg_sorted_member`).

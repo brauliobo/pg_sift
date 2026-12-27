@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 rollup reading and preagg byte-for-byte verification
-//! (`src/col/f1/preagg/preagg.h`), replacing `src/col/f1/preagg_read/{rollup.c,check.c}`.
+//! (`src/col/f1/portable.h`), replacing `src/col/f1/preagg_read/{rollup.c,check.c}`.
 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -844,7 +844,7 @@ unsafe fn open_check_ctx<'a>(
 /// Rebuilds preagg blobs matching stored schema/dims/rollups (`sift_cpagg_cube_like`).
 ///
 /// # Safety
-/// All pointers must be valid per `src/col/f1/preagg/preagg.h`.
+/// All pointers must be valid per `src/col/f1/portable.h`.
 pub unsafe extern "C" fn sift_cpagg_cube_like(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
@@ -882,7 +882,7 @@ pub unsafe extern "C" fn sift_cpagg_cube_like(
 /// Verifies stored cube & element blobs byte-for-byte against unit columns (`sift_cpagg_check`).
 ///
 /// # Safety
-/// All pointers must be valid per `src/col/f1/preagg/preagg.h`.
+/// All pointers must be valid per `src/col/f1/portable.h`.
 pub unsafe extern "C" fn sift_cpagg_check(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,
@@ -906,7 +906,7 @@ pub unsafe extern "C" fn sift_cpagg_check(
 /// Verifies stored exception blobs byte-for-byte (`sift_cpagg_check_excepts`).
 ///
 /// # Safety
-/// All pointers must be valid per `src/col/f1/preagg/preagg.h`.
+/// All pointers must be valid per `src/col/f1/portable.h`.
 pub unsafe extern "C" fn sift_cpagg_check_excepts(
     s: *const SiftColSchema,
     cols: *const SiftCPaggColC,

@@ -15,7 +15,7 @@ use super::super::lookup_deps::SiftDerivedListPart;
 use super::super::plan::SiftPreaggPlan;
 use super::CPreaggDvPart;
 
-/// C-ABI mirror of `SiftPreaggStreamCaps` (`src/col/f2/preagg/storage.h`, 80 bytes).
+/// C-ABI mirror of `SiftPreaggStreamCaps` (`src/col/f2/journal.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPreaggStreamCaps {
@@ -32,7 +32,7 @@ pub use sift_pg_f2_storage::host::CListLookupSource;
 
 const _: () = assert!(size_of::<CListLookupSource>() == 32);
 
-/// C-ABI mirror of `SiftPreaggIndexSpec` (`src/col/f2/preagg/storage.h`, 19152 bytes).
+/// C-ABI mirror of `SiftPreaggIndexSpec` (`src/col/f2/journal.h`, 19152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggIndexSpec {
@@ -69,7 +69,7 @@ pub use sift_pg_f2_storage::host::CDerivedPredicate;
 
 const _: () = assert!(size_of::<CDerivedPredicate>() == 40);
 
-/// C-ABI mirror of `SiftPreaggPartInput` (`src/col/f2/preagg/storage.h`, 56 bytes).
+/// C-ABI mirror of `SiftPreaggPartInput` (`src/col/f2/journal.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggPartInput {
@@ -111,7 +111,7 @@ pub struct CPreaggRangeSink {
 
 const _: () = assert!(size_of::<CPreaggRangeSink>() == 16);
 
-/// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/preagg/storage.h`, 24 bytes).
+/// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/journal.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPreaggDvState {
@@ -123,35 +123,35 @@ pub struct CPreaggDvState {
 
 const _: () = assert!(size_of::<CPreaggDvState>() == 24);
 
-/// C-ABI mirror of `SiftDvGran` (`src/col/f2/del/delvec_delta.h`, 40 bytes).
+/// C-ABI mirror of `SiftDvGran` (`src/col/f2/f2.h`, 40 bytes).
 pub use crate::shared::CDvGran;
 
 const _: () = assert!(size_of::<CDvGran>() == 40);
 const _: () = assert!(offset_of!(CDvGran, rows) == 16);
 
-/// C-ABI mirror of `SiftDv` (`src/col/f2/del/delvec_delta.h`, 48 bytes).
+/// C-ABI mirror of `SiftDv` (`src/col/f2/f2.h`, 48 bytes).
 pub use crate::shared::CDv;
 
 const _: () = assert!(size_of::<CDv>() == 48);
 const _: () = assert!(offset_of!(CDv, gran) == 40);
 
-/// C-ABI mirror of `SiftDvHeaderData` (`src/col/f2/del/delvec_delta.h`, 72 bytes).
+/// C-ABI mirror of `SiftDvHeaderData` (`src/col/f2/f2.h`, 72 bytes).
 pub use crate::shared::CDvHeaderData;
 
 const _: () = assert!(size_of::<CDvHeaderData>() == 72);
 
-/// C-ABI mirror of `SiftDvGranuleEntry` (`src/col/f2/del/delvec_delta.h`, 24 bytes).
+/// C-ABI mirror of `SiftDvGranuleEntry` (`src/col/f2/f2.h`, 24 bytes).
 pub use crate::shared::CDvGranuleEntry;
 
 const _: () = assert!(size_of::<CDvGranuleEntry>() == 24);
 
-/// C-ABI mirror of `SiftGranuleState` (`src/col/f2/preagg/storage.h`, 56 bytes).
+/// C-ABI mirror of `SiftGranuleState` (`src/col/f2/journal.h`, 56 bytes).
 pub use crate::shared::CGranuleState;
 
 const _: () = assert!(size_of::<CGranuleState>() == 56);
 const _: () = assert!(offset_of!(CGranuleState, flags) == 4);
 
-/// C-ABI mirror of `SiftGranuleStateSec` (`src/col/f2/preagg/storage.h`, 16-byte header + flexible array).
+/// C-ABI mirror of `SiftGranuleStateSec` (`src/col/f2/journal.h`, 16-byte header + flexible array).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CGranuleStateSec {
@@ -164,7 +164,7 @@ pub struct CGranuleStateSec {
 
 const _: () = assert!(size_of::<CGranuleStateSec>() == 16);
 
-/// C-ABI mirror of `SiftTransformPreaggCorrs` (`src/col/f2/compact/transform_log.h`, 48 bytes).
+/// C-ABI mirror of `SiftTransformPreaggCorrs` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTransformPreaggCorrs {
@@ -201,7 +201,7 @@ pub struct CMergeLookupSources {
 
 const _: () = assert!(size_of::<CMergeLookupSources>() == 48);
 
-/// C-ABI mirror of `SiftColRemap` (`src/col/f2/rowbuf/rowbuf.h`, 40 bytes).
+/// C-ABI mirror of `SiftColRemap` (`src/col/f2/preagg/v2.h`, 40 bytes).
 pub use crate::shared::CSiftColRemap as CColRemap;
 
 const _: () = assert!(size_of::<CColRemap>() == 40);
@@ -211,7 +211,7 @@ pub use sift_pg_f2_storage::host::CF2HostOps;
 const _: () = assert!(size_of::<CF2HostOps>() == 128);
 const _: () = assert!(offset_of!(CF2HostOps, build_col_remap) == 104);
 
-/// C-ABI mirror of `SiftPartSpec` (`src/col/f2/part/format.h`, 176 bytes).
+/// C-ABI mirror of `SiftPartSpec` (`src/col/f2/meta.h`, 176 bytes).
 pub use crate::shared::CPartSpec;
 
 const _: () = assert!(size_of::<CPartSpec>() == 176);
@@ -246,7 +246,7 @@ const _: () = assert!(offset_of!(CF2Store, leaf_attno) == 200);
 const _: () = assert!(offset_of!(CF2Store, headerless) == 275);
 const _: () = assert!(offset_of!(CF2Store, spec) == 408);
 
-/// C-ABI mirror of `SiftPartHeaderData` (`src/col/f2/part/format.h`, 104 bytes).
+/// C-ABI mirror of `SiftPartHeaderData` (`src/col/f2/meta.h`, 104 bytes).
 pub use crate::shared::CPartHeaderData;
 
 const _: () = assert!(size_of::<CPartHeaderData>() == 104);
@@ -267,7 +267,7 @@ const _: () = assert!(offset_of!(CPart, nextlist_pages) == 152);
 const _: () = assert!(offset_of!(CPart, is_packed) == 172);
 const _: () = assert!(offset_of!(CPart, remote) == 176);
 
-/// C-ABI mirror of `SiftRowBuf` (`src/col/f2/rowbuf/rowbuf.h`, 272 bytes).
+/// C-ABI mirror of `SiftRowBuf` (`src/col/f2/preagg/v2.h`, 272 bytes).
 pub use crate::shared::CRowBuf;
 
 const _: () = assert!(size_of::<CRowBuf>() == 272);
@@ -312,7 +312,7 @@ pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 
 const _: () = assert!(size_of::<CStrCell>() == 16);
 
-/// C-ABI mirror of `SiftColDeltaGranMap` (`src/col/f2/col_delta/idx.h`, 40 bytes).
+/// C-ABI mirror of `SiftColDeltaGranMap` (`src/col/granule/filter.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CColDeltaGranMap {
@@ -326,7 +326,7 @@ const _: () = assert!(size_of::<CColDeltaGranMap>() == 40);
 const _: () = assert!(offset_of!(CColDeltaGranMap, attnum_bloom) == 8);
 const _: () = assert!(offset_of!(CColDeltaGranMap, delta_cut) == 16);
 
-/// C-ABI mirror of `SiftColDeltaPatch` (`src/col/f2/col_delta/idx.h`, 16 bytes).
+/// C-ABI mirror of `SiftColDeltaPatch` (`src/col/granule/filter.h`, 16 bytes).
 pub use crate::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
 
 const _: () = assert!(size_of::<CColDeltaPatch>() == 16);

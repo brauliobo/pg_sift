@@ -1,7 +1,7 @@
 //! Intermediate representation (`VexprNode`, `VecOp`, `VexprProg`) for the
 //! 16-register / 16-mask 3VL expression virtual machine.
 //!
-//! Mirrors `src/agg/vexpr/vexpr.h`.
+//! Mirrors `src/agg/vec.h`.
 
 use sift_shred::LikePattern;
 use sift_vec::{InSet, PredOp, VecTag};
@@ -15,7 +15,7 @@ pub(crate) const VEXPR_MAX_MASKS: usize = 16;
 /// Maximum operations per compiled program (`SIFT_VEXPR_MAX_OPS`).
 pub(crate) const VEXPR_MAX_OPS: usize = 1024;
 
-/// Bitflags modifying a [`VecOp`] (`VOP_FLAG_*` in `src/agg/vexpr/vexpr.h`).
+/// Bitflags modifying a [`VecOp`] (`VOP_FLAG_*` in `src/agg/vec.h`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
 pub struct VopFlags(pub u16);
 

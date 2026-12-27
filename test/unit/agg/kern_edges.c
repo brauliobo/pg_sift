@@ -9,7 +9,7 @@
 
 #include "test/common/check.h"
 #include "test/unit/agg/kern_int.h"
-#include "agg/vexpr/vexpr.h"
+#include "agg/vec.h"
 
 static const uint16 sizes[] = {0, 1, 3, 4, 5, 7, 8, 63, 64, 65, 127, 128, 129, 2047, 2048};
 

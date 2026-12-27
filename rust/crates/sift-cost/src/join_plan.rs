@@ -13,7 +13,7 @@ use sift_abi::pg::FLOAT4OID;
 use sift_abi::pg::FLOAT8OID;
 use sift_abi::pg::NUMERICOID;
 
-/// Role constants matching `src/agg/join/shape.h`.
+/// Role constants matching `src/agg/ffi.h`.
 pub const ROLE_FACT: i32 = -2;
 pub const ROLE_ELEM: i32 = -1;
 pub const ROLE_NONE: i32 = -3;

@@ -135,7 +135,7 @@ pub struct CPlanSnapshotPrefix {
 
 pub use sift_pg_table::types::CSiftF2Loc;
 
-/// C-ABI prefix mirror of `SiftF2GranuleBuf` (`src/col/f2/gbuf/gbuf.h`).
+/// C-ABI prefix mirror of `SiftF2GranuleBuf` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2GranuleBufPrefix {

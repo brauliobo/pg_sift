@@ -19,14 +19,10 @@
 #include "utils/ruleutils.h"
 
 #include "agg/ffi.h"
-#include "agg/fuse/ffi.h"
-#include "agg/join/ffi.h"
-#include "agg/join/shape.h"
-#include "agg/plan/cte/int.h"
-#include "agg/plan/ffi.h"
-#include "agg/planning.h"
-#include "agg/qual/ffi.h"
+#include "agg/accumulator.h"
+#include "agg/expr/pg.h"
 #include "agg/star/ffi.h"
+#include "agg/planning.h"
 #include "host_pg/agg_plan_pg.h"
 #include "host_pg/agg_exec_pg_group.h"
 

@@ -10,7 +10,7 @@
 #include <stdlib.h>
 
 #include "core/host.h"
-#include "bm25/kernels/kernels.h"
+#include "bm25/query/query.h"
 
 #define N		3000
 #define ROUNDS	400

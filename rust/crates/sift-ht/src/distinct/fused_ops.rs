@@ -1,6 +1,6 @@
 //! Safe slice-based table and radix-bucket kernels for 64-arm fused `COUNT(DISTINCT)`.
 //!
-//! Backs `agg_exec_f2_ffi::ht_fused` (`src/agg/distinct/ffi.h`) with zero `unsafe`.
+//! Backs `agg_exec_f2_ffi::ht_fused` (`src/agg/accumulator.h`) with zero `unsafe`.
 
 use crate::distinct::fused::dedup_hash_table;
 use crate::hash::du64_pair_hash;

@@ -22,7 +22,7 @@ pub use crate::abi::consts::SIFT_LIST_BLOCK;
 pub const SIFT_VOP_AND: c_int = 0;
 pub const SIFT_VOP_OR: c_int = 1;
 
-/// C-ABI mirror of `sift_grp` in `src/bm25/bitmap/bitmap.h`.
+/// C-ABI mirror of `sift_grp` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftGrp {

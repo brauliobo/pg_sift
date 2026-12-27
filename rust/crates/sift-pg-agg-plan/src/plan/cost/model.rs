@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `src/agg/cost/ffi.h`, `src/agg/cost/ffi.h`,
+//! C-ABI FFI exports for `src/agg/ext.h`, `src/agg/ext.h`,
 //! and range-join interval/selectivity kernels (`src/agg/cost/range_join*.c`),
 //! backed by `sift_cost::{model, card_est, card_stats, range_join}`.
 
@@ -19,7 +19,7 @@ use sift_cost::range_join::{PeriodRange, range_join_period_selectivity};
 use sift_plan_ir::PgCostParams;
 
 // ============================================================================
-// 1. Five-input cost model (`src/agg/cost/ffi.h`)
+// 1. Five-input cost model (`src/agg/ext.h`)
 // ============================================================================
 
 pub use sift_pg_agg_exec::abi::cost::SiftCostInputs;
@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_agg_choose_workers(
 }
 
 // ============================================================================
-// 2. Zero-I/O Cardinality Estimator (`src/agg/cost/ffi.h`)
+// 2. Zero-I/O Cardinality Estimator (`src/agg/ext.h`)
 // ============================================================================
 
 pub use sift_pg_f2_storage::host::SiftCardMcv;

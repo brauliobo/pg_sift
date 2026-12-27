@@ -7,7 +7,7 @@
 
 #include <setjmp.h>
 
-#include "core/sift_rs_ffi.h"
+#include "core/span.h"
 #include "test/common/pgshim.h"
 
 extern _Thread_local sigjmp_buf *sift_rs_host_jmp;

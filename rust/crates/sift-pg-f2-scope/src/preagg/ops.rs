@@ -19,7 +19,7 @@ pub use sift_pg_f2_storage::host::SiftPartDictC;
 
 const _: () = assert!(size_of::<SiftPartDictC>() == 40);
 
-/// C-ABI mirror of `SiftCompactLineageGran` in `src/col/f2/compact/compact.h` (16 bytes).
+/// C-ABI mirror of `SiftCompactLineageGran` in `src/col/f2/f2.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCompactLineageGranC {

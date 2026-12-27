@@ -105,7 +105,7 @@ def bindings(schema, outputs, jobs):
         if job not in jobs:
             raise ValueError(f'{key}: missing dispatch for {job}: register {fixture} in the CI plan')
         paths = {fixture, fragments[key], *outputs, 'scripts/gen/limits.sh', 'scripts/gen/bounds.py',
-                 'src/core/limits.h', 'src/host_pg/core_rt_pg.c', 'src/core/bounds.h', 'src/core/ffi.h', 'src/host_pg/core_rt_pg_sql.c'}
+                 'src/core/limits.h', 'src/host_pg/core_rt_pg.c', 'src/core/cachebudget.h', 'src/core/ffi.h', 'src/host_pg/core_rt_pg_sql.c'}
         if fixture.startswith('test/sql/'):
             paths.add(fixture.replace('test/sql/', 'test/expected/').replace('.sql', '.out'))
         paths.update('src/' + s.split('@')[0] for s in paths_of(phase) if os.path.exists('src/' + s.split('@')[0]))

@@ -1,16 +1,456 @@
 #ifndef SIFT_AGG_PLANNING_H
 #define SIFT_AGG_PLANNING_H
-#include "catalog/pg_type_d.h"
-#include "postgres.h"
-#include "access/attnum.h"
-#include "nodes/execnodes.h"
 #include "agg/vec.h"
-#include "agg/vexpr/vexpr.h"
+#include "core/limits.h"
+#if defined(__x86_64__)
+#include <emmintrin.h>
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+#define SIFT_HT_GROUP_WIDTH		16
+#define SIFT_HT_NO_EXT			UINT32_MAX
+typedef struct SiftWideKey
+{
+	uint32		len;
+	uint8		bytes[FLEXIBLE_ARRAY_MEMBER];
+} SiftWideKey;
+typedef union SiftInlineKey16
+{
+	uint64		u64[2];
+	int64		i64[2];
+	struct
+	{
+		union
+		{
+			SiftWideKey *ref;
+			uint64		len;
+		};
+		uint64		key_nulls;	/* the null flags of up to 64 key columns */
+	}			wide;
+} SiftInlineKey16;
+typedef struct __attribute__((aligned(64))) SiftAggSlot64
+{
+	uint64		hash64;
+	SiftInlineKey16 key;
+	uint32		flags;
+	uint32		ext_idx;
+	union
+	{
+		int64		i64[4];
+		double		f64[4];
+		SiftI128	i128[2];
+		uint8		raw[32];
+	}			agg;
+} SiftAggSlot64;
+_Static_assert(sizeof(SiftAggSlot64) == 64, "SiftAggSlot64 is one cache line");
+typedef struct SiftSaltedHT
+{
+	uint8	   *ctrl;			/* capacity + SIFT_HT_GROUP_WIDTH bytes: the first group is mirrored at the end, so that a group load never wraps */
+	SiftAggSlot64 *slots;
+	uint32		capacity;		/* a power of 2 */
+	uint32		mask;
+	uint32		count;
+	uint32		grow_at;
+	uint32		lock_at;		/* not 0: the batch upserts (sift_ht_upsert_batch, sift_ht_upsert_wide_lazy) make no group once the table has this many, and return NULL for a key it has not */
+	uint32		gen;			/* never 0; changes whenever the slots move or the groups go (growth, clear): what a pointer to a slot was taken at */
+	MemoryContext cxt;			/* what the table allocates in, whatever context is current when it grows */
+	bool		key_is_wide;
+	bool		key_is_text;	/* the wide keys are strings that are equal when their bytes are: made by sift_ht_init_str */
+	uint32		ext_stride;		/* 0: no extended state; else a multiple of 16 */
+	uint32		ext_dist_off;	/* byte offset in a state block of a SiftDistSet pointer, or SIFT_HT_NO_EXT */
+	uint32		ext_used;
+	uint32		ext_cap;
+	uint8	   *ext_slab;
+	uint64		arena_used;
+	uint64		arena_cap;
+	struct SiftHtChunk *arena;
+	bool		inline_ext;
+} SiftSaltedHT;
+extern uint32 sift_ht_match16_scalar(const uint8 *ctrl, uint8 b);
+extern uint32 sift_ht_match16(const uint8 *ctrl, uint8 b);
+extern void sift_ht_simd_init(void);
+extern bool sift_ht_use_simd;
+#if defined(__x86_64__)
+extern bool sift_ht_use_avx2;
+extern uint32 sift_ht_next_occupied_avx2(const SiftSaltedHT *ht, uint32 pos);
+#endif
+#if defined(__x86_64__)
+typedef uint32 SiftHtMask;
+static inline SiftHtMask
+sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
+{
+	if (__builtin_expect(sift_ht_use_simd, 1))
+		return (uint32) _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i *) ctrl), _mm_set1_epi8((char) b)));
+	return sift_ht_match16_scalar(ctrl, b);
+}
+#define SIFT_HT_MASK_NEXT(m)	((uint32) __builtin_ctz(m))
+#define SIFT_HT_MASK_CLEAR(m)	((m) &= (m) - 1)
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+typedef uint64 SiftHtMask;
+static inline SiftHtMask
+sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
+{
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		const uint8x16_t eq = vceqq_u8(vld1q_u8(ctrl), vdupq_n_u8(b));
+		return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)), 0);
+	}
+	{
+		uint64		m = 0;
+		for (int i = 0; i < SIFT_HT_GROUP_WIDTH; i++)
+			if (ctrl[i] == b)
+				m |= UINT64CONST(0xF) << (4 * i);
+		return m;
+	}
+}
+#define SIFT_HT_MASK_NEXT(m)	((uint32) (__builtin_ctzll(m) >> 2))
+#define SIFT_HT_MASK_CLEAR(m)	((m) &= ~(UINT64CONST(0xF) << __builtin_ctzll(m)))
+#else
+typedef uint32 SiftHtMask;
+static inline SiftHtMask
+sift_ht_match16_fast(const uint8 *ctrl, uint8 b)
+{
+	return sift_ht_match16_scalar(ctrl, b);
+}
+#define SIFT_HT_MASK_NEXT(m)	((uint32) __builtin_ctz(m))
+#define SIFT_HT_MASK_CLEAR(m)	((m) &= (m) - 1)
+#endif
+extern void sift_ht_init(SiftSaltedHT *ht, uint32 min_slots);
+extern void sift_ht_init_ex(SiftSaltedHT *ht, uint32 min_slots, bool wide_key, uint32 ext_stride, uint32 ext_dist_off);
+extern bool sift_text_bytes_equal(Oid collid);
+extern void sift_ht_destroy(SiftSaltedHT *ht);
+static inline uint64
+sift_ht_bytes(const SiftSaltedHT *ht)
+{
+	return (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1) + (uint64) ht->ext_cap * ht->ext_stride + ht->arena_cap;
+}
+extern void sift_ht_shrink_to(SiftSaltedHT *ht, uint32 min_slots);
+extern void sift_ht_reserve(SiftSaltedHT *ht, uint32 n);
+extern void sift_ht_presize(SiftSaltedHT *ht, uint32 n);
+extern SiftAggSlot64 *sift_ht_upsert(SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key, bool *found);
+extern SiftAggSlot64 *sift_ht_find(const SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key);
+extern uint64 sift_hash_bytes(const void *p, uint32 len);
+static inline uint32
+sift_ht_next_occupied(const SiftSaltedHT *ht, uint32 pos)
+{
+#if defined(__x86_64__)
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		if (pos < ht->capacity)
+		{
+			const uint32 m = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
+			if (m != 0)
+				return Min(pos + (uint32) __builtin_ctz(m), ht->capacity);
+			pos += 16;
+			if (__builtin_expect(sift_ht_use_avx2, 1))
+				return sift_ht_next_occupied_avx2(ht, pos);
+			while (pos < ht->capacity)
+			{
+				const uint32 m2 = (uint32) _mm_movemask_epi8(_mm_loadu_si128((const __m128i *) (ht->ctrl + pos)));
+				if (m2 != 0)
+					return Min(pos + (uint32) __builtin_ctz(m2), ht->capacity);
+				pos += 16;
+			}
+		}
+		return ht->capacity;
+	}
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+	if (__builtin_expect(sift_ht_use_simd, 1))
+	{
+		while (pos < ht->capacity)
+		{
+			const uint8x16_t occ = vcltzq_s8(vreinterpretq_s8_u8(vld1q_u8(ht->ctrl + pos)));
+			const uint64 m = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(occ), 4)), 0);
+			if (m != 0)
+				return Min(pos + (uint32) (__builtin_ctzll(m) >> 2), ht->capacity);
+			pos += 16;
+		}
+		return ht->capacity;
+	}
+#endif
+	while (pos < ht->capacity)
+	{
+		uint64		w;
+		memcpy(&w, ht->ctrl + pos, sizeof(w));
+		w &= UINT64CONST(0x8080808080808080);
+		if (w != 0)
+			return Min(pos + ((uint32) __builtin_ctzll(w) >> 3), ht->capacity);
+		pos += 8;
+	}
+	return ht->capacity;
+}
+#define SIFT_HT_FOREACH(ht, s) \
+	for (uint32 i_ = sift_ht_next_occupied(ht, 0); i_ < (ht)->capacity; i_ = sift_ht_next_occupied(ht, i_ + 1)) \
+		if ((s) = &(ht)->slots[i_], true)
+static inline uint8 *
+sift_ht_ext_idx(const SiftSaltedHT *ht, uint32 idx)
+{
+	return ht->ext_slab + (size_t) idx * ht->ext_stride;
+}
+static inline uint8 *
+sift_ht_ext(const SiftSaltedHT *ht, const SiftAggSlot64 *s)
+{
+	return ht->inline_ext ? (uint8 *) s->agg.raw : sift_ht_ext_idx(ht, s->ext_idx);
+}
+typedef struct SiftRecBuf
+{
+	uint8	   *p;
+	uint32		cap;
+} SiftRecBuf;
+typedef void (*SiftRecPut) (void *arg, uint64 hash, const uint8 *rec, uint32 len);
+struct SiftRecMerge;
+typedef struct SiftRadixShape
+{
+	bool		wide_key;
+	bool		inline_ext;
+	uint32		ext_stride;
+	uint32		ext_dist_off;
+	const void *ctx;
+	void		(*init) (const struct SiftRadixShape *sh, SiftAggSlot64 *slot, uint8 *ext);
+	void		(*merge) (const struct SiftRadixShape *sh, SiftAggSlot64 *dst, uint8 *dst_ext, const SiftAggSlot64 *src, const uint8 *src_ext);
+	void		(*flush) (const struct SiftRadixShape *sh, const SiftSaltedHT *ht, SiftRecBuf *buf, SiftRecPut put, void *arg);
+	void		(*merge_rec) (const struct SiftRadixShape *sh, struct SiftRecMerge *m, const uint8 *rec);
+	void		(*part_begin) (const struct SiftRadixShape *sh);
+	uint64		(*held) (const struct SiftRadixShape *sh);
+} SiftRadixShape;
+typedef struct SiftRecMerge
+{
+	const SiftRadixShape *shape;
+	SiftSaltedHT *ht;
+	uint64		dist_bytes;
+	uint8	   *ext_copy;		/* the state block of the record in hand, in storage aligned for the states: a record is aligned to 8 bytes */
+} SiftRecMerge;
+#define sift_spill_arena_limit() ((uint64) sift_limit(max_wide_alloc_bytes, MaxAllocSize) / 2)
+typedef struct SiftGroupSpill SiftGroupSpill;
+extern SiftGroupSpill *sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget);
+extern void sift_gspill_put_ht(SiftGroupSpill *sp, const SiftSaltedHT *ht);
+extern uint32 sift_gspill_nparts(const SiftGroupSpill *sp);
+typedef struct SiftGroupSpillIter SiftGroupSpillIter;
+extern SiftGroupSpillIter *sift_gspill_iter_begin(SiftGroupSpill *sp, uint64 budget, bool consume);
+extern const SiftSaltedHT *sift_gspill_iter_next(SiftGroupSpillIter *it);
+extern void sift_gspill_iter_end(SiftGroupSpillIter *it);
+extern void sift_gspill_free(SiftGroupSpill *sp);
+#define SIFT_TWOLEVEL_BITS		8
+#define SIFT_TWOLEVEL_BUCKETS	(1U << SIFT_TWOLEVEL_BITS)
+#define SIFT_TWOLEVEL_THRESHOLD	98304U	/* ~100K groups auto-conversion threshold */
+typedef struct SiftTwoLevelHT
+{
+	SiftRadixShape shape;
+	MemoryContext cxt;
+	bool		two_level;
+	SiftSaltedHT single;
+	SiftSaltedHT buckets[SIFT_TWOLEVEL_BUCKETS];
+	bool		bucket_init[SIFT_TWOLEVEL_BUCKETS];
+	uint64		bucket_epoch[SIFT_TWOLEVEL_BUCKETS];
+	uint64		spilled_mask[SIFT_TWOLEVEL_BUCKETS / 64];
+	uint64		epoch;
+	uint64		count;
+	uint32		evictions;
+} SiftTwoLevelHT;
+extern void sift_tlht_init(SiftTwoLevelHT *tl, const SiftRadixShape *shape, uint32 min_slots);
+extern void sift_tlht_convert(SiftTwoLevelHT *tl);
+extern SiftAggSlot64 *sift_tlht_upsert(SiftTwoLevelHT *tl, uint64 hash, const SiftInlineKey16 *key, bool *found);
+extern void sift_tlht_upsert_batch(SiftTwoLevelHT *tl, const uint64 *hashes, const SiftInlineKey16 *keys, uint32 n, SiftAggSlot64 **slots);
+extern uint32 sift_tlht_evict_coldest(SiftTwoLevelHT *tl, SiftGroupSpill *sp, uint64 target_bytes);
+extern void sift_tlht_flush_to_spill(SiftTwoLevelHT *tl, SiftGroupSpill *sp, bool only_spilled);
+extern uint64 sift_tlht_bytes(const SiftTwoLevelHT *tl);
+extern void sift_tlht_destroy(SiftTwoLevelHT *tl);
+static inline void
+sift_i128_add(SiftI128 *a, SiftI128 b)
+{
+	const uint64 lo = a->lo + b.lo;
+	a->hi = (int64) ((uint64) a->hi + (uint64) b.hi + (lo < a->lo));
+	a->lo = lo;
+}
+#include "core/compat.h"
 #include "core/host.h"
+#include "core/span.h"
+#include "postgres.h"
+#include "access/relscan.h"
+#include "access/skey.h"
+#include "miscadmin.h"
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
-#include "core/limits.h"
-#include "agg/kern/kern.h"
+#include "bm25/query/query.h"
+#include "core/span.h"
+#define SIFT_GSEL_SPARSE_MAX	64
+typedef enum SiftGranuleSelKind
+{
+	SIFT_GSEL_EMPTY = 0,		/* 0 snapshot-qualified rows: skip granule */
+	SIFT_GSEL_ALL,				/* all live rows in granule match and are snapshot-qualified */
+	SIFT_GSEL_SPARSE_SELECTED,	/* small subset selected: iterate offsets[0..nselected-1] */
+	SIFT_GSEL_SPARSE_EXCLUDED,	/* almost all selected: offsets[0..nexcluded-1] are excluded */
+	SIFT_GSEL_DENSE_MIXED		/* mixed bitmap: vectorized granule scan */
+} SiftGranuleSelKind;
+typedef struct SiftGranuleSel
+{
+	SiftGranuleSelKind kind;
+	uint32		nrows;			/* total rows in granule */
+	uint32		nselected;		/* snapshot-qualified selected rows */
+	uint32		nexcluded;		/* nrows - nselected */
+	bool		snapshot_exact;	/* visibility decided without per-row heap checks */
+	bool		scope_covered;	/* scope membership covers all selected rows */
+	bool		pred_covered;	/* structured predicates decided without maybe bits */
+	bool		text_covered;	/* text postings cover all rows (or no text filter) */
+	bool		derived_covered;/* derived preagg/cube can answer this granule directly */
+	uint16		offsets[SIFT_GSEL_SPARSE_MAX];
+} SiftGranuleSel;
+typedef enum SiftHybridDir
+{
+	SIFT_HYB_NONE = 0,					/* the standard plan wins */
+	SIFT_HYB_COL_TO_BM25,
+	SIFT_HYB_BM25_TO_COL,
+	SIFT_HYB_ADAPTIVE,					/* a parameter leaves the selectivities unknown: the executor takes the cheaper direction (sift_hybrid_pick) once the query is bound; never a direction of a run */
+	SIFT_HYB_OR							/* the query is ORed with structured quals: their rows, then the matches they do not take; not a direction of a run */
+} SiftHybridDir;
+typedef enum SiftHybridHost
+{
+	SIFT_HYB_HOST_COL = 0,				/* a sift_col index on a heap: the heap decides visibility and may hold HOT chains */
+	SIFT_HYB_HOST_TABLE					/* a sift_table: the store decides visibility and hands a row over by the TID of its HOT chain's root, as its indexes do */
+} SiftHybridHost;
+typedef struct SiftHybridEst
+{
+	SiftHybridHost host;
+	double		rows;					/* live rows */
+	double		granules;				/* granules of the store */
+	double		col_granules;			/* granules the skip index leaves for the structured quals (granules when unknown) */
+	double		heap_fetch;				/* cost of the random heap fetch of one hit (a cold fraction of random_page_cost): what the visibility of a row costs (of a sift_table SIFT_TABLE_VET_OPS: its store decides it) */
+	double		row_fetch;				/* cost of giving one hit as a row: the heap fetch, or the fetch of the row of a sift_table by its TID */
+	double		sel_col;				/* rows the structured quals keep, from the skip index and the statistics */
+	double		sel_bm25;				/* rows the query matches, from the dictionaries' document frequencies */
+	double		postings;				/* the postings of the query's terms, which the text scan walks for all of its matches */
+	double		limit;					/* LIMIT of a ranked scan, 0 without */
+	double		hit_budget;				/* bytes of work_mem the ranked search may hold for the hits no LIMIT bounds, 0 for any */
+	bool		ranked;					/* ORDER BY score */
+	bool		has_col_quals;			/* the store decides structured quals: it decodes their columns on the rows it reads */
+	bool		covered;				/* the store holds every column the query reads */
+	double		sel_acl;				/* rows the semi join of a tenant's key set lets through (1 without one); part of sel_col */
+	bool		has_residual;			/* a qual the store does not decide stays for the heap */
+	bool		agg_mode;				/* the rows are folded into groups, not returned in score order */
+	bool		reads_score;			/* sift.score is read; without it or ranked the text scan is the unordered bitmap evaluation, which scores nothing */
+	bool		probeable;				/* a plan of the standard kind can reach the rows through an index on the key set of the tenant's EXISTS (a custom plan: the set is known) */
+	double		probe_rows;				/* ... and the keys of the set it probes */
+	double		bm25_dict_cost;			/* the text index's dictionary lookups, which every direction and the standard plan pay */
+	double		allvisfrac;				/* fraction of the heap's pages that are all-visible: the rows of those pages need no heap check */
+	double		heap_blocks;			/* blocks of the heap's pages that the ranker scores one at a time (SIFT_BLK_PAGES) */
+	bool		wide_scan;				/* Format 2.1 expanded covered scan (partitions, joins, multi-@@> without structured quals) */
+} SiftHybridEst;
+typedef struct SiftHybridCosts
+{
+	double		col_to_bm25;			/* DBL_MAX when the direction does not apply */
+	double		bm25_to_col;
+	double		standard;				/* the ranked scan with a residual filter and a heap fetch per hit */
+} SiftHybridCosts;
+extern bool sift_hybrid_beats(double cost, const SiftHybridCosts *costs);
+extern SiftHybridDir sift_hybrid_choose(const SiftHybridEst *est, SiftHybridCosts *costs);
+typedef struct SiftHybridStats
+{
+	SiftHybridDir dir;
+	SiftHybridHost host;
+	uint64		chunks;					/* bridges built */
+	uint64		bridge_tids;			/* TIDs of exact pages, over the chunks */
+	uint64		pages_exact;			/* heap pages the bridges hold exactly and whole */
+	uint64		pages_lossy;
+	uint64		granules_seen;
+	uint64		granules_skipped;		/* by the bridge, before any column was read */
+	uint64		granules_empty;			/* per-granule selection: Empty after visibility/predicate composition */
+	uint64		granules_all;			/* per-granule selection: All */
+	uint64		granules_sparse_sel;	/* per-granule selection: Sparse selected */
+	uint64		granules_sparse_excl;	/* per-granule selection: Sparse excluded */
+	uint64		granules_dense;			/* per-granule selection: Dense mixed */
+	uint64		rows_probed;			/* rows of the surviving granules looked up in the bridge */
+	uint64		rows_emitted;
+	uint64		bridge_rejects;			/* A: hits of the ranked search that are in no page of the bridge */
+	uint64		lossy_rechecks;			/* A: hits on a lossy page, decided by the heap */
+	uint64		zero_heap_rows;			/* A: hits accepted without a heap fetch */
+	uint64		heap_verifies;
+	Size		peak_bytes;				/* the largest bridge */
+	bool		point;					/* A: at most SIFT_TIDB_POINT_MAX exact TIDs, read one by one */
+	bool		empty;					/* A: no TID, the text scan never ran */
+} SiftHybridStats;
+typedef struct SiftHybridBatch
+{
+	const uint64 *tid;
+	const uint64 *live;
+	const float4 *score;				/* B: the score of the row's hit */
+	const uint64 *maybe;				/* rows of live the stored values could not decide: the heap's row decides them (NULL: none) */
+	int			n;
+	uint16		part_slot;				/* where the row is in the store: the row locator of a TID */
+	uint32		local_g;
+	bool		exact_vis;				/* the store decided visibility of every row of the batch */
+	bool		(*vm_trusted) (void *arg);	/* not exact_vis: asked once after the visibility map was read for the rows of the batch, whether what it said holds (NULL: always) */
+	void	   *vm_arg;
+	const void *cols;					/* the store's own decoded columns of the batch, handed to the sink as they are */
+	const SiftGranuleSel *sel;			/* common per-granule snapshot-qualified selection (NULL if unclassified) */
+} SiftHybridBatch;
+typedef void (*SiftHybridSink) (void *arg, const SiftHybridBatch *batch);
+typedef struct SiftHybridStore
+{
+	SiftHybridHost host;
+	bool		hot_chains;				/* the heap may hold HOT chains */
+	bool		exact_quals;			/* the store decides every structured qual itself */
+	void	   *arg;
+	void		(*scan_quals) (void *arg, SiftHybridSink sink, void *sink_arg);
+	void		(*scan_bridge) (void *arg, const SiftTidBridge *br, SiftHybridSink sink, void *sink_arg, SiftHybridStats *stats);
+} SiftHybridStore;
+typedef bool (*SiftHybridHeapCheck) (void *arg, SiftKey key, bool quals);
+typedef void (*SiftHybridBatchCheck) (void *arg, const SiftHybridBatch *b, uint64 *live);
+typedef bool (*SiftHybridHitFn) (void *arg, SiftKey *key, float4 *score);
+typedef bool (*SiftHybridPageFn) (void *arg, BlockNumber *blk, uint64 *offmask);
+typedef struct SiftHybridRun
+{
+	SiftHybridDir dir;
+	const SiftHybridStore *store;
+	MemoryContext mcxt;
+	Size		budget;
+	SiftTidBridge *br;
+	SiftHybridStats stats;
+	bool		exact_vis;				/* A: every batch was */
+	bool		exact_quals;			/* A: the store decided every qual of every row it handed over */
+	bool		zero_heap;				/* A: a hit on an exact page needs no heap fetch */
+	bool		scores;					/* B: the bridge keeps the scores */
+	uint64		chunk_hits;				/* B: hits a chunk takes */
+	int64		limit;					/* B: rows the consumer wants, 0 without: it bounds the first chunk */
+	SiftHybridHeapCheck heap_check;
+	SiftHybridBatchCheck batch_check;
+	void	   *check_arg;
+} SiftHybridRun;
+extern SiftHybridRun *sift_hybrid_begin(MemoryContext parent, SiftHybridDir dir, const SiftHybridStore *store, Size budget_bytes, SiftHybridHeapCheck heap_check, void *check_arg);
+extern void sift_hybrid_end(SiftHybridRun *run);
+extern const SiftTidBridge *sift_hybrid_a_bridge(SiftHybridRun *run, bool want_rowloc, bool plan_recheck);
+extern bool sift_hybrid_a_accept(SiftHybridRun *run, SiftKey key);
+extern bool sift_hybrid_b_chunk(SiftHybridRun *run, SiftHybridHitFn next, void *arg, bool with_scores);
+extern bool sift_hybrid_b_chunk_pages(SiftHybridRun *run, SiftHybridPageFn next, void *arg);
+extern void sift_hybrid_b_emit(SiftHybridRun *run, SiftHybridSink sink, void *sink_arg);
+extern const char *sift_hybrid_dir_name(SiftHybridDir dir);
+extern PlannedStmt *sift_hybrid_plan_base(SIFT_PLANNER_PARAMS);
+typedef struct SiftMatchKeys
+{
+	SiftMatchIter *it;
+	SiftPageMatch pm;
+	int			word;
+} SiftMatchKeys;
+extern bool sift_match_page_next(SiftPageMatch *pm, int *word, SiftKey *key);
+extern PGDLLIMPORT const CustomScanMethods sift_hybrid_plan_methods;
+extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;
+typedef struct SiftAggInSet
+{
+	int			slot;			/* the column of the input */
+	int			n;				/* the distinct values */
+	const int64 *vals;			/* ... ascending */
+	int64		vmin;			/* vals[0] and vals[n - 1] (n = 0: an empty range) */
+	int64		vmax;
+	uint64	   *bloom;			/* 2 bits of one word a value */
+	uint32		bloom_mask;		/* the words - 1 */
+	int64	   *table;			/* open-addressed, a half full at most; SIFT_AGG_INSET_EMPTY marks a free slot */
+	uint32		table_mask;
+	bool		has_empty;		/* the value that marks a free slot is in the set */
+} SiftAggInSet;
+extern void sift_agg_inset_index(MemoryContext keep, SiftAggInSet *s);
+extern uint16 sift_agg_inset_filter(const SiftAggInSet *s, const SiftVec *col, uint16 n, uint64 *out, uint16 left);
+#include "catalog/pg_type_d.h"
+#include "access/attnum.h"
+#include "nodes/execnodes.h"
 #include "core/runtime.h"
 typedef enum SiftAggClass
 {
@@ -192,12 +632,6 @@ sift_vec_nan_at(const SiftVec *v, uint32 r)
 {
 	return v->nan != NULL && ((v->nan[r >> 6] >> (r & 63)) & 1);
 }
-enum
-{
-	SIFT_CELL_STATE_NULL,
-	SIFT_CELL_STATE_VALUE,
-	SIFT_CELL_STATE_NAN
-};
 typedef struct SiftBytes
 {
 	MemoryContext cx;
@@ -252,12 +686,6 @@ extern Oid	sift_agg_proj_sort_derived_oid(const CustomScan *scan);
 extern bool sift_has_agg_spec(const CustomScan *cs);
 #define SIFT_AGG_ARM_SINGLE		"single"
 #define SIFT_AGG_ARM_TWO_LEVEL	"two_level"
-/*
- * X(ID, slug, sentence, limit, by_design, action): the one table of refusals. The slug is the stable name (docs/USAGE.md lists them). limit is 1 for a slug that is always a fixed limit of the extension
- * (core/limits.h): the query has more of something than the scan holds, and the detail names the limit and its value. by_design is 1 when the normal plan is the answer (a setting, a row lock,
- * a volatile function, no total order, no index, a choice by cost) and 0 when the pushdown lacks the shape.
- * action is the one line an operator reads after the sentence: what to change in the statement, the index or a setting, or "None needed" when the normal plan is the answer.
- */
 #define SIFT_AGG_REFUSALS(X) \
 	X(OTHER, "other", "the shape is not one the aggregate pushdown proves, and no more specific reason is recorded", 0, 0, "Try a simpler form of the statement (one table, a plain GROUP BY) to find the part that is refused, and report the statement if it should be accepted.") \
 	X(NO_SOURCE, "no_source", "no sift_col index or sift_table covers the table", 0, 1, "Create a columnar index: CREATE INDEX ON <table> USING sift_col (<filter_and_group_cols>);") \
@@ -357,7 +785,6 @@ typedef struct SiftSipFilter
 	int64		exact_keys[SIFT_SIP_EXACT_MAX];
 	uint32		n_blocks;		/* a power of 2, SIFT_SIP_MIN_BLOCKS up to the size allowed */
 	uint64		n_inserted;		/* the rows of the build side that were inserted, distinct or not */
-	/* the n_blocks Bloom blocks follow, at SIFT_SIP_HDR_BYTES */
 } SiftSipFilter;
 #define SIFT_SIP_HDR_BYTES		TYPEALIGN(SIFT_SBBF_BLOCK_BYTES, sizeof(SiftSipFilter))
 static inline SiftSbbfBlock *
@@ -372,14 +799,12 @@ typedef struct SiftSipStats
 	uint64		rows_in;
 	uint64		rows_out;
 } SiftSipStats;
-/* The most bytes of blocks a filter may take: Min(SIFT_SIP_MAX_BYTES, work_mem / 8) */
 extern uint64 sift_sip_budget_for_kb(uint64 work_mem_kb);
 static inline uint64
 sift_sip_budget_bytes(void)
 {
 	return sift_sip_budget_for_kb((uint64) work_mem);
 }
-/* An empty filter for about est_ndv distinct keys, its blocks within max_bytes (a power of 2 of blocks, at least SIFT_SIP_MIN_BLOCKS); all in cxt */
 extern SiftSipFilter *sift_sip_create(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes);
 extern void sift_sip_free(SiftSipFilter *sip);
 extern void sift_sip_insert_i64(SiftSipFilter *sip, int64 key);
@@ -414,8 +839,7 @@ typedef struct SiftSipProbeState
 } SiftSipProbeState;
 extern uint16 sift_sip_probe_vec_adapt(const SiftSipFilter *sip, SiftSipProbeState *ps, const SiftVec *keys, uint64 *io_mask);
 extern void sift_sip_adapt_granule_end(SiftSipProbeState *ps);
-/* The rate at which a key that is not in the filter passes it, measured from the bits set in the blocks: 0 for an exact filter, 1 without blocks */
 extern double sift_sip_fpr(const SiftSipFilter *sip);
 extern bool sift_refuse_notice;
 extern bool sift_refuse_count;
-#endif	/* SIFT_AGG_PLANNING_H */
+#endif /* SIFT_AGG_PLANNING_H */

@@ -1,7 +1,7 @@
 #include "postgres.h"
 #include "host_pg/agg_plan_pg.h"
 #include "agg/ext.h"
-#include "agg/hybrid/hybrid.h"
+#include "agg/planning.h"
 static uint64 ap_hybrid_plan(void *fn_ptr, void *x0, void *x1, int x2, void *x3) {
 #if PG_VERSION_NUM >= 190000
 			return SIFT_U64_PTR(fn_ptr != NULL ? ((void *(*) (void *, void *, int, void *)) fn_ptr)(x0, x1, (int) x2, x3) : (void *) sift_hybrid_plan_base((Query *) x0, (const char *) x1, (int) x2, (ParamListInfo) x3, NULL));

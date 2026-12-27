@@ -405,7 +405,7 @@ impl From<&DynZone> for CSiftDynZone {
 pub use sift_pg_base::pg::frame::CSiftFfiFrame;
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftPart` (`src/col/f2/part/format.h`, 264 bytes).
+/// C-ABI mirror of `SiftPart` (`src/col/f2/meta.h`, 264 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPart {
@@ -555,7 +555,7 @@ pub struct CPartHeaderData {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftF2PartPin` (`src/col/f2/gbuf/gbuf.h`, 720 bytes).
+/// C-ABI mirror of `SiftF2PartPin` (`src/col/f2/part/ffi.h`, 720 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PartPin {

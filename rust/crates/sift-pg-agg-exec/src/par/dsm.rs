@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/par/par.h`, replacing `src/agg/par/dsm.c` (318 LOC).
+//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/par/dsm.c` (318 LOC).
 //!
 //! Pure Rust DSM offset layout, radix partition/chunk sizing, worker admission sizing,
 //! and budget admission math.

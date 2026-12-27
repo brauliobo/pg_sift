@@ -42,7 +42,7 @@ use crate::f2::storage::lookup::raw_map::{CDerivedListHdr, route_view_fields_of}
 
 use crate::f2::consts::SEC_LOOKUP_ROUTE;
 
-/// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/lookup/ffi.h`, 280 bytes).
+/// C-ABI mirror of `SiftDerivedListBuildView` (`src/col/f2/journal.h`, 280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CDerivedListBuildView {
@@ -73,7 +73,7 @@ use crate::f2::storage::common::{
 use crate::host::sift_mem_allocset_create;
 use crate::host::sift_meta_resolve_minor;
 
-/// C-ABI prefix of `SiftDerivedOutput` (`src/col/f2/derived/ffi.h`).
+/// C-ABI prefix of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`).
 use crate::host::DerivedOutputPrefix;
 
 /// Opaque PG-context-owned route view handle (`struct SiftLookupRouteView`).

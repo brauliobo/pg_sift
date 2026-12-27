@@ -4,9 +4,9 @@
 #include "col/f2/ffi.h"
 #include "col/f2/journal.h"
 #include "col/f2/meta.h"
-#include "core/page.h"
+#include "core/sift.h"
 extern uint32 sift_crc32c(const void *data, Size len);
-#include "core/xlog.h"
+#include "core/span.h"
 #include "storage/bufmgr.h"
 #include "test/common/pgshim.h"
 

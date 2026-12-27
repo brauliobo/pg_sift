@@ -40,7 +40,7 @@ use sift_pg_core::sys::shm::bm25_eval_par::{
 
 use crate::consts::SIFT_BIND_CAPPED;
 
-/// C-ABI mirror of `SiftQuerySrc` in `src/bm25/eval/int.h`.
+/// C-ABI mirror of `SiftQuerySrc` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftQuerySrc {
@@ -49,7 +49,7 @@ pub struct CSiftQuerySrc {
     pub any: bool,
 }
 
-/// C-ABI mirror of `SiftEstimate` in `src/bm25/eval/int.h`.
+/// C-ABI mirror of `SiftEstimate` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftEstimate {

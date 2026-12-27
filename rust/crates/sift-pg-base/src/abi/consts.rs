@@ -168,7 +168,7 @@ pub const ERRCODE_UNDEFINED_FUNCTION: u32 = pg_sqlstate(b"42883");
 pub const ERRCODE_TRIGGER_VIOLATED: u32 = pg_sqlstate(b"39P01");
 pub const ERRCODE_PROGRAM_LIMIT_EXCEEDED: u32 = pg_sqlstate(b"54000");
 
-// ---- Sift page, segment, and superblock geometry (`src/core/page.h`, `src/core/sift.h`) ----
+// ---- Sift page, segment, and superblock geometry (`src/core/sift.h`, `src/core/sift.h`) ----
 pub const SIFT_PAGE_DATA_OFFSET: usize = 24;
 pub const SIFT_FORMAT_MAJOR: u16 = 1;
 pub const SIFT_FORMAT_MINOR: u16 = 11;

@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 unit-to-batch decoding (`src/col/f1/enc/enc.h`),
+//! C-ABI FFI exports for Format 1 unit-to-batch decoding (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/batch/unit.c`.
 
 use core::ffi::c_char;

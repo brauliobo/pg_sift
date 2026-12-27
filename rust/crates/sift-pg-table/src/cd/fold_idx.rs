@@ -32,7 +32,7 @@ use sift_pg_base::abi::consts::{SIFT_CDCOL_IS_NULL, SIFT_CDENT_FLAG_LEAF_ADDR};
 pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
-/// C-ABI layout matching `SiftColDeltaPatch` (`src/core/f2/col_delta/col_delta.h`, 16 bytes).
+/// C-ABI layout matching `SiftColDeltaPatch` (`src/core/f2/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union CPatchVal {

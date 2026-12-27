@@ -20,12 +20,12 @@
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
 
-#include "col/f2/compact/compact.h"
-#include "col/f2/scope/ffi.h"
+#include "col/f2/f2.h"
+#include "col/f2/cube/int.h"
 #include "col/f2/journal.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
-#include "core/sql/inspect_ops.h"
+#include "core/scan_types.h"
 #include "host_pg/ffi_pg.h"
 
 extern void sift_rs_f2b_scope_note(const char *mode, bool built);

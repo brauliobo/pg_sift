@@ -105,7 +105,7 @@ pub(crate) use crate::dml::leaf::SIFT_COL_FORMAT_WIDE_ROWS;
 
 pub use sift_pg_base::abi::engine::CSiftDirSnapshot;
 
-/// C-ABI `SiftDirChange` (56 bytes, `src/core/f1/store/store.h`).
+/// C-ABI `SiftDirChange` (56 bytes, `src/core/f1/page.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDirChange {

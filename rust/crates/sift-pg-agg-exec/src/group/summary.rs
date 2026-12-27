@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/summary.c` (139 LOC).
+//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/summary.c` (139 LOC).
 
 use crate::group::compact_emit::group_compact_bytes;
 use crate::group::rec::group_bulk_bytes;

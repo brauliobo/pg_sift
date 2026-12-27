@@ -11,10 +11,10 @@
 #include "catalog/pg_type_d.h"
 
 #include "agg/planning.h"
-#include "agg/cost/ffi.h"
-#include "agg/group/ffi.h"
-#include "agg/scope/ffi.h"
-#include "core/hash.h"
+#include "agg/ext.h"
+#include "agg/gen/gen.h"
+#include "agg/star/ffi.h"
+#include "core/cpu.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

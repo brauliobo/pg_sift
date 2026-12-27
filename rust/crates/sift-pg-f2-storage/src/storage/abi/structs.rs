@@ -9,7 +9,7 @@ use sift_abi::{HostMemCtx, HostRel};
 
 use crate::f2::storage::abi::base::{CColPromo, CDictEnc, CGranuleDesc};
 
-/// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`, 312 bytes).
+/// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`, 312 bytes).
 pub use crate::abi::sift_types::CSiftPartDesc;
 
 /// Full C-ABI mirror of `SiftColIn` (`src/col/granule/granule.h`, 120 bytes).
@@ -101,7 +101,7 @@ pub struct CSiftRows {
     pub admission: *const c_void,
 }
 
-/// C-ABI mirror of `SiftPartSpec` (`src/col/f2/rowbuf/rowbuf.h`, 176 bytes).
+/// C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`, 176 bytes).
 pub use crate::abi::sift_types::CSiftPartSpec;
 
 pub use sift_pg_table::types::CSiftRowBuf;
@@ -110,7 +110,7 @@ pub use sift_pg_table::types::CSiftColRemap;
 
 pub use sift_pg_table::types::CSiftPartitionEntry;
 
-/// C-ABI mirror of `SiftManifestRead` (`src/core/f2/manifest/manifest.h`, 32 bytes).
+/// C-ABI mirror of `SiftManifestRead` (`src/core/f2/meta.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestRead {
@@ -138,7 +138,7 @@ pub struct CSiftL0Flush {
     pub _pad1: u32,
 }
 
-/// C-ABI mirror of `SiftDerivedListHdr` (`src/col/f2/lookup/deps.h`, 168 bytes).
+/// C-ABI mirror of `SiftDerivedListHdr` (`src/col/f2/ffi.h`, 168 bytes).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDerivedListHdr {
@@ -164,7 +164,7 @@ pub struct CSiftPreaggSecHdr {
     pub dist_off: u64,
 }
 
-/// C-ABI mirror of `StageColView` (`src/col/f2/build/stage_int.h`, 80 bytes).
+/// C-ABI mirror of `StageColView` (`src/col/f2/l0/shard_dir.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStageColView {
@@ -181,7 +181,7 @@ pub struct CStageColView {
     pub estart: *mut u32,
 }
 
-/// C-ABI mirror of `StageSliceCursor` (`src/col/f2/build/stage_int.h`, 280 bytes).
+/// C-ABI mirror of `StageSliceCursor` (`src/col/f2/l0/shard_dir.h`, 280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStageSliceCursor {
@@ -237,7 +237,7 @@ const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
 
 pub use sift_pg_table::types::CSiftCompactCut;
 
-/// C-ABI mirror of `SiftEpochSinkSlot` (`src/col/f2/compact/compact.h`, 104 bytes).
+/// C-ABI mirror of `SiftEpochSinkSlot` (`src/col/f2/f2.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftEpochSinkSlot {
@@ -250,7 +250,7 @@ pub struct CSiftEpochSinkSlot {
     pub join_bytes: u64,
 }
 
-/// C-ABI mirror of `SiftEpochSink` (`src/col/f2/compact/compact.h`, 48 bytes).
+/// C-ABI mirror of `SiftEpochSink` (`src/col/f2/f2.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftEpochSink {
@@ -266,7 +266,7 @@ pub struct CSiftEpochSink {
 
 pub use crate::f2::storage::compact::exec_core::pg_try::CSiftCompactIn;
 
-/// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/compact/transform_log.h`, 344 bytes).
+/// C-ABI mirror of `SiftHybridOutGran` (`src/col/f2/journal.h`, 344 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridOutGran {
@@ -309,7 +309,7 @@ pub struct CSiftHybridOutGran {
     pub derived_len: u64,
 }
 
-/// C-ABI mirror of `SiftHybClassItem` (`src/col/f2/compact/transform_log.h`, 120 bytes).
+/// C-ABI mirror of `SiftHybClassItem` (`src/col/f2/journal.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybClassItem {
@@ -330,7 +330,7 @@ pub struct CSiftHybClassItem {
     pub hi: [u8; 40],
 }
 
-/// C-ABI mirror of `SiftHybridCtx` (`src/col/f2/compact/transform_log.h`, 13776 bytes).
+/// C-ABI mirror of `SiftHybridCtx` (`src/col/f2/journal.h`, 13776 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHybridCtx {
@@ -373,7 +373,7 @@ pub struct CSiftHybridCtx {
     pub corr_buf: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftTransformEvent` (`src/col/f2/compact/transform_log.h`, 80 bytes).
+/// C-ABI mirror of `SiftTransformEvent` (`src/col/f2/journal.h`, 80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTransformEvent {
@@ -396,7 +396,7 @@ pub struct CSiftTransformEvent {
     pub ncol_digests: u32,
 }
 
-/// C-ABI mirror of `SiftTransformState` (`src/col/f2/compact/transform_log.h`, 48 bytes).
+/// C-ABI mirror of `SiftTransformState` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTransformState {
@@ -410,7 +410,7 @@ pub struct CSiftTransformState {
     pub flags: u32,
 }
 
-/// C-ABI mirror of `SiftTransformEventView` (`src/col/f2/compact/transform_log.h`, 184 bytes).
+/// C-ABI mirror of `SiftTransformEventView` (`src/col/f2/journal.h`, 184 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTransformEventView {
@@ -432,7 +432,7 @@ pub struct CSiftTransformEventView {
     pub corr_backing: *mut c_void,
 }
 
-/// C-ABI mirror of `SiftCompactLineageSrc` (`src/col/f2/compact/compact.h`, 40 bytes).
+/// C-ABI mirror of `SiftCompactLineageSrc` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactLineageSrc {
@@ -445,7 +445,7 @@ pub struct CSiftCompactLineageSrc {
     pub reserved: u32,
 }
 
-/// C-ABI mirror of `SiftCompactLineageGran` (`src/col/f2/compact/compact.h`, 16 bytes).
+/// C-ABI mirror of `SiftCompactLineageGran` (`src/col/f2/f2.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompactLineageGran {

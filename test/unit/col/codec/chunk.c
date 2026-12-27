@@ -7,7 +7,7 @@
  */
 #include "postgres.h"
 #include <stdatomic.h>
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "col/ffi.h"
 #include "col/col.h"
 #include "test/common/testrng.h"

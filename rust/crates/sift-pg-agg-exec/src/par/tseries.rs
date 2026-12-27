@@ -62,7 +62,7 @@ pub struct CSiftParCol {
 
 pub use crate::par::group::CSiftParGroupBatch;
 
-/// C-ABI mirror of `SiftErr` (`src/core/par/portable.h`, size 120).
+/// C-ABI mirror of `SiftErr` (`src/core/sift.h`, size 120).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftErr {

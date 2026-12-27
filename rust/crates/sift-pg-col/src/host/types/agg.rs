@@ -140,7 +140,7 @@ pub struct SiftRsScopeParsed {
     pub specs: Vec<OwnedScopeSpec>,
 }
 
-/// Borrowed C-ABI view of one `SiftScopeRel` (`src/col/scope/ffi.h`).
+/// Borrowed C-ABI view of one `SiftScopeRel` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftRsScopeRelView {
@@ -163,7 +163,7 @@ impl Default for SiftRsScopeRelView {
     }
 }
 
-/// Borrowed C-ABI view of one `SiftScopeSpec` (`src/col/scope/ffi.h`).
+/// Borrowed C-ABI view of one `SiftScopeSpec` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftRsScopeSpecView {

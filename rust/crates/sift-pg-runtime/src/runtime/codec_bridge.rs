@@ -1,4 +1,4 @@
-//! Portable C-ABI FFI runtime for `src/col/codec/codec.h` and `sift_shred_spec_parse*`
+//! Portable C-ABI FFI runtime for `src/col/hll.h` and `sift_shred_spec_parse*`
 //! (replaces `src/col/codec/ffi_bridge.c`), delegating directly to `f2_storage`.
 
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -164,7 +164,7 @@ unsafe fn sb_append_try(
         let st = unsafe { sift_host_stringinfo_append(out, src, len, eb) };
         return if st.is_ok() { Ok(()) } else { Err(st) };
     }
-    // SAFETY: arena-scoped `StringInfo` growth matching `src/core/par/portable.h`.
+    // SAFETY: arena-scoped `StringInfo` growth matching `src/core/sift.h`.
     unsafe {
         let s = &mut *out.cast::<CStringInfoData>();
         let cur_len = s.len as usize;
@@ -402,7 +402,7 @@ unsafe fn cc_open_common(
     c.cast()
 }
 
-// ---- Public C-ABI exports (matching `src/col/codec/codec.h`) ----
+// ---- Public C-ABI exports (matching `src/col/hll.h`) ----
 
 /// # Safety
 /// `c` must be null or a valid `SiftCc`.

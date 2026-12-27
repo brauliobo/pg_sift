@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/vexpr/vexpr.h` compilation (`sift_vexpr_compile`,
+//! Live C-ABI exports for `src/agg/vec.h` compilation (`sift_vexpr_compile`,
 //! `sift_vexpr_value_type`), replacing `src/agg/vexpr/compile.c` (998 LOC).
 
 use core::ffi::c_int;

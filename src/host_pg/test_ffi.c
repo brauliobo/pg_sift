@@ -29,7 +29,7 @@ int			sift_agg_par_min_rows = 80000;
 
 #include "core/runtime.h"
 #include "core/ffi.h"
-#include "core/visibility/visibility.h"
+#include "core/span.h"
 #include "host_pg/ffi_pg.h"
 
 PG_FUNCTION_INFO_V1(sift_test_rs_roundtrip);

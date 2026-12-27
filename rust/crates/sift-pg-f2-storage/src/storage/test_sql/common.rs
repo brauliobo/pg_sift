@@ -690,7 +690,7 @@ pub fn part_pd_head_rs(rel: *mut HostRel, entry: &CSiftPartitionEntry) -> Result
     Ok(tv.pd_head)
 }
 
-/// C-ABI prefix of `SiftPartTailView` (`src/core/f2/manifest/manifest.h`).
+/// C-ABI prefix of `SiftPartTailView` (`src/core/f2/meta.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2tPartTailView {

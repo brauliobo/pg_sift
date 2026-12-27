@@ -1,7 +1,7 @@
 #ifndef SIFT_SEGMENT_H
 #define SIFT_SEGMENT_H
 #include "core/host.h"
-#include "core/cmp.h"
+#include "core/cachebudget.h"
 #define SIFT_ATTR_MAXCOLS	8
 enum SiftAttrState
 {
@@ -9,7 +9,6 @@ enum SiftAttrState
 	SIFT_AV_NULL,
 	SIFT_AV_UNKNOWN
 };
-/* A test of one INCLUDE column that the ranker applies to the docs of a block before it scores them (a doc whose value is unknown passes every test) */
 enum SiftAttrOp
 {
 	SIFT_AT_EQ,
@@ -31,36 +30,15 @@ typedef struct SiftAttrTest
 	const int64 *set;
 	int			nset;
 } SiftAttrTest;
-/*
- * bm25/dict/dict.h - per-segment term dictionary.
- *
- * DICT: front-coded blocks of SIFT_DICT_BLOCK terms in byte order. Block:
- *   u16 block bytes, u8 nterms (| SIFT_DICT_PACKED in segment format 3), varint post_base (offset of the block's first
- *   term blob), then per term: u8 shared prefix, u8 suffix length, suffix,
- *   varint df, u8 flags, u8 max_bound, and either the inline postings
- *   (varint key0 [, varint key1 - key0], tf bytes unless SIFT_TERM_ALL_TF1,
- *   then if SIFT_TERM_POS varint pos_len and the position records of the postings)
- *   or varint post_len, varint post_len - codec_len, [varint nnib unless
- *   SIFT_TERM_ALL_TF1] [varint pos_len if SIFT_TERM_POS]. Term blobs follow each other in term
- *   order, each at the next 4-byte aligned offset, so post_off is implied.
- *   A PACKED block's head is u8 shared | (suffix length - 1) << 4 (a nibble of 15: a byte with the value follows), suffix,
- *   u8 flags | min(df, 15) << 4 (15: varint df - 15 follows), u8 max_bound, and the inline keys are
- *   (blk << 9 | off - 1) in the two varints; the rest is as above.
- * DICTIDX: SiftDictIdx per block (slot_base: the number of terms with a counter slot before the block, see SiftTermInfo.slot; 0 in
- * segments written before format 2, whose terms have no slot); every 256th prefix forms the root array
- * (u64[dictroot_n]) kept in memory with the opened dictionary. A lookup
- * touches the root array, <= 1 DICTIDX page (binary search) and one block.
- */
 #ifndef SIFT_DICT_H
 #define SIFT_DICT_H
 #include "core/sift.h"
 #include "bm25/query/query.h"
-#include "core/f1/store/store.h"
+#include "core/f1/page.h"
 #define SIFT_DICT_BLOCK_MAX_BYTES	PG_UINT16_MAX	/* the length of a block is the first two bytes of it */
 #define SIFT_INLINE_MAX			2	/* df <= this: postings inline in the entry */
 #define SIFT_TERM_INLINE		0x02	/* postings in inline_keys/inline_tf */
 #define SIFT_TERM_POS			0x08	/* the postings have position records (bm25/posting/posting.h): at the end of the term blob, or inline */
-/* A segment's DICT section starts its last block within this many bytes (32-bit in formats 1..9, 64-bit in Format 2.1) */
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_dict_max;
 #define SIFT_DICT_MAX		((uint64) (sift_test_dict_max > 0 ? sift_test_dict_max : PG_UINT32_MAX))
@@ -87,97 +65,23 @@ typedef struct SiftTermInfo
 	int32		slot;			/* of the term in the segment's dead-postings table, -1 for an inline term (see sift_dict_track_slots) */
 } SiftTermInfo;
 typedef struct SiftDict SiftDict;
-/*
- * Visits terms in [lo, hi) (lo NULL = from the start, hi NULL = unbounded)
- * in byte order; return false from fn to stop. fn may use the stream
- * reader (blocks are copied before the visit).
- */
 typedef bool (*SiftDictVisit) (void *arg, const char *term, int len, const SiftTermInfo *info);
-extern void sift_dict_scan(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen,
-						   SiftDictVisit fn, void *arg);
+extern void sift_dict_scan(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen, SiftDictVisit fn, void *arg);
 typedef struct SiftTermMatcher SiftTermMatcher;
 #endif							/* SIFT_DICT_H */
-/*
- * bm25/posting/posting.h - term blobs: codec posting blob + scoring sidecar
- * A codec group (gid) is exactly one superblock (SB).
- *
- * df <= SIFT_INLINE_MAX lives in the dictionary entry. Otherwise the term
- * blob starts 4-byte aligned in the POSTINGS section:
- *   codec blob (sift_encode, tf disabled: matching data only), codec_len
- *   bytes: LIST (Elias-Fano) when df < sift_grouped_min_df, else GROUPED
- *   scoring sidecar at align4(codec_len), absent when it would be empty:
- *     GROUPED blobs: SiftGroupScore[ng] aligned with the codec group index,
- *                    then u8 blk_bound[16] rows, one per group flagged
- *                    SIFT_GS_BLKBOUND, in group order (row of group i = number
- *                    of flagged groups before i); blocks without postings are 0
- *     tf stream (absent when SIFT_TERM_ALL_TF1): L1 bits, one per posting
- *                    in rank order (tf > 1; rank = codec group base + rank
- *                    in group), ceil(df / 8) bytes; nnib nibbles
- *                    min(tf-2, 15), low nibble first, ceil(nnib / 2) bytes;
- *                    an escape byte min(tf, 255) - 17 per nibble 15
- *   position stream (SIFT_TERM_POS), the last pos_len bytes of the blob, unaligned:
- *                    u32 ckpt[ceil(df / SIFT_POS_EVERY)], the byte offset in the
- *                    records of every SIFT_POS_EVERY-th posting (rank order),
- *                    then one record per posting: the token ordinals of the
- *                    term in the doc, first << 1 | (n > 1), then n - 2 if
- *                    n > 1, then the n - 1 gaps minus one, all LEB128 varints
- *                    (bm25/analyze/analyze.h). n is the true count, which tf
- *                    saturates at 255. Only word terms with df > SIFT_INLINE_MAX
- *                    of a segment written with positions have one.
- *                    In a segment of format 4 (SIFT_TERM_POS2) the ckpt entries
- *                    are the offsets of blocks of SIFT_POS_EVERY postings
- *                    instead, and a block is the bit stream of bm25/posblk.c: a
- *                    byte (width of the largest first position, 0x40 when a
- *                    posting has several), then least significant bit first the
- *                    flags of the postings with several, the first positions at
- *                    that width, the Rice parameter of the gaps (4 bits), the
- *                    gamma codes of the n - 1 of those postings, the low bits of
- *                    all the gaps minus one and their quotients in unary. A
- *                    posting is read alone. A dictionary block says so with
- *                    SIFT_DICT_POS2; an inline term keeps the records.
- * LIST terms with every tf == 1 are the bare codec blob, followed by the position stream if any
- * (post_len == codec_len without). Readers copy the blob with SIFT_KERN_PAD bytes of padding.
- *
- * Bounds: u8 = ceil(255 * max(tf / (tf + K_ref(dl)))) with K_ref from the
- * segment's k1, b and avgdl_ref (sift_kern_bound_u8, conservative: >= every
- * posting's true value); queries scale by max(1, avgdl_now / avgdl_ref) and
- * stop only when the next bound is strictly below the threshold. LIST and
- * inline terms use the term's max_bound.
- */
 #ifndef SIFT_POSTING_H
 #define SIFT_POSTING_H
 #include "core/sift.h"
-#include "bm25/bitmap/bitmap.h"
-/*
- * bm25/dict/dict.h - per-segment term dictionary.
- *
- * DICT: front-coded blocks of SIFT_DICT_BLOCK terms in byte order. Block:
- *   u16 block bytes, u8 nterms (| SIFT_DICT_PACKED in segment format 3), varint post_base (offset of the block's first
- *   term blob), then per term: u8 shared prefix, u8 suffix length, suffix,
- *   varint df, u8 flags, u8 max_bound, and either the inline postings
- *   (varint key0 [, varint key1 - key0], tf bytes unless SIFT_TERM_ALL_TF1,
- *   then if SIFT_TERM_POS varint pos_len and the position records of the postings)
- *   or varint post_len, varint post_len - codec_len, [varint nnib unless
- *   SIFT_TERM_ALL_TF1] [varint pos_len if SIFT_TERM_POS]. Term blobs follow each other in term
- *   order, each at the next 4-byte aligned offset, so post_off is implied.
- *   A PACKED block's head is u8 shared | (suffix length - 1) << 4 (a nibble of 15: a byte with the value follows), suffix,
- *   u8 flags | min(df, 15) << 4 (15: varint df - 15 follows), u8 max_bound, and the inline keys are
- *   (blk << 9 | off - 1) in the two varints; the rest is as above.
- * DICTIDX: SiftDictIdx per block (slot_base: the number of terms with a counter slot before the block, see SiftTermInfo.slot; 0 in
- * segments written before format 2, whose terms have no slot); every 256th prefix forms the root array
- * (u64[dictroot_n]) kept in memory with the opened dictionary. A lookup
- * touches the root array, <= 1 DICTIDX page (binary search) and one block.
- */
+#include "bm25/query/query.h"
 #ifndef SIFT_DICT_H
 #define SIFT_DICT_H
 #include "core/sift.h"
 #include "bm25/query/query.h"
-#include "core/f1/store/store.h"
+#include "core/f1/page.h"
 #define SIFT_DICT_BLOCK_MAX_BYTES	PG_UINT16_MAX	/* the length of a block is the first two bytes of it */
 #define SIFT_INLINE_MAX			2	/* df <= this: postings inline in the entry */
 #define SIFT_TERM_INLINE		0x02	/* postings in inline_keys/inline_tf */
 #define SIFT_TERM_POS			0x08	/* the postings have position records (bm25/posting/posting.h): at the end of the term blob, or inline */
-/* A segment's DICT section starts its last block within this many bytes (32-bit in formats 1..9, 64-bit in Format 2.1) */
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_dict_max;
 #define SIFT_DICT_MAX		((uint64) (sift_test_dict_max > 0 ? sift_test_dict_max : PG_UINT32_MAX))
@@ -204,22 +108,11 @@ typedef struct SiftTermInfo
 	int32		slot;			/* of the term in the segment's dead-postings table, -1 for an inline term (see sift_dict_track_slots) */
 } SiftTermInfo;
 typedef struct SiftDict SiftDict;
-/*
- * Visits terms in [lo, hi) (lo NULL = from the start, hi NULL = unbounded)
- * in byte order; return false from fn to stop. fn may use the stream
- * reader (blocks are copied before the visit).
- */
 typedef bool (*SiftDictVisit) (void *arg, const char *term, int len, const SiftTermInfo *info);
-extern void sift_dict_scan(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen,
-						   SiftDictVisit fn, void *arg);
+extern void sift_dict_scan(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen, SiftDictVisit fn, void *arg);
 typedef struct SiftTermMatcher SiftTermMatcher;
 #endif							/* SIFT_DICT_H */
-#include "core/f1/store/store.h"
-/*
- * df from which terms are GROUPED (bitmaps) rather than LIST. Terms of 8K to 64K postings
- * decode their Elias-Fano blocks in every query and have no block bounds as LIST; 8192 makes ranked AND 22%
- * and count(*) of ORs 27% faster for 10% more index (Wikipedia, 218K articles)
- */
+#include "core/f1/page.h"
 #define SIFT_GROUPED_MIN_DF		8192
 typedef struct SiftBmw128
 {
@@ -258,7 +151,6 @@ typedef struct SiftTfCkpt
 	uint16		reserved;		/* 0 */
 } SiftTfCkpt;
 StaticAssertDecl(sizeof(SiftTfCkpt) == 24, "SiftTfCkpt must be 24 bytes");
-/* Format 11: sparse LIST restart record every 8 Elias-Fano blocks (24 bytes, ~0.012 B/posting) */
 typedef struct SiftListRestart
 {
 	uint64		codec_off;		/* byte offset of EF block (r + 1) * 8 in codec blob */
@@ -285,25 +177,14 @@ extern PGDLLIMPORT int sift_test_blob_max;
 #endif
 #define sift_blob_max(fmt64)	((fmt64) ? SIFT_BLOB_MAX_64 : SIFT_BLOB_MAX)
 typedef struct SiftPostingWriter SiftPostingWriter;
-extern SiftPostingWriter *sift_postw_begin(SiftStreamWriter *sw, const SiftScoreRef *ref,
-										   MemoryContext mcxt);
-extern void sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf,
-						   const uint16 *dl, int n, const uint8 *pos, const uint32 *poslen);
+extern SiftPostingWriter *sift_postw_begin(SiftStreamWriter *sw, const SiftScoreRef *ref, MemoryContext mcxt);
+extern void sift_postw_add(SiftPostingWriter *w, const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n, const uint8 *pos, const uint32 *poslen);
 typedef Size (*SiftPositionRead)(void *arg, uint8 *dst, Size cap);
 typedef void (*SiftPostingHeader)(void *arg, const SiftTermInfo *info);
 extern const uint8 *sift_postw_end_term_mem(SiftPostingWriter *w, SiftTermInfo *info, MemoryContext mcxt);
-/*
- * Reader for one term of one segment. Wraps a codec cursor (usable in codec
- * AND/OR/ANDNOT trees) plus the sidecar. Allocations in mcxt; the term blob
- * is copied out of shared buffers, so the cursor holds no buffer (the stream
- * reader keeps its last page pinned and locked until the caller's next
- * sift_sr_get or sift_sr_release).
- */
 typedef struct SiftPostingCursor SiftPostingCursor;
-extern SiftPostingCursor *sift_post_open(SiftStreamReader *sr, const SiftTermInfo *info,
-										 MemoryContext mcxt);
-extern SiftPostingCursor *sift_post_open_verified(SiftStreamReader *sr, const SiftTermInfo *info,
-												  MemoryContext mcxt);
+extern SiftPostingCursor *sift_post_open(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt);
+extern SiftPostingCursor *sift_post_open_verified(SiftStreamReader *sr, const SiftTermInfo *info, MemoryContext mcxt);
 extern sift_cur *sift_post_cursor(SiftPostingCursor *c);
 extern void sift_post_rewind(SiftPostingCursor *c);
 typedef struct SiftGroupBounds
@@ -339,7 +220,6 @@ StaticAssertDecl(offsetof(SiftDocSBRef, sb) == 0, "SiftDocSBRef.sb at offset 0")
 StaticAssertDecl(offsetof(SiftDocSBRef, ndocs) == 4, "SiftDocSBRef.ndocs at offset 4");
 StaticAssertDecl(offsetof(SiftDocSBRef, off) == 8, "SiftDocSBRef.off at offset 8");
 #define SIFT_ATTR_TABLE		16384	/* codes of a block for which an IN test is a table of bytes, not a search of its set */
-/* The source of the values of the docs of a page at a write: state[col * n + i] and vals[col * n + i] for the doc at offs[i] of block blk */
 typedef struct SiftAttrSrc
 {
 	int			ncols;
@@ -354,8 +234,7 @@ typedef struct SiftSegmentWriter SiftSegmentWriter;
 extern PGDLLIMPORT int sift_test_segfmt;
 extern PGDLLIMPORT int sift_test_dead_windows;
 #endif
-extern SiftSegmentWriter *sift_segw_begin(SiftWriteTarget *wt, uint64 gen,
-										  const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget);
+extern SiftSegmentWriter *sift_segw_begin(SiftWriteTarget *wt, uint64 gen, const SiftScoreRef *ref, MemoryContext mcxt, bool positions, Size budget);
 extern void sift_segw_add_docs(SiftSegmentWriter *w, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n);
 extern SiftPostingWriter *sift_segw_begin_term(SiftSegmentWriter *w, const char *term, int len);
 extern void sift_segw_end_term(SiftSegmentWriter *w);
@@ -397,8 +276,7 @@ typedef enum SiftSegcacheKind
 	SIFT_SEGCACHE_FIELDDEAD
 } SiftSegcacheKind;
 extern bool sift_segcache_can_keep(Size size);
-extern bool sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, MemoryContext mcxt,
-							  void **obj, void **handle);
+extern bool sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, MemoryContext mcxt, void **obj, void **handle);
 extern bool sift_segcache_has(const SiftStreamReader *sr, int kind, uint64 id, Size size);
 extern void sift_segcache_ready(void *handle);
 #ifdef SIFT_TESTING
@@ -419,23 +297,11 @@ typedef struct SiftDocDirStats
 extern SiftDocDirStats sift_docdir_stats;
 #endif
 extern bool sift_seg_docs_next(SiftSegment *seg, uint32 sb, SiftDocChunk *dc);
-extern bool sift_seg_page(SiftSegment *seg, const SiftDocChunk *dc, int page,
-						  uint64 *present, const uint16 **dl);
-extern void sift_seg_page_live(SiftSegment *seg, const SiftDocChunk *dc, int page,
-							   uint64 *live);
+extern bool sift_seg_page(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *present, const uint16 **dl);
+extern void sift_seg_page_live(SiftSegment *seg, const SiftDocChunk *dc, int page, uint64 *live);
 extern bool sift_seg_sb_dirty(SiftSegment *seg, uint32 sb);
 extern int	sift_seg_live_mask(SiftSegment *seg, uint32 sb, int page, uint64 *mask);
-/*
- * VACUUM: calls cb for every live doc; clears liveness bits and sets dirty
- * SB bits for deleted ones (generic WAL, <= 4 pages per record). Caller holds
- * the maintenance lock. Returns docs removed; adds to stats.
- */
 extern uint64 sift_seg_live_docs(SiftSegment *seg);
-/*
- * The rank of the live doc key (its position among the segment's docs, which indexes the liveness bits), -1 when the
- * segment holds no live doc with it; and the deletion of that one doc, the same way VACUUM deletes (the dirty flag, then the
- * bits): true when it was live. The caller holds the maintenance lock (a host without one has a single writer).
- */
 extern int64 sift_seg_live_rank(SiftSegment *seg, SiftKey key);
 extern bool sift_seg_delete_key(SiftSegment *seg, SiftKey key);
 #define SIFT_DF_CLASSES 9
@@ -485,28 +351,7 @@ typedef struct SiftSegStats
 } SiftSegStats;
 typedef void (*SiftWalkVisit) (void *arg, const char *term, int len, const SiftTermInfo *info,
 							   const SiftKey *keys, const uint8 *tf, const uint16 *dl, int n);
-/*
- * Walks every term of the segment (dictionary order) and decodes its
- * postings. With verify, checks the docmap, liveness, dictionary order and
- * counts, postings (subset of the docmap, count == df, tf stream lengths,
- * group and block bounds >= the true maximum computed with ref's k1 and b
- * and the segment's avgdl_ref, position records against tf and dl) and
- * raises ERRCODE_INDEX_CORRUPTED. visit may be NULL. Memory: the dl of the SBs a
- * term touches within half the maintenance memory (as sift_seg_stream), a group and
- * a window of the position records, whatever the segment.
- */
-extern void sift_seg_walk(SiftSegment *seg, const SiftScoreRef *ref, bool verify,
-						  SiftSegStats *st, SiftWalkVisit visit, void *arg);
-/*
- * Streams the live part of the segment: docs first (ascending key, dl), then every term with a live posting in dictionary order (info->df is the live count).
- * The segment is delivered to a merge (the runs of sift_run_from_segment) or a reader of its terms, in memory that does not grow with the segment. term() comes first
- * with info->df the number of live postings, then postings() until they are delivered: key order, tf, the dl of the doc, and with
- * SIFT_TERM_POS in info->flags the records back to back and their lengths. A term comes in batches of one group (a superblock)
- * at most, except a small term of a vacuumed segment, which is counted first and then comes in one. The memory is the dl of
- * the docs of the SBs a term touches, kept for the next term (budget bytes at most, 2.3 bytes a doc; a segment that does not
- * fit has its SBs read again for each term that touches them), a batch, and the blob of the term, which sift_post_open
- * copies whole: about a byte a posting of the hottest term. Without term() the docs only.
- */
+extern void sift_seg_walk(SiftSegment *seg, const SiftScoreRef *ref, bool verify, SiftSegStats *st, SiftWalkVisit visit, void *arg);
 typedef struct SiftSegSink
 {
 	void		(*docs) (void *arg, const SiftKey *keys, const uint16 *dl, const uint16 *fdl, int n);
@@ -521,28 +366,7 @@ typedef struct SiftSegReaders SiftSegReaders;
 extern SiftSegCursor *sift_seg_cursor(SiftSegment *seg, SiftSegReaders *readers, const char *lo, int lolen);
 extern bool sift_seg_cursor_doc(SiftSegCursor *c, SiftKey *key, uint16 *dl, const uint16 **fdl);
 extern void sift_seg_cursor_close(SiftSegCursor *c);
-/* kB of postings one pass of a wide prefix gathers: past it the superblocks are built in windows that fit (a test GUC) */
 extern PGDLLIMPORT int sift_prefix_gather_kb;
-typedef struct SiftAttrRef
-{
-	uint64		off;
-	uint32		len;
-	uint32		reserved;
-} SiftAttrRef;
-typedef struct SiftAttrColHdr
-{
-	int64		base;
-	uint64		unk;
-	uint32		reserved;
-	uint8		width;
-	uint8		flags;
-	uint16		pad;
-} SiftAttrColHdr;
-typedef struct SiftAttrDirEntry
-{
-	SiftAttrRef ref;
-	SiftAttrColHdr zone;
-} SiftAttrDirEntry;
 #define SIFT_MAX_BM25_FIELDS	16
 typedef struct SiftFieldDlRef
 {
@@ -561,70 +385,7 @@ typedef struct SiftFieldDlTrailer
 	uint64		ndocs_nz[SIFT_MAX_BM25_FIELDS];	/* the docs that have a word in the field */
 } SiftFieldDlTrailer;
 StaticAssertDecl(sizeof(SiftFieldDlTrailer) == 272, "SiftFieldDlTrailer must be 272 bytes");
-#define SIFT_DIRTY_WINDOW	256
-typedef struct DocIndex
-{
-	uint32		before[SIFT_SB_PAGES];	/* docs on earlier pages (present pages) */
-	uint8		maskidx[SIFT_SB_PAGES]; /* present-page index (present pages) */
-	const uint8 *rows[SIFT_SB_PAGES];	/* the stored dl row of each present page, NULL for the others */
-	uint16		rowlen[SIFT_SB_PAGES];	/* slots of the row: its page's highest present offset */
-	uint32		xoff[SIFT_SB_PAGES];	/* where the row of the page starts in xdl */
-} DocIndex;
-typedef struct DocMap
-{
-	SiftDocSBRef *dir;
-	uint64	   *rank_base;
-	uint32		nsb;
-	uint32		dir_first;
-	uint32		rank_step;
-	uint32		rank_at;
-	uint64		rank;
-	uint32		dirty_first;
-	uint8		dirty[SIFT_DIRTY_WINDOW];
-	SiftDocSBRef current;
-	uint64		dir_off;
-	uint64		recs_end;		/* where the SB records end: the directory, or the INCLUDE records after them */
-	uint32		ncols;			/* INCLUDE columns the segment holds */
-	SiftFieldDlTrailer *ft;		/* field lengths of the segment (SIFT_SEGFMT_FIELDDL), else NULL */
-	uint16	   *fxdl[SIFT_MAX_FIELDS];	/* the record of the field in SB fxsb, its rows expanded to 16 bits, one after the other (fxoff) */
-	Size		fxcap[SIFT_MAX_FIELDS];
-	int64		fxsb[SIFT_MAX_FIELDS];	/* its index in the SB directory, -1 none */
-	uint32		xslots;			/* slots of the expanded rows of the loaded SB (xoff of its pages), for fxdl */
-	uint8	   *frec;			/* scratch: a record as stored */
-	Size		freccap;
-	bool		azones;
-	const uint8 *adir;			/* their records, by SB, read once the query needs more than a few (attr_ref) */
-	SiftAttrDirEntry atmp;			/* the one record read alone, valid until the next attr_ref */
-	int			areads;			/* records read alone so far */
-	int64		acur[SIFT_ATTR_MAXCOLS];	/* the SB whose record of the column is in arec, -1 none */
-	uint8	   *arec[SIFT_ATTR_MAXCOLS];
-	Size		arecap[SIFT_ATTR_MAXCOLS];
-	SiftAttrColHdr ahdr[SIFT_ATTR_MAXCOLS];
-	uint32	   *arow[SIFT_ATTR_MAXCOLS];	/* where the row of each present page starts, from the record of the column (SIFT_SB_PAGES, once read) */
-	int64		cur;			/* loaded SB (index into dir), -1 none */
-	uint8	   *rec;
-	Size		reccap;
-	uint64		reclen;			/* bytes of the loaded SB's record */
-	uint64		pagemask[SIFT_PAGEMASK_WORDS];
-	int			np;				/* present pages */
-	int			nwmax;			/* words of offsets of the fullest page */
-	uint64	   *om;				/* canonical offset masks of present pages */
-	const uint8 *row0;			/* the dl rows of the pages, after the chunk */
-	int			dlcode;			/* width of the dl rows: 16 >> dlcode bits */
-	bool		indexed;		/* before, maskidx, rows and rowlen are set */
-	DocIndex   *ix;
-	MemoryContext mcxt;
-	uint16	   *xdl;			/* narrow rows expanded to 16 bits, one after the other, for the pages in xdone */
-	Size		xcap;
-	uint64		xdone[SIFT_PAGEMASK_WORDS];
-	bool		live_ok;		/* live_bits holds the bits of SB live_sb */
-	uint32		live_sb;
-	uint8	   *live_bits;		/* the SB's docs, bit i for rank rank_base + i, from bit rank_base % 8 */
-	Size		live_cap;
-	bool		live_om_ok;		/* live_om holds the live offsets of the loaded SB's pages */
-	uint64	   *live_om;		/* nwmax words per present page, in the order of om */
-} DocMap;
-#include "bm25/analyze/analyze.h"
+#include "bm25/query/query.h"
 extern void sift_wbuf_stage_init(void);
 extern uint64 sift_wbuf_seal(Relation index, bool force);
 extern uint64 sift_wbuf_seal_vacuum(Relation index);
@@ -650,36 +411,14 @@ extern bool sift_wbuf_has_field_totals(const SiftSegEntry *entry);
 extern void sift_wbuf_skipped_fields(const SiftWbufReader *r, uint64 *ndocs, uint64 *sum);
 extern bool sift_wbuf_bloom_has(const uint64 *bloom, int nwords, uint32 hash);
 extern void sift_wbuf_note_walked(const SiftWbufReader *r);
-extern SiftWbufReader *sift_wbuf_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt,
-									SiftWbufPageFilter filter, void *filter_arg);
+extern SiftWbufReader *sift_wbuf_open(Relation index, const SiftSegEntry *entry, MemoryContext mcxt, SiftWbufPageFilter filter, void *filter_arg);
 extern bool sift_wbuf_next(SiftWbufReader *r, SiftWbufDoc *doc);
 extern void sift_wbuf_totals(const SiftWbufReader *r, uint64 *ndocs, uint64 *sum_dl);
 extern void sift_wbuf_close(SiftWbufReader *r);
-/*
- * VACUUM: calls cb for every live doc and flags the ones it reports dead;
- * returns the docs removed. Caller holds the maintenance lock.
- */
-extern int64 sift_wbuf_bulkdelete(Relation index, const SiftSegEntry *entry,
-								 IndexBulkDeleteCallback cb, void *cbstate,
-								 IndexBulkDeleteResult *stats);
-/*
- * bm25/parallel.h - shared state of a parallel-aware Sift BM25 Search / Sift BM25 Count
- *
- *
- * The state lives in the custom scan node's DSM chunk. Range scans (heap-order
- * matches, count) hand out morsels of superblocks from one atomic counter.
- * A ranked scan hands out morsels of its bound-ordered units the same way and
- * shares the threshold: every participant keeps a top-k of what it scored,
- * publishes the k-th best score it holds (any participant's is a lower bound
- * of the final k-th best, so the maximum prunes for all), and the last one to
- * finish merges the published hits and emits them; the others return none.
- *
- * A filter the scan pushes down (the bitmap of the other quals) is built once, by the first participant that needs it, and published
- * in the area as the arrays of its masks, which every other participant reads in place.
- */
+extern int64 sift_wbuf_bulkdelete(Relation index, const SiftSegEntry *entry, IndexBulkDeleteCallback cb, void *cbstate, IndexBulkDeleteResult *stats);
 #ifndef SIFT_PARALLEL_H
 #define SIFT_PARALLEL_H
-#include "core/par/portable.h"
+#include "core/sift.h"
 typedef struct SiftParHit
 {
 	SiftKey		key;			/* the visible tuple */
@@ -737,13 +476,11 @@ typedef struct SiftPar
 	int			slot;
 } SiftPar;
 extern Size sift_par_estimate(int nworkers);
-/* Leader: (re)initializes the chunk for a scan over nsb superblocks */
 extern void sift_par_init(SiftParShared *sh, int nworkers, uint32 nsb);
 extern void sift_par_reinit(SiftParShared *sh, dsa_area *area, int nworkers, uint32 nsb);
 extern void sift_par_set_bind(SiftParShared *sh, dsa_area *area, const void *data, Size len);
 extern const void *sift_par_get_bind(const SiftPar *par, Size *len);
 extern void sift_par_attach(SiftPar *par);
-/* Range scans: the next superblock range [lo, hi); the SiftNextRangeFn of the iterator */
 extern bool sift_par_next_range(void *arg, uint32 *lo, uint32 *hi);
 extern bool sift_par_next_units(SiftPar *par, int64 nunit, int64 *lo, int64 *hi);
 extern void sift_par_publish(SiftPar *par, const SiftParHit *hits, int64 n);

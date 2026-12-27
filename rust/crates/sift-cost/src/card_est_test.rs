@@ -1,4 +1,4 @@
-//! Pure-Rust harness for `sift._test_card_est` (`src/agg/cost/ffi.h`).
+//! Pure-Rust harness for `sift._test_card_est` (`src/agg/ext.h`).
 //!
 //! Folds synthetic 4-column tables (3 int8 columns + 1 jsonb key-presence column)
 //! into `CardStatsView`, parses the `;`-separated predicate specification, and

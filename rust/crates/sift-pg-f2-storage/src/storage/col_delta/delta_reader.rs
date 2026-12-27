@@ -23,7 +23,7 @@ pub struct CSiftDeltaReader {
 
 const _: () = assert!(size_of::<CSiftDeltaReader>() == 24);
 
-/// C-ABI mirror of `SiftDeltaPart` (`src/col/f2/col_delta/idx.h`, 56 bytes).
+/// C-ABI mirror of `SiftDeltaPart` (`src/col/granule/filter.h`, 56 bytes).
 #[repr(C)]
 struct CSiftDeltaPart {
     rel: *mut sift_abi::HostRel,
@@ -39,7 +39,7 @@ const _: () = assert!(size_of::<CSiftDeltaPart>() == 56);
 
 pub use sift_pg_table::types::CSiftColDeltaGranMap;
 
-/// Prefix mirror of `SiftColDeltaPartMap` (`src/core/f2/col_delta/col_delta.h`).
+/// Prefix mirror of `SiftColDeltaPartMap` (`src/core/f2/ffi.h`).
 #[repr(C)]
 struct ColDeltaPartMapPrefix {
     part_gen: u64,

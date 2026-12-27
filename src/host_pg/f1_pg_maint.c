@@ -3,7 +3,7 @@
  * maint_col_ops vtable, and trigger/SQL trampolines for Format 1 maint, fold, and track.
  */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_rs.h"
+#include "table/f1/ffi.h"
 #include "access/visibilitymap.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_trigger.h"
@@ -20,18 +20,16 @@
 #include "agg/ffi.h"
 #include "bm25/segment/segment.h"
 #include "bm25/runs.h"
-#include "col/am/ffi.h"
-#include "col/f1/store_ops.h"
-#include "col/f1/ffi.h"
 #include "col/ffi.h"
-#include "core/bounds.h"
+#include "col/f1/ffi.h"
+#include "core/cachebudget.h"
 #include "core/scan_types.h"
 #include "core/f1/lane.h"
 #include "core/maint/ffi.h"
-#include "core/maint/int.h"
-#include "core/shm/ffi.h"
+#include "core/pg.h"
+#include "core/runtime.h"
 #include "core/ffi.h"
-#include "core/test_phase.h"
+#include "core/span.h"
 
 static inline MemoryContext
 maint_segment_cx(void)

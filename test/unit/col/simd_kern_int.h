@@ -4,10 +4,10 @@
 #ifndef SIFT_COL_KERN_INT_H
 #define SIFT_COL_KERN_INT_H
 
-#include "col/codec/codec.h"
-#include "core/simd_kern.h"
-#include "bm25/bitmap/bitmap.h"
-#include "bm25/kernels/kernels.h"
+#include "col/hll.h"
+#include "col/hll.h"
+#include "bm25/query/query.h"
+#include "bm25/query/query.h"
 
 /* bits_to_idx: a word with at most this many bits is walked bit by bit, the vector expansion costs more */
 

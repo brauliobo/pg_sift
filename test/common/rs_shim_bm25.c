@@ -10,8 +10,8 @@
 #include "utils/float.h"
 #include "utils/memutils.h"
 
-#include "bm25/eval/int.h"
-#include "core/sift_rs_ffi.h"
+#include "bm25/runs.h"
+#include "core/span.h"
 #include "test/common/pgshim.h"
 #include "test/common/rs_shim.h"
 

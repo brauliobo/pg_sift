@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for cluster-wide memory admission (`sift-shm::budget`),
-//! backing `src/core/shm/budget.h` / `src/host_pg/shm_pg.c`.
+//! backing `src/core/pg.h` / `src/host_pg/shm_pg.c`.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 

@@ -8,7 +8,7 @@ use sift_pg_base::abi::consts::SIFT_STAR_MAX_PAY;
 
 pub const SIFT_STAR_COLS: usize = SIFT_STAR_MAX_KEYS + SIFT_STAR_MAX_PAY;
 
-/// C-ABI mirror of `SiftStarShape` (`src/agg/star/star.h`).
+/// C-ABI mirror of `SiftStarShape` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarShape {
@@ -30,7 +30,7 @@ pub struct CSiftStarShape {
     pub budget: u64,
 }
 
-/// C-ABI mirror of `SiftStarDim` (`src/agg/star/star.h`).
+/// C-ABI mirror of `SiftStarDim` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStarDim {

@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 segment header mirror checksum, validation, and range lookup
-//! (`src/col/f1/seg/int.h`), replacing pure logic of `src/col/f1/seg/mirror.c`.
+//! (`src/col/f1/portable.h`), replacing pure logic of `src/col/f1/seg/mirror.c`.
 
 use crate::guard::opt_slice;
 use core::ffi::c_void;
@@ -9,7 +9,7 @@ use crate::consts::MIRROR_MAGIC;
 const MIRROR_HDR_SIZE: usize = 24;
 const MIRROR_RANGE_SIZE: usize = 16;
 
-/// C-ABI mirror of `MirrorHeader` (`src/col/f1/seg/int.h`).
+/// C-ABI mirror of `MirrorHeader` (`src/col/f1/portable.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct MirrorHeaderC {
@@ -19,7 +19,7 @@ pub struct MirrorHeaderC {
     pub sum: u64,
 }
 
-/// C-ABI mirror of `MirrorRange` (`src/col/f1/seg/int.h`).
+/// C-ABI mirror of `MirrorRange` (`src/col/f1/portable.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct MirrorRangeC {

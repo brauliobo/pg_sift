@@ -52,7 +52,7 @@ pub struct CSiftPreaggPart {
     pub _pad13504: [u8; 8],
 }
 
-/// C-ABI mirror of `SiftF2GranOffer` (`src/col/f2/sink/ext.h`, 168 bytes).
+/// C-ABI mirror of `SiftF2GranOffer` (`src/col/f2/part/ffi.h`, 168 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2GranOffer {
@@ -193,7 +193,7 @@ pub struct CSiftAuxSchema {
     pub ids: *const c_void,
 }
 
-/// C-ABI mirror of `SiftF2ExtBatch` (`src/col/f2/sink/ext.h`).
+/// C-ABI mirror of `SiftF2ExtBatch` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2ExtBatch {
@@ -208,7 +208,7 @@ pub struct CSiftF2ExtBatch {
     pub granule: u32,
 }
 
-/// C-ABI mirror of `SiftF2PullCol` (`src/col/f2/sink/ext.h`).
+/// C-ABI mirror of `SiftF2PullCol` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PullCol {
@@ -223,14 +223,14 @@ pub struct CSiftF2PullCol {
     pub nan: bool,
 }
 
-/// C-ABI mirror of `SiftF2PullMask` (`src/col/f2/sink/ext.h`).
+/// C-ABI mirror of `SiftF2PullMask` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2PullMask {
     pub leaf: c_int,
 }
 
-/// C-ABI mirror of `SiftStoreTimeWindow` (`src/col/f2/store/scan.h`).
+/// C-ABI mirror of `SiftStoreTimeWindow` (`src/col/f2/scan/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftStoreTimeWindow {

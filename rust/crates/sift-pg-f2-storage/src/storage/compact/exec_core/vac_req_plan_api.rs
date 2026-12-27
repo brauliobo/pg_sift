@@ -58,7 +58,7 @@ const REQUEST_QUEUED: c_int = 0;
 const REQUEST_UPGRADED: c_int = 2;
 const REQUEST_EVICTED: c_int = 3;
 
-/// C-ABI mirror of `SiftRefreshPolicy` (`src/core/maint/maint.h`, 32 bytes).
+/// C-ABI mirror of `SiftRefreshPolicy` (`src/core/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRefreshPolicy {
@@ -70,7 +70,7 @@ pub struct CSiftRefreshPolicy {
     pub _pad: [u8; 7],
 }
 
-/// C-ABI mirror of `SiftMaintReq` (`src/core/maint/maint.h`, 104 bytes).
+/// C-ABI mirror of `SiftMaintReq` (`src/core/ffi.h`, 104 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CVacuumMaintRequest {

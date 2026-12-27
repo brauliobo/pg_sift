@@ -29,7 +29,7 @@ thread_local! {
     static OPTIONS_XID: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Prefix of `SiftMaintOps` (`src/core/maint/maint.h`).
+/// Prefix of `SiftMaintOps` (`src/core/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMaintOpsHead {

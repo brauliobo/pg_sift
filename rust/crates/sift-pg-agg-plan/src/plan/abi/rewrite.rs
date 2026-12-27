@@ -1,6 +1,6 @@
 //! C-ABI struct mirrors and pure planner predicates
 //! (`src/agg/plan/{int,join,rewrite}.h`, `src/agg/{engine,ext,unique_key}.h`,
-//! `src/agg/expr/pg.h`, `src/agg/cost/ffi.h`, `src/core/store/ops.h`).
+//! `src/agg/expr/pg.h`, `src/agg/ext.h`, `src/core/store/ops.h`).
 
 #![cfg(feature = "host-pg")]
 
@@ -192,7 +192,7 @@ pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 
 pub use sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema;
 
-/// C-ABI mirror of `AggPlan` (`src/agg/plan/ffi.h`).
+/// C-ABI mirror of `AggPlan` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggPlan {
@@ -296,7 +296,7 @@ pub use sift_pg_agg_exec::abi::agg::CSiftAggFunc;
 
 pub use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
-/// C-ABI mirror of `SiftAggCostIn` (`src/agg/cost/ffi.h`).
+/// C-ABI mirror of `SiftAggCostIn` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggCostIn {
@@ -313,7 +313,7 @@ pub struct CSiftAggCostIn {
     pub natts: c_int,
 }
 
-/// C-ABI mirror of `SiftAggCompileSnap` (`src/agg/plan/ffi.h`).
+/// C-ABI mirror of `SiftAggCompileSnap` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggCompileSnap {
@@ -338,7 +338,7 @@ pub struct CSiftAggCompileSnap {
     pub heap_rows: bool,
 }
 
-/// C-ABI mirror of `SiftAggResolver` (`src/agg/plan/ffi.h`).
+/// C-ABI mirror of `SiftAggResolver` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggResolver {

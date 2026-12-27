@@ -1,4 +1,4 @@
-//! Multiply-fold mixers of the hash tables and group keys (`src/core/hash.h`).
+//! Multiply-fold mixers of the hash tables and group keys (`src/core/cpu.h`).
 
 pub const SIFT_FIB64: u64 = 0x9E37_79B9_7F4A_7C15;
 pub const SIFT_FOLD64: u64 = 0xD6E8_FEB8_6659_FD93;

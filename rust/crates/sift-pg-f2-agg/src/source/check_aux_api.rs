@@ -75,7 +75,7 @@ pub use sift_pg_f2_storage::host::CSiftAuxPart;
 
 pub use sift_pg_f2_storage::host::CSiftAuxSchema;
 
-/// C-ABI mirror of `SiftLookupRawHdr` in `src/col/f2/lookup/ffi.h` (40 bytes).
+/// C-ABI mirror of `SiftLookupRawHdr` in `src/col/f2/journal.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftLookupRawHdr {

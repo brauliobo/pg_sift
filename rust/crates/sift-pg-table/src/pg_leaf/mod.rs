@@ -48,7 +48,7 @@ pub const SIFT_TBL_ROWS_PER_VBLOCK: u32 = 291;
 pub use crate::common::{SIFT_PD_TID_SUCC, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED};
 pub const SIFT_XSTAT_SELF: i32 = 4;
 
-/// Mirror of `SiftTblTidPool` (`src/table/ffi.h`).
+/// Mirror of `SiftTblTidPool` (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblTidPool {
@@ -62,7 +62,7 @@ pub struct CSiftTblTidPool {
 }
 const _: () = assert!(core::mem::size_of::<CSiftTblTidPool>() == 40);
 
-/// Prefix mirror of `SiftTblF2Extra` (`src/table/ffi.h`).
+/// Prefix mirror of `SiftTblF2Extra` (`src/col/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblF2ExtraPrefix {

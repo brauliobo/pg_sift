@@ -33,7 +33,7 @@ const SAGG_E_OBJECT_KEYS: u32 = 4;
 const SAGG_V_NONE: u32 = 0;
 const SAGG_V_CAST: u32 = 3;
 
-// SiftCmpOp (`src/agg/kern/kern.h`)
+// SiftCmpOp (`src/agg/vec.h`)
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 
 // SiftArrKind (`src/col/api/source.h`)
@@ -41,7 +41,7 @@ const SIFT_ARR_TEXT: u32 = 1;
 const SIFT_ARR_INT4: u32 = 2;
 const SIFT_ARR_INT8: u32 = 3;
 
-// SiftMonthUnit (`src/agg/unnest/ffi.h`)
+// SiftMonthUnit (`src/agg/expr/pg.h`)
 const SIFT_MUNIT_MONTH: u32 = 0;
 const SIFT_MUNIT_QUARTER: u32 = 1;
 const SIFT_MUNIT_YEAR: u32 = 2;

@@ -98,7 +98,7 @@ fn census_odd_units(
     }
 }
 
-/// Direct C-ABI implementation of `sift_test_cube_damage` (`src/col/f1/seg/seg.h`).
+/// Direct C-ABI implementation of `sift_test_cube_damage` (`src/col/f1/portable.h`).
 ///
 /// # Safety
 /// `sc`, `blob[..len]`, `cx`, and `r` must be valid pointers.

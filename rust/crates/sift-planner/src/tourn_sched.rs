@@ -1,5 +1,5 @@
 //! Pure-Rust zone-pruned Top-N tournament scheduler, bound pruning, and winner heap
-//! (`src/agg/topn/ffi.h`).
+//! (`src/agg/two/ffi.h`).
 
 use core::cmp::Ordering;
 use core::mem::size_of;
@@ -14,7 +14,7 @@ pub const STOK_PART: u8 = 2;
 pub const STOK_GRANULE: u8 = 3;
 pub const STOK_KEY_FRONTIER: u8 = 4;
 
-/// C-ABI mirror of `SiftTournKey` (`src/agg/topn/ffi.h`).
+/// C-ABI mirror of `SiftTournKey` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftTournKey {
@@ -22,7 +22,7 @@ pub struct SiftTournKey {
     pub nulls_first: bool,
 }
 
-/// C-ABI mirror of `SiftTournBound` (`src/agg/topn/ffi.h`).
+/// C-ABI mirror of `SiftTournBound` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftTournBound {
@@ -33,7 +33,7 @@ pub struct SiftTournBound {
     pub max: i64,
 }
 
-/// C-ABI mirror of `SiftTournSpec` (`src/agg/topn/ffi.h`).
+/// C-ABI mirror of `SiftTournSpec` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftTournSpec {
@@ -44,7 +44,7 @@ pub struct SiftTournSpec {
     pub with_ties: bool,
 }
 
-/// C-ABI mirror of `SiftTopNSchedTok` (`src/agg/topn/ffi.h`, 32 bytes).
+/// C-ABI mirror of `SiftTopNSchedTok` (`src/agg/two/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftTopNSchedTok {
@@ -61,7 +61,7 @@ pub struct SiftTopNSchedTok {
 
 const _: () = assert!(size_of::<SiftTopNSchedTok>() == 32);
 
-/// C-ABI mirror of `SiftTopNWinRow` (`src/agg/topn/ffi.h`).
+/// C-ABI mirror of `SiftTopNWinRow` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SiftTopNWinRow {
@@ -74,7 +74,7 @@ pub struct SiftTopNWinRow {
     pub pad: [u8; 7],
 }
 
-/// C-ABI mirror of `SiftTournStats` (`src/agg/topn/ffi.h`).
+/// C-ABI mirror of `SiftTournStats` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftTournStats {

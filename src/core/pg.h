@@ -1,13 +1,286 @@
 #ifndef SIFT_CORE_PG_H
 #define SIFT_CORE_PG_H
 #include "postgres.h"
-#include "core/shm/combiner.h"
+#include "storage/ipc.h"
+extern PGDLLIMPORT int sift_shared_cache_kb;
+extern PGDLLIMPORT int sift_max_server_memory_usage;
+typedef enum SiftMemAdmitState
+{
+	SIFT_ADMIT_OK = 0,			/* below 80% watermark */
+	SIFT_ADMIT_SPILL = 1,		/* >= 80% soft watermark: spill aggressively */
+	SIFT_ADMIT_DENY = 2			/* >= 100% hard limit: refuse/backpressure before OOM */
+} SiftMemAdmitState;
+extern Size sift_shm_server_memory_limit(void);
+extern Size sift_shm_server_memory_used(void);
+extern SiftMemAdmitState sift_shm_mem_pressure(Size extra);
+extern bool sift_shm_mem_admit(Size bytes);
+extern void sift_shm_mem_release(Size bytes);
+#ifdef SIFT_TESTING
+extern Size sift_shm_backend_cache_reserved(void);
+#endif
+#ifdef SIFT_TEST_CHECK_H
+#include "utils/dsa.h"
+static inline void
+sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg)
+{
+	before_shmem_exit(fn, arg);
+}
+static inline void
+sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg)
+{
+	before_shmem_exit(fn, arg);
+}
+static inline bool
+sift_shm_is_exiting(void)
+{
+	return false;
+}
+static inline MemoryContext
+sift_shm_create_context(const char *name)
+{
+	(void) name;
+	return NULL;
+}
+static inline void
+sift_shm_drop_context(MemoryContext *cx)
+{
+	*cx = NULL;
+}
+#else
+#include "utils/dsa.h"
+#include "utils/memutils.h"
+extern void sift_shm_exit_after_connect(void);
+extern void sift_shm_register_before_exit(pg_on_exit_callback fn, Datum arg);
+extern void sift_shm_register_dsa_exit(pg_on_exit_callback fn, Datum arg);
+extern bool sift_shm_is_exiting(void);
+extern MemoryContext sift_shm_create_context(const char *name);
+static inline void
+sift_shm_drop_context(MemoryContext *cx)
+{
+	if (*cx != NULL)
+	{
+		MemoryContextDelete(*cx);
+		*cx = NULL;
+	}
+}
+#endif
+#include "postgres.h"
+#include "port/atomics.h"
+#include "port/pg_bitutils.h"
+#ifdef SIFT_SHM_STANDALONE
+#include <pthread.h>
+#include <sched.h>
+#include <semaphore.h>
+#include <setjmp.h>
+#define SIFT_SHM_MAX_PROCS	128
+typedef pthread_mutex_t SiftShmLock;
+extern sem_t sift_shm_sems[SIFT_SHM_MAX_PROCS];
+extern __thread int sift_shm_procno;
+extern void sift_shm_wake(int procno);
+static inline int
+sift_shm_my_procno(void)
+{
+	return sift_shm_procno;
+}
+static inline void
+sift_shm_lock_init(SiftShmLock *lock, int tranche_id)
+{
+	(void) tranche_id;
+	pthread_mutex_init(lock, NULL);
+}
+static inline void
+sift_shm_lock(SiftShmLock *lock)
+{
+	pthread_mutex_lock(lock);
+}
+static inline void
+sift_shm_lock_shared(SiftShmLock *lock)
+{
+	pthread_mutex_lock(lock);
+}
+static inline void
+sift_shm_unlock(SiftShmLock *lock)
+{
+	pthread_mutex_unlock(lock);
+}
+static inline void
+sift_shm_wait(void)
+{
+	while (sem_wait(&sift_shm_sems[sift_shm_procno]) != 0)
+		;
+}
+static inline void
+sift_shm_wait_done(void)
+{
+}
+#define SIFT_SHM_HOLD_INTERRUPTS()
+#define SIFT_SHM_RESUME_INTERRUPTS()
+#ifndef SIFT_SHM_INTERRUPTS_HOOK
+static inline bool
+sift_shm_interrupts_pending(void)
+{
+	return false;
+}
+static inline void
+sift_shm_check_interrupts(void)
+{
+}
+#endif
+static inline void
+sift_shm_backoff(int tries)
+{
+	(void) tries;
+}
+#else
+#include "miscadmin.h"
+#include "storage/s_lock.h"
+#include "storage/ipc.h"
+#include "storage/latch.h"
+#include "storage/lwlock.h"
+#include "storage/proc.h"
+#include "storage/procnumber.h"
+#include "utils/wait_event.h"
+typedef LWLock SiftShmLock;
+static inline int
+sift_shm_my_procno(void)
+{
+	return MyProcNumber;
+}
+static inline void
+sift_shm_lock_init(SiftShmLock *lock, int tranche_id)
+{
+	LWLockInitialize(lock, tranche_id);
+}
+static inline void
+sift_shm_lock(SiftShmLock *lock)
+{
+	LWLockAcquire(lock, LW_EXCLUSIVE);
+}
+static inline void
+sift_shm_lock_shared(SiftShmLock *lock)
+{
+	LWLockAcquire(lock, LW_SHARED);
+}
+static inline void
+sift_shm_unlock(SiftShmLock *lock)
+{
+	LWLockRelease(lock);
+}
+static inline void
+sift_shm_wake(int procno)
+{
+	SetLatch(&GetPGProcByNumber(procno)->procLatch);
+}
+static inline void
+sift_shm_wait(void)
+{
+	static uint32 wait_event;
+	if (wait_event == 0)
+		wait_event = WaitEventExtensionNew("SiftShmCombiner");
+	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 10, wait_event);
+	ResetLatch(MyLatch);
+}
+static inline void
+sift_shm_backoff(int tries)
+{
+	static uint32 wait_event;
+	if (tries < 8)
+		return;
+	if (wait_event == 0)
+		wait_event = WaitEventExtensionNew("SiftShmCombiner");
+	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, Min(tries - 7, 10), wait_event);
+	ResetLatch(MyLatch);
+}
+static inline bool
+sift_shm_interrupts_pending(void)
+{
+	return InterruptHoldoffCount == 0 &&
+		((QueryCancelPending && QueryCancelHoldoffCount == 0) || ProcDiePending);
+}
+static inline void
+sift_shm_check_interrupts(void)
+{
+	CHECK_FOR_INTERRUPTS();
+}
+static inline void
+sift_shm_wait_done(void)
+{
+	SetLatch(MyLatch);
+}
+#define SIFT_SHM_HOLD_INTERRUPTS()		HOLD_INTERRUPTS()
+#define SIFT_SHM_RESUME_INTERRUPTS()	RESUME_INTERRUPTS()
+#endif							/* SIFT_SHM_STANDALONE */
+static inline void
+sift_spin_backoff_no_cfi(uint32 *spins)
+{
+	uint32		n = *spins;
+	uint32		delay = UINT32_C(1) << (n < 6 ? n : 6);
+	for (uint32 k = 0; k < delay; k++)
+#ifndef SIFT_SHM_STANDALONE
+		pg_spin_delay();
+#else
+		sched_yield();
+#endif
+	*spins = n + 1;
+}
+#define SIFT_COMB_NONE			UINT32_MAX
+#define SIFT_COMB_POOL_SLOTS	64		/* the slots of one shard of the pool */
+#define SIFT_COMB_SHARDS		16
+#define SIFT_COMB_MAX_SLOTS		(SIFT_COMB_POOL_SLOTS * SIFT_COMB_SHARDS)
+#define SIFT_COMB_BATCH_MAX		32
+#define SIFT_COMB_HOT_STREAK	2
+typedef struct SiftCombHdr
+{
+	pg_atomic_uint32 state;
+	uint32		next;
+	int32		procno;
+	uint32		result;			/* written by apply() */
+	uint64		out;			/* written by apply() */
+} SiftCombHdr;
+StaticAssertDecl(sizeof(SiftCombHdr) == 24, "SiftCombHdr must stay 24 bytes");
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftCombQueue
+{
+	SiftShmLock lock;
+	pg_atomic_uint32 wait_head;
+	pg_atomic_uint32 contend_streak;
+	pg_atomic_uint32 hot_epoch;
+	uint32		appliers;		/* the leaders that apply a batch with the queue lock let go (apply_unlocked); read and written under the lock */
+#if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
+	pg_atomic_uint32 test_gathering;
+#endif
+} SiftCombQueue;
+StaticAssertDecl(sizeof(SiftCombQueue) == PG_CACHE_LINE_SIZE, "SiftCombQueue must occupy exactly one cache line");
+typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftCombShard
+{
+	pg_atomic_uint64 free_mask;
+} SiftCombShard;
+typedef struct SiftCombPool
+{
+	SiftCombShard shard[SIFT_COMB_SHARDS];
+} SiftCombPool;
+StaticAssertDecl(sizeof(SiftCombShard) == PG_CACHE_LINE_SIZE, "a shard of the pool occupies exactly one cache line");
+typedef struct SiftCombArena
+{
+	SiftCombPool *pool;
+	char	   *slots;
+	Size		stride;
+} SiftCombArena;
+typedef struct SiftCombOps
+{
+	bool		(*same_group) (const SiftCombHdr *lead, const SiftCombHdr *other);
+	void		(*apply) (void *ctx, SiftCombHdr *const *batch, uint32 n);
+	uint32		max_batch;
+	uint32		gather_spins;	/* where the queue is hot, the leader waits for this many pauses for the writers that find the lock busy to join its batch (0: it does not) */
+	bool		apply_unlocked;	/* apply() is safe beside another of the group (it retries where one moved what it read): the queue lock is let go before it, so a batch's I/O holds no queue, and the writers park until it ends */
+} SiftCombOps;
+extern void sift_comb_submit(const SiftCombArena *arena, SiftCombQueue *q, const SiftCombOps *ops, void *ctx, SiftCombHdr *req, Size used);
+#include "postgres.h"
 #include "storage/lmgr.h"
 #include "storage/lock.h"
 #include "storage/lwlock.h"
 #include "storage/relfilelocator.h"
 #include "utils/rel.h"
-#include "core/hash.h"
+#include "core/cpu.h"
 #include "storage/block.h"
 #include "nodes/extensible.h"
 #include "nodes/plannodes.h"
@@ -48,13 +321,11 @@ typedef struct SiftPartLockShm
 	SiftPartStripe stripe[SIFT_PART_LOCK_STRIPES];
 } SiftPartLockShm;
 StaticAssertDecl(sizeof(SiftPartLockShm) == 512 * 1024, "the partition lock stripes are 512 kB");
-/* The stripe of a shard of a partition of a relation: the partition lock is the stripe of its shard 0 */
 extern uint32 sift_part_shard_stripe(const RelFileLocator *locator, uint64 part_id, uint32 shard);
 extern uint32 sift_part_lock_stripe(const RelFileLocator *locator, uint32 part_id);
 extern SiftPartStripe *sift_part_stripes(void);
 extern bool sift_part_lock_conditional(const RelFileLocator *locator, uint32 part_id, LWLockMode mode);
 extern void sift_part_unlock(const RelFileLocator *locator, uint32 part_id);
-/* Two partitions exclusive (a split, a merge): the lower stripe first, one lock where both are on the same stripe */
 extern void sift_part_lock_pair(const RelFileLocator *locator, uint32 part_a, uint32 part_b);
 extern void sift_part_unlock_pair(const RelFileLocator *locator, uint32 part_a, uint32 part_b);
 extern pg_atomic_uint64 *sift_part_append_counter(const RelFileLocator *locator, uint32 part_id);
@@ -66,7 +337,6 @@ typedef enum SiftPartLockKind
 	SIFT_PART_FLUSH,
 	SIFT_PART_COMPACT
 } SiftPartLockKind;
-/* SQL advisory locks use field4 values 1 and 2, and the sift advisory gates use 2 through 4. */
 static inline LOCKTAG
 sift_part_lock_tag(LockRelId rel, uint32 part_id, SiftPartLockKind kind)
 {
@@ -121,10 +391,8 @@ StaticAssertDecl(sizeof(SiftCombQueue) == PG_CACHE_LINE_SIZE, "the per-relation 
 StaticAssertDecl(sizeof(SiftMcSlot) % PG_CACHE_LINE_SIZE == 0, "slots are cache-line multiples");
 StaticAssertDecl(offsetof(SiftManifestCommitCombiner, queues) == sizeof(SiftCombPool), "the queues follow the lines of the pool");
 StaticAssertDecl(SIFT_MC_MAX_BATCH <= SIFT_COMB_BATCH_MAX, "a batch cannot exceed the pool");
-/* Under the relation's queue lock, once per batch: reads the PARTDIR tree once, applies deltas[0..n), takes Block 0 exclusively once, logs one record, publishes to the registry once; returns the new manifest_version */
 typedef uint64 (*SiftMcPublishFn) (void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n);
-extern uint64 sift_mc_commit(SiftManifestCommitCombiner *mc, const RelFileLocator *rel, const SiftManifestEntryDelta *delta,
-							 SiftMcPublishFn publish, void *ctx);
+extern uint64 sift_mc_commit(SiftManifestCommitCombiner *mc, const RelFileLocator *rel, const SiftManifestEntryDelta *delta, SiftMcPublishFn publish, void *ctx);
 #if PG_VERSION_NUM >= 180000
 static inline int
 sift_plan_disabled(const Plan *plan, double *cost)
@@ -209,10 +477,6 @@ sift_errctx_segment(SiftErrCtx *ctx, uint64 gen)
 	ctx->segment = gen;
 	ctx->segmented = true;
 }
-/*
- * Resolves the line of every scope on the stack that is not frozen yet and keeps it there until sift_errctx_thaw(owner), so that a report raised where no lock may be taken
- * (core/ffi.h) reads no catalog and no cache. A scope pushed after the freeze is not frozen
- */
 extern void sift_errctx_freeze(const void *owner);
 extern void sift_errctx_thaw(const void *owner);
 extern const char *sift_errctx_frozen_name(Oid relid);
@@ -260,4 +524,4 @@ extern void sift_pg_set_relation_cache(Relation rel, void *cache);
 extern void sift_test_consume_relcache_slot(void);
 extern void sift_test_leak_allocations(void);
 #endif
-#endif	/* SIFT_CORE_PG_H */
+#endif /* SIFT_CORE_PG_H */

@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "col/ffi.h"
 #include "col/col.h"
 #include "test/common/pgshim.h"

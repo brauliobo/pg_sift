@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 string dictionaries: create, intern, find, order,
-//! match, plain parser, and view (`src/col/api/predicate.h`, `src/col/f1/enc/enc.h`),
+//! match, plain parser, and view (`src/col/api/predicate.h`, `src/col/f1/portable.h`),
 //! replacing `src/col/f1/dict/{dict.c,order.c}` and plain helpers of `parse.c`.
 
 use core::cell::RefCell;

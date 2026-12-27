@@ -37,7 +37,7 @@ pub const SIFT_HOOK_PLANNER_TOP: u8 = 0;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
 pub const RANK_MAX_KEYS: c_int = 8;
 
-/// Mirror of `ScanMemo` (`src/agg/plan/ffi.h`).
+/// Mirror of `ScanMemo` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanMemo {
@@ -58,7 +58,7 @@ impl Default for CScanMemo {
     }
 }
 
-/// Mirror of `ScanDiscovery` (`src/agg/plan/ffi.h`).
+/// Mirror of `ScanDiscovery` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanDiscovery {
@@ -68,7 +68,7 @@ pub struct CScanDiscovery {
     pub _pad: [u8; 6],
 }
 
-/// Mirror of `CteWalk` (`src/agg/plan/ffi.h`).
+/// Mirror of `CteWalk` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCteWalk {

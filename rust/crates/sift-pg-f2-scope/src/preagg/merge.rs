@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
     Ok(())
 }
 
-/// C-ABI mirror of `SiftCompactLineageSrc` in `src/col/f2/compact/compact.h` (40 bytes).
+/// C-ABI mirror of `SiftCompactLineageSrc` in `src/col/f2/f2.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCompactLineageSrcC {

@@ -1,4 +1,4 @@
-//! Live C-ABI cutover for `src/agg/group/group.c` and `src/agg/ht/ffi.h`
+//! Live C-ABI cutover for `src/agg/group/group.c` and `src/agg/planning.h`
 //! (replaces `src/host_pg/agg_exec_group_ht.c`).
 
 use crate::plan::node::ca::{self, Request};

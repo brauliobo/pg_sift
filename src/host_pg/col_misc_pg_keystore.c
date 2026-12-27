@@ -1,13 +1,11 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_rs.h"
+#include "table/f1/ffi.h"
 #include "access/multixact.h"
 #include "catalog/storage.h"
 #include "col/ffi.h"
 #include "commands/tablespace.h"
-#include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/ffi.h"
-#include "core/maint/maint.h"
 #include "utils/wait_event.h"
 
 extern const TableAmRoutine *sift_tbl_routine(void);

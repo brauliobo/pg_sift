@@ -1,5 +1,5 @@
 //! C-ABI FFI exports for Format 1 scalar column kernels and SIMD dispatch
-//! (`src/core/simd_kern.h`, `src/core/simd_kern_int.h`), replacing `src/col/f1/kern/kern.c`.
+//! (`src/col/hll.h`, `src/core/simd_kern_int.h`), replacing `src/col/f1/kern/kern.c`.
 
 use core::ffi::c_int;
 use core::sync::atomic::Ordering;

@@ -8,7 +8,7 @@
 #include "postgres.h"
 
 #include "agg/par/ffi.h"
-#include "core/hash.h"
+#include "core/cpu.h"
 
 #define DIST_COPIES		4
 

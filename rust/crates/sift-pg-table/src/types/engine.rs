@@ -127,7 +127,7 @@ pub struct CF1IndexDelItem {
 }
 
 #[cfg(feature = "host-pg")]
-/// C-ABI `SiftXlog` (80 bytes, `src/core/xlog.h`).
+/// C-ABI `SiftXlog` (80 bytes, `src/core/span.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF1Xlog {

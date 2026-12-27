@@ -11,7 +11,7 @@ pub const EXISTS_REL_ACT_EQUI_B: u8 = 3;
 pub const EXISTS_REL_ACT_ADD_ON: u8 = 4;
 pub const EXISTS_REL_ACT_SKIP_LATER_DIM: u8 = 5;
 
-/// `ROLE_NONE` sentinel matching `src/agg/join/shape.h`.
+/// `ROLE_NONE` sentinel matching `src/agg/ffi.h`.
 pub const ROLE_NONE: i32 = -3;
 
 /// Classifies an ON clause for `add_rel_equi_keys` (`src/agg/exists_rel.c`).

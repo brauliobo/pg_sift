@@ -3,9 +3,9 @@
 #include "utils/numeric.h"
 #include "core/cpu.h"
 #include "agg/gen/gen.h"
+#include "agg/accumulator.h"
 #include "catalog/pg_aggregate.h"
-#include "agg/distinct/ffi.h"
-#include "core/test_phase.h"
+#include "core/span.h"
 #include "core/ffi.h"
 
 extern void *sift_du_counters(void);

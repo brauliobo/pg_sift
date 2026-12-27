@@ -5,7 +5,7 @@
 
 #include <stdlib.h>
 
-#include "agg/topn/ffi.h"
+#include "agg/two/ffi.h"
 #include "op_counters.h"
 
 #define K 64

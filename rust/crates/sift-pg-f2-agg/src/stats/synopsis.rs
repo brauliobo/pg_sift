@@ -86,7 +86,7 @@ impl Default for CSiftColPlanSynopsis {
     }
 }
 
-/// C-ABI mirror of `SiftCardPartition` (`src/agg/cost/ffi.h`, 24 bytes).
+/// C-ABI mirror of `SiftCardPartition` (`src/agg/ext.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCardPartition {

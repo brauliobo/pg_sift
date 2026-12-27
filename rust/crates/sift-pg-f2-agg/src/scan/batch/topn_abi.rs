@@ -13,7 +13,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 
 pub(super) use sift_pg_agg_exec::abi::par::SIFT_TOURN_MAX_KEYS;
 
-/// C-ABI mirror of `SiftTopNSchedTok` (`src/agg/topn/ffi.h`, 32 bytes).
+/// C-ABI mirror of `SiftTopNSchedTok` (`src/agg/two/ffi.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub(super) struct CSiftTopNSchedTok {

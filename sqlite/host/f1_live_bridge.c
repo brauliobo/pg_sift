@@ -8,8 +8,8 @@
  * longjmp across Rust frames.
  */
 #include "core/host.h"
-#include "core/f1/live/live.h"
-#include "core/sift_rs_ffi.h"
+#include "core/f1/page.h"
+#include "core/span.h"
 
 #define corrupt(l, ...) SIFT_SEG_CORRUPT((l)->index, (l)->gen, __VA_ARGS__)
 

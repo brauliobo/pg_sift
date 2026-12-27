@@ -4,20 +4,17 @@
  */
 #include "postgres.h"
 
-#include "agg/ht/ffi.h"
-#include "agg/kern/kern.h"
-#include "col/codec/codec.h"
+#include "agg/planning.h"
+#include "agg/vec.h"
 #include "col/hll.h"
 #include "col/col.h"
-#include "bm25/bitmap/bitmap.h"
-#include "bm25/bitmap/bitmap.h"
-#include "col/granule/cfilt/kern.h"
+#include "bm25/query/query.h"
+#include "col/f2/portable.h"
 #include "col/granule/filter.h"
 #include "core/cpu.h"
 #include "core/f2/ffi.h"
 #include "core/host.h"
 
-#include "core/popcount.h"
 
 #define SIFT_RESTRICT		restrict
 #define SIFT_FMV_NOINLINE	__attribute__((noinline))
@@ -239,7 +236,7 @@
 	LINKAGE void NAME PARAMS { NAME##_scalar ARGS; }
 
 #endif
-#include "core/par/portable.h"
+#include "core/sift.h"
 #include "test/common/testrng.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

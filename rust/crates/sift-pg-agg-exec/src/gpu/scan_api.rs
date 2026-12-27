@@ -60,7 +60,7 @@ pub struct CSiftAggGpu {
     pub cpu_rows: *const c_void,
 }
 
-/// C-ABI mirror of `SiftAggTopNDevice` (`src/agg/topn/ffi.h`).
+/// C-ABI mirror of `SiftAggTopNDevice` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftAggTopNDevice {
@@ -90,7 +90,7 @@ pub struct CSiftStoreSchemaFull {
     pub leaf_hints: *const u8,
 }
 
-/// C-ABI mirror of `SiftGpuDictCmp` (`src/agg/gpu/scan.h`).
+/// C-ABI mirror of `SiftGpuDictCmp` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuDictCmp {
@@ -101,7 +101,7 @@ pub struct CSiftGpuDictCmp {
     pub code: *mut CSiftVexprNode,
 }
 
-/// C-ABI mirror of `SiftGpuDictQual` (`src/agg/gpu/scan.h`).
+/// C-ABI mirror of `SiftGpuDictQual` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuDictQual {
@@ -110,7 +110,7 @@ pub struct CSiftGpuDictQual {
     pub r#where: *const CSiftVexprNode,
 }
 
-/// C-ABI mirror of `SiftGpuUnit` (`src/agg/gpu/scan.h`).
+/// C-ABI mirror of `SiftGpuUnit` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuUnit {
@@ -121,7 +121,7 @@ pub struct CSiftGpuUnit {
     pub r#where: CSiftVexprProg,
 }
 
-/// C-ABI mirror of `SiftGpuUnits` (`src/agg/gpu/scan.h`).
+/// C-ABI mirror of `SiftGpuUnits` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftGpuUnits {
@@ -130,7 +130,7 @@ pub struct CSiftGpuUnits {
     pub text_key: bool,
 }
 
-/// Full C-ABI mirror of `SiftGpuQuery` (`src/agg/gpu/scan.h`, size 736).
+/// Full C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGpuQueryFull {

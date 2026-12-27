@@ -15,7 +15,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/compact/transform_log.h"
+#include "col/f2/journal.h"
 
 #define KB			2
 #define MAX_EPOCHS	4

@@ -18,7 +18,7 @@ struct XidHorizonCachePrefix {
     horizon: u64,
 }
 
-/// C-ABI mirror of `SiftCompactResult` prefix (`src/col/f2/compact/compact.h`).
+/// C-ABI mirror of `SiftCompactResult` prefix (`src/col/f2/f2.h`).
 #[repr(C)]
 struct CompactResultPrefix {
     new_gen: u64,
@@ -30,7 +30,7 @@ struct CompactResultPrefix {
     stripped: u64,
 }
 
-/// C-ABI mirror of `SiftCompactRowFilter` (`src/col/f2/compact/compact.h`).
+/// C-ABI mirror of `SiftCompactRowFilter` (`src/col/f2/f2.h`).
 #[repr(C)]
 struct SiftCompactRowFilterC {
     dead: *const *const u64,

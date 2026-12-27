@@ -7,7 +7,7 @@
 #include <math.h>
 #include <time.h>
 #include "data.h"
-#include "../../src/bm25/bitmap/bitmap.h"
+#include "../../src/bm25/runs.h"
 
 #ifndef SIFT_GROUP_SHIFT
 #define SIFT_GROUP_SHIFT 8
@@ -17,7 +17,7 @@
 #define SIFT_OFF(t)        ((uint32_t)((t) & 0xffff))
 #define SIFT_GID(t)        ((uint32_t)((t) >> (16 + SIFT_GROUP_SHIFT)))
 #endif
-#include "../../src/core/cmp.h"
+#include "../../src/core/cachebudget.h"
 #include "baselines.h"
 #include "test/common/testrng.h"
 #ifdef HAVE_ROARING

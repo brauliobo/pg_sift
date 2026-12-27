@@ -100,7 +100,7 @@ pub unsafe fn sift_agg_scope_add_dim_group(p: *mut CScopePlan) -> c_int {
     slot
 }
 
-/// Direct C-ABI export of `sift_agg_scope_add_dim_filter` (`src/agg/scope/ffi.h`).
+/// Direct C-ABI export of `sift_agg_scope_add_dim_filter` (`src/agg/star/ffi.h`).
 ///
 /// # Safety
 /// `p` must be a valid writable `CScopePlan`.
@@ -300,7 +300,7 @@ where
         .collect()
 }
 
-/// Direct C-ABI export of `sift_agg_scope_dim_pack` (`src/agg/scope/ffi.h`).
+/// Direct C-ABI export of `sift_agg_scope_dim_pack` (`src/agg/star/ffi.h`).
 ///
 /// # Safety
 /// `s` must be a valid readable `CScopeSpec`.
@@ -337,7 +337,7 @@ pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c
     }
 }
 
-/// Direct C-ABI export of `sift_agg_scope_dim_unpack` (`src/agg/scope/ffi.h`).
+/// Direct C-ABI export of `sift_agg_scope_dim_unpack` (`src/agg/star/ffi.h`).
 ///
 /// # Safety
 /// `packed` must be null or a valid PG `List*`; `s` must be a valid writable `CScopeSpec`.

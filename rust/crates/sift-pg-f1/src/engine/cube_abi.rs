@@ -18,7 +18,7 @@ use crate::engine::preagg_orch::{
 pub(super) const CUBE_KEYS: usize = 2;
 pub(super) use crate::consts::{SF1P_NULL, SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 
-/// C-ABI mirror of `SiftF1UnitSink` (`src/col/f1/store_ops.h`).
+/// C-ABI mirror of `SiftF1UnitSink` (`src/col/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1UnitSinkC {

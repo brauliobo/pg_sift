@@ -14,7 +14,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/compact/compact.h"
+#include "col/f2/f2.h"
 #include "col/granule/granule.h"
 #include "core/f2/meta.h"
 

@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 pre-aggregate options (`src/col/f1/preagg/preagg.h`),
+//! C-ABI FFI exports for Format 1 pre-aggregate options (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/preagg/opt.c`.
 
 use core::ffi::{CStr, c_char, c_int};

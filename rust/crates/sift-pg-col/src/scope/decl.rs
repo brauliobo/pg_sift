@@ -31,7 +31,7 @@ use crate::abi::consts::SIFT_JOURNAL_DEFER;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_JOURNAL_PLAIN;
 
-/// C-ABI mirror of `SiftScopeLeg` (`src/col/scope/ffi.h`).
+/// C-ABI mirror of `SiftScopeLeg` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeLegC {

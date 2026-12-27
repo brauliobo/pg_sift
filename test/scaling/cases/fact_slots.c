@@ -11,7 +11,7 @@
 #include "col/granule/granule.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/f2/preagg/v2.h"
-#include "col/f2/preagg/storage.h"
+#include "col/f2/journal.h"
 #include "core/cachebudget.h"
 #include "port/pg_crc32c.h"
 #include "op_counters.h"

@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 segment liveness runs (`src/core/f1/live/live.h`),
+//! C-ABI FFI exports for Format 1 segment liveness runs (`src/core/f1/page.h`),
 //! replacing `src/core/f1/live/live.c`. Backed by `sift-f1-store::live`.
 
 use crate::types::SIFT_BLKS_PER_SB;

@@ -1,6 +1,6 @@
 //! Deterministic hashing, bit-slicing, and key canonicalization primitives.
 //!
-//! Matches `src/agg/kern/hash.c`, `src/agg/kern/kern.h`, and `src/agg/distinct/ffi.h`:
+//! Matches `src/agg/kern/hash.c`, `src/agg/vec.h`, and `src/agg/accumulator.h`:
 //! - Hash bits `0..31`: initial probe group index
 //! - Hash bits `48..54`: 7-bit SwissTable salt (`0x80 | ((h >> 48) & 0x7F)`)
 //! - Hash bits `56..63`: 8-bit radix partition (`h >> (64 - bits)`)
@@ -30,7 +30,7 @@ pub(crate) const fn remix_level(hash: u64, depth: u32) -> u64 {
 
 /// Extracts the 7-bit SwissTable salt with high bit set (`0x80..=0xFF`).
 ///
-/// Mirrors `SIFT_HASH_SALT(h)` in `src/agg/kern/kern.h`.
+/// Mirrors `SIFT_HASH_SALT(h)` in `src/agg/vec.h`.
 #[inline]
 pub const fn hash_salt(h: u64) -> u8 {
     0x80 | (((h >> 48) & 0x7F) as u8)
@@ -38,7 +38,7 @@ pub const fn hash_salt(h: u64) -> u8 {
 
 /// Extracts the top `bits` radix partition index (`bits` in `1..=32`).
 ///
-/// Mirrors `SIFT_HASH_RADIX(h, bits)` in `src/agg/kern/kern.h`.
+/// Mirrors `SIFT_HASH_RADIX(h, bits)` in `src/agg/vec.h`.
 #[inline]
 pub const fn hash_radix(h: u64, bits: u32) -> usize {
     if bits == 0 {
@@ -48,7 +48,7 @@ pub const fn hash_radix(h: u64, bits: u32) -> usize {
     (h >> shift) as usize
 }
 
-/// Distinct-u64 mixer matching `sift_du64_mix` in `src/agg/distinct/ffi.h`.
+/// Distinct-u64 mixer matching `sift_du64_mix` in `src/agg/accumulator.h`.
 #[inline]
 pub const fn du64_mix(mut x: u64) -> u64 {
     x ^= x >> 32;

@@ -52,7 +52,7 @@ pub struct CSiftTransformDirHdr {
 
 const _: () = assert!(size_of::<CSiftTransformDirHdr>() == 16);
 
-/// C-ABI mirror of `SiftTransformRootView` (`src/col/f2/compact/transform_log.h`, 96 bytes).
+/// C-ABI mirror of `SiftTransformRootView` (`src/col/f2/journal.h`, 96 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTransformRootView {
@@ -66,7 +66,7 @@ pub struct CSiftTransformRootView {
 
 const _: () = assert!(size_of::<CSiftTransformRootView>() == 96);
 
-/// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/compact/transform_log.h`).
+/// C-ABI mirror of `SiftTransformDraft` (`src/col/f2/journal.h`).
 pub use crate::f2::storage::compact::xform_draft::CSiftTransformDraft;
 
 const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);

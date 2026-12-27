@@ -6,9 +6,9 @@
 #include "postgres.h"
 
 #include "agg/par/ffi.h"
-#include "core/par/portable.h"
+#include "core/sift.h"
 
-#include "core/par/ffi.h"
+#include "core/scan_types.h"
 #include "dist.h"
 #include "host.h"
 #include "test/common/pgshim.h"

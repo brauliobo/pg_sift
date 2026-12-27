@@ -40,7 +40,7 @@ pub struct SiftStrView {
     pub u: u64,
 }
 
-/// C-ABI mirror of `SiftAggKernels` in `src/agg/kern/kern.h`.
+/// C-ABI mirror of `SiftAggKernels` in `src/agg/vec.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftAggKernels {

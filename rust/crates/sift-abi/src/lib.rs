@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 //! Version-invariant `#[repr(C)]` ABI definitions mirrored byte-for-byte in
-//! `src/core/sift_rs_ffi.h`.
+//! `src/core/span.h`.
 
 extern crate alloc;
 
@@ -130,7 +130,7 @@ opaque_handle!(
     PgTupleDesc,
 );
 
-/// Value-type buffer token matching `HostBuf` in `src/core/sift_rs_ffi.h`.
+/// Value-type buffer token matching `HostBuf` in `src/core/span.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct HostBuf {
@@ -158,7 +158,7 @@ impl HostBuf {
     }
 }
 
-/// Error and status contract mirroring `enum SiftStatus` in `src/core/sift_rs_ffi.h`.
+/// Error and status contract mirroring `enum SiftStatus` in `src/core/span.h`.
 #[repr(u32)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum SiftStatus {
@@ -220,7 +220,7 @@ impl SiftStatus {
     }
 }
 
-/// Caller-allocated fixed-size error buffer matching `SiftErrBuf` in `src/core/sift_rs_ffi.h`.
+/// Caller-allocated fixed-size error buffer matching `SiftErrBuf` in `src/core/span.h`.
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct SiftErrBuf {
@@ -405,7 +405,7 @@ fn read_c_utf8(buf: &[u8], len: u32) -> &str {
     core::str::from_utf8(&slice[..nul]).unwrap_or("")
 }
 
-/// CPU capabilities snapshot matching `SiftRsCpu` in `src/core/sift_rs_ffi.h`.
+/// CPU capabilities snapshot matching `SiftRsCpu` in `src/core/span.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftRsCpu {
@@ -414,7 +414,7 @@ pub struct SiftRsCpu {
     pub active: u32,
 }
 
-/// Batched block read request matching `SiftHostBlockRead` in `src/core/sift_rs_ffi.h`.
+/// Batched block read request matching `SiftHostBlockRead` in `src/core/span.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftHostBlockRead {
@@ -423,7 +423,7 @@ pub struct SiftHostBlockRead {
     pub _pad: [u8; 3],
 }
 
-/// Batched slice copy descriptor matching `SiftHostSliceCopy` in `src/core/sift_rs_ffi.h`.
+/// Batched slice copy descriptor matching `SiftHostSliceCopy` in `src/core/span.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftHostSliceCopy {

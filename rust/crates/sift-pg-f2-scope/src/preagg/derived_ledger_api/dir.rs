@@ -124,7 +124,7 @@ union CursorBranchUnion {
     v3: [[DerivedBranchEntry; V3_BRANCH_CAP]; GRANULE_DIR_LEVELS - 1],
 }
 
-/// C-ABI mirror of `struct SiftDerivedCursor` (`src/col/f2/derived/ffi.h`, 27728 B prefix).
+/// C-ABI mirror of `struct SiftDerivedCursor` (`src/col/f2/preagg/ffi.h`, 27728 B prefix).
 #[repr(C)]
 pub struct CSiftDerivedCursor {
     index: *mut sift_abi::HostRel,

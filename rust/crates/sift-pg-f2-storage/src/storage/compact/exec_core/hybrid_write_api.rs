@@ -36,7 +36,7 @@ use crate::f2::storage::abi::consts::{PG_FROZEN_XID, SIFT_KEY_BYTES_MAX};
 use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::SEC_DICTS;
 
-/// C-ABI mirror of `SiftGranuleKeyRange` (`src/col/f2/rowbuf/rowbuf.h`, 160 bytes).
+/// C-ABI mirror of `SiftGranuleKeyRange` (`src/col/f2/preagg/v2.h`, 160 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSiftGranuleKeyRange {
@@ -46,7 +46,7 @@ struct CSiftGranuleKeyRange {
     phi: [u8; SIFT_BOUND_BYTES],
 }
 
-/// C-ABI mirror of `SiftPartIn` (`src/col/f2/part/format.h`, 112 bytes).
+/// C-ABI mirror of `SiftPartIn` (`src/col/f2/meta.h`, 112 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct CSiftPartIn {

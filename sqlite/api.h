@@ -11,8 +11,8 @@
 
 #include "core/sift.h"
 #include "core/f1/page.h"
-#include "core/f1/store/store.h"
-#include "bm25/analyze/analyze.h"
+#include "core/f1/page.h"
+#include "bm25/query/query.h"
 #include "bm25/segment/segment.h"
 
 /* rowid <-> document key: block = rowid >> SQ_ROWID_SHIFT, offset = (rowid & mask) + 1; rowids 0 .. 2^37 - 1 */

@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI bridge for `src/agg/join/ffi.h`, backed by
+//! Thin C-ABI FFI bridge for `src/agg/expr/pg.h`, backed by
 //! `#![forbid(unsafe_code)]` `sift_planner::join_exec`.
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};

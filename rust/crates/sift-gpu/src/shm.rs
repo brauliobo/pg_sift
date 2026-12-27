@@ -1,5 +1,5 @@
 //! 8-slot 4 MiB DSM bgworker protocol (`SiftGpuShm`) mirroring
-//! `src/agg/gpu/scan.h` and `src/agg/gpu/slot.{h,c}`.
+//! `src/agg/ext.h` and `src/agg/gpu/slot.{h,c}`.
 //!
 //! Uses safe `AtomicU64` (`gen << 32 | state`) CAS transitions and exact
 //! backend/worker cancellation handshake so neither side leaks a slot.

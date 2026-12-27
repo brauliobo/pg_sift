@@ -1,74 +1,74 @@
 #ifndef SIFT_COL_F1_FFI_H
 #define SIFT_COL_F1_FFI_H
+#include "access/genam.h"
+#include "access/transam.h"
+#include "executor/tuptable.h"
+#include "nodes/pg_list.h"
+#include "utils/rel.h"
+#include "utils/snapshot.h"
+#include "col/pg.h"
+#include "col/f1/portable.h"
+#include "core/f1/tomb/tomb.h"
+typedef struct SiftConnGen SiftConnGen;
+extern uint64 sift_conn_enable(Relation parent_heap, Relation parent_index, bool read_after, AttrNumber tag_att);
+extern void sift_conn_connect(Relation child_index, Relation parent_heap, Relation parent_index);
+extern SiftConnWhy sift_conn_take(Relation parent_heap, Relation parent_index, Snapshot resolve, SiftConnStamp *stamp, SiftConnGen *gen);
+extern uint64 sift_conn_inserted_rows(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp);
+extern uint32 sift_conn_horizon(Relation parent_index);
+extern SiftConnWhy sift_conn_changed(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
+typedef struct SiftConnTags
+{
+	AttrNumber	att;			/* the column the tags are of */
+	bool		all;			/* too many keys: every record is wanted */
+	bool		saw_untagged;	/* a record of no tag of this column was wanted: it may be of any key */
+	uint32		n;				/* the keys in the map */
+	void		(*fill) (struct SiftConnTags *tags, void *arg);	/* sets the keys at the first record that has a tag, for a read that has none to look at (NULL: the map is whole) */
+	void	   *arg;
+	uint64		page_tags[SIFT_PJ_TAG_WORDS];
+	uint8		map[(SIFT_TOMB_TAG_MAX + 8) / 8];	/* the tags of the keys: bit tag */
+} SiftConnTags;
+extern SiftConnTags *sift_conn_tags(AttrNumber att, const int64 *keys, uint32 nkeys, SiftKeyMap *km);
+extern SiftConnTags *sift_conn_tags_lazy(AttrNumber att, void (*fill) (SiftConnTags *tags, void *arg), void *arg);
+extern SiftConnWhy sift_conn_changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, SiftConnTags *tags, SiftConnKeys *out);
+extern void sift_conn_ended_row(Relation index, Relation heap, HeapTuple old, bool hot);
+extern void sift_conn_added_row(Relation index, Relation heap, const Datum *values, const bool *isnull);
+extern bool sift_conn_journal_on(Relation index);
+extern bool sift_conn_record(Relation index, Oid keytype, Datum key, uint16 flags, SiftTomb *rec);
+extern SiftConnWhy sift_conn_vouches(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap);
+extern int	sift_conn_leaves(Relation child_index, SiftColDef *defs, int n, int max, int *found, int *nconn);
+extern PGDLLIMPORT int sift_col_connect_refresh_pct;
+struct SiftColFill;
+extern struct SiftColFill *sift_conn_fill_begin(Relation child_index, MemoryContext mcxt, uint64 rows);
+extern void sift_conn_fill_end(struct SiftColFill *fill);
+extern double sift_conn_rows_of(Relation rel);
+typedef struct SiftConnKeySet SiftConnKeySet;
+extern bool sift_conn_keyset_has_one(const SiftConnKeySet *set, int64 k);
+extern bool sift_conn_slot_word(TupleTableSlot *slot, AttrNumber att, int64 *w);
+typedef void (*SiftConnKeyFn) (void *arg, int64 k, int64 k2);
+extern void sift_conn_scan_pairs(Relation rel, Oid pred_index, AttrNumber key, SiftKeyMap *km1, AttrNumber key2, SiftKeyMap *km2, Snapshot snap, SiftConnKeyFn f, void *arg);
 #include "core/sift.h"
 #include "catalog/pg_type_d.h"
 #include "col/col.h"
-#include "access/transam.h"
-#include "core/f1/store/store.h"
-#include "col/f1/preagg/preagg.h"
+#include "core/f1/page.h"
 #include "col/ffi.h"
 #include "nodes/bitmapset.h"
-#include "col/f1/seg/seg.h"
 #include "core/host.h"
-#include "col/f1/enc/enc.h"
 #include "core/runtime.h"
 #include "datatype/timestamp.h"
-#include "col/f1/conn/conn.h"
-#include "access/genam.h"
 #include "nodes/execnodes.h"
 #include "port/atomics.h"
 #include "storage/s_lock.h"
-#include "utils/snapshot.h"
 #include "postgres.h"
 #include "storage/itemptr.h"
 #include "utils/relcache.h"
 #include "agg/planning.h"
-#include "col/pg.h"
 #include "storage/condition_variable.h"
-#include "col/scope/ffi.h"
 #include "core/f1/lane.h"
 struct SiftCGOrdBuf;
 struct SiftCGOrdWant;
 struct SiftCGOrdCuts;
 #define SIFT_COLSRC_MAX_LEAVES		128
-typedef enum SiftSrcVecType
-{
-	SCV_I32,					/* int32: int2, int4, date, bool (0/1) */
-	SCV_I64,					/* int64: int8, timestamp, timestamptz */
-	SCV_F64,					/* double: float4 (widened exactly) and float8 */
-	SCV_CODE					/* uint32 code into the unit's dictionary of the leaf: text, varchar, char(n), name */
-} SiftSrcVecType;
-typedef enum SiftSrcLeafKind
-{
-	SCL_SCALAR,					/* a value per row (or per element, for a child leaf) */
-	SCL_ARRAY,					/* a jsonb array of objects: element count per row; children are its fields */
-	SCL_OBJECT					/* a jsonb object with free keys: element count per row; two children, "key" (CODE) and "value" */
-} SiftSrcLeafKind;
-typedef struct SiftSrcLeaf
-{
-	int			id;
-	int			attno;			/* 1-based index column (table: heap column) the leaf is read from */
-	int			parent;			/* -1, or the id of the SCL_ARRAY / SCL_OBJECT leaf this leaf is a child of */
-	SiftSrcLeafKind kind;
-	SiftSrcVecType vtype;		/* of the values; of the counts (SCV_I32) for a group leaf */
-	Oid			typid;			/* SQL type of the values: what the query's expression has to produce for a match. InvalidOid for a wide leaf: no
-								 * expression reads its values (wtypid) */
-	int			shape;			/* the head of a range (1) or a network (2) that also keeps the lanes its containment operators test (SIFT_COLW_R_*, SIFT_COLW_N_*; col/shape.c); else 0 */
-	Oid			wtypid;			/* a wide leaf: its SQL type, which only the source tests (SAP_WIDE); else InvalidOid */
-	bool		wide;			/* numeric of more than 18 digits or any other shape, interval: an SCV_CODE leaf whose dictionary entries are
-								 * not text: only an expression PostgreSQL evaluates reads it, no kernel, native aggregate, histogram or text test */
-	bool		arrhead;		/* the image of an array that keeps its lengths: the leaves id + 1 and id + 2 are its arrlen lanes */
-	bool		noimage;		/* ... and the head is NULL for every array a list of one dimension from 1 holds (SIFT_COLD_NOIMAGE) */
-	int			arrlen;			/* 1: this leaf is cardinality(x) of the array whose image is leaf id - 1, 2: array_length(x, 1) of the one at id - 2; else 0 */
-	int			scale;			/* numeric leaf (typid NUMERICOID, SCV_I64): digits after the decimal point, the value is the number times 10^scale */
-	bool		lossy;			/* the shredder may have left values out of the leaf (overflow): no predicate may use it */
-	bool		astext;			/* a text leaf of the `->>` text of any scalar: not the strings a jsonpath, `@>` or `?` compares */
-	bool		scope;			/* the derived key of a scope (SIFT_COLD_SCOPE) on the member's column: none of the attribute's values */
-	List	   *path;			/* jsonb path below the attribute, a list of String nodes; NIL for a plain attribute.
-								 * Array/object leaf: the path of the array; child: NIL and name set */
-	char		name[NAMEDATALEN];	/* child leaf of a group: the object field name ("key"/"value" for SCL_OBJECT) */
-	const char *colpath;		/* a leaf of a declared path: its path in the column schema (col/jsonb.c), which the planner seeds the elements of an unnest by; else NULL */
-} SiftSrcLeaf;
+typedef struct SiftSrcLeaf SiftSrcLeaf;
 typedef struct SiftSrcLayout
 {
 	Oid			heapoid;		/* the table the rows belong to */
@@ -138,138 +138,19 @@ typedef struct SiftSrcUnit
 	uint32		nsu;			/* a superunit (sift_colsrc_super): the units it stands for; it has pre-aggregates only. 0 for a unit */
 	void	   *priv;			/* the source's */
 } SiftSrcUnit;
-typedef struct SiftSrcPrune
-{
-	int			leaf;
-	int64		lo;
-	int64		hi;
-	int			nvals;
-	const int64 *vals;
-	bool		any;
-	int			nkids;
-	const struct SiftSrcPrune *kids;
-	int			nulltest;		/* SSN_ISNULL: the entry tests the NULLs of the unit's zone (a unit with none, or with only NULLs, is skipped); lo and hi are unused */
-	SiftColValue *strs;			/* the nvals strings of an IN of a text leaf (vals, lo and hi unused): the dictionaries and the point directory of a segment answer it */
-} SiftSrcPrune;
-typedef struct SiftSrcZone
-{
-	int64		min;			/* meaningless when nnull == nvals */
-	int64		max;
-	uint32		nvals;
-	uint32		nnull;
-	bool		inexact;		/* some value is outside what min/max describe (overflow): no bound */
-} SiftSrcZone;
+typedef struct SiftSrcPrune SiftSrcPrune;
+typedef struct SiftSrcZone SiftSrcZone;
 typedef __int128 SiftSrcI128 __attribute__((aligned(8)));
 #define SIFT_SRC_MAX_DIMS		32
 #define SIFT_SRC_MAX_MEAS		8
 #define SIFT_SRC_MAX_RDIMS		6
 #define SIFT_SRC_MAX_ROLLUPS	8
-typedef struct SiftSrcUnitAgg
-{
-	int64		nvals;			/* rows of the unit (elements, for a child leaf) */
-	int64		nnull;
-	bool		has_minmax;		/* some value is not NULL and the leaf is not text: min and max are set */
-	int64		min;			/* SCV_I32 / SCV_I64 leaves: the values as stored (numeric: times 10^scale) */
-	int64		max;
-	double		min_f;			/* SCV_F64 leaves (NaN is the largest value, as in PostgreSQL's order) */
-	double		max_f;
-	bool		has_sums;		/* integer leaf: sum and sumsq are exact */
-	SiftSrcI128 sum;
-	SiftSrcI128 sumsq;
-	double		sum_f;			/* SCV_F64: the sum in the unit's row order (the order caveat of a parallel sum) */
-	bool		has_nan;
-	bool		overflow;		/* some NULL slot holds a value the zone does not describe (a numeric NaN, or one too large for its integers): it is no NULL */
-	bool		is_const;		/* every non-NULL value equal */
-	bool		loose;			/* a unit net of its dead rows: min and max only bound the values left (the counts and the integer sums are exact) */
-} SiftSrcUnitAgg;
-typedef struct SiftSrcPresence
-{
-	int64		wbase;
-	uint64		nwords;
-	const uint8 *words;
-	uint32		nkeys;
-	const int64 *keys;
-} SiftSrcPresence;
-typedef struct SiftSrcHist
-{
-	uint32		ngroups;
-	bool		has_null;
-	const int64 *key;			/* group value as stored; SCV_CODE dims: a code of dict (the executor translates by value) */
-	const SiftSrcDict *dict;	/* SCV_CODE dims */
-	const uint32 *count;
-	int			nmeas;
-	int			meas[SIFT_SRC_MAX_MEAS];	/* leaf ids */
-	const uint32 *nn[SIFT_SRC_MAX_MEAS];
-	const SiftSrcI128 *sum[SIFT_SRC_MAX_MEAS];	/* integer measure (numeric: times 10^scale), else NULL */
-	const double *sumf[SIFT_SRC_MAX_MEAS];		/* float measure, else NULL */
-	const int64 *min[SIFT_SRC_MAX_MEAS];		/* integer measure: the smallest and largest value of each group, NULL when the unit does not store them; meaningless where nn is 0 */
-	const int64 *max[SIFT_SRC_MAX_MEAS];
-	int			grain;			/* a calendar dim: the grain of the cells (SIFT_CAL_*, in col/f1/preagg/preagg.h: 1 day, 2 month, 3 year), else 0 */
-} SiftSrcHist;
-typedef struct SiftSrcRollup
-{
-	uint32		ntuples;
-	int			ndims;
-	int			dim[SIFT_SRC_MAX_RDIMS];	/* leaf ids */
-	const int64 *key[SIFT_SRC_MAX_RDIMS];	/* [ntuples] as stored; SCV_CODE dims: a code of dict[j] (the executor translates by value) */
-	const uint8 *isnull[SIFT_SRC_MAX_RDIMS];	/* [ntuples], NULL: no tuple has a NULL there */
-	const SiftSrcDict *dict[SIFT_SRC_MAX_RDIMS];	/* SCV_CODE dims, else NULL */
-	const uint32 *count;
-	int			nmeas;
-	int			meas[SIFT_SRC_MAX_MEAS];	/* leaf ids */
-	const uint32 *nn[SIFT_SRC_MAX_MEAS];
-	const SiftSrcI128 *sum[SIFT_SRC_MAX_MEAS];	/* integer measure (numeric: times 10^scale), else NULL */
-	const double *sumf[SIFT_SRC_MAX_MEAS];		/* float measure, else NULL */
-	const int64 *min[SIFT_SRC_MAX_MEAS];		/* integer measure; meaningless where nn is 0 */
-	const int64 *max[SIFT_SRC_MAX_MEAS];
-	const double *minf[SIFT_SRC_MAX_MEAS];		/* float measure */
-	const double *maxf[SIFT_SRC_MAX_MEAS];
-} SiftSrcRollup;
-typedef struct SiftSrcRollupNeed
-{
-	bool		all;			/* more leaves than the arrays hold: every column */
-	int			ndims;
-	int			dim[SIFT_SRC_MAX_RDIMS + SIFT_SRC_MAX_MEAS];	/* leaf ids: the dims of the query and the leaves of count(leaf) */
-	int			nmeas;
-	struct
-	{
-		int			leaf;
-		bool		sums;			/* sum / sumf */
-		bool		minmax;			/* min and max, minf and maxf */
-	}			meas[SIFT_SRC_MAX_MEAS];	/* nn is always given */
-} SiftSrcRollupNeed;
-#define SIFT_SRC_CAL	128			/* unit_hist(dim): the calendar cells of a date or timestamp leaf, at the grain the unit has, are SIFT_SRC_CAL + the leaf */
-typedef struct SiftSrcPreagg
-{
-	bool		aggs;
-	int			npres;			/* the integer leaves whose units keep every distinct value as a key list or bitmap (key_columns), answered by unit_presence */
-	int			pres[SIFT_SRC_MAX_DIMS];
-	bool		dsets[SIFT_SRC_CAL];	/* by leaf: the leaves whose id sets by calendar month the key groups keep, answered by unit_dset */
-	bool		hll[SIFT_SRC_CAL];	/* by leaf: the leaves whose units keep a HyperLogLog sketch (hll_columns), answered by unit_hll */
-	int			ndims;
-	struct
-	{
-		int			leaf;
-		int			nmeas;
-		int			meas[SIFT_SRC_MAX_MEAS];
-		bool		minmax;			/* the units written from now on store min and max of the integer measures per group */
-		bool		ktab;			/* the dim is only the key table of the segments (a key leaf of the index with no cube dim): a whole segment answers, no unit */
-		bool		cal;			/* leaf is a date or timestamp leaf and the histogram groups it by calendar cells (keys: the first day of a cell, days since 2000-01-01; SiftSrcHist.grain), asked for as unit_hist(SIFT_SRC_CAL + leaf) */
-	}			dim[SIFT_SRC_MAX_DIMS];
-	int			nrollups;
-	struct
-	{
-		int			list;			/* the SCL_ARRAY / SCL_OBJECT leaf; -1: the rollup of the rows of a unit */
-		int			ndims;
-		int			dim[SIFT_SRC_MAX_RDIMS];
-		int			nmeas;
-		int			meas[SIFT_SRC_MAX_MEAS];
-	}			rollup[SIFT_SRC_MAX_ROLLUPS];
-} SiftSrcPreagg;
-enum
-{
-	SSF_RANGES = SIFT_COLOP_SHAPE + 1	/* set holds nset / 2 pairs (lo, hi), inclusive, ascending and apart, PG_INT64_MIN / PG_INT64_MAX where a side is open */
-};
+typedef struct SiftSrcUnitAgg SiftSrcUnitAgg;
+typedef struct SiftSrcPresence SiftSrcPresence;
+typedef struct SiftSrcHist SiftSrcHist;
+typedef struct SiftSrcRollup SiftSrcRollup;
+typedef struct SiftSrcRollupNeed SiftSrcRollupNeed;
+typedef struct SiftSrcPreagg SiftSrcPreagg;
 typedef struct SiftXStamp
 {
 	TransactionId next;			/* InvalidTransactionId: the segment does not say */
@@ -286,24 +167,9 @@ sift_seg_xstamp(const SiftSegEntry *e, TransactionId *xid)
 }
 extern SiftXStamp sift_xstamp_pack(TransactionId top, const TransactionId *xid, int n);
 extern bool sift_xstamp_union(SiftXStamp *a, const SiftXStamp *b);
-#define SIFT_SRCZONE_MAX	(2 * SIFT_COLSRC_MAX_LEAVES)
-typedef struct SiftSrcZoneTests
-{
-	const SiftSrcPrune *zfor;	/* the prune entries of the last begin, and the zone trees made of those that are junctions */
-	SiftColPrune *zone;
-	int			nzone;
-	SiftColPred *zpred;			/* the zone tests of the other entries, kept while the entries are the same */
-	int			nzpred;
-	const int64 *zvals[SIFT_SRCZONE_MAX];	/* the set of values zpred[i] was made from: the same array is the same values (the entries are made once), so a begin does not compare them */
-} SiftSrcZoneTests;
-typedef struct SiftSrcConst
-{
-	bool		unknown;
-	bool		isnull;
-	int64		v;
-} SiftSrcConst;
-extern int	sift_srczone_preds(SiftSrcZoneTests *z, MemoryContext cxt, const int *col, const SiftSrcConst *absent, const SiftSrcPrune *prune, int nprune,
-							   SiftColPred *out);
+typedef struct SiftSrcZoneTests SiftSrcZoneTests;
+typedef struct SiftSrcConst SiftSrcConst;
+extern int sift_srczone_preds(SiftSrcZoneTests *z, MemoryContext cxt, const int *col, const SiftSrcConst *absent, const SiftSrcPrune *prune, int nprune, SiftColPred *out);
 extern void sift_ktab_spec(const SiftColSchema *s, SiftCPaggSpec *spec);
 #define SIFT_CSET_EXACT			1		/* the sorted distinct keys, as offsets from the smallest in 1, 2, 4 or 8 bytes each */
 #define SIFT_CSET_BLOOM			2		/* a bloom filter of the keys */
@@ -332,19 +198,7 @@ extern void sift_f1_alter_check(Relation index, Datum before);
 extern int sift_f1_derived_leaves(Relation index, SiftColRel *r, SiftColDef *defs, int n, int max);
 extern void sift_f1_check_build_features(Relation heap, Relation index);
 extern int	sift_col_unit_net_rows(const SiftColUnit *unit);
-typedef struct SiftColRange
-{
-	bool		str;
-	int64		lo;
-	int64		hi;
-	const char *slo;
-	const char *shi;
-	uint32		slolen;
-	uint32		shilen;
-	bool		slo_excl;
-	bool		shi_excl;
-	Oid			collid;
-} SiftColRange;
+typedef struct SiftColRange SiftColRange;
 struct RelationData;
 extern void sift_col_pagg_spec(struct RelationData *index, SiftCPaggSpec *spec);
 typedef struct SiftCWbufHint
@@ -373,22 +227,13 @@ extern PGDLLIMPORT bool sift_col_wbuf_key_range;
 extern bool sift_cwbuf_pend(Relation index, SiftCWbufHint *hint, const SiftColSchema *schema, const SiftColRow *row, TransactionId xmin, bool ref, bool *crossed);
 extern bool sift_cwbuf_flush(Relation index);
 extern bool sift_cwbuf_pending(Oid *index);
-/*
- * Provided by the maintenance of the index AM, the counterpart of sift_maint_make_room: waits for the maintenance lock and merges until the
- * directory has room for the active segment; false when it cannot get any. Called without index locks held.
- */
 extern bool sift_col_maint_make_room(Relation index);
-/* The slots of the write buffer arena (col/f1/wbuf/arena.c): given back when no row finds one; called after a row is written, with no lock held */
 extern bool sift_cwbuf_arena_gc_wanted(void);
 extern void sift_cwbuf_arena_gc(void);
 extern uint64 sift_cwbuf_seal(Relation index, bool force);
 extern uint64 sift_cwbuf_seal_vacuum(Relation index);
 extern uint64 sift_cwbuf_rotate(Relation index);
-typedef struct SiftCWbufToken
-{
-	uint64		serial;
-	uint32		fills;
-} SiftCWbufToken;
+typedef struct SiftCWbufToken SiftCWbufToken;
 extern void sift_cwbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *nrows, uint64 *npages);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_cwbuf_fail_grow;
@@ -416,7 +261,6 @@ extern SiftColDead *sift_col_dead_begin(Relation index, struct SiftTombLog *log,
 extern void sift_col_dead_note_row(SiftColDead *d, TupleTableSlot *old, AttrNumber upto);
 extern void sift_col_dead_add(SiftColDead *d, uint64 key);
 extern void sift_col_dead_end(SiftColDead *d);
-/* Are the units this index writes now cut by key? The option names the key, and sift.col_format_minor lets minor 17 be written (a lowered setting writes superblock units again, for a rollback) */
 static inline bool
 sift_col_key_cut(const SiftColRel *r)
 {
@@ -433,11 +277,9 @@ sift_col_int_cut_leaf(const SiftColRel *r)
 }
 extern uint32 sift_colk_aim_rows(Relation index);
 extern uint64 sift_colk_heap_sbs(Relation index);
-extern void sift_col_merge_segments(Relation rel, const SiftColSchema *schema, const SiftCcPolicy *policy, const SiftCPaggSpec *pagg,
-									const SiftSegEntry *in, int n, int format, SiftColFreezeFn freeze, void *freeze_arg);
+extern void sift_col_merge_segments(Relation rel, const SiftColSchema *schema, const SiftCcPolicy *policy, const SiftCPaggSpec *pagg, const SiftSegEntry *in, int n, int format, SiftColFreezeFn freeze, void *freeze_arg);
 extern void sift_col_maint_after_seal(Relation index);
 extern bool sift_col_maint_make_room(Relation index);
-/* The rows whose delete or update every snapshot sees as committed are cleared in the segments and the write buffer and their tombstones dropped, without waiting for a VACUUM (maintenance lock free) */
 extern void sift_col_reads_flush(Relation index);
 struct SiftColSource;
 extern void sift_col_scan_note(Relation index, const struct SiftColSource *src);
@@ -446,8 +288,7 @@ extern PGDLLIMPORT int sift_col_unit_rows;	/* sift.col_unit_rows */
 extern Size sift_col_merge_writer_budget(int nparticipants);
 extern void sift_col_merge_slice(Relation index, const SiftSegEntry *in, int n, int i, int nslices, int nparticipants, int nmax, SiftSegEntry *out);
 extern SiftSegEntry *sift_col_merge_from(Relation index, Relation from, const SiftSegEntry *in, int n, int nfrom, int *nout);
-extern void sift_col_merge_switch(Relation index, const SiftSegEntry *in, int n, const SiftSegEntry *out, int nout, TimestampTz start, int part_first, int part_n, const SiftBound *lo0,
-								 const uint8 (*known)[SIFT_BOUND_BYTES]);
+extern void sift_col_merge_switch(Relation index, const SiftSegEntry *in, int n, const SiftSegEntry *out, int nout, TimestampTz start, int part_first, int part_n, const SiftBound *lo0, const uint8 (*known)[SIFT_BOUND_BYTES]);
 extern void sift_col_maint_tick(Oid indexoid, int64 dirty_rows);
 extern bool sift_col_promote_tick(Relation index);
 #define SIFT_BUILD_SOURCE_AUTO	0
@@ -455,11 +296,6 @@ extern bool sift_col_promote_tick(Relation index);
 extern PGDLLIMPORT int sift_col_build_source;
 extern void sift_col_build_define_gucs(void);
 #define SIFT_COL_BTREE_WORKERS	15
-/*
- * A segment is cut when its writer holds more than budget bytes. segs: NULL, the build keeps its segments in an array that grows; else the entries of a participant of a parallel build,
- * segcap of them (sift_colb_segs_bound). shared: a participant of a parallel build, which writes through a SHARED target and takes the generations of its
- * segments from the metapage; the rows and heap blocks it did go to the progress of the leader.
- */
 #define SIFT_COL_SCAN_LEAVES	64
 typedef struct ColScanAcc
 {
@@ -468,9 +304,6 @@ typedef struct ColScanAcc
 } ColScanAcc;
 extern bool sift_colp_merge(Relation index, const SiftSegEntry *in, int n, int nworkers, int nslices, TimestampTz start, bool partitions);
 #ifdef SIFT_TESTING
-/*
- * The superblock (1 = the first) whose participant fails (0 = none); kB the writer of a segment holds before the segment is cut (0 = by maintenance_work_mem)
- */
 extern PGDLLIMPORT char sift_test_col_open_stats[256];	/* what the last build by open units did */
 extern PGDLLIMPORT int sift_test_col_merge_workers;	/* workers that merge the segments of a parallel build (-1 = those that built them, 0 = the leader alone) */
 extern PGDLLIMPORT int sift_test_col_build_source_used;
@@ -533,8 +366,6 @@ typedef struct SiftF1ReaderOps
 	bool		(*unit_bridge) (void *impl, const SiftSrcUnit *unit, const struct SiftTidBridge *bridge);
 	bool		(*seg_count) (void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *rows);
 	bool		(*seg_elem_count) (void *impl, const SiftSrcUnit *unit, const SiftColPred *p, uint64 *rows);
-	/* count(*) of the rows of that segment whose key of leaf lies in r, from the global order of the leaf: the entries of its exact units, and the superblocks of the others in *read (in cx),
-	 * which are read (sift_col_unit_seg_range); false: the segment is read */
 	bool		(*seg_range_count) (void *impl, const SiftSrcUnit *unit, int leaf, const SiftColRange *r, MemoryContext cx, uint64 *rows, Bitmapset **read);
 	bool		(*seg_hist) (void *impl, const SiftSrcUnit *unit, int dim, SiftSrcHist *h);
 } SiftF1ReaderOps;
@@ -581,20 +412,8 @@ typedef struct FlipCtx {
 	bool super_only;
 } FlipCtx;
 extern void sift_test_flip_segment(void *arg);
-typedef struct OrderCtx
-{
-	const SiftColSchema *schema;
-	const int  *leaf;
-	int			nleaf;
-} OrderCtx;
-typedef struct BoundKey
-{
-	int64		k[SIFT_BOUND_COMPS];
-	bool		nul[SIFT_BOUND_COMPS];
-	bool		has_tid;
-	uint64		tid;
-	uint32		rows;			/* the rows of the unit the point stands for, a share of the points of the unit */
-} BoundKey;
+typedef struct OrderCtx OrderCtx;
+typedef struct BoundKey BoundKey;
 extern bool sift_colk_segment_bound(SiftColSegment *seg, bool last, SiftBound *out);
 extern bool sift_colk_rows_within(SiftColSegment *seg, const SiftBound *lo, const SiftBound *hi);
 extern uint32 sift_colk_first_unit(const OrderCtx *ctx, SiftColSegment *seg, const BoundKey *lo);
@@ -605,4 +424,418 @@ extern int64 sift_test_cut_sort_rows;	/* sift._test_col_cut_sorts(): the rows th
 extern int64 sift_test_cut_sort_disk_kb;
 extern int64 sift_test_cut_sort_cut;	/* ... and the rows of an input a window of the merge cut, which the sort did not take */
 #endif
-#endif	/* SIFT_COL_F1_FFI_H */
+#include "core/span.h"
+#undef corrupt
+#define corrupt(...) SIFT_DAMAGE_INDEX(NULL, errmsg("sift_col unit is corrupted"), errdetail(__VA_ARGS__))
+typedef struct ColCursor ColCursor;
+typedef struct ColMem ColMem;
+typedef struct ColGroup ColGroup;
+typedef struct ColSelCache
+{
+	uint32		gen;			/* bumped for each new selection */
+	uint32		n;
+	uint32		count;
+	uint64	   *bits;			/* copy of the selection */
+	uint32	   *idx;			/* its row positions */
+} ColSelCache;
+typedef struct ColInline ColInline;
+typedef struct ColUnit
+{
+	SiftColSource *src;
+	SiftColSegment *seg;		/* NULL for an in-memory unit */
+	uint32		u;
+	uint32		nsu;			/* a group of units: the units [u, u + nsu) of seg; v.nrows is their rows and nothing else of the unit is loaded */
+	uint32		sb;
+	uint32		memid;
+	uint8	   *loaded;			/* [ncols] the chunk's bytes are in the unit buffer (a stored unit reads the chunks it needs) */
+	ColInline  *istr;			/* [ncols] stored units */
+	SiftColBatch *batch;
+	SiftCUnitView v;
+	SiftCZone  *mzones;			/* in-memory units: the encoder's zones */
+	bool		dict_lazy;		/* sift_col_unit_lazy_dict: a STR leaf may be read with a dictionary that stays in the segment (SiftColDict.get) */
+	const uint32 *prow;			/* the rows of this unit the point directory lists (segment rows), when the cursor has one: ppred is its predicate */
+	uint32		nprow;
+	int			ppred;
+	const SiftKey *ptid;		/* the addresses of ptidv that lie in this unit's superblock, when the cursor has some (nptid may be 0 only for a unit the directory lists nothing in) */
+	uint32		nptid;
+	bool		lane;			/* a batch of the write buffer: no all-visible page (unit_allvisible) */
+	TransactionId xstamp;		/* ... and the xid before which every transaction that inserted a row of it committed, none when not known */
+	bool		roots;			/* a batch of memory: ColMem.roots (a stored unit says it with its segment, sift_col_unit_roots) */
+	bool		clean;			/* no dead row: valid once clean_ready (unit_clean) */
+	bool		clean_ready;
+	uint32		net_dead;
+	uint64	   *live;			/* the liveness bits of the unit, when col/f1/delta.c has read them (SIFT_COL_NWORDS(nrows) words): the selection of its rows copies them */
+	SiftKey    *keys;
+	uint8		sparse;			/* 0 not looked at, 1 no page has a sparse offset bitmap, 2 some has */
+	bool		av_ready;
+	uint64		av[SIFT_PAGEMASK_WORDS];
+	bool		avvm_ready;
+	uint64		avvm[SIFT_PAGEMASK_WORDS];	/* the pages the visibility map holds all-visible, no page the log added (unit_allvisible_vm) */
+	uint64	   *avk;			/* a key-cut unit: the all-visible bit of its p-th page (unit_allvisible_keyed) */
+	bool		marked;			/* a mark of the log lies in the heap blocks of the unit's pages, so the unit is read page by page (valid with av_ready) */
+	ColGroup   *grp;
+	ColSelCache selc;
+	struct
+	{
+		int			col;		/* the leaf whose run was looked for last (valid with known) */
+		bool		known;
+		bool		found;
+		SiftCRun	r;
+		uint64		at;
+	}			run;
+} ColUnit;
+typedef struct ColTest
+{
+	const SiftColSegment *seg;
+	SiftColPred pred;			/* a copy, constants included */
+	SiftColValue *vals;
+	SiftCTest	t;
+} ColTest;
+#define COL_TEST_CACHE	16
+struct SiftColSource
+{
+	Relation	heap;
+	Relation	index;
+	MemoryContext mcxt;
+	MemoryContext arena;		/* reset by sift_col_next */
+	MemoryContext scan;			/* reset by sift_col_begin */
+	Snapshot	snap;
+	uint32		flags;
+	const SiftColSchema *schema;
+	uint32		dir_checked;	/* the directory version segments_current last compared with, and its answer */
+	bool		dir_current;
+	SiftKeyRange keys;			/* the keys a partial directory (SiftDirSnapshot.partial) was read for */
+	Buffer		dirbuf;			/* the directory page, pinned while the source is open: segments_current reads its version without a buffer access */
+	SiftVis		vis;
+	SiftColVisibility visibility;
+	struct SiftTombLog *hflog;
+	SiftTombMemo hfmemo;		/* verdicts of the log's transactions for snap */
+	uint64		hfgen;
+	struct ColHfBlocks *hfblocks;	/* what the log says of each heap block the scan asked about (scan_unit.c), in mcxt */
+	struct ColDvOv *dvov;		/* the deletion records of the log that the segments of the scan read their liveness through (scan/dvec.c): NULL when the log has none */
+	int			hf;
+	bool		begun;			/* a begin ran: sift_col_rescan refuses */
+	bool		super;			/* sift_col_super */
+	MemoryContext gxcx;		/* the exactness of the units (sift_col_gorder_exact: their dead rows and all-visible pages), which sift_col_rescan keeps; made on first use */
+	MemoryContext gcx;			/* what sift_col_gorder_open and the reads of the global order make (the lists of dead rows, the orders of the write buffers and their holds), reset by sift_col_rescan; made on first use */
+	struct SiftKeyMap *sd_map;
+	uint32	   *chunk_units;	/* [ncols] in how many stored units of this source the leaf's chunk was read (unit_chunk_raw); NULL: none yet */
+	uint32		units_loaded;	/* the stored units this source loaded (load_stored) */
+	uint8	   *plan_want;		/* [ncols] scratch of load_stored: the leaves every earlier unit read */
+	bool		plan_cold;		/* the last head or plan read blocks: the scan is on blocks that are not cached */
+	uint64	   *ahead_kept;		/* the superblocks of the units the whole scan reads (sift_col_kept_map), for the read-ahead of its cursors; NULL: none */
+	int			nseg;
+	ColCursor  *seg;
+	uint64	   *chead;			/* [nseg] the cursors that have a kept unit left, as a min-heap of (superblock of the next, cursor) (scan.c, cursor_heap_pop); NULL before the first unit */
+	int			nchead;
+	bool		hvalid;			/* chead holds the heads of every cursor */
+	bool		hstale;			/* the cursor on top gave the last unit: its next head is not looked up yet */
+	const struct SiftF2Bound *bound;	/* a Top-N that keeps the best rows by leaf bound_col (sift_col_set_bound): a stored unit whose zone cannot beat it is not read; NULL: none */
+	int			bound_col;
+	bool		back;			/* the cursors walk their units from the last one (begin: the best rows of the bound are at the end) */
+	ColMem	   *mem;
+	int			nmem;
+	uint32		memseq;			/* the id of the last batch fed: it is not the place of the batch, which sift_col_drop_batches moves */
+	int			capmem;
+	bool		mem_loaded;
+	bool		mem_partial;	/* the batches of the write buffers are the rows that may have a key in mem_keys (scan_load_wbuf_keys): a walk that needs every row does not use them */
+	SiftCWbufKeys mem_keys;
+	SiftColBatch **gb;			/* the rows of the segments without an order block of leaf gb_leaf (and of group leaf gb_gleaf), one batch for each unit, in gcx */
+	int			ngb;
+	int			gb_leaf,
+				gb_gleaf;
+	bool		gfsrc;			/* the segments without an order block of an integer leaf are one source of the global order, between the stored segments and the write buffers: gfmem[v] for value v of the group (gord_mem_load) */
+	int			gf_leaf,
+				gf_gleaf,
+				gf_n;
+	int64		gf_vals[SIFT_GORD_PIN_MAX];
+	struct ColGOrdMem *gfmem[SIFT_GORD_PIN_MAX];
+	struct SiftCWbufToken *wtok;	/* the state of each kept batch set the write buffer batches came from, in the order of the segments; NULL when some batch came from elsewhere (sift_col_add_batches) */
+	int			nwtok;
+	ColMem	  **order;
+	int			norder;
+	int			ocur;
+	uint32		heap_sbs;
+	ColUnit		cu;
+	SiftColSegment *unit_seg;	/* the segment whose unit record buffer holds the unit last returned: the next unit of another segment gives it back */
+	uint64		inl_seq;		/* ids of the dictionaries of inline chunks */
+	MemoryContext sigcx;		/* the predicates of the last begin and the bitmaps the cursors made under them */
+	SiftColPred *sig;
+	int			nsig;
+	const SiftColValue **sigsrc;	/* the array of values each predicate of sig was copied from */
+	SiftCTest **sigtest;		/* the test of each predicate of sig that is a long list, made when first asked for (num_test), in sigcx */
+	const SiftColPrune *sigzone;	/* the zone trees of the last begin: made once for the entries of a scan, so a pointer tells them */
+	uint32		sig_gen;
+	uint32		counted;		/* the sig_gen whose pruned units sift_col_kept_map counted for the whole scan: a cursor counts none of them (0: none) */
+	int			ntests;			/* the slots of tests that hold a test, at most COL_TEST_CACHE */
+	SiftRing	test_ring;		/* the slot of the next test */
+	SiftColCounters cnt;
+	SiftKey    *ptid;			/* the heap addresses the point directories answered since the last begin, in sift_col_begin's memory (SIFT_COLO_POINT_TIDS) */
+	bool		ptid_unsorted;	/* a segment's run of addresses started below the last address of the segments before it: sorted at the end of the begin */
+	uint32		nptid;
+	uint32		capptid;
+	int			pstream;		/* the first cursor that may still have addresses to hand over (SIFT_COLO_POINT_LAZY) */
+	int			gpin_leaf;		/* the leaf the global order blocks are grouped by and the group the scan pinned (sift_col_gorder_open), -1: none */
+	int			galeaf1;		/* 1 + the leaf whose second order the scan reads group after group in place of the order of a group leaf that has none (sift_col_gorder_open), 0: none */
+	int			gpin_n;			/* the values of the group the scan reads (an IN list reads each in turn), in gpin_vals */
+	int64		gpin_vals[SIFT_GORD_PIN_MAX];
+	SiftDirSnapshot *dir;		/* the directory the source reads: its own copy in mcxt (a table source: the copy of its caller) */
+	int			gper;			/* the sources of one value: the stored segments, then the segments without the block when they are one source, then the write buffers when they hold rows (value v of source i is i / gper) */
+	struct ColGOrdMem *gmem[SIFT_GORD_PIN_MAX];	/* the rows of the write buffers sorted for the global order, one for each value of the group (sift_col_gorder_open), in mcxt */
+	ColTest		tests[COL_TEST_CACHE];	/* in mcxt: a begin does not drop them, a segment stays open as long as the source */
+};
+extern bool unit_pages_allvisible(ColUnit *cu);
+#include "utils/jsonb.h"
+#include "agg/ext.h"
+#include "agg/vec.h"
+#include "core/store/ops.h"
+#include "access/tableam.h"
+#include "core/span.h"
+#include "col/ffi.h"
+typedef struct SiftF1Rel
+{
+	Relation	rel;
+	Relation	heap;
+} SiftF1Rel;
+#include "table/f1/ffi.h"
+struct SiftF1ReaderOps;
+extern const struct SiftF1ReaderOps *sift_f1_reader_of(bool is_table);
+extern const SiftZoneOps sift_f1_zone_ops;
+extern const SiftDictOps sift_f1_dict_ops;
+extern const SiftStoreParOps sift_f1_par_ops;
+extern const SiftConnOps sift_f1_conn_ops;
+extern const SiftSrcLeaf *sift_f1_found_leaf(Relation index, const SiftSrcLayout *lay, int attno);
+extern Jsonb *sift_f1_json_member(Datum doc, const char *key);
+extern const SiftOrderOps f1_order_ops;
+extern const SiftPreaggOps f1_preagg_ops;
+extern const SiftJsonbOps f1_jsonb_ops;
+extern const SiftStoreParOps sift_f1_unnest_par_ops;
+extern void sift_f1_unnest_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap,
+							   const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star);
+struct SiftAggFuseCohort;
+struct SiftAggScanArm;
+extern void sift_f1_unnest_run_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
+extern const SiftHybridOps f1_hybrid_ops;
+extern const SiftScopeOps sift_f1_scope_ops;
+struct SiftStoreQuals
+{
+	List	   *clauses;
+	EState	   *estate;
+};
+struct SiftCardStatsView;
+extern const struct SiftCardStatsView *sift_f1_card_view(Oid relid, bool is_table);
+extern int sift_f1_card_leaf(Oid relid, int col);
+extern const SiftSrcLeaf *sift_f1_att_leaf(const SiftSrcLayout *lay, int att);
+typedef struct SiftF1Range
+{
+	const void *view;
+	uint32		sb_lo;
+	uint32		sb_hi;
+} SiftF1Range;
+extern void sift_f1_par_plan(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftParPlan *out);
+typedef struct SiftF1TypeTest
+{
+	int			leaf;
+	uint32		types;
+	bool		key;
+	bool		rootless;
+} SiftF1TypeTest;
+#define SIFT_F1_MAX_TYPE_TESTS	8
+typedef struct SiftF1UnitSink
+{
+	bool		(*offer) (void *arg, const SiftF1ReaderOps *rd, void *src, const SiftSrcUnit *unit);
+	void	   *arg;
+} SiftF1UnitSink;
+#define SIFT_F1_MAX_ELEM_COLS	16	/* the columns of the elements of a shredded array a source reads (SIFT_AGG_XELEM_COLS of the engine) */
+#define SIFT_F1_MAX_ELEM_ARRAYS	4	/* the shredded arrays of a row a source reads (SIFT_AGG_XSTREAMS of the engine) */
+StaticAssertDecl(SIFT_F1_MAX_ELEM_COLS == SIFT_AGG_XELEM_COLS, "the element columns of a source are those of the unnest");
+StaticAssertDecl(SIFT_F1_MAX_ELEM_ARRAYS == SIFT_AGG_XSTREAMS, "the arrays of a source are the streams of the unnest");
+typedef struct SiftF1ElemSpec
+{
+	bool		objects;		/* the elements are the objects of a jsonb array: one with a value in none of the columns may be no object */
+	SiftArrKind image;			/* the group leaf is the image of an array of elements of this kind (SiftAggXElem.image), its one child the same leaf: the elements are walked from the images; 0: none */
+	bool		null_arrays;	/* the column is of an array type, which has no JSON null: a NULL lengths value is a NULL array, which the leaves hold */
+	bool		none_is_null;	/* the array of a row whose path has no value is NULL (`doc -> 'key'`; a lax jsonpath finds the key in the elements of a document that is an array) */
+	int			group_leaf;
+	int			nchild;
+	int			child_leaf[SIFT_F1_MAX_ELEM_COLS];
+	SiftVecType child_type[SIFT_F1_MAX_ELEM_COLS];
+	bool		child_kind[SIFT_F1_MAX_ELEM_COLS];	/* the column is the kind of the member (SIFT_ELEM_KIND_VALUE) the leaf holds, not its value: a row that has an element without one cannot tell a missing member from a JSON null */
+	bool		child_null_raises[SIFT_F1_MAX_ELEM_COLS];
+	uint8		child_int_bits[SIFT_F1_MAX_ELEM_COLS];	/* a float8 column read as the integers of this many bits its jsonb cast gives: a row with an element the cast of the leaf cannot give (sift_unnest_float_int) is not held; 0: as it is */
+} SiftF1ElemSpec;
+typedef struct SiftF1ElemBatch
+{
+	SiftArrayLayout layout;
+	const uint64 *poison;
+	const uint64 *doc_valid;
+	const void *child_data[SIFT_F1_MAX_ELEM_COLS];
+	const uint64 *child_valid[SIFT_F1_MAX_ELEM_COLS];
+} SiftF1ElemBatch;
+typedef struct SiftF1Scan
+{
+	const SiftF1Range *range;
+	const SiftFilter *keep;
+	const SiftF1ElemSpec *elem;	/* the arrays whose elements the source reads, nelem of them (NULL: none) */
+	int			nelem;
+	const struct SiftTidBridge *bridge;
+	int			ntypes;
+	SiftF1TypeTest types[SIFT_F1_MAX_TYPE_TESTS];
+	int			nprunes;
+	SiftSrcPrune *prunes;		/* what the scan keys and the quals of an index say of its units: text equalities and IN lists (SiftSrcPrune.strs), the lanes of containment tests (col/shape.c) */
+	const SiftF1UnitSink *cube;	/* answers the units whose pre-aggregates stand for their rows (NULL: every unit is read) */
+	const struct SiftAggBq *texts;	/* the batch quals of the fold: a unit no string of whose dictionary passes one of their text quals is not read (NULL: none) */
+	bool		tid_range;
+	uint64		tid_lo;
+	uint64		tid_hi;
+	const SiftF2Bound *bound;	/* a row Top-N by the leaf of index attribute bound_att: the units that cannot beat it are not read (sift_col_set_bound); NULL: none */
+	int			bound_att;
+	const SiftColPrune *elems;	/* of an index: a unit it rules out holds no row the elements of whose list the statement keeps (col/f1_engine/store_ops_unnest.c); NULL: none. It outlives the source */
+} SiftF1Scan;
+struct SiftAggSpec;
+extern SiftF1Scan sift_f1_spec_scan(const SiftF1Scan *scan, const struct SiftAggSpec *spec);
+struct SiftSrcFoldArgs;
+extern SiftF1UnitSink *sift_f1_cube_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx);
+extern void sift_f1_cube_set_group(SiftF1UnitSink *sink, struct SiftAggGroup *g);
+extern SiftF1UnitSink *sift_f1_ktab_begin(const struct SiftSrcFoldArgs *a, MemoryContext cx, SiftF1UnitSink *cube);
+extern SiftF1UnitSink *sift_f1_dict_count_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx, SiftF1UnitSink *next);
+extern SiftF1UnitSink *sift_f1_range_count_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx, SiftF1UnitSink *next);
+extern void sift_f1_source_range(SiftAggSource *src, const SiftF1Range *range, const SiftF1UnitSink *cube);
+extern SiftAggSource *sift_f1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in, const SiftAggVexpr *quals, const SiftF1Scan *scan);
+extern const SiftF1ElemBatch *const *sift_f1_source_elems(SiftAggSource *src);
+typedef struct SiftF1Member SiftF1Member;
+typedef struct SiftF1Elems SiftF1Elems;
+typedef struct SiftF1TextTest
+{
+	int			leaf;
+	const struct SiftTextQual *q;
+	const void *dict;
+	bool	   *pass;
+} SiftF1TextTest;
+#define SIFT_F1_MAX_TEXT_TESTS	8
+typedef struct SiftF1SrcElems
+{
+	SiftF1Elems *elems;
+	int			group;
+	int			nchild;
+	int			child[SIFT_F1_MAX_ELEM_COLS];
+} SiftF1SrcElems;
+typedef struct SiftF1Src
+{
+	SiftAggSource base;
+	MemoryContext cx;
+	MemoryContext unit_cx;		/* what one unit needs: the bits of its rows, reset when the next one starts */
+	MemoryContext batch_cx;		/* the bytes of the long strings and the datums of one batch, reset when the next one starts */
+	SiftF1Rel	rels;
+	Snapshot	snap;
+	SiftDeltaReader delta;
+	const SiftF1ReaderOps *rd;
+	void	   *src;
+	uint64		units_read;		/* the units whose leaves the source decoded */
+	uint64		units_search;	/* the units skipped unread: the bridge holds no TID of their rows */
+	uint64		rows_bridge;	/* the rows of the units read that the bridge keeps */
+	uint64		rows_read;		/* ... and their rows */
+	uint64		rows_reread;	/* ... and the rows of the batches whose value of a JSON key or member the leaves could not hold, read again from the heap row */
+	uint64		reread[SIFT_VEC_WORDS];	/* those rows of the batch in hand */
+	SiftAggInput in;
+	const SiftSrcLayout *lay;
+	const SiftSrcLeaf *col_leaf[SIFT_AGG_MAX_COLS];
+	int			col_read[SIFT_AGG_MAX_COLS];		/* of each column and boolean of the input, the entry of read_vec that holds its leaf */
+	SiftF1Member *col_mem[SIFT_AGG_MAX_COLS];	/* of each column of the input that is the float8 of a member of a map of a document, its reader: the heap row gives the rows the leaves cannot hold */
+	AttrNumber	mem_att[SIFT_AGG_MAX_COLS];
+	uint8		jkind[SIFT_AGG_MAX_COLS];	/* of a column that is the leaf of a key of a document: SIFT_F1_JSON_VALUE, whose rows the leaf cannot hold are read from the heap row if the batch keeps them, SIFT_F1_JSON_TYPE, its JSON type, SIFT_F1_JSON_PRESENT, doc ? 'k', or SIFT_F1_JSON_HELD, the value the leaf holds (NULL where it could not) */
+	const SiftSrcLeaf *jleaf[SIFT_AGG_MAX_COLS];
+	uint64	   *unheld[SIFT_AGG_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
+	bool		has_unheld[SIFT_AGG_MAX_COLS];
+	uint64	   *raises[SIFT_AGG_MAX_COLS];	/* of a JSON value column, the rows of the batch whose value the cast raises for (SiftAggBatch.raises) */
+	bool		has_raises;
+	uint8	   *jtag[SIFT_AGG_MAX_COLS];	/* the JSON type of each row of the unit (the index of json_types), or of a presence column 1 where the document has the key */
+	bool		jrootless[SIFT_AGG_MAX_COLS];	/* SiftF1TypeTest.rootless of a presence column */
+	int			ndocs;			/* the columns of the input that are a jsonb document, read from the heap row of each row the batch keeps */
+	int			doc_col[SIFT_AGG_MAX_COLS];
+	AttrNumber	doc_att[SIFT_AGG_MAX_COLS];
+	const SiftSrcLeaf *mask_leaf[SIFT_AGG_MAX_MASKS];
+	int			mask_read[SIFT_AGG_MAX_MASKS];
+	int			nread;
+	int			read_leaf[SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + SIFT_F1_MAX_ELEM_ARRAYS * (SIFT_F1_MAX_ELEM_COLS + 1)];	/* the distinct leaves of a unit that are read: one read of a leaf is valid until the next of the same leaf */
+	SiftSrcVec	read_vec[SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + SIFT_F1_MAX_ELEM_ARRAYS * (SIFT_F1_MAX_ELEM_COLS + 1)];
+	int			nelem;			/* the shredded arrays of the scan */
+	SiftF1SrcElems elem[SIFT_F1_MAX_ELEM_ARRAYS];
+	const SiftF1ElemBatch *elem_batch[SIFT_F1_MAX_ELEM_ARRAYS];
+	SiftSrcUnit unit;
+	bool		in_unit;
+	bool		vet_unit;		/* the unit has rows on a heap page that is not all-visible: its rows end the batch, which checks the ones its quals keep (sift_f1_src_vet) */
+	int			vet_from;		/* the first row of the batch that is of a unit to vet, the last unit of the batch; -1 when the batch has none */
+	uint64	   *bits;			/* the rows of the unit the tombstones leave and nothing has been taken of */
+	int			pos;
+	SiftAggVexpr *quals;
+	const SiftSrcPrune *prune;	/* what the quals and the scan say of the units, for every range the source begins */
+	int			nprune;
+	const void *view;			/* the directory view the reader was opened on (SiftF1Range.view) */
+	const SiftTidBridge *bridge;
+	const SiftTombLog *hot;		/* a sift_table with HOT chains: the bridge holds a row by the TID of its chain's root */
+	const SiftF1UnitSink *cube;
+	bool		tid_range;		/* SiftF1Scan.tid_range */
+	uint64		tid_lo;
+	uint64		tid_hi;
+	int			ntypes;
+	SiftF1TypeTest types[SIFT_F1_MAX_TYPE_TESTS];
+	int			ntexts;
+	SiftF1TextTest texts[SIFT_F1_MAX_TEXT_TESTS];
+	int			score_col;		/* the column of the input that holds the scores of the bridge, -1 for none */
+	uint64		kept[SIFT_VEC_WORDS];
+	float4		score[SIFT_VEC_LEN];
+	SiftVexprCtx *vctx;
+	TupleTableSlot *fslot;
+	EState	   *doc_estate;
+	ExprState **doc_expr;
+	IndexFetchTableData *index_fetch;	/* an index entry names the root of a chain of versions of the heap row; a sift_table row is its own */
+	SiftVec		vec[SIFT_AGG_MAX_COLS];
+	void	   *data[SIFT_AGG_MAX_COLS];
+	uint64	   *valid[SIFT_AGG_MAX_COLS];
+	uint64	   *nan[SIFT_AGG_MAX_COLS];
+	bool		has_nan[SIFT_AGG_MAX_COLS];
+	int16		typlen[SIFT_AGG_MAX_COLS];
+	bool		typbyval[SIFT_AGG_MAX_COLS];
+	SiftVexprMaskIn masks[SIFT_AGG_MAX_MASKS];
+	uint64	   *mbits[SIFT_AGG_MAX_MASKS];
+	uint64	   *mvalid[SIFT_AGG_MAX_MASKS];
+	uint64		mask[SIFT_VEC_WORDS];
+	uint64		tag[SIFT_VEC_LEN];
+	uint32		ords[SIFT_VEC_LEN];
+	ItemPointerData tids[SIFT_VEC_LEN];
+} SiftF1Src;
+extern const SiftDeltaOps sift_f1_delta_ops;
+extern void *sift_f1_open_reader(SiftF1Src *s, const SiftF1Range *range);
+extern bool sift_f1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
+extern bool sift_f1_src_fetch_row(SiftF1Src *s, uint64 tag);
+extern void sift_f1_src_bridge_begin(SiftF1Src *s, const SiftTidBridge *bridge);
+extern bool sift_f1_src_bridge_unit(SiftF1Src *s);
+extern bool sift_f1_src_tid_narrow(SiftF1Src *s, SiftAggBatch *b);
+extern const SiftFilter *sift_f1_src_tid_pages(SiftF1Src *s);
+extern void sift_f1_src_fill_docs(SiftF1Src *s, const SiftAggBatch *b);
+extern void sift_f1_src_put_f8_int(SiftF1Src *s, int i, int n, double f);
+extern void sift_f1_src_raise(SiftAggSource *base, int col, uint64 tag);
+extern void sift_f1_src_bind_tests(SiftF1Src *s, const SiftF1Scan *scan);
+extern bool sift_f1_src_text_pass(SiftF1Src *s);
+extern bool sift_f1_src_filter_types(SiftF1Src *s, const SiftSrcLeaf *l, uint32 types, uint64 *bits);
+extern bool sift_f1_src_filter_key(SiftF1Src *s, const SiftF1TypeTest *t, uint64 *bits);
+extern void sift_f1_src_read_types(SiftF1Src *s, int i);
+extern void sift_f1_src_put_num_match(SiftF1Src *s, int i, uint32 r, int n);
+extern void sift_f1_src_read_presence(SiftF1Src *s, int i);
+#include "core/ffi.h"
+#include "core/cachebudget.h"
+#include "core/ffi.h"
+#define MERGE_MAX_FANIN			64
+extern int maint_merge_workers;
+extern bool maint_after_build;
+extern const SiftMaintOps maint_col_ops;
+extern void	maint_vacuum_log(IndexVacuumInfo *info);
+typedef struct DvSettle DvSettle;
+extern DvSettle *sift_col_dv_settle_begin(Relation index);
+extern bool sift_col_dv_settled(DvSettle *st, const SiftTomb *slots, uint32 n);
+extern uint32 sift_col_dv_record_keys(DvSettle *st, const SiftTomb *slots, uint32 n, SiftKey **keys);
+extern void sift_col_dv_settle_end(DvSettle *st);
+extern uint64 sift_col_dv_fold(Relation index, SiftTombLog *log, TransactionId horizon);
+extern void	maint_bulkdelete_tomb(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
+#endif /* SIFT_COL_F1_FFI_H */

@@ -50,7 +50,7 @@ use sift_abi::col::{SIFT_COLOP_EQ as ABI_COLOP_EQ, SIFT_COLS_INT};
 
 const COLOP_EQ_I32: c_int = ABI_COLOP_EQ as c_int;
 
-/// C-ABI mirror of `SiftCdiMapSlot` (`src/col/f2/col_delta/idx.h`).
+/// C-ABI mirror of `SiftCdiMapSlot` (`src/col/granule/filter.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCdiMapSlot {

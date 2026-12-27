@@ -3,7 +3,7 @@
  */
 #include "postgres.h"
 
-#include "agg/ht/ffi.h"
+#include "agg/planning.h"
 #include "core/cachebudget.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

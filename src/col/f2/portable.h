@@ -1,7 +1,7 @@
 #ifndef SIFT_COL_F2_PORTABLE_H
 #define SIFT_COL_F2_PORTABLE_H
 #include "core/host.h"
-#include "agg/filter_adapt.h"
+#include "agg/vec.h"
 #include "core/sift.h"
 #define SIFT_MSTATS_MCV_MAX		16
 #define SIFT_MSTATS_HIST_BINS	16
@@ -121,7 +121,6 @@ typedef struct SiftLfOps
 	uint64		(*load) (void *ctx, uint32 g, const int *cols, int ncols);
 	bool		(*load_whole) (void *ctx, uint32 g, bool dense, uint64 *bytes);
 	bool		(*eval) (void *ctx, uint32 g, int slot, uint32 nrows, uint64 *active, uint32 *nactive);
-	/* A clock in nanoseconds for the granules whose time is read; NULL: no time is read and the priors keep their place */
 	double		(*now_ns) (void *ctx);
 	uint32		(*chunk_len) (void *ctx, uint32 g, int col);
 	bool		(*runnable) (void *ctx, uint32 g, int slot);
@@ -167,14 +166,7 @@ typedef enum SiftTailKind
 	TAIL_SCOPE,				/* the summary of a scope */
 	TAIL_SCOPE_CHUNK
 } SiftTailKind;
-/* What one holder of blocks spans: the least block and one past the greatest, and the blocks a rewrite of it takes (for a directory, the pages of both chains it rewrites) */
-typedef struct SiftTailSpan
-{
-	SiftTailKind kind;
-	BlockNumber lo;
-	BlockNumber hi;
-	uint64		blocks;
-} SiftTailSpan;
+typedef struct SiftTailSpan SiftTailSpan;
 typedef struct SiftTailPick
 {
 	int			top;			/* the index of the span that holds the high-water mark */
@@ -182,15 +174,7 @@ typedef struct SiftTailPick
 	BlockNumber below_part;		/* its rewrite goes below this block: below the part itself and the others */
 	BlockNumber below_cut;		/* when the free space under the part does not hold it: below the block at which a cut saves the share the move already requires */
 } SiftTailPick;
-/*
- * The holders at the end of the file are rewritten when the ones that reach farthest, k of them, alone pin the high-water mark: what lies between the highest of the others and the mark is at
- * least SIFT_TAIL_RELOCATE_PCT of the file and min_gap blocks, and the free extents hold the k. A directory or a projection part is a holder like any other, and a handful of them near the end
- * (a projection part and its directory pages for each part of a partition) is the usual way a file is pinned, so the pick looks past the first holder. The pick is the highest holder, to be
- * rewritten below below_part or, failing that, below below_cut; the pass asks again after each move and makes as many as the run it was first told (the small parts that a streaming
- * compaction writes at the end of the file are a run of as many moves as it has parts). (sift_f2_wire::tail_plan)
- */
 extern bool sift_tail_pick(const SiftTailSpan *span, int n, BlockNumber hw, uint64 free_blocks, BlockNumber min_gap, SiftTailPick *out);
-/* The blocks of the extents at or above cut */
 static inline uint64
 sift_tail_blocks_from(const SiftExtent *ext, int n, BlockNumber cut)
 {
@@ -200,22 +184,10 @@ sift_tail_blocks_from(const SiftExtent *ext, int n, BlockNumber cut)
 			blocks += (uint64) ext[i].start + ext[i].nblocks - Max(ext[i].start, cut);
 	return blocks;
 }
-typedef struct SiftTailPart
-{
-	const SiftExtent *stream;
-	int			nstream;
-	BlockNumber meta_hi;
-	BlockNumber dv_hi;
-	uint32		dv_blocks;
-} SiftTailPart;
-extern bool sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, BlockNumber hw, bool require_end, uint64 free_blocks, BlockNumber min_gap,
-							   BlockNumber from, BlockNumber *cut);
+typedef struct SiftTailPart SiftTailPart;
+extern bool sift_tail_pick_cut(const SiftTailSpan *span, const SiftTailPart *part, int n, BlockNumber hw, bool require_end, uint64 free_blocks, BlockNumber min_gap, BlockNumber from, BlockNumber *cut);
 #define SIFT_PF_BUDGET_PAGES	8192	/* 64 MB of the stream */
-typedef struct SiftPfRun
-{
-	uint64		first;			/* of the part's byte stream, as a page of SIFT_PAGE_PAYLOAD bytes */
-	uint32		npages;
-} SiftPfRun;
+typedef struct SiftPfRun SiftPfRun;
 typedef struct SiftPfPlan
 {
 	SiftPfRun  *runs;
@@ -349,4 +321,97 @@ typedef struct SiftKeyPlan
 } SiftKeyPlan;
 extern void sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *preds, int npreds, SiftKeyPlan *plan);
 extern void sift_key_plan_row_bound(const SiftKeySpec *spec, SiftKeyPlan *plan, int op, const SiftKeyVal *vals, int n);
-#endif	/* SIFT_COL_F2_PORTABLE_H */
+typedef enum SiftCfResult
+{
+	SIFT_CF_FALSE,				/* no value passes: out is not written */
+	SIFT_CF_TRUE,				/* every value passes: out is not written */
+	SIFT_CF_BITS,				/* out holds them */
+	SIFT_CF_UNSUPPORTED
+} SiftCfResult;
+typedef enum SiftCfKind
+{
+	SIFT_CFT_NONE,				/* no value passes */
+	SIFT_CFT_ALL,				/* every non-null value (IS NOT NULL, the part of a NULL test that is on the values) */
+	SIFT_CFT_RANGE,				/* lo <= v <= hi */
+	SIFT_CFT_NRANGE,			/* not in [lo, hi] */
+	SIFT_CFT_SET,				/* v is one of the nset values of set, ascending */
+	SIFT_CFT_NSET,
+	SIFT_CFT_MEMBER				/* v is a code of 0 .. nmember - 1 whose bit is set in member (the codes of a dictionary that a predicate chose) */
+} SiftCfKind;
+typedef struct SiftCfTest
+{
+	SiftCfKind	kind;
+	int64		lo;
+	int64		hi;
+	const int64 *set;
+	uint32		nset;
+	const uint64 *member;
+	uint32		nmember;
+} SiftCfTest;
+typedef struct SiftCfBounds
+{
+	bool		known;
+	int64		vmin;
+	int64		vmax;
+} SiftCfBounds;
+typedef struct SiftCfFor
+{
+	int64		base;
+	uint8		bits;			/* 0 .. 64: 0 is a column of one value */
+	uint32		n;
+	const uint8 *packed;		/* the offsets, little endian, bits each, ceil(n * bits / 8) bytes */
+	SiftCfBounds range;
+	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
+} SiftCfFor;
+typedef struct SiftCfDict
+{
+	uint32		dict_n;
+	uint8		bits;			/* of a code: 0 .. 32 */
+	uint32		n;
+	const uint8 *packed;		/* the codes */
+	const uint64 *match;		/* a bit for each code of 0 .. dict_n - 1 that passes: ceil(dict_n / 64) words */
+	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
+} SiftCfDict;
+typedef struct SiftCfDeltaVert
+{
+	int64		first;
+	int64		step;			/* the least difference, added to each */
+	uint8		bits;			/* 0 .. 32 */
+	uint32		n;
+	const uint8 *check;			/* (n - 1) / 1024 values */
+	const uint8 *words;
+	SiftCfBounds range;
+	const uint64 *live;			/* optional dense live bitmap (NULL: all values) */
+} SiftCfDeltaVert;
+extern SiftCfResult sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out);
+extern SiftCfResult sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out);
+extern SiftCfResult sift_cf_dict(const SiftCfDict *c, uint64 *out);
+#ifdef SIFT_TESTING
+typedef enum SiftCfiltStatId
+{
+	SIFT_CFSTAT_PACKED_PASSES = 0,
+	SIFT_CFSTAT_FULL_DECODED_ARRAYS,
+	SIFT_CFSTAT_BLOCKS_TOUCHED,
+	SIFT_CFSTAT_BLOCKS_DECODED,
+	SIFT_CFSTAT_BLOCKS_SKIPPED,
+	SIFT_CFSTAT_EMPTY_MASK_EVALS,
+	SIFT_CFSTAT_DICT_RECHECK_EMITTED,
+	SIFT_CFSTAT_SIMD_VERT_SET,
+	SIFT_CFSTAT_SIMD_VERT_BM,
+	SIFT_CFSTAT_COUNT
+} SiftCfiltStatId;
+typedef void (*SiftCfiltStatHook) (SiftCfiltStatId id, uint64 delta);
+extern void sift_cfilt_stat_add(SiftCfiltStatId id, uint64 delta);
+extern void sift_cfilt_stat_set_hook(SiftCfiltStatHook hook);
+extern void sift_cfilt_stat_read_local(uint64 out[SIFT_CFSTAT_COUNT], bool reset);
+extern void sift_cfilt_stat_framed_begin(void);
+extern void sift_cfilt_stat_framed_end(void);
+#define SIFT_CFSTAT_ADD(id, n)	sift_cfilt_stat_add((id), (n))
+#define SIFT_CFSTAT_FRAMED_BEGIN()	sift_cfilt_stat_framed_begin()
+#define SIFT_CFSTAT_FRAMED_END()	sift_cfilt_stat_framed_end()
+#else
+#define SIFT_CFSTAT_ADD(id, n)	((void) (n))
+#define SIFT_CFSTAT_FRAMED_BEGIN()	((void) 0)
+#define SIFT_CFSTAT_FRAMED_END()	((void) 0)
+#endif
+#endif /* SIFT_COL_F2_PORTABLE_H */

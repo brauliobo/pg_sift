@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 chunk tests (`src/col/f1/enc/enc.h`, `src/col/api/predicate.h`),
+//! C-ABI FFI exports for Format 1 chunk tests (`src/col/f1/portable.h`, `src/col/api/predicate.h`),
 //! replacing `src/col/f1/ctest.c`.
 
 use core::ffi::{c_char, c_int};

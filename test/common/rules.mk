@@ -80,16 +80,16 @@ SIFT_TEST_INC += $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_HOST_PG)
 include $(ROOT)/scripts/build/rust.mk
 SIFT_RS_SHIM := $(1)/rs_shim.o $(if $(filter host-pg,$(2)),$(1)/rs_shim_pg.o $(1)/rs_shim_bm25.o $(1)/core_util_pg.o)
 SIFT_RS_SHIM_CFLAGS := -std=gnu17 $$(or $$(OPT_$$(MODE)),-O2) -g -fPIC $$(GC_CFLAGS) -D_GNU_SOURCE $$(SIFT_PREFIX_MAP) -Wall -Werror $$(SIFT_INC) $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_PG -DSIFT_TESTING -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD $$(SIFT_TEST_INC) -I$$(PGINC) $$(SIFT_PGCPP),$(if $(filter pg,$(2)),-DSIFT_RS_SHIM_PG))
-$(1)/rs_shim.o: $(COMMON)/rs_shim.c $(if $(filter host-pg,$(2)),$(COMMON)/rs_shim.h) $(SRC)/core/sift_rs_ffi.h $(if $(filter host-pg,$(2)),$(SRC)/host_pg/ffi_pg.h $(COMMON)/pgshim.h)
+$(1)/rs_shim.o: $(COMMON)/rs_shim.c $(if $(filter host-pg,$(2)),$(COMMON)/rs_shim.h) $(SRC)/core/span.h $(if $(filter host-pg,$(2)),$(SRC)/host_pg/ffi_pg.h $(COMMON)/pgshim.h)
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(SRC)/core/sift_rs_ffi.h $(SRC)/host_pg/ffi_pg.h $(COMMON)/pgshim.h
+$(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(SRC)/host_pg/ffi_pg.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/rs_shim_bm25.o: $(COMMON)/rs_shim_bm25.c $(COMMON)/rs_shim.h $(SRC)/core/sift_rs_ffi.h $(COMMON)/pgshim.h
+$(1)/rs_shim_bm25.o: $(COMMON)/rs_shim_bm25.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/core_util_pg.o: $(SRC)/host_pg/core_util_pg.c $(COMMON)/rs_shim.h $(SRC)/core/sift_rs_ffi.h $(SRC)/core/par/portable.h $(SRC)/core/sift.h $(COMMON)/pgshim.h
+$(1)/core_util_pg.o: $(SRC)/host_pg/core_util_pg.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(SRC)/core/sift.h $(SRC)/core/sift.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
 endef

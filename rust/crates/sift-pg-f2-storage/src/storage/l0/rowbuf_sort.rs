@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for `SiftRowBuf` sorting (`src/col/f2/rowbuf/rowbuf.h`),
+//! C-ABI FFI exports for `SiftRowBuf` sorting (`src/col/f2/preagg/v2.h`),
 //! replacing `src/col/f2/rowbuf/sort.c` and backed by `sift_f2_l0::rowbuf::cmp_f8`.
 
 use core::cmp::Ordering;
@@ -29,7 +29,7 @@ pub struct SiftStrArena {
     pub bytes: u64,
 }
 
-/// C-ABI mirror of `SiftPartSpec` prefix used by `sort.c` (`src/col/f2/rowbuf/rowbuf.h`).
+/// C-ABI mirror of `SiftPartSpec` prefix used by `sort.c` (`src/col/f2/preagg/v2.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPartSpec {
@@ -40,7 +40,7 @@ pub struct SiftPartSpec {
     pub sort_flags: [u8; SIFT_KEY_ORDER_MAX],
 }
 
-/// C-ABI mirror of `SiftRowBuf` in `src/col/f2/rowbuf/rowbuf.h`.
+/// C-ABI mirror of `SiftRowBuf` in `src/col/f2/preagg/v2.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftRowBuf {

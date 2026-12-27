@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/out.c` (336 LOC).
+//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/out.c` (336 LOC).
 //!
 //! Pure Rust overflow detection, 192-bit wide numeric decimal conversion, GROUPING() bitmask
 //! computation, and raw packed/inline/wide key decoding.

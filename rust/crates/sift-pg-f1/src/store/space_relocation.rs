@@ -90,7 +90,7 @@ pub(crate) const SIFT_CHAIN_BELOW_FALLBACK: u32 = 1;
 pub(crate) const SIFT_CHAIN_BELOW_DEFER: u32 = 2;
 pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_CHECK_WHOLE};
 
-/* PartRow column indices (`src/core/sql/inspect_ops.h`) */
+/* PartRow column indices (`src/core/scan_types.h`) */
 pub(crate) const PC_PART_GEN: usize = 1;
 pub(crate) const PC_LEVEL: usize = 2;
 pub(crate) const PC_KIND: usize = 3;
@@ -136,7 +136,7 @@ pub(crate) struct ShrinkNote {
     pub(crate) shrunk: i64,
 }
 
-/// C-ABI `SpaceMove` (`src/core/maint/int.h`).
+/// C-ABI `SpaceMove` (`src/core/maint/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSpaceMove {

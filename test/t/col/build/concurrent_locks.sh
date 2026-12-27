@@ -24,7 +24,7 @@ sift.test_create_format1 = off"
 node_start cl || bail "start failed"
 D=$(dir cl)
 FG=7101			# the advisory lock the expression of the btree and GIN indexes waits for in the build
-SG=7200			# sift.test_phase_gate of the build of sift_col: the phase gates are SG + the ID of a phase in src/core/test_phase.h (SIFT_TEST_PHASE_COL_JOURNAL: the journal of a relation of pairs that has none, while the build holds what it holds to make it)
+SG=7200			# sift.test_phase_gate of the build of sift_col: the phase gates are SG + the ID of a phase in src/core/span.h (SIFT_TEST_PHASE_COL_JOURNAL: the journal of a relation of pairs that has none, while the build holds what it holds to make it)
 STRONG="'ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock'"
 sql cl "CREATE EXTENSION pg_sift_test CASCADE" \
 	"CREATE FUNCTION gate_i(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS \$\$ BEGIN IF current_setting('application_name') = 'build' THEN PERFORM pg_advisory_lock($FG); PERFORM pg_advisory_unlock($FG); END IF; RETURN \$1; END \$\$" \

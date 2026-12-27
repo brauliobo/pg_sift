@@ -1,4 +1,4 @@
-//! Thin C-ABI FFI bridge for `src/agg/distinct/ffi.h`, backed by
+//! Thin C-ABI FFI bridge for `src/agg/accumulator.h`, backed by
 //! `#![forbid(unsafe_code)]` `sift_planner::distinct_u64`.
 
 use core::ffi::c_void;

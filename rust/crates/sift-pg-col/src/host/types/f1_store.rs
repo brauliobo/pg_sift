@@ -160,7 +160,7 @@ pub struct CBlobDamage {
 }
 
 #[cfg(feature = "testing")]
-/// C-ABI mirror of `SiftTestDamage` in `src/col/f1/seg/seg.h`.
+/// C-ABI mirror of `SiftTestDamage` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftTestDamageC {

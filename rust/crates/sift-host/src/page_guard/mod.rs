@@ -31,7 +31,7 @@ pub(crate) use validate::{page_pd_lower, page_pd_special, page_pd_upper};
 pub use xlog::{XlogGuard, XlogTx};
 
 /// Maximum number of distinct pages allowed in a single PostgreSQL GenericXLog
-/// record (`MAX_GENERIC_XLOG_PAGES` in `src/core/xlog.h`).
+/// record (`MAX_GENERIC_XLOG_PAGES` in `src/core/span.h`).
 pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
 
 /// Byte offset of payload data after PostgreSQL `PageHeaderData` (`MAXALIGN(24)`).
@@ -43,7 +43,7 @@ pub(crate) const SIFT_PAGE_OPAQUE_SIZE: u16 = 16;
 /// Expected `pd_special` offset on every Sift page (`8192 - 16 = 8176`).
 pub const SIFT_PAGE_SPECIAL_OFFSET: u16 = (SIFT_RS_BLCKSZ as u16) - SIFT_PAGE_OPAQUE_SIZE;
 
-/// Page type constant for `SIFT_PT_FSM_META` (`src/core/page.h`), the only page
+/// Page type constant for `SIFT_PT_FSM_META` (`src/core/sift.h`), the only page
 /// type permitted to store a fixed-size trailer between `pd_upper` and `pd_special`.
 pub const SIFT_PT_FSM_META: u16 = 39;
 

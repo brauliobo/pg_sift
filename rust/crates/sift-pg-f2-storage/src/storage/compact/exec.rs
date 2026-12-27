@@ -22,7 +22,7 @@ pub struct CSiftCompactDeletes {
 
 pub use sift_pg_table::types::CSiftCompactResult;
 
-/// Full C-ABI mirror of `SiftDvGran` (`src/col/f2/del/delvec_delta.h`, 40 bytes).
+/// Full C-ABI mirror of `SiftDvGran` (`src/col/f2/f2.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDvGran {
@@ -36,7 +36,7 @@ pub struct CSiftDvGran {
     pub xid_max: u64,
 }
 
-/// Full C-ABI mirror of `SiftDv` (`src/col/f2/del/delvec_delta.h`, 48 bytes).
+/// Full C-ABI mirror of `SiftDv` (`src/col/f2/f2.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDv {

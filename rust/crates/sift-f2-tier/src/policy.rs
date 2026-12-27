@@ -10,12 +10,12 @@ pub(crate) const SIFT_TIER_BATCH_MIN: usize = 8;
 /// Maximum parts moved per maintenance pass (`SIFT_TIER_BATCH_MAX`).
 pub(crate) const SIFT_TIER_BATCH_MAX: usize = 256;
 
-/// Part flags mirrored from `src/col/f2/part/format.h` for pure-Rust eligibility checks.
+/// Part flags mirrored from `src/col/f2/meta.h` for pure-Rust eligibility checks.
 pub use sift_abi::format::{
     SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_UNFROZEN,
 };
 
-/// Part extended flags mirrored from `src/core/f2/manifest/manifest.h`.
+/// Part extended flags mirrored from `src/core/f2/meta.h`.
 pub use sift_abi::format::{SIFT_PART_EXT_EXPIRED, SIFT_PART_EXT_REMOTE};
 
 /// Dynamic per-step tiering budget: drains half the cold backlog per pass,

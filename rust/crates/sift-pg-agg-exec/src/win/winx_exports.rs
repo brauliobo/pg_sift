@@ -1,4 +1,4 @@
-//! Control-flow-inverted C-ABI exports for `SiftWinx` (`src/agg/win/datebin.h`).
+//! Control-flow-inverted C-ABI exports for `SiftWinx` (`src/agg/engine.h`).
 
 use core::ffi::c_void;
 use core::mem::size_of;

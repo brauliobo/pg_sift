@@ -1,5 +1,96 @@
 #ifndef SIFT_AGG_FFI_H
 #define SIFT_AGG_FFI_H
+#include "postgres.h"
+#include "nodes/pathnodes.h"
+#include "agg/ext.h"
+#include "agg/expr/pg.h"
+#include "nodes/primnodes.h"
+#include "core/compat.h"
+typedef struct SiftAggJoinDim
+{
+	Relids		rels;
+	RelOptInfo *rel;			/* its plan: the relation, or the join PostgreSQL made of the relations */
+	Path	   *path;			/* the plan the node reads it with */
+	List	   *on;				/* the RestrictInfo of each condition of its ON clause that no key says */
+	bool		closing;		/* a RIGHT or FULL join of the join of all the other relations: the last join of the statement */
+	Index		ojrelid;		/* a RIGHT or FULL join: the relation of that outer join, which the conditions above it name */
+	Relids		under;			/* the relations syntactically under the nullable side of that outer join */
+	SiftAggJoinMode mode;
+	int			nkeys;
+	const Node *probe[SIFT_STAR_MAX_KEYS];	/* the column of the relations before the dimension, or the expression of them, that its key is probed with */
+	const Var  *key[SIFT_STAR_MAX_KEYS];
+	int			kpos[SIFT_STAR_MAX_KEYS];	/* the position of a computed key in the tuples of path */
+	Oid			kcoll[SIFT_STAR_MAX_KEYS];	/* the collation the equality of each key compares by */
+	Oid			kopno[SIFT_STAR_MAX_KEYS];	/* and the equality operator */
+	bool		null_safe[SIFT_STAR_MAX_KEYS];	/* IS NOT DISTINCT FROM: NULL keys match NULL keys */
+	const Node *kexpr[SIFT_STAR_MAX_KEYS];	/* the expression of the columns of the dimension that its key is, which its plan computes (NULL: the column key names); key is then a Var of its type only */
+	bool		lateral;		/* a lateral sub-select cut to one row: its keys are the equalities it ties itself to the relations before it with (agg/ffi.h) */
+	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows, not as the first row of each key of its table */
+	bool		ranked;			/* ORDER BY ... LIMIT n [OFFSET m] dimension that may yield multiple rows per key */
+	Index		key_relid;		/* base relation whose keys can prove uniqueness of the dimension */
+	RestrictInfo *bound[2];		/* a lower and an upper bound of a column of the fact table by columns of the dimension, paired into its periods once every condition is placed (agg/join/period.h) */
+	RestrictInfo *range;		/* the range of it that holds a column of the fact table, which made it periods: a condition on its pairs once one of its ON clause is (agg/join/period.h) */
+} SiftAggJoinDim;
+typedef struct SiftAggJoinShape
+{
+	RelOptInfo *fact;
+	RelOptInfo *elem;
+	SiftAggElemRte rte;			/* the function of elem */
+	const FuncExpr *series;		/* elem is generate_series of the fact row, whose values the pipe makes (agg/join/series.h): rte is not read */
+	bool		elem_left;
+	Relids		elem_nest;		/* the lookups the LEFT JOIN of elem joins inside its nullable side, to the element (LEFT JOIN LATERAL (SELECT .. FROM elem LEFT JOIN LATERAL lookup ..) ON true) */
+	bool		semi;			/* elem is the array of an EXISTS: a row of the fact table counts once when some element passes */
+	bool		outer_covered;	/* a keyed_dim SRF inside EXISTS relied on keys_covers_outer_filters() */
+	bool		split_semi;		/* keep SEMI dim_filters as separate SAGG_J_SEMI_EQUI dims when a raising test_dim splits them */
+	bool		td_split;		/* single raising test_dim runs after [0 .. td_after) and before [td_after .. nmain) */
+	bool		td_bad;			/* test_dims cannot safely share a Sift Aggregate plan */
+	int			td_after;
+	uint32		td_empty_none;	/* bit d (d >= td_after): every retained PG path skips td when dim d has 0 rows */
+	uint32		td_empty_any_row;	/* bit d: PG skips td only when dim d has 0 rows altogether (nnull == 0 too) */
+	int			nd;
+	int			nmain;			/* the dimensions of the statement's own join; those after them are the EXISTS' */
+	SiftAggJoinDim dim[SIFT_STAR_MAX_DIMS];
+	List	   *resid;			/* the RestrictInfo of each condition no key says */
+	List	   *elem_resid;		/* demoted element key conditions appended to resid by sift_agg_join_elem_keys_late */
+	const RestrictInfo *sub_qual;	/* the EXISTS of the fact table or of the nullable input of a RIGHT join */
+	List	   *splits;			/* the EXISTS split by the constants of their CASE (SiftAggExistsSplit, agg/exists_plan.h) */
+	List	   *test_dims;		/* EXISTS with lookup dims beside an outer unnest (SiftAggExistsTestDim, agg/exists_plan.h) */
+} SiftAggJoinShape;
+extern bool sift_agg_join_unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d);
+extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);
+extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
+extern bool sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe);
+extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
+static inline int
+sift_agg_join_type_code(JoinType jt)
+{
+	switch (jt)
+	{
+		case JOIN_INNER: return 0;
+		case JOIN_LEFT: return 1;
+		case JOIN_FULL: return 2;
+		case JOIN_RIGHT: return 3;
+		case JOIN_SEMI: return 4;
+		case JOIN_ANTI: return 5;
+#if PG_VERSION_NUM >= 180000
+		case JOIN_RIGHT_SEMI: return 6;
+#endif
+		case JOIN_RIGHT_ANTI: return 7;
+		case JOIN_UNIQUE_OUTER: return 8;
+		case JOIN_UNIQUE_INNER: return 9;
+		default: return (int) jt;
+	}
+}
+typedef struct SiftAggGuardDim
+{
+	Relids		rels;
+	SiftAggJoinMode mode;
+	bool		has_on;
+	int			nkeys;
+	const Node *keys[SIFT_STAR_MAX_KEYS];
+	uint32		null_safe;
+} SiftAggGuardDim;
+extern Path *sift_agg_join_whole_input(Path *p);
 #include "access/htup_details.h"
 #include "access/transam.h"
 #include "catalog/pg_namespace_d.h"
@@ -7,13 +98,10 @@
 #include "catalog/pg_type.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"
-#include "nodes/pathnodes.h"
 #include "utils/lsyscache.h"
 #include "utils/syscache.h"
 #include "core/host.h"
-#include "postgres.h"
 #include "nodes/execnodes.h"
-#include "nodes/primnodes.h"
 #include "executor/tuptable.h"
 #include "utils/tuplestore.h"
 #include "nodes/nodes.h"
@@ -22,7 +110,6 @@
 #include "nodes/plannodes.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/parsenodes.h"
-#include "core/compat.h"
 #include "utils/jsonb.h"
 #include "utils/jsonpath.h"
 #include "utils/numeric.h"
@@ -41,19 +128,12 @@
 #include "agg/planning.h"
 #include "agg/vec.h"
 #include "executor/executor.h"
-#include "agg/ext.h"
-#include "agg/hybrid/hybrid.h"
 #include "utils/relcache.h"
-#include "agg/plan/ffi.h"
-#include "agg/expr/pg.h"
-#include "agg/join/shape.h"
-#include "agg/star/star.h"
 #include "nodes/bitmapset.h"
 #include "catalog/pg_class_d.h"
 #include "storage/lockdefs.h"
-#include "core/hash.h"
+#include "core/cpu.h"
 #include "storage/buf.h"
-#include "agg/stream_exec.h"
 static inline Oid
 sift_base_type(Oid typid)
 {
@@ -104,13 +184,7 @@ StaticAssertDecl(sizeof(AggAcc) == 32, "an accumulator is 32 bytes");
 extern void sift_agg_rescan_child(PlanState *node, PlanState *child);
 extern void sift_agg_rescan_propagate(CustomScanState *node);
 extern bool agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
-extern bool agg_builtin_fid_raises(Oid fid, List *args, Oid result, Oid inputcollid,
-								   bool unfolded, int in_body, bool unrun, bool unplanned,
-								   Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
-/*
- * The volatile builtin of C symbol src neither raises nor has an effect beyond its own value for args: a random number, a clock, a random UUID of no argument. Any other may raise
- * (random of bounds, a file, a large object, a sample) or change what the session sees (a seed, a transaction id)
- */
+extern bool agg_builtin_fid_raises(Oid fid, List *args, Oid result, Oid inputcollid, bool unfolded, int in_body, bool unrun, bool unplanned, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
 extern bool agg_volatile_call_quiet(const char *src, List *args);
 extern bool agg_rte_raises_itself(const RangeTblEntry *rte);
 extern bool agg_type_user_compared(Oid type);
@@ -224,10 +298,6 @@ typedef struct SiftAggScanSrc
 	TupleTableSlot *fetch_slot;
 	SiftRowsKeep keep;			/* what the format keeps of a row Top-N from one run of the node to the next */
 } SiftAggScanSrc;
-/*
- * Where an executor starts to read a source, opened by sift_agg_source_open: a plan made before the index went out of service is refused with SQLSTATE 40001 and planned again without it
- * (core/quarantine/ffi.h), the scan counts in pg_stat_user_indexes (an index) or pg_stat_user_tables (a sift_table), and a SERIALIZABLE transaction takes the read lock of the whole table the scan reads, which a writer of another transaction is told about
- */
 extern void sift_agg_source_enter(Relation source, bool is_table, Snapshot snap);
 extern bool sift_agg_plan_scan_quals(const PlanState *ps, List **conds, List **pred);
 typedef struct SiftAggGpu
@@ -321,7 +391,6 @@ typedef struct SiftAggExplainStats
 	uint64		dict_mat_elems, xtest_elems_tested, dim_probes;	/* VERBOSE: unnest work counters */
 } SiftAggExplainStats;
 extern void sift_agg_explain(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned);
-/* EXPLAIN (SIFT): the heap blocks, dead rows and reasons of the rows a scan checked against the heap, as the property Heap Checks (text) or one property each */
 extern void sift_agg_explain_heap_checks(ExplainState *es, uint64 blocks, uint64 dead, const uint64 *why);
 typedef struct SiftAggSplitQuals
 {
@@ -337,15 +406,8 @@ extern bool sift_agg_jsonb_expr_typeof_checked(PlannerInfo *root, const RelOptIn
 extern PGDLLIMPORT const CustomScanMethods sift_agg_sip_plan_methods;
 extern void sift_agg_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 extern Plan *sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
-enum
-{
-	SIFT_SIP_PRIV_INTS = 0,		/* source oid, fact rti, dimension relid, dimension rti, fact key attno, dimension key attno, estimated dimension rows, is_table, covered */
-	SIFT_SIP_PRIV_FACT_QUALS = 1,
-	SIFT_SIP_PRIV_DIM_QUALS = 2
-};
 extern int sift_agg_sip_read_attrs(Relation heap, const List *exprs, Index relid, AttrNumber *atts);
-extern CustomScan *sift_agg_sip_plan_init(RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses,
-										  const CustomScanMethods *methods, int priv_a, int priv_b);
+extern CustomScan *sift_agg_sip_plan_init(RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, const CustomScanMethods *methods, int priv_a, int priv_b);
 extern void sift_agg_sip_begin_attrs(Relation rel, const CustomScan *cs, AttrNumber **attnos, int *nattrs, Datum **fvals, bool **fnull);
 extern TupleTableSlot *sift_agg_sip_emit_row(TupleTableSlot *slot, SiftAggSource *src, const SiftAggBatch *b, uint16 *pos,
 											 const AttrNumber *attnos, int nattrs, Datum *fvals, bool *fnull,
@@ -441,7 +503,6 @@ typedef struct SiftAggVet
 extern void sift_agg_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats);
 extern void sift_agg_vet_end(SiftAggVet *v);
 extern uint16 sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, SiftVetWhy why, int n, SiftBatchSel *bs);
-/* Clears the rows of bs whose heap row's ctid is not in the keys [lo, hi) (block << 16 | offset): the index holds the address of the root of a HOT chain, and the ctid is the visible version's, on the same page, so the rows of the blocks between those of lo and of hi pass and the rows of those two are fetched; a row the snapshot does not see is cleared. Without a heap (a sift_table) the TID is the row's ctid */
 extern uint16 sift_agg_tid_mask(SiftAggVet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs);
 extern bool sift_agg_vet_fetch_tid(IndexFetchTableData *fetch, Snapshot snap, TupleTableSlot *slot, uint64 addr);
 extern bool sift_agg_vet_fetch(SiftAggVet *v, uint64 addr);
@@ -612,20 +673,9 @@ extern void sift_agg_first_upper_paths(PlannerInfo *root, UpperRelationKind stag
 typedef struct SiftBlockSort SiftBlockSort;
 typedef int (*SiftBsRawCmp) (const uint8 *a, uint32 alen, uint64 ak0,
 							 const uint8 *b, uint32 blen, uint64 bk0, void *arg);
-/*
- * Raw-byte block sort: stores caller-formatted records with a 64-bit leading key k0.
- * If parallel_safe is true, in-memory runs sort in parallel on sift_par_pool threads.
- * bound > 0 keeps only the top `bound` rows (in-memory pruning + run truncation).
- */
-extern SiftBlockSort *sift_bsort_begin_raw(MemoryContext parent, uint64 budget, int64 bound,
-										   bool random_access, bool parallel_safe,
-										   SiftBsRawCmp cmp, void *cmp_arg);
+extern SiftBlockSort *sift_bsort_begin_raw(MemoryContext parent, uint64 budget, int64 bound, bool random_access, bool parallel_safe, SiftBsRawCmp cmp, void *cmp_arg);
 extern void sift_bsort_put_raw(SiftBlockSort *s, uint64 k0, const void *data, uint32 len);
 extern bool sift_bsort_next_raw(SiftBlockSort *s, const uint8 **out, uint32 *out_len);
-/*
- * PostgreSQL TupleDesc / SortSupport block sort: stores compact MinimalTuples in the block
- * arena and caches by-value leading key k0 in the 24-byte index entry to avoid tuple deforming.
- */
 extern SiftBlockSort *sift_bsort_begin_tuple(MemoryContext parent, TupleDesc desc, int nkeys,
 											 const AttrNumber *attnos, const Oid *sortops,
 											 const Oid *collations, const bool *nulls_first,
@@ -665,4 +715,4 @@ typedef enum RankKeyKind
 	RK_DIRECT_U64,
 	RK_RAW
 } RankKeyKind;
-#endif	/* SIFT_AGG_FFI_H */
+#endif /* SIFT_AGG_FFI_H */

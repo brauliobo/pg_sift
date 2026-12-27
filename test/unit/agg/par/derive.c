@@ -6,11 +6,10 @@
  */
 #include "postgres.h"
 
-#include "agg/ht/ffi.h"
+#include "agg/planning.h"
 #include "agg/par/ffi.h"
 #include "agg/expr/pg.h"
 #include "core/cpu.h"
-#include "core/hash.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

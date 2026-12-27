@@ -25,7 +25,7 @@ use crate::bm25_kern::{
     sift_kernels_neon, tf_decode_scalar_rs, ub_accum_scalar_rs, vm_scalar_rs,
 };
 
-/// C-ABI mirror of `SiftHit` in `src/bm25/kernels/kernels.h`.
+/// C-ABI mirror of `SiftHit` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftHit {
@@ -33,7 +33,7 @@ pub struct SiftHit {
     pub score: f32,
 }
 
-/// C-ABI mirror of `SiftLazyHit` in `src/bm25/kernels/kernels.h`.
+/// C-ABI mirror of `SiftLazyHit` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftLazyHit {
@@ -42,7 +42,7 @@ pub struct SiftLazyHit {
     pub seg: i32,
 }
 
-/// C-ABI mirror of `SiftTopK` in `src/bm25/kernels/kernels.h`.
+/// C-ABI mirror of `SiftTopK` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftTopK {

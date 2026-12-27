@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/group/ffi.h`, replacing `src/agg/group/cmp.c` (283 LOC).
+//! Live C-ABI exports for `src/agg/gen/gen.h`, replacing `src/agg/group/cmp.c` (283 LOC).
 //!
 //! Backed by `sift_ht::hash::hash1` and PG/worker-arena allocation (`SiftArena` or
 //! `sift_host_alloc_huge`/`sift_host_realloc_huge`).
@@ -19,7 +19,7 @@ use crate::consts::CMP_MAX_WORDS;
 use crate::consts::{CMP_NO_ID, SIFT_ARENA_ALIGN};
 const CMP_ARRAY_ALIGN: usize = 8;
 
-/// C-ABI mirror of `SiftArena` (`src/core/par/portable.h`).
+/// C-ABI mirror of `SiftArena` (`src/core/sift.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftArena {
@@ -54,7 +54,7 @@ impl CSiftArena {
     }
 }
 
-/// C-ABI mirror of `IStr` (`src/agg/group/ffi.h`, size 16).
+/// C-ABI mirror of `IStr` (`src/agg/gen/gen.h`, size 16).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CIStr {
@@ -63,7 +63,7 @@ pub struct CIStr {
     pub len: u32,
 }
 
-/// C-ABI mirror of `Intern` (`src/agg/group/ffi.h`, size 56).
+/// C-ABI mirror of `Intern` (`src/agg/gen/gen.h`, size 56).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CIntern {
@@ -79,7 +79,7 @@ pub struct CIntern {
 
 pub use crate::abi::vec::CSiftPackSpec;
 
-/// C-ABI mirror of `SiftCompact` (`src/agg/group/ffi.h`, size 536).
+/// C-ABI mirror of `SiftCompact` (`src/agg/gen/gen.h`, size 536).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftCompact {

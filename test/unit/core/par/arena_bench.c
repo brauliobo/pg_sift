@@ -5,7 +5,7 @@
 
 #include <time.h>
 
-#include "core/par/portable.h"
+#include "core/sift.h"
 #include "test/common/check.h"
 
 #define N 20000000

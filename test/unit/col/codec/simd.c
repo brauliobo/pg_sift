@@ -3,7 +3,7 @@
 #include "common/hashfn.h"
 #include "common/pg_prng.h"
 
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "col/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

@@ -662,7 +662,7 @@ pub(crate) unsafe extern "C" fn live_set_dirty_cb(
     }
 }
 
-/* ---- Direct C-ABI exports (`src/core/f1/live/live.h`) ---- */
+/* ---- Direct C-ABI exports (`src/core/f1/page.h`) ---- */
 
 pub unsafe fn sift_seg_read_header_used(
     index: *mut sift_abi::HostRel,

@@ -1,5 +1,5 @@
 //! Exact C ABI struct definitions for `ScopeChunkReader` and chunk-packing types
-//! matching `src/col/f2/scope/chunk_tree.h` (verified via `StaticAssertDecl`).
+//! matching `src/col/skip/skip.h` (verified via `StaticAssertDecl`).
 
 use core::ffi::c_void;
 

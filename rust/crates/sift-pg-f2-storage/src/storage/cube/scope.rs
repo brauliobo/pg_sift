@@ -17,7 +17,7 @@ use crate::c_host::sift_host_alloc;
 // 1. scope/chunk_planes.c (`sift_scope_spans_valid`, `sift_scope_planes_move`)
 // ============================================================================
 
-/// C-ABI mirror of `ScopePlaneSpan` in `src/col/f2/scope/chunk_tree.h` (12 bytes).
+/// C-ABI mirror of `ScopePlaneSpan` in `src/col/skip/skip.h` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScopePlaneSpan {
@@ -60,7 +60,7 @@ pub unsafe fn sift_scope_spans_valid(
 // 2. scope/route_part.c (`sift_scope_router_*`)
 // ============================================================================
 
-/// C-ABI mirror of `SiftScopeReadMask` in `src/col/f2/cube/list_cube.h` (24 bytes).
+/// C-ABI mirror of `SiftScopeReadMask` in `src/col/f2/del/pend.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeReadMask {
@@ -71,7 +71,7 @@ pub struct SiftScopeReadMask {
 
 const _: () = assert!(core::mem::size_of::<SiftScopeReadMask>() == 24);
 
-/// C-ABI mirror of `SiftScopeRoutePart` in `src/col/f2/scope/ffi.h` (24 bytes).
+/// C-ABI mirror of `SiftScopeRoutePart` in `src/col/f2/cube/int.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftScopeRoutePart {
@@ -84,7 +84,7 @@ pub struct SiftScopeRoutePart {
 
 const _: () = assert!(core::mem::size_of::<SiftScopeRoutePart>() == 24);
 
-/// C-ABI mirror of `SiftScopeRouter` in `src/col/f2/scope/ffi.h` (40 bytes).
+/// C-ABI mirror of `SiftScopeRouter` in `src/col/f2/cube/int.h` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeRouter {

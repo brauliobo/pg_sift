@@ -1,4 +1,4 @@
-//! Portable C-ABI FFI exports for `src/agg/hybrid/hybrid.h`, replacing the
+//! Portable C-ABI FFI exports for `src/agg/planning.h`, replacing the
 //! cost-chooser & naming logic of `src/agg/hybrid/hybrid.c` and backed by
 //! `sift_cost::hybrid_cost`.
 
@@ -10,7 +10,7 @@ use sift_cost::hybrid_cost::{
     hybrid_granule_hit, hybrid_or_agg_cost, hybrid_or_cost, hybrid_pick,
 };
 
-/// C-ABI mirror of `SiftHybridEst` (`src/agg/hybrid/hybrid.h`).
+/// C-ABI mirror of `SiftHybridEst` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftHybridEst {
@@ -40,7 +40,7 @@ pub struct SiftHybridEst {
     pub wide_scan: bool,
 }
 
-/// C-ABI mirror of `SiftHybridCosts` (`src/agg/hybrid/hybrid.h`).
+/// C-ABI mirror of `SiftHybridCosts` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftHybridCosts {

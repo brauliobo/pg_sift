@@ -40,7 +40,7 @@ pub use sift_pg_f2_storage::host::CSiftF2PullMask;
 /// C-ABI mirror of `SiftVexprMaskIn` (`src/agg/vexpr.h`).
 pub use sift_pg_agg_exec::vexpr_eval::CSiftVexprMaskIn;
 
-/// C-ABI mirror of `TwoSlabArmMap` (`src/col/f2/agg/two_preagg_int.h`).
+/// C-ABI mirror of `TwoSlabArmMap` (`src/col/f2/agg/scan_int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoSlabArmMap {
@@ -106,7 +106,7 @@ struct CTwoMvccCacheEntry {
     ok: bool,
 }
 
-/// Prefix of `SiftF2PullSpec` (`src/col/f2/sink/ext.h`).
+/// Prefix of `SiftF2PullSpec` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPullSpecHeader {

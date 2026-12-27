@@ -112,7 +112,7 @@ unsafe fn sift_par_words_halted(w: *const c_void) -> bool {
 
 #[inline]
 pub unsafe fn arena_alloc(a: *mut CSiftArena, n: usize, align: usize) -> *mut u8 {
-    // SAFETY: mirrors `sift_arena_alloc` in `src/core/par/portable.h`.
+    // SAFETY: mirrors `sift_arena_alloc` in `src/core/sift.h`.
     unsafe {
         let ar = &mut *a;
         let addr = (ar.base as usize).wrapping_add(ar.used);

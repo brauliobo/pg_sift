@@ -57,7 +57,7 @@ impl Default for CW14VacOp {
     }
 }
 
-/// C-ABI mirror of `SiftMaintCursor` (`src/core/maint/sched.h`, 56 bytes).
+/// C-ABI mirror of `SiftMaintCursor` (`src/core/maint/ffi.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftMaintCursor {

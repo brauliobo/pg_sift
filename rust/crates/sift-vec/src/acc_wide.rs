@@ -1,7 +1,7 @@
 //! 192-bit wide numeric accumulator (`AccWide`) and Welford / Youngs-Cramer
 //! variance & stddev accumulator (`WelfordAcc`).
 //!
-//! Mirrors `src/agg/ffi.h` and `SiftMom` in `src/agg/group/ffi.h`.
+//! Mirrors `src/agg/ffi.h` and `SiftMom` in `src/agg/gen/gen.h`.
 
 use sift_host::SiftError;
 

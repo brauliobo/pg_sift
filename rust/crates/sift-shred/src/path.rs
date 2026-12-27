@@ -10,7 +10,7 @@ use crate::schema::{
 };
 
 /// Returns `true` if byte `c` is valid in an unquoted path key
-/// (`sift_shred_bare_char` in `src/col/shred/shred.h`).
+/// (`sift_shred_bare_char` in `src/col/hll.h`).
 #[inline]
 pub(crate) const fn is_bare_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'$' || c >= 0x80

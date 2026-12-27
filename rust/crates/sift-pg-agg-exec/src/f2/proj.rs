@@ -71,7 +71,7 @@ pub use sift_pg_base::abi::consts::SIFT_KOP_LT;
 pub const SPS_BASE: u8 = 0;
 pub const SPW_COUNT: usize = 6;
 
-/// C-ABI mirror of `SiftCell` (`src/col/f2/rowbuf/rowbuf.h`).
+/// C-ABI mirror of `SiftCell` (`src/col/f2/preagg/v2.h`).
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftCell;
 
@@ -182,7 +182,7 @@ pub struct CSiftProjLink {
     pub flags: u32,
 }
 
-/// C-ABI mirror of `SiftPartDesc` (`src/core/f2/manifest/manifest.h`).
+/// C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`).
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
@@ -290,7 +290,7 @@ pub struct CSiftKeyPred {
     pub vals: *const CSiftKeyVal,
 }
 
-/// C-ABI mirror of `SiftPartSpec` (`src/col/f2/rowbuf/rowbuf.h`).
+/// C-ABI mirror of `SiftPartSpec` (`src/col/f2/preagg/v2.h`).
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftPartSpec;
 

@@ -1,6 +1,6 @@
 //! ClickHouse-style two-level 256-bucket hash table (`TwoLevelHt`).
 //!
-//! Mirrors `src/agg/ht/ffi.h` and `src/agg/ht/twolevel.c`:
+//! Mirrors `src/agg/planning.h` and `src/agg/ht/twolevel.c`:
 //! - Starts as a single flat `SaltedHt` for cache-optimal low-cardinality aggregation.
 //! - Automatically escalates to 256 independent bucket `SaltedHt`s routed by top 8 hash bits
 //!   (`hash >> 56`) at `TWOLEVEL_THRESHOLD` (`98,304` groups, or custom threshold).

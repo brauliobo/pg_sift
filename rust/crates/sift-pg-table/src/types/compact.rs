@@ -71,7 +71,7 @@ pub struct CSiftCompactGroup {
 
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftCompactGroup>() == 24);
 
-/// C-ABI mirror of `SiftCompactPolicy` (`src/col/f2/compact/compact.h`, 16 bytes).
+/// C-ABI mirror of `SiftCompactPolicy` (`src/col/f2/f2.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCompactPolicy {
@@ -82,7 +82,7 @@ pub struct CSiftCompactPolicy {
 
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftCompactPolicy>() == 16);
 
-/// C-ABI mirror of `SiftMaintWindow` (`src/col/f2/vacuum/ffi.h`, 13136 bytes).
+/// C-ABI mirror of `SiftMaintWindow` (`src/col/granule/filter.h`, 13136 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftMaintWindow {

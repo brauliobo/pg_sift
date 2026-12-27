@@ -1,6 +1,6 @@
 use super::*;
 
-/// Exact C-ABI mirror of `SiftParThreadArenas` in `src/core/par/ffi.h`.
+/// Exact C-ABI mirror of `SiftParThreadArenas` in `src/core/scan_types.h`.
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CParThreadArenas {
@@ -9,7 +9,7 @@ pub struct CParThreadArenas {
     pub work: sift_pg_core::sys::runtime::shm_par::CShmArena,
 }
 
-/// Exact C-ABI mirror of `SiftParArenas` in `src/core/par/ffi.h`.
+/// Exact C-ABI mirror of `SiftParArenas` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CParArenas {
@@ -17,7 +17,7 @@ pub struct CParArenas {
     pub w: [CParThreadArenas; sift_pg_base::abi::consts::SIFT_PAR_MAX_THREADS],
 }
 
-/// Exact C-ABI mirror of `SiftParRange` in `src/core/par/ffi.h`.
+/// Exact C-ABI mirror of `SiftParRange` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CParRange {
@@ -25,7 +25,7 @@ pub struct CParRange {
     pub hi: u32,
 }
 
-/// Exact C-ABI mirror of `SiftParCfg` in `src/core/par/ffi.h`.
+/// Exact C-ABI mirror of `SiftParCfg` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParCfg {
@@ -35,7 +35,7 @@ pub struct CParCfg {
     pub ring_slots: u32,
 }
 
-/// Exact C-ABI mirror of `SiftParOps` in `src/core/par/ffi.h`.
+/// Exact C-ABI mirror of `SiftParOps` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParOps {

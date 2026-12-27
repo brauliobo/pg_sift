@@ -24,7 +24,7 @@ const SIFT_KTAB_MAX_GROUPS: u32 = 16384;
 const SIFT_KTAB_PERMILLE: usize = 30;
 const KT_NONE: u32 = u32::MAX;
 
-/// Prefix of `SiftCPaggSpec` in `src/col/f1/preagg/preagg.h` covering fields read/written
+/// Prefix of `SiftCPaggSpec` in `src/col/f1/portable.h` covering fields read/written
 /// by `sift_ktab_spec` and `sift_cset_keys_parse`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

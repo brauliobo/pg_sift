@@ -4,11 +4,11 @@
 use crate::plan_cost::{DIM_KIND_INNER, DIM_KIND_LEFT, DIM_KIND_SPINE_LEFT};
 use crate::plan_helpers::two_const_bitwise_ok;
 
-/// `SiftTwoKeyKind` discriminants (`src/agg/unnest/cells_two.h`).
+/// `SiftTwoKeyKind` discriminants (`src/agg/two/ffi.h`).
 pub const STWO_KEY_ELEM: u8 = 1;
 pub const STWO_KEY_CONST: u8 = 9;
 
-/// `SiftTwoAggSrc` discriminants (`src/agg/unnest/ffi.h`).
+/// `SiftTwoAggSrc` discriminants (`src/agg/expr/pg.h`).
 pub use sift_abi::agg::FACT_COUNT as STWO_AGG_FACT_COUNT;
 pub const STWO_AGG_BIN_COUNT: u32 = 10;
 

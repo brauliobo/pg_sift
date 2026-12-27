@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     unsafe { ptr::write_bytes(out, 0, 1) };
     let ov = &mut *out;
     let hb = h_ptr.cast::<u8>();
-    // Offsets in `SiftDerivedListHdr` (`src/col/f2/lookup/deps.h`, 168 bytes):
+    // Offsets in `SiftDerivedListHdr` (`src/col/f2/ffi.h`, 168 bytes):
     // `entity_relid` at 8 (u32), `entity_pk_attnum` at 120 (i16), `entity_attr_attnum` at 122 (i16).
     let (entity_relid, entity_pk_attnum, entity_attr_attnum) = unsafe {
         (

@@ -26,7 +26,7 @@ const SIFT_FSM_RECYCLE_PLAN_MAX: usize = 64;
 const SIFT_FSM_SUFFIX_PLAN_MAX: usize = 32;
 const SIFT_FSM_SPARSE_SCAN_MAX: i64 = 64;
 
-/// Atomic-backed C-ABI mirror of `SiftFsmRecycleCounters` (`src/core/f2/fsm/fsm.h`, 40 bytes).
+/// Atomic-backed C-ABI mirror of `SiftFsmRecycleCounters` (`src/core/f2/meta.h`, 40 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CAtomicFsmRecycleCounters {

@@ -51,7 +51,7 @@ pub const SIFT_FREELIST_CAP: usize =
 pub use sift_abi::format::SIFT_BOUND_BYTES;
 pub(crate) const SIFT_BOUND_TID_MAX: u64 = (1u64 << 48) - 1;
 
-/// Format 1 page types (`src/core/page.h`).
+/// Format 1 page types (`src/core/sift.h`).
 #[repr(u16)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum SiftPageType {

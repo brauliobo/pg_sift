@@ -36,7 +36,7 @@ pub const BT_LESS_EQUAL: i32 = 2;
 pub const BT_GREATER_EQUAL: i32 = 4;
 pub const BT_GREATER: i32 = 5;
 
-/// `SiftAggJoinMode` constants (mirrors `src/agg/star/star.h`).
+/// `SiftAggJoinMode` constants (mirrors `src/agg/engine.h`).
 pub const MODE_INNER_EQUI: u8 = 1;
 pub const MODE_LEFT_EQUI: u8 = 2;
 pub(crate) const MODE_SEMI_EQUI: u8 = 3;

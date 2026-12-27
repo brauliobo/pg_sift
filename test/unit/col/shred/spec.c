@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "col/shred/shred.h"
+#include "col/hll.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

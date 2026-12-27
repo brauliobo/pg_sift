@@ -4,7 +4,7 @@
  */
 /* check-memory: allow-allocs leaf allocations follow PG query/build/test context lifetime */
 #include "postgres.h"
-#include "core/bounds.h"
+#include "core/cachebudget.h"
 
 #include "access/genam.h"
 #include "access/parallel.h"
@@ -29,23 +29,16 @@
 #include "utils/wait_event.h"
 
 #include "agg/planning.h"
-#include "col/f2/compact/compact.h"
-#include "col/f2/derived/ffi.h"
 #include "col/f2/f2.h"
-#include "col/f2/lookup/ffi.h"
-#include "col/f2/meta.h"
 #include "col/f2/preagg/ffi.h"
+#include "col/f2/journal.h"
+#include "col/f2/meta.h"
 #include "core/ffi.h"
 #include "core/pg.h"
-#include "core/f2/fsm/ffi.h"
 #include "core/f2/ffi.h"
-#include "core/f2/manifest/ffi.h"
-#include "core/cachebudget.h"
-#include "core/page.h"
-#include "core/scan_types.h"
 #include "core/sift.h"
-#include "core/sql/inspect_ops.h"
-#include "core/test_phase.h"
+#include "core/scan_types.h"
+#include "core/span.h"
 #include "host_pg/ffi_pg.h"
 #include "table/f2/ffi.h"
 

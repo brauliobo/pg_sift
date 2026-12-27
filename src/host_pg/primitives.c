@@ -6,7 +6,7 @@
  * one implementation without duplicating PG_TRY trampolines.
  */
 #include "host_pg/ffi_pg.h"
-#include "core/page.h"
+#include "core/sift.h"
 #include "utils/rel.h"
 
 #include "access/multixact.h"

@@ -1,4 +1,4 @@
-//! Live C-ABI exports for `src/agg/win/datebin.h`, replacing `src/agg/win/datebin.c` (994 LOC).
+//! Live C-ABI exports for `src/agg/engine.h`, replacing `src/agg/win/datebin.c` (994 LOC).
 //!
 //! Covers `sift_datebin_*`, `sift_numavg_exact`, and the control-flow-inverted `SiftWinx`
 //! streaming window executor backed by `sift-agg-exec` and `sift_host_buffile_*` (zero
@@ -31,7 +31,7 @@ pub use crate::consts::SWX_MIN;
 pub use crate::consts::SWX_SUM;
 pub use crate::consts::SWX_VAR_POP;
 
-/// C-ABI mirror of `SiftNumAvg` (`src/agg/win/datebin.h`, size 32, align 8).
+/// C-ABI mirror of `SiftNumAvg` (`src/agg/engine.h`, size 32, align 8).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftNumAvg {
@@ -49,7 +49,7 @@ pub use crate::win::tseries::CSiftWinVarInt;
 
 pub use crate::win::tseries::CSiftWinVarExact;
 
-/// C-ABI mirror of `SiftWinxVal` (`src/agg/win/datebin.h`, size 144, align 16).
+/// C-ABI mirror of `SiftWinxVal` (`src/agg/engine.h`, size 144, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinxVal {
@@ -64,7 +64,7 @@ pub struct CSiftWinxVal {
     pub var: CSiftWinVarExact,
 }
 
-/// C-ABI mirror of `SiftWinxFunc` (`src/agg/win/datebin.h`, size 40).
+/// C-ABI mirror of `SiftWinxFunc` (`src/agg/engine.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWinxFunc {
@@ -79,7 +79,7 @@ pub struct CSiftWinxFunc {
     pub def_f: f64,
 }
 
-/// C-ABI mirror of `SiftWinxSpec` (`src/agg/win/datebin.h`, size 40).
+/// C-ABI mirror of `SiftWinxSpec` (`src/agg/engine.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWinxSpec {
@@ -93,7 +93,7 @@ pub struct CSiftWinxSpec {
     pub max_pending: u64,
 }
 
-/// C-ABI mirror of `SiftWinxBatch` (`src/agg/win/datebin.h`, size 56).
+/// C-ABI mirror of `SiftWinxBatch` (`src/agg/engine.h`, size 56).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftWinxBatch {
@@ -106,7 +106,7 @@ pub struct CSiftWinxBatch {
     pub mask: *const u64,
 }
 
-/// C-ABI mirror of `SiftWinxStats` (`src/agg/win/datebin.h`, size 32).
+/// C-ABI mirror of `SiftWinxStats` (`src/agg/engine.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftWinxStats {

@@ -5,7 +5,7 @@
 //! (`COLT`, `COLR`, `COLH` via `sift-sketches`, `KTAB`).
 //!
 //! Mirrors `src/col/f1/preagg/{preagg.h,preagg.c,cube.c,rollup.c,int.h}` and
-//! `src/col/f1/seg/int.h`.
+//! `src/col/f1/portable.h`.
 
 use sift_abi::align::align8;
 

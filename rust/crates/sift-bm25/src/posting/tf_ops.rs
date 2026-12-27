@@ -16,7 +16,7 @@ const SIFT_TERM_ALL_TF1: u8 = 0x04;
 const SIFT_TERM_FMT11: u8 = 0x80;
 const SIFT_F_POFF64: u8 = 0x02;
 
-/// C-ABI mirror of `SiftTfPos` (`src/bm25/kernels/kernels.h`).
+/// C-ABI mirror of `SiftTfPos` (`src/bm25/query/query.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CTfPos {

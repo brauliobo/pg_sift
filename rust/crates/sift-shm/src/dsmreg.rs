@@ -1,5 +1,5 @@
 //! Dynamic shared memory directory layout and slot management helpers
-//! (`src/core/shm/ffi.h`).
+//! (`src/core/runtime.h`).
 //!
 //! The binary layout of `DsmDirEnt` (72 bytes) and `DsmDir` (`8 + 72 * 1024`)
 //! is frozen forever so libraries of different builds can safely inspect the

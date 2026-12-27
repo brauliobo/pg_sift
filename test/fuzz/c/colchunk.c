@@ -24,8 +24,8 @@
 
 
 #include "col/col.h"
-#include "col/f1/enc/enc.h"
-#include "col/codec/codec.h"
+#include "col/f1/portable.h"
+#include "col/hll.h"
 #include "shim.h"
 #include "test/common/testrng.h"
 

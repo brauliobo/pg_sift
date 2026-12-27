@@ -5,11 +5,11 @@
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "agg/ffi.h"
-#include "agg/ht/ffi.h"
+#include "agg/planning.h"
+#include "agg/expr/pg.h"
 #include "catalog/pg_namespace_d.h"
 #include "utils/lsyscache.h"
 #include "nodes/makefuncs.h"
-#include "agg/plan/ffi.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
 

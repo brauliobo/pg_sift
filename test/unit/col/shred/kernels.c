@@ -2,7 +2,7 @@
 
 #include "common/pg_prng.h"
 
-#include "col/shred/shred.h"
+#include "col/hll.h"
 #include "test/common/check.h"
 
 #define KN_MAX	1200

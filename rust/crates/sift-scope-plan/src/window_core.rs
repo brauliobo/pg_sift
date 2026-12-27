@@ -1,14 +1,14 @@
 //! Pure-Rust time window bound rewriting, PostgreSQL proleptic Gregorian calendar
 //! arithmetic, and whole-unit window checking (`src/agg/scope/window.c`).
 
-/// Scope time grouping grain matching `ScopeTimeGrain` (`src/agg/scope/ffi.h`).
+/// Scope time grouping grain matching `ScopeTimeGrain` (`src/agg/star/ffi.h`).
 pub const GRAIN_MONTH: u8 = 0;
 pub const GRAIN_YEAR: u8 = 1;
 pub const GRAIN_DAY: u8 = 2;
 pub const GRAIN_QUARTER: u8 = 3;
 pub const GRAIN_WEEK: u8 = 4;
 
-/// Flag bit in `ScopeSpec.bound_strat` matching `SCOPE_BOUND_UTC_ONLY` (`src/agg/scope/ffi.h`).
+/// Flag bit in `ScopeSpec.bound_strat` matching `SCOPE_BOUND_UTC_ONLY` (`src/agg/star/ffi.h`).
 pub const BOUND_UTC_ONLY: i32 = 0x100;
 
 /// PostgreSQL btree strategy numbers (`access/stratnum.h`).

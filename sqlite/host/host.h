@@ -112,7 +112,7 @@ qsort_arg(void *base, size_t n, size_t size, int (*cmp)(const void *, const void
 /* ---------- bit utilities (port/pg_bitutils.h, common/int.h) ---------- */
 
 /* sift_pc64: baseline x86-64 code must not call libgcc's __popcountdi2, which a distribution may build with POPCNT */
-#include "core/popcount.h"
+#include "core/cpu.h"
 static inline int pg_popcount32(uint32 x) { return sift_pc64(x); }
 static inline int pg_popcount64(uint64 x) { return sift_pc64(x); }
 static inline int pg_rightmost_one_pos32(uint32 x) { return __builtin_ctz(x); }

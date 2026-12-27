@@ -8,7 +8,7 @@
 
 #include "utils/memutils.h"
 
-#include "agg/star/star.h"
+#include "agg/engine.h"
 
 static inline uint32
 sift_star_pay_width(const SiftStarShape *sh, int pay)

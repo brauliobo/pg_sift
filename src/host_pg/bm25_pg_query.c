@@ -3,7 +3,7 @@
  * SQL trampolines for BM25 Slice A Exec (cscan, keyed, fallback, funcs).
  */
 /* check-memory: allow-allocs arrays follow query key count (<= INDEX_MAX_KEYS) */
-#include "host_pg/bm25_pg_a.h"
+#include "host_pg/agg_exec_pg_group.h"
 #include <math.h>
 #include "access/table.h"
 #include "catalog/index.h"
@@ -29,9 +29,8 @@
 #include "core/pg.h"
 #include "core/ffi.h"
 #include "core/cachebudget.h"
-#include "core/maint/maint.h"
-#include "core/sql/inspect_ops.h"
-#include "table/ffi.h"
+#include "core/scan_types.h"
+#include "col/ffi.h"
 
 #define RS_SQL_TEXT(fn, rs) Datum fn(PG_FUNCTION_ARGS) { text *_o = NULL; bool _n = false; SIFT_RS_CALL(NULL, rs(fcinfo, &_o, &_n, &_sift_eb)); if (_n) PG_RETURN_NULL(); PG_RETURN_TEXT_P(_o); }
 #define RS_SQL_BOOL(fn, call) Datum fn(PG_FUNCTION_ARGS) { bool _h = false; SIFT_RS_CALL(NULL, call); PG_RETURN_BOOL(_h); }

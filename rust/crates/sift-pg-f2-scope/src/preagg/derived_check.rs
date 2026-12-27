@@ -229,7 +229,7 @@ pub(crate) fn sift_derived_refresh_label(refresh: c_int) -> *const c_char {
     }
 }
 
-/// C-ABI mirror of `SiftCell` in `src/col/f2/rowbuf/rowbuf.h`.
+/// C-ABI mirror of `SiftCell` in `src/col/f2/preagg/v2.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCell {

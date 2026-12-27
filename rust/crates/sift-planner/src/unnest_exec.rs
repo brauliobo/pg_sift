@@ -1,10 +1,10 @@
-//! Pure-Rust bitmap & array-layout kernels for `src/agg/unnest/ffi.h`.
+//! Pure-Rust bitmap & array-layout kernels for `src/agg/expr/pg.h`.
 
 use crate::agg2_core::unnest_float_to_int;
 
 pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
 
-/// C-ABI mirror of `SiftUnnestCursor` (`src/agg/unnest/ffi.h`).
+/// C-ABI mirror of `SiftUnnestCursor` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftUnnestCursor {

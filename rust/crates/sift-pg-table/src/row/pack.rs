@@ -100,7 +100,7 @@ pub struct SiftRowPackRowC {
 #[allow(unused_imports)]
 pub use sift_pg_base::abi::sift_types::CSiftStrCell as SiftStrCellC;
 
-/// C-ABI mirror of `SiftF2Cell` in `src/col/f2/gbuf/gbuf.h`.
+/// C-ABI mirror of `SiftF2Cell` in `src/col/f2/part/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftF2CellC {

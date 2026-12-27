@@ -48,7 +48,7 @@ pub struct SiftScopeLayoutRollup {
     pub dim: [u8; 3],
 }
 
-/// 496-byte header mirroring `SiftScopePlanSynopsisHdr` in `src/col/f2/scope/chunk_tree.h`.
+/// 496-byte header mirroring `SiftScopePlanSynopsisHdr` in `src/col/skip/skip.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct SiftScopePlanSynopsisHdr {
@@ -256,7 +256,7 @@ crate::impl_wire_codec!(
     ]
 );
 
-/// MurmurHash3 `fmix64` matching `sift_fmix64` in `src/core/hash.h`.
+/// MurmurHash3 `fmix64` matching `sift_fmix64` in `src/core/cpu.h`.
 #[inline]
 pub(crate) const fn sift_fmix64(mut x: u64) -> u64 {
     x ^= x >> 33;

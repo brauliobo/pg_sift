@@ -13,10 +13,10 @@
 
 #include <stdlib.h>
 
-#include "col/f2/cube/meta.h"
+#include "col/f2/del/pend.h"
 #include "col/f2/cube/record.h"
 #include "col/f2/cube/int.h"
-#include "col/f2/part/format.h"
+#include "col/f2/meta.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/tier/ffi.h"

@@ -93,7 +93,7 @@ unsafe fn colz_decompress_zdict_buf(ddict: *const c_void, src: &[u8], dst: &mut 
     }
 }
 
-/// C-ABI mirror of `SiftCcScan` in `src/col/codec/codec.h`.
+/// C-ABI mirror of `SiftCcScan` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftCcScan {

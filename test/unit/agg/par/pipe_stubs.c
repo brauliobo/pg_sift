@@ -9,9 +9,8 @@
 
 #include "agg/ffi.h"
 #include "agg/expr/pg.h"
-#include "agg/join/ffi.h"
-#include "agg/topn/ffi.h"
-#include "core/par/ffi.h"
+#include "agg/two/ffi.h"
+#include "core/scan_types.h"
 
 #define SERVER_CALL() (fprintf(stderr, "unit: %s is a server call\n", __func__), abort())
 

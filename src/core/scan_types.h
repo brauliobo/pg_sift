@@ -2,7 +2,7 @@
 #define SIFT_CORE_SCAN_TYPES_H
 #include "postgres.h"
 #include "storage/itemptr.h"
-#include "core/maint/sched.h"
+#include "core/maint/ffi.h"
 #include "datatype/timestamp.h"
 #include "core/ffi.h"
 #include "access/xact.h"
@@ -16,13 +16,6 @@
 #include "storage/barrier.h"
 #include "storage/condition_variable.h"
 #include "utils/rel.h"
-#include "core/maint/maint.h"
-typedef enum SiftCellKind
-{
-	SIFT_CELL_INT = 1,
-	SIFT_CELL_STR = 2,
-	SIFT_CELL_F8 = 3
-} SiftCellKind;
 typedef struct SiftGranuleDict
 {
 	uint32		n;
@@ -48,7 +41,10 @@ typedef struct SiftParPartHdr
 	uint64		est_work;		/* estimated work across ngranules (0 = uniform, 1 per granule) */
 } SiftParPartHdr;
 StaticAssertDecl(sizeof(SiftParPartHdr) == 16, "the scheduling header is sixteen bytes");
+#ifndef SIFT_PAR_CD_VIEW_READ_TYPEDEF
+#define SIFT_PAR_CD_VIEW_READ_TYPEDEF
 typedef void *(*SiftParCdViewRead) (void *arg, uint32 off, MemoryContext mcxt);
+#endif
 typedef struct SiftParPlan
 {
 	void	   *refs;
@@ -59,18 +55,13 @@ typedef struct SiftParPlan
 	const void *cdview;			/* optional serialized CDDIR v2 view for streamed parallel plans */
 	uint32		cdview_bytes;
 } SiftParPlan;
-typedef struct SiftUnitZone
+typedef struct SiftUnitZone SiftUnitZone;
+typedef enum SiftCellKind
 {
-	int64		min;
-	int64		max;
-	uint32		rows;
-	uint32		nnull;
-	uint32		loose;
-	int64		lmin;
-	int64		lmax;
-	bool		exact;
-	bool		vals;
-} SiftUnitZone;
+	SIFT_CELL_INT = 1,
+	SIFT_CELL_STR = 2,
+	SIFT_CELL_F8 = 3
+} SiftCellKind;
 typedef struct ColView
 {
 	SiftCellKind kind;
@@ -207,92 +198,6 @@ typedef enum ProgressIO
 	IO_CACHE,
 	IO_COUNT
 } ProgressIO;
-typedef enum ProgressState
-{
-	PROGRESS_STARTING,
-	PROGRESS_RUNNING,
-	PROGRESS_WAITING,
-	PROGRESS_SPILLING,
-	PROGRESS_COMPLETE,
-	PROGRESS_FAILED
-} ProgressState;
-typedef enum ProgressLoss
-{
-	PROGRESS_OK,
-	PROGRESS_SATURATED,
-	PROGRESS_UNAVAILABLE,
-	PROGRESS_TRUNCATED,
-	PROGRESS_OVERFLOW,
-	PROGRESS_MISSING,
-	PROGRESS_PARTIAL
-} ProgressLoss;
-typedef struct ProgressSample
-{
-	int			pid;
-	ProgressState state;
-	uint64		seq;
-	TimestampTz updated;
-	uint64		done;
-	uint64		bytes;
-	uint64		mem_bytes;
-	uint64		mem_budget;
-	uint64		spills;
-	uint64		io[IO_COUNT];
-	uint64		value[PROGRESS_CELLS];
-	uint64		peak[PROGRESS_CELLS];
-	uint64		reserved[PROGRESS_CELLS];
-	uint8		measured;
-	uint8		grants;
-	ProgressLoss loss;
-	uint32		wait_event;
-} ProgressSample;
-typedef struct ProgressRow
-{
-	SiftProgressHandle handle;
-	uint64		parent;
-	uint64		seq;
-	uint64		phase_seq;
-	uint64		pass;
-	uint64		prior_bytes;
-	Oid			db;
-	Oid			role;
-	Oid			session;
-	Oid			rel;
-	Oid			heap;
-	Oid			file;
-	int			leader;
-	int			proc;
-	TimestampTz leader_start;
-	TimestampTz started;
-	int			planned;
-	int			launched;
-	SiftJob		job;
-	SiftPhaseId phase;
-	char		label[16];
-	char		subphase[20];
-	bool		refresh_recorded;
-	bool		inputs_recorded;
-	bool		step_more;
-	SiftBoundValue goal;
-	SiftResourceId ids[PROGRESS_CELLS];
-	int			ncells;
-	SiftBoundValue bounds[PROGRESS_CELLS];
-	uint64		prior_temp;
-	uint64		prior_spills;
-	uint64		copied;
-	uint64		carried;
-	uint64		inputs_published;
-	uint64		inputs_remaining;
-	uint32		candidate_granules;
-	uint32		decoded_granules;
-	uint64		candidate_bytes;
-	uint64		decoded_bytes;
-	uint64		unique_written_bytes;
-	Oid			am;
-	uint16		rebuild_reasons;
-	uint16		defer_reasons;
-	ProgressSample participants[PROGRESS_PARTICIPANTS];
-} ProgressRow;
 #define SIFT_CATMEMO_SYSCACHES_MAX 4
 typedef struct SiftCatMemo
 {
@@ -381,7 +286,6 @@ extern int sift_par_launch_workers(SiftParLeader *ldr);
 extern double sift_par_divisor(int nworkers);
 extern void sift_par_wait(SiftParLeader *ldr);
 extern void sift_par_end(SiftParLeader *ldr);
-/* A worker: the shared state and parts of the build, its relations and snapshot, opened and closed as the leader locked them */
 typedef struct SiftParWorker
 {
 	shm_toc    *toc;
@@ -404,13 +308,7 @@ typedef struct SiftParBarrier
 	pg_atomic_uint32 aborted;
 	ConditionVariable joined_cv;
 } SiftParBarrier;
-typedef struct SiftParMember
-{
-	SiftParBarrier *b;
-	ParallelContext *pcxt;		/* the leader's: an abort raises the error of the participant that stopped; NULL in a worker */
-	bool		joined;
-	struct SiftParMember *next;
-} SiftParMember;
+typedef struct SiftParMember SiftParMember;
 extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers, SiftParMember *phase);
 extern void sift_par_barrier_init(SiftParBarrier *b);
 extern void sift_par_barrier_join(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt);
@@ -419,4 +317,379 @@ extern bool sift_par_barrier_arrive(SiftParMember *m, uint32 wait_event);
 extern void sift_par_barrier_lead(SiftParMember *m, uint32 wait_event);
 extern void sift_par_barrier_finish(SiftParMember *m);
 extern void sift_par_barrier_leave(SiftParMember *m);
-#endif	/* SIFT_CORE_SCAN_TYPES_H */
+#include "utils/snapshot.h"
+#include "core/host.h"
+#include "storage/spin.h"
+#define SIFT_PAR_MAX_THREADS	256	/* the backend's thread and its helpers */
+typedef void (*SiftParJobFn) (int worker, void *ctx);
+typedef void (*SiftParStopFn) (void *ctx);
+extern bool sift_par_pool_usable(void);
+extern int	sift_par_pool_threads(void);
+extern void sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx);
+extern void sift_par_pool_wait(void);
+extern void sift_par_pool_drain(void);
+extern bool sift_par_pool_busy(void);
+#ifdef SIFT_TESTING
+extern int	sift_par_pool_live(void);
+#endif
+typedef struct SiftMorsel
+{
+	uint32		part;
+	uint32		first;			/* the first granule of the run, within the part */
+	uint32		n;
+	bool		stolen;			/* true when claimed from another participant's lane */
+} SiftMorsel;
+#define SIFT_MORSEL_LANES		32
+typedef struct SiftMorselLane
+{
+	pg_atomic_uint32 cursor;	/* the next granule of the lane's share of the flat list */
+	uint32		end;			/* one past its last */
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMorselLane;
+typedef struct SiftMorselQueue
+{
+	uint32		total;
+	uint32		n_parts;
+	uint32		n_participants;
+	uint32		n_lanes;
+	pg_atomic_uint32 active_mask;	/* bit l set = lane l may still have granules */
+	pg_atomic_uint32 steal_hint;	/* lane index hint for O(1) work stealing */
+	SiftMorselLane lanes[SIFT_MORSEL_LANES] pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	SiftAtomicBound topn_theta pg_attribute_aligned(2 * PG_CACHE_LINE_SIZE);
+	uint32		part_start[FLEXIBLE_ARRAY_MEMBER];	/* n_parts + 1: the flat index of the first granule of each part, then the total */
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMorselQueue;
+#define SIFT_PAR_SHM_ALIGN		(2 * PG_CACHE_LINE_SIZE)
+StaticAssertDecl(_Alignof(SiftMorselQueue) == SIFT_PAR_SHM_ALIGN, "a queue is placed at the alignment of its type");
+StaticAssertDecl(sizeof(SiftMorselLane) == PG_CACHE_LINE_SIZE && offsetof(SiftMorselQueue, lanes) == PG_CACHE_LINE_SIZE,
+				 "every lane of the morsel queue is alone on its cache line");
+extern Size sift_morsel_size(uint32 n_parts);
+extern void sift_morsel_init(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uint32 n_participants);
+extern void sift_morsel_init_weighted(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, const uint64 *work, uint32 n_participants);
+extern bool sift_morsel_claim(SiftMorselQueue *q, uint32 participant, SiftMorsel *m);
+typedef struct SiftParThreadArenas
+{
+	SiftArena	scratch;		/* one morsel's decode: rewound before each */
+	SiftArena	state;			/* what phase 1 leaves for phase 2: the partition streams, the table of a thread, its K best */
+	SiftArena	work;			/* phase 2: rewound after each partition */
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftParThreadArenas;
+StaticAssertDecl(sizeof(SiftParThreadArenas) % PG_CACHE_LINE_SIZE == 0, "each thread's arenas own whole cache lines");
+typedef struct SiftParArenas
+{
+	uint32		n;
+	SiftParThreadArenas w[SIFT_PAR_MAX_THREADS];
+} SiftParArenas;
+extern SiftParArenas *sift_par_arenas_create(MemoryContext cx, uint32 nthreads, size_t scratch_bytes, size_t state_bytes, size_t work_bytes);
+typedef struct SiftParRange
+{
+	uint32		lo;
+	uint32		hi;
+} SiftParRange;
+typedef enum SiftParMode
+{
+	SIFT_PAR_RANGE = 0,			/* the items [0, items) are split in guided morsels that every thread takes */
+	SIFT_PAR_RING = 1			/* the leader makes the items one by one into a ring of ring_slots slots (SiftParOps.feed), every thread takes the ones that are made */
+} SiftParMode;
+#define SIFT_PAR_RING_MAX		(2 * SIFT_PAR_MAX_THREADS)
+typedef struct SiftParCfg
+{
+	SiftParMode mode;
+	uint32		nthreads;		/* 1: every phase runs on the leader, with no wakeup of the pool */
+	uint32		items;			/* RANGE: the number of items */
+	uint32		ring_slots;		/* RING: the slots, 1 .. SIFT_PAR_RING_MAX (0: twice the threads); item i is in slot i % ring_slots */
+} SiftParCfg;
+typedef struct SiftParOps
+{
+	bool		(*feed_slot) (void *ctx, uint32 item);
+	void		(*release_slot) (void *ctx, uint32 item);
+	bool		(*may_feed) (void *ctx);
+	bool		release_emits;
+	void		(*fallback_item) (void *ctx, uint32 item);
+	bool		(*phase1) (void *ctx, int worker, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *done, SiftErr *err);
+	bool		(*prepare) (void *ctx, int worker, SiftErr *err);
+	bool		(*seal) (void *ctx, uint32 *nparts, SiftErr *err);
+	bool		(*phase2) (void *ctx, int worker, uint32 part, SiftArena *work, SiftErr *err);
+	void		(*finish) (void *ctx);
+	void		(*overflow_drain) (void *ctx, const SiftParRange *left, uint32 nleft);
+} SiftParOps;
+extern bool sift_par_run(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParArenas *arenas, Relation rel);
+struct SiftPartDesc;
+struct SiftStrMemo;
+typedef struct SiftPinWin SiftPinWin;
+typedef struct SiftPinSlot SiftPinSlot;
+typedef bool (*SiftPinPartOk) (void *arg, const struct SiftPartDesc *d);
+extern SiftPinWin *sift_pin_win_new(Relation rel, Snapshot snap, const int *leaves, int nleaves, uint32 nslots, SiftPinPartOk part_ok, void *part_arg);
+extern uint32 sift_pin_win_items(const SiftPinWin *w);
+extern uint32 sift_pin_win_refused(const SiftPinWin *w);
+extern bool sift_pin_win_feed(SiftPinWin *w, uint32 item, uint32 job);
+extern void sift_pin_win_release(SiftPinWin *w, uint32 item);
+extern const SiftPinSlot *sift_pin_win_slot(const SiftPinWin *w, uint32 item);
+extern void sift_pin_win_end(SiftPinWin *w);
+extern struct SiftStrMemo *sift_pin_memo_new(SiftArena *a);
+extern bool sift_pin_slot_filter_a(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, struct SiftStrMemo *memo, uint64 *active, uint32 *nactive);
+#define SIFT_PAR_BUDGET_MIN_SLICE	((uint64) 64 * 1024)
+typedef struct SiftParMemBudget
+{
+	uint64		total_budget;
+	pg_atomic_uint32 active_workers;
+	uint32		slots;
+	pg_atomic_uint64 reserved_bytes;
+	uint64		leader_bytes;
+	uint64		slot_bytes;
+	uint64		peak_reserved;
+	uint32		generation;
+	uint32		claimed;
+	slock_t		lock;
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftParMemBudget;
+StaticAssertDecl(sizeof(SiftParMemBudget) == PG_CACHE_LINE_SIZE,
+				 "SiftParMemBudget occupies exactly one cache line");
+static inline bool
+sift_par_budget_init(SiftParMemBudget *b, uint64 total_budget, uint64 reserved_bytes)
+{
+	if (reserved_bytes > total_budget)
+		return false;
+	memset(b, 0, sizeof(*b));
+	b->total_budget = total_budget;
+	pg_atomic_init_u32(&b->active_workers, 0);
+	pg_atomic_init_u64(&b->reserved_bytes, reserved_bytes);
+	b->peak_reserved = reserved_bytes;
+	SpinLockInit(&b->lock);
+	return true;
+}
+static inline uint64
+sift_par_budget_worker_limit(const SiftParMemBudget *b, uint32 slots, uint64 minimum)
+{
+	const uint64 reserved = pg_atomic_read_u64((pg_atomic_uint64 *) &b->reserved_bytes);
+	const uint64 slice = slots > 0 ? (b->total_budget - reserved) / slots : 0;
+	return slice >= minimum ? slice : 0;
+}
+#include "access/tupdesc.h"
+#include "fmgr.h"
+#include "storage/lockdefs.h"
+#include "utils/timestamp.h"
+#include "funcapi.h"
+#include "storage/lock.h"
+#include "nodes/parsenodes.h"
+typedef enum SiftApiAm
+{
+	SIFT_API_BM25,
+	SIFT_API_COL,
+	SIFT_API_TABLE,
+	SIFT_API_PROJ,
+	SIFT_API_PREAGG,
+	SIFT_API_SCOPE
+} SiftApiAm;
+typedef struct SiftApiRel
+{
+	Relation	rel;
+	SiftApiAm	am;
+	SiftMetaPeek peek;
+	const struct SiftInspectOps *inspect;
+} SiftApiRel;
+extern SiftApiRel sift_api_open(Oid relid, LOCKMODE lock);
+extern void sift_api_close(SiftApiRel *r, LOCKMODE lock);
+extern const char *sift_api_am_name(SiftApiAm am);
+static inline bool
+sift_api_am_is_derived(SiftApiAm am)
+{
+	return am >= SIFT_API_PROJ && am <= SIFT_API_SCOPE;
+}
+extern bool sift_api_am_of(Relation rel, SiftApiAm *am);
+extern bool sift_api_am_by_oid(Oid amoid, SiftApiAm *am);
+extern void sift_api_check_desc(TupleDesc desc, const Oid *types, int nmin, int ncols);
+extern Datum sift_api_percent(uint64 part, uint64 whole);
+extern Datum sift_api_ratio(uint64 num, uint64 den);
+extern const char *sift_api_shrink_blocked_by(uint16 shrink_blocked);
+typedef struct SiftApiSpace SiftApiSpace;
+enum PartCol
+{
+	PC_PART_ID,
+	PC_PART_GEN,
+	PC_LEVEL,
+	PC_KIND,
+	PC_ROWS,
+	PC_DEAD_ROWS,
+	PC_BYTES,
+	PC_GRANULES,
+	PC_EXTENTS,
+	PC_HAS_DV,
+	PC_UNFROZEN,
+	PC_MIN_XID,
+	PC_MAX_XID,
+	PC_PREAGG_BYTES,
+	PC_NCOLS
+};
+typedef struct PartRow
+{
+	ReturnSetInfo *rsi;
+	Datum		v[PC_NCOLS];
+	bool		nulls[PC_NCOLS];
+} PartRow;
+static inline void
+part_row_begin(PartRow *row, const char *kind)
+{
+	memset(row->v, 0, sizeof(row->v));
+	memset(row->nulls, true, sizeof(row->nulls));
+	row->nulls[PC_KIND] = false;
+	row->v[PC_KIND] = CStringGetTextDatum(kind);
+}
+static inline void
+part_row_set(PartRow *row, int col, Datum d)
+{
+	row->v[col] = d;
+	row->nulls[col] = false;
+}
+static inline void
+part_row_emit(PartRow *row)
+{
+	tuplestore_putvalues(row->rsi->setResult, row->rsi->setDesc, row->v, row->nulls);
+}
+enum StatusCol
+{
+	ST_RELATION,
+	ST_TABLE_NAME,
+	ST_AM,
+	ST_FORMAT_MAJOR,
+	ST_FORMAT_MINOR,
+	ST_FORMAT_NOTE,
+	ST_STATE,
+	ST_QUARANTINED,
+	ST_QUARANTINE_REASON,
+	ST_LIVE_ROWS,
+	ST_DEAD_ROWS,
+	ST_DIRTY_ROWS,
+	ST_DEAD_PCT,
+	ST_SIZE_BYTES,
+	ST_HEAP_BYTES,
+	ST_B_PER_ROW,
+	ST_COMPRESSION_RATIO,
+	ST_UTIL_PCT,
+	ST_DATA_BYTES,
+	ST_META_BYTES,
+	ST_SCOPE_BYTES,
+	ST_SKIP_BYTES,
+	ST_FREE_BYTES,
+	ST_REUSABLE_BYTES,
+	ST_SLACK_BYTES,
+	ST_PARTITIONS,
+	ST_L0_SLABS,
+	ST_L0_PARTS,
+	ST_L1_PARTS,
+	ST_L2_PARTS,
+	ST_HOT_PARTS,
+	ST_COLD_PARTS,
+	ST_GRANULES,
+	ST_SCOPES,
+	ST_VBLOCKS_LEFT,
+	ST_MAINT_RUNNING,
+	ST_MAINT_DUE,
+	ST_MAINT_FAILURES,
+	ST_LAST_MAINT_AT,
+	ST_LAST_SHRINK_AT,
+	ST_SHRINK_BLOCKED_BY,
+	ST_SHM_MANIFEST_CACHED,
+	ST_SHM_MANIFEST_BYTES,
+	ST_SHM_HIT_PCT,
+	ST_DIRTY_GRANULES,
+	ST_STALE_SCOPES,
+	ST_STRUCT_PENDING_BLOCKS,
+	ST_NCOLS
+};
+typedef struct StatusRow
+{
+	Datum		v[ST_NCOLS];
+	bool		nulls[ST_NCOLS];
+	const char *derived_lag;
+	bool		check_derived_lag;
+} StatusRow;
+static inline void
+put(StatusRow *row, int col, Datum d)
+{
+	row->v[col] = d;
+	row->nulls[col] = false;
+}
+static inline void
+put_i64(StatusRow *row, int col, int64 x)
+{
+	put(row, col, Int64GetDatum(x));
+}
+static inline void
+put_i32(StatusRow *row, int col, int32 x)
+{
+	put(row, col, Int32GetDatum(x));
+}
+static inline void
+put_bool(StatusRow *row, int col, bool x)
+{
+	put(row, col, BoolGetDatum(x));
+}
+static inline void
+put_text(StatusRow *row, int col, const char *s)
+{
+	put(row, col, CStringGetTextDatum(s));
+}
+static inline void
+put_ts(StatusRow *row, int col, TimestampTz t)
+{
+	if (t != 0)
+		put(row, col, TimestampTzGetDatum(t));
+}
+static inline void
+put_percent(StatusRow *row, int col, int64 part, int64 whole)
+{
+	if (whole > 0)
+		put(row, col, sift_api_percent((uint64) Max(part, 0), (uint64) whole));
+}
+typedef struct MaintainResult MaintainResult;
+typedef struct SiftInspectOps
+{
+	void		(*space) (const SiftApiRel *r, SiftApiSpace *space);
+	void		(*parts) (PartRow *row, Relation rel);
+	void		(*status) (StatusRow *row, const SiftApiRel *r, const SiftApiSpace *space);
+	void		(*maintain) (const SiftApiRel *r, MaintainResult *result, bool force);
+	int64		(*progress_total) (Relation rel, bool promote);
+	void		(*quarantine_mark) (Relation rel, bool already_flagged, int sqlerrcode, const char *reason);
+	uint32		(*quarantine_flags) (Relation rel);
+	bool		maintain_with_promote;
+	bool		quarantine_on_write;
+	bool		(*long_words) (Relation rel);
+	bool		(*l0_backlog_due) (Relation rel);
+	const char *format_note[SIFT_API_SCOPE + 1];
+} SiftInspectOps;
+extern const SiftInspectOps sift_directory_inspect_ops;
+extern const SiftInspectOps sift_f1_table_inspect_ops;
+extern const SiftInspectOps sift_f2_inspect_ops;
+extern bool sift_inspect_lock_busy(const LOCKTAG *tag, LOCKMODE mode);
+extern void sift_inspect_maintain_table_acl(Relation rel);
+extern const SiftInspectOps *sift_meta_inspect_ops(SiftMetaPeek peek, bool table);
+extern const SiftInspectOps *sift_meta_quarantine_ops(SiftMetaPeek peek);
+struct SiftAnalyzerConfig;
+extern PGDLLEXPORT Datum sift_handler(PG_FUNCTION_ARGS);
+extern Datum sift_result_row(FunctionCallInfo fcinfo, Datum *values, bool *nulls);
+extern PGDLLEXPORT Datum sift_match(PG_FUNCTION_ARGS);			/* (text, text) bool */
+extern PGDLLEXPORT Datum sift_match_idx(PG_FUNCTION_ARGS);		/* (text, text, oid) bool */
+extern PGDLLEXPORT Datum sift_match_support(PG_FUNCTION_ARGS);	/* (internal) internal */
+extern PGDLLEXPORT Datum sift_matchsel(PG_FUNCTION_ARGS);		/* restrict estimator */
+extern PGDLLEXPORT Datum sift_score(PG_FUNCTION_ARGS);			/* (tid) real, scan-projected */
+extern PGDLLEXPORT Datum sift_max_score(PG_FUNCTION_ARGS);		/* (tid) real, scan-projected */
+extern PGDLLEXPORT Datum sift_highlight(PG_FUNCTION_ARGS);		/* (text, text, text, text, regclass) text */
+extern PGDLLEXPORT Datum sift_tokenize(PG_FUNCTION_ARGS);		/* SRF */
+extern PGDLLEXPORT Datum sift_parse_query(PG_FUNCTION_ARGS);	/* (text, regclass) text */
+extern PGDLLEXPORT Datum sift_field_query(PG_FUNCTION_ARGS);	/* (text, text, regclass) text */
+extern PGDLLEXPORT Datum sift_promote(PG_FUNCTION_ARGS);		/* (regclass) int */
+extern PGDLLEXPORT Datum sift_merge(PG_FUNCTION_ARGS);			/* (regclass) int */
+extern PGDLLEXPORT Datum sift_segments(PG_FUNCTION_ARGS);		/* SRF */
+extern PGDLLEXPORT Datum sift_segment_postings(PG_FUNCTION_ARGS);	/* SRF */
+extern PGDLLEXPORT Datum sift_verify(PG_FUNCTION_ARGS);			/* (regclass, bool) void */
+extern PGDLLEXPORT Datum sift_version(PG_FUNCTION_ARGS);		/* () text */
+extern PGDLLEXPORT Datum sift_build_info(PG_FUNCTION_ARGS);	/* () setof (name text, value text) */
+extern PGDLLEXPORT Datum sift_index_info(PG_FUNCTION_ARGS);		/* (regclass) record */
+extern PGDLLEXPORT Datum sift_index_format(PG_FUNCTION_ARGS);	/* (regclass) record */
+extern PGDLLEXPORT Datum sift_worker_state(PG_FUNCTION_ARGS);	/* (regclass) record */
+extern Datum sift_worker_state_dir(PG_FUNCTION_ARGS);
+extern Datum sift_worker_history_dir(PG_FUNCTION_ARGS);
+extern PGDLLEXPORT Datum sift_progress_rows(PG_FUNCTION_ARGS);	/* () setof record: the maintenance jobs that run now (sift.progress) */
+extern PGDLLEXPORT Datum sift_quarantine_rows(PG_FUNCTION_ARGS);	/* () setof record: the index files recorded as damaged in this database */
+extern PGDLLEXPORT Datum sift_worker_history(PG_FUNCTION_ARGS);	/* (regclass) record: when the last step ended well, its job and time, the failures noted */
+extern PGDLLEXPORT Datum sift_json_build_object(PG_FUNCTION_ARGS);	/* (VARIADIC "any") json */
+extern void sift_json_build_object_swap(Query *q);	/* the calls of json_build_object in a query tree call sift.json_build_object */
+extern PGDLLEXPORT Datum sift_facet_counts(PG_FUNCTION_ARGS);	/* SRF */
+#endif /* SIFT_CORE_SCAN_TYPES_H */

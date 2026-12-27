@@ -1,7 +1,7 @@
 //! Zone-pruned Top-N winner tournament (`SiftTournament`) with `WITH TIES`,
 //! `OFFSET`, and multi-key `ASC`/`DESC` + `NULLS FIRST`/`NULLS LAST`.
 //!
-//! Mirrors `src/agg/topn/ffi.h` and `src/agg/topn/tourn.c`.
+//! Mirrors `src/agg/two/ffi.h` and `src/agg/topn/tourn.c`.
 
 use core::mem::size_of;
 

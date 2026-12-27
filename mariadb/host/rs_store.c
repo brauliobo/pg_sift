@@ -1,10 +1,10 @@
 /*
- * mariadb/host/rs_store.c - MariaDB mmap-backed storage callbacks for src/core/sift_rs_ffi.h.
+ * mariadb/host/rs_store.c - MariaDB mmap-backed storage callbacks for src/core/span.h.
  *
  * Paired with sqlite/host/rs_host.c compiled with -DSIFT_RS_EXTERNAL_STORE.
  */
 #include "store.h"
-#include "core/sift_rs_ffi.h"
+#include "core/span.h"
 
 static void
 mdb_rs_errbuf_set(SiftErrBuf *err, SiftStatus st, const char *msg)

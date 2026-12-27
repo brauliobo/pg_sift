@@ -99,7 +99,7 @@ pub unsafe fn sift_f2d_part_section(
 
 #[inline]
 pub unsafe fn sift_f2d_page_init_packed(page: *mut u8) {
-    // `SIFT_PT_PACKED_PART == 43` (`src/core/page.h`).
+    // `SIFT_PT_PACKED_PART == 43` (`src/core/sift.h`).
     unsafe {
         crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part(
             page.cast(),

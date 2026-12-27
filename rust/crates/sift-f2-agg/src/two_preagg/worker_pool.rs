@@ -101,7 +101,7 @@ pub fn compute_native_keys_mask(
     ext_kinds: &[u8],
     ext_dims: &[i32],
 ) -> u32 {
-    // Must match `SiftTwoKeyKind` in `src/agg/unnest/cells_two.h`:
+    // Must match `SiftTwoKeyKind` in `src/agg/two/ffi.h`:
     // STWO_KEY_NONE=0, STWO_KEY_ELEM=1, STWO_KEY_RDIM_PAY=2, STWO_KEY_MONTH=3,
     // STWO_KEY_SHIFTED_MONTH=4, STWO_KEY_ATTR=5, STWO_KEY_DIM=6, STWO_KEY_JEXPR=7,
     // STWO_KEY_DERIVE=8, STWO_KEY_CONST=9, STWO_KEY_SPINE=10.

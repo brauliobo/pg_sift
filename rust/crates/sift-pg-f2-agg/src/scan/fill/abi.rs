@@ -132,7 +132,7 @@ pub struct CAggRaises {
     pub r#where: [u64; VEC_WORDS],
 }
 
-/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/sink/ext.h`, 88 bytes).
+/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/part/ffi.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2ScanBatch {

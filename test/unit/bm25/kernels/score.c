@@ -1,7 +1,7 @@
 #include "postgres.h"
 #include <math.h>
 
-#include "bm25/kernels/kernels.h"
+#include "bm25/query/query.h"
 #include "test/common/check.h"
 
 static void

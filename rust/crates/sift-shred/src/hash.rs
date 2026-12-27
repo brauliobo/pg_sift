@@ -1,10 +1,10 @@
-//! Hash and CRC-32C primitives matching C `src/core/hash.h`,
+//! Hash and CRC-32C primitives matching C `src/core/cpu.h`,
 //! `src/bm25/analyze/analyze.c`, and PostgreSQL `pg_crc32c`.
 
 use sift_abi::hash::{SIFT_FIB64, SIFT_XXP64_2, SIFT_XXP64_5, fmix64};
 pub(crate) const SIFT_XXP64_1: u64 = 0x9E37_79B1_85EB_CA87;
 
-/// Fibonacci hashing (`sift_fib64` in `src/core/hash.h`).
+/// Fibonacci hashing (`sift_fib64` in `src/core/cpu.h`).
 #[inline]
 pub const fn sift_fib64(x: u64) -> u64 {
     x.wrapping_mul(SIFT_FIB64)
@@ -62,5 +62,5 @@ pub fn sift_term_hash64(data: &[u8]) -> u64 {
 /// Computes CRC-32C (Castagnoli) matching PostgreSQL `INIT_CRC32C`/`COMP_CRC32C`/`FIN_CRC32C`.
 pub use sift_abi::hash::crc32c;
 
-/// MurmurHash3 64-bit finalizer (`sift_fmix64` in `src/core/hash.h`).
+/// MurmurHash3 64-bit finalizer (`sift_fmix64` in `src/core/cpu.h`).
 pub use sift_abi::hash::fmix64 as sift_fmix64;

@@ -72,7 +72,7 @@ pub struct SiftPreaggDistRef {
 
 const _: () = assert!(core::mem::size_of::<SiftPreaggDistRef>() == 8);
 
-/// C-ABI mirror of `SiftPreaggDimBound` in `src/col/f2/preagg/storage.h`.
+/// C-ABI mirror of `SiftPreaggDimBound` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggDimBound {
@@ -89,7 +89,7 @@ pub struct SiftPreaggDimBound {
 
 const _: () = assert!(core::mem::size_of::<SiftPreaggDimBound>() == 48);
 
-/// C-ABI mirror of `SiftPreaggReadSpec` in `src/col/f2/preagg/storage.h`.
+/// C-ABI mirror of `SiftPreaggReadSpec` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPreaggReadSpec {
@@ -112,7 +112,7 @@ pub struct SiftPreaggReadSpec {
 
 const _: () = assert!(core::mem::size_of::<SiftPreaggReadSpec>() == 840);
 
-/// C-ABI mirror of `SiftPreaggSoaBlockMeta` in `src/col/f2/preagg/storage.h`.
+/// C-ABI mirror of `SiftPreaggSoaBlockMeta` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftPreaggSoaBlockMeta {

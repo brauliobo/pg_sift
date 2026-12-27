@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for Format 1 decoded row batches (`src/col/f1/enc/enc.h`),
+//! C-ABI FFI exports for Format 1 decoded row batches (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/batch/batch.c` and `src/col/f1/batch/int.h`.
 
 use core::ffi::{c_char, c_int};
@@ -41,7 +41,7 @@ const _: () = assert!(offset_of!(SiftColRowC, ncols) == 8);
 const _: () = assert!(offset_of!(SiftColRowC, val) == 16);
 const _: () = assert!(offset_of!(SiftColRowC, elem) == 24);
 
-/// C-ABI mirror of `SiftColRowRef` in `src/col/f1/enc/enc.h`.
+/// C-ABI mirror of `SiftColRowRef` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColRowRefC {

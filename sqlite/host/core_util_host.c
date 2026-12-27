@@ -3,8 +3,8 @@
  * spool, stream, and error-raise leaf primitives shared from src/host_pg/.
  */
 #include "core/host.h"
-#include "core/f1/store/store.h"
-#include "core/sift_rs_ffi.h"
+#include "core/f1/page.h"
+#include "core/span.h"
 
 static SiftStatus
 util_capture_sq_err(SiftErrBuf *err)

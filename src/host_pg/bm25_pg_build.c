@@ -2,7 +2,7 @@
  * host_pg/bm25_pg_build.c - Consolidated thin PG leaf primitives and worker
  * trampoline for BM25 Slice A Core (sys, doc, extract, build, ranges, uniq, facet).
  */
-#include "host_pg/bm25_pg_a.h"
+#include "host_pg/agg_exec_pg_group.h"
 #include "access/detoast.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_collation_d.h"
@@ -27,18 +27,15 @@
 #include "utils/typcache.h"
 #include "utils/wait_event.h"
 #include "agg/ext.h"
-#include "agg/hybrid/hybrid.h"
-#include "bm25/build/int.h"
+#include "agg/planning.h"
 #include "bm25/ffi.h"
-#include "bm25/eval/int.h"
+#include "bm25/runs.h"
 #include "col/ffi.h"
-#include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/runtime.h"
 #include "core/ffi.h"
 #include "core/limits.h"
-#include "core/maint/maint.h"
-#include "core/test_phase.h"
+#include "core/span.h"
 #include "core/store/ops.h"
 
 

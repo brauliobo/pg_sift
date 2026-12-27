@@ -48,7 +48,7 @@ pub use crate::plan::consts::SIFT_AGG_JVIRT_SPAN;
 
 pub use crate::plan::star::run::CSiftStarIntersectIn;
 
-/// Mirror of private `SiftGraceJoin` (`src/agg/join/ffi.h`).
+/// Mirror of private `SiftGraceJoin` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftGraceJoin {

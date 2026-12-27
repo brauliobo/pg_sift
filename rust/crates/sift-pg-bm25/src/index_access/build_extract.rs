@@ -67,7 +67,7 @@ fn put_uvarint(dst: &mut [u8], mut v: u64) -> usize {
     i + 1
 }
 
-/// Spillable text buffer matching `BuildText` in `src/bm25/build/int.h`.
+/// Spillable text buffer matching `BuildText` in `src/bm25/ffi.h`.
 pub(crate) struct BuildTextBuf {
     pub file: *mut c_void,
     pub buf: Vec<u8>,

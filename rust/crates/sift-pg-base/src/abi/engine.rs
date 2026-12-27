@@ -91,7 +91,7 @@ pub struct SiftFilter {
 
 pub const SIFT_META_SIZE: usize = 704;
 
-/// C-ABI `SiftDirSnapshot` prefix (736 bytes, `src/core/f1/store/store.h`).
+/// C-ABI `SiftDirSnapshot` prefix (736 bytes, `src/core/f1/page.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDirSnapshot {
@@ -329,7 +329,7 @@ pub struct CFreeStats {
 }
 const _: () = assert!(core::mem::size_of::<CFreeStats>() == 40);
 
-/// Probe verdict (`src/core/tidbridge.h` `SiftTidProbe`).
+/// Probe verdict (`src/core/span.h` `SiftTidProbe`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiftTidProbe {
@@ -341,7 +341,7 @@ pub enum SiftTidProbe {
 pub type SiftTidBridgeSB = sift_abi::engine::SiftTidBridgeSB<SIFT_PAGEMASK_WORDS>;
 const _: () = assert!(size_of::<SiftTidBridgeSB>() == 24 + 16 * SIFT_PAGEMASK_WORDS);
 
-/// Columnar row locator (`src/core/tidbridge.h` `SiftTidRowLoc`).
+/// Columnar row locator (`src/core/span.h` `SiftTidRowLoc`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SiftTidRowLoc {
@@ -351,7 +351,7 @@ pub struct SiftTidRowLoc {
 }
 const _: () = assert!(size_of::<SiftTidRowLoc>() == 8);
 
-/// Pending score / rowloc entry (`src/core/tidbridge.h` `SiftTidBridgePending`).
+/// Pending score / rowloc entry (`src/core/span.h` `SiftTidBridgePending`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftTidBridgePending {
@@ -363,7 +363,7 @@ pub struct SiftTidBridgePending {
     pub pad: u32,
 }
 
-/// Build-time open-addressing u32 -> u32 map (`src/core/tidbridge.h` `SiftTidBridgeMap`).
+/// Build-time open-addressing u32 -> u32 map (`src/core/span.h` `SiftTidBridgeMap`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftTidBridgeMap {
@@ -373,7 +373,7 @@ pub struct SiftTidBridgeMap {
     pub n: u32,
 }
 
-/// TID bridge state (`src/core/tidbridge.h` `SiftTidBridge`).
+/// TID bridge state (`src/core/span.h` `SiftTidBridge`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftTidBridge {
@@ -421,7 +421,7 @@ pub const SIFT_TBR_COMPACT: u32 = 1 << 6;
 
 pub type SiftVisNextFn = unsafe extern "C" fn(*mut c_void) -> u32;
 
-/// Exact C-ABI mirror of `SiftVis` in `src/core/visibility/visibility.h`.
+/// Exact C-ABI mirror of `SiftVis` in `src/core/span.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftVis {
@@ -466,7 +466,7 @@ pub const SIFT_WK_BM25_READ_PROMOTE: u32 = 1;
 
 pub const PG_ELEVEL_DEBUG1: i64 = 14;
 
-/// C-ABI `SiftLive` (40 bytes, `src/core/f1/live/live.h`).
+/// C-ABI `SiftLive` (40 bytes, `src/core/f1/page.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftLiveBridge {

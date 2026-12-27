@@ -1,7 +1,7 @@
 //! Fixed-width inline key packing (`PackSpec`, up to 12 bytes into `InlineKey16`)
 //! and canonical wide-key encoding/decoding for arbitrary multi-column keys.
 //!
-//! Mirrors `src/agg/group/ffi.h` and `src/agg/group/fast.c`.
+//! Mirrors `src/agg/gen/gen.h` and `src/agg/group/fast.c`.
 
 /// Maximum total packed byte width fitting in `InlineKey16` alongside null bits (`SIFT_PACK_MAX_BYTES`).
 pub(crate) const PACK_MAX_BYTES: usize = 12;

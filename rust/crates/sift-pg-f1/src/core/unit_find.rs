@@ -1,4 +1,4 @@
-//! C-ABI FFI exports for keyed unit address lookup (`src/col/f1/enc/enc.h`),
+//! C-ABI FFI exports for keyed unit address lookup (`src/col/f1/portable.h`),
 //! replacing `src/col/f1/unit_find.c`.
 
 use core::mem::size_of;

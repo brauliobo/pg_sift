@@ -3,7 +3,7 @@
  * callback trampolines, and globals for Format 1 AM scan, build, btree, and choices.
  */
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
-#include "host_pg/col_f1_rs.h"
+#include "table/f1/ffi.h"
 #include <sys/statvfs.h>
 #include "access/nbtree.h"
 #include "access/relscan.h"
@@ -25,16 +25,14 @@
 #include "utils/selfuncs.h"
 #include "utils/tuplesort.h"
 #include "agg/engine.h"
-#include "col/am/ffi.h"
+#include "col/ffi.h"
 #include "col/f1/ffi.h"
-#include "col/f1/conn/conn.h"
-#include "core/bounds.h"
+#include "core/cachebudget.h"
 #include "postgres.h"
 #include "utils/backend_progress.h"
 #include "utils/rel.h"
-#include "core/cachebudget.h"
 #include "core/ffi.h"
-#include "core/test_phase.h"
+#include "core/span.h"
 
 static inline void
 sift_cbatch_add_scoped(SiftColBatch *dst, const SiftColBatch *src, uint32 r, int scope_leaf, int64 scope_key, const bool *kept)

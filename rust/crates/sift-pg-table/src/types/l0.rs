@@ -516,7 +516,7 @@ pub struct CStageDel {
 
 const _: () = assert!(core::mem::size_of::<crate::types::CStageDel>() == 72);
 
-/// C-ABI mirror of `SiftXlog` from `src/core/xlog.h` (80 bytes).
+/// C-ABI mirror of `SiftXlog` from `src/core/span.h` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftXlog {

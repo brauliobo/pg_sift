@@ -43,4 +43,35 @@ extern void sift_cpu_register(SiftDispatchRebind fn);
 extern const char *sift_simd_level_name(SiftSimdLevel level);
 extern int	sift_cpu_parse_level(const char *name);
 extern void sift_cpu_set_level(SiftSimdLevel level);
-#endif							/* SIFT_CPU_H */
+#include <stdint.h>
+#define SIFT_FIB64	UINT64_C(0x9E3779B97F4A7C15)	/* 2^64 / golden ratio: the good bits are the top ones */
+#define SIFT_FOLD64	UINT64_C(0xD6E8FEB86659FD93)	/* the multiplier that follows a xor in a fold */
+#define SIFT_FMIX64_A	UINT64_C(0xFF51AFD7ED558CCD)	/* the two multipliers of the 64 bit finalizer of MurmurHash3 */
+#define SIFT_FMIX64_B	UINT64_C(0xC4CEB9FE1A85EC53)
+static inline uint64_t
+sift_fib64(uint64_t x)
+{
+	return x * SIFT_FIB64;
+}
+static inline uint64_t
+sift_fold64(uint64_t h, uint64_t v)
+{
+	return (h ^ v) * SIFT_FOLD64;
+}
+static inline uint64_t
+sift_fmix64(uint64_t x)
+{
+	x ^= x >> 33;
+	x *= SIFT_FMIX64_A;
+	x ^= x >> 33;
+	x *= SIFT_FMIX64_B;
+	return x ^ (x >> 33);
+}
+static inline uint32_t sift_pc64(uint64_t x)
+{
+	x -= (x >> 1) & 0x5555555555555555ULL;
+	x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);
+	x = (x + (x >> 4)) & 0x0f0f0f0f0f0f0f0fULL;
+	return (uint32_t)((x * 0x0101010101010101ULL) >> 56);
+}
+#endif /* SIFT_CPU_H */

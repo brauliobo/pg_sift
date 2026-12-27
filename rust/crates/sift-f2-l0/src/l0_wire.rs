@@ -674,7 +674,7 @@ pub fn shard_dir_flush_want(
 }
 
 /// Maps `SIFT_PART_F21_*` + header version to `SiftPartDesc.section_flags` bits
-/// (`sift_part_desc_f21_flags` in `src/col/f2/part/format.h`).
+/// (`sift_part_desc_f21_flags` in `src/col/f2/meta.h`).
 #[inline]
 pub const fn part_desc_f21_flags(hdr_version: u16, fmt21_flags: u32) -> u32 {
     const VER_2_1: u16 = 2;

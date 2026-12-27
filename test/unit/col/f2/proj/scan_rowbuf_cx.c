@@ -15,9 +15,9 @@
 #include "test/common/pgshim.h"
 
 #include "col/f2/ffi.h"
-#include "col/f2/part/format.h"
-#include "col/f2/derived/ffi.h"
-#include "col/f2/rowbuf/rowbuf.h"
+#include "col/f2/meta.h"
+#include "col/f2/preagg/ffi.h"
+#include "col/f2/preagg/v2.h"
 #include "col/granule/granule.h"
 #include "host_pg/ffi_pg.h"
 

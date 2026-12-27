@@ -15,7 +15,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/derived/ffi.h"
+#include "col/f2/preagg/ffi.h"
 
 static inline bool
 sift_derived_part_repack_payloads(const SiftDerivedLedger *previous, uint64 part_gen, SiftDerivedRepackSet *out)

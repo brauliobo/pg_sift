@@ -10,9 +10,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "col/codec/codec.h"
+#include "col/hll.h"
 #include "col/ffi.h"
-#include "core/par/portable.h"
+#include "core/sift.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

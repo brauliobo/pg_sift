@@ -20,14 +20,11 @@
 #include "utils/typcache.h"
 
 #include "agg/ffi.h"
-#include "agg/cost/ffi.h"
-#include "agg/exec/int.h"
-#include "agg/join/ffi.h"
-#include "agg/plan/ffi.h"
-#include "agg/scope/ffi.h"
+#include "agg/ext.h"
+#include "agg/par/ffi.h"
+#include "agg/expr/pg.h"
+#include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
-#include "agg/unnest/cells_two.h"
-#include "agg/unnest/ffi.h"
 #include "core/sift.h"
 #include "host_pg/ffi_pg.h"
 

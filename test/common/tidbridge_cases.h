@@ -8,7 +8,7 @@
 
 #include "core/sift.h"
 #include "test/common/testrng.h"
-#include "core/tidbridge.h"
+#include "core/span.h"
 
 enum
 {

@@ -23,7 +23,7 @@ use crate::pg::externs::bms_is_member;
 use crate::two::abi::state_tail;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 
-/// C-ABI mirror of `SiftTwoCoverage` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftTwoCoverage` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTwoCoverage {
@@ -40,7 +40,7 @@ pub struct CSiftTwoCoverage {
     pub hmask: u32,
 }
 
-/// C-ABI mirror of `SiftTwoSharedArm` (`src/agg/unnest/cells_two.h`).
+/// C-ABI mirror of `SiftTwoSharedArm` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftTwoSharedArm {

@@ -5,7 +5,7 @@
 
 #include <stdlib.h>
 
-#include "agg/inset/inset.h"
+#include "agg/planning.h"
 #include "op_counters.h"
 
 #define ROWS	65536

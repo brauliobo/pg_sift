@@ -1,7 +1,7 @@
 #ifndef SIFT_COL_CUBE_RECORD_H
 #define SIFT_COL_CUBE_RECORD_H
 #include "core/host.h"
-#include "col/f2/part/format.h"
+#include "col/f2/meta.h"
 typedef struct ScopeRootV3
 {
 	uint32		magic;

@@ -27,7 +27,7 @@ pub(crate) fn offer_pred_set(o: &CSiftF2GranOffer, k: usize) -> *mut CSiftPredSe
     o.psets.cast::<CSiftPredSet>().wrapping_add(k)
 }
 
-/// C-ABI mirror of `SiftPreaggPlanPredQuery` (`src/col/f2/agg/preagg_source.h`).
+/// C-ABI mirror of `SiftPreaggPlanPredQuery` (`src/col/f2/journal.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggPlanPredQuery {

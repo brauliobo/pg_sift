@@ -25,7 +25,7 @@ impl Stemmer {
     }
 }
 
-/// Analyzer configuration matching `SiftAnalyzerConfig` in `src/bm25/analyze/analyze.h`.
+/// Analyzer configuration matching `SiftAnalyzerConfig` in `src/bm25/query/query.h`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AnalyzerConfig {
     pub case_fold: bool,

@@ -47,7 +47,7 @@ pub const FOLD_CHUNK: usize = 16;
 pub use sift_pg_core::sys::runtime::arena::SIFT_ERR_INVALID_PARAM;
 pub use sift_pg_core::sys::runtime::arena::SIFT_ERR_UNSUPPORTED;
 
-/// C-ABI mirror of `SiftRadixStream` (`src/core/par/portable.h`, size 24).
+/// C-ABI mirror of `SiftRadixStream` (`src/core/sift.h`, size 24).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRadixStream {
@@ -56,7 +56,7 @@ pub struct CSiftRadixStream {
     pub nrec: u64,
 }
 
-/// C-ABI mirror of `SiftRadixOut` (`src/core/par/portable.h`, size 5760, align 64).
+/// C-ABI mirror of `SiftRadixOut` (`src/core/sift.h`, size 5760, align 64).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRadixOut {
@@ -68,7 +68,7 @@ pub struct CSiftRadixOut {
     pub line: [[u8; SIFT_RADIX_LINE]; SIFT_RADIX_PARTS],
 }
 
-/// C-ABI mirror of `SiftRadixMark` (`src/core/par/portable.h`, size 5448).
+/// C-ABI mirror of `SiftRadixMark` (`src/core/sift.h`, size 5448).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftRadixMark {

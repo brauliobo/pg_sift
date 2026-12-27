@@ -6,7 +6,7 @@
 
 #include "test/common/check.h"
 
-#include "agg/group/ffi.h"
+#include "agg/gen/gen.h"
 
 static inline double
 sift_mom_tmp(double x, double n, double sx, bool fused)

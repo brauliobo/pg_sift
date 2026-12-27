@@ -13,7 +13,7 @@ use sift_simd::codec::{
     range_u16_scalar, range_u32_scalar, range_u64_scalar, sub_base_u32_scalar, unpack32_scalar,
 };
 
-/// C-ABI mirror of `SiftCcKernels` in `src/col/codec/codec.h`.
+/// C-ABI mirror of `SiftCcKernels` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCcKernels {

@@ -36,7 +36,7 @@ pub struct SiftConnStampC {
     pub reserved: u32,
 }
 
-/// C-ABI mirror of `SiftConnKeys` (`src/col/api/journal.h`).
+/// C-ABI mirror of `SiftConnKeys` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftConnKeysC {

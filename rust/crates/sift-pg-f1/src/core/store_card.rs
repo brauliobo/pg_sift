@@ -1,5 +1,5 @@
 //! C-ABI FFI export for Format 1 cardinality statistics view construction
-//! (`src/agg/cost/ffi.h`), replacing pure logic of `src/col/f1_engine/store_card.c`.
+//! (`src/agg/ext.h`), replacing pure logic of `src/col/f1_engine/store_card.c`.
 
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
@@ -106,7 +106,7 @@ pub struct SiftColZonesC {
     pub hi: *mut *mut i64,
 }
 
-/// C-ABI mirror of `SiftCardMcv` (`src/agg/cost/ffi.h`).
+/// C-ABI mirror of `SiftCardMcv` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftCardMcvC {
@@ -115,7 +115,7 @@ pub struct SiftCardMcvC {
     pub flags: u32,
 }
 
-/// C-ABI mirror of `SiftColCardStats` (`src/agg/cost/ffi.h`).
+/// C-ABI mirror of `SiftColCardStats` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColCardStatsC {
@@ -149,7 +149,7 @@ impl Default for SiftColCardStatsC {
     }
 }
 
-/// C-ABI mirror of `SiftSampleGranule` (`src/agg/cost/ffi.h`).
+/// C-ABI mirror of `SiftSampleGranule` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSampleGranuleC {
@@ -162,7 +162,7 @@ pub struct SiftSampleGranuleC {
     pub tid_max: u64,
 }
 
-/// C-ABI mirror of `SiftCardStatsView` (`src/agg/cost/ffi.h`).
+/// C-ABI mirror of `SiftCardStatsView` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCardStatsViewC {

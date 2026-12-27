@@ -11,7 +11,7 @@ use sift_host::SiftError;
 
 use crate::c_host::sift_host_alloc;
 
-/// C-ABI mirror of `SiftCcPolicy` in `src/col/codec/codec.h`.
+/// C-ABI mirror of `SiftCcPolicy` in `src/col/hll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCcPolicy {

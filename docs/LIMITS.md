@@ -8,41 +8,41 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
-| LIMIT plus OFFSET of a Top-N tournament | `100,000 rows` | a larger tournament is rejected | — | `agg/topn/ffi.h` `SIFT_TOURN_MAX_K` |
-| declared Top-N frontier window | `64 tokens` | page sibling descriptors at the declared boundary | — | `agg/topn/ffi.h` `SIFT_TOPN_FRONTIER` |
+| LIMIT plus OFFSET of a Top-N tournament | `100,000 rows` | a larger tournament is rejected | — | `agg/two/ffi.h` `SIFT_TOURN_MAX_K` |
+| declared Top-N frontier window | `64 tokens` | page sibling descriptors at the declared boundary | — | `agg/two/ffi.h` `SIFT_TOPN_FRONTIER` |
 | parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts | `65,536 parts` | ERROR 54000 naming work_mem and hash_mem_multiplier | `work_mem, hash_mem_multiplier` | `agg/star/ffi.h` `STAR_MAX_PARTS` |
-| LAG and LEAD offset the window operator reads | `4,096 rows` | normal plan | — | `agg/window.h` `SIFT_WIN_MAX_OFFSET` |
+| LAG and LEAD offset the window operator reads | `4,096 rows` | normal plan | — | `agg/vec.h` `SIFT_WIN_MAX_OFFSET` |
 | magnitude of the scaled integer a row of an exact numeric product takes in a SiftAgg scan (below 2^95, so that 2^32 rows add up in the 128 bits of a sum) | `95 bits` | ERROR 22003, the hint names sift.enable_agg = off | — | `agg/expr/pg.h` |
 | factors of an exact numeric product (a * b * c) of a SiftAgg scan, each a numeric column with a constant added and a constant multiplied | `3 factors` | normal plan | — | `agg/expr/pg.h` `SIFT_VN_MAX_FACTORS` |
 | different computed keys, arguments and FILTER clauses (length, extract, CASE, arithmetic, exact numeric products, expressions PostgreSQL evaluates) of one SiftAgg scan | `64 expressions` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_DERIVE` |
-| hash slots before filtered distinct counts share radix buckets | `65,536 entries` | pairs move to buckets or spill | `work_mem` | `agg/distinct/ffi.h` `FUSED_RADIX_CAP` |
+| hash slots before filtered distinct counts share radix buckets | `65,536 entries` | pairs move to buckets or spill | `work_mem` | `agg/accumulator.h` `FUSED_RADIX_CAP` |
 | equalities ANDed in the WHEN of the CASE of a computed text key or argument of a SiftAgg scan (the columns of an arithmetic expression of an unnest are one more) | `4 conditions` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_CASE` |
-| columns, constant and operators of an arithmetic expression of float8 columns in the scan of an unnest (postfix) | `32 tokens` | normal plan | — | `agg/plan/ffi.h` `SIFT_ARITH_MAX_TOKENS` |
-| operands an arithmetic expression of the scan of an unnest holds at once while it is computed | `8 values` | normal plan | — | `agg/plan/ffi.h` `SIFT_ARITH_MAX_STACK` |
+| columns, constant and operators of an arithmetic expression of float8 columns in the scan of an unnest (postfix) | `32 tokens` | normal plan | — | `agg/expr/pg.h` `SIFT_ARITH_MAX_TOKENS` |
+| operands an arithmetic expression of the scan of an unnest holds at once while it is computed | `8 values` | normal plan | — | `agg/expr/pg.h` `SIFT_ARITH_MAX_STACK` |
 | ORDER BY columns of the Top-K of the groups or rows of a SiftAgg scan | `12 columns` | normal plan | — | `agg/engine.h` `SIFT_AGG_MAX_TOPK_ITEMS` |
 | arms of the search of a SiftAgg scan: the product of the branches of its ANDed search clauses on one text index ((a OR b) AND (c OR d) has four) | `16 arms` | normal plan (where) | — | `agg/engine.h` `SIFT_AGG_TEXT_MAX_ARMS` |
-| LIMIT + OFFSET of the Top-K of the groups of a SiftAgg scan (ORDER BY .. LIMIT) | `65,536 rows` | normal plan (a Sort of the groups) | — | `agg/group/ffi.h` `SIFT_TOPK_MAX_K` |
-| LIMIT + OFFSET of a GROUP BY .. LIMIT with no ORDER BY, HAVING or DISTINCT ON, for which the group table stops taking new groups once it holds them | `4,096 rows` | the table takes every group, as without a LIMIT | — | `agg/plan/ffi.h` `SIFT_LOCK_MAX_K` |
-| LAG and LEAD offset of a window of a SiftAgg scan | `4,096 rows` | normal plan | — | `agg/win/datebin.h` `SIFT_WINX_MAX_OFFSET` |
-| value registers of a compiled expression | `16 registers` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_REGS` |
-| boolean slots of a compiled expression | `16 masks` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_MASKS` |
-| operations of a compiled expression | `1,024 operations` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_OPS` |
-| arguments of a call, and arms of a CASE, in a compiled expression | `255 arguments` | the expression is not compiled: normal plan | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_ARGS` |
+| LIMIT + OFFSET of the Top-K of the groups of a SiftAgg scan (ORDER BY .. LIMIT) | `65,536 rows` | normal plan (a Sort of the groups) | — | `agg/gen/gen.h` `SIFT_TOPK_MAX_K` |
+| LIMIT + OFFSET of a GROUP BY .. LIMIT with no ORDER BY, HAVING or DISTINCT ON, for which the group table stops taking new groups once it holds them | `4,096 rows` | the table takes every group, as without a LIMIT | — | `agg/expr/pg.h` `SIFT_LOCK_MAX_K` |
+| LAG and LEAD offset of a window of a SiftAgg scan | `4,096 rows` | normal plan | — | `agg/engine.h` `SIFT_WINX_MAX_OFFSET` |
+| value registers of a compiled expression | `16 registers` | the expression is not compiled: normal plan | — | `agg/vec.h` `SIFT_VEXPR_MAX_REGS` |
+| boolean slots of a compiled expression | `16 masks` | the expression is not compiled: normal plan | — | `agg/vec.h` `SIFT_VEXPR_MAX_MASKS` |
+| operations of a compiled expression | `1,024 operations` | the expression is not compiled: normal plan | — | `agg/vec.h` `SIFT_VEXPR_MAX_OPS` |
+| arguments of a call, and arms of a CASE, in a compiled expression | `255 arguments` | the expression is not compiled: normal plan | — | `agg/vec.h` `SIFT_VEXPR_MAX_ARGS` |
 | distinct FILTER clauses of the aggregates of one scan, evaluated once per batch | `64 filters` | normal plan | — | `agg/ext.h` `SIFT_PIVOT_MAX_FILTERS` |
 | rows in one in-memory block sort run, also bounded by the sort budget | `4,294,967,295 rows` | write the run and start another | `work_mem` | `host_pg/agg_exec_pg_sort_gpu.c` |
-| count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs | `65,535 aggregates` | the scan runs without parallel workers | — | `agg/par/par.h` `SIFT_PAR_MAX_DIST` |
+| count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs | `65,535 aggregates` | the scan runs without parallel workers | — | `agg/gen/gen.h` `SIFT_PAR_MAX_DIST` |
 | GROUP BY keys of a scan that a parallel plan groups | `32 keys` | the scan runs without parallel workers | — | `agg/par/ffi.h` `SIFT_PAR_GROUP_MAX_KEYS` |
 | 64-bit accumulator words after the row count, for the aggregates of one grouped scan on compute threads | `64 words` | the scan runs without parallel workers | — | `agg/par/ffi.h` `SIFT_PAR_GROUP_MAX_SUM` |
 | ORDER BY columns of a Top-N of rows that a parallel plan sorts | `12 columns` | the scan runs without parallel workers | — | `agg/par/ffi.h` `SIFT_PAR_ROWS_MAX_KEYS` |
 | ORDER BY columns of a DISTINCT ON that Sift Distinct On keeps the first row of each group by (the DISTINCT ON columns are among them) | `32 columns` | the normal plan sorts the rows and keeps the first of each group | — | `agg/ffi.h` `SIFT_AGG_FIRST_MAX_COLS` |
 | rows one group adds in the float8 sum or average of a Format Major 2 scan (its bins are 64-bit integer sums of 26-bit digits) | `137,438,953,472 rows` | an error (the float8 sum is over more rows than the bins hold) | — | `agg/accumulator.h` `SIFT_AGG_FSUM_MAX_ROWS` |
-| single allocation for wide aggregation keys | `1,073,741,823 (~1024 MiB) bytes` | groups spill before exceeding the cap | — | `agg/ht/ffi.h` |
+| single allocation for wide aggregation keys | `1,073,741,823 (~1024 MiB) bytes` | groups spill before exceeding the cap | — | `agg/planning.h` |
 | serialized member array passed to a scope scan | `1,073,741,799 (~1024 MiB) bytes` | falls back to the join | — | `host_pg/agg_plan_pg_ast.c` |
-| query-level visits while checking whether readers of a shared CTE raise alike | `4,096 steps` | the CTE stays materialized (normal plan) | — | `agg/plan/ffi.h` `SIFT_CTE_READ_MAX_STEPS` |
-| elements of a constant IN list compiled into a batch filter expression | `4,096 elements` | larger IN lists are evaluated by PostgreSQL's expression evaluator | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_IN_ELEMS` |
+| query-level visits while checking whether readers of a shared CTE raise alike | `4,096 steps` | the CTE stays materialized (normal plan) | — | `agg/expr/pg.h` `SIFT_CTE_READ_MAX_STEPS` |
+| elements of a constant IN list compiled into a batch filter expression | `4,096 elements` | larger IN lists are evaluated by PostgreSQL's expression evaluator | — | `agg/vec.h` `SIFT_VEXPR_MAX_IN_ELEMS` |
 | host staging memory ceiling per GPU aggregate job | `67,108,864 (64 MiB) bytes` | jobs exceeding the budget fall back to CPU execution | `work_mem` | `agg/vk/vk.h` `SIFT_VK_HOST_MAX_BYTES` |
-| arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select | `64 arms` | normal plan | — | `agg/plan/ffi.h` `SIFT_LATERAL_UNION_MAX_ARMS` |
-| DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL] | `512 comparisons` | normal plan | — | `agg/plan/ffi.h` `SIFT_LATERAL_UNION_MAX_DISTINCT` |
+| arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select | `64 arms` | normal plan | — | `agg/expr/pg.h` `SIFT_LATERAL_UNION_MAX_ARMS` |
+| DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL] | `512 comparisons` | normal plan | — | `agg/expr/pg.h` `SIFT_LATERAL_UNION_MAX_DISTINCT` |
 | LIMIT + OFFSET of an ordered row Top-N that a parallel plan runs on compute threads | `1,024 rows` | the scan runs serially (the rows are the same) | — | `agg/par/ffi.h` `SIFT_PAR_ROWS_K_MAX` |
 | regular expression pattern length assumed safe against compilation failure | `4,096 (4 KiB) bytes` | treated as potentially raising; normal plan when required | — | `host_pg/agg_exec_pg_host.c` |
 
@@ -50,13 +50,13 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
-| granules in a scope payload batch | `64 granules` | split the batch | — | `col/f2/scope/int.h` `SLOT_BATCH_MAX_GRANS` |
-| scope payload batch target after the first record | `131,072 (128 KiB) bytes` | start another batch | — | `col/f2/scope/int.h` `SLOT_BATCH_MAX_BYTES` |
-| segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB) | `64 segments` | the step merges the cheapest window of them; a forced merge goes on in passes | `maintenance_work_mem` | `col/f1/store_ops.h` `MERGE_MAX_FANIN` |
-| rows a top-N, range or count by an order array sorts in memory for one source: the write buffers' and those of the segments the overlays left without the array (a text key under a locale: at least 16,384 or 8 for each row wanted) | `2,097,152 rows` | the scan reads the units, and the planner prices no walk of the array (the rows are the same) | — | `col/f1/seg/seg.h` `SIFT_CGORD_MEM_MAX` |
-| rows of the segments that keep no order array of a leaf (the overlays written lean) that a top-N, range or count by the array of the leaf decodes and sorts in memory once for the backend (the first scan; the next find the order kept) | `65,536 rows` | the scan reads the units, and the planner prices no walk of the array (the rows are the same) | — | `col/f1/seg/seg.h` `SIFT_CGORD_FREE_MAX` |
+| granules in a scope payload batch | `64 granules` | split the batch | — | `col/f2/tier/ffi.h` `SLOT_BATCH_MAX_GRANS` |
+| scope payload batch target after the first record | `131,072 (128 KiB) bytes` | start another batch | — | `col/f2/tier/ffi.h` `SLOT_BATCH_MAX_BYTES` |
+| segments a step of a merge of sift_col segments opens at once (fewer when maintenance_work_mem holds fewer inputs of 192 kB) | `64 segments` | the step merges the cheapest window of them; a forced merge goes on in passes | `maintenance_work_mem` | `col/f1/ffi.h` `MERGE_MAX_FANIN` |
+| rows a top-N, range or count by an order array sorts in memory for one source: the write buffers' and those of the segments the overlays left without the array (a text key under a locale: at least 16,384 or 8 for each row wanted) | `2,097,152 rows` | the scan reads the units, and the planner prices no walk of the array (the rows are the same) | — | `col/f1/portable.h` `SIFT_CGORD_MEM_MAX` |
+| rows of the segments that keep no order array of a leaf (the overlays written lean) that a top-N, range or count by the array of the leaf decodes and sorts in memory once for the backend (the first scan; the next find the order kept) | `65,536 rows` | the scan reads the units, and the planner prices no walk of the array (the rows are the same) | — | `col/f1/portable.h` `SIFT_CGORD_FREE_MAX` |
 | leaves of the layout of one scan | `128 leaves` | normal plan | — | `col/f1/ffi.h` `SIFT_COLSRC_MAX_LEAVES` |
-| disk the index needs while a merge or a rewrite runs: the output is written before the inputs are freed (measured 2.02, 1.86 and 2.07 times the live index), and the next VACUUM gives the end of the file back | `2 times the live index` | the step fails with PostgreSQL's disk-full error before it replaces a segment | — | `col/f1/store_ops.h` |
+| disk the index needs while a merge or a rewrite runs: the output is written before the inputs are freed (measured 2.02, 1.86 and 2.07 times the live index), and the next VACUUM gives the end of the file back | `2 times the live index` | the step fails with PostgreSQL's disk-full error before it replaces a segment | — | `col/f1/ffi.h` |
 | leaf slots of a sift_col index of format major 1 and columns of a sift_table of format major 1 (127 are usable) | `128 leaves` | CREATE INDEX, CREATE TABLE or ALTER TABLE rejected | — | `col/col.h` `SIFT_COL_MAX_COLS` |
 | leaf slots (columns and shredded jsonb paths) of a sift_col index of format major 2 | `1,024 leaves` | CREATE INDEX rejected | — | `col/col.h` `SIFT_F2_MAX_COLS` |
 | columns of a sift_table of format major 2 (the 1,600 of PostgreSQL) | `1,600 columns` | CREATE TABLE or ALTER TABLE rejected | — | `col/col.h` `SIFT_TBL_F2_MAX_COLS` |
@@ -71,30 +71,31 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | bytes of the header page of a segment that keep a copy of the small structures a plan and a first read of the segment open (the schema and the unit directory, the point directories, the order headers, the headers of the pre-aggregates), so that they cost no pages of their own | `6,144 (6 KiB) bytes` | no copy: each of them is read from its own page of the segment | — | `rust/crates/sift-pg-f1/src/seg_write/finish.rs` `SEG_MIRROR_BYTES` |
 | the share of its segment a leaf statistics block may take: a segment whose block would take more than 1/n of its bytes (3% at 33; units of a few rows and many leaves) keeps none | `33 1/n of a segment` | no statistics block: the plan reads the zone arrays of the segment | — | `rust/crates/sift-pg-f1/src/seg_write/finish.rs` `LST_SHARE_DIV` |
 | precision of a numeric the integer leaf class holds exactly | `18 digits` | the wide leaf class holds it | — | `col/col.h` `SIFT_COL_MAX_SCALE` |
-| dimensions of the cube of an index | `16 dimensions` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f1/preagg/preagg.h` `SIFT_PAGG_MAX_DIMS` |
-| dimensions of one rollup | `6 dimensions` | option rejected at CREATE or ALTER INDEX | `rollup option` | `col/f1/preagg/preagg.h` `SIFT_PAGG_MAX_RDIMS` |
-| rollups of one index | `8 rollups` | option rejected at CREATE or ALTER INDEX | `rollup option` | `col/f1/preagg/preagg.h` `SIFT_PAGG_MAX_ROLLUPS` |
-| measures of a cube or rollup | `8 measures` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f1/preagg/preagg.h` `SIFT_PAGG_MAX_MEAS` |
-| groups of a default cube dimension in one unit | `256 groups` | the unit has no histogram for the dimension (it is scanned) | — | `col/f1/preagg/preagg.h` `SIFT_PAGG_DEF_GROUPS` |
-| groups of a calendar dimension (days, else months, else years) in one unit | `1,024 groups` | the unit tries the next grain, then has no histogram for the dimension (it is scanned) | — | `col/f1/preagg/preagg.h` `SIFT_PAGG_CAL_GROUPS` |
-| groups of a dimension of an explicit cube(...) in one unit | `4,096 groups` | the unit has no histogram for the dimension (it is scanned) | `cube option` | `col/f1/preagg/preagg.h` `SIFT_PAGG_CUBE_GROUPS` |
-| tuples of an explicit rollup in one unit | `4,096 tuples` | the unit has no rollup (it is scanned) | `rollup option` | `col/f1/preagg/preagg.h` `SIFT_PAGG_ROLLUP_TUPLES` |
+| precision of a numeric in a wide leaf | `38 digits` | ERROR 54000 at build or merge | — | `col/hll.h` `SIFT_COL_MAX_WIDE_SCALE` |
+| dimensions of the cube of an index | `16 dimensions` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f1/portable.h` `SIFT_PAGG_MAX_DIMS` |
+| dimensions of one rollup | `6 dimensions` | option rejected at CREATE or ALTER INDEX | `rollup option` | `col/f1/portable.h` `SIFT_PAGG_MAX_RDIMS` |
+| rollups of one index | `8 rollups` | option rejected at CREATE or ALTER INDEX | `rollup option` | `col/f1/portable.h` `SIFT_PAGG_MAX_ROLLUPS` |
+| measures of a cube or rollup | `8 measures` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f1/portable.h` `SIFT_PAGG_MAX_MEAS` |
+| groups of a default cube dimension in one unit | `256 groups` | the unit has no histogram for the dimension (it is scanned) | — | `col/f1/portable.h` `SIFT_PAGG_DEF_GROUPS` |
+| groups of a calendar dimension (days, else months, else years) in one unit | `1,024 groups` | the unit tries the next grain, then has no histogram for the dimension (it is scanned) | — | `col/f1/portable.h` `SIFT_PAGG_CAL_GROUPS` |
+| groups of a dimension of an explicit cube(...) in one unit | `4,096 groups` | the unit has no histogram for the dimension (it is scanned) | `cube option` | `col/f1/portable.h` `SIFT_PAGG_CUBE_GROUPS` |
+| tuples of an explicit rollup in one unit | `4,096 tuples` | the unit has no rollup (it is scanned) | `rollup option` | `col/f1/portable.h` `SIFT_PAGG_ROLLUP_TUPLES` |
 | distinct keys of a column of key_columns a unit keeps exactly in a summary, a bloom filter beyond | `32 keys` | a filter instead of the keys | — | `col/f1/ffi.h` `SIFT_CSET_LIMIT` |
 | distinct keys of a stored exact summary | `1,024 keys` | the summary is a bloom filter | — | `col/f1/ffi.h` `SIFT_CSET_LIMIT_MAX` |
 | share of a unit's bytes the key lists and bitmaps of all its key_columns may take together | `3 percent` | a column past the share has no key list or bitmap in the unit (it is scanned) | `key_columns option` | `col/f1/ffi.h` `SIFT_CSET_PRES_PCT` |
-| largest value of the superunit option: units in one group summary | `256 units` | option rejected at CREATE or ALTER INDEX | `superunit option` | `col/f1/preagg/preagg.h` `SIFT_SUPER_MAX_FAN` |
-| size of a jsonb shredding spec | `65,536 (64 KiB) bytes` | ERROR at CREATE INDEX | — | `col/shred/shred.h` `SIFT_SHRED_MAX_SPEC_BYTES` |
-| leaves of one jsonb shredding spec | `1,024 leaves` | ERROR at CREATE INDEX | — | `col/shred/shred.h` `SIFT_SHRED_MAX_COLS` |
-| arrays and wildcards of one jsonb shredding spec | `256 groups` | ERROR at CREATE INDEX | — | `col/shred/shred.h` `SIFT_SHRED_MAX_GROUPS` |
-| steps of one jsonb path | `16 steps` | ERROR at CREATE INDEX | — | `col/shred/shred.h` `SIFT_SHRED_MAX_STEPS` |
-| one text value of a jsonb leaf | `1,048,576 (1 MiB) bytes` | the value is OVERFLOW (read from the heap) | — | `col/shred/shred.h` `SIFT_SHRED_MAX_TEXT` |
-| a key of a jsonb wildcard object | `255 bytes` | the value is OVERFLOW (read from the heap) | — | `col/shred/shred.h` `SIFT_SHRED_MAX_KEY_BYTES` |
-| list and map elements of one document a unit stores | `1,048,576 elements` | the value is OVERFLOW (read from the heap: the scans that need it read the whole document again, which holds it in memory as SQL does) | — | `col/shred/shred.h` `SIFT_SHRED_DEFAULT_ELEMS` |
-| distinct keys of a jsonb wildcard object per segment | `65,536 keys` | the value is OVERFLOW (read from the heap); CREATE INDEX says how many units hold one (NOTICE) | — | `col/shred/shred.h` `SIFT_SHRED_DEFAULT_KEYS` |
+| largest value of the superunit option: units in one group summary | `256 units` | option rejected at CREATE or ALTER INDEX | `superunit option` | `col/f1/portable.h` `SIFT_SUPER_MAX_FAN` |
+| size of a jsonb shredding spec | `65,536 (64 KiB) bytes` | ERROR at CREATE INDEX | — | `col/hll.h` `SIFT_SHRED_MAX_SPEC_BYTES` |
+| leaves of one jsonb shredding spec | `1,024 leaves` | ERROR at CREATE INDEX | — | `col/hll.h` `SIFT_SHRED_MAX_COLS` |
+| arrays and wildcards of one jsonb shredding spec | `256 groups` | ERROR at CREATE INDEX | — | `col/hll.h` `SIFT_SHRED_MAX_GROUPS` |
+| steps of one jsonb path | `16 steps` | ERROR at CREATE INDEX | — | `col/hll.h` `SIFT_SHRED_MAX_STEPS` |
+| one text value of a jsonb leaf | `1,048,576 (1 MiB) bytes` | the value is OVERFLOW (read from the heap) | — | `col/hll.h` `SIFT_SHRED_MAX_TEXT` |
+| a key of a jsonb wildcard object | `255 bytes` | the value is OVERFLOW (read from the heap) | — | `col/hll.h` `SIFT_SHRED_MAX_KEY_BYTES` |
+| list and map elements of one document a unit stores | `1,048,576 elements` | the value is OVERFLOW (read from the heap: the scans that need it read the whole document again, which holds it in memory as SQL does) | — | `col/hll.h` `SIFT_SHRED_DEFAULT_ELEMS` |
+| distinct keys of a jsonb wildcard object per segment | `65,536 keys` | the value is OVERFLOW (read from the heap); CREATE INDEX says how many units hold one (NOTICE) | — | `col/hll.h` `SIFT_SHRED_DEFAULT_KEYS` |
 | the entries of one order array that a segment writer keeps in memory (16 bytes each, a leaf holds the entries of its values and of its NULL rows apart) before it writes them to a temp file as a sorted run | `16,384 entries` | none: past it the entries go to temp files (an error only from temp_file_limit or a full disk) | — | `col/f1/portable.h` `SIFT_ESET_ROWS` |
 | keys of a scope key store (the distinct text, varchar or uuid values of a scope key column) | `1,073,741,824 codes` | ERROR 54000 before the strings are appended | — | `col/ffi.h` `SIFT_KEYSTORE_MAX_CODES` |
-| entries (a row of the batch and a scope key) that the rows of one batch expand to when a scope index is built, promoted or refilled: each row has an entry for every key of its member, 12 bytes each | `2,147,483,648 entries` | ERROR 54000 naming max_multiplicity | — | `col/scope/ffi.h` `SIFT_SCOPE_BATCH_MAX_ENTRIES` |
-| key and INCLUDE columns of one sift_proj projection | `32 columns` | CREATE INDEX ... USING sift_proj refuses the definition (too many columns) | — | `col/f2/derived/ffi.h` `SIFT_PROJ_MAX_COLS` |
+| entries (a row of the batch and a scope key) that the rows of one batch expand to when a scope index is built, promoted or refilled: each row has an entry for every key of its member, 12 bytes each | `2,147,483,648 entries` | ERROR 54000 naming max_multiplicity | — | `col/pg.h` `SIFT_SCOPE_BATCH_MAX_ENTRIES` |
+| key and INCLUDE columns of one sift_proj projection | `32 columns` | CREATE INDEX ... USING sift_proj refuses the definition (too many columns) | — | `col/f2/preagg/ffi.h` `SIFT_PROJ_MAX_COLS` |
 | columns a part keeps a quantile sketch of; the sketches option names at most twice this many columns | `256 columns` | ERROR 54000 naming the option | — | `col/f2/f2.h` `SIFT_F2_KLL_MAX_COLS` |
 | columns of a part that get a point directory: the ones with the most distinct values | `8 columns` | the other columns are read as before (the rows are the same) | — | `col/f2/ffi.h` `SIFT_POINT_MAX_COLS` |
 | columns of one key of a point directory (a key of several columns is nearly all distinct only together) | `4 columns` | a key of more columns is not made (the rows are the same) | — | `col/f2/ffi.h` `SIFT_POINT_MAX_COMP` |
@@ -102,31 +103,31 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | highest attribute number a part records the default of an added column for (the PostgreSQL limit of the columns of a table) | `1,664 attributes` | a record that names more is damage (the part is not read) | — | `col/f2/meta.h` `SIFT_DEFAULTS_MAX_ATTNUM` |
 | the default of a text column added to a Format 2.0 table, which the parts record | `16,777,216 (16 MiB) bytes` | the default is refused: a default value is larger than a part keeps | — | `col/f2/meta.h` `SIFT_DEFAULTS_MAX_VALUE` |
 | total value bytes across all defaults of a Format 2.0 table in SEC_SCHEMA_DEFAULTS | `67,108,864 (64 MiB) bytes` | the defaults section is refused (SIFT_DEFAULTS_TOO_BIG) | — | `col/f2/meta.h` `SIFT_DEFAULTS_MAX_BYTES` |
-| rows the buffer of a Format 2 load, build or compaction holds before it writes them (no array of their keys passes 1 GB; the memory budget writes them sooner at its default) | `26,843,545 rows` | ERROR 54000 naming maintenance_work_mem | `maintenance_work_mem` | `col/f2/rowbuf/rowbuf.h` `ROWBUF_MAX_ROWS` |
-| array elements of one column of elements the buffer of a Format 2 load, build or compaction holds before it writes them (no array of them passes 1 GB) | `134,217,727 elements` | ERROR 54000 naming maintenance_work_mem | `maintenance_work_mem` | `col/f2/rowbuf/rowbuf.h` `ROWBUF_MAX_ELEMS` |
+| rows the buffer of a Format 2 load, build or compaction holds before it writes them (no array of their keys passes 1 GB; the memory budget writes them sooner at its default) | `26,843,545 rows` | ERROR 54000 naming maintenance_work_mem | `maintenance_work_mem` | `col/f2/preagg/v2.h` `ROWBUF_MAX_ROWS` |
+| array elements of one column of elements the buffer of a Format 2 load, build or compaction holds before it writes them (no array of them passes 1 GB) | `134,217,727 elements` | ERROR 54000 naming maintenance_work_mem | `maintenance_work_mem` | `col/f2/preagg/v2.h` `ROWBUF_MAX_ELEMS` |
 | the dictionary of the zstd compression of a part | `16,384 (16 KiB) bytes` | a larger dictionary is not written; the part is compressed without it | — | `col/ffi.h` `SIFT_ZSTD_DICT_MAX_BYTES` |
 | dimensions of the cube of a sift_col index of format major 2 | `16 dimensions` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_DIMS` |
 | measures of the cube of a sift_col index of format major 2 | `16 measures` | option rejected at CREATE or ALTER INDEX | `cube option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_MEAS` |
 | leaves of the elements of lists a rollup of the option preagg of format major 2 names, dimensions or measures | `16 leaves` | option rejected at CREATE or ALTER INDEX | `rollup option` | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_RLEAVES` |
-| rows that seal a write slab | `4,096 rows` | the slab is flushed to a sorted part | — | `col/f2/l0/ffi.h` `SIFT_L0_SLAB_FLUSH_ROWS` |
+| rows that seal a write slab | `4,096 rows` | the slab is flushed to a sorted part | — | `col/f2/f2.h` `SIFT_L0_SLAB_FLUSH_ROWS` |
 | largest object sent in one PUT before multipart upload is used | `5,368,709,120 (5 GiB) bytes` | the object is uploaded in parts | — | `col/f2/tier/ffi.h` `SIFT_TIER_SINGLE_PUT_MAX` |
-| floor of the memory budget for a scope summary build | `16,777,216 (16 MiB) bytes` | larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem | `maintenance_work_mem` | `col/f2/cube/meta.h` `SIFT_SCOPE_BUILD_MEM_MIN` |
-| raw block size of a scope summary file | `65,536 (64 KiB) bytes` | each block is compressed and read independently | — | `col/f2/scope/ffi.h` `SIFT_SCOPE_SPILL_BLK` |
+| floor of the memory budget for a scope summary build | `16,777,216 (16 MiB) bytes` | larger maintenance_work_mem raises it; the floor is at most twice maintenance_work_mem | `maintenance_work_mem` | `col/f2/del/pend.h` `SIFT_SCOPE_BUILD_MEM_MIN` |
+| raw block size of a scope summary file | `65,536 (64 KiB) bytes` | each block is compressed and read independently | — | `col/f2/cube/int.h` `SIFT_SCOPE_SPILL_BLK` |
 | inline byte cap of a scope build or refresh pool before spilling to a temporary file | `16,777,216 (16 MiB) bytes` | the pool spills to a temporary file | — | `col/f2/cube/int.h` `SIFT_SCOPE_POOL_INLINE` |
 | granule directory and distinct-value stream offset ceiling in SEC_PREAGG v2 | `4,294,967,295 (~4 GiB) bytes` | granules past the ceiling are marked SIFT_GDESC_PREAGG_SKIP and scanned | — | `col/f2/preagg/v2.h` `SIFT_PREAGG_MAX_OFF` |
 | offset ceiling of SEC_SKIP_INDEX in a part | `4,294,967,295 (~4 GiB) bytes` | excess streams are dropped when building or joining skipping indexes | — | `col/skip/skip.h` `SIFT_SKIP_MAX_OFF` |
 | scopes declared on one sift_col index | `4 scopes` | CREATE INDEX or ALTER INDEX rejected | `scope option` | `col/col.h` `SIFT_SCOPE_MAX` |
 | largest k parameter of a KLL quantile sketch in sketches option | `1,024 parameter k` | CREATE INDEX or ALTER INDEX rejected | `sketches option` | `col/col.h` `SIFT_KLL_K_MAX` |
-| concurrent deletes adopted into a Format Major 2 compaction output | `1,073,741,823 deletes` | compaction retries with current inputs | — | `col/f2/compact/compact.h` `SIFT_COMPACT_ADOPT_MAX` |
-| L1+ parts merged in one Format Major 2 compaction pass | `4 parts` | remaining parts wait for the next pass | — | `col/f2/compact/compact.h` `SIFT_COMPACT_FANOUT` |
-| L0 parts merged into L1 in one Format Major 2 compaction pass | `6 parts` | remaining L0 parts wait for the next pass | — | `col/f2/compact/compact.h` `SIFT_COMPACT_L0_FANOUT` |
-| L0 parts in a partition before compaction triggers | `24 parts` | background or inline compaction drains L0 | — | `col/f2/compact/compact.h` `SIFT_COMPACT_L0_MAX` |
-| L1 parts in a partition before compaction triggers | `3 parts` | compaction consolidates L1 parts | — | `col/f2/compact/compact.h` `SIFT_COMPACT_L1_MAX` |
+| concurrent deletes adopted into a Format Major 2 compaction output | `1,073,741,823 deletes` | compaction retries with current inputs | — | `col/f2/f2.h` `SIFT_COMPACT_ADOPT_MAX` |
+| L1+ parts merged in one Format Major 2 compaction pass | `4 parts` | remaining parts wait for the next pass | — | `col/f2/f2.h` `SIFT_COMPACT_FANOUT` |
+| L0 parts merged into L1 in one Format Major 2 compaction pass | `6 parts` | remaining L0 parts wait for the next pass | — | `col/f2/f2.h` `SIFT_COMPACT_L0_FANOUT` |
+| L0 parts in a partition before compaction triggers | `24 parts` | background or inline compaction drains L0 | — | `col/f2/f2.h` `SIFT_COMPACT_L0_MAX` |
+| L1 parts in a partition before compaction triggers | `3 parts` | compaction consolidates L1 parts | — | `col/f2/f2.h` `SIFT_COMPACT_L1_MAX` |
 | string payload bytes in one Format Major 2 granule before sealing it | `268,435,455 (~256 MiB) bytes` | the writer starts another granule | — | `col/granule/filter.h` `SIFT_GRANULE_BYTES_MAX` |
-| deleted row ordinals in a granule kept as a sorted array | `512 rows` | a denser deletion vector is stored as a bitmap (the rows are the same) | — | `col/f2/del/delvec_delta.h` `SIFT_DV_ARRAY_MAX` |
-| staged sorted runs opened together in one merge step during Format Major 2 build | `64 runs` | the merge reduces them in passes | — | `col/f2/build/stage_int.h` `SIFT_STAGE_FANIN_CAP` |
+| deleted row ordinals in a granule kept as a sorted array | `512 rows` | a denser deletion vector is stored as a bitmap (the rows are the same) | — | `col/f2/f2.h` `SIFT_DV_ARRAY_MAX` |
+| staged sorted runs opened together in one merge step during Format Major 2 build | `64 runs` | the merge reduces them in passes | — | `col/f2/l0/shard_dir.h` `SIFT_STAGE_FANIN_CAP` |
 | pages scheduled ahead by one Format Major 2 scan prefetch plan | `8,192 pages` | prefetch stops adding runs; remaining pages read on demand | — | `col/f2/portable.h` `SIFT_PF_BUDGET_PAGES` |
-| distinct payload ids tracked before forcing a repack | `64 payloads` | forces a repack | — | `col/f2/derived/ffi.h` `SIFT_DERIVED_MAX_PAYLOAD_LEVELS` |
+| distinct payload ids tracked before forcing a repack | `64 payloads` | forces a repack | — | `col/f2/preagg/ffi.h` `SIFT_DERIVED_MAX_PAYLOAD_LEVELS` |
 
 ## Search index, storage and queries (`src/core`, `src/bm25`)
 
@@ -143,7 +144,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | packed slot changes per sorted run | `256 edits` | merge runs from temporary files | — | `rust/crates/sift-f2-manifest/src/owners_ops.rs` `OWNER_RUN` |
 | rows a participant of a parallel CREATE INDEX of a sift_col index takes at the least (a worker is launched for each further 150,000 rows of the table) | `150,000 rows` | fewer workers are launched, down to the build of the leader alone: one segment | `max_parallel_maintenance_workers, the parallel_workers option of the table` | `rust/crates/sift-pg-f1/src/build/pg_par_build.rs` `PAR_BUILD_ROWS` |
 | units of each segment of an index whose pre-aggregate sections its census counts (spread over the segment) | `16 units` | the share of the units that hold a section is that of the units counted; a segment of fewer units is counted whole | — | `rust/crates/sift-pg-f1/src/root/rel_cache.rs` |
-| precision of a numeric in a wide leaf | `38 digits` | ERROR 54000 at build or merge | — | `core/wide_datum.h` `SIFT_COL_MAX_WIDE_SCALE` |
 | the distinct values of a wide column (a numeric past 18 digits, an unconstrained numeric, money, an interval) in the rows of one unit of a sift_table, as the scan keeps them to compare and group | `1,073,741,823 (~1024 MiB) bytes` | ERROR 54000 naming the column | — | `rust/crates/sift-pg-f1/src/dml/reader_io.rs` |
 | directory entries a writer of a sift or sift_col index keeps it within (a sift_table has sift.table_max_segments for a test); a directory of more is a chain of pages, which holds 32,768 | `1,024 segments` | writers merge the smallest closed segments from 16 entries below it; a forced seal leaves the write buffer open (NOTICE) | — | `core/f1/page.h` `SIFT_DIR_POLICY_MAX` |
 | resident bytes of one parallel BM25 run at the default maintenance_work_mem, further limited by the shared arena | `67,108,864 (64 MiB) bytes` | the rest goes to a temporary file | `maintenance_work_mem` | `host_pg/bm25_pg_runtime.c` |
@@ -166,7 +166,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | rows of a table whose joined keys a ranked scan tests the INCLUDE column against (the planner offers a table of at most this many rows, the scan stops at this many keys) | `65,536 rows` | the join keeps every row the scan returns (the rows of the table are checked after it, as without INCLUDE columns) | — | `bm25/ffi.h` `SIFT_SEMI_MAX_SET` |
 | a text a word or a keyword of a sift_bm25 index is case or accent folded from (three bytes of folding a byte must have an int length) | `715,827,882 (~682.667 MiB) bytes` | ERROR 54000 | — | `rust/crates/sift-pg-bm25/src/abi.rs` `FOLD_MAX_LEN` |
 | one block of 32 terms of the dictionary of a BM25 segment, header included (a block takes about 22 kB at most: terms of 255 bytes with their inline postings and positions) | `65,535 (~63.999 KiB) bytes` | ERROR 54000 at build or merge | — | `bm25/segment/segment.h` `SIFT_DICT_BLOCK_MAX_BYTES` |
-| index files the registry of the server holds out of service (sift.quarantine); the metapage of an index holds it out as well once a worker has flagged it (persisted) | `1,024 index files` | the entry of the oldest index that is persisted is taken, else the oldest: an index whose entry was taken without a flag is in service again until its damage is read again | — | `core/maint/maint.h` `QUAR_ENTRIES` |
+| index files the registry of the server holds out of service (sift.quarantine); the metapage of an index holds it out as well once a worker has flagged it (persisted) | `1,024 index files` | the entry of the oldest index that is persisted is taken, else the oldest: an index whose entry was taken without a flag is in service again until its damage is read again | — | `core/ffi.h` `QUAR_ENTRIES` |
 | named shared tables (caches and registries in dynamic shared memory) of the libraries loaded in the server at one time; a table lasts as long as a backend maps it | `1,024 tables` | the table is not made and the backend goes without that cache (sift.shared_memory() says why) | — | `host_pg/core_entry_pg.c` |
 | write buffers of sift_col indexes that keep the values of their rows in the shared arena at one time (the test hook is sift._test_arena_slots) | `256 write buffers` | a row that finds no slot is written as a record that holds its values; the buffer written longest ago is sealed to give its slot back | — | `host_pg/f1_pg_reader.c` `ARENA_SLOTS` |
 | attempts to copy a coherent checkpoint | `3 attempts` | report the lost checkpoint in registry health | — | `rust/crates/sift-pg-runtime/src/crt/progress.rs` `PROGRESS_ATTEMPTS` |
@@ -190,13 +190,13 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | hash slots before grouped distinct counts use radix buckets | `131,072 entries` | pairs move to buckets or spill | `work_mem` | `rust/crates/sift-pg-agg-exec/src/pipe/pg_exec.rs` `DU64G_RADIX_CAP` |
 | scratch table for the final reduction of one distinct bucket | `4,294,967,295 entries` | larger buckets reduce in place | `work_mem` | `rust/crates/sift-pg-agg-exec/src/pipe/pg_exec.rs` |
 | share of hash memory for grouped distinct counts at the default settings | `4,194,304 (4 MiB) bytes` | larger sets spill | `work_mem` | `rust/crates/sift-pg-agg-exec/src/group/dist_tiered.rs` |
-| background maintenance workers the scheduler runs at one time | `256 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/sched.h` `SIFT_MAINT_MAX_WORKERS` |
-| completed manual and background maintenance runs kept in the shared-memory audit ring (sift.maint_history) | `256 runs` | the oldest run is overwritten | — | `core/maint/maint.h` `SIFT_MAINT_HISTORY_SLOTS` |
+| background maintenance workers the scheduler runs at one time | `256 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/ffi.h` `SIFT_MAINT_MAX_WORKERS` |
+| completed manual and background maintenance runs kept in the shared-memory audit ring (sift.maint_history) | `256 runs` | the oldest run is overwritten | — | `core/ffi.h` `SIFT_MAINT_HISTORY_SLOTS` |
 | memory for ordering the groups of a scan, at most work_mem | `268,435,455 (~256 MiB) bytes` | merge sorted runs on temporary storage | `work_mem` | `rust/crates/sift-pg-agg-plan/src/plan/group/order.rs` |
-| retired extents per manifest release batch | `508 extents` | stage detached queue pages before publication | — | `core/f2/fsm/fsm.h` `SIFT_FSM_PAGE_CAP` |
-| slabs of the free-space map root | `198 slabs` | further slabs go in the chain | — | `core/f2/fsm/fsm.h` `SIFT_FSM_ROOT_SLABS` |
-| slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
-| list pages scanned per online sparse-slab repack step | `64 pages` | cursor resumes on the next maintenance step | — | `core/f2/fsm/fsm.h` `SIFT_FSM_SPARSE_SCAN_MAX` |
+| retired extents per manifest release batch | `508 extents` | stage detached queue pages before publication | — | `core/f2/meta.h` `SIFT_FSM_PAGE_CAP` |
+| slabs of the free-space map root | `198 slabs` | further slabs go in the chain | — | `core/f2/meta.h` `SIFT_FSM_ROOT_SLABS` |
+| slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/meta.h` `SIFT_FSM_CHAIN_SLABS` |
+| list pages scanned per online sparse-slab repack step | `64 pages` | cursor resumes on the next maintenance step | — | `core/f2/meta.h` `SIFT_FSM_SPARSE_SCAN_MAX` |
 | row locks held for a partition before escalation | `32,768 rows` | the transaction can lock the partition | — | `rust/crates/sift-table-f2/src/lock/esc.rs` `SIFT_ROWLOCK_ESCALATE_AT` |
 | 64-block masks of concurrent validation in one window | `1,024 words` | the leader pages the remaining masks through a temporary file | — | `rust/crates/sift-pg-f2-storage/src/storage/build/core/validate.rs` |
 | resident prefix of the slab address map in concurrent validation | `32 kB` | more addresses use one page of a temporary file | — | `host_pg/f2_store_pg_delta_scan.c` |
@@ -207,15 +207,15 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | changed members a scope refresh reconciles when the journals cannot name them | `1,048,576 members` | the next steps reconcile the members past it | `maintenance_work_mem` | `host_pg/f2_scope_pg_access.c` |
 | test override of the entity-month accumulator budget | `2,097,152 (2 MiB) bytes` | the accumulator spills its sorted slots | `maintenance_work_mem` | `host_pg/f2_cube_pg_leaf.c` |
 | uncompressed bytes of a compressed part section | `135,266,304 (129 MiB) bytes` | a section exceeding the bound is written plain, or rejected as corrupt on read | — | `core/limits.h` `SIFT_SEC_DECOMP_MAX` |
-| pages of one partition's column delta chain before updates fall back to delete and insert | `60,000 pages` | updates fall back to regular delete and insert | — | `core/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_MAX_PAGES` |
-| write budget for high-watermark column delta folds per maintenance pass | `16,777,216 (16 MiB) bytes` | remaining folds stay queued | — | `core/f2/col_delta/col_delta.h` `SIFT_COL_DELTA_HIGH_FOLD_BUDGET` |
+| pages of one partition's column delta chain before updates fall back to delete and insert | `60,000 pages` | updates fall back to regular delete and insert | — | `core/f2/ffi.h` `SIFT_COL_DELTA_MAX_PAGES` |
+| write budget for high-watermark column delta folds per maintenance pass | `16,777,216 (16 MiB) bytes` | remaining folds stay queued | — | `core/f2/ffi.h` `SIFT_COL_DELTA_HIGH_FOLD_BUDGET` |
 | validation TID batch read from the heap-ordered sort | `1,073,741,823 (~1024 MiB) bytes` | a heap page shared by consecutive batches is read once | `maintenance_work_mem` | `host_pg/f2_root_pg_dml_maint.c` |
 | validation visibility bitset cache before falling back to per-block VM reads | `1,073,741,823 (~1024 MiB) bytes` | VM pages beyond the cached range are checked in heap block order | `maintenance_work_mem` | `host_pg/f2_root_pg_dml_maint.c` |
 | live index addresses one pass of sift.check(..., heapallindexed) keeps in memory (half of maintenance_work_mem, 8 bytes each, at least 1 MB and at most 256 MB) | `33,554,432 addresses` | the heap tuples of the blocks above the kept ones are looked up in the index by address, in batches | `maintenance_work_mem` | `host_pg/f2_journal_tail_pg.c` |
 | matching superblocks in one keyword facet pass | `4,294,967,295 superblocks` | continue in the next pass when the groups reach this limit or fill work_mem | `work_mem` | `host_pg/bm25_pg_build.c` |
 | test ceiling for each facet count sort (normally a quarter of work_mem) | `1,024 (1 MiB) kB` | larger sets spill to temporary files | `work_mem` | `host_pg/bm25_pg_build.c` |
 | distinct analyzed terms in a single BM25 document | `1,048,576 terms` | ERROR 54000 before the bag overflows | — | `core/sift.h` `SIFT_MAX_DOC_TERMS` |
-| expanded terms across all wildcard, prefix, fuzzy and regex leaves of one search plan | `32,768 terms` | the remaining leaves widen to one union term (the rows and scores are the same) | — | `bm25/eval/int.h` `SIFT_PLAN_MAX_EXPANSIONS` |
+| expanded terms across all wildcard, prefix, fuzzy and regex leaves of one search plan | `32,768 terms` | the remaining leaves widen to one union term (the rows and scores are the same) | — | `bm25/runs.h` `SIFT_PLAN_MAX_EXPANSIONS` |
 | columns of the key_order option of a sift_col index or projection | `8 columns` | CREATE INDEX, ALTER INDEX or projection rejected | `key_order option` | `core/sift.h` `SIFT_KEY_ORDER_MAX` |
 | per-partition TID location indexes cached per backend | `64 partitions` | least recently used index is evicted (the rows are the same) | — | `rust/crates/sift-pg-f2-storage/src/storage/root/scan/locate.rs` `TID_INDEX_MAX` |
 | lock-free delete attempts before falling back to the locked path | `4 retries` | falls back to locked delete with identical semantics | — | `rust/crates/sift-pg-f2-storage/src/storage/l0/del_ops/bulk_orch/mod.rs` `SIFT_DEL_LOCKFREE_RETRIES` |
@@ -230,12 +230,12 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
 | columns of the key_order option of a sift_table | `8 columns` | CREATE TABLE or ALTER TABLE rejected | `key_order option` | `table/f1/ffi.h` `SIFT_TBL_KEY_MAX` |
-| row locks held across all partitions of a sift_table before escalation | `32,768 rows` | heaviest partition or relation lock is acquired | — | `table/f2/lock/ffi.h` `SIFT_ROWLOCK_REL_ROW_CAP` |
-| partition locks held on one sift_table before escalating to a relation lock | `16 partitions` | the transaction locks the whole relation | — | `table/f2/lock/ffi.h` `SIFT_ROWLOCK_PART_TO_REL_AT` |
+| row locks held across all partitions of a sift_table before escalation | `32,768 rows` | heaviest partition or relation lock is acquired | — | `table/f2/ffi.h` `SIFT_ROWLOCK_REL_ROW_CAP` |
+| partition locks held on one sift_table before escalating to a relation lock | `16 partitions` | the transaction locks the whole relation | — | `table/f2/ffi.h` `SIFT_ROWLOCK_PART_TO_REL_AT` |
 
 ## Resource declarations
 
-Schema 1, `b5ce466a3c9b30cfd368cc5c4259b20578fb40ebfbe3a42acf9312341f5f9a67`.
+Schema 1, `e6eb33ed46d1bf56169eb9dda774abf69bd8d7b8826f9c1edfc05631009669c0`.
 
 These rules describe the contract for each phase. Registration alone does not prove enforcement or measurement.
 The EXPLAIN identity fields are `Schema Version`, `Schema Digest`, `Operation ID`, `Phase ID`, `Resource ID`, `Unit` and `Kind`.
@@ -848,7 +848,7 @@ Run `scripts/gen/limits.sh --inventory` for expression trees, fixture bindings a
 | `col.granule.refresh` | `serialize.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/granule_state.c@sift_granule_state_serialize` | `col_granule/state` |
 | `col.granule.refresh` | `fold_idx_part_digest.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold_idx.c@sift_col_delta_fold_idx_part_digest` | `col_granule/state` |
 | `col.granule.refresh` | `fold_part_digest.visits` | `count` | `observed` | `—` | `report` | `table/f2/col_delta/fold.c@fold_part_digest` | `col_granule/state` |
-| `col.wire.build` | `exact_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/part/format.h@sift_part_desc_set_exact_mask` | `col_wire/contract` |
+| `col.wire.build` | `exact_mask.visits` | `count` | `observed` | `—` | `report` | `col/f2/meta.h@sift_part_desc_set_exact_mask` | `col_wire/contract` |
 | `col.wire.build` | `dv_set_meta.visits` | `count` | `observed` | `—` | `report` | `col/f2/del/delvec_write.c@dv_set_meta` | `col_wire/contract` |
 | `core.cache.point` | `amcostestimate.visits` | `count` | `observed` | `—` | `report` | `col/f2/cost.c@sift_f2_amcostestimate` | `core_cache/point` |
 | `core.cache.point` | `granule_idle.visits` | `count` | `observed` | `—` | `report` | `table/f2/gcache.c@granule_idle` | `core_cache/point` |

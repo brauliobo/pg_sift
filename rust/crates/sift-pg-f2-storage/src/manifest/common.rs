@@ -6,7 +6,7 @@ use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
 use sift_host::{Host, RelHandle, SiftError};
 
 pub use sift_abi::ffi::CSiftExtent;
-/// C-ABI mirror of `SiftFsmSlabTable` header (`src/core/f2/fsm/fsm.h`, 8 bytes).
+/// C-ABI mirror of `SiftFsmSlabTable` header (`src/core/f2/meta.h`, 8 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftFsmSlabTableHdr {
@@ -16,7 +16,7 @@ pub struct CSiftFsmSlabTableHdr {
 
 pub use sift_pg_table::types::CSiftFsmStats;
 
-/// C-ABI mirror of `SiftTailCoarse` (`src/core/f2/fsm/fsm.h`, 48 bytes).
+/// C-ABI mirror of `SiftTailCoarse` (`src/core/f2/meta.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CSiftTailCoarse {
