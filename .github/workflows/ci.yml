@@ -257,15 +257,15 @@ jobs:
       - name: Cache actionlint
         uses: actions/cache@v5
         with:
-          path: ~/.local/bin/actionlint
+          path: ~/.cache/actionlint/actionlint
           key: actionlint-1.7.7-${{ runner.os }}-${{ runner.arch }}
       - name: actionlint
         run: |
-          if [ ! -x "$HOME/.local/bin/actionlint" ]; then
-            mkdir -p "$HOME/.local/bin"
-            (cd "$HOME/.local/bin" && bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7)
+          if [ ! -x "$HOME/.cache/actionlint/actionlint" ]; then
+            mkdir -p "$HOME/.cache/actionlint"
+            (cd "$HOME/.cache/actionlint" && bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7)
           fi
-          "$HOME/.local/bin/actionlint"
+          "$HOME/.cache/actionlint/actionlint"
 
   rust:
     name: Rust
