@@ -254,8 +254,18 @@ jobs:
         with:
           key: ${{ steps.ccache.outputs.cache-primary-key }}
           prefix: ccache-lint-${{ runner.arch }}-
+      - name: Cache actionlint
+        uses: actions/cache@v5
+        with:
+          path: ~/.local/bin/actionlint
+          key: actionlint-1.7.7-${{ runner.os }}-${{ runner.arch }}
       - name: actionlint
-        run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7 && ./actionlint
+        run: |
+          if [ ! -x "$HOME/.local/bin/actionlint" ]; then
+            mkdir -p "$HOME/.local/bin"
+            (cd "$HOME/.local/bin" && bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7)
+          fi
+          "$HOME/.local/bin/actionlint"
 
   rust:
     name: Rust
@@ -378,8 +388,20 @@ jobs:
 
   pg19:
     name: pg19-x86_64
+    needs: [changes, pg19-build]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg19-build.result == 'success' && needs.changes.outputs.pg19_tests != '[]' && needs.changes.outputs.pg19_prev == '' }}
+    uses: ./.github/workflows/ci-pg-test.yml
+    with:
+      pg: 19
+      arm: false
+      bin: pg19-x86_64
+      builds: ${{ needs.changes.outputs.pg19_builds }}
+      tests: ${{ needs.changes.outputs.pg19_tests }}
+
+  pg19-upgrade:
+    name: pg19-x86_64 (upgrade)
     needs: [changes, pg19-build, pg18-build]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg19-build.result == 'success' && needs.changes.outputs.pg19_tests != '[]' && (needs.changes.outputs.pg19_prev == '' || needs.pg18-build.result == 'success') }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg19-build.result == 'success' && needs.pg18-build.result == 'success' && needs.changes.outputs.pg19_tests != '[]' && needs.changes.outputs.pg19_prev != '' }}
     uses: ./.github/workflows/ci-pg-test.yml
     with:
       pg: 19
@@ -853,7 +875,7 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, rust, rust-arm, pg18-build, pg18, pg-includes, static-analysis, pg17-build, pg17, pg18-upgrade, pg19-build, pg19, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
+    needs: [changes, lint, rust, rust-arm, pg18-build, pg18, pg-includes, static-analysis, pg17-build, pg17, pg18-upgrade, pg19-build, pg19, pg19-upgrade, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2

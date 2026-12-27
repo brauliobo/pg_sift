@@ -65,7 +65,53 @@ jobs:
       - id: rust
         uses: ./.github/actions/rust-lib
         with:
-          cache: testing
+          cache: macos
+
+      - id: cargo-key
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        run: |
+          prefix="sift-cargo-macos-$RUNNER_OS-$RUNNER_ARCH-"
+          echo "prefix=$prefix" >>"$GITHUB_OUTPUT"
+          echo "key=$prefix$(rustc -vV | scripts/build/sha256.sh | cut -c1-12)-${{ hashFiles('rust/Cargo.lock', 'rust/crates/**/Cargo.toml', 'rust/crates/**/*.rs', 'scripts/build/rust.mk') }}" >>"$GITHUB_OUTPUT"
+
+      - id: cargo-cache
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@v5
+        with:
+          path: rust/target
+          key: ${{ steps.cargo-key.outputs.key }}
+          restore-keys: |
+            ${{ steps.cargo-key.outputs.prefix }}
+
+      - name: Restore unchanged source mtimes for Cargo incremental reuse
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        run: python3 scripts/build/cargo-mtimes.py --restore rust/target
+
+      - name: Build libsift_rs.a (testing and release)
+        run: |
+          nice scripts/ci/build.sh --rust testing
+          nice scripts/ci/build.sh --rust release
+          cp rust/target/sift-opt/libsift_rs.a "$(brew --cache)/libsift_rs_release.a"
+
+      - name: Save source mtimes and trim final archive from Cargo target cache
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        run: |
+          python3 scripts/build/cargo-mtimes.py --save rust/target
+          rm -f rust/target/*/libsift_rs.a rust/target/*/deps/libsift_rs*.a
+
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.rust.outputs.cache-hit != 'true' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: rust/target
+          key: ${{ steps.cargo-key.outputs.key }}
+          prefix: ${{ steps.cargo-key.outputs.prefix }}
+
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        with:
+          path: ~/.cache/sift-rust
+          key: ${{ steps.rust.outputs.key }}
+          prefix: ${{ steps.rust.outputs.prefix }}
 
       - name: Cache the older releases
         uses: actions/cache@v5
@@ -138,7 +184,7 @@ jobs:
             brew style local/ci/pg_sift
             brew audit --strict --online local/ci/pg_sift
           fi
-          python3 - "$tap_formula" "$(brew --prefix ccache)/bin/ccache" <<'PYTHON'
+          python3 - "$tap_formula" "$(brew --prefix ccache)/bin/ccache" "$(brew --cache)/libsift_rs_release.a" <<'PYTHON'
           import json
           import os
           import sys
@@ -146,12 +192,14 @@ jobs:
 
           formula = Path(sys.argv[1])
           text = formula.read_text()
-          # Superenv filters the caller's PATH and CCACHE_* settings.
+          # Superenv filters the caller's PATH and CCACHE_* / SIFT_* settings.
           settings = {k: v for k, v in os.environ.items() if k.startswith("CCACHE_")}
           settings.setdefault("CCACHE_COMPILERCHECK", "content")
           lines = [f"    ENV[{json.dumps(k)}] = {json.dumps(v)}" for k, v in sorted(settings.items())]
           # Resolve /tmp -> /private/tmp so CCACHE_BASEDIR matches Makefile's $(abspath .).
           lines.append('    ENV["CCACHE_BASEDIR"] = buildpath.realpath.to_s')
+          # Reuse the prebuilt release archive so brew install --HEAD never recompiles Rust inside superenv.
+          lines.append(f'    ENV["SIFT_RS_LIB"] = {json.dumps(sys.argv[3])} if build.head?')
           text = text.replace("  def install\n", "  def install\n" + "\n".join(lines) + "\n", 1)
           text = text.replace('      system "make", *args',
                               f'      args << "SIFT_FAST_DEBUG=1"\n      args << "CC={sys.argv[2]} #{{ENV.fetch(\"CC\")}}"\n      system "make", "-j#{{ENV.make_jobs}}", *args', 1)
@@ -177,12 +225,6 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.ccache.outputs.cache-primary-key }}
           prefix: ccache-macos-${{ runner.arch }}-
-      - uses: ./.github/actions/cache-save
-        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
-        with:
-          path: ~/.cache/sift-rust
-          key: ${{ steps.rust.outputs.key }}
-          prefix: ${{ steps.rust.outputs.prefix }}
 
       - name: Keep the logs of a failed run
         if: failure()
