@@ -221,6 +221,7 @@ extern SiftRsPgCostParams sift_pg_cost_params(void);
 extern SiftRsPlannerConfig sift_pg_planner_config(void);
 extern int32 sift_pg_path_disabled_nodes(const Path *p);
 extern void sift_pg_path_set_disabled_nodes(Path *p, int32 n);
+extern void sift_add_path(RelOptInfo *rel, Path *path);
 extern bool sift_pg_path_more_disabled(const Path *a, const Path *b);
 extern bool sift_pg_path_less_disabled(const Path *a, const Path *b);
 extern bool sift_pg_constraint_enforced(Form_pg_constraint con);

@@ -161,8 +161,91 @@ static Path * ap_unique_path(PlannerInfo *root, RelOptInfo *rel, Path *path, Spe
  return path;
 #endif
 }
+void
+sift_add_path(RelOptInfo *rel, Path *path)
+{
+#if PG_VERSION_NUM < 180000
+	if (path != NULL && path->total_cost >= disable_cost)
+	{
+		double		ndis = floor(path->total_cost / disable_cost);
+		Cost		shift = ndis * disable_cost;
+		Cost		nreal = sift_strip_disable_cost(path->total_cost);
+		Path	   *shifted[64];
+		bool		shifted_startup[64];
+		int			nshifted = 0;
+		ListCell   *lc;
+
+		/*
+		 * PG 17 encodes disabled nodes as +disable_cost (1e10), which makes
+		 * add_path()'s 1.01 fuzz factor treat any two paths with the same
+		 * disable count as COSTS_EQUAL (1e8 fuzz). Temporarily strip the
+		 * shared shift during add_path() so real costs decide dominance as
+		 * PG 18's separate disabled_nodes counter does.
+		 */
+		foreach(lc, rel->pathlist)
+		{
+			Path	   *old = (Path *) lfirst(lc);
+
+			if (old->total_cost >= disable_cost && floor(old->total_cost / disable_cost) == ndis)
+			{
+				Cost		oreal = sift_strip_disable_cost(old->total_cost);
+
+				if (old->param_info == path->param_info &&
+					old->parallel_workers == path->parallel_workers &&
+					nreal * 1.01 < oreal)
+				{
+					rel->pathlist = foreach_delete_current(rel->pathlist, lc);
+					continue;
+				}
+				if (nshifted < 63)
+				{
+					bool		hs = old->startup_cost >= shift;
+
+					old->total_cost -= shift;
+					if (hs)
+						old->startup_cost -= shift;
+					shifted[nshifted] = old;
+					shifted_startup[nshifted] = hs;
+					nshifted++;
+				}
+			}
+		}
+		{
+			bool		hs = path->startup_cost >= shift;
+
+			path->total_cost -= shift;
+			if (hs)
+				path->startup_cost -= shift;
+			shifted[nshifted] = path;
+			shifted_startup[nshifted] = hs;
+			nshifted++;
+		}
+
+		add_path(rel, path);
+
+		foreach(lc, rel->pathlist)
+		{
+			Path	   *p = (Path *) lfirst(lc);
+
+			for (int i = 0; i < nshifted; i++)
+			{
+				if (shifted[i] == p)
+				{
+					p->total_cost += shift;
+					if (shifted_startup[i])
+						p->startup_cost += shift;
+					break;
+				}
+			}
+		}
+		return;
+	}
+#endif
+	add_path(rel, path);
+}
+
 AP_PG_CALL(sift_ap_add_path, (void *rel, void *path, SiftErrBuf *err),
-	add_path((RelOptInfo *) rel, (Path *) path))
+	sift_add_path((RelOptInfo *) rel, (Path *) path))
 AP_PG_CALL(sift_ap_add_partial_path, (void *rel, void *path, SiftErrBuf *err),
 	add_partial_path((RelOptInfo *) rel, (Path *) path))
 AP_PG_CALL(sift_ap_cheapest, (void *rel, SiftErrBuf *err),

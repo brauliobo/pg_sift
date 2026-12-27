@@ -405,6 +405,7 @@ CRT_BEGIN(SiftStatus sift_crt_pg_arg_init(FunctionCallInfo p0, uint64 *out_ret, 
 	SIFT_INVARIANT(AggCheckCallContext(p0, &cx), "sift.arg_max: called outside an aggregate");
 	*out_ret = (uint64) (uintptr_t) cx;
 CRT_END
+CRT_ACTION(SiftStatus sift_crt_pg_arg_bytea(FunctionCallInfo p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) VARDATA_ANY(DatumGetByteaPP(p0->args[0].value));)
 CRT_ACTION(SiftStatus sift_crt_pg_estimate_datum(uint64 u0, uint64 u1, uint64 u2, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = datumEstimateSpace((Datum) u0, u1 != 0, u2 != 0, (int16) i1);)
 CRT_BEGIN(SiftStatus sift_crt_pg_serialize_datum(void *p0, uint64 u0, uint64 u1, uint64 u2, int64 i1, uint64 *out_ret, SiftErrBuf *err))
 	char *p = p0;

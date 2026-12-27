@@ -195,6 +195,7 @@ pg_actions! {
     sift_crt_pg_copy_datum(u0: u64, u1: u64, i1: i64, out_ret: *mut u64);
     sift_crt_pg_compare_datum(p0: *mut c_void, u0: u64, out_ret: *mut u64);
     sift_crt_pg_arg_init(p0: *mut c_void, out_ret: *mut u64);
+    sift_crt_pg_arg_bytea(p0: *mut c_void, out_ret: *mut u64);
     sift_crt_pg_estimate_datum(u0: u64, u1: u64, u2: u64, i1: i64, out_ret: *mut u64);
     sift_crt_pg_serialize_datum(p0: *mut c_void, u0: u64, u1: u64, u2: u64, i1: i64, out_ret: *mut u64);
     sift_crt_pg_restore_datum(p0: *mut c_void, out_p0: *mut *mut c_void, out_u0: *mut u64, out_ret: *mut u64);

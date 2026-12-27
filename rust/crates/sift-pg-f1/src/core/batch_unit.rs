@@ -20,7 +20,7 @@ use crate::core::f1_limit;
 use crate::core::unit_read::{sift_rs_cunit_chunk, sift_rs_cunit_keys, sift_rs_cunit_row_keys};
 use crate::core::{SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftColBatchC, bit_test};
 use crate::table::col::dict::{SiftCDictC, cdict_len, sift_rs_cdict_intern};
-use crate::table::col::dict_order::sift_cdict_get;
+use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::host_helpers::host_alloc;
 
 struct UnitLeaf {
@@ -174,7 +174,25 @@ fn unit_emit(
                 key = i64::from(cur);
             } else {
                 let mut slen = 0u32;
-                let s = sift_cdict_get(sdict, key as u32, &mut slen);
+                let s = if !(*sdict).look.is_null() {
+                    #[cfg(feature = "host-pg")]
+                    {
+                        let mut out = ptr::null();
+                        crate::seg::dict_search_exports::sift_rs_look_str(
+                            (*sdict).look,
+                            key as u32,
+                            &mut slen,
+                            &mut out,
+                        )?;
+                        out
+                    }
+                    #[cfg(not(feature = "host-pg"))]
+                    {
+                        ((*(*sdict).look).str_fn)((*sdict).look, key as u32, &mut slen)
+                    }
+                } else {
+                    sift_cdict_str(sdict, key as u32, &mut slen)
+                };
                 if !leaf_fits_inner(dst, col, s.cast::<u8>(), slen) {
                     vals_put_inner(
                         mcxt,

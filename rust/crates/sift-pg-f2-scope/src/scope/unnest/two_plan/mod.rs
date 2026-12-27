@@ -928,9 +928,10 @@ pub unsafe extern "C" fn sift_rs_two_stream_specs(
                 || p.is_table != bs.is_table
                 || !same_spec_rows(p, bs)
                 || r.is_null() != br.is_null()
-                || (!r.is_null() && (*r).summary_oid != (*br).summary_oid
-                    || (*r).ord != (*br).ord
-                    || !t_pg_node_pred((*r).keys, (*br).keys, 0))
+                || (!r.is_null()
+                    && ((*r).summary_oid != (*br).summary_oid
+                        || (*r).ord != (*br).ord
+                        || !t_pg_node_pred((*r).keys, (*br).keys, 0)))
                 || p.naggs != bs.naggs
                 || p.nfcols != bs.nfcols
                 || (*p.ext).ndims > (*bs.ext).ndims

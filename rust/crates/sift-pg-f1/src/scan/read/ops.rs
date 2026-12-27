@@ -73,8 +73,20 @@ pub unsafe fn sift_rs_col_unit_dict_match(
             if (op as u32) != SIFT_COL_CMP_EQ {
                 check_status(cdict_match_try(d, op, c, lut, err))?;
             } else {
-                let code =
-                    crate::table::col::dict::sift_cdict_find(d, (*c).v as *const c_char, (*c).len);
+                let code = if !(*d).look.is_null() {
+                    let mut c_out = -1i64;
+                    check_status(crate::guard::run_ffi(err, || {
+                        crate::seg::dict_search_exports::sift_rs_look_find(
+                            (*d).look,
+                            (*c).v as *const c_char,
+                            (*c).len,
+                            &mut c_out,
+                        )
+                    }))?;
+                    c_out
+                } else {
+                    crate::table::col::dict::sift_cdict_find(d, (*c).v as *const c_char, (*c).len)
+                };
                 if code >= 0 {
                     *lut.add((code >> 6) as usize) |= 1u64 << (code & 63);
                 }

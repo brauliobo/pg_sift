@@ -501,7 +501,7 @@ SiftStatus sift_ca_first_path(bool flag0, bool flag1, double cost0, double cost1
 		cp->path.parallel_safe = ((Path *)arg2)->parallel_safe,
 		cp->path.parallel_workers = flag0 ? ((Path *)arg2)->parallel_workers : 0;
 		sift_path_copy_disabled(&cp->path, (const Path *)arg2);
-		flag1 ? (sift_agg_force_price(&cp->path), add_path((RelOptInfo *)arg1, &cp->path)) : (void)0;
+		flag1 ? (sift_agg_force_price(&cp->path), sift_add_path((RelOptInfo *)arg1, &cp->path)) : (void)0;
 		(*arg3) = cp;
 	); }
 

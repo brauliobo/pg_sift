@@ -78,18 +78,12 @@ SELECT
   (g % 50) + 1,
   date '2025-01-01' + (g % 365),
   CASE WHEN g % 50 = 0 THEN 'US' ELSE 'BR' END,
-  jsonb_build_object('total', (g % 10) + 1, 'clean', (g % 5) + 1),
+  ('{"total":' || ((g % 10) + 1) || ',"clean":' || ((g % 5) + 1) || '}')::jsonb,
   CASE WHEN g % 3 = 0 THEN '[{"kind":"reply","body":"ok"}]'::jsonb ELSE '[]'::jsonb END,
-  jsonb_build_object(
-    'status', CASE WHEN g % 2 = 0 THEN 'ok' ELSE 'pending' END,
-    'items', jsonb_build_array(
-      jsonb_build_object(
-        'label', 'lbl_' || (g % 10),
-        'sign', CASE WHEN g % 2 = 0 THEN 'pos' ELSE 'neg' END,
-        'weight', 1.5
-      )
-    )
-  )
+  ('{"status":"' || CASE WHEN g % 2 = 0 THEN 'ok' ELSE 'pending' END
+    || '","items":[{"label":"lbl_' || (g % 10)
+    || '","sign":"' || CASE WHEN g % 2 = 0 THEN 'pos' ELSE 'neg' END
+    || '","weight":1.5}]}')::jsonb
 FROM generate_series(1, 60000) g; -- 60k rows exceeds the small-table cost threshold without agg_force
 INSERT INTO t4_facts_nv SELECT * FROM t4_facts WHERE id <= 3000;
 INSERT INTO t4_facts_ne SELECT * FROM t4_facts WHERE id <= 3000;
@@ -636,11 +630,10 @@ SELECT
     WHEN g = 9 THEN '{"status":"ok","num":null,"items":[{"label":"lbl_9"}]}'::jsonb
     WHEN g = 12 THEN '{"status":"ok","items":[{"label":"lbl_2"}]}'::jsonb
     WHEN g = 15 THEN '{"status":"ok","num":9007199254740993,"items":[{"label":"lbl_5"}]}'::jsonb
-    ELSE jsonb_build_object(
-      'status', CASE WHEN (g % 500) + 1 = 1 THEN 'pending' WHEN g % 2 = 0 THEN 'ok' ELSE 'pending' END,
-      'num', (g % 10) + 1,
-      'items', jsonb_build_array(jsonb_build_object('label', 'lbl_' || (g % 10)))
-    )
+    ELSE ('{"status":"'
+      || CASE WHEN (g % 500) + 1 = 1 THEN 'pending' WHEN g % 2 = 0 THEN 'ok' ELSE 'pending' END
+      || '","num":' || ((g % 10) + 1)
+      || ',"items":[{"label":"lbl_' || (g % 10) || '"}]}')::jsonb
   END
 FROM generate_series(1, 60000) g; -- 60k rows exceeds the small-table cost threshold without agg_force
 CREATE INDEX t4_neon_sift ON t4_neon USING sift_col (entity_id, event_date, bad_txt, notes, doc)

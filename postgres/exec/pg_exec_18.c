@@ -371,7 +371,7 @@ void sift_sql_pg_path(PlannerInfo *root, RelOptInfo *rel, List *list, double sta
 	Path *path = (Path *)sift_agg_make_path(rel, &sift_agg_stream_path_methods, startup, total, groups,
 											root->group_pathkeys, list, NIL);
 	path->parallel_safe = parallel;
-	add_path(rel, path);
+	sift_add_path(rel, path);
 }
 void sift_sql_pg_plan(PlannerInfo *root, CustomPath *best, List *target, Plan **plan) {
 	List *list = best->custom_private;

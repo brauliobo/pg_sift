@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             let bd = &mut *arg.cast::<CBulkDelete>();
             let (index, report_prog, removed) = (
                 (*bd.info).index,
-                (*bd.info).report_progress,
+                sift_pg_base::sys::pg_ivinfo_report_progress(bd.info.cast()),
                 (*bd.stats).tuples_removed,
             );
             let (cx, old) = vac_alloc_switch_ctx()?;

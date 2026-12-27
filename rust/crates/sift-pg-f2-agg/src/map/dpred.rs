@@ -291,8 +291,9 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
         let pg = if !existing.is_null() && !unsafe { *existing.add(idx as usize) }.is_null() {
             unsafe { *existing.add(idx as usize) }
         } else {
-            let estate: *const sift_abi::PgExecutorState = unsafe { rd_off(ps, 16) };
-            let ex: *mut sift_abi::HostMemCtx = unsafe { rd_off(estate, 192) };
+            let estate = unsafe { sift_pg_base::sys::pg_planstate_state(ps.cast()) };
+            let ex: *mut sift_abi::HostMemCtx =
+                unsafe { sift_pg_base::sys::pg_estate_query_cxt(estate.cast()).cast() };
             let old = unsafe { f2_mcxt_switch(ex) };
             if unsafe { (*cache_slot).is_null() } {
                 let arr = unsafe { f2_palloc_in(ex, ncache.max(1) as usize * 8, true, err) };

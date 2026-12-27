@@ -415,21 +415,3 @@ pub unsafe extern "C" fn sift_cdict_str(
             .cast::<c_char>()
     }
 }
-
-/// # Safety
-/// `d` must be valid with `code < d.n`; `len` must be valid writable.
-pub unsafe extern "C" fn sift_cdict_get(
-    d: *const SiftCDictC,
-    code: u32,
-    len: *mut u32,
-) -> *const c_char {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let dr = &*d;
-        if !dr.look.is_null() {
-            ((*dr.look).str_fn)(dr.look, code, len)
-        } else {
-            sift_cdict_str(d, code, len)
-        }
-    }
-}

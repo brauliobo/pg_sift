@@ -431,6 +431,7 @@ pub fn index_scan(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
             } else {
                 0
             };
+            let jt = pg_leaf::join_type(jt)?;
             out = [jt | (u64::from(iu != 0) << 32), jq, o2, o3];
         }
         3 => {

@@ -2,6 +2,7 @@
 #include "postgres.h"
 #include "table/f2/ffi.h"
 #include "postgres/pg_storage.h"
+extern void sift_add_path(RelOptInfo *rel, Path *path);
 #include "access/attmap.h"
 #include "utils/tuplesort.h"
 #include "executor/nodeSubplan.h"
@@ -392,7 +393,7 @@ SiftStatus sift_pg_f2exec_make_node(void *p_0, void *p_1, void *p_2, double f_0,
 				  cp->path.pathkeys = ((PlannerInfo *) p_0)->query_pathkeys, cp->path.rows = f_0,
 				  cp->path.startup_cost = f_1, cp->path.total_cost = f_2,
 				  cp->methods = &sift_agg_proj_sort_path_methods, cp->custom_private = (List *) p_2,
-				  add_path((RelOptInfo *) p_1, &cp->path);
+				  sift_add_path((RelOptInfo *) p_1, &cp->path);
 	); }
 SiftStatus sift_pg_f2exec_scan_key_entry_initialize(void *p_0, uint64 u_0, uint32 w_1, uint32 w_2, uint32 w_3, int32 s_0, int32 s_1, int32 s_2, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(ScanKeyEntryInitialize((ScanKey) p_0, s_0, (AttrNumber) s_1, (StrategyNumber) s_2, (Oid) w_1,

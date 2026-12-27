@@ -121,9 +121,9 @@ pub unsafe extern "C" fn sift_col_ambulkdelete(
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            // IndexVacuumInfo: index @ 0, heaprel @ 8, analyze_only @ 16, report_progress @ 17
+            // IndexVacuumInfo: index @ 0; report_progress offset varies by PG major (17 in PG 17/18, 18 in PG 19).
             let index = *info.cast::<*mut c_void>();
-            let report_progress = *info.cast::<u8>().add(17) != 0;
+            let report_progress = sift_pg_base::sys::pg_ivinfo_report_progress(info.cast());
             if report_progress {
                 let rc;
                 crate::try_status!({

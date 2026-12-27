@@ -542,7 +542,9 @@ pub(super) unsafe fn argext_deserial(
 ) -> SiftStatus {
     unsafe {
         let fc = a_p0;
-        let body = (pg::sift_crt_pg_arg(fc, 0) as usize as *const u8).add(4);
+        let mut body_ret: u64 = 0;
+        st_try!(pg::sift_crt_pg_arg_bytea(fc, &mut body_ret, err));
+        let body = body_ret as usize as *const u8;
         let (cmp_type, val_type, coll) = (
             *body.cast::<u32>(),
             *body.add(4).cast::<u32>(),

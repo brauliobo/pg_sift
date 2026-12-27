@@ -453,7 +453,7 @@ impl SemiJoin {
             return Ok(());
         }
         pg_leaf::cheapest(ks)?;
-        let (ou, inn) = if a.join_type == 9 {
+        let (ou, inn) = if a.join_type == sift_pg_sys::pg_layout().join_unique_inner as u64 {
             (
                 u2p(fd_get(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
                 u2p(fd_get(ks, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH)),
