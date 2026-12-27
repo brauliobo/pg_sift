@@ -531,7 +531,7 @@ pub(crate) fn segw_add_preagg(
                 && (dim[c]
                     || (!w.set.is_null() && !(*w.set.add(c)).blobs.data.is_null())
                     || (!w.hll.is_null() && !(*w.hll.add(c)).blobs.data.is_null())
-                    || (!w.pt.is_null() && (*w.pt.add(c)).want || (*w.pt.add(c)).ord));
+                    || (!w.pt.is_null() && ((*w.pt.add(c)).want || (*w.pt.add(c)).ord)));
             if need_remap {
                 let mut remapped = vec![0i64; (v.n as usize).max(1)];
                 let dmap = *w.dictmap.add(c);

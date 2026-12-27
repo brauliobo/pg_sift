@@ -326,6 +326,8 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInf
                 status
             });
             let index = oc as usize as *mut c_void;
+            #[cfg(feature = "testing")]
+            crate::try_status!(pg::raw::open_gate(eb).0);
             let heapoid = sift_cpg_rel_indrelid(index.cast());
             let mut heap = ptr::null_mut();
             let st = sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb);

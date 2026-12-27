@@ -11,6 +11,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
+use sift_pg_base::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_result_out;
 
@@ -147,11 +148,10 @@ pub(crate) unsafe fn vac_maint_enq_one_try(
 }
 
 unsafe extern "C" fn ask_queue_cb(event: c_int, _arg: *mut c_void) {
-    // XACT_EVENT_COMMIT=0, XACT_EVENT_ABORT=2, XACT_EVENT_PREPARE=3 (PG 18 xact.h)
     let mode = match event {
-        2 => 0,
-        0 => 1,
-        3 => 2,
+        XACT_EVENT_ABORT => 0,
+        XACT_EVENT_COMMIT => 1,
+        XACT_EVENT_PREPARE => 2,
         _ => return,
     };
     struct ResetAskedGuard;

@@ -674,26 +674,6 @@ pub(super) unsafe fn participate(
         }
     }
     let finished = unsafe { sift_handoff_finish(out.cast()) };
-    #[cfg(feature = "testing")]
-    unsafe {
-        let pid = sift_pg_base::pg::externs::MyProcPid;
-        let phase = if (*sh).mode == MODE_MAPS {
-            "maps"
-        } else {
-            "fold"
-        };
-        super::pg_leaf::span(&format!(
-            "usage {pid} {phase} {} {}",
-            (*mem).peak_bytes,
-            (*mem).budget
-        ));
-        if (*sh).mode == MODE_BUILD {
-            super::pg_leaf::debug1_str(&format!(
-                "scope handoff id={who} spill={}",
-                finished.disk_len
-            ));
-        }
-    }
     unsafe {
         ptr::copy_nonoverlapping(
             (&raw const finished).cast::<u8>(),

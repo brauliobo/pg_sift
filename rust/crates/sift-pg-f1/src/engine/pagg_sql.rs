@@ -13,9 +13,9 @@ use sift_host::SiftError;
 use crate::abi::ws::SiftColUnitC;
 use crate::col::pg_prim::{
     sift_cpg_active_snap, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
-    sift_cpg_col_open_index, sift_cpg_cstr_to_text, sift_cpg_ereport_msg, sift_cpg_f8_datum,
-    sift_cpg_index_close, sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_rel_name,
-    sift_cpg_srf_init, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_col_open_index, sift_cpg_cstr_to_text, sift_cpg_f8_datum, sift_cpg_index_close,
+    sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_rel_name, sift_cpg_srf_init,
+    sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::{SiftCAggC, SiftCHistDimC};
@@ -32,7 +32,6 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 
 use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
-use crate::consts::PG_ERROR;
 
 use crate::engine::pg_pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};
 
@@ -277,15 +276,9 @@ fn find_leaf_rs(
         }
         let iname = core::ffi::CStr::from_ptr(sift_cpg_rel_name(index)).to_string_lossy();
         let nstr = String::from_utf8_lossy(want);
-        let msg = format!("index \"{iname}\" has no leaf \"{nstr}\"\0");
-
-        sift_pg_base::host_result!(sift_cpg_ereport_msg(
-            PG_ERROR,
-            msg.as_ptr().cast(),
-            ptr::null(),
-            ptr::null()
-        ))?;
-        Ok(-1)
+        return Err(SiftError::invalid(format!(
+            "index \"{iname}\" has no leaf \"{nstr}\""
+        )));
     }
 }
 

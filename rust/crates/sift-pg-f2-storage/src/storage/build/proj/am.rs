@@ -410,7 +410,9 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let mut cur_n = 0;
                 let mut cur_mem = 0u64;
                 sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut cur_mem);
-                if cur_n > 0 && cur_mem >= budget {
+                let run_mem = (runs.len() as u64).saturating_mul(65536);
+                let scan_budget = budget.saturating_sub(run_mem).max(budget / 2);
+                if cur_n > 0 && cur_mem >= scan_budget {
                     spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
                 }
 
@@ -445,11 +447,13 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     }
                 }
                 heap_m.build();
+                let run_mem = (runs.len() as u64).saturating_mul(65536);
+                let merge_budget = budget.saturating_sub(run_mem).max(budget / 4);
                 while let Some(idx) = heap_m.peek_min() {
                     let mut cur_n = 0;
                     let mut cur_mem = 0u64;
                     sift_r3_pa_rowbuf_info(rows, &mut cur_n, &mut cur_mem);
-                    if cur_n > 0 && cur_mem >= budget {
+                    if cur_n > 0 && cur_mem >= merge_budget {
                         flush_rows_buf(
                             index,
                             layout,

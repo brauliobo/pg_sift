@@ -123,7 +123,15 @@ pub(crate) fn sift_r3_host_worker_queue_enter_io() {
 
 #[inline]
 pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
-    unsafe { super::pg_syms::pg_usleep(ms * 1000) };
+    if ms <= 0 {
+        return;
+    }
+    // SAFETY: waits on `MyLatch` with `SiftMaintenanceNap` and handles interrupts via `pg_rs_call`.
+    unsafe {
+        pg_rs_call(ptr::null_mut(), |eb| {
+            crate::crt::small_pg::sift_rs_r3_wait(0, ms, eb)
+        });
+    }
 }
 
 // ---- Worker direct C-ABI exports & callbacks ----

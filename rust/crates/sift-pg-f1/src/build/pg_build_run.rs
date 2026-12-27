@@ -700,8 +700,8 @@ pub(super) unsafe fn serial_build(
                     colb_scan(&mut b, heap, info)?
                 };
                 pg_progress_update(F1_PROGRESS_SUBPHASE, SIFT_COL_PHASE_WRITE);
-                pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
                 let nsegs = colb_end(&mut b)?;
+                pg_test_phase_wait(SIFT_TEST_PHASE_COL_BUILD_WRITE)?;
                 pg_mem_assert_within(&mut mt)?;
                 Ok((heap_tuples, nsegs))
             }

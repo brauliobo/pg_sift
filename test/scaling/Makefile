@@ -70,7 +70,7 @@ clean:
 .PHONY: all run negative clean
 -include $(HARNESS:.o=.d) $(INSTR:.o=.d)
 
-$(OUT)/contracts $(OUT)/contracts-release: contracts.c $(SRC)/core/steps.h
+$(OUT)/contracts $(OUT)/contracts-release: contracts.c $(SRC)/core/sift.h
 	@mkdir -p $(@D)
 	@$(CCACHE) $(CC) $(CFLAGS) $(if $(filter %/contracts,$@),-DSIFT_TESTING) -no-pie -o $@ $<
 

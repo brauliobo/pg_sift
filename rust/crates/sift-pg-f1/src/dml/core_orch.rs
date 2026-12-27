@@ -3,7 +3,9 @@
 //! (`sift_tbl_rel*`, `sift_tbl_vers_*`, `sift_tbl_f1_chain_end`, `sift_tbl_fetch_*`,
 //! `sift_tbl_f1_{insert,delete,update,lock}*`).
 
-use crate::abi::consts::SIFT_TOMB_UPDATE;
+use crate::abi::consts::{
+    SIFT_TOMB_UPDATE, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE,
+};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -122,8 +124,7 @@ fn drain_f1_delete_queue() {
 /// # Safety
 /// Called by PostgreSQL xact callback machinery.
 pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
-    // XACT_EVENT_COMMIT=0, ABORT=1, PREPARE=2
-    if ev != 0 && ev != 1 && ev != 2 {
+    if ev != XACT_EVENT_COMMIT && ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PREPARE {
         return;
     }
     sift_rs_f1_relcache_xact_begin();

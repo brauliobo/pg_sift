@@ -299,6 +299,9 @@ unsafe fn sc_key_pairs(
             .0);
         }
         let spec = (*sp).s[ord as usize];
+        if nkeys == 0 {
+            return Ok(Vec::new());
+        }
         let mut sorted = Vec::new();
         let has_keys = !keys.is_null();
         if has_keys && nkeys > 0 {
