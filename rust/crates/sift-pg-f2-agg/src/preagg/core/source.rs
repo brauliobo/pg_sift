@@ -68,7 +68,6 @@ pub(crate) const fn preagg_dv_current(r: &SiftDerivedRecord, desc: &SiftPartDesc
         && r.link.src_dv_gen == want_dv_gen
         && r.link.src_ndead == (desc.ndead as u32)
 }
-#[inline]
 pub(crate) fn preagg_record_unit(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,

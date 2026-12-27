@@ -104,7 +104,6 @@ pub const fn key_equality_ok(
 /// Packed union arm column roles (`match.c::Roles`).
 ///
 /// Encodes `0 = invalid`, `1 = ['m']`, `2 = ['m', 'k']`, `3 = ['k', 'm']`.
-#[inline]
 pub const fn classify_arm_roles(
     ncols: usize,
     m0: bool,

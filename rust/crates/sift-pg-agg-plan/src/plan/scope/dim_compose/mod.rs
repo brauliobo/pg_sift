@@ -29,7 +29,6 @@ use sift_scope_plan::join_graph::{
 use sift_scope_plan::plan_core::measure_json_retry_cast;
 const SIFT_SLDIM_KEY_EXISTS: u8 = 2;
 const SIFT_SLDIM_ARR_FLAGS: u8 = 3;
-#[inline]
 pub fn pack_special_joins(
     join_info_list: u64,
 ) -> Result<(Vec<u32>, Vec<SpecialJoinDesc>), SiftError> {

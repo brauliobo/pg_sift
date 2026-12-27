@@ -71,7 +71,6 @@ unsafe extern "C" {
     pub(crate) fn sift_pg_plan_read_spec_part_info(spec: *const c_void, k: i32) -> u64;
     fn sift_pg_plan_read_foreach_ptr(p0: *const c_void, p1: *const c_void, i0: i64) -> u64;
 }
-#[inline]
 pub(crate) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         match op {

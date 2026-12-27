@@ -351,7 +351,6 @@ pub const fn two_plan_header_ok(
 
 /// Maps an outer `AVG`/`SUM`/`MIN`/`MAX` over an inner element aggregate (`two_map_agg` tail).
 /// Returns `(SiftTwoAggSrc, ecol)` or `(0, 0)` when unsupported.
-#[inline]
 pub const fn two_map_inner_elem_agg(
     oa_kind: u32,
     oa_typid: u32,

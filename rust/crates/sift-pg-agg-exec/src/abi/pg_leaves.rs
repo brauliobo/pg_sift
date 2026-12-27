@@ -8,35 +8,30 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::sys as pg;
 /* ---- Core SIFT_HOST_TRY execution wrapper ---- */
 #[inline]
 pub unsafe fn c_try<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
     unsafe {
         struct Ctx<T, F> {
-            f: *mut Option<F>,
-            out: *mut MaybeUninit<T>,
+            f: core::mem::ManuallyDrop<F>,
+            out: MaybeUninit<T>,
         }
         unsafe extern "C" fn tramp<T, F: FnOnce() -> T>(p: *mut c_void) {
             unsafe {
                 let ctx = &mut *p.cast::<Ctx<T, F>>();
-                if let Some(func) = (*ctx.f).take() {
-                    (*ctx.out).write(func());
-                }
+                let func = core::mem::ManuallyDrop::take(&mut ctx.f);
+                ctx.out.write(func());
             }
         }
-        let mut slot = Some(f);
-        let mut out = MaybeUninit::<T>::uninit();
         let mut ctx = Ctx {
-            f: &raw mut slot,
-            out: &raw mut out,
+            f: core::mem::ManuallyDrop::new(f),
+            out: MaybeUninit::<T>::uninit(),
         };
-        (host_result!(sift_pwt_try_call(tramp::<T, F>, (&raw mut ctx).cast())))?;
-        Ok(out.assume_init())
+        sift_pg_base::guard::call_try_raw(sift_pwt_try_call, tramp::<T, F>, (&raw mut ctx).cast())?;
+        Ok(ctx.out.assume_init())
     }
 }
-#[inline]
 pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
     unsafe {
         let mut a = [0u64; 8];
@@ -111,7 +106,6 @@ pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
         Ok(r)
     }
 }
-#[inline]
 pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
     let mut a = [0u64; 8];
     let n = args.len().min(8);
@@ -179,7 +173,6 @@ pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
     }
     Ok(r)
 }
-#[inline]
 pub fn fast(op: u32, a0: u64, a1: u64, a2: u64) -> u64 {
     let (p0, p1, p2) = (a0 as *mut c_void, a1 as *mut c_void, a2 as *mut c_void);
     unsafe {

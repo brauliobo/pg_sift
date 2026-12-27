@@ -5,7 +5,7 @@ pub use crate::f2::storage::abi::consts::{
     PG_EXCLUSIVE_LOCK, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
 };
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::host::{sift_mem_delete_release, sift_part_lock_release};
 use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
 use core::ffi::{c_int, c_void};
@@ -317,23 +317,26 @@ where
         assert!(!needs_drop::<F>());
         assert!(!needs_drop::<R>());
     }
-    #[repr(C)]
     struct State<R, F> {
         f: F,
-        out: Option<R>,
+        out: core::mem::MaybeUninit<R>,
     }
     unsafe extern "C" fn tramp<R: Copy, F: Copy + FnOnce() -> R>(arg: *mut c_void) {
         let st = unsafe { &mut *arg.cast::<State<R, F>>() };
         let func = st.f;
-        st.out = Some(func());
+        st.out.write(func());
     }
-    let mut state = State { f, out: None };
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2c_call_try(tramp::<R, F>, (&raw mut state).cast(), &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    match state.out {
-        Some(v) => Ok(v),
-        None => Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb)),
+    let mut state = State {
+        f,
+        out: core::mem::MaybeUninit::uninit(),
+    };
+    unsafe {
+        sift_pg_base::guard::call_try_raw(
+            sift_f2c_call_try,
+            tramp::<R, F>,
+            (&raw mut state).cast(),
+        )?;
+        Ok(state.out.assume_init())
     }
 }
 #[inline]

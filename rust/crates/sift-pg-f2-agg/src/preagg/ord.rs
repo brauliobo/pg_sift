@@ -130,7 +130,6 @@ unsafe fn f2_index_datum_err(
         true
     }
 }
-#[inline]
 unsafe fn f2_table_datum_err(
     def: *const CColDef,
     typid: u32,

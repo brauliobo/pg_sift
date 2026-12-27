@@ -49,7 +49,6 @@ fn xtime_pair(a: u32, b: u32) -> bool {
         (1082, 1114 | 1184) | (1114, 1082 | 1184) | (1184, 1082 | 1114)
     )
 }
-#[inline]
 unsafe fn f2as_row_bound_err(
     r_rel: *const c_void,
     f_rel: *const sift_pg_table::types::CSiftF2Rel,

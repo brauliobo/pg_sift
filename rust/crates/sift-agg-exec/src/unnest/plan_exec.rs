@@ -68,7 +68,6 @@ pub const fn unnest_match_type(typid: u32, base_typid: u32, agg_class: u32) -> b
 ///
 /// `pred_kind`: 0=table_datum, 1=is_type_tag, 2=is_untyped, 3=is_non_native, 4=is_non_native_qual.
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub const fn unnest_col_pred(
     pred_kind: u32,
     src: u32,

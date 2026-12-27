@@ -54,7 +54,6 @@ use sift_pg_base::abi::externs::MemoryContextDelete;
 fn last_errno() -> c_int {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
-#[inline]
 pub(super) unsafe fn query(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         let (a, b) = (p0.cast_mut(), p1.cast_mut());

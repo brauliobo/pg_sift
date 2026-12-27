@@ -88,7 +88,6 @@ pub(crate) fn vexpr_raise_special(fail: &crate::vexpr::kern::CVexprFail) -> Resu
         })
     }
 }
-#[inline]
 pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
     unsafe {
         match op {
@@ -244,7 +243,6 @@ pub fn try_cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftErro
         }
     }
 }
-#[inline]
 pub fn try_cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
     unsafe {
         match op {

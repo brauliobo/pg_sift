@@ -194,7 +194,6 @@ fn wire_skip_var(cur: *const u8, end: *const u8) -> (*const u8, bool) {
     }
 }
 use crate::f2::cube::wire::wire_unzig;
-#[inline]
 fn pck2_decode_keys(
     p: &mut *const u8,
     end: *const u8,
@@ -318,7 +317,6 @@ fn pck2_bsearch(
     }
     Ok(lo)
 }
-#[inline(always)]
 fn pck2_lookup_inner(
     c: &mut CSiftScopePck2Cursor,
     member: i64,

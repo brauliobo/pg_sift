@@ -181,7 +181,6 @@ fn ast_result(
     host_try_uninit(|eb| call(&mut out, eb))?;
     Ok(out)
 }
-#[inline]
 pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
     let node = a as *mut PgNode;
     Ok(unsafe {

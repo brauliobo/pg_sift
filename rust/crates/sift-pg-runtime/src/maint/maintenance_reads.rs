@@ -84,7 +84,6 @@ unsafe extern "C" {
     fn sift_pg_maint_read_tranche_new(p0: *const c_void) -> u64;
     fn sift_pg_maint_read_tranche_register(p0: *const c_void, p1: *const c_void) -> u64;
 }
-#[inline]
 pub(super) unsafe fn invoke(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> u64 {
     unsafe {
         match op {

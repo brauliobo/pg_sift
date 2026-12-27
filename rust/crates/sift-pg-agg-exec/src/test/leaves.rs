@@ -291,7 +291,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn sift_check_guards(result: *mut i32, err: *mut SiftErrBuf) -> SiftStatus;
 }
-#[inline]
 pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResult<()> {
     let st = unsafe {
         match (op, a.n0) {

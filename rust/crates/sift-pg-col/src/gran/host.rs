@@ -77,7 +77,6 @@ pub unsafe fn sift_f2d_gran_xid_to_fxid(xid: u32) -> u64 {
     let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(c_b0, u64::from(xid)) };
     c_res
 }
-#[inline]
 pub unsafe fn sift_f2d_gran_range_zone_types(
     rel: *mut sift_abi::HostRel,
     rows: *const c_void,

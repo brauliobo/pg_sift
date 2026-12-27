@@ -45,7 +45,6 @@ pub fn scale_f64_acc(v0: f64, v1: f64, exact_float: bool, mult: u64) -> Option<(
 
 /// Computes `TwoPreaggBatch` memory charge for one granule (`two_preagg_par.c:two_preagg_batch_add`).
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub const fn two_preagg_gran_bytes(
     span: u64,
     ncells: u64,

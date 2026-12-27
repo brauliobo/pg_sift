@@ -164,7 +164,6 @@ pub unsafe fn sift_r3_gpw_row_pack_build_try(
         st
     }
 }
-#[inline]
 pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
     rel: *mut HostRel,
     rows: *const c_void,

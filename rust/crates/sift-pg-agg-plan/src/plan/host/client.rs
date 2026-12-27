@@ -332,7 +332,6 @@ fn emit_list<E>(
     }
     Ok(false)
 }
-#[inline]
 pub(crate) fn try_visit_expr_children<E>(
     node: u64,
     mutate: bool,

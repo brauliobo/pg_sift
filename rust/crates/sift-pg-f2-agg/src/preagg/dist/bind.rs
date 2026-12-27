@@ -134,7 +134,6 @@ fn cal_value_compute_and_cache(
     });
     (state, trunc_ts, d0)
 }
-#[inline(always)]
 pub(crate) unsafe fn cal_value_inner(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,

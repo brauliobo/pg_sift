@@ -196,7 +196,6 @@ pub(crate) unsafe fn rank_deadkeys_clear(
 ) -> bool {
     unsafe { sift_deadkeys_clear(seg, sb, b, (*res).as_mut_ptr()) }
 }
-#[inline]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rank_deadkeys_tighten(
     seg: *mut CSiftSegment,

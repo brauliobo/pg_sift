@@ -64,7 +64,6 @@ pub enum ScalarLowerAction {
 
 /// Decides how `lower_scalar` lowers `(jbv_kind, store, col_type)` into virtual-attribute tests.
 /// `jbv_kind`: `0 = null, 1 = string, 2 = bool, 3 = numeric`.
-#[inline]
 pub const fn classify_scalar_lower(
     jbv_kind: i32,
     store: i32,

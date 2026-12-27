@@ -257,7 +257,6 @@ pub unsafe fn sift_agg_preagg_elem_bind_fdims(
         true
     }
 }
-#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn elem_cell_passes_inner(
     o: *const CSiftF2GranOffer,

@@ -447,7 +447,6 @@ pub struct DecodeSelPlan {
 }
 
 /// Computes `decode_sel` mode flags (`DEC_BATCH=1`, `DEC_MEMBER_FIRST=2`, `DEC_REUSE_MEMBER=4`).
-#[inline]
 pub fn plan_decode_sel(inp: &DecodeSelInput) -> DecodeSelPlan {
     let want_filter = inp.r_want_filter && inp.excl_leaf >= 0;
     let batch = (inp.dflags & 1) != 0;

@@ -61,7 +61,6 @@ pub const fn vec_dict_cap(has_ext: bool, v: i32, fvec: i32, naggs: i32, agg_kind
 
 /// Computes the enabled `SC_*` shortcut bitmask for an `AggScan` (`scan.c:agg_scan_shortcuts`).
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub const fn agg_scan_shortcuts(
     has_emit: bool,
     has_gate: bool,

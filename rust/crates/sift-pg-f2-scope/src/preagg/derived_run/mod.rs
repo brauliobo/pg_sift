@@ -310,7 +310,6 @@ pub(crate) unsafe fn sift_host_derived_ops_merge_or_build(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub(crate) unsafe fn sift_host_derived_ops_build_or_merge_one(
     ops: *const CDerivedOps,
     heap: *mut sift_abi::HostRel,

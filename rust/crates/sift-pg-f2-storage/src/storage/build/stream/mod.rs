@@ -375,7 +375,6 @@ pub fn sift_r3_saux_skip_caps(budget: u64, off_max: u64, auto_cap: &mut u64, exp
     *auto_cap = ac;
     *exp_cap = ec;
 }
-#[inline]
 pub unsafe fn sift_r3_saux_skip_write_section(
     out: *mut CPartBuf,
     h: *const CSkipIndexHeader,

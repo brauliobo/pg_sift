@@ -107,7 +107,6 @@ pub enum FormatLackCode {
 
 /// Checks whether the storage format satisfies all capabilities required by the compiled spec.
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub const fn single_format_lacks(
     has_ops: bool,
     has_zone: bool,

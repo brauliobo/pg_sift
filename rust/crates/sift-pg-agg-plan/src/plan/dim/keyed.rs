@@ -202,7 +202,6 @@ pub fn shm_epochs() -> Option<(u64, u64)> {
     let (mut expr, mut typ) = (0, 0);
     unsafe { sift_keyed_epochs(&mut expr, &mut typ) }.then_some((expr, typ))
 }
-#[inline(always)]
 pub fn dk_host(op: u32, a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();

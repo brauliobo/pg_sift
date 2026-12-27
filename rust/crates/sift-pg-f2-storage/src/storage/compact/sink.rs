@@ -223,7 +223,6 @@ pub use crate::f2::storage::compact::runner::batch_api::{
     sift_derived_list_view_end, sift_f2s_bridge_begin, sift_f2s_bridge_needed,
 };
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub unsafe fn sift_f2s_lineage_attach_run(
     rel: *mut HostRel,
     part_id: u64,

@@ -639,7 +639,6 @@ pub fn ndv_add_inline(ndv: &mut SiftMStatsNdv, h: u64) {
     }
 }
 
-#[inline]
 pub fn ss_add(a: &mut MColAcc, val: u64, repeat: u64) {
     let mut pos = ss_bucket(val);
     loop {

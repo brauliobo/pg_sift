@@ -398,7 +398,6 @@ pub struct HybridRouteOutcome {
 }
 
 /// Resolves empty-short-circuit and adaptive/fixed direction routing at scan start.
-#[inline]
 pub fn hybrid_runtime_route_decide(
     has_plan: bool,
     plan_docs: f64,

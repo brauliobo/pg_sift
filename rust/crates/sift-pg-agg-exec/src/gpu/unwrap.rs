@@ -4,7 +4,6 @@ use core::slice;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_gpu::unwrap::{BlobUnwrapOutcome, unwrap_codec_blob};
-#[inline]
 const fn unwrap_err_cstr(msg: &str) -> &'static CStr {
     match msg.as_bytes() {
         b"a blob of a chunk is shorter than its header" => {

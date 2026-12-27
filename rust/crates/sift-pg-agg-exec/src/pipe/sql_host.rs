@@ -225,7 +225,6 @@ unsafe extern "C" {
     fn sift_sql_pg_average(lo: u64, hi: i64, scale: i64, count: u64, result: *mut u64);
     fn sift_sql_pg_key(typid: u64, value: i64, result: *mut u64);
 }
-#[inline]
 pub fn execute(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         match op {

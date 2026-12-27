@@ -140,7 +140,6 @@ pub(crate) unsafe fn sift_r3_bs_granule_assemble_buf_try(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub(crate) unsafe fn sift_r3_bs_granule_summarize_try(
     g: u32,
     cnt: c_int,

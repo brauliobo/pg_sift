@@ -519,7 +519,6 @@ pub fn vcal_extract_ts(
     ExtractOutput::I64 { vals, null_special }
 }
 
-#[inline]
 const fn extract_day_field(days: i32, local_rem_us: i64, field: VxField, is_date: bool) -> i64 {
     match field {
         VxField::Year => {

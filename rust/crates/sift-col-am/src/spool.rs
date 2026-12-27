@@ -128,7 +128,6 @@ pub fn plan_local_write(
 }
 
 /// Computes one chunk step of `shared_write`.
-#[inline]
 pub const fn plan_shared_write_step(
     mem: u64,
     resident_blocks: usize,
@@ -174,7 +173,6 @@ pub const fn plan_shared_write_step(
 }
 
 /// Validates and splits a spool read/skip of `len` bytes starting at `pos`.
-#[inline]
 pub const fn plan_spool_read(
     pos: u64,
     len: usize,

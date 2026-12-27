@@ -49,7 +49,6 @@ use sift_vec::cte_plan::series_engine::{
 pub fn resolve_values_rtes_rs(q: u64, outer: u64) -> Result<u64, SiftError> {
     checks::resolve_values(q, outer)
 }
-#[inline]
 fn pack_qflags_rs(q: u64) -> u64 {
     if q == 0 {
         return 0;

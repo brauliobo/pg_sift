@@ -273,7 +273,6 @@ pub struct PreaggArmDecision {
 }
 
 /// Computes the execution mode & bail flags for arm `a` in `two_run_preagg`.
-#[inline]
 #[must_use]
 pub const fn select_preagg_arm_mode(
     multi: bool,
@@ -411,7 +410,6 @@ pub fn pair_rollup_agg_ok(
 
 /// Checks the non-PG route/source/elem metadata compatibility in `arms_scan_compatible`.
 #[allow(clippy::too_many_arguments)]
-#[inline]
 #[must_use]
 pub const fn arms_scan_meta_compat(
     a_nsources: i32,

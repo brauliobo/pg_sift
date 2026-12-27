@@ -44,7 +44,6 @@ unsafe fn slot_desc(slot: *mut sift_abi::HostSlot) -> *mut c_void {
     let _ = fast(17, p_u64(slot), p_u64(info.as_mut_ptr()), 0);
     u64_p(info[2])
 }
-#[inline]
 pub fn try_cb_scan_state(op: u32, a: &mut SiftCoreBArgs) -> Option<Result<(), SiftError>> {
     unsafe {
         match op {

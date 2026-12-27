@@ -286,7 +286,6 @@ pub(crate) const fn cells_col_is_flag(src: u32, derive: i32, jleaf: i32, attno: 
 
 /// Checks whether an aggregate call is supported by element-cube cells (`sift_agg_cells_agg_ok`).
 #[allow(clippy::too_many_arguments)]
-#[inline]
 #[must_use]
 pub const fn cells_agg_ok(
     kind: u32,

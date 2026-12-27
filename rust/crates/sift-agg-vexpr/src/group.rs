@@ -152,7 +152,6 @@ pub const fn merge_may_raise(kind: u32, arg_typid: u32, exact_float: bool) -> bo
 }
 
 /// Classifies `AggAccOp` for `group_merge_acc`.
-#[inline]
 pub const fn classify_acc_op(
     kind: u32,
     arg_typid: u32,

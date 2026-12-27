@@ -281,7 +281,6 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
         SiftStatus::Ok
     }
 }
-#[inline]
 pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     s: *mut CStringInfoData,
     tids: *const u64,

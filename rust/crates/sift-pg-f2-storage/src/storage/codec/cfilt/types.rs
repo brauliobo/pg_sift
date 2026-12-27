@@ -233,7 +233,6 @@ pub(crate) fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
         }
     }
 }
-#[inline]
 pub(crate) fn bounds_verdict(t: &SiftCfTest, b: &SiftCfBounds) -> SiftCfResult {
     if t.kind == SiftCfKind::None {
         return SiftCfResult::False;

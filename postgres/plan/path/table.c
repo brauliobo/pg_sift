@@ -620,7 +620,7 @@ SiftStatus sift_table_pg_attnum(const char *in_str, Oid in_oid, AttrNumber *out_
 SiftStatus sift_table_pg_index_list(Relation in_relation, List **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = RelationGetIndexList(in_relation)); }
 SiftStatus sift_table_pg_require_relation(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_rel_must_exist(in_oid)); }
 SiftStatus sift_table_pg_meta_status(Relation in_relation, int *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_meta_peek_format(in_relation).status); }
-SiftStatus sift_table_pg_acl_mask(Oid in_oid, AclMode in_mask, AclMode *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = pg_class_aclmask(in_oid, GetUserId(), in_mask, ACLMASK_ANY)); }
+SiftStatus sift_table_pg_acl_mask(Oid in_oid, uint64 in_mask, uint64 *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = pg_class_aclmask(in_oid, GetUserId(), (AclMode) in_mask, ACLMASK_ANY)); }
 SiftStatus sift_table_pg_format_vtable(Relation in_relation, const SiftTableFormatOps **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_tbl_ops(in_relation)); }
 SiftStatus sift_table_pg_lock_relation(Oid in_oid, LOCKMODE in_mode, SiftErrBuf *err)
 {

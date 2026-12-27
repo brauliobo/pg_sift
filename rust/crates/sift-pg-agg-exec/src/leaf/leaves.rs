@@ -441,7 +441,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-#[inline]
 pub(super) unsafe fn run(op: u32, a: &mut SiftAggLeafArgs, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let [p0, p1, p2, p3, p4, p5, p6, p7, ..] = &mut a.p;

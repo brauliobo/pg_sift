@@ -31,7 +31,6 @@ const FSUM_POS_ZERO: u64 = 8;
 
 /// Bit-identical mirror of `fsum_of_double(sum, count)` (`src/agg/accumulator.h`).
 /// Returns `(n, v0, v1, aux)`.
-#[inline]
 #[must_use]
 pub fn fsum_of_double(sum: f64, count: i64) -> (i64, u64, i64, i64) {
     let mut n = count;
@@ -79,7 +78,6 @@ pub fn fsum_of_double(sum: f64, count: i64) -> (i64, u64, i64, i64) {
 
 /// Computes accumulator word count for one aggregate call in `PAR_KIND_GROUP` (`grp_agg_words`).
 /// Returns `-1` when unsupported.
-#[inline]
 #[must_use]
 pub const fn grp_agg_words(
     kind: u32,

@@ -23,7 +23,6 @@ pub(crate) fn sift_r3_bs_build_budget(nparticipants: c_int, noperators: c_int) -
     sift_r3_f2_build_budget(nparticipants, noperators)
 }
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub(crate) unsafe fn sift_r3_bs_stage_begin_try(
     index: *mut HostRel,
     f: *const CF2Rel,

@@ -98,7 +98,6 @@ pub struct CPlacement {
     pub n: c_int,
 }
 use sift_abi::ffi::CSiftTidIndexEntry;
-#[inline]
 unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDeltaPatch {
     let n = it.n.max(0) as usize;
     if n == 0 {

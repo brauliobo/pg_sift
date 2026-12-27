@@ -144,7 +144,6 @@ pub fn dim_load_cost(
 
 /// Pure cost calculation matching `sift_agg_join_dim_lookup_cost` + `sift_agg_join_key_pairs`.
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub fn dim_lookup_cost(
     mode: u32,
     nkeys: i32,

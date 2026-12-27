@@ -99,7 +99,6 @@ pub const fn normalize_interval(
 ///
 /// Returns `Some((arg_is_second, neg))` when the operator matches and is compatible
 /// with `outer_cast_fn` (`0` for no outer cast).
-#[inline]
 pub const fn classify_period_interval_op(outer_cast_fn: u32, op_fn: u32) -> Option<(bool, bool)> {
     let (arg_is_second, neg) = match op_fn {
         FN_DATE_PL_INTERVAL | FN_TIMESTAMP_PL_INTERVAL | FN_TIMESTAMPTZ_PL_INTERVAL => {

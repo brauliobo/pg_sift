@@ -81,7 +81,6 @@ pub fn const_to_double_exact(typid: u32, is_null: bool, raw_i64: i64, raw_f64: f
 
 /// Computes the 5-bit score-bin mask for a comparison against `cuts = [cut0, cut1]`
 /// (`map_each.c::sift_agg_scope_map_bin_filter`).
-#[inline]
 pub fn map_bin_cmp_mask(
     v: f64,
     cut0: f64,

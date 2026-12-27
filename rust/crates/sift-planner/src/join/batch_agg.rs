@@ -212,7 +212,6 @@ pub struct BaggColPlan {
 
 /// Compiles `BaggColPlan` for one key or aggregate column.
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub const fn bagg_compile_col(
     is_agg: bool,
     idx: i32,

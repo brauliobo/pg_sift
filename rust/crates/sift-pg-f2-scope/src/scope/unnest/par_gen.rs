@@ -305,7 +305,6 @@ pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const c_void) -> bool {
         build_par_plan(u_ptr.cast(), &mut sh).is_some()
     }
 }
-#[inline]
 fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, CSiftStrRef) {
     let is_null = if dim.dense {
         let dnull = dim.dnull[pay];

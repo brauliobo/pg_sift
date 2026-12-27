@@ -115,7 +115,6 @@ pub struct AggPlanHost {
     pub sys_shm_agg: SysShmAggHooks,
     pub sys_shm_agg_exports: SysShmAggExportsHooks,
 }
-#[inline]
 pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, sift_host::SiftError> {
     use crate::plan::host::client::{list_length, list_ptr, node_tags, read};
     let p = a as *const _;

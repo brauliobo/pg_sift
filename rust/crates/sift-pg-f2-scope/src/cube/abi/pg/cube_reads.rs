@@ -57,7 +57,6 @@ unsafe extern "C" {
     fn sift_pg_cube_read_lengthof(p_0: *mut *mut c_void, n_0: u32);
     fn sift_pg_cube_read_buffile_close_unwind(p_0: *mut c_void);
 }
-#[inline]
 pub(super) fn invoke(op: u32, a: &mut SiftF2aPgArgs) {
     unsafe {
         match op {

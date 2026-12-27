@@ -66,7 +66,6 @@ fn bytes_to_string(b: &[u8]) -> String {
     }
 }
 
-#[inline]
 pub(crate) fn c_col_to_safe_meta(d: &SiftColDef) -> ColDef {
     let mut flags = 0u32;
     if (d.flags & C_COLD_DERIVED) != 0 {

@@ -100,6 +100,25 @@ where
     }
 }
 
+/// Out-of-line core for `SIFT_HOST_TRY` wrappers (`c_try`, `pg_try`) that lease
+/// a pooled `SiftErrBuf` and invoke a C `try_fn(tramp, arg, err)` without
+/// inlining `HostErrPool` or `SiftErrBuf::default()` into every call site.
+///
+/// # Safety
+/// `try_fn` must invoke `tramp(arg)` at most once and only write errors to `err`.
+#[inline(never)]
+pub unsafe fn call_try_raw(
+    try_fn: unsafe extern "C" fn(
+        unsafe extern "C" fn(*mut core::ffi::c_void),
+        *mut core::ffi::c_void,
+        *mut SiftErrBuf,
+    ) -> SiftStatus,
+    tramp: unsafe extern "C" fn(*mut core::ffi::c_void),
+    arg: *mut core::ffi::c_void,
+) -> Result<(), SiftError> {
+    call_host(|eb| unsafe { try_fn(tramp, arg, eb as *mut SiftErrBuf) })
+}
+
 /// # Safety
 /// `err_out` must be null or a valid, writable `SiftErrBuf`.
 #[cold]
@@ -298,10 +317,11 @@ pub fn result_out<T>(
 
 #[inline]
 pub fn host_out<T>(
-    output: T,
+    mut output: T,
     call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<T, SiftError> {
-    result_out(output, |out| call_host(|err| call(out, err)))
+    call_host(|err| call(&mut output, err))?;
+    Ok(output)
 }
 
 /// Calls a status-returning host function with a trailing error buffer.
@@ -322,10 +342,29 @@ macro_rules! host_result {
 /// Reentrant callbacks borrow distinct error buffers until the outer call returns.
 #[inline]
 pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+    let eb = acquire_err_buf();
+    // SAFETY: `acquire_err_buf` returns a valid, exclusively leased `SiftErrBuf`.
+    let st = f(unsafe { &mut *eb });
+    // SAFETY: `eb` was returned by the matching `acquire_err_buf`.
+    unsafe { release_err_buf(eb, st) }
+}
+
+#[inline(never)]
+fn acquire_err_buf() -> *mut SiftErrBuf {
     #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
-    return HOST_ERR_POOL.run(f);
+    return HOST_ERR_POOL.acquire();
     #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
-    HOST_ERR_POOL.with(|pool| pool.run(f))
+    HOST_ERR_POOL.with(HostErrPool::acquire)
+}
+
+/// # Safety
+/// `eb` must be the pointer returned by the matching [`acquire_err_buf`] call.
+#[inline(never)]
+unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
+    #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+    return unsafe { HOST_ERR_POOL.release(eb, st) };
+    #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
+    HOST_ERR_POOL.with(|pool| unsafe { pool.release(eb, st) })
 }
 
 #[cold]
@@ -336,28 +375,50 @@ fn host_try_err_and_clear(st: SiftStatus, eb: &mut SiftErrBuf) -> SiftError {
     err
 }
 
+#[cold]
+#[inline(never)]
+unsafe fn release_overflow_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
+    // SAFETY: `eb` was allocated via `Box::into_raw(alloc_overflow_err_buf())`.
+    let eb = unsafe { Box::from_raw(eb) };
+    if st.is_ok() {
+        Ok(())
+    } else {
+        Err(err_from_buf(st, &eb))
+    }
+}
+
 impl HostErrPool {
     #[inline]
-    fn run(&self, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+    fn acquire(&self) -> *mut SiftErrBuf {
         let depth = self.depth.get();
-        let Some(slot) = self.bufs.get(depth) else {
-            let mut eb = alloc_overflow_err_buf();
-            let st = f(&mut eb);
-            return if st.is_ok() {
+        match self.bufs.get(depth) {
+            Some(slot) => {
+                self.depth.set(depth + 1);
+                slot.get()
+            }
+            None => Box::into_raw(alloc_overflow_err_buf()),
+        }
+    }
+
+    /// # Safety
+    /// `eb` must be the pointer returned by the matching [`Self::acquire`] call.
+    #[inline]
+    unsafe fn release(&self, eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), SiftError> {
+        let base = self.bufs.as_ptr() as usize;
+        let size = core::mem::size_of_val(&self.bufs);
+        let addr = eb as usize;
+        if addr >= base && addr < base + size {
+            let idx = (addr - base) / core::mem::size_of::<UnsafeCell<SiftErrBuf>>();
+            self.depth.set(idx);
+            if st.is_ok() {
                 Ok(())
             } else {
-                Err(err_from_buf(st, &eb))
-            };
-        };
-        self.depth.set(depth + 1);
-        // SAFETY: nested calls borrow distinct slots until this callback returns.
-        let eb = unsafe { &mut *slot.get() };
-        let st = f(eb);
-        self.depth.set(depth);
-        if st.is_ok() {
-            Ok(())
+                // SAFETY: `eb` is the leased pool slot for this depth.
+                Err(host_try_err_and_clear(st, unsafe { &mut *eb }))
+            }
         } else {
-            Err(host_try_err_and_clear(st, eb))
+            // SAFETY: `eb` is outside `self.bufs`, so it was heap-allocated in `acquire`.
+            unsafe { release_overflow_err_buf(eb, st) }
         }
     }
 }

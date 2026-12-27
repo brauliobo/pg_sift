@@ -167,11 +167,7 @@ pub fn opt_rel_open(
 }
 pub fn opt_require_any_priv(rel: *mut HostRel) -> Result<(), SiftError> {
     let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
-    if u64::from(crate::f2::pg::acl_mask(
-        relid as u32,
-        ACL_ANY_READ_WRITE as u32,
-    )?) == 0
-    {
+    if crate::f2::pg::acl_mask(relid as u32, ACL_ANY_READ_WRITE)? == 0 {
         let rk = u64::from(crate::f2::pg::rel_kind(relid as u32)?);
         let rname = tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0);
         crate::f2::pg::acl_error(rname.cast_mut().cast(), relid as u32, rk as i8, 1)?;

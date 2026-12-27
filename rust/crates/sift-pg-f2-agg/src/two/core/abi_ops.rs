@@ -187,7 +187,6 @@ pub const fn gran_nulls_none_have_mask(gn: &SiftPreaggGranNulls, flags: u32, mas
     }
     (gn.pat[1] & mask) == 0
 }
-#[inline]
 pub fn record_unit(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
@@ -421,7 +420,6 @@ pub fn fallback_work(uncovered_nf: i32, elem_only: bool, extra_checks: i32, gran
         + if elem_only { gran_rows * 0.5 } else { 0.0 }
         + (extra_checks as f64) * (gran_rows * 0.02)
 }
-#[inline]
 pub fn reads_for_aggs(
     cd: &CSiftPreaggCubeDesc,
     aggs: &[CSiftAggCall],

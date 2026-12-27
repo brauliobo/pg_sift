@@ -189,7 +189,6 @@ pub(super) unsafe fn fast_jb_off(children: *const u32, idx: u32) -> u32 {
     }
     off
 }
-#[inline]
 pub(super) unsafe fn fast_jb_fill(
     je: u32,
     data: *const u8,

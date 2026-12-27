@@ -168,7 +168,6 @@ pub(crate) use sift_pg_agg_plan::plan::maint::entry::sift_index_quarantined;
 pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const c_void) -> bool {
     unsafe { crate::map::cohort_kmap::sift_preagg_plan_is_month_only(def.cast()) }
 }
-#[inline]
 pub(crate) unsafe fn sift_pg_pp_rel_schema(
     heap: *mut HostRel,
     base: *mut c_void,
@@ -236,7 +235,6 @@ pub(crate) unsafe fn sift_pg_pp_rel_schema(
     }
 }
 #[allow(clippy::too_many_arguments)]
-#[inline]
 pub(crate) unsafe fn sift_pg_pp_derived_op(
     op: c_int,
     heap: *mut HostRel,

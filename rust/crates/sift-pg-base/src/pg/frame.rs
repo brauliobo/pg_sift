@@ -148,6 +148,11 @@ pub unsafe fn pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut Hos
     unsafe { pg_rs_call_raw(rel, (&raw mut f).cast::<c_void>(), invoke::<F>) };
 }
 
+struct OutCall<T, F> {
+    out: T,
+    f: core::mem::ManuallyDrop<F>,
+}
+
 /// Rust equivalent of `T out = init; SIFT_RS_CALL(rel, expr(&out, &_sift_eb)); return out;`.
 ///
 /// # Safety
@@ -155,12 +160,25 @@ pub unsafe fn pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut Hos
 #[inline]
 pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus>(
     rel: *mut HostRel,
-    mut out: T,
+    out: T,
     f: F,
 ) -> T {
-    // SAFETY: `pg_rs_call` guarantees `f` returns before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| f(&mut out, eb)) };
-    out
+    unsafe fn invoke<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus>(
+        data: *mut c_void,
+        eb: *mut SiftErrBuf,
+    ) -> SiftStatus {
+        // SAFETY: `data` points to a live `OutCall<T, F>` invoked once.
+        let ctx = unsafe { &mut *data.cast::<OutCall<T, F>>() };
+        let func = unsafe { core::mem::ManuallyDrop::take(&mut ctx.f) };
+        func(&mut ctx.out, eb)
+    }
+    let mut ctx = OutCall {
+        out,
+        f: core::mem::ManuallyDrop::new(f),
+    };
+    // SAFETY: `pg_rs_call_raw` guarantees `f` returns before any PG error raise.
+    unsafe { pg_rs_call_raw(rel, (&raw mut ctx).cast::<c_void>(), invoke::<T, F>) };
+    ctx.out
 }
 
 /// Runs fallible Rust work inside the PostgreSQL error frame.
@@ -184,12 +202,24 @@ pub unsafe fn pg_result<F: FnOnce() -> Result<(), sift_host::SiftError>>(rel: *m
 /// # Safety
 /// As [`pg_rs_call_or`].
 #[inline]
-pub unsafe fn pg_result_out<T>(
+pub unsafe fn pg_result_out<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftError>>(
     rel: *mut HostRel,
-    mut out: T,
-    f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>,
+    out: T,
+    f: F,
 ) -> T {
+    unsafe fn invoke<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftError>>(
+        data: *mut c_void,
+    ) -> Result<(), sift_host::SiftError> {
+        // SAFETY: `data` points to a live `OutCall<T, F>` invoked once.
+        let ctx = unsafe { &mut *data.cast::<OutCall<T, F>>() };
+        let func = unsafe { core::mem::ManuallyDrop::take(&mut ctx.f) };
+        func(&mut ctx.out)
+    }
+    let mut ctx = OutCall {
+        out,
+        f: core::mem::ManuallyDrop::new(f),
+    };
     // SAFETY: the caller upholds the frame contract.
-    unsafe { pg_result(rel, || f(&mut out)) };
-    out
+    unsafe { pg_result_raw(rel, (&raw mut ctx).cast::<c_void>(), invoke::<T, F>) };
+    ctx.out
 }

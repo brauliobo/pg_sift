@@ -59,7 +59,6 @@ fn text_const(node: *const c_void) -> Result<Option<*const c_char>, SiftError> {
     unsafe { host_result!(vector_leaf(VexprHostOp::TextConst as u32, &mut io)) }?;
     Ok(io.b[0].then_some(io.p[1].cast::<c_char>().cast_const()))
 }
-#[inline]
 fn vx_op(op: VexprHostOp, a: &mut ExprArgs) -> Result<(), SiftError> {
     let mut io = CTgvIo::default();
     io.p[0] = a.ptr_a;

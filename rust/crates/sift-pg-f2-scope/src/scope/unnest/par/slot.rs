@@ -101,7 +101,6 @@ impl fmt::Debug for UnParSlotFull {
         f.debug_struct("UnParSlotFull").finish_non_exhaustive()
     }
 }
-#[inline]
 pub(super) unsafe fn fill_slot_elem_vec(
     sl: &mut UnParSlotFull,
     c: usize,

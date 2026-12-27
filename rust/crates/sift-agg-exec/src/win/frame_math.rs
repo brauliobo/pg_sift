@@ -64,7 +64,6 @@ pub struct FrameDesc {
 }
 
 /// Resolves the effective frame for a function given window-level and per-function flags.
-#[inline]
 #[must_use]
 pub const fn effective_frame(
     spec_has_frame: bool,

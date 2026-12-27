@@ -523,7 +523,6 @@ pub(crate) fn part_ids_has_multi(part_ids: &[u64]) -> bool {
     let mut ids = part_ids.iter().copied().filter(|&id| id != 0);
     ids.next().is_some_and(|first| ids.any(|id| id != first))
 }
-#[inline]
 pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSnapC) {
     unsafe {
         let (lm_n, lm_avg0) = if sp.list_meas.is_null() {
@@ -607,7 +606,6 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
         };
     }
 }
-#[inline]
 pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRefreshSpecInfoC) {
     let mut stamps = [0u64; 9];
     unsafe {
@@ -649,7 +647,6 @@ pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRef
         scratch: sp.scratch,
     };
 }
-#[inline]
 pub(crate) fn fill_bld_view(b: &mut RustScopeBuild, v: &mut SiftBuildViewC) {
     *v = SiftBuildViewC {
         mcxt: b.mcxt,

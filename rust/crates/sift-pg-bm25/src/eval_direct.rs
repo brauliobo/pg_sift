@@ -48,7 +48,6 @@ pub(crate) unsafe fn eval_state_query(
     }
     SiftStatus::Ok
 }
-#[inline]
 pub(crate) unsafe fn eval_state_query_any(
     st: *mut CSiftIndexState,
     texts: *const *mut c_void,
@@ -231,7 +230,6 @@ pub(crate) unsafe fn eval_post_open_blob_or_seg(
     }
     SiftStatus::Ok
 }
-#[inline]
 pub(crate) unsafe fn eval_post_bounds_span(
     seg: *mut CSiftSegment,
     info: *const SiftTermInfo,
@@ -305,7 +303,6 @@ pub(crate) unsafe fn eval_leaf_ub_weight(
     unsafe { *out = sift_leaf_ub_weight(p, l, s, w) };
     SiftStatus::Ok
 }
-#[inline]
 pub(crate) unsafe fn eval_op_cursor(
     cs: *mut CSegCurs,
     cx: *mut HostMemCtx,

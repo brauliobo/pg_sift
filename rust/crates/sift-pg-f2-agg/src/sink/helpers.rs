@@ -10,7 +10,6 @@ use sift_pg_f2_storage::manifest::col_delta_overlay::{
     CSiftColDeltaGranMap, sift_col_delta_patches_all, sift_col_delta_patches_of,
 };
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartitionEntry, CSiftRowBuf};
-#[inline]
 pub(crate) unsafe fn pull_poison_group_patches(p: *mut c_void) {
     unsafe {
         let gm = { pull_field::<*const CSiftColDeltaGranMap>(p, OFF_GM) };
